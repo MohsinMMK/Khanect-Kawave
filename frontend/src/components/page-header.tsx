@@ -33,9 +33,7 @@ export function PageHeader({
       className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-center md:justify-between"
     >
       <div className="max-w-prose min-w-0">
-        <Heading>
-          {title}
-        </Heading>
+        <Heading>{title}</Heading>
         {description ? (
           <p className="mt-2 text-sm/relaxed text-muted-foreground">
             {description}

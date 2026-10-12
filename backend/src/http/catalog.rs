@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 
 use crate::AppState;
+use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::catalog::{
     CatalogBaseUnit, CatalogBaseUnitCreate, CatalogBaseUnitPatch, CatalogCategory,
@@ -46,8 +47,15 @@ fn catalog_read(user: &AuthUser) -> Result<(), AppError> {
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])
 }
 
-fn catalog_write(user: &AuthUser) -> Result<(), AppError> {
+fn catalog_books(user: &AuthUser) -> Result<(), AppError> {
     user.require_role(&[Role::Owner, Role::Accountant])
+}
+
+/// Item and price edits: books role plus the per-person `catalog_write`
+/// permission (an owner may turn it off for an accountant).
+fn catalog_write(user: &AuthUser) -> Result<(), AppError> {
+    catalog_books(user)?;
+    user.require_capability(Capability::CatalogWrite)
 }
 
 pub async fn list_variant_suppliers(
@@ -57,9 +65,22 @@ pub async fn list_variant_suppliers(
 ) -> Result<Json<Vec<crate::domain::catalog::VariantSupplier>>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     // Purchasing history follows the existing books-role permission boundary.
-    catalog_write(&user)?;
+    catalog_books(&user)?;
     Ok(Json(
         crate::domain::catalog::list_variant_suppliers(&__tenant_pool, &id).await?,
+    ))
+}
+
+pub async fn get_variant_stock(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<crate::domain::catalog::VariantStock>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    // Quantities only, so every catalog reader may see them; cost stays books-role.
+    catalog_read(&user)?;
+    Ok(Json(
+        crate::domain::catalog::variant_stock(&__tenant_pool, &id).await?,
     ))
 }
 

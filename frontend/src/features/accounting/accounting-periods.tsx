@@ -15,6 +15,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { QueryGate } from "@/components/query-state"
+import { SectionTitle } from "@/components/workspace-heading"
 import { RecordsTable } from "@/components/records-table"
 import { StatusBadge } from "@/components/staff-status"
 import { Button } from "@/components/ui/button"
@@ -152,15 +153,15 @@ export function PeriodsPanel({
       {creating ? (
         <section aria-label="New period" className="grid gap-3 sm:grid-cols-3">
           <header className="flex flex-col gap-1 sm:col-span-full">
-            <h2 className="font-heading text-lg font-semibold">New period</h2>
+            <SectionTitle>New period</SectionTitle>
             <p className="text-sm text-muted-foreground">
               Choose a date range that does not overlap an existing period.
             </p>
           </header>
           <Field>
-            <FieldLabel htmlFor="p-name">Name</FieldLabel>
+            <FieldLabel htmlFor="period-name">Name</FieldLabel>
             <Input
-              id="p-name"
+              id="period-name"
               value={name}
               disabled={busy}
               aria-invalid={createError !== null}
@@ -172,9 +173,9 @@ export function PeriodsPanel({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="p-start">Starts</FieldLabel>
+            <FieldLabel htmlFor="period-start">Starts</FieldLabel>
             <Input
-              id="p-start"
+              id="period-start"
               type="date"
               value={start}
               disabled={busy}
@@ -187,9 +188,9 @@ export function PeriodsPanel({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="p-end">Ends</FieldLabel>
+            <FieldLabel htmlFor="period-end">Ends</FieldLabel>
             <Input
-              id="p-end"
+              id="period-end"
               type="date"
               value={end}
               disabled={busy}

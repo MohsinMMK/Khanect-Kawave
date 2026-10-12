@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test"
 import {
   APPEARANCE_STORAGE_KEY,
   DEFAULT_APPEARANCE_PREFERENCES,
+  directionForLanguage,
   readAppearancePreferences,
   writeAppearancePreferences,
 } from "@/lib/appearance"
@@ -11,7 +12,7 @@ describe("appearance preference storage", () => {
   it("reads a complete persisted preference record", () => {
     const stored = {
       theme: "dark",
-      direction: "rtl",
+      language: "ar",
       density: "compact",
       textSize: "larger",
       motion: "reduce",
@@ -27,6 +28,38 @@ describe("appearance preference storage", () => {
       preferences: stored,
       storageAvailable: true,
     })
+  })
+
+  it("starts a saved record from before the language choice in English", () => {
+    const legacy = {
+      theme: "dark",
+      direction: "rtl",
+      density: "compact",
+      textSize: "larger",
+      motion: "reduce",
+      sidebar: "collapsed",
+    }
+    const storage = {
+      getItem: (key: string) =>
+        key === APPEARANCE_STORAGE_KEY ? JSON.stringify(legacy) : null,
+    }
+
+    expect(readAppearancePreferences(storage)).toEqual({
+      preferences: {
+        theme: "dark",
+        language: "en",
+        density: "compact",
+        textSize: "larger",
+        motion: "reduce",
+        sidebar: "collapsed",
+      },
+      storageAvailable: true,
+    })
+  })
+
+  it("maps each language to its layout direction", () => {
+    expect(directionForLanguage("en")).toBe("ltr")
+    expect(directionForLanguage("ar")).toBe("rtl")
   })
 
   it("fails safely for corrupt or unavailable storage", () => {

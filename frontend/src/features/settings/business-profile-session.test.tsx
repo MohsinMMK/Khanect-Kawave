@@ -124,10 +124,7 @@ function renderProfile() {
               <>
                 <BusinessSwitcher />
                 <OpenDraft />
-                <BusinessProfileSection
-                  canConfigure
-                  onOpenDocumentSettings={() => {}}
-                />
+                <BusinessProfileSection canConfigure />
               </>
             )}
           </SessionWorkspaceBoundary>
@@ -194,7 +191,7 @@ describe("business name session refresh", () => {
     await user.type(draft, " note")
     await user.clear(screen.getByLabelText("Shop name"))
     await user.type(screen.getByLabelText("Shop name"), "Renamed shop")
-    await user.click(screen.getByRole("button", { name: "Save shop name" }))
+    await user.click(screen.getByRole("button", { name: "Save" }))
 
     expect(
       await screen.findByRole("button", { name: /Renamed shop/ })
@@ -250,8 +247,8 @@ describe("business name session refresh", () => {
     await user.clear(screen.getByLabelText("Shop name"))
     await user.type(screen.getByLabelText("Shop name"), "Renamed shop")
     holdFailures = true
-    await user.click(screen.getByRole("button", { name: "Save shop name" }))
-    await screen.findByText(/Shop details saved/)
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await screen.findByText(/Shop profile saved\. New invoices/)
     await waitFor(() => expect(held.length).toBeGreaterThan(0))
     holdFailures = false
     await act(async () => {
@@ -267,13 +264,8 @@ describe("business name session refresh", () => {
     expect(sessionRuntime.getSnapshot().phase).toBe("active")
     expect(screen.getByLabelText("Open draft")).toHaveValue("open draft note")
 
-    await user.type(
-      screen.getByLabelText("Shop phone (optional)"),
-      "+974 4400 0000"
-    )
-    await user.click(
-      screen.getByRole("button", { name: "Save contact details" })
-    )
+    await user.type(screen.getByLabelText("Phone"), "+974 4400 0000")
+    await user.click(screen.getByRole("button", { name: "Save" }))
     expect(
       await screen.findByRole("button", { name: /Renamed shop/ })
     ).toBeInTheDocument()

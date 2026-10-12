@@ -28,6 +28,7 @@ import {
 
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
+import { SectionTitle } from "@/components/workspace-heading"
 import {
   Collapsible,
   CollapsibleContent,
@@ -88,7 +89,7 @@ function ActivityItem({ event }: { event: ActivityEvent }) {
       >
         <HugeiconsIcon icon={icon} className="size-4" />
       </span>
-      <span className="flex min-w-0 flex-col gap-0.5 text-sm">
+      <span className="flex min-w-0 flex-col gap-1 text-sm">
         {event.document_id ? (
           <Link
             to="/documents/$documentId"
@@ -151,9 +152,9 @@ export function ActivityTimeline({
       className="no-print flex min-w-0 flex-col gap-2"
       aria-labelledby={headingId}
     >
-      <h2 id={headingId} className="font-heading text-base font-semibold">
+      <SectionTitle id={headingId} size="sm">
         Activity
-      </h2>
+      </SectionTitle>
       {activity.isPending ? (
         <LoadingBlock label="Loading activity" />
       ) : activity.isError ? (

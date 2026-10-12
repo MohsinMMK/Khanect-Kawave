@@ -2,7 +2,9 @@ import { useBusinessAction } from "@/lib/use-business-action"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
+import { RecordPanel } from "@/components/ui/record-panel"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
@@ -115,12 +117,11 @@ export function BrandPicker({
               className="size-6 shrink-0 object-contain"
             />
           ) : selectedBrand ? (
-            <span
-              aria-hidden="true"
-              className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-xs font-medium"
-            >
-              {selectedBrand.name.slice(0, 2).toLocaleUpperCase()}
-            </span>
+            <Avatar size="sm" aria-hidden="true">
+              <AvatarFallback>
+                {selectedBrand.name.slice(0, 2).toLocaleUpperCase()}
+              </AvatarFallback>
+            </Avatar>
           ) : null}
           <SelectValue
             placeholder={requiredBrand ? "Choose brand" : "Unbranded"}
@@ -148,12 +149,11 @@ export function BrandPicker({
                     className="size-6 shrink-0 object-contain"
                   />
                 ) : (
-                  <span
-                    aria-hidden="true"
-                    className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-xs font-medium"
-                  >
-                    {brand.name.slice(0, 2).toLocaleUpperCase()}
-                  </span>
+                  <Avatar size="sm" aria-hidden="true">
+                    <AvatarFallback>
+                      {brand.name.slice(0, 2).toLocaleUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
                 )}
                 <bdi>{brand.name}</bdi>
               </SelectItem>
@@ -184,7 +184,7 @@ export function BrandPicker({
       </FieldDescription>
       {canWrite ? (
         creating ? (
-          <div className="flex flex-col gap-3 rounded-md border p-3">
+          <RecordPanel padding="sm" spacing="compact" className="flex flex-col">
             <FieldLabel htmlFor={`${id}-new`}>New brand name</FieldLabel>
             <Input
               id={`${id}-new`}
@@ -247,7 +247,7 @@ export function BrandPicker({
                 Cancel
               </Button>
             </div>
-          </div>
+          </RecordPanel>
         ) : (
           <Button
             type="button"

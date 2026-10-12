@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { IconTile } from "@/components/icon-tile"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Badge } from "@/components/ui/badge"
 import { SearchField } from "@/components/search-field"
@@ -20,6 +21,7 @@ import {
 import { Progress } from "@/components/ui/progress"
 import type { StocktakeSession, StocktakeSummary } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { SectionTitle } from "@/components/workspace-heading"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import { formatOccurredAt } from "./stock-movement-display"
 import { isStocktakeApproved, sessionLocation } from "./stocktake-state"
@@ -106,9 +108,11 @@ function LineReview({
   }
 
   return (
-    <div className="mt-5">
+    <div className="mt-6">
       <div className="flex items-center justify-between gap-2 border-b pb-2">
-        <h4 className="font-heading text-sm font-semibold">Review lines</h4>
+        <SectionTitle level={4} size="sm">
+          Review lines
+        </SectionTitle>
       </div>
       <div className="flex min-w-0 flex-col gap-2 pt-3">
         <SearchField
@@ -162,14 +166,14 @@ function LineReview({
         <ul className="max-h-64 divide-y overflow-y-auto">
           {filtered.map((line) => (
             <li key={line.id} className="flex items-start gap-3 py-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+              <IconTile size="sm">
                 <HugeiconsIcon
                   icon={Package01Icon}
                   size={18}
                   strokeWidth={1.7}
                   aria-hidden="true"
                 />
-              </span>
+              </IconTile>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-medium break-words" dir="auto">
                   {line.product_name}
@@ -190,7 +194,7 @@ function LineReview({
                     <bdi dir="ltr">{deviceLabel(line.device_id)}</bdi>
                   </p>
                 ) : null}
-                <dl className="mt-1 grid gap-0.5 text-xs tabular-nums">
+                <dl className="mt-1 grid gap-1 text-xs tabular-nums">
                   <div className="flex flex-wrap gap-x-1">
                     <dt className="text-muted-foreground">
                       <bdi dir="ltr">Counted:</bdi>
@@ -264,7 +268,7 @@ function SessionPreview({
 
   if (pending || !session) {
     return (
-      <div className="flex min-h-48 items-center justify-center p-5 text-sm text-muted-foreground">
+      <div className="flex min-h-48 items-center justify-center p-4 text-sm text-muted-foreground">
         Loading stock count details…
       </div>
     )
@@ -283,19 +287,19 @@ function SessionPreview({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm">
         <div className="flex items-start gap-3 border-b pb-4">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+          <IconTile>
             <HugeiconsIcon
               icon={Package01Icon}
               size={20}
               strokeWidth={1.7}
               aria-hidden="true"
             />
-          </span>
+          </IconTile>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-heading text-base font-semibold break-words">
+              <SectionTitle level={3} size="sm" className="break-words">
                 {session.note || "Stock count"}
-              </h3>
+              </SectionTitle>
               <StateBadge session={session} />
             </div>
             <p className="mt-1 text-xs text-muted-foreground" dir="auto">
@@ -305,19 +309,19 @@ function SessionPreview({
         </div>
 
         <dl className="divide-y text-sm">
-          <div className="flex justify-between gap-4 py-2.5">
+          <div className="flex justify-between gap-4 py-3">
             <dt className="text-muted-foreground">Location</dt>
             <dd className="text-end font-medium" dir="auto">
               {sessionLocation(session)}
             </dd>
           </div>
-          <div className="flex justify-between gap-4 py-2.5">
+          <div className="flex justify-between gap-4 py-3">
             <dt className="text-muted-foreground">Count started</dt>
             <dd className="text-end font-medium tabular-nums" dir="ltr">
               {formatQatarTime(session.snapshot_at)}
             </dd>
           </div>
-          <div className="flex justify-between gap-4 py-2.5">
+          <div className="flex justify-between gap-4 py-3">
             <dt className="text-muted-foreground">Updated</dt>
             <dd className="text-end font-medium tabular-nums" dir="ltr">
               {formatQatarTime(session.updated_at)}
@@ -435,9 +439,10 @@ export function StocktakeBrowser({
         wide && "xl:grid-cols-[minmax(0,1fr)_20rem]"
       )}
     >
-      <section
+      <RecordPanel
         aria-label="Stock counts"
-        className="min-w-0 rounded-xl bg-transparent xl:overflow-hidden xl:border xl:bg-background"
+        render={<section />}
+        className="min-w-0"
       >
         <div className="hidden grid-cols-[minmax(0,2fr)_minmax(5rem,1fr)_4.5rem_5.5rem_10rem] gap-3 border-b px-4 py-3 text-xs font-medium text-muted-foreground xl:grid">
           <span>Count</span>
@@ -446,7 +451,7 @@ export function StocktakeBrowser({
           <span>Counted</span>
           <span>Updated</span>
         </div>
-        <div className="flex flex-col gap-2 xl:gap-0 xl:divide-y">
+        <div className="flex flex-col divide-y">
           {sessions.map((row) => {
             const selected = row.id === selectedId
             const rowName = row.note || "Stock count"
@@ -454,28 +459,28 @@ export function StocktakeBrowser({
               <div
                 key={row.id}
                 className={cn(
-                  "relative min-w-0 rounded-xl border border-border bg-background px-4 py-3 transition-colors hover:bg-muted/40 xl:rounded-none xl:border-x-0 xl:border-y-0",
+                  "relative min-w-0 px-4 py-3 transition-colors hover:bg-muted/40",
                   selected &&
-                    "border-primary bg-primary/5 hover:bg-primary/8 xl:inset-ring-1 xl:inset-ring-primary/40"
+                    "bg-primary/5 inset-ring-1 inset-ring-primary/40 hover:bg-primary/8"
                 )}
               >
                 <button
                   type="button"
-                  className="absolute inset-0 z-10 focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
+                  className="absolute inset-0 z-10 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
                   aria-label={`View stock count details for ${rowName}`}
                   aria-pressed={selected}
                   onClick={() => onSelect(row.id)}
                 />
                 <div className="flex min-w-0 flex-col gap-3 xl:grid xl:grid-cols-[minmax(0,2fr)_minmax(5rem,1fr)_4.5rem_5.5rem_10rem] xl:items-center xl:gap-3">
                   <div className="flex min-w-0 items-start gap-3 pe-6 xl:col-start-1 xl:pe-0">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                    <IconTile size="sm">
                       <HugeiconsIcon
                         icon={Package01Icon}
                         size={18}
                         strokeWidth={1.7}
                         aria-hidden="true"
                       />
-                    </span>
+                    </IconTile>
                     <div className="min-w-0">
                       <p className="text-sm font-medium break-words" dir="auto">
                         {rowName}
@@ -503,7 +508,7 @@ export function StocktakeBrowser({
                   <div className="hidden items-center justify-end gap-2 xl:flex">
                     <time
                       dateTime={row.updated_at}
-                      className="text-end text-xs leading-snug text-muted-foreground tabular-nums"
+                      className="text-end text-xs text-muted-foreground tabular-nums"
                       dir="ltr"
                     >
                       {formatQatarTime(row.updated_at)}
@@ -525,7 +530,7 @@ export function StocktakeBrowser({
                     </span>
                     <time
                       dateTime={row.updated_at}
-                      className="ms-auto min-w-0 text-end text-xs leading-snug text-muted-foreground tabular-nums"
+                      className="ms-auto min-w-0 text-end text-xs text-muted-foreground tabular-nums"
                       dir="ltr"
                     >
                       {formatQatarTime(row.updated_at)}
@@ -543,7 +548,7 @@ export function StocktakeBrowser({
             )
           })}
         </div>
-      </section>
+      </RecordPanel>
 
       {wide ? (
         <RecordPanel
@@ -552,9 +557,7 @@ export function StocktakeBrowser({
           className="flex h-[48rem] min-w-0 flex-col"
         >
           <div className="shrink-0 border-b px-4 py-4">
-            <h2 className="font-heading text-lg font-semibold">
-              Stock count details
-            </h2>
+            <SectionTitle>Stock count details</SectionTitle>
           </div>
           <SessionPreview
             session={selectedSession}

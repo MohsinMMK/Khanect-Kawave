@@ -1,3 +1,4 @@
+import { IconTile } from "@/components/icon-tile"
 import { RecordPanel } from "@/components/ui/record-panel"
 import {
   ArrowRight01Icon,
@@ -13,6 +14,7 @@ import { MoneyText } from "@/components/money-text"
 import { ReadOnlyDetailDrawer } from "@/components/read-only-detail-drawer"
 import { StatusBadge } from "@/components/staff-status"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { SectionTitle } from "@/components/workspace-heading"
 import { cn } from "@/lib/utils"
 import { locationLabel } from "@/lib/location-label"
 import { staffLabel } from "@/lib/staff-labels"
@@ -62,7 +64,7 @@ function DetailRow({
   children: ReactNode
 }) {
   return (
-    <div className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-2 border-b border-border/70 py-2.5 last:border-0">
+    <div className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-2 border-b border-border/70 py-3 last:border-0">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="min-w-0 font-medium break-words" dir="auto">
         {children}
@@ -82,23 +84,25 @@ function DetailsBody({
   const labels = identifierLabels(device.identifiers)
   return (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 text-sm sm:px-6">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm sm:px-6">
         <div className="mb-6 flex min-w-0 items-start gap-3">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+          <IconTile>
             <HugeiconsIcon
               icon={SmartPhone01Icon}
               size={22}
               strokeWidth={1.6}
               aria-hidden="true"
             />
-          </span>
+          </IconTile>
           <div className="min-w-0">
-            <h3
-              className="font-heading text-base leading-snug font-semibold break-words"
+            <SectionTitle
+              level={3}
+              size="sm"
+              className="break-words"
               dir="auto"
             >
               {productName}
-            </h3>
+            </SectionTitle>
             <div className="mt-2">
               <StatusBadge value={device.status} />
             </div>
@@ -106,15 +110,13 @@ function DetailsBody({
         </div>
 
         <section aria-label="IMEI and serial numbers" className="mb-6">
-          <h4 className="border-b pb-2 font-semibold">
-            IMEI and serial numbers
-          </h4>
+          <h4 className="border-b pb-2 font-medium">IMEI and serial numbers</h4>
           {device.identifiers.length > 0 ? (
             <dl>
               {device.identifiers.map((identifier, index) => (
                 <div
                   key={identifier.id}
-                  className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)_2rem] items-center gap-2 border-b border-border/70 py-2.5 last:border-0"
+                  className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)_2rem] items-center gap-2 border-b border-border/70 py-3 last:border-0"
                 >
                   <dt className="text-muted-foreground">{labels[index]}</dt>
                   <dd
@@ -151,7 +153,7 @@ function DetailsBody({
         </section>
 
         <section aria-label="Product details">
-          <h4 className="border-b pb-2 font-semibold">Product details</h4>
+          <h4 className="border-b pb-2 font-medium">Product details</h4>
           <dl>
             <DetailRow label="Item code">{sku || "Unavailable"}</DetailRow>
             <DetailRow label="Condition">
@@ -171,7 +173,7 @@ function DetailsBody({
 
         {canViewCost ? (
           <section aria-label="Inventory value" className="mt-6">
-            <h4 className="border-b pb-2 font-semibold">Inventory value</h4>
+            <h4 className="border-b pb-2 font-medium">Inventory value</h4>
             <dl>
               <DetailRow label="Cost">
                 {device.current_cost !== null ? (
@@ -184,7 +186,7 @@ function DetailsBody({
           </section>
         ) : null}
       </div>
-      <div className="shrink-0 border-t bg-background px-5 py-4 sm:px-6">
+      <div className="shrink-0 border-t bg-background px-4 py-4 sm:px-6">
         {/* A route link stays a link: style it with the button variant
             rather than rendering Base UI's Button as an anchor. */}
         <Link
@@ -224,8 +226,8 @@ export function DeviceRegisterDetails({
         render={<aside />}
         className="flex min-h-[30rem] min-w-0 flex-col"
       >
-        <div className="shrink-0 border-b px-5 py-4 sm:px-6">
-          <h2 className="font-heading text-lg font-semibold">Device details</h2>
+        <div className="shrink-0 border-b px-4 py-4 sm:px-6">
+          <SectionTitle>Device details</SectionTitle>
         </div>
         <DetailsBody
           device={device}

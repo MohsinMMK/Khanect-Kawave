@@ -10,6 +10,8 @@ import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { Link, useParams } from "@tanstack/react-router"
+
+import { useRecordRecent } from "@/components/nav-memory"
 import { toast } from "sonner"
 
 import { CopyableId } from "@/components/copyable-id"
@@ -45,7 +47,7 @@ import { useAuth } from "@/lib/auth"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { documentDateFacts } from "@/lib/render-document-dates"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
-import { isBooksRole } from "@/lib/roles"
+import { can } from "@/lib/permissions"
 import { staffLabel } from "@/lib/staff-labels"
 import {
   invoiceIsReversed,
@@ -82,7 +84,8 @@ export function DocumentPage() {
     enabled: reverseOpen,
   })
   const reverseKey = useIdempotencyKey("rv")
-  const canReverse = Boolean(user && isBooksRole(user.role))
+  const canReverse = can(user, "document_reverse")
+  const canPaySupplier = can(user, "supplier_payment_record")
   const isInvoice = document.data?.doc_type === "sale"
 
   // Cancelling records today; the single open period covering it is chosen.
@@ -129,6 +132,18 @@ export function DocumentPage() {
   )?.display_name
   const doc = document.data
   const isSale = doc?.doc_type === "sale"
+  // An opened invoice joins the sidebar's Recent list once it has loaded.
+  useRecordRecent(
+    doc && isSale
+      ? {
+          href: `/documents/${doc.id}`,
+          label: partyName
+            ? `${doc.doc_number} · ${partyName}`
+            : doc.doc_number,
+          kind: "invoice",
+        }
+      : null
+  )
   const saleFulfillment: InvoiceFulfillmentState = fulfillment.isSuccess
     ? { state: "ready", workspace: fulfillment.data }
     : fulfillment.isError
@@ -140,6 +155,7 @@ export function DocumentPage() {
     (isSale
       ? reverseInvoiceReason(doc, {
           role: user?.role ?? null,
+          capabilities: user?.capabilities,
           reversed: invoiceIsReversed(
             doc,
             fulfillment.isSuccess ? fulfillment.data : null
@@ -269,7 +285,8 @@ export function DocumentPage() {
                       >
                         View customer or supplier
                       </DropdownMenuItem>
-                      {doc.doc_type === "supplier_purchase" && canReverse ? (
+                      {doc.doc_type === "supplier_purchase" &&
+                      canPaySupplier ? (
                         <DropdownMenuItem
                           render={
                             <Link
@@ -443,7 +460,7 @@ export function DocumentPage() {
                   </>
                 }
               >
-                <div className="flex flex-col gap-5">
+                <div className="flex flex-col gap-4">
                   <PeriodField
                     id="rev-period"
                     value={periodId}

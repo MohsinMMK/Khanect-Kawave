@@ -1,5 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router"
 import { render, screen, waitFor, within } from "@testing-library/react"
+import type { ReactNode } from "react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -11,7 +19,6 @@ import {
   documentSettingsErrors,
   documentSettingsPatch,
   exampleDocumentNumber,
-  logoFileError,
   numberPrefixError,
   quoteValidityError,
 } from "./document-settings-model"
@@ -100,17 +107,40 @@ function stubFetch(
   return calls
 }
 
-function setup(canEdit = true, initial: ShopSettings = settings) {
+async function setup(canEdit = true, initial: ShopSettings = settings) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   client.setQueryData(keys.settings, initial)
-  render(
+  const router = withRouter(
     <QueryClientProvider client={client}>
       <DocumentSettingsSection settings={initial} canEdit={canEdit} />
     </QueryClientProvider>
   )
-  return { client, user: userEvent.setup() }
+  await screen.findByRole("heading", { name: "Invoices & quotes" })
+  return { client, router, user: userEvent.setup() }
+}
+
+/** The section links to Shop profile, so it renders inside a router. */
+function withRouter(page: ReactNode) {
+  const rootRoute = createRootRoute()
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/settings/documents",
+        component: () => page,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/settings/$section",
+        component: () => <p>Other settings page</p>,
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/settings/documents"] }),
+  })
+  render(<RouterProvider router={router} />)
+  return router
 }
 
 afterEach(() => {
@@ -180,22 +210,10 @@ describe("document settings model", () => {
     expect(exampleDocumentNumber("quote", "QUO")).toBe("QUO-000042")
     expect(exampleDocumentNumber("quote", "")).toBe("QT-000042")
   })
-
-  it("pre-checks logo type and size", () => {
-    expect(logoFileError({ type: "image/svg+xml", size: 10 })).toMatch(
-      /PNG, JPEG or WebP/
-    )
-    expect(logoFileError({ type: "image/png", size: 256 * 1024 + 1 })).toMatch(
-      /256 KB or smaller/
-    )
-    expect(logoFileError({ type: "image/webp", size: 256 * 1024 })).toBe(
-      undefined
-    )
-  })
 })
 
 describe("DocumentSettingsSection", () => {
-  it("loads saved values and saves only the changed fields with the version", async () => {
+  it("saves only the changed fields with the version through one save bar", async () => {
     const calls = stubFetch(({ body }) =>
       json({
         ...settings,
@@ -204,36 +222,32 @@ describe("DocumentSettingsSection", () => {
         configuration_version: 8,
       })
     )
-    const { client, user } = setup()
+    const { client, user } = await setup()
     expect(screen.getByLabelText("Quote validity (days)")).toHaveValue("14")
     expect(
       screen.getByLabelText("Default invoice notes (shown to customer)")
     ).toHaveValue("Thank you for your business.")
-    await user.click(screen.getByRole("button", { name: "Document numbers" }))
     expect(screen.getByLabelText("Quote number start")).toHaveValue("QUO")
     expect(screen.getByText("QUO-000042")).toBeInTheDocument()
     expect(screen.getByText("KW-SI-00000042")).toBeInTheDocument()
-    const save = screen.getByRole("button", {
-      name: "Save invoice & quote settings",
-    })
-    expect(save).toBeDisabled()
+    // Nothing to save yet: the save bar stays closed.
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
 
     await user.type(screen.getByLabelText("Invoice number start"), "inv")
     expect(screen.getByLabelText("Invoice number start")).toHaveValue("INV")
     expect(screen.getByText("INV-00000042")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Payment details" }))
     await user.type(
-      screen.getByLabelText("Payment details printed on invoices"),
+      screen.getByLabelText("Bank and payment details"),
       "{Enter}IBAN QA00"
     )
-    await user.click(screen.getByRole("button", { name: "Receipt" }))
     await user.click(
       screen.getByRole("switch", {
-        name: "Show customer reference and notes on simple receipts",
+        name: "Show customer order number and notes on simple receipts",
       })
     )
-    expect(screen.getByText("3 unsaved changes.")).toBeInTheDocument()
-    await user.click(save)
+    expect(screen.getByText("3 unsaved changes")).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1)
+    await user.click(screen.getByRole("button", { name: "Save" }))
 
     await screen.findByText(/Invoices & quotes settings saved/)
     expect(calls).toHaveLength(1)
@@ -250,26 +264,62 @@ describe("DocumentSettingsSection", () => {
     expect(
       client.getQueryData<ShopSettings>(keys.settings)?.configuration_version
     ).toBe(8)
-    expect(screen.getByText("No unsaved changes.")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
+  })
+
+  it("saves the default style and paper chosen in Look", async () => {
+    const calls = stubFetch(({ body }) =>
+      json({ ...settings, ...body, configuration_version: 8 })
+    )
+    const { user } = await setup()
+    const style = screen.getByRole("group", { name: "Default style" })
+    const paper = screen.getByRole("group", { name: "Default paper" })
+    await user.click(
+      within(style).getByRole("button", { name: "Simple receipt" })
+    )
+    await user.click(within(paper).getByRole("button", { name: "80 mm" }))
+    expect(screen.getByText("2 unsaved changes")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0]?.body).toEqual({
+      expected_version: 7,
+      document_template_default: "simple",
+      document_paper_default: "thermal",
+    })
+  })
+
+  it("discards every unsaved change at once", async () => {
+    const calls = stubFetch(() => json(settings))
+    const { user } = await setup()
+    const notes = screen.getByLabelText(
+      "Default invoice notes (shown to customer)"
+    )
+    await user.clear(notes)
+    await user.type(notes, "Changed")
+    await user.type(screen.getByLabelText("Quote number start"), "X")
+    expect(screen.getByText("2 unsaved changes")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Discard" }))
+    expect(notes).toHaveValue("Thank you for your business.")
+    expect(screen.getByLabelText("Quote number start")).toHaveValue("QUO")
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
+    expect(calls).toHaveLength(0)
   })
 
   it("blocks invalid values with messages that mirror the server", async () => {
     const calls = stubFetch(() => json(settings))
-    const { user } = setup()
+    const { user } = await setup()
     const validity = screen.getByLabelText("Quote validity (days)")
     await user.clear(validity)
     await user.type(validity, "400")
     expect(
       screen.getByText("Quote validity must be between 1 and 365 days.")
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Document numbers" }))
     await user.type(screen.getByLabelText("Quote number start"), "--")
     expect(
       screen.getByText(/Use letters A–Z, digits and single hyphens/)
     ).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Save invoice & quote settings" })
-    )
+    await user.click(screen.getByRole("button", { name: "Save" }))
     expect(calls).toHaveLength(0)
     expect(validity).toHaveFocus()
   })
@@ -291,24 +341,22 @@ describe("DocumentSettingsSection", () => {
           : json({ ...current, configuration_version: 9 }),
       () => current
     )
-    const { user } = setup()
+    const { user } = await setup()
     const notes = screen.getByLabelText(
       "Default invoice notes (shown to customer)"
     )
     await user.clear(notes)
     await user.type(notes, "Mine")
-    await user.click(
-      screen.getByRole("button", { name: "Save invoice & quote settings" })
-    )
+    await user.click(screen.getByRole("button", { name: "Save" }))
     expect(
-      await screen.findByText("Settings changed elsewhere")
+      await screen.findByText(/Someone saved these settings after you/)
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Save invoice & quote settings" })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+    // They also changed a field this person never touched.
     current = {
       ...settings,
       invoice_default_notes: "Theirs",
+      receipt_footer_text: "Their footer",
       configuration_version: 8,
     }
     await user.click(
@@ -316,9 +364,10 @@ describe("DocumentSettingsSection", () => {
     )
     await screen.findByText("Currently saved: Theirs")
     expect(notes).toHaveValue("Mine")
-    await user.click(
-      screen.getByRole("button", { name: "Save invoice & quote settings" })
-    )
+    // The untouched field takes their value instead of reverting it.
+    expect(screen.getByLabelText("Footer message")).toHaveValue("Their footer")
+    expect(screen.getByText("1 unsaved change")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls).toHaveLength(2))
     expect(calls[1]?.body).toEqual({
       expected_version: 8,
@@ -326,125 +375,109 @@ describe("DocumentSettingsSection", () => {
     })
   })
 
+  it("says the outcome is unknown when the server fails", async () => {
+    stubFetch(() => json({ error: { code: "internal", message: "Boom" } }, 500))
+    const { user } = await setup()
+    await user.type(screen.getByLabelText("Footer message"), "Thanks")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    expect(
+      await screen.findByText(/We couldn't confirm the save/)
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Footer message")).toHaveValue("Thanks")
+  })
+
   it("shows saved values read-only for other roles", async () => {
     const fetch = vi.fn()
     vi.stubGlobal("fetch", fetch)
-    setup(false, { ...settings, logo })
-    const user = userEvent.setup()
+    await setup(false, { ...settings, logo })
     expect(screen.getByText("View only")).toBeInTheDocument()
     expect(screen.getByLabelText("Quote validity (days)")).toBeDisabled()
-    await user.click(screen.getByRole("button", { name: "Document numbers" }))
     expect(screen.getByLabelText("Invoice number start")).toBeDisabled()
-    expect(
-      screen.queryByRole("button", { name: "Save invoice & quote settings" })
-    ).not.toBeInTheDocument()
-    expect(screen.queryByLabelText(/Replace with another image/)).toBeNull()
-    expect(screen.getByAltText("Current logo")).toHaveAttribute(
-      "src",
-      "/api/settings/logo?v=abc123"
-    )
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
+    expect(screen.queryByAltText("Current logo")).toBeNull()
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it("pre-checks, previews and uploads a logo with the settings version", async () => {
-    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview")
-    const revoke = vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined)
-    const calls = stubFetch(() =>
-      json({ ...settings, logo, configuration_version: 8 })
-    )
-    const { user } = setup()
-    const input = screen.getByLabelText("Choose an image")
-    await user.upload(
-      input,
-      new File([new Uint8Array(300 * 1024)], "big.png", { type: "image/png" })
-    )
-    expect(
-      screen.getByText(/The logo must be 256 KB or smaller/)
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Upload logo" })).toBeNull()
-
-    await user.upload(
-      input,
-      new File([new Uint8Array([137, 80, 78, 71])], "logo.png", {
-        type: "image/png",
-      })
-    )
-    expect(screen.getByAltText("New logo preview")).toHaveAttribute(
-      "src",
-      "blob:preview"
-    )
-    await user.click(screen.getByRole("button", { name: "Upload logo" }))
-    await waitFor(() => expect(calls).toHaveLength(1))
-    expect(calls[0]).toEqual({
-      path: "/api/settings/logo",
-      method: "POST",
-      body: {
-        expected_version: 7,
-        logo_base64: "iVBORw==",
-        logo_mime: "image/png",
-      },
-    })
-    expect(await screen.findByAltText("Current logo")).toHaveAttribute(
-      "src",
-      "/api/settings/logo?v=abc123"
-    )
-    expect(revoke).toHaveBeenCalledWith("blob:preview")
-  })
-
-  it("removes the logo only after confirmation", async () => {
-    const calls = stubFetch(() =>
-      json({ ...settings, logo: null, configuration_version: 8 })
-    )
-    const { user } = setup(true, { ...settings, logo })
-    await user.click(screen.getByRole("button", { name: "Remove logo" }))
-    const dialog = await screen.findByRole("alertdialog")
-    expect(
-      within(dialog).getByText(/already saved or sent keep their logo/)
-    ).toBeInTheDocument()
-    await user.click(within(dialog).getByRole("button", { name: "Keep logo" }))
-    expect(calls).toHaveLength(0)
-    await user.click(screen.getByRole("button", { name: "Remove logo" }))
-    await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", {
-        name: "Remove logo",
-      })
-    )
-    await waitFor(() => expect(calls).toHaveLength(1))
-    expect(calls[0]).toEqual({
-      path: "/api/settings/logo",
-      method: "DELETE",
-      body: { expected_version: 7 },
-    })
-    expect(
-      await screen.findByText(/No logo. Documents show the shop name only/)
-    ).toBeInTheDocument()
-  })
-
-  it("collapses Payment, Receipt and Numbering until they hold a change or an error", async () => {
+  it("has no logo card and points to Shop profile for the logo, name and contact details", async () => {
     stubFetch(() => json(settings))
-    const { user } = setup()
+    const { router, user } = await setup(true, { ...settings, logo })
     expect(
-      screen.queryByLabelText("Payment details printed on invoices")
-    ).toBeNull()
-    expect(screen.queryByLabelText("Footer message")).toBeNull()
-    expect(screen.queryByLabelText("Invoice number start")).toBeNull()
+      await screen.findByText(/Logo, name and contact details come from/)
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText("Choose an image")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Remove logo" })).toBeNull()
+    const link = screen.getByRole("link", { name: "Shop profile" })
+    expect(link).toHaveAttribute("href", "/settings/shop")
+    await user.click(link)
+    expect(await screen.findByText("Other settings page")).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/settings/shop")
+  })
 
-    await user.click(screen.getByRole("button", { name: "Payment details" }))
-    const payment = screen.getByLabelText("Payment details printed on invoices")
-    await user.type(payment, "Extra line")
-    // An unsaved change keeps its group expanded: collapsing is refused.
-    await user.click(screen.getByRole("button", { name: "Payment details" }))
-    expect(
-      screen.getByLabelText("Payment details printed on invoices")
-    ).toBeVisible()
+  it("puts the settings and the example in tabs on narrow screens", async () => {
+    stubFetch(() => json(settings))
+    const { user } = await setup()
+    const tabs = screen.getByRole("tablist", { name: "Settings or preview" })
+    const settingsTab = within(tabs).getByRole("tab", { name: "Settings" })
+    expect(settingsTab).toHaveAttribute("aria-selected", "true")
+    expect(screen.queryByRole("region", { name: "Example invoice" })).toBeNull()
 
-    await user.click(screen.getByRole("button", { name: "Document numbers" }))
-    await user.type(screen.getByLabelText("Quote number start"), "--")
-    // A validation error keeps its group expanded as well.
-    await user.click(screen.getByRole("button", { name: "Document numbers" }))
-    expect(screen.getByLabelText("Quote number start")).toBeVisible()
+    await user.click(within(tabs).getByRole("tab", { name: "Preview" }))
     expect(
-      screen.getByText(/Use letters A–Z, digits and single hyphens/)
+      await screen.findByRole("region", { name: "Example invoice" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Example")).toBeInTheDocument()
+    expect(
+      screen.getByText(/Issued documents keep the look they were issued with/)
+    ).toBeInTheDocument()
+
+    await user.click(within(tabs).getByRole("tab", { name: "Settings" }))
+    expect(screen.getByLabelText("Quote validity (days)")).toBeVisible()
+  })
+
+  it("draws the example from unsaved values", async () => {
+    stubFetch(() => json(settings))
+    const { user } = await setup()
+    await user.type(screen.getByLabelText("Invoice number start"), "inv")
+    const payment = screen.getByLabelText("Bank and payment details")
+    await user.clear(payment)
+    await user.type(payment, "IBAN QA58 DOHB 0001")
+
+    await user.click(screen.getByRole("tab", { name: "Preview" }))
+    const paper = await screen.findByRole("region", {
+      name: "Example invoice",
+    })
+    expect(within(paper).getAllByText("Khanect POS").length).toBeGreaterThan(0)
+    expect(within(paper).getAllByText(/INV-00000042/).length).toBeGreaterThan(0)
+    expect(within(paper).getByText(/IBAN QA58 DOHB 0001/)).toBeInTheDocument()
+    expect(within(paper).queryByText(/QNB 1234/)).toBeNull()
+    // Unsaved: the example changed, the save bar still offers Save.
+    expect(screen.getByText("2 unsaved changes")).toBeInTheDocument()
+  })
+
+  it("switches the example between the invoice and the quote", async () => {
+    stubFetch(() => json(settings))
+    const { user } = await setup()
+    await user.click(screen.getByRole("tab", { name: "Preview" }))
+    await screen.findByRole("region", { name: "Example invoice" })
+    const style = screen.getByRole("group", { name: "Style" })
+
+    await user.click(screen.getByRole("button", { name: "Quote" }))
+    const quote = await screen.findByRole("region", {
+      name: "Example quote",
+    })
+    expect(within(quote).getAllByText(/QUO-000042/).length).toBeGreaterThan(0)
+    expect(screen.queryByRole("region", { name: "Example invoice" })).toBeNull()
+    expect(
+      screen.getByText(
+        "Quotes have one style; Simple and Detailed apply to invoices."
+      )
+    ).toBeInTheDocument()
+    for (const button of within(style).getAllByRole("button"))
+      expect(button).toBeDisabled()
+
+    await user.click(screen.getByRole("button", { name: "Invoice" }))
+    expect(
+      await screen.findByRole("region", { name: "Example invoice" })
     ).toBeInTheDocument()
   })
 })

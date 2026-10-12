@@ -45,7 +45,7 @@ import { newIdempotencyKey } from "@/lib/idempotency"
 import { INVOICE_DRAFT_POSTING_REJECTIONS } from "@/lib/invoice-drafts"
 import { moneyEqual, moneyPositive } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
-import { isBooksRole } from "@/lib/roles"
+import { can } from "@/lib/permissions"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
@@ -118,7 +118,9 @@ export function InvoiceReviewSheet({
 }) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  const books = Boolean(user && isBooksRole(user.role))
+  // Price changes, packs and promotion replacement follow the per-person
+  // price permission.
+  const canOverridePrice = can(user, "price_override")
   const [idempotencyKey] = useState(() => newIdempotencyKey("si"))
   const [step, setStep] = useState(0)
   const [periodId, setPeriodId] = useState("")
@@ -253,7 +255,7 @@ export function InvoiceReviewSheet({
       promotionPreviewToken: totals.promotionToken ?? null,
       // The server rejects a reason when line discounts replace promotions.
       manualDiscountReason:
-        books && !lineDiscounts ? state.manual_discount_reason : "",
+        canOverridePrice && !lineDiscounts ? state.manual_discount_reason : "",
       creditOverrideReason:
         hasOnAccount && user?.role === "owner" ? creditOverrideReason : "",
       lines,
@@ -401,7 +403,7 @@ export function InvoiceReviewSheet({
           </PostedInvoiceActions>
         </div>
       ) : (
-        <div className="flex min-h-full flex-col gap-5">
+        <div className="flex min-h-full flex-col gap-4">
           {promotionChanged ? (
             <Alert variant="warning">
               <AlertTitle>Promotion changed. Check the total.</AlertTitle>
@@ -465,7 +467,7 @@ export function InvoiceReviewSheet({
             <StepPanel step={0}>
               <fieldset
                 disabled={locked}
-                className="flex min-w-0 flex-col gap-5"
+                className="flex min-w-0 flex-col gap-4"
               >
                 <div className="flex items-center justify-between gap-4 border-b pb-3 text-base font-medium">
                   <span>Amount due</span>

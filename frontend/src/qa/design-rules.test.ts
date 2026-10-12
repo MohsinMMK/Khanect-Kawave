@@ -15,55 +15,57 @@ import { describe, expect, it } from "vite-plus/test"
  * reason; an exception that no longer matches fails, so the list stays true.
  */
 
-const RULES: readonly { name: string; test: (utility: string) => boolean }[] =
-  [
-    {
-      name: "weight (DESIGN.md: 400 and 500 only)",
-      test: (u) => /^font-(semibold|bold|extrabold|black)$/.test(u),
-    },
-    {
-      name: "heading font (use WorkspaceTitle, SectionTitle or CardTitle)",
-      test: (u) => u === "font-heading",
-    },
-    {
-      name: "text size above lg (use WorkspaceTitle or AmountFigure)",
-      test: (u) => /^text-(xl|[2-9]xl|\[)/.test(u),
-    },
-    {
-      name: "letter spacing or line height (owned by components)",
-      test: (u) => /^(tracking|leading)-/.test(u),
-    },
-    {
-      name: "radius (inherit it; rounded-full and rounded-none only)",
-      test: (u) => /^rounded(-|$)/.test(u) && !/^rounded-(full|none)$/.test(u),
-    },
-    {
-      name: "shadow (elevation comes from the component)",
-      test: (u) => /^shadow(-|$)/.test(u) && u !== "shadow-none",
-    },
-    {
-      name: "spacing off the 1/2/3/4/6 scale",
-      test: (u) => {
-        const match =
-          /^(gap|gap-x|gap-y|space-x|space-y|p|px|py|pt|pb|ps|pe|pl|pr|m|mx|my|mt|mb|ms|me|ml|mr)-(.+)$/.exec(
-            u
-          )
-        if (!match) return false
-        const [, property, step] = match
-        if (["0", "px", "1", "2", "3", "4", "6", "auto"].includes(step!))
-          return false
-        // Optical alignment of an icon with the first line of text.
-        return !(property === "mt" && step === "0.5")
-      },
-    },
-    {
-      name: "raw color (use semantic variables)",
-      test: (u) =>
-        /^(bg|text|border|ring|outline|fill|stroke|divide|from|via|to)-(white|black|(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)-\d+)(\/\d+)?$/.test(
+const RULES: readonly { name: string; test: (utility: string) => boolean }[] = [
+  {
+    name: "weight (DESIGN.md: 400 and 500 only)",
+    test: (u) => /^font-(semibold|bold|extrabold|black)$/.test(u),
+  },
+  {
+    name: "heading font (use WorkspaceTitle, SectionTitle or CardTitle)",
+    test: (u) => u === "font-heading",
+  },
+  {
+    name: "text size above lg (use WorkspaceTitle or AmountFigure)",
+    test: (u) => /^text-(xl|[2-9]xl|\[)/.test(u),
+  },
+  {
+    name: "letter spacing or line height (owned by components)",
+    test: (u) => /^(tracking|leading)-/.test(u),
+  },
+  {
+    name: "radius (inherit it; rounded-full and rounded-none only)",
+    test: (u) => /^rounded(-|$)/.test(u) && !/^rounded-(full|none)$/.test(u),
+  },
+  {
+    name: "shadow (elevation comes from the component)",
+    test: (u) => /^shadow(-|$)/.test(u) && u !== "shadow-none",
+  },
+  {
+    name: "spacing off the 1/2/3/4/6 scale",
+    test: (u) => {
+      const match =
+        /^(gap-x|gap-y|space-x|space-y|gap|px|py|pt|pb|ps|pe|pl|pr|p|mx|my|mt|mb|ms|me|ml|mr|m)-(.+)$/.exec(
           u
-        ) || /^(bg|text|border|ring|outline|fill|stroke)-\[(#|rgb|hsl|oklch)/.test(u),
+        )
+      if (!match) return false
+      const [, property, step] = match
+      // Ids and words such as `p-name` are not spacing utilities.
+      if (!/^(\d+(\.\d+)?|px|auto|\[.+\])$/.test(step!)) return false
+      if (["0", "px", "1", "2", "3", "4", "6", "auto"].includes(step!))
+        return false
+      // Optical alignment of an icon with the first line of text.
+      return !(property === "mt" && step === "0.5")
     },
-  ]
+  },
+  {
+    name: "raw color (use semantic variables)",
+    test: (u) =>
+      /^(bg|text|border|ring|outline|fill|stroke|divide|from|via|to)-(white|black|(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)-\d+)(\/\d+)?$/.test(
+        u
+      ) ||
+      /^(bg|text|border|ring|outline|fill|stroke)-\[(#|rgb|hsl|oklch)/.test(u),
+  },
+]
 
 /** `file` is relative to `src/`; `utility` is the token without variants. */
 const EXCEPTIONS: readonly { file: string; utility: string; reason: string }[] =
@@ -81,7 +83,20 @@ const EXCEPTIONS: readonly { file: string; utility: string; reason: string }[] =
     {
       file: "features/sell/identifier-camera-scanner.tsx",
       utility: "rounded-lg",
-      reason: "Video frame and aiming frame match the receipt-code chip radius.",
+      reason:
+        "Video frame and aiming frame match the receipt-code chip radius.",
+    },
+    {
+      file: "features/quotes/quotes-browser.tsx",
+      utility: "me-9",
+      reason:
+        "Header clears the rows' icon-sm Actions button plus gap-1 (2.25rem).",
+    },
+    {
+      file: "features/devices/devices-workspace.tsx",
+      utility: "ps-12",
+      reason:
+        "Phone rows indent detail lines past the sm IconTile plus gap-3 (3rem).",
     },
   ]
 
@@ -118,15 +133,17 @@ function baseUtility(token: string): string {
   return token.slice(start).replace(/^!/, "").replace(/^-/, "")
 }
 
+/** Class lists only: a literal with a capitalised word is copy, not classes. */
 function classTokens(source: string): string[] {
   const literals = source.match(/"[^"\n]*"|'[^'\n]*'|`[^`]*`/g) ?? []
-  return literals.flatMap((literal) =>
-    literal
+  return literals.flatMap((literal) => {
+    const tokens = literal
       .slice(1, -1)
       .replace(/\$\{[^}]*\}/g, " ")
       .split(/\s+/)
       .filter(Boolean)
-  )
+    return tokens.some((token) => /^[A-Z]/.test(token)) ? [] : tokens
+  })
 }
 
 describe("DESIGN.md rules in feature code", () => {

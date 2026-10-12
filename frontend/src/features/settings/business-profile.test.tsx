@@ -103,91 +103,56 @@ function renderProfile(node: ReactNode) {
   return render(<RouterProvider router={router} />)
 }
 
-function setup(onboarding = false, canConfigure = true) {
-  renderProfile(
-    <BusinessProfileSection
-      canConfigure={canConfigure}
-      onboarding={onboarding}
-    />
-  )
+function setup(canConfigure = true) {
+  renderProfile(<BusinessProfileSection canConfigure={canConfigure} />)
 }
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   sessionRuntime.adopt(null, true)
 })
 beforeEach(() => {
   sessionRuntime.adopt(sessionUser, true)
 })
-describe("saved business configuration", () => {
-  it("points to Invoices & quotes for document defaults inside Settings", async () => {
+describe("managed Shop profile", () => {
+  it("shows the profile groups and leaves document style and paper to Invoices & quotes", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => json(configuration))
     )
-    const open = vi.fn()
-    renderProfile(
-      <BusinessProfileSection canConfigure onOpenDocumentSettings={open} />
-    )
-    const user = userEvent.setup()
-    await user.click(
-      await screen.findByRole("button", { name: "Invoices & quotes" })
-    )
-    expect(open).toHaveBeenCalledOnce()
-    expect(screen.queryByLabelText("Default document style")).toBeNull()
+    setup()
+    expect(
+      await screen.findByRole("group", { name: "Logo and name" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Shop profile", level: 1 })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("group", { name: "Contact details" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("group", { name: "How it looks on documents" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("region", { name: "Example invoice" })
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText("Default style")).toBeNull()
     expect(screen.queryByLabelText("Default paper")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Invoices & quotes" })
+    ).toBeNull()
   })
   it("does not request configuration without the admin capability", async () => {
     const fetch = vi.fn()
     vi.stubGlobal("fetch", fetch)
-    setup(false, false)
+    setup(false)
     expect(await screen.findByText("Owner access needed")).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Shop profile", level: 1 })
+    ).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
-  it("saves exact versioned fields with optional email and a server completion marker", async () => {
-    const bodies: Record<string, unknown>[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (path: string, options: RequestInit) => {
-        if (String(path).includes("/api/auth/me")) return json(sessionUser)
-        if (options.method === "GET") return json(configuration)
-        const body = JSON.parse(options.body as string)
-        bodies.push(body)
-        return json({
-          ...configuration,
-          settings: {
-            ...configuration.settings,
-            ...body.settings,
-            configuration_version: 4,
-            onboarding_completed_at: "2026-10-02T01:00:00Z",
-          },
-        })
-      })
-    )
-    setup(true)
-    const user = userEvent.setup()
-    await user.clear(await screen.findByLabelText("Shop name"))
-    await user.type(screen.getByLabelText("Shop name"), "A business")
-    await user.selectOptions(
-      screen.getByLabelText("Default document style"),
-      "detailed"
-    )
-    await user.click(
-      screen.getByRole("button", { name: "Save and finish shop setup" })
-    )
-    await screen.findByText(/Shop details saved and setup marked complete/)
-    await waitFor(() => expect(sessionReads()).toBe(1))
-    expect(bodies).toHaveLength(1)
-    expect(bodies[0]).toMatchObject({
-      expected_version: 3,
-      idempotency_key: expect.any(String),
-      settings: {
-        shop_name: "A business",
-        business_email: "",
-        document_template_default: "detailed",
-      },
-    })
-  })
-  it("retains proposed fields on conflict until the latest saved version is explicitly reviewed", async () => {
+  it("retains a proposed name on conflict until the latest saved version is explicitly reviewed", async () => {
     let current = configuration
     const bodies: Record<string, unknown>[] = []
     vi.stubGlobal(
@@ -212,32 +177,31 @@ describe("saved business configuration", () => {
     const user = userEvent.setup()
     await user.clear(await screen.findByLabelText("Shop name"))
     await user.type(screen.getByLabelText("Shop name"), "Proposed business")
-    await user.click(screen.getByRole("button", { name: "Save shop details" }))
-    await screen.findByRole("button", {
-      name: "Load latest profile for review",
-    })
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await screen.findByRole("button", { name: "Load latest details" })
     expect(screen.getByLabelText("Shop name")).toHaveValue("Proposed business")
-    expect(
-      screen.getByRole("button", { name: "Save shop details" })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
     current = {
       ...configuration,
       settings: {
         ...configuration.settings,
         shop_name: "Other admin's name",
+        // A field this person never touched.
+        business_phone: "+974 4444 0000",
         configuration_version: 4,
       },
     }
     await user.click(
-      screen.getByRole("button", { name: "Load latest profile for review" })
+      screen.getByRole("button", { name: "Load latest details" })
     )
     await screen.findByText("Currently saved: Other admin's name")
     expect(screen.getByLabelText("Shop name")).toHaveValue("Proposed business")
-    await user.click(screen.getByRole("button", { name: "Save shop details" }))
-    await screen.findByRole("button", {
-      name: "Load latest profile for review",
-    })
+    // The untouched phone takes their value instead of reverting it.
+    expect(screen.getByLabelText("Phone")).toHaveValue("+974 4444 0000")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await screen.findByRole("button", { name: "Load latest details" })
     expect(bodies[1]?.expected_version).toBe(4)
+    expect(bodies[1]?.settings).toEqual({ shop_name: "Proposed business" })
     expect(bodies[1]?.idempotency_key).not.toBe(bodies[0]?.idempotency_key)
     await waitFor(() => expect(sessionReads()).toBe(1))
   })
@@ -252,28 +216,87 @@ describe("saved business configuration", () => {
         if (bodies.length === 1) throw new TypeError("lost response")
         return json({
           ...configuration,
-          settings: { ...configuration.settings, configuration_version: 4 },
+          settings: {
+            ...configuration.settings,
+            business_phone: "+974 4400 0000",
+            configuration_version: 4,
+          },
         })
       })
     )
     setup()
     const user = userEvent.setup()
-    await screen.findByLabelText("Shop name")
-    await user.click(screen.getByRole("button", { name: "Save shop details" }))
-    await screen.findByRole("button", {
-      name: "Try again",
-    })
-    expect(screen.getByLabelText("Shop name")).toBeDisabled()
-    await user.click(screen.getByRole("button", { name: "Try again" }))
-    await screen.findByText(
-      /Shop details saved. Invoices and quotes already saved or sent/
+    await user.type(await screen.findByLabelText("Phone"), "+974 4400 0000")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await screen.findByRole("button", { name: "Try again" })
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Shop profile was not saved. We couldn't confirm this was saved. Try again — it won't be saved twice."
     )
+    expect(screen.getByLabelText("Phone")).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    await screen.findByText(/Shop profile saved. New invoices, quotes/)
     expect(bodies[1]).toBe(bodies[0])
     expect(sessionReads()).toBe(0)
   })
+  it("adopts the logo's new version so the next profile save is not refused", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview")
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined)
+    const bodies: { path: string; body: Record<string, unknown> }[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, options: RequestInit) => {
+        if (String(path).includes("/api/auth/me")) return json(sessionUser)
+        if (options.method === "GET") return json(configuration)
+        const body = JSON.parse(options.body as string)
+        bodies.push({ path: String(path), body })
+        if (String(path).endsWith("/api/settings/logo"))
+          return json({
+            ...configuration.settings,
+            logo: {
+              asset_id: "asset-1",
+              sha256: "abc123",
+              mime: "image/png",
+              byte_size: 2048,
+              width: 400,
+              height: 120,
+              uploaded_at: "2026-10-08T00:00:00Z",
+            },
+            configuration_version: 4,
+          })
+        return json({
+          ...configuration,
+          settings: {
+            ...configuration.settings,
+            ...body.settings,
+            configuration_version: 5,
+          },
+        })
+      })
+    )
+    setup()
+    const user = userEvent.setup()
+    await user.upload(
+      await screen.findByLabelText("Choose an image"),
+      new File([new Uint8Array([137, 80, 78, 71])], "logo.png", {
+        type: "image/png",
+      })
+    )
+    expect(await screen.findByAltText("Current logo")).toHaveAttribute(
+      "src",
+      "/api/settings/logo?v=abc123"
+    )
+    await user.type(screen.getByLabelText("Phone"), "4400")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(bodies).toHaveLength(2))
+    expect(bodies[0]?.body.expected_version).toBe(3)
+    expect(bodies[1]?.body).toMatchObject({
+      expected_version: 4,
+      settings: { business_phone: "4400" },
+    })
+  })
 })
 
-describe("settings business profile cards", () => {
+describe("managed Shop profile save bar", () => {
   function setupCards() {
     const bodies: Record<string, unknown>[] = []
     let settings = configuration.settings
@@ -296,51 +319,47 @@ describe("settings business profile cards", () => {
         return json({ ...configuration, settings })
       })
     )
-    renderProfile(
-      <BusinessProfileSection canConfigure onOpenDocumentSettings={() => {}} />
-    )
+    renderProfile(<BusinessProfileSection canConfigure />)
     return { bodies, user: userEvent.setup() }
   }
 
-  it("saves the name and contact cards separately with only their fields", async () => {
+  it("saves the name and contact details together in one command", async () => {
     const { bodies, user } = setupCards()
     const name = await screen.findByLabelText("Shop name")
-    expect(
-      screen.getByRole("button", { name: "Save shop name" })
-    ).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
 
     await user.clear(name)
     await user.type(name, "New business name")
-    await user.click(screen.getByRole("button", { name: "Save shop name" }))
-    await screen.findByText(
-      /Shop details saved. Invoices and quotes already saved or sent/
-    )
+    await user.type(screen.getByLabelText("Phone"), "+974 4400 0000")
+    expect(screen.getByText("2 unsaved changes")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await screen.findByText(/Shop profile saved. New invoices, quotes/)
     await waitFor(() => expect(sessionReads()).toBe(1))
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).toMatchObject({
       expected_version: 3,
       idempotency_key: expect.any(String),
-      settings: { shop_name: "New business name" },
+      settings: {
+        shop_name: "New business name",
+        business_phone: "+974 4400 0000",
+      },
     })
     expect(Object.keys(bodies[0].settings as object).sort()).toEqual([
+      "business_phone",
       "shop_name",
     ])
 
-    const phone = screen.getByLabelText("Shop phone (optional)")
-    await user.type(phone, "+974 4400 0000")
-    await user.click(
-      screen.getByRole("button", { name: "Save contact details" })
-    )
+    await user.type(screen.getByLabelText("Email"), "shop@example.test")
+    await user.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(bodies).toHaveLength(2))
     expect(bodies[1]).toMatchObject({
       expected_version: 4,
-      idempotency_key: expect.any(String),
-      settings: { business_phone: "+974 4400 0000" },
+      settings: { business_email: "shop@example.test" },
     })
-    expect(Object.keys(bodies[1].settings as object).sort()).toEqual([
-      "business_phone",
+    expect(Object.keys(bodies[1].settings as object)).toEqual([
+      "business_email",
     ])
-    expect(sessionReads()).toBe(1)
+    expect(bodies[1]?.idempotency_key).not.toBe(bodies[0]?.idempotency_key)
   })
 
   it("rejects business names longer than 120 bytes before sending", async () => {
@@ -349,102 +368,70 @@ describe("settings business profile cards", () => {
     // 41 Arabic presentation letters encode as 123 UTF-8 bytes.
     await user.clear(name)
     await user.type(name, "ﻡ".repeat(41))
-    await user.click(screen.getByRole("button", { name: "Save shop name" }))
     expect(
       screen.getByText(
         "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
       )
     ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    expect(name).toHaveFocus()
     expect(bodies).toHaveLength(0)
     expect(sessionReads()).toBe(0)
   })
 
-  it("retries the identical uncertain name command after a reload made the draft match", async () => {
-    let current = configuration
+  it("keeps an uncertain command for retry until it is discarded", async () => {
     const bodies: string[] = []
     vi.stubGlobal(
       "fetch",
       vi.fn(async (path: string, options: RequestInit) => {
         if (String(path).includes("/api/auth/me")) return json(sessionUser)
-        if (options.method === "GET") return json(current)
+        if (options.method === "GET") return json(configuration)
         bodies.push(options.body as string)
-        // First name save loses its response; the contact save conflicts.
         if (bodies.length === 1) throw new TypeError("lost response")
-        if (bodies.length === 2)
-          return json(
-            {
-              error: {
-                code: "version_conflict",
-                message: "Changed",
-                details: { current_version: 4 },
-              },
-            },
-            409
-          )
-        const retry = JSON.parse(bodies[bodies.length - 1]) as {
+        const body = JSON.parse(options.body as string) as {
           settings: Record<string, unknown>
         }
         return json({
           ...configuration,
           settings: {
             ...configuration.settings,
-            ...retry.settings,
-            configuration_version: 5,
+            ...body.settings,
+            configuration_version: 4,
           },
         })
       })
     )
-    renderProfile(
-      <BusinessProfileSection canConfigure onOpenDocumentSettings={() => {}} />
-    )
+    renderProfile(<BusinessProfileSection canConfigure />)
     const user = userEvent.setup()
     const name = await screen.findByLabelText("Shop name")
     await user.clear(name)
-    await user.type(name, "Committed name")
-    await user.click(screen.getByRole("button", { name: "Save shop name" }))
-    await screen.findByRole("button", {
-      name: "Try again",
-    })
+    await user.type(name, "Uncertain name")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    // The save bar offers the same command again; the fields stay frozen.
+    expect(
+      await screen.findByRole("button", { name: "Try again" })
+    ).toBeEnabled()
+    expect(screen.getByText("1 unsaved change")).toBeInTheDocument()
+    expect(name).toBeDisabled()
 
-    await user.type(
-      screen.getByLabelText("Shop phone (optional)"),
-      "+974 4400 0000"
+    // Discard drops the retained command; the next save is a new command.
+    await user.click(screen.getByRole("button", { name: "Discard" }))
+    expect(name).toBeEnabled()
+    expect(name).toHaveValue("A shop")
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+    await user.clear(name)
+    await user.type(name, "Second name")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await screen.findByText(/Shop profile saved. New invoices, quotes/)
+    expect(bodies).toHaveLength(2)
+    const [first, second] = bodies.map(
+      (body) =>
+        JSON.parse(body) as {
+          idempotency_key: string
+          settings: Record<string, unknown>
+        }
     )
-    await user.click(
-      screen.getByRole("button", { name: "Save contact details" })
-    )
-    await screen.findByRole("button", {
-      name: "Load latest profile for review",
-    })
-
-    // The uncertain name save had committed server-side before the reload.
-    current = {
-      ...configuration,
-      settings: {
-        ...configuration.settings,
-        shop_name: "Committed name",
-        configuration_version: 4,
-      },
-    }
-    await user.click(
-      screen.getByRole("button", { name: "Load latest profile for review" })
-    )
-    // The reload landed: the contact card shows the review notice while the
-    // name draft now matches the committed saved value.
-    await screen.findByText(/Latest saved details loaded/)
-    expect(screen.getByLabelText("Shop name")).toHaveValue("Committed name")
-    // The draft now matches the saved value, but Retry resubmits the
-    // retained command with its original idempotency key.
-    const retry = screen.getByRole("button", {
-      name: "Try again",
-    })
-    expect(retry).toBeEnabled()
-    await user.click(retry)
-    await screen.findByText(
-      /Shop details saved. Invoices and quotes already saved or sent/
-    )
-    expect(bodies).toHaveLength(3)
-    expect(bodies[2]).toBe(bodies[0])
-    await waitFor(() => expect(sessionReads()).toBe(1))
+    expect(second?.settings).toEqual({ shop_name: "Second name" })
+    expect(second?.idempotency_key).not.toBe(first?.idempotency_key)
   })
 })

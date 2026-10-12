@@ -1,5 +1,6 @@
 import type { DocumentActionGroup } from "@/lib/document-actions"
 import type { PaymentState } from "@/lib/document-status"
+import { can, type PermissionKey } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import type { DocumentView, FulfillmentWorkspace, Role } from "@/lib/types"
 import {
@@ -60,6 +61,23 @@ export type InvoiceActionContext = {
 
 export const NO_CUSTOMER_ACCOUNT = "No customer account on this invoice"
 
+/** Whether the person has a per-person permission (role default or owner change). */
+function allows(
+  context: Pick<InvoiceActionContext, "role" | "capabilities">,
+  key: PermissionKey
+): boolean {
+  if (!context.role) return false
+  return can(
+    {
+      role: context.role,
+      capabilities: context.capabilities
+        ? [...context.capabilities]
+        : undefined,
+    },
+    key
+  )
+}
+
 /** True when the invoice is reversed by status or by its after-sales record. */
 export function invoiceIsReversed(
   document: Pick<DocumentView, "status">,
@@ -111,7 +129,7 @@ export function allowanceEligibilityReason(
   return null
 }
 
-/** True when the role may see and use the allowance credit workflow. */
+/** True when the person may see and use the allowance credit workflow. */
 export function canIssueAllowanceCredits(
   role: Role | null,
   capabilities?: readonly string[]
@@ -119,7 +137,7 @@ export function canIssueAllowanceCredits(
   return Boolean(
     role &&
     isBooksRole(role) &&
-    (capabilities?.includes("correction_issue") ?? true)
+    allows({ role, capabilities }, "correction_issue")
   )
 }
 
@@ -128,11 +146,13 @@ export function reverseInvoiceReason(
   document: Pick<DocumentView, "sales_work_item_id">,
   context: Pick<
     InvoiceActionContext,
-    "role" | "reversed" | "fulfillment" | "appliedToBalance"
+    "role" | "capabilities" | "reversed" | "fulfillment" | "appliedToBalance"
   >
 ): string | null {
   if (!context.role || !isBooksRole(context.role))
     return "Only owner or accountant can cancel an invoice"
+  if (!allows(context, "document_reverse"))
+    return "You do not have permission to cancel invoices"
   if (context.reversed) return "This invoice is already cancelled"
   if (document.sales_work_item_id)
     return "Made from a sales order — use a return"
@@ -158,11 +178,11 @@ export function reminderReason(
   document: Pick<DocumentView, "status">,
   context: Pick<
     InvoiceActionContext,
-    "capabilities" | "reversed" | "paymentState"
+    "role" | "capabilities" | "reversed" | "paymentState"
   >
 ): string | null {
-  if (!context.capabilities?.includes("delivery_request"))
-    return "Your role cannot send reminders"
+  if (!allows(context, "delivery_request"))
+    return "You do not have permission to send reminders"
   if (context.reversed) return "Cancelled invoices take no reminders"
   if (document.status !== "posted")
     return "Drafts can't take reminders. Save the invoice first."
@@ -185,10 +205,10 @@ export function reminderReason(
 /** Why a public link cannot be created for this invoice, or null when it can. */
 export function shareLinkReason(
   document: Pick<DocumentView, "status" | "render_document">,
-  context: Pick<InvoiceActionContext, "capabilities" | "reversed">
+  context: Pick<InvoiceActionContext, "role" | "capabilities" | "reversed">
 ): string | null {
-  if (!context.capabilities?.includes("delivery_request"))
-    return "Your role cannot share invoice links"
+  if (!allows(context, "delivery_request"))
+    return "You do not have permission to share invoice links"
   if (context.reversed) return "Cancelled invoices cannot be shared"
   if (document.status !== "posted")
     return "Drafts can't be shared. Save the invoice first."
@@ -211,11 +231,13 @@ export function invoiceActions(
 ): DocumentActionGroup[] {
   const { handlers, reversed } = context
   const partyId = document.party_id
-  const returnReason = reversed
-    ? "Cancelled invoices cannot be returned"
-    : document.status !== "posted"
-      ? "Drafts can't be returned. Save the invoice first."
-      : null
+  const returnReason = !allows(context, "sale_return")
+    ? "You do not have permission to take returns"
+    : reversed
+      ? "Cancelled invoices cannot be returned"
+      : document.status !== "posted"
+        ? "Drafts can't be returned. Save the invoice first."
+        : null
   const allowanceReason = canIssueAllowanceCredits(
     context.role,
     context.capabilities
@@ -227,10 +249,15 @@ export function invoiceActions(
           ? "Credit notes unavailable"
           : null))
     : context.role && isBooksRole(context.role)
-      ? "Your role cannot give credit notes"
+      ? "You do not have permission to give credit notes"
       : "Only owner or accountant can give credit notes"
-  const emailReason = !context.capabilities?.includes("delivery_request")
-    ? "Your role cannot email documents"
+  const paymentReason = !allows(context, "customer_payment_record")
+    ? "You do not have permission to record customer payments"
+    : partyId
+      ? null
+      : NO_CUSTOMER_ACCOUNT
+  const emailReason = !allows(context, "delivery_request")
+    ? "You do not have permission to email documents"
     : !document.render_document || !document.render_document_sha256
       ? "This invoice could not be loaded. Reload, then email again."
       : null
@@ -242,8 +269,11 @@ export function invoiceActions(
         {
           id: "record-payment",
           label: "Take payment",
-          link: partyId ? recordPaymentLinkElement(partyId) : undefined,
-          disabledReason: partyId ? undefined : NO_CUSTOMER_ACCOUNT,
+          link:
+            partyId && paymentReason === null
+              ? recordPaymentLinkElement(partyId)
+              : undefined,
+          disabledReason: reason(paymentReason),
         },
       ],
     },

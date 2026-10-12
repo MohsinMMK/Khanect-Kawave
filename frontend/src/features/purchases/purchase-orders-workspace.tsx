@@ -1,6 +1,9 @@
 import { sessionRuntime } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import {
+  CenteredWorkspaceHeader,
+  SectionTitle,
+} from "@/components/workspace-heading"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
@@ -65,7 +68,9 @@ import {
   updatePurchaseOrder,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { QuickPartySheet } from "@/features/parties/quick-party-sheet"
+import { PartyCreateSheet } from "@/features/parties/party-create-sheet"
+import { AddItemSheet } from "@/features/catalog/add-item-flow"
+import { ReceivedLabels } from "@/features/catalog/received-labels"
 import { ApiRequestError } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import {
@@ -81,6 +86,7 @@ import {
   subMoney,
 } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
+import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import {
   buildSettlements,
@@ -101,6 +107,8 @@ import { PurchaseOrderBrowser } from "./purchase-order-browser"
 import { PurchaseWorkflowHeader } from "./purchase-workflow-header"
 
 type DraftLine = PurchaseOrderLineWrite & { local_id: string }
+/** Labels to offer after a receipt: one per device, or per unit entered. */
+type ReceivedCount = { variantId: string; count: number }
 type ReceiptDeviceDraft = {
   local_id: string
   condition: "new" | "used" | "refurbished"
@@ -182,7 +190,13 @@ export function PurchaseOrdersWorkspace({
 }) {
   const { user } = useAuth()
   const navigate = useNavigate()
+  // Reading orders and reorder planning follow the role; creating, editing,
+  // confirming, cancelling and receiving orders follow the per-person
+  // purchase permission.
   const canWrite = user ? isBooksRole(user.role) : false
+  const canRecord = can(user, "purchase_record")
+  const canAddParty = can(user, "party_write")
+  const canAddItem = can(user, "catalog_write")
   const queryClient = useQueryClient()
   const createKey = useIdempotencyKey("purchase-order")
   const createHandledRef = useRef(false)
@@ -196,6 +210,12 @@ export function PurchaseOrdersWorkspace({
   const [selected, setSelected] = useState<PurchaseOrder | null>(null)
   const [supplierId, setSupplierId] = useState("")
   const [quickSupplierOpen, setQuickSupplierOpen] = useState(false)
+  const [newItemOpen, setNewItemOpen] = useState(false)
+  const [receiptLabels, setReceiptLabels] = useState<{
+    orderId: string
+    counts: ReceivedCount[]
+  } | null>(null)
+  const [newItemKey, setNewItemKey] = useState(0)
   const [supplierReference, setSupplierReference] = useState("")
   const [memo, setMemo] = useState("")
   const [lines, setLines] = useState<DraftLine[]>([blankLine()])
@@ -336,7 +356,7 @@ export function PurchaseOrdersWorkspace({
       createHandledRef.current = false
       return
     }
-    if (!canWrite || createHandledRef.current) return
+    if (!canRecord || createHandledRef.current) return
     createHandledRef.current = true
     setEditing(null)
     setLastSavedOrder(null)
@@ -351,7 +371,7 @@ export function PurchaseOrdersWorkspace({
       search: { create: undefined },
       replace: true,
     })
-  }, [canWrite, createRequested, navigate, saveMutation])
+  }, [canRecord, createRequested, navigate, saveMutation])
 
   if (!canWrite) {
     return (
@@ -444,7 +464,7 @@ export function PurchaseOrdersWorkspace({
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <QuickPartySheet
+      <PartyCreateSheet
         open={quickSupplierOpen}
         onOpenChange={setQuickSupplierOpen}
         origin="purchase"
@@ -452,6 +472,32 @@ export function PurchaseOrdersWorkspace({
         existingParties={parties.data ?? []}
         onSelected={setSupplierId}
       />
+      {/* Mounted on first use; each New item starts a fresh sheet. */}
+      {newItemKey > 0 ? (
+        <AddItemSheet
+          key={newItemKey}
+          purpose="purchase"
+          open={newItemOpen}
+          onOpenChange={setNewItemOpen}
+          onSaved={({ variant }) =>
+            // Fill the first empty line, or add one for the new item.
+            setLines((current) => {
+              const empty = current.find((line) => !line.variant_id)
+              return empty
+                ? current.map((line) =>
+                    line.local_id === empty.local_id
+                      ? {
+                          ...line,
+                          variant_id: variant.id,
+                          pack_version_id: undefined,
+                        }
+                      : line
+                  )
+                : [...current, { ...blankLine(), variant_id: variant.id }]
+            })
+          }
+        />
+      ) : null}
       {mode === "list" ? (
         <CenteredWorkspaceHeader
           title="Purchase orders"
@@ -493,21 +539,23 @@ export function PurchaseOrdersWorkspace({
                   </DropdownMenuGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <Button
-                type="button"
-                aria-label="New purchase order"
-                size="header-action"
-                className="hidden md:inline-flex"
-                onClick={beginNew}
-              >
-                <HugeiconsIcon
-                  icon={Add01Icon}
-                  className="hidden xl:block"
-                  aria-hidden="true"
-                />
-                <span className="xl:hidden">New</span>
-                <span className="hidden xl:inline">New purchase order</span>
-              </Button>
+              {canRecord ? (
+                <Button
+                  type="button"
+                  aria-label="New purchase order"
+                  size="header-action"
+                  className="hidden md:inline-flex"
+                  onClick={beginNew}
+                >
+                  <HugeiconsIcon
+                    icon={Add01Icon}
+                    className="hidden xl:block"
+                    aria-hidden="true"
+                  />
+                  <span className="xl:hidden">New</span>
+                  <span className="hidden xl:inline">New purchase order</span>
+                </Button>
+              ) : null}
             </div>
           }
         />
@@ -540,7 +588,12 @@ export function PurchaseOrdersWorkspace({
         />
       )}
       {mode === "list" ? (
-        <p className="hidden rounded-lg bg-primary/5 px-4 py-2.5 text-sm text-foreground/80 md:block">
+        <RecordPanel
+          render={<p />}
+          variant="muted"
+          padding="row"
+          className="hidden text-foreground/80 md:block"
+        >
           Confirming an order does not change stock. Receiving adds the stock
           and creates a linked purchase.{" "}
           <Link
@@ -549,9 +602,14 @@ export function PurchaseOrdersWorkspace({
           >
             View purchases
           </Link>
-        </p>
+        </RecordPanel>
       ) : mode === "edit" || mode === "receive" ? (
-        <p className="rounded-lg bg-primary/5 px-4 py-2.5 text-sm text-foreground/80">
+        <RecordPanel
+          render={<p />}
+          variant="muted"
+          padding="row"
+          className="text-foreground/80"
+        >
           {mode === "edit"
             ? "An order is a plan. Saving or confirming it does not add stock or money owed."
             : "Saving this receipt adds the stock and creates a linked purchase."}{" "}
@@ -561,7 +619,7 @@ export function PurchaseOrdersWorkspace({
           >
             View purchases
           </Link>
-        </p>
+        </RecordPanel>
       ) : null}
 
       {mode === "list" ? (
@@ -578,10 +636,14 @@ export function PurchaseOrdersWorkspace({
               setSelected(order)
               setMode("detail")
             }}
-            onReceive={(order) => {
-              setSelected(order)
-              setMode("receive")
-            }}
+            onReceive={
+              canRecord
+                ? (order) => {
+                    setSelected(order)
+                    setMode("receive")
+                  }
+                : undefined
+            }
           />
         </QueryGate>
       ) : null}
@@ -595,7 +657,7 @@ export function PurchaseOrdersWorkspace({
           error={reorderPlanning.error}
           onRetry={() => reorderPlanning.refetch()}
           isRetrying={reorderPlanning.isFetching}
-          onPlan={beginPlannedDraft}
+          onPlan={canRecord ? beginPlannedDraft : undefined}
         />
       ) : null}
 
@@ -604,9 +666,21 @@ export function PurchaseOrdersWorkspace({
           order={selected}
           pending={cancelMutation.isPending}
           error={cancelMutation.error}
-          onEdit={() => beginEdit(selected)}
-          onCancel={() => cancelMutation.mutate(selected)}
-          onReceive={() => setMode("receive")}
+          onEdit={canRecord ? () => beginEdit(selected) : undefined}
+          onCancel={
+            canRecord ? () => cancelMutation.mutate(selected) : undefined
+          }
+          onReceive={canRecord ? () => setMode("receive") : undefined}
+        />
+      ) : null}
+      {mode === "detail" &&
+      selected &&
+      receiptLabels?.orderId === selected.id ? (
+        <ReceivedLabels
+          entries={receiptLabels.counts.flatMap(({ variantId, count }) => {
+            const variant = variantById.get(variantId)
+            return variant ? [{ variant, count }] : []
+          })}
         />
       ) : null}
 
@@ -614,7 +688,8 @@ export function PurchaseOrdersWorkspace({
         <ReceiptFlow
           key={`${selected.id}-${selected.version}`}
           order={selected}
-          onPosted={(order) => {
+          onPosted={(order, received) => {
+            setReceiptLabels({ orderId: order.id, counts: received })
             setSelected(order)
             setEditing(null)
             setMode("detail")
@@ -669,35 +744,17 @@ export function PurchaseOrdersWorkspace({
                     disabled={parties.isPending || parties.isError}
                   />
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setQuickSupplierOpen(true)}
-                >
-                  Add supplier
-                </Button>
+                {canAddParty ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setQuickSupplierOpen(true)}
+                  >
+                    Add supplier
+                  </Button>
+                ) : null}
               </div>
             </Field>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span>Missing an item?</span>
-              <Link
-                to="/catalog"
-                search={{ create: true }}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-medium text-primary underline underline-offset-4"
-              >
-                Add it in Catalog
-              </Link>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={() => void variants.refetch()}
-              >
-                Refresh items
-              </Button>
-            </div>
             <div className="flex flex-col gap-3">
               {lines.map((line, index) => {
                 const variant = variantById.get(line.variant_id)
@@ -862,18 +919,40 @@ export function PurchaseOrdersWorkspace({
                   </RecordPanel>
                 )
               })}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setLines((current) => [...current, blankLine()])}
-              >
-                Add line
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    setLines((current) => [...current, blankLine()])
+                  }
+                >
+                  Add line
+                </Button>
+                {canAddItem ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setNewItemKey((value) => value + 1)
+                      setNewItemOpen(true)
+                    }}
+                  >
+                    <HugeiconsIcon
+                      icon={Add01Icon}
+                      data-icon="inline-start"
+                      aria-hidden="true"
+                    />
+                    New item
+                  </Button>
+                ) : null}
+              </div>
             </div>
-            <details
+            <RecordPanel
               key={editing?.id ?? "new"}
-              className="max-w-xl rounded-lg border px-4 py-3"
-              open={Boolean(supplierReference || memo)}
+              render={<details open={Boolean(supplierReference || memo)} />}
+              padding="row"
+              className="max-w-xl"
             >
               <summary className="cursor-pointer text-sm font-medium">
                 Reference and notes (optional)
@@ -904,7 +983,7 @@ export function PurchaseOrdersWorkspace({
                   />
                 </Field>
               </div>
-            </details>
+            </RecordPanel>
           </StepPanel>
           <StepPanel step={1}>
             <OrderReview
@@ -972,7 +1051,8 @@ function ReorderPlanning({
   error: Error | null
   onRetry: () => unknown
   isRetrying: boolean
-  onPlan: (suggestion: ReorderSuggestion) => void
+  /** Absent when the person may not record purchases. */
+  onPlan?: (suggestion: ReorderSuggestion) => void
 }) {
   const queryClient = useQueryClient()
   const [variantId, setVariantId] = useState("")
@@ -1030,7 +1110,7 @@ function ReorderPlanning({
   })
 
   return (
-    <section className="flex flex-col gap-5" aria-label="Reorder suggestions">
+    <section className="flex flex-col gap-6" aria-label="Reorder suggestions">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-sm text-muted-foreground">
           Suggestions use the stock you have now and confirmed orders still to
@@ -1057,7 +1137,7 @@ function ReorderPlanning({
           spacing="default"
         >
           <div>
-            <h3 className="font-semibold">Reorder rule</h3>
+            <h3 className="font-medium">Reorder rule</h3>
             <p className="text-sm text-muted-foreground">
               Limits are counted in units and can have up to four decimals. A
               plan uses a pack only when its exact size is known.
@@ -1245,7 +1325,7 @@ function ReorderPlanning({
                       <span
                         className={
                           item.needs_reorder
-                            ? "font-semibold text-foreground"
+                            ? "font-medium text-foreground"
                             : "text-muted-foreground"
                         }
                       >
@@ -1268,7 +1348,7 @@ function ReorderPlanning({
                     >
                       Configure
                     </Button>
-                    {item.needs_reorder && item.item_eligible ? (
+                    {onPlan && item.needs_reorder && item.item_eligible ? (
                       <Button
                         type="button"
                         size="sm"
@@ -1321,7 +1401,7 @@ function ReorderPlanning({
                     </div>
                     <div>
                       <dt className="text-muted-foreground">Suggested</dt>
-                      <dd className="font-semibold">
+                      <dd className="font-medium">
                         {displayQuantity(item.suggested_quantity)}
                         {item.suggested_transaction_quantity &&
                         item.active_pack_symbol
@@ -1344,7 +1424,7 @@ function ReorderPlanning({
                     >
                       Configure
                     </Button>
-                    {item.needs_reorder && item.item_eligible ? (
+                    {onPlan && item.needs_reorder && item.item_eligible ? (
                       <Button
                         type="button"
                         size="sm"
@@ -1445,7 +1525,7 @@ function OrderReview({
           ]}
         />
       </RecordPanel>
-      <div className="flex justify-between border-y-2 py-3 font-semibold">
+      <div className="flex justify-between border-y-2 py-3 font-medium">
         <span>Order total</span>
         <MoneyText value={total} />
       </div>
@@ -1464,21 +1544,20 @@ function OrderDetail({
   order: PurchaseOrder
   pending: boolean
   error: unknown
-  onEdit: () => void
-  onCancel: () => void
-  onReceive: () => void
+  /** Each action is absent when the person may not record purchases. */
+  onEdit?: () => void
+  onCancel?: () => void
+  onReceive?: () => void
 }) {
   const canReceive =
     order.status === "confirmed" && order.receipt_status !== "fully_received"
   const canCancel = order.status !== "cancelled" && order.receipts.length === 0
   return (
-    <section className="flex flex-col gap-5">
+    <section className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-heading text-xl font-semibold">
-              {order.supplier_name}
-            </h2>
+            <SectionTitle level={2}>{order.supplier_name}</SectionTitle>
             <Badge variant="outline">{orderStatus(order.status)}</Badge>
             {order.status === "confirmed" ? (
               <Badge variant="outline">
@@ -1496,17 +1575,17 @@ function OrderDetail({
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
-          {order.status === "draft" ? (
+          {onEdit && order.status === "draft" ? (
             <Button type="button" variant="outline" onClick={onEdit}>
               Edit draft
             </Button>
           ) : null}
-          {canReceive ? (
+          {onReceive && canReceive ? (
             <Button type="button" onClick={onReceive}>
               Receive items
             </Button>
           ) : null}
-          {canCancel ? (
+          {onCancel && canCancel ? (
             <Button
               type="button"
               variant="outline"
@@ -1605,7 +1684,7 @@ function OrderDetail({
           ]}
         />
       </RecordPanel>
-      <div className="flex justify-between border-y-2 py-3 font-semibold">
+      <div className="flex justify-between border-y-2 py-3 font-medium">
         <span>Order total</span>
         <MoneyText value={order.total} />
       </div>
@@ -1614,12 +1693,9 @@ function OrderDetail({
           className="flex flex-col gap-2"
           aria-labelledby="posted-receipts-title"
         >
-          <h3
-            id="posted-receipts-title"
-            className="font-heading text-lg font-semibold"
-          >
+          <SectionTitle level={3} id="posted-receipts-title">
             Saved receipts
-          </h3>
+          </SectionTitle>
           <RecordPanel divided>
             {order.receipts.map((receipt) => (
               <div
@@ -1682,7 +1758,7 @@ function ReceiptFlow({
   onPosted,
 }: {
   order: PurchaseOrder
-  onPosted: (order: PurchaseOrder) => void
+  onPosted: (order: PurchaseOrder, received: ReceivedCount[]) => void
 }) {
   const queryClient = useQueryClient()
   const receiptKey = useIdempotencyKey("purchase-order-receipt")
@@ -1860,7 +1936,13 @@ function ReceiptFlow({
         queryClient.invalidateQueries({ queryKey: keys.documents() }),
         queryClient.invalidateQueries({ queryKey: keys.reports.stock }),
       ])
-      onPosted(result.order)
+      onPosted(
+        result.order,
+        selectedLines.map((line) => ({
+          variantId: line.variant_id,
+          count: Math.ceil(Number(quantities[line.id] ?? "0")),
+        }))
+      )
     },
   })
 
@@ -2092,14 +2174,14 @@ function ReceiptFlow({
               {imeiError}
             </p>
           ) : null}
-          <div className="flex justify-between border-y py-3 font-semibold">
+          <div className="flex justify-between border-y py-3 font-medium">
             <span>Receipt total</span>
             <MoneyText value={receiptTotal} />
           </div>
         </div>
       </StepPanel>
       <StepPanel step={1}>
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-6">
           <FieldGroup density="compact" layout="responsive-two-column">
             <PeriodField
               id="purchase-order-receipt-period"

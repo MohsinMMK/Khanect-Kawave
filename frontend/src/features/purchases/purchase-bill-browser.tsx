@@ -7,6 +7,7 @@ import {
   TableCell,
   TableFooter,
 } from "@/components/ui/table"
+import { SectionTitle } from "@/components/workspace-heading"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { SearchField } from "@/components/search-field"
 import {
@@ -216,7 +217,8 @@ function BillReceipt({
   parties: Party[]
   relatedReturns: DocumentListRow[]
   compact: boolean
-  onReturn: (id: string) => void
+  /** Absent when the person may not record supplier returns. */
+  onReturn?: (id: string) => void
   view: string
   onViewChange: (view: string) => void
   expanded?: boolean
@@ -256,9 +258,9 @@ function BillReceipt({
               <h2 className="sr-only">{document.doc_number}</h2>
             ) : (
               <div className="flex flex-wrap items-center gap-3">
-                <h2 className="font-heading text-2xl font-semibold break-words">
+                <SectionTitle level={2} className="break-words">
                   {document.doc_number}
-                </h2>
+                </SectionTitle>
                 <StatusBadge value={document.status} />
               </div>
             )}
@@ -388,7 +390,7 @@ function BillReceipt({
                 </li>
               )
             })}
-            <li className="flex items-center justify-between gap-3 py-4 font-heading text-lg font-semibold">
+            <li className="flex items-center justify-between gap-3 py-4 text-lg font-medium">
               <span>Net total</span>
               <MoneyText value={documentTotal(document)} />
             </li>
@@ -462,10 +464,10 @@ function BillReceipt({
               </TableFooter>
             </Table>
           </div>
-          <div className="flex flex-col gap-4 border-b py-5 text-sm">
-            <h3 className="font-heading text-base font-semibold">
+          <div className="flex flex-col gap-4 border-b py-4 text-sm">
+            <SectionTitle level={3} size="sm">
               {document.doc_type === "purchase_return" ? "Refund" : "Payment"}
-            </h3>
+            </SectionTitle>
             {document.settlements.length ? (
               document.settlements.map((settlement) => (
                 <p key={settlement.id} className="flex justify-between gap-4">
@@ -497,7 +499,7 @@ function BillReceipt({
                     .filter(Boolean)
                     .join(" ") || staffLabel(line.line_kind)
                 return (
-                  <li key={line.line_no} className="py-5">
+                  <li key={line.line_no} className="py-4">
                     <p className="font-medium">{title}</p>
                     <p className="mt-1 text-xs text-foreground/70">
                       Saved with the purchase ·{" "}
@@ -539,9 +541,9 @@ function BillReceipt({
                 className="size-7"
                 aria-hidden="true"
               />
-              <h3 className="font-heading font-semibold">
+              <SectionTitle level={3} size="sm">
                 No IMEI or serial numbers saved
-              </h3>
+              </SectionTitle>
               <p className="max-w-sm text-sm text-foreground/70">
                 This purchase has no saved IMEI or serial numbers.
               </p>
@@ -603,8 +605,8 @@ function BillReceipt({
       </Tabs>
 
       {!compact ? (
-        <footer className="no-print mt-5 flex flex-col gap-3">
-          {isPurchase && document.status === "posted" ? (
+        <footer className="no-print mt-6 flex flex-col gap-3">
+          {onReturn && isPurchase && document.status === "posted" ? (
             <>
               <Button
                 size="lg"
@@ -651,7 +653,8 @@ export function PurchaseBillBrowser({
   parties: Party[]
   kind: ReaderKind
   onKindChange: (kind: ReaderKind) => void
-  onReturn: (id: string) => void
+  /** Absent when the person may not record supplier returns. */
+  onReturn?: (id: string) => void
   pending: boolean
   error: unknown
   onRetry: () => void
@@ -818,10 +821,12 @@ export function PurchaseBillBrowser({
       sortDirection,
     })
   }
-  const startReturn = (id: string) => {
-    setPreviewOpen(false)
-    onReturn(id)
-  }
+  const startReturn = onReturn
+    ? (id: string) => {
+        setPreviewOpen(false)
+        onReturn(id)
+      }
+    : undefined
   const exportCsv = () => {
     const blob = new Blob(
       [buildPurchaseBillsCsv(visible, parties, formatQatarPostedOn)],
@@ -973,9 +978,9 @@ export function PurchaseBillBrowser({
           <div className="flex flex-col gap-4">
             {datedBills.map((group, groupIndex) => (
               <section key={group.key || "undated"} aria-label={group.label}>
-                <h3 className="px-3 py-2 font-heading text-sm font-semibold">
+                <SectionTitle level={3} size="sm" className="px-3 py-2">
                   {group.label}
-                </h3>
+                </SectionTitle>
                 <ul className="divide-y">
                   {group.bills.map((bill, billIndex) => (
                     <li key={bill.id}>
@@ -1000,7 +1005,7 @@ export function PurchaseBillBrowser({
                           setReaderMode("split")
                         }}
                         className={cn(
-                          "purchase-bill-columns grid min-h-18 w-full items-center gap-3 rounded-lg px-3 py-3 text-start transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none",
+                          "purchase-bill-columns grid min-h-18 w-full items-center gap-3 px-3 py-3 text-start transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none",
                           isDesktopReader &&
                             readerMode !== "closed" &&
                             selected?.id === bill.id &&
@@ -1008,7 +1013,7 @@ export function PurchaseBillBrowser({
                         )}
                       >
                         <span className="min-w-0">
-                          <span className="block font-semibold break-words">
+                          <span className="block font-medium break-words">
                             {bill.doc_number}
                           </span>
                           <span className="mt-1 block truncate text-sm text-foreground/70">
@@ -1025,7 +1030,7 @@ export function PurchaseBillBrowser({
                         <span className="purchase-bill-count text-sm text-foreground/70">
                           {itemCountLabel(bill) ?? "—"}
                         </span>
-                        <span className="text-end text-sm font-semibold whitespace-nowrap tabular-nums">
+                        <span className="text-end text-sm font-medium whitespace-nowrap tabular-nums">
                           <MoneyText value={documentTotal(bill)} />
                         </span>
                         <HugeiconsIcon
@@ -1036,7 +1041,7 @@ export function PurchaseBillBrowser({
                       </button>
                       {kind === "purchases" &&
                       returnsByOrigin.get(bill.id)?.length ? (
-                        <ul className="ms-5 border-s ps-2">
+                        <ul className="ms-6 border-s ps-2">
                           {(returnsByOrigin.get(bill.id) ?? []).map(
                             (returned) => (
                               <li key={returned.id}>
@@ -1044,7 +1049,7 @@ export function PurchaseBillBrowser({
                                   to="/documents/$documentId"
                                   params={{ documentId: returned.id }}
                                   aria-label={`View return ${returned.doc_number}`}
-                                  className="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-3 rounded-lg px-3 py-2 text-start text-sm transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                                  className="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-3 px-3 py-2 text-start text-sm transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                                 >
                                   <span className="min-w-0">
                                     <span className="block font-medium">
@@ -1292,7 +1297,8 @@ export function PurchaseBillBrowser({
           footerPresentation="seamless"
           footer={
             <div className="flex w-full items-center gap-2">
-              {(selected.doc_type === "supplier_purchase" ||
+              {startReturn &&
+              (selected.doc_type === "supplier_purchase" ||
                 selected.doc_type === "customer_purchase") &&
               selected.status === "posted" ? (
                 <Button

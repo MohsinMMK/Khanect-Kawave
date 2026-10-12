@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
+import { SectionTitle } from "@/components/workspace-heading"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import {
   Empty,
@@ -322,9 +323,7 @@ export function LotsWorkspace() {
           errorTitle="Could not load batch settings"
         >
           <div className="flex min-w-0 flex-col gap-4">
-            <h2 className="font-heading text-lg font-semibold">
-              Item tracking
-            </h2>
+            <SectionTitle>Item tracking</SectionTitle>
             <p className="text-sm text-muted-foreground">
               Current:{" "}
               {settings.data?.lot_tracking ? "lot-tracked" : "untracked"}
@@ -460,9 +459,9 @@ export function LotsWorkspace() {
             attribute.mutate()
           }}
         >
-          <h2 className="font-heading text-lg font-semibold sm:col-span-2">
+          <SectionTitle className="sm:col-span-2">
             Assign existing stock to a batch
-          </h2>
+          </SectionTitle>
           <Field>
             <FieldLabel htmlFor="lot-attr-location_id">Location</FieldLabel>
             <AppSelect
@@ -554,7 +553,7 @@ export function LotsWorkspace() {
         errorTitle="Could not load expiry alerts"
       >
         <section className="flex min-w-0 flex-col gap-3">
-          <h2 className="font-heading text-lg font-semibold">Expiry alerts</h2>
+          <SectionTitle>Expiry alerts</SectionTitle>
           {(alerts.data ?? []).length === 0 ? (
             <Empty kind="nothing-yet" className="min-h-48">
               <EmptyHeader>

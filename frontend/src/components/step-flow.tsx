@@ -15,6 +15,7 @@ import { useStepSheetClose } from "@/hooks/use-step-sheet-close"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 import { cn } from "@/lib/utils"
+import { SectionTitle } from "@/components/workspace-heading"
 
 type Step = {
   title: string
@@ -190,14 +191,14 @@ export function StepFlow({
           </Button>
         ) : null}
         <div className="flex min-w-0 flex-1 items-center gap-1">
-          <h2
+          <SectionTitle
             ref={heading}
             id={titleId}
             tabIndex={-1}
-            className="min-w-0 font-heading text-lg font-semibold outline-none"
+            className="outline-none"
           >
             {current.title}
-          </h2>
+          </SectionTitle>
           {current.titleAction}
         </div>
         {showProgress ? (

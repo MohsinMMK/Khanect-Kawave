@@ -1,0 +1,35 @@
+import type { ComponentProps } from "react"
+import { cn } from "cn"
+
+const iconTileSizes = {
+  sm: "size-9",
+  default: "size-11",
+  lg: "size-12",
+  photo: "size-20",
+} as const
+
+/**
+ * The muted square beside a record name: a kind icon, brand initials or a
+ * product photo (DESIGN.md `icon-tile`). It matches the stock `ItemMedia`
+ * icon tile (`rounded-lg bg-muted`) for records laid out outside an `Item`.
+ * Callers may set a responsive size through `className`; the shape and tone
+ * stay here.
+ */
+export function IconTile({
+  className,
+  size = "default",
+  ...props
+}: ComponentProps<"span"> & { size?: keyof typeof iconTileSizes }) {
+  return (
+    <span
+      data-slot="icon-tile"
+      data-size={size}
+      className={cn(
+        "flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground",
+        iconTileSizes[size],
+        className
+      )}
+      {...props}
+    />
+  )
+}

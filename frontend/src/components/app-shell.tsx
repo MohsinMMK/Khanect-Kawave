@@ -6,14 +6,11 @@ import { SessionAccessGate } from "@/components/session-access"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { SaleWorkspaceProvider } from "@/features/sell/sale-workspace-provider"
 import { GettingStartedGuide } from "@/components/getting-started-guide"
-import BranchedMenu from "@/components/BranchedMenu"
 import "@/components/mobile-section-dock.css"
 import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
   useState,
+  type CSSProperties,
+  type MouseEvent,
   type ReactNode,
 } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -35,6 +32,9 @@ import {
   Moon02Icon,
   Package01Icon,
   PackageReceive01Icon,
+  PencilEdit02Icon,
+  PinIcon,
+  PinOffIcon,
   SearchIcon,
   Settings01Icon,
   Settings02Icon,
@@ -47,12 +47,20 @@ import {
   Tag01Icon,
   Task01Icon,
   UserGroupIcon,
+  UserIcon,
+  DeliveryTruck01Icon,
+  BookOpen01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { useTheme } from "@/components/theme-provider"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -61,10 +69,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Label } from "@/components/ui/label"
-import { Kbd } from "@/components/ui/kbd"
 import { requestPaletteOpen } from "@/components/command-palette/palette-bus"
-import { HelpPopper } from "@/components/ui/help-popper"
+import { Kbd } from "@/components/ui/kbd"
 import {
   Popover,
   PopoverContent,
@@ -74,12 +80,13 @@ import {
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
@@ -87,19 +94,30 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar"
-import { Switch } from "@/components/ui/switch"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { errorMessage } from "@/components/form-utils"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
 import { MONEY_ACTIONS, type MoneyActionId } from "@/features/money/money-model"
 import { usesCommandKey } from "@/features/sales-documents/use-editor-shortcuts"
-import type { SettingsSection } from "@/features/settings/settings-model"
-import { SettingsDialogContext } from "@/features/settings/settings-dialog-context"
+import {
+  SECTION_GROUP_LABELS,
+  useSettingsSections,
+} from "@/features/settings/settings-sections"
+import {
+  LANGUAGE_OPTIONS,
+  useT,
+  type MessageKey,
+  type Translate,
+} from "@/lib/i18n/i18n"
+import { useNavMemory, type NavMemoryEntry } from "@/components/nav-memory"
 import { useAuth } from "@/lib/auth"
 import { useAppearance } from "@/lib/appearance-context"
+import type { AppearanceLanguage } from "@/lib/appearance"
 import { useDirectionSetting } from "@/lib/direction-context"
 import { fetchSettings } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
+import { can } from "@/lib/permissions"
 import { canRole } from "@/lib/roles"
 import type { RetailCapabilities, Role } from "@/lib/types"
 
@@ -118,7 +136,8 @@ type AppPath =
   | "/purchases"
   | "/purchase-orders"
   | "/trade-ins"
-  | "/parties"
+  | "/customers"
+  | "/suppliers"
   | "/money"
   | "/reports"
   | "/warranties"
@@ -127,26 +146,32 @@ type AppPath =
 
 type NavDestination = {
   to: AppPath
-  label: string
+  label: MessageKey
   icon: typeof Home01Icon
   roles: Role[]
   capability?: keyof RetailCapabilities
+  /** False keeps the page out of its section's phone dock. */
+  dock?: false
 }
 
-type NavLink = NavDestination & {
-  kind: "link"
-  icon: typeof Home01Icon
-}
+type PanelId = "home" | DockSection | "settings"
 
-type NavSection = {
-  kind: "section"
-  id: string
-  label: string
+/**
+ * One rail icon and the panel it opens. `group` is a heading that folds
+ * further pages away (Stock).
+ */
+type NavPanel = {
+  id: PanelId
+  label: MessageKey
   icon: typeof Home01Icon
   items: NavDestination[]
+  group?: {
+    id: string
+    label: MessageKey
+    pinnedLabel: MessageKey
+    items: NavDestination[]
+  }
 }
-
-type NavEntry = NavLink | NavSection
 
 const ALL_ROLES: Role[] = ["owner", "accountant", "cashier"]
 const BOOKS_ROLES: Role[] = ["owner", "accountant"]
@@ -162,173 +187,284 @@ const BOOKS_WORKSPACE_HEADER_PATHS: ReadonlySet<string> = new Set([
   "/stocktakes",
   "/transfers",
 ])
-const SettingsWorkspace = lazy(() =>
-  import("@/features/settings/settings-workspace").then((module) => ({
-    default: module.SettingsWorkspace,
-  }))
-)
-const FINANCE_QUICK_ACTION_IDS = new Set<MoneyActionId>([
-  "customer-payment",
-  "customer-deposit",
-  "supplier-payment",
-  "expense",
-])
-
-const NAV_ENTRIES: NavEntry[] = [
+const FINANCE_QUICK_ACTION_LABELS: Partial<Record<MoneyActionId, MessageKey>> =
   {
-    kind: "link",
-    to: "/",
-    label: "Home",
-    roles: ALL_ROLES,
+    "customer-payment": "shell.money.customerPayment",
+    "customer-deposit": "shell.money.customerDeposit",
+    "supplier-payment": "shell.money.supplierPayment",
+    expense: "shell.money.expense",
+  }
+
+const NAV_PANELS: NavPanel[] = [
+  {
+    id: "home",
+    label: "nav.home",
     icon: Home01Icon,
+    items: [{ to: "/", label: "nav.home", icon: Home01Icon, roles: ALL_ROLES }],
   },
   {
-    kind: "section",
     id: "sales",
-    label: "Sales",
+    label: "nav.sales",
     icon: ShoppingCart01Icon,
     items: [
       {
         to: "/invoices",
-        label: "Invoices",
+        label: "nav.invoices",
         icon: Invoice01Icon,
         roles: ALL_ROLES,
       },
       {
         to: "/quotes",
-        label: "Quotes",
+        label: "nav.quotes",
         icon: FileDollarIcon,
         roles: ALL_ROLES,
       },
       {
         to: "/warranties",
-        label: "Warranties",
+        label: "nav.warranties",
         icon: Shield01Icon,
         roles: ALL_ROLES,
         capability: "warranties",
       },
+      {
+        to: "/customers",
+        label: "nav.customers",
+        icon: UserGroupIcon,
+        roles: ALL_ROLES,
+        dock: false,
+      },
     ],
   },
   {
-    kind: "section",
     id: "purchasing",
-    label: "Purchasing",
+    label: "nav.purchasing",
     icon: ShoppingBag01Icon,
     items: [
       {
         to: "/purchases",
-        label: "Purchases",
+        label: "nav.purchases",
         icon: ShoppingBag01Icon,
         roles: BOOKS_ROLES,
       },
       {
         to: "/purchase-orders",
-        label: "Purchase orders",
+        label: "nav.purchaseOrders",
         icon: Task01Icon,
         roles: BOOKS_ROLES,
       },
       {
         to: "/trade-ins",
-        label: "Trade-ins",
+        label: "nav.tradeIns",
         icon: CardExchange01Icon,
         roles: BOOKS_ROLES,
         capability: "trade_ins",
       },
+      {
+        to: "/suppliers",
+        label: "nav.suppliers",
+        icon: DeliveryTruck01Icon,
+        roles: ALL_ROLES,
+        dock: false,
+      },
     ],
   },
   {
-    kind: "section",
     id: "inventory",
-    label: "Inventory",
+    label: "nav.inventory",
     icon: Package01Icon,
     items: [
       {
         to: "/catalog",
-        label: "Catalog",
+        label: "nav.catalog",
         icon: GridViewIcon,
         roles: ALL_ROLES,
       },
       {
         to: "/devices",
-        label: "Devices",
+        label: "nav.devices",
         icon: SmartPhone01Icon,
         roles: ALL_ROLES,
         capability: "device_identity",
       },
       {
-        to: "/stock-movements",
-        label: "Stock history",
-        icon: PackageReceive01Icon,
-        roles: BOOKS_ROLES,
-      },
-      {
         to: "/stocktakes",
-        label: "Stock counts",
+        label: "nav.stockCounts",
         icon: Task01Icon,
         roles: BOOKS_ROLES,
       },
-      {
-        to: "/adjustments",
-        label: "Stock corrections",
-        icon: Settings02Icon,
-        roles: ["owner"],
-      },
-      {
-        to: "/transfers",
-        label: "Transfers",
-        icon: DeliveryReturn01Icon,
-        roles: BOOKS_ROLES,
-      },
-      {
-        to: "/lots",
-        label: "Batches & expiry",
-        icon: Tag01Icon,
-        roles: BOOKS_ROLES,
-      },
     ],
+    group: {
+      id: "stock",
+      label: "nav.stock",
+      pinnedLabel: "shell.pinnedStock",
+      items: [
+        {
+          to: "/stock-movements",
+          label: "nav.stockHistory",
+          icon: PackageReceive01Icon,
+          roles: BOOKS_ROLES,
+        },
+        {
+          to: "/adjustments",
+          label: "nav.stockCorrections",
+          icon: Settings02Icon,
+          roles: ["owner"],
+        },
+        {
+          to: "/transfers",
+          label: "nav.transfers",
+          icon: DeliveryReturn01Icon,
+          roles: BOOKS_ROLES,
+        },
+        {
+          to: "/lots",
+          label: "nav.batches",
+          icon: Tag01Icon,
+          roles: BOOKS_ROLES,
+        },
+      ],
+    },
   },
   {
-    kind: "section",
     id: "finance",
-    label: "Money",
+    label: "nav.money",
     icon: Money01Icon,
     items: [
       {
         to: "/money",
-        label: "Cash & payments",
+        label: "nav.cashPayments",
         icon: Money01Icon,
         roles: ALL_ROLES,
       },
       {
         to: "/accounting",
-        label: "Accounting",
+        label: "nav.accounting",
         icon: Invoice01Icon,
         roles: BOOKS_ROLES,
+      },
+      {
+        to: "/reports",
+        label: "nav.reports",
+        icon: Analytics01Icon,
+        roles: ALL_ROLES,
+        dock: false,
       },
     ],
   },
   {
-    kind: "link",
-    to: "/parties",
-    label: "Customers & suppliers",
-    roles: ALL_ROLES,
-    icon: UserGroupIcon,
-  },
-  {
-    kind: "link",
-    to: "/reports",
-    label: "Reports",
-    roles: ALL_ROLES,
-    icon: Analytics01Icon,
-  },
-  {
-    kind: "link",
-    to: "/settings",
-    label: "Settings",
-    roles: ALL_ROLES,
+    id: "settings",
+    label: "nav.settings",
     icon: Settings01Icon,
+    items: [
+      {
+        to: "/settings",
+        label: "nav.settings",
+        icon: Settings01Icon,
+        roles: ALL_ROLES,
+        dock: false,
+      },
+    ],
   },
 ]
+
+function panelDestinations(panel: NavPanel): NavDestination[] {
+  return [...panel.items, ...(panel.group?.items ?? [])]
+}
+
+/** The panel that owns a page, or null for pages outside every panel. */
+function panelForPath(pathname: string): PanelId | null {
+  return (
+    NAV_PANELS.find((panel) =>
+      panelDestinations(panel).some((item) => pathIsActive(pathname, item.to))
+    )?.id ?? null
+  )
+}
+
+/** Whether a page sits in a panel's folding group (Stock). */
+function pathIsInPanelGroup(pathname: string): boolean {
+  return NAV_PANELS.some((panel) =>
+    panel.group?.items.some((item) => pathIsActive(pathname, item.to))
+  )
+}
+
+/** The pages a section's phone dock offers to this person. */
+function dockDestinations(
+  section: DockSection,
+  role: Role | undefined,
+  capabilities?: RetailCapabilities
+): NavDestination[] {
+  const panel = NAV_PANELS.find((entry) => entry.id === section)
+  if (!panel || !role) return []
+  return panelDestinations(panel).filter(
+    (item) =>
+      item.dock !== false && canAccessDestination(item, role, capabilities)
+  )
+}
+
+/** Focuses a panel row action by its label once the panel re-renders. */
+function focusPanelAction(label: string) {
+  requestAnimationFrame(() => {
+    document
+      .querySelector<HTMLElement>(`#sidebar-panel [aria-label="${label}"]`)
+      ?.focus()
+  })
+}
+
+/** A pinned page shows its name in the current language. */
+function navMemoryLabel(entry: NavMemoryEntry, t: Translate): string {
+  if (entry.kind !== "page") return entry.label
+  const path = entry.href.split("?")[0]
+  const destination = NAV_PANELS.flatMap(panelDestinations).find(
+    (item) => item.to === path
+  )
+  return destination ? t(destination.label) : entry.label
+}
+
+function navMemoryIcon(entry: NavMemoryEntry): typeof Home01Icon {
+  switch (entry.kind) {
+    case "customer":
+      return UserIcon
+    case "supplier":
+      return DeliveryTruck01Icon
+    case "invoice":
+      return Invoice01Icon
+    case "quote":
+      return FileDollarIcon
+    case "item":
+      return GridViewIcon
+    case "device":
+      return SmartPhone01Icon
+    default: {
+      const path = entry.href.split("?")[0]
+      return (
+        NAV_PANELS.flatMap(panelDestinations).find((item) => item.to === path)
+          ?.icon ?? Home01Icon
+      )
+    }
+  }
+}
+
+function isPlainClick(event: MouseEvent<HTMLElement>): boolean {
+  return (
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  )
+}
+
+/**
+ * A customer or supplier profile (/parties/<id>) belongs to the list it was
+ * opened from: Suppliers when `from=supplier`, otherwise Customers.
+ */
+function navPathname(location: {
+  pathname: string
+  search: Record<string, unknown>
+}): string {
+  if (!location.pathname.startsWith("/parties/")) return location.pathname
+  return location.search.from === "supplier" ? "/suppliers/" : "/customers/"
+}
 
 function pathIsActive(pathname: string, to: AppPath): boolean {
   if (to === "/") {
@@ -370,31 +506,49 @@ function canAccessDestination(
 }
 
 function ChromeControls({
-  rtl,
+  language,
   dark,
-  onDirection,
+  onLanguage,
   onTheme,
 }: {
-  rtl: boolean
+  language: AppearanceLanguage
   dark: boolean
-  onDirection: (checked: boolean) => void
+  onLanguage: (language: AppearanceLanguage) => void
   onTheme: () => void
 }) {
+  const t = useT()
+  // Offer the other language, named in that language.
+  const other = LANGUAGE_OPTIONS.find((option) => option.value !== language)
   return (
     <div className="ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
-      <div className="flex shrink-0 items-center gap-2">
-        <Switch
-          id="rtl-toggle"
-          checked={rtl}
-          onCheckedChange={(checked) => onDirection(checked)}
-        />
-        <Label htmlFor="rtl-toggle">RTL</Label>
-      </div>
+      {other ? (
+        <Button
+          variant="outline"
+          size="sm"
+          lang={other.value}
+          onClick={() => onLanguage(other.value)}
+        >
+          {other.label}
+        </Button>
+      ) : null}
       <Button variant="outline" size="sm" onClick={onTheme}>
-        {dark ? "Light" : "Dark"}
+        {dark ? t("shell.theme.light") : t("shell.theme.dark")}
       </Button>
     </div>
   )
+}
+
+const ROLE_LABELS: Record<Role, MessageKey> = {
+  owner: "shell.role.owner",
+  accountant: "shell.role.accountant",
+  cashier: "shell.role.cashier",
+}
+
+type HelpItem = {
+  icon: typeof Home01Icon
+  label: string
+  shortcut?: ReactNode
+  onSelect: () => void
 }
 
 function AccountMenu({
@@ -403,10 +557,8 @@ function AccountMenu({
   shopName,
   rtl,
   dark,
-  onDirection,
   onTheme,
-  onOpenSettings,
-  onOpenHelp,
+  helpItems,
   onSignOut,
 }: {
   username: string
@@ -414,21 +566,20 @@ function AccountMenu({
   shopName?: string
   rtl: boolean
   dark: boolean
-  onDirection: (checked: boolean) => void
   onTheme: (theme: "light" | "dark") => void
-  onOpenSettings: () => void
-  onOpenHelp: () => void
+  helpItems: HelpItem[]
   onSignOut: () => Promise<void>
 }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
-  const [appearanceOpen, setAppearanceOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [signOutError, setSignOutError] = useState<string | null>(null)
   const initials = username.trim().slice(0, 2).toUpperCase() || "?"
 
   function closeMenu() {
     setOpen(false)
-    setAppearanceOpen(false)
+    setHelpOpen(false)
   }
 
   async function handleSignOut() {
@@ -438,9 +589,7 @@ function AccountMenu({
       await onSignOut()
       closeMenu()
     } catch (error: unknown) {
-      setSignOutError(
-        errorMessage(error, "Could not sign out. Please try again.")
-      )
+      setSignOutError(errorMessage(error, t("shell.signOutFailed")))
     } finally {
       setSigningOut(false)
     }
@@ -451,32 +600,26 @@ function AccountMenu({
       open={open}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen)
-        if (!nextOpen) setAppearanceOpen(false)
+        if (!nextOpen) setHelpOpen(false)
       }}
     >
       <PopoverTrigger
         render={
           <button
             type="button"
-            aria-label={`Account menu for ${username}`}
-            className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-xl px-3 text-start text-sm outline-hidden transition-colors group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+            aria-label={t("shell.accountMenu", { username })}
+            className="flex size-9 shrink-0 items-center justify-center rounded-xl outline-hidden transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring max-md:size-11"
           />
         }
       >
-        <Avatar size="default" aria-hidden="true" className="size-5 shrink-0">
-          <AvatarFallback variant="brand-compact">{initials}</AvatarFallback>
+        <Avatar size="sm" aria-hidden="true" className="shrink-0">
+          <AvatarFallback variant="brand">{initials}</AvatarFallback>
         </Avatar>
-        <span
-          dir="auto"
-          className="min-w-0 truncate group-data-[collapsible=icon]:sr-only"
-        >
-          {username}
-        </span>
       </PopoverTrigger>
       <PopoverContent
         variant="compact-menu"
-        side="top"
-        align={rtl ? "end" : "start"}
+        side={rtl ? "left" : "right"}
+        align="end"
         sideOffset={10}
         className="w-64 max-w-[calc(100vw-1rem)]"
       >
@@ -489,116 +632,104 @@ function AccountMenu({
               {username}
             </PopoverTitle>
             <p className="truncate text-xs text-muted-foreground">
-              {role[0].toUpperCase() + role.slice(1)}
+              {t(ROLE_LABELS[role])}
               {shopName ? ` · ${shopName}` : ""}
             </p>
           </div>
         </div>
         <div className="mx-2 my-1 border-t border-border" />
-        <Button
-          type="button"
-          variant="menu-row"
-          size="menu-row"
-          onClick={() => {
-            closeMenu()
-            onOpenSettings()
-          }}
-          className="text-start"
-        >
-          <HugeiconsIcon
-            icon={Settings01Icon}
-            strokeWidth={2}
-            className="size-4 shrink-0"
-            aria-hidden="true"
-          />
-          Settings
-        </Button>
-        <Button
-          type="button"
-          variant="menu-row"
-          size="menu-row"
-          onClick={() => {
-            closeMenu()
-            onOpenHelp()
-          }}
-          className="text-start"
-        >
-          <HugeiconsIcon
-            icon={CircleQuestionMarkIcon}
-            strokeWidth={2}
-            className="size-4 shrink-0"
-            aria-hidden="true"
-          />
-          Help & shortcuts
-        </Button>
         <div>
           <Button
             type="button"
             variant="menu-row"
             size="menu-row"
-            aria-expanded={appearanceOpen}
-            aria-controls="account-appearance-options"
-            onClick={() => setAppearanceOpen((current) => !current)}
+            aria-expanded={helpOpen}
+            aria-controls="account-help-options"
+            onClick={() => setHelpOpen((current) => !current)}
             className="text-start"
           >
             <HugeiconsIcon
-              icon={dark ? Moon02Icon : Sun01Icon}
+              icon={CircleQuestionMarkIcon}
               strokeWidth={2}
               className="size-4 shrink-0"
               aria-hidden="true"
             />
-            <span className="min-w-0 flex-1">Appearance</span>
-            <span className="text-xs text-muted-foreground">
-              {dark ? "Dark" : "Light"}
-              {rtl ? " · RTL" : ""}
-            </span>
+            <span className="min-w-0 flex-1">{t("shell.help")}</span>
             <HugeiconsIcon
               icon={ArrowDown01Icon}
               strokeWidth={2}
-              className={`size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${appearanceOpen ? "rotate-180" : ""}`}
+              className={`size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${helpOpen ? "rotate-180" : ""}`}
               aria-hidden="true"
             />
           </Button>
           <div
-            id="account-appearance-options"
-            hidden={!appearanceOpen}
-            className="px-2.5 pt-1 pb-2.5"
+            id="account-help-options"
+            hidden={!helpOpen}
+            className="flex flex-col ps-6"
           >
-            <div
-              className="grid grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1"
-              aria-label="Color theme"
-            >
-              {[
-                { label: "Light", value: "light" as const, icon: Sun01Icon },
-                { label: "Dark", value: "dark" as const, icon: Moon02Icon },
-              ].map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={dark === (option.value === "dark")}
-                  onClick={() => onTheme(option.value)}
-                  className="flex min-h-9 items-center justify-center gap-1.5 rounded-md border border-transparent px-2 text-xs font-medium outline-hidden transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-foreground"
-                >
-                  <HugeiconsIcon
-                    icon={option.icon}
-                    strokeWidth={2}
-                    className="size-4"
-                    aria-hidden="true"
-                  />
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex min-h-11 items-center justify-between gap-2 px-1 md:min-h-10">
-              <Label htmlFor="account-rtl-toggle">Right-to-left (RTL)</Label>
-              <Switch
-                id="account-rtl-toggle"
-                size="sm"
-                checked={rtl}
-                onCheckedChange={onDirection}
-              />
-            </div>
+            {helpItems.map((item) => (
+              <Button
+                key={item.label}
+                type="button"
+                variant="menu-row"
+                size="menu-row"
+                onClick={() => {
+                  closeMenu()
+                  item.onSelect()
+                }}
+                className="text-start"
+              >
+                <HugeiconsIcon
+                  icon={item.icon}
+                  strokeWidth={2}
+                  className="size-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                {item.shortcut ? <Kbd>{item.shortcut}</Kbd> : null}
+              </Button>
+            ))}
           </div>
+        </div>
+        <div className="mx-2 my-1 border-t border-border" />
+        <div className="flex flex-col gap-1 px-2.5 py-1.5">
+          <ToggleGroup
+            aria-label={t("shell.colorTheme")}
+            variant="outline"
+            className="w-full"
+            value={[dark ? "dark" : "light"]}
+            onValueChange={(values) => {
+              const theme = values[0]
+              // Choosing the active theme again keeps it.
+              if (theme === "light" || theme === "dark") onTheme(theme)
+            }}
+          >
+            {[
+              {
+                label: t("shell.theme.light"),
+                value: "light" as const,
+                icon: Sun01Icon,
+              },
+              {
+                label: t("shell.theme.dark"),
+                value: "dark" as const,
+                icon: Moon02Icon,
+              },
+            ].map((option) => (
+              <ToggleGroupItem
+                key={option.value}
+                value={option.value}
+                className="flex-1"
+              >
+                <HugeiconsIcon
+                  icon={option.icon}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+                {option.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
         </div>
         <div className="mx-2 my-1 border-t border-border" />
         <Button
@@ -615,7 +746,7 @@ function AccountMenu({
             className="size-4 shrink-0"
             aria-hidden="true"
           />
-          {signingOut ? "Signing out…" : "Sign out"}
+          {signingOut ? t("shell.signingOut") : t("shell.signOut")}
         </Button>
         {signOutError ? (
           <p role="alert" className="px-2 pb-1 text-xs text-destructive">
@@ -627,6 +758,77 @@ function AccountMenu({
   )
 }
 
+/** A pinned or recent record; opens through the router on a plain click. */
+function NavMemoryRow({
+  entry,
+  pathname,
+  action,
+}: {
+  entry: NavMemoryEntry
+  pathname: string
+  action: ReactNode
+}) {
+  const t = useT()
+  const navigate = useNavigate()
+  const { setOpenMobile } = useSidebar()
+  const active = entry.href.split("?")[0] === pathname
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        render={<a href={entry.href} />}
+        isActive={active}
+        aria-current={active ? "page" : undefined}
+        onClick={(event) => {
+          setOpenMobile(false)
+          if (!isPlainClick(event)) return
+          event.preventDefault()
+          void navigate({ href: entry.href })
+        }}
+      >
+        <HugeiconsIcon
+          icon={navMemoryIcon(entry)}
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+        <span dir="auto">{navMemoryLabel(entry, t)}</span>
+      </SidebarMenuButton>
+      {action}
+    </SidebarMenuItem>
+  )
+}
+
+/** A heading that folds its rows in place, like Recent or Stock. */
+function FoldingGroup({
+  label,
+  open,
+  onOpenChange,
+  children,
+}: {
+  label: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  children: ReactNode
+}) {
+  return (
+    <Collapsible open={open} onOpenChange={onOpenChange}>
+      <SidebarGroup size="compact">
+        <SidebarGroupLabel render={<CollapsibleTrigger />}>
+          {label}
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            strokeWidth={2}
+            aria-hidden="true"
+            className={`ms-1 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+          />
+        </SidebarGroupLabel>
+        <CollapsibleContent>
+          <SidebarGroupContent>{children}</SidebarGroupContent>
+        </CollapsibleContent>
+      </SidebarGroup>
+    </Collapsible>
+  )
+}
+
 function AppSidebar({
   role,
   rtl,
@@ -634,9 +836,7 @@ function AppSidebar({
   username,
   shopName,
   capabilities,
-  onDirection,
   onTheme,
-  onOpenSettings,
   onSignOut,
 }: {
   role: Role
@@ -645,369 +845,571 @@ function AppSidebar({
   username: string
   shopName?: string
   capabilities?: RetailCapabilities
-  onDirection: (checked: boolean) => void
   onTheme: (theme: "light" | "dark") => void
-  onOpenSettings: (section: SettingsSection) => void
   onSignOut: () => Promise<void>
 }) {
   const { isMobile, setOpenMobile, setOpen, state, toggleSidebar } =
     useSidebar()
   const { openSale, warmSale } = useNewSale()
-  const [helpOpen, setHelpOpen] = useState(false)
+  const t = useT()
+  const navigate = useNavigate()
+  const memory = useNavMemory()
   const [guideOpen, setGuideOpen] = useState(false)
   const pathname = useRouterState({
+    select: (state) => navPathname(state.location),
+  })
+  // Pinned and recent records match the real address, not the panel alias.
+  const locationPathname = useRouterState({
     select: (state) => state.location.pathname,
   })
-  const activeSection = NAV_ENTRIES.find(
-    (entry): entry is NavSection =>
-      entry.kind === "section" &&
-      entry.items.some(
-        (item) =>
-          canAccessDestination(item, role, capabilities) &&
-          pathIsActive(pathname, item.to)
-      )
-  )
-  const activeSectionId = activeSection?.id ?? null
-  const [sectionSelection, setSectionSelection] = useState({
-    pathname,
-    openIds: activeSectionId ? [activeSectionId] : ([] as string[]),
-    lastActiveId: activeSectionId,
+  const draftsActive = useRouterState({
+    select: (state) =>
+      state.location.pathname === "/invoices" &&
+      (state.location.search as { tab?: unknown }).tab === "drafts",
   })
-  const routeSectionId =
-    activeSectionId ??
-    (pathname.startsWith("/documents/") ? sectionSelection.lastActiveId : null)
-  const routeOpenIds =
-    routeSectionId && !sectionSelection.openIds.includes(routeSectionId)
-      ? [...sectionSelection.openIds, routeSectionId]
-      : sectionSelection.openIds
-  if (sectionSelection.pathname !== pathname) {
-    setSectionSelection({
-      pathname,
-      openIds: routeOpenIds,
-      lastActiveId: routeSectionId,
-    })
+  const routePanelId = panelForPath(pathname)
+  const routeInGroup = pathIsInPanelGroup(pathname)
+  const [selection, setSelection] = useState({
+    pathname,
+    panelId: routePanelId ?? ("home" as PanelId),
+  })
+  // The fold opens when a route lands inside it but stays closable there.
+  const [stockOpen, setStockOpen] = useState(routeInGroup)
+  // A page outside every panel (a document) keeps the panel that opened it.
+  if (selection.pathname !== pathname) {
+    setSelection({ pathname, panelId: routePanelId ?? selection.panelId })
+    if (routeInGroup) setStockOpen(true)
   }
-  const expandedSectionIds =
-    sectionSelection.pathname === pathname
-      ? sectionSelection.openIds
-      : routeOpenIds
-  const hasVisibleOpenSection = NAV_ENTRIES.some(
-    (entry) =>
-      entry.kind === "section" &&
-      expandedSectionIds.includes(entry.id) &&
-      entry.items.some((item) => canAccessDestination(item, role, capabilities))
+  const shownPanelId =
+    selection.pathname === pathname
+      ? selection.panelId
+      : (routePanelId ?? selection.panelId)
+  const [recentOpen, setRecentOpen] = useState(true)
+  const panelVisible = isMobile || state === "expanded"
+  const books = canRole(role, BOOKS_ROLES)
+  // Create shortcuts follow the person's permissions as well as the role.
+  const { user } = useAuth()
+  const commandKey = usesCommandKey() ? "⌘K" : "Ctrl K"
+  const visiblePanels = NAV_PANELS.filter((panel) =>
+    panelDestinations(panel).some((item) =>
+      canAccessDestination(item, role, capabilities)
+    )
   )
+  const shownPanel =
+    visiblePanels.find((panel) => panel.id === shownPanelId) ?? visiblePanels[0]
+  const panelItems = shownPanel.items.filter((item) =>
+    canAccessDestination(item, role, capabilities)
+  )
+  const groupItems =
+    shownPanel.group?.items.filter((item) =>
+      canAccessDestination(item, role, capabilities)
+    ) ?? []
+  // Pinned pages leave their list and lead the panel in the order pinned.
+  const pinOrder = new Map(
+    memory.pinned.map((entry, index) => [entry.href, index])
+  )
+  const pinnable = shownPanel.id !== "home" && shownPanel.id !== "settings"
+  function pinnedInOrder(items: NavDestination[]): NavDestination[] {
+    if (!pinnable) return []
+    return items
+      .filter((item) => pinOrder.has(item.to))
+      .sort(
+        (first, second) =>
+          (pinOrder.get(first.to) ?? 0) - (pinOrder.get(second.to) ?? 0)
+      )
+  }
+  function unpinnedItems(items: NavDestination[]): NavDestination[] {
+    return pinnable ? items.filter((item) => !pinOrder.has(item.to)) : items
+  }
+  const pinnedPanelItems = pinnedInOrder(panelItems)
+  const pinnedGroupItems = pinnedInOrder(groupItems)
+  const listItems = unpinnedItems(panelItems)
+  const foldItems = unpinnedItems(groupItems)
+  const hasPinnedPages =
+    pinnedPanelItems.length > 0 || pinnedGroupItems.length > 0
+  const { groups: settingsGroups } = useSettingsSections()
+  const railPanels = visiblePanels.filter((panel) => panel.id !== "settings")
+  const settingsPanel = visiblePanels.find((panel) => panel.id === "settings")
+
+  function closeMobile() {
+    setOpenMobile(false)
+  }
+
+  function showPanel(panelId: PanelId) {
+    setSelection({ pathname, panelId })
+    if (!isMobile && state === "collapsed") setOpen(true)
+  }
+
+  const helpItems: HelpItem[] = [
+    {
+      icon: SearchIcon,
+      label: t("shell.searchActions"),
+      shortcut: <span dir="ltr">{commandKey}</span>,
+      onSelect: () => {
+        requestPaletteOpen()
+        closeMobile()
+      },
+    },
+    {
+      icon: ShoppingCart01Icon,
+      label: t("shell.newSale"),
+      shortcut: <span dir="ltr">Alt N</span>,
+      onSelect: () => {
+        openSale()
+        closeMobile()
+      },
+    },
+    {
+      icon: BookOpen01Icon,
+      label: t("shell.gettingStarted"),
+      onSelect: () => {
+        closeMobile()
+        setGuideOpen(true)
+      },
+    },
+    {
+      icon: SidebarLeftIcon,
+      label: isMobile ? t("shell.closeSidebar") : t("shell.toggleSidebar"),
+      shortcut: isMobile ? undefined : <span dir="ltr">Ctrl B</span>,
+      onSelect: toggleSidebar,
+    },
+    {
+      icon: Settings01Icon,
+      label: t("shell.appearanceSettings"),
+      onSelect: () => {
+        closeMobile()
+        void navigate({
+          to: "/settings/$section",
+          params: { section: "appearance" },
+        })
+      },
+    },
+  ]
+
+  function openSearch() {
+    // Commit dismissal before opening another focus-trapping overlay.
+    const returnFocus = isMobile
+      ? document.querySelector<HTMLElement>('main [data-sidebar="trigger"]')
+      : document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    flushSync(() => setOpenMobile(false))
+    requestPaletteOpen(returnFocus)
+  }
+
+  const panelAction: {
+    label: string
+    onSelect: () => void
+    warm?: boolean
+  } | null =
+    shownPanel.id === "home" || shownPanel.id === "sales"
+      ? {
+          label: t("shell.newSale"),
+          warm: true,
+          onSelect: () => {
+            openSale()
+            closeMobile()
+          },
+        }
+      : shownPanel.id === "purchasing" && books && can(user, "purchase_record")
+        ? {
+            label: t("shell.newPurchase"),
+            onSelect: () => {
+              closeMobile()
+              void navigate({ to: "/purchases", search: { create: true } })
+            },
+          }
+        : shownPanel.id === "inventory" && books && can(user, "catalog_write")
+          ? {
+              label: t("shell.addItem"),
+              onSelect: () => {
+                closeMobile()
+                void navigate({ to: "/catalog", search: { create: true } })
+              },
+            }
+          : shownPanel.id === "finance" && can(user, "customer_payment_record")
+            ? {
+                label: t("shell.recordPayment"),
+                onSelect: () => {
+                  closeMobile()
+                  void navigate({
+                    to: "/money",
+                    search: { task: "customer-payment", party: undefined },
+                  })
+                },
+              }
+            : null
+
+  function renderPageRow(item: NavDestination, pinnable: boolean) {
+    // The Drafts row owns the Invoices drafts tab.
+    const draftsTab = item.to === "/invoices" && draftsActive
+    const active = pathIsActive(pathname, item.to) && !draftsTab
+    const pinned = memory.isPinned(item.to)
+    const label = t(item.label)
+    return (
+      <SidebarMenuItem key={item.to}>
+        <SidebarMenuButton
+          render={
+            <Link
+              to={item.to}
+              activeOptions={draftsTab ? { exact: true } : undefined}
+            />
+          }
+          isActive={active}
+          aria-current={active ? "page" : undefined}
+          onClick={closeMobile}
+        >
+          <HugeiconsIcon
+            icon={item.icon}
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          <span>{label}</span>
+        </SidebarMenuButton>
+        {pinnable ? (
+          <SidebarMenuAction
+            showOnHover
+            aria-label={t(pinned ? "shell.unpin" : "shell.pin", { label })}
+            onClick={() => {
+              if (pinned) memory.unpin(item.to)
+              else memory.pin({ href: item.to, label, kind: "page" })
+              // The row moves between lists; keep focus on its new action.
+              focusPanelAction(
+                t(pinned ? "shell.pin" : "shell.unpin", { label })
+              )
+            }}
+          >
+            <HugeiconsIcon
+              icon={pinned ? PinOffIcon : PinIcon}
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+          </SidebarMenuAction>
+        ) : null}
+      </SidebarMenuItem>
+    )
+  }
+
+  function renderRailButton(panel: NavPanel) {
+    const selected = panelVisible
+      ? shownPanel.id === panel.id
+      : routePanelId === panel.id
+    return (
+      <SidebarMenuItem key={panel.id}>
+        <SidebarMenuButton
+          type="button"
+          size="rail"
+          isActive={selected}
+          aria-label={t(panel.label)}
+          aria-pressed={panelVisible ? shownPanel.id === panel.id : false}
+          aria-controls="sidebar-panel"
+          tooltip={{
+            children: t(panel.label),
+            side: rtl ? "left" : "right",
+            hidden: isMobile,
+          }}
+          onClick={() => {
+            showPanel(panel.id)
+            if (panel.id === "home" && pathname !== "/") {
+              closeMobile()
+              void navigate({ to: "/" })
+            }
+          }}
+        >
+          <HugeiconsIcon icon={panel.icon} strokeWidth={2} aria-hidden="true" />
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    )
+  }
 
   return (
-    <Sidebar
-      printHidden
-      collapsible="icon"
-      side={rtl ? "right" : "left"}
-      dir={rtl ? "rtl" : "ltr"}
-    >
-      <SidebarHeader>
-        <div className="flex min-w-0 items-center gap-2">
-          <SidebarTrigger className="shrink-0" />
-          <p className="min-w-0 truncate font-heading text-sm font-semibold tracking-tight group-data-[collapsible=icon]:sr-only">
-            Khanect Kawave
-          </p>
-        </div>
-        <BusinessSwitcher />
-        <Button
-          className="w-full justify-start group-data-[collapsible=icon]:justify-center"
-          aria-label="New sale"
-          onPointerEnter={warmSale}
-          onFocus={warmSale}
-          onClick={() => {
-            openSale()
-            setOpenMobile(false)
-          }}
-        >
-          <HugeiconsIcon icon={Add01Icon} data-icon="inline-start" />
-          <span className="group-data-[collapsible=icon]:sr-only">
-            New sale
-          </span>
-        </Button>
-        <Button
-          variant="secondary"
-          className="w-full justify-start group-data-[collapsible=icon]:justify-center"
-          aria-label={`Search & actions (${usesCommandKey() ? "⌘K" : "Ctrl K"})`}
-          onClick={() => {
-            // Commit dismissal before opening another focus-trapping overlay.
-            const returnFocus = isMobile
-              ? document.querySelector<HTMLElement>(
-                  'main [data-sidebar="trigger"]'
-                )
-              : document.activeElement instanceof HTMLElement
-                ? document.activeElement
-                : null
-            flushSync(() => setOpenMobile(false))
-            requestPaletteOpen(returnFocus)
-          }}
-        >
-          <HugeiconsIcon icon={SearchIcon} data-icon="inline-start" />
-          <span className="group-data-[collapsible=icon]:sr-only">
-            Search & actions
-          </span>
-          <span
-            dir="ltr"
-            className="ms-auto group-data-[collapsible=icon]:sr-only"
-          >
-            <Kbd>{usesCommandKey() ? "⌘K" : "Ctrl K"}</Kbd>
-          </span>
-        </Button>
-      </SidebarHeader>
-      <SidebarContent>
-        <nav aria-label="Main">
-          <SidebarGroup size="compact">
-            <SidebarGroupContent>
-              <SidebarMenu
-                variant="branched"
-                data-has-open-section={hasVisibleOpenSection ? "" : undefined}
-              >
-                {NAV_ENTRIES.map((entry) => {
-                  if (entry.kind === "link") {
-                    if (!canAccessDestination(entry, role, capabilities)) {
-                      return null
-                    }
-                    const active = pathIsActive(pathname, entry.to)
-                    return (
-                      <SidebarMenuItem key={entry.to}>
-                        <SidebarMenuButton
-                          render={<Link to={entry.to} />}
-                          isActive={active}
-                          tooltip={{
-                            children: entry.label,
-                            side: rtl ? "left" : "right",
-                          }}
-                          aria-current={active ? "page" : undefined}
-                          onClick={(event) => {
-                            setOpenMobile(false)
-                            if (
-                              entry.to === "/settings" &&
-                              event.button === 0 &&
-                              !event.metaKey &&
-                              !event.ctrlKey &&
-                              !event.shiftKey &&
-                              !event.altKey
-                            ) {
-                              event.preventDefault()
-                              onOpenSettings("shop")
-                            }
-                          }}
-                        >
-                          <HugeiconsIcon icon={entry.icon} strokeWidth={2} />
-                          <span>{entry.label}</span>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    )
-                  }
-
-                  const items = entry.items.filter((item) =>
-                    canAccessDestination(item, role, capabilities)
-                  )
-                  if (items.length === 0) {
-                    return null
-                  }
-                  const expanded = expandedSectionIds.includes(entry.id)
-                  const visibleExpanded =
-                    expanded && (isMobile || state === "expanded")
-                  const active = items.some((item) =>
-                    pathIsActive(pathname, item.to)
-                  )
-                  return (
-                    <SidebarMenuItem
-                      key={entry.id}
-                      variant="branched-section"
-                      data-first={entry.id === "sales" ? "" : undefined}
-                      data-last={entry.id === "finance" ? "" : undefined}
-                      data-current={active && visibleExpanded ? "" : undefined}
-                    >
-                      <SidebarMenuButton
-                        type="button"
-                        isActive={active}
-                        tooltip={{
-                          children: entry.label,
-                          side: rtl ? "left" : "right",
-                        }}
-                        aria-expanded={visibleExpanded}
-                        aria-current={
-                          active && !visibleExpanded ? "location" : undefined
-                        }
-                        aria-controls={`sidebar-${entry.id}-pages`}
-                        onClick={() => {
-                          if (!isMobile && state === "collapsed") {
-                            setOpen(true)
-                            setSectionSelection((current) => ({
-                              ...current,
-                              pathname,
-                              openIds: current.openIds.includes(entry.id)
-                                ? current.openIds
-                                : [...current.openIds, entry.id],
-                            }))
-                            return
-                          }
-                          setSectionSelection((current) => ({
-                            ...current,
-                            pathname,
-                            openIds: current.openIds.includes(entry.id)
-                              ? current.openIds.filter((id) => id !== entry.id)
-                              : [...current.openIds, entry.id],
-                          }))
-                        }}
-                      >
-                        <HugeiconsIcon icon={entry.icon} strokeWidth={2} />
-                        <span>{entry.label}</span>
-                        <HugeiconsIcon
-                          icon={ArrowDown01Icon}
-                          strokeWidth={2}
-                          aria-hidden="true"
-                          className={`ms-auto size-4 transition-transform duration-200 group-data-[collapsible=icon]:hidden ${expanded ? "rotate-180" : ""}`}
-                        />
-                      </SidebarMenuButton>
-                      <BranchedMenu
-                        id={`sidebar-${entry.id}-pages`}
-                        label={`${entry.label} pages`}
-                        items={items}
-                        activeValue={
-                          items.find((item) => pathIsActive(pathname, item.to))
-                            ?.to
-                        }
-                        open={visibleExpanded}
-                        className="group-data-[collapsible=icon]:hidden"
-                        renderItem={(item) => {
-                          const itemActive = pathIsActive(pathname, item.to)
-                          return (
-                            <SidebarMenuButton
-                              render={<Link to={item.to} />}
-                              isActive={itemActive}
-                              className="branched-menu__item text-sidebar-foreground/80"
-                              aria-current={itemActive ? "page" : undefined}
-                              onClick={() => setOpenMobile(false)}
-                            >
-                              <HugeiconsIcon
-                                icon={item.icon}
-                                strokeWidth={1.8}
-                                aria-hidden="true"
-                              />
-                              <span>{item.label}</span>
-                            </SidebarMenuButton>
-                          )
-                        }}
-                      />
-                    </SidebarMenuItem>
-                  )
-                })}
+    <>
+      <Sidebar
+        printHidden
+        collapsible="icon"
+        side={rtl ? "right" : "left"}
+        dir={rtl ? "rtl" : "ltr"}
+      >
+        <div className="flex size-full min-h-0 overflow-hidden">
+          <div className="flex w-(--sidebar-width-icon) shrink-0 flex-col items-center gap-2 border-e border-sidebar-border py-2 group-data-[collapsible=icon]:border-e-0">
+            <SidebarTrigger className="size-9 max-md:size-11" />
+            <nav
+              aria-label={t("shell.sections")}
+              className="flex min-h-0 flex-1 flex-col justify-between gap-2"
+            >
+              <SidebarMenu className="items-center">
+                {railPanels.map(renderRailButton)}
               </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        </nav>
-      </SidebarContent>
-      <SidebarFooter>
-        <div className="flex min-w-0 items-center gap-1 group-data-[collapsible=icon]:flex-col">
-          <AccountMenu
-            username={username}
-            role={role}
-            shopName={shopName}
-            rtl={rtl}
-            dark={dark}
-            onDirection={onDirection}
-            onTheme={onTheme}
-            onOpenSettings={() => {
-              setOpenMobile(false)
-              onOpenSettings("shop")
-            }}
-            onOpenHelp={() => setHelpOpen(true)}
-            onSignOut={onSignOut}
-          />
-          <HelpPopper
-            align={rtl ? "start" : "end"}
-            open={helpOpen}
-            onOpenChange={setHelpOpen}
-            items={[
-              {
-                icon: (
-                  <HugeiconsIcon
-                    icon={SearchIcon}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                ),
-                label: "Search & actions",
-                shortcut: (
-                  <span dir="ltr">{usesCommandKey() ? "⌘K" : "Ctrl K"}</span>
-                ),
-                onSelect: () => {
-                  requestPaletteOpen()
-                  setOpenMobile(false)
-                },
-              },
-              {
-                icon: (
-                  <HugeiconsIcon icon={ShoppingCart01Icon} aria-hidden="true" />
-                ),
-                label: "New sale",
-                shortcut: "Alt N",
-                onSelect: () => {
-                  openSale()
-                  setOpenMobile(false)
-                },
-              },
-              {
-                label: "Getting started",
-                onSelect: () => {
-                  setOpenMobile(false)
-                  setGuideOpen(true)
-                },
-              },
-              {
-                icon: (
-                  <HugeiconsIcon
-                    icon={SidebarLeftIcon}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                ),
-                label: isMobile ? "Close sidebar" : "Toggle sidebar",
-                shortcut: isMobile ? undefined : "Ctrl B",
-                onSelect: toggleSidebar,
-              },
-              {
-                icon: (
-                  <HugeiconsIcon
-                    icon={Settings01Icon}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                ),
-                label: "Appearance settings",
-                onSelect: () => {
-                  setOpenMobile(false)
-                  onOpenSettings("appearance")
-                },
-              },
-            ]}
-          />
+              {settingsPanel ? (
+                <SidebarMenu className="items-center">
+                  {renderRailButton(settingsPanel)}
+                </SidebarMenu>
+              ) : null}
+            </nav>
+            <AccountMenu
+              username={username}
+              role={role}
+              shopName={shopName}
+              rtl={rtl}
+              dark={dark}
+              onTheme={onTheme}
+              helpItems={helpItems}
+              onSignOut={onSignOut}
+            />
+          </div>
+          <div
+            id="sidebar-panel"
+            className="flex min-w-0 flex-1 flex-col group-data-[collapsible=icon]:hidden"
+          >
+            <SidebarHeader>
+              <div className="flex min-w-0 items-center gap-2 ps-3">
+                <p
+                  id="sidebar-panel-title"
+                  className="min-w-0 flex-1 truncate font-heading text-base font-medium"
+                >
+                  {t(shownPanel.label)}
+                </p>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="max-md:size-11"
+                  aria-label={t("shell.searchWithShortcut", {
+                    shortcut: commandKey,
+                  })}
+                  onClick={openSearch}
+                >
+                  <HugeiconsIcon icon={SearchIcon} strokeWidth={2} />
+                </Button>
+              </div>
+              {shownPanel.id === "home" ? <BusinessSwitcher /> : null}
+              {panelAction ? (
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      type="button"
+                      onPointerEnter={panelAction.warm ? warmSale : undefined}
+                      onFocus={panelAction.warm ? warmSale : undefined}
+                      onClick={panelAction.onSelect}
+                    >
+                      <HugeiconsIcon
+                        icon={Add01Icon}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      />
+                      <span>{panelAction.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              ) : null}
+            </SidebarHeader>
+            <SidebarContent>
+              <nav aria-labelledby="sidebar-panel-title">
+                {shownPanel.id === "settings" ? (
+                  settingsGroups.map((group) => (
+                    <SidebarGroup key={group.name} size="compact">
+                      <SidebarGroupLabel>
+                        {t(SECTION_GROUP_LABELS[group.name])}
+                      </SidebarGroupLabel>
+                      <SidebarGroupContent>
+                        <SidebarMenu>
+                          {group.sections.map((section) => {
+                            const href = `/settings/${section.value}`
+                            const active = locationPathname === href
+                            return (
+                              <SidebarMenuItem key={section.value}>
+                                <SidebarMenuButton
+                                  render={
+                                    <Link
+                                      to="/settings/$section"
+                                      params={{ section: section.value }}
+                                    />
+                                  }
+                                  isActive={active}
+                                  aria-current={active ? "page" : undefined}
+                                  onClick={closeMobile}
+                                >
+                                  <HugeiconsIcon
+                                    icon={section.icon}
+                                    strokeWidth={1.8}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{t(section.label)}</span>
+                                </SidebarMenuButton>
+                              </SidebarMenuItem>
+                            )
+                          })}
+                        </SidebarMenu>
+                      </SidebarGroupContent>
+                    </SidebarGroup>
+                  ))
+                ) : (
+                  <>
+                    {pinnedPanelItems.length > 0 ? (
+                      <SidebarGroup size="compact">
+                        <SidebarGroupLabel>
+                          {t("shell.pinned")}
+                        </SidebarGroupLabel>
+                        <SidebarGroupContent>
+                          <SidebarMenu>
+                            {pinnedPanelItems.map((item) =>
+                              renderPageRow(item, true)
+                            )}
+                          </SidebarMenu>
+                        </SidebarGroupContent>
+                      </SidebarGroup>
+                    ) : null}
+                    {shownPanel.group && pinnedGroupItems.length > 0 ? (
+                      <SidebarGroup size="compact">
+                        <SidebarGroupLabel>
+                          {t(shownPanel.group.pinnedLabel)}
+                        </SidebarGroupLabel>
+                        <SidebarGroupContent>
+                          <SidebarMenu>
+                            {pinnedGroupItems.map((item) =>
+                              renderPageRow(item, true)
+                            )}
+                          </SidebarMenu>
+                        </SidebarGroupContent>
+                      </SidebarGroup>
+                    ) : null}
+                    <SidebarGroup size="compact">
+                      {hasPinnedPages &&
+                      (listItems.length > 0 || shownPanel.id === "sales") ? (
+                        <SidebarGroupLabel>
+                          {t("shell.pages")}
+                        </SidebarGroupLabel>
+                      ) : null}
+                      <SidebarGroupContent>
+                        <SidebarMenu>
+                          {listItems.map((item) =>
+                            renderPageRow(item, pinnable)
+                          )}
+                          {shownPanel.id === "sales" ? (
+                            <SidebarMenuItem>
+                              <SidebarMenuButton
+                                render={
+                                  <Link
+                                    to="/invoices"
+                                    search={{ tab: "drafts" }}
+                                    activeOptions={{ includeSearch: true }}
+                                  />
+                                }
+                                isActive={draftsActive}
+                                onClick={closeMobile}
+                              >
+                                <HugeiconsIcon
+                                  icon={PencilEdit02Icon}
+                                  strokeWidth={1.8}
+                                  aria-hidden="true"
+                                />
+                                <span>{t("nav.drafts")}</span>
+                              </SidebarMenuButton>
+                            </SidebarMenuItem>
+                          ) : null}
+                        </SidebarMenu>
+                      </SidebarGroupContent>
+                    </SidebarGroup>
+                    {shownPanel.group && foldItems.length > 0 ? (
+                      <FoldingGroup
+                        label={t(shownPanel.group.label)}
+                        open={stockOpen}
+                        onOpenChange={setStockOpen}
+                      >
+                        <SidebarMenu>
+                          {foldItems.map((item) => renderPageRow(item, true))}
+                        </SidebarMenu>
+                      </FoldingGroup>
+                    ) : null}
+                    {shownPanel.id === "home" ? (
+                      <>
+                        <SidebarGroup size="compact">
+                          <SidebarGroupLabel>
+                            {t("shell.pinned")}
+                          </SidebarGroupLabel>
+                          <SidebarGroupContent>
+                            {memory.pinned.length > 0 ? (
+                              <SidebarMenu>
+                                {memory.pinned.map((entry) => (
+                                  <NavMemoryRow
+                                    key={entry.href}
+                                    entry={entry}
+                                    pathname={locationPathname}
+                                    action={
+                                      <SidebarMenuAction
+                                        showOnHover
+                                        aria-label={t("shell.unpin", {
+                                          label: navMemoryLabel(entry, t),
+                                        })}
+                                        onClick={() => memory.unpin(entry.href)}
+                                      >
+                                        <HugeiconsIcon
+                                          icon={PinOffIcon}
+                                          strokeWidth={1.8}
+                                          aria-hidden="true"
+                                        />
+                                      </SidebarMenuAction>
+                                    }
+                                  />
+                                ))}
+                              </SidebarMenu>
+                            ) : (
+                              <p className="px-3 text-xs text-sidebar-foreground/70">
+                                {t("shell.pinnedEmpty")}
+                              </p>
+                            )}
+                          </SidebarGroupContent>
+                        </SidebarGroup>
+                        <FoldingGroup
+                          label={t("shell.recent")}
+                          open={recentOpen}
+                          onOpenChange={setRecentOpen}
+                        >
+                          {memory.recent.length > 0 ? (
+                            <SidebarMenu>
+                              {memory.recent.map((entry) => (
+                                <NavMemoryRow
+                                  key={entry.href}
+                                  entry={entry}
+                                  pathname={locationPathname}
+                                  action={null}
+                                />
+                              ))}
+                            </SidebarMenu>
+                          ) : (
+                            <p className="px-3 text-xs text-sidebar-foreground/70">
+                              {t("shell.recentEmpty")}
+                            </p>
+                          )}
+                        </FoldingGroup>
+                      </>
+                    ) : null}
+                  </>
+                )}
+              </nav>
+            </SidebarContent>
+          </div>
         </div>
-      </SidebarFooter>
+        {isMobile ? null : <SidebarRail />}
+      </Sidebar>
+      {/* Outside the sidebar so it outlives the phone sheet closing. */}
       <GettingStartedGuide
         open={guideOpen}
         onOpenChange={setGuideOpen}
         role={role}
         capabilities={capabilities}
       />
-      <SidebarRail />
-    </Sidebar>
+    </>
   )
 }
 
 function SkipLink() {
+  const t = useT()
   return (
     <a
       href="#main"
       className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
     >
-      Skip to main content
+      {t("shell.skipToMain")}
     </a>
   )
 }
@@ -1025,19 +1427,22 @@ function MobileSectionDock({
   role: Role
   rtl: boolean
 }) {
+  const t = useT()
   const { openSale, warmSale } = useNewSale()
   const { isMobile } = useSidebar()
   const navigate = useNavigate()
   const isSales = section === "sales"
   const isFinance = section === "finance"
   const isInventory = section === "inventory"
-  const sectionLabel = isSales
-    ? "Sales"
-    : isFinance
-      ? "Money"
-      : isInventory
-        ? "Inventory"
-        : "Purchasing"
+  const sectionLabel = t(
+    isSales
+      ? "nav.sales"
+      : isFinance
+        ? "nav.money"
+        : isInventory
+          ? "nav.inventory"
+          : "nav.purchasing"
+  )
   const primaryItems = isInventory
     ? items.filter((item) => INVENTORY_PRIMARY_PATHS.has(item.to))
     : items
@@ -1047,11 +1452,20 @@ function MobileSectionDock({
   const overflowActive = overflowItems.some((item) =>
     pathIsActive(pathname, item.to)
   )
+  const { user } = useAuth()
   const financeActions = MONEY_ACTIONS.filter(
     (action) =>
-      FINANCE_QUICK_ACTION_IDS.has(action.id) &&
-      (!action.requiresBooks || canRole(role, BOOKS_ROLES))
+      action.id in FINANCE_QUICK_ACTION_LABELS &&
+      (!action.requiresBooks || canRole(role, BOOKS_ROLES)) &&
+      (!action.permission || can(user, action.permission))
   )
+  const canAddCatalogItem = can(user, "catalog_write")
+  const canManageStock = can(user, "stock_manage")
+  const inventoryCreate =
+    canRole(role, BOOKS_ROLES) &&
+    (canAddCatalogItem || canManageStock || role === "owner")
+  // Purchases, purchase orders and trade-ins all record a purchase.
+  const purchasingCreateItems = can(user, "purchase_record") ? items : []
 
   if (!isMobile || !dockVisible(section, items, pathname)) {
     return null
@@ -1064,7 +1478,7 @@ function MobileSectionDock({
       data-count={primaryItems.length + (overflowItems.length > 0 ? 1 : 0)}
     >
       <nav
-        aria-label={`${sectionLabel} pages`}
+        aria-label={t("shell.dock.pages", { section: sectionLabel })}
         className="mobile-section-dock__tabs mobile-section-dock__glass"
       >
         {primaryItems.map((item) => {
@@ -1073,7 +1487,7 @@ function MobileSectionDock({
             <Link
               key={item.to}
               to={item.to}
-              aria-label={item.label}
+              aria-label={t(item.label)}
               aria-current={active ? "page" : undefined}
               className="mobile-section-dock__tab"
               data-active={active ? "" : undefined}
@@ -1084,17 +1498,17 @@ function MobileSectionDock({
                 aria-hidden="true"
               />
               <span aria-hidden="true" className="mobile-section-dock__label">
-                {item.label === "Purchase orders" ? (
+                {item.to === "/purchase-orders" ? (
                   <>
                     <span className="mobile-section-dock__label-full">
-                      Purchase orders
+                      {t(item.label)}
                     </span>
                     <span className="mobile-section-dock__label-short">
-                      Orders
+                      {t("nav.purchaseOrdersShort")}
                     </span>
                   </>
                 ) : (
-                  item.label
+                  t(item.label)
                 )}
               </span>
             </Link>
@@ -1106,7 +1520,7 @@ function MobileSectionDock({
               render={
                 <button
                   type="button"
-                  aria-label="More Inventory pages"
+                  aria-label={t("shell.dock.moreInventory")}
                   aria-current={overflowActive ? "page" : undefined}
                   className="mobile-section-dock__tab"
                   data-active={overflowActive ? "" : undefined}
@@ -1119,7 +1533,7 @@ function MobileSectionDock({
                 aria-hidden="true"
               />
               <span className="mobile-section-dock__label" aria-hidden="true">
-                More
+                {t("shell.dock.more")}
               </span>
             </DropdownMenuTrigger>
             <DropdownMenuContent
@@ -1143,7 +1557,7 @@ function MobileSectionDock({
                       strokeWidth={1.8}
                       aria-hidden="true"
                     />
-                    {item.label}
+                    {t(item.label)}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuGroup>
@@ -1157,7 +1571,7 @@ function MobileSectionDock({
             render={
               <button
                 type="button"
-                aria-label="Create in Sales"
+                aria-label={t("shell.dock.create", { section: t("nav.sales") })}
                 onPointerEnter={warmSale}
                 onFocus={warmSale}
                 className="mobile-section-dock__create mobile-section-dock__glass"
@@ -1183,7 +1597,7 @@ function MobileSectionDock({
                   strokeWidth={1.8}
                   aria-hidden="true"
                 />
-                New sale
+                {t("shell.newSale")}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => void navigate(newInvoiceLink())}>
                 <HugeiconsIcon
@@ -1191,7 +1605,7 @@ function MobileSectionDock({
                   strokeWidth={1.8}
                   aria-hidden="true"
                 />
-                New invoice
+                {t("shell.newInvoice")}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => void navigate({ to: "/quotes/new", search: {} })}
@@ -1201,83 +1615,89 @@ function MobileSectionDock({
                   strokeWidth={1.8}
                   aria-hidden="true"
                 />
-                New quote
+                {t("shell.newQuote")}
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
       ) : isFinance ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <button
-                type="button"
-                aria-label="Create in Money"
-                className="mobile-section-dock__create mobile-section-dock__glass"
-              />
-            }
-          >
-            <HugeiconsIcon
-              icon={Add01Icon}
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align={rtl ? "start" : "end"}
-            side="top"
-            sideOffset={12}
-            className="w-64"
-          >
-            <DropdownMenuGroup>
-              {financeActions.map((action) => (
-                <DropdownMenuItem
-                  key={action.id}
-                  onClick={() =>
-                    void navigate({
-                      to: "/money",
-                      search: { task: action.id, party: undefined },
-                    })
-                  }
-                >
-                  <HugeiconsIcon
-                    icon={action.icon}
-                    strokeWidth={1.8}
-                    aria-hidden="true"
-                  />
-                  {action.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuGroup>
-            {canRole(role, BOOKS_ROLES) ? (
-              <DropdownMenuGroup>
-                <DropdownMenuItem
-                  onClick={() =>
-                    void navigate({
-                      to: "/accounting",
-                      search: { task: "new-period" },
-                    })
-                  }
-                >
-                  <HugeiconsIcon
-                    icon={Invoice01Icon}
-                    strokeWidth={1.8}
-                    aria-hidden="true"
-                  />
-                  New accounting period
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : isInventory ? (
-        canRole(role, BOOKS_ROLES) ? (
+        financeActions.length === 0 && !canRole(role, BOOKS_ROLES) ? null : (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
                 <button
                   type="button"
-                  aria-label="Create in Inventory"
+                  aria-label={t("shell.dock.create", {
+                    section: t("nav.money"),
+                  })}
+                  className="mobile-section-dock__create mobile-section-dock__glass"
+                />
+              }
+            >
+              <HugeiconsIcon
+                icon={Add01Icon}
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align={rtl ? "start" : "end"}
+              side="top"
+              sideOffset={12}
+              className="w-64"
+            >
+              <DropdownMenuGroup>
+                {financeActions.map((action) => (
+                  <DropdownMenuItem
+                    key={action.id}
+                    onClick={() =>
+                      void navigate({
+                        to: "/money",
+                        search: { task: action.id, party: undefined },
+                      })
+                    }
+                  >
+                    <HugeiconsIcon
+                      icon={action.icon}
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
+                    {t(FINANCE_QUICK_ACTION_LABELS[action.id] ?? "nav.money")}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+              {canRole(role, BOOKS_ROLES) ? (
+                <DropdownMenuGroup>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      void navigate({
+                        to: "/accounting",
+                        search: { task: "new-period" },
+                      })
+                    }
+                  >
+                    <HugeiconsIcon
+                      icon={Invoice01Icon}
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
+                    {t("shell.newPeriod")}
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )
+      ) : isInventory ? (
+        inventoryCreate ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={t("shell.dock.create", {
+                    section: t("nav.inventory"),
+                  })}
                   className="mobile-section-dock__create mobile-section-dock__glass"
                 />
               }
@@ -1295,25 +1715,32 @@ function MobileSectionDock({
               className="w-56"
             >
               <DropdownMenuGroup>
-                <DropdownMenuItem
-                  onClick={() =>
-                    void navigate({ to: "/catalog", search: { create: true } })
-                  }
-                >
-                  <HugeiconsIcon icon={GridViewIcon} aria-hidden="true" />
-                  Add catalog item
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() =>
-                    void navigate({
-                      to: "/stocktakes",
-                      search: { create: true },
-                    })
-                  }
-                >
-                  <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
-                  Start stock count
-                </DropdownMenuItem>
+                {canAddCatalogItem ? (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      void navigate({
+                        to: "/catalog",
+                        search: { create: true },
+                      })
+                    }
+                  >
+                    <HugeiconsIcon icon={GridViewIcon} aria-hidden="true" />
+                    {t("shell.addCatalogItem")}
+                  </DropdownMenuItem>
+                ) : null}
+                {canManageStock ? (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      void navigate({
+                        to: "/stocktakes",
+                        search: { create: true },
+                      })
+                    }
+                  >
+                    <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
+                    {t("shell.startStockCount")}
+                  </DropdownMenuItem>
+                ) : null}
                 {role === "owner" ? (
                   <DropdownMenuItem
                     onClick={() =>
@@ -1324,29 +1751,33 @@ function MobileSectionDock({
                     }
                   >
                     <HugeiconsIcon icon={Settings02Icon} aria-hidden="true" />
-                    New stock correction
+                    {t("shell.newStockCorrection")}
                   </DropdownMenuItem>
                 ) : null}
-                <DropdownMenuItem
-                  onClick={() => void navigate({ to: "/transfers" })}
-                >
-                  <HugeiconsIcon
-                    icon={DeliveryReturn01Icon}
-                    aria-hidden="true"
-                  />
-                  New transfer
-                </DropdownMenuItem>
+                {canManageStock ? (
+                  <DropdownMenuItem
+                    onClick={() => void navigate({ to: "/transfers" })}
+                  >
+                    <HugeiconsIcon
+                      icon={DeliveryReturn01Icon}
+                      aria-hidden="true"
+                    />
+                    {t("shell.newTransfer")}
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null
-      ) : (
+      ) : purchasingCreateItems.length === 0 ? null : (
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
               <button
                 type="button"
-                aria-label="Create in Purchasing"
+                aria-label={t("shell.dock.create", {
+                  section: t("nav.purchasing"),
+                })}
                 className="mobile-section-dock__create mobile-section-dock__glass"
               />
             }
@@ -1364,7 +1795,7 @@ function MobileSectionDock({
             className="w-56"
           >
             <DropdownMenuGroup>
-              {items.map((item) => (
+              {purchasingCreateItems.map((item) => (
                 <DropdownMenuItem
                   key={item.to}
                   onClick={() => {
@@ -1391,11 +1822,13 @@ function MobileSectionDock({
                     strokeWidth={1.8}
                     aria-hidden="true"
                   />
-                  {item.to === "/purchase-orders"
-                    ? "New purchase order"
-                    : item.to === "/purchases"
-                      ? "New purchase"
-                      : "Start trade-in"}
+                  {t(
+                    item.to === "/purchase-orders"
+                      ? "shell.newPurchaseOrder"
+                      : item.to === "/purchases"
+                        ? "shell.newPurchase"
+                        : "shell.startTradeIn"
+                  )}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>
@@ -1407,9 +1840,10 @@ function MobileSectionDock({
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { direction, setDirection } = useDirectionSetting()
+  const t = useT()
+  const { direction } = useDirectionSetting()
   const { resolvedTheme, setTheme } = useTheme()
-  const { preferences } = useAppearance()
+  const { preferences, setPreferences } = useAppearance()
   const {
     user,
     logout,
@@ -1428,26 +1862,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     select: (state) =>
       state.matches.at(-1)?.pathname ?? state.location.pathname,
   })
-  const [settingsDialog, setSettingsDialog] = useState<{
-    section: SettingsSection
-    pathname: string
-  } | null>(null)
-  const settingsSection =
-    settingsDialog?.pathname === pathname ? settingsDialog.section : null
-  const openSettingsDialog = useCallback(
-    (section: SettingsSection) => setSettingsDialog({ section, pathname }),
-    [pathname]
-  )
-  useEffect(() => {
-    if (!settingsDialog || settingsDialog.pathname === pathname) return
-    let active = true
-    queueMicrotask(() => {
-      if (active) setSettingsDialog(null)
-    })
-    return () => {
-      active = false
-    }
-  }, [pathname, settingsDialog])
   const hasPermissionGatedPageHeader =
     user !== null &&
     ((canRole(user.role, BOOKS_ROLES) &&
@@ -1465,11 +1879,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     pathname === "/reports" ||
     pathname === "/lots" ||
     pathname === "/settings" ||
+    pathname.startsWith("/settings/") ||
     pathname === "/trade-ins" ||
     pathname === "/check" ||
     pathname.startsWith("/documents/") ||
     pathname.startsWith("/devices/") ||
-    pathname === "/parties" ||
+    pathname === "/customers" ||
+    pathname === "/suppliers" ||
     pathname.startsWith("/parties/") ||
     pathname === "/catalog" ||
     pathname === "/devices" ||
@@ -1481,46 +1897,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   })
   const rtl = direction === "rtl"
   const dark = resolvedTheme === "dark"
-  const salesSection = NAV_ENTRIES.find(
-    (entry): entry is NavSection =>
-      entry.kind === "section" && entry.id === "sales"
+  const capabilities = settings.data?.capabilities
+  const salesItems = dockDestinations("sales", user?.role, capabilities)
+  const purchasingItems = dockDestinations(
+    "purchasing",
+    user?.role,
+    capabilities
   )
-  const purchasingSection = NAV_ENTRIES.find(
-    (entry): entry is NavSection =>
-      entry.kind === "section" && entry.id === "purchasing"
-  )
-  const inventorySection = NAV_ENTRIES.find(
-    (entry): entry is NavSection =>
-      entry.kind === "section" && entry.id === "inventory"
-  )
-  const financeSection = NAV_ENTRIES.find(
-    (entry): entry is NavSection =>
-      entry.kind === "section" && entry.id === "finance"
-  )
-  const salesItems =
-    salesSection?.items.filter((item) =>
-      user
-        ? canAccessDestination(item, user.role, settings.data?.capabilities)
-        : false
-    ) ?? []
-  const purchasingItems =
-    purchasingSection?.items.filter((item) =>
-      user
-        ? canAccessDestination(item, user.role, settings.data?.capabilities)
-        : false
-    ) ?? []
-  const inventoryItems =
-    inventorySection?.items.filter((item) =>
-      user
-        ? canAccessDestination(item, user.role, settings.data?.capabilities)
-        : false
-    ) ?? []
-  const financeItems =
-    financeSection?.items.filter((item) =>
-      user
-        ? canAccessDestination(item, user.role, settings.data?.capabilities)
-        : false
-    ) ?? []
+  const inventoryItems = dockDestinations("inventory", user?.role, capabilities)
+  const financeItems = dockDestinations("finance", user?.role, capabilities)
   const hasMobileDock =
     dockVisible("sales", salesItems, pathname) ||
     dockVisible("purchasing", purchasingItems, pathname) ||
@@ -1535,9 +1920,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   const chrome = {
-    rtl,
     dark,
-    onDirection: (checked: boolean) => setDirection(checked ? "rtl" : "ltr"),
+    language: preferences.language,
+    onLanguage: (language: AppearanceLanguage) =>
+      setPreferences((current) => ({ ...current, language })),
     onTheme: () => setTheme(dark ? "light" : "dark"),
   }
 
@@ -1553,97 +1939,83 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       ) : user ? (
         <SidebarProvider
+          style={{ "--sidebar-width": "19rem" } as CSSProperties}
           open={sidebarState.open}
           onOpenChange={(open) =>
             setSidebarState((current) => ({ ...current, open }))
           }
         >
-          <SettingsDialogContext value={openSettingsDialog}>
-            <SaleWorkspaceProvider>
-              <SkipLink />
-              <AppSidebar
-                role={user.role}
-                rtl={rtl}
-                dark={dark}
-                username={user.username}
-                shopName={settings.data?.shop_name}
-                capabilities={settings.data?.capabilities}
-                onDirection={chrome.onDirection}
-                onTheme={setTheme}
-                onOpenSettings={openSettingsDialog}
-                onSignOut={async () => {
-                  await logout()
-                  await navigate({ to: "/login" })
-                }}
-              />
-              <SidebarInset
-                variant={hasMobileDock ? "mobile-dock" : "default"}
-                className={`min-w-0 ${hasMobilePageHeader ? "overflow-x-clip" : "overflow-x-hidden"}`}
+          <SaleWorkspaceProvider>
+            <SkipLink />
+            <AppSidebar
+              role={user.role}
+              rtl={rtl}
+              dark={dark}
+              username={user.username}
+              shopName={settings.data?.shop_name}
+              capabilities={settings.data?.capabilities}
+              onTheme={setTheme}
+              onSignOut={async () => {
+                await logout()
+                await navigate({ to: "/login" })
+              }}
+            />
+            <SidebarInset
+              variant={hasMobileDock ? "mobile-dock" : "default"}
+              className={`min-w-0 ${hasMobilePageHeader ? "overflow-x-clip" : "overflow-x-hidden"}`}
+            >
+              <main
+                id="main"
+                tabIndex={-1}
+                className={`page-frame min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10 ${hasMobileDock ? "max-md:pb-32" : ""}`}
               >
-                <main
-                  id="main"
-                  tabIndex={-1}
-                  className={`page-frame min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10 ${hasMobileDock ? "max-md:pb-32" : ""}`}
-                >
-                  <SidebarTrigger
-                    printHidden
-                    className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
-                  />
-                  {children}
-                </main>
-              </SidebarInset>
-              <MobileSectionDock
-                section="sales"
-                items={salesItems}
-                pathname={pathname}
-                role={user.role}
-                rtl={rtl}
-              />
-              <MobileSectionDock
-                section="purchasing"
-                items={purchasingItems}
-                pathname={pathname}
-                role={user.role}
-                rtl={rtl}
-              />
-              <MobileSectionDock
-                section="finance"
-                items={financeItems}
-                pathname={pathname}
-                role={user.role}
-                rtl={rtl}
-              />
-              <MobileSectionDock
-                section="inventory"
-                items={inventoryItems}
-                pathname={pathname}
-                role={user.role}
-                rtl={rtl}
-              />
-              {settingsSection ? (
-                <Suspense fallback={null}>
-                  <SettingsWorkspace
-                    open
-                    initialSection={settingsSection}
-                    onOpenChange={(open) => {
-                      if (!open) setSettingsDialog(null)
-                    }}
-                  />
-                </Suspense>
-              ) : null}
-              <CommandPaletteMount />
-            </SaleWorkspaceProvider>
-          </SettingsDialogContext>
+                <SidebarTrigger
+                  printHidden
+                  className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
+                />
+                {children}
+              </main>
+            </SidebarInset>
+            <MobileSectionDock
+              section="sales"
+              items={salesItems}
+              pathname={pathname}
+              role={user.role}
+              rtl={rtl}
+            />
+            <MobileSectionDock
+              section="purchasing"
+              items={purchasingItems}
+              pathname={pathname}
+              role={user.role}
+              rtl={rtl}
+            />
+            <MobileSectionDock
+              section="finance"
+              items={financeItems}
+              pathname={pathname}
+              role={user.role}
+              rtl={rtl}
+            />
+            <MobileSectionDock
+              section="inventory"
+              items={inventoryItems}
+              pathname={pathname}
+              role={user.role}
+              rtl={rtl}
+            />
+            <CommandPaletteMount />
+          </SaleWorkspaceProvider>
         </SidebarProvider>
       ) : (
         <div className="flex min-h-svh flex-col bg-background text-foreground">
           <SkipLink />
           <header className="no-print border-b border-border">
             <div className="flex items-center gap-2 px-4 py-3">
-              <p className="font-heading text-lg font-semibold tracking-tight">
+              <p className="font-heading text-lg font-medium tracking-tight">
                 Khanect Kawave
               </p>
-              <Badge variant="outline">Sign in</Badge>
+              <Badge variant="outline">{t("shell.signIn")}</Badge>
               <ChromeControls {...chrome} />
             </div>
           </header>

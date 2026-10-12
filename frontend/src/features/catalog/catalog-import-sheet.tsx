@@ -1,4 +1,5 @@
 import { RecordPanel } from "@/components/ui/record-panel"
+import { SectionTitle } from "@/components/workspace-heading"
 import { readImportFile, importFileAccept } from "@/lib/import-file"
 import {
   Collapsible,
@@ -11,6 +12,7 @@ import { toast } from "sonner"
 
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -199,7 +201,7 @@ export function CatalogImportSheet({
         </div>
       )}
     >
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-6">
         <div className="flex flex-col items-start gap-3">
           <Button type="button" variant="outline" onClick={downloadTemplate}>
             Download CSV template
@@ -286,12 +288,9 @@ export function CatalogImportSheet({
             className="flex flex-col gap-3"
           >
             <div>
-              <h3
-                id="catalog-import-preview"
-                className="font-heading font-semibold"
-              >
+              <SectionTitle level={3} size="sm" id="catalog-import-preview">
                 Preview result
-              </h3>
+              </SectionTitle>
               <p className="text-sm text-muted-foreground">
                 {preview.product_create_count} products,{" "}
                 {preview.variant_create_count} items and{" "}
@@ -322,12 +321,11 @@ export function CatalogImportSheet({
                 ))}
               </RecordPanel>
             ) : (
-              <p
-                role="status"
-                className="rounded-lg border border-success/30 bg-success/10 p-3 text-sm"
-              >
-                All rows are ready. Import adds every row together.
-              </p>
+              <Alert role="status">
+                <AlertDescription>
+                  All rows are ready. Import adds every row together.
+                </AlertDescription>
+              </Alert>
             )}
             <RecordPanel
               scroll="auto"

@@ -248,7 +248,7 @@ export function CatalogPricingSheet({
         </Button>
       }
     >
-      <div className="flex flex-col gap-7">
+      <div className="flex flex-col gap-6">
         <FieldGroup>
           <Field>
             <FieldLabel htmlFor="pricing-item">Catalog item</FieldLabel>

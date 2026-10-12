@@ -107,6 +107,29 @@ pub async fn list_users(pool: &PgPool) -> Result<Vec<UserRecord>, AppError> {
     rows.into_iter().map(map_user).collect()
 }
 
+/// Legacy staff list row with the person's permission list (owner decision
+/// 12 Oct 2026). Create/patch responses keep the plain `UserRecord`.
+#[derive(Debug, Serialize)]
+pub struct UserListRecord {
+    #[serde(flatten)]
+    pub user: UserRecord,
+    #[serde(flatten)]
+    pub permissions: crate::domain::staff_permissions::PersonPermissions,
+}
+
+pub async fn list_users_with_permissions(pool: &PgPool) -> Result<Vec<UserListRecord>, AppError> {
+    let users = list_users(pool).await?;
+    let ids: Vec<String> = users.iter().map(|user| user.id.clone()).collect();
+    let mut people = crate::domain::staff_permissions::load_people(pool, &ids).await?;
+    users
+        .into_iter()
+        .map(|user| {
+            let permissions = people.remove(&user.id).ok_or_else(AppError::internal)?;
+            Ok(UserListRecord { user, permissions })
+        })
+        .collect()
+}
+
 pub async fn get_user(pool: &PgPool, id: &str) -> Result<UserRecord, AppError> {
     let row = sqlx::query("SELECT id, username, role, is_active FROM users WHERE id = $1")
         .bind(id)

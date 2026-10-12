@@ -1,8 +1,12 @@
+import { IconTile } from "@/components/icon-tile"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SearchField } from "@/components/search-field"
 import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
-import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import {
+  CenteredWorkspaceHeader,
+  SectionTitle,
+} from "@/components/workspace-heading"
 import {
   ArrowDown01Icon,
   ArrowLeft01Icon,
@@ -19,6 +23,8 @@ import {
 } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { Link, useParams } from "@tanstack/react-router"
+
+import { useRecordRecent } from "@/components/nav-memory"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
@@ -38,6 +44,7 @@ import {
   staffLabel,
 } from "@/lib/staff-labels"
 
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Collapsible,
@@ -472,7 +479,7 @@ export function DevicesListPage() {
             ) : null}
             <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
               <RecordPanel aria-label="Device register" className="min-w-0">
-                <div className="hidden min-h-11 grid-cols-[minmax(0,1.2fr)_minmax(0,1.15fr)_minmax(0,.8fr)_minmax(0,.7fr)_1rem] items-center gap-3 border-b px-4 text-xs font-semibold xl:grid">
+                <div className="hidden min-h-11 grid-cols-[minmax(0,1.2fr)_minmax(0,1.15fr)_minmax(0,.8fr)_minmax(0,.7fr)_1rem] items-center gap-3 border-b px-4 text-xs font-medium xl:grid">
                   <span>Product / item</span>
                   <span>IMEI / serial</span>
                   <span>Item code</span>
@@ -511,12 +518,12 @@ export function DevicesListPage() {
                           )}
                           aria-hidden="true"
                         />
-                        <span className="font-heading text-sm font-semibold sm:text-base">
+                        <span className="text-sm font-medium sm:text-base">
                           {section.label}
                         </span>
-                        <span className="rounded-md border px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
+                        <Badge variant="outline">
                           {section.devices.length}
-                        </span>
+                        </Badge>
                         <span className="ms-auto hidden text-xs text-muted-foreground lg:block">
                           {section.description}
                         </span>
@@ -550,16 +557,16 @@ export function DevicesListPage() {
                                 )}
                               >
                                 <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-3 xl:col-auto xl:row-auto">
-                                  <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                                  <IconTile size="sm">
                                     <HugeiconsIcon
                                       icon={SmartPhone01Icon}
                                       size={20}
                                       strokeWidth={1.6}
                                       aria-hidden="true"
                                     />
-                                  </span>
+                                  </IconTile>
                                   <span
-                                    className="min-w-0 leading-snug font-medium break-words"
+                                    className="min-w-0 font-medium break-words"
                                     dir="auto"
                                   >
                                     {identity.name}
@@ -637,10 +644,8 @@ export function DevicesListPage() {
                   render={<aside />}
                   className="flex min-h-[30rem] min-w-0 flex-col"
                 >
-                  <div className="shrink-0 border-b px-5 py-4 sm:px-6">
-                    <h2 className="font-heading text-lg font-semibold">
-                      Device details
-                    </h2>
+                  <div className="shrink-0 border-b px-4 py-4 sm:px-6">
+                    <SectionTitle>Device details</SectionTitle>
                   </div>
                   <Empty>
                     <EmptyHeader>
@@ -699,6 +704,16 @@ export function DeviceDetailPage() {
   const [correctOpen, setCorrectOpen] = useState(false)
   const [holdOpen, setHoldOpen] = useState(false)
   const [writeOffOpen, setWriteOffOpen] = useState(false)
+  // An opened device joins the sidebar's Recent list once it has loaded.
+  useRecordRecent(
+    device.data
+      ? {
+          href: `/devices/${device.data.id}`,
+          label: deviceIdentityLabel(device.data),
+          kind: "device",
+        }
+      : null
+  )
 
   return (
     <div className="flex flex-col gap-6">
@@ -773,7 +788,7 @@ export function DeviceDetailPage() {
                 .
               </p>
             ) : null}
-            <ul className="list-disc ps-5 text-sm">
+            <ul className="list-disc ps-4 text-sm">
               {device.data.identifiers.map((item) => (
                 <li key={item.id}>
                   <span>
@@ -795,7 +810,7 @@ export function DeviceDetailPage() {
               {(device.data.warranties ?? []).length === 0 ? (
                 <p className="text-muted-foreground">No warranty yet.</p>
               ) : (
-                <ul className="list-disc ps-5">
+                <ul className="list-disc ps-4">
                   {(device.data.warranties ?? []).map((row) => (
                     <li key={row.id}>
                       <StatusBadge value={row.status} /> {row.starts_on ?? "—"}–

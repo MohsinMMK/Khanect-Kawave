@@ -14,6 +14,7 @@ import { AppSelect } from "@/components/app-select"
 import { DatePickerField } from "@/components/date-picker-field"
 import { MoneyText } from "@/components/money-text"
 import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
+import { SectionTitle } from "@/components/workspace-heading"
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -532,9 +533,9 @@ export function OperationalReportsWorkspace() {
           aria-label="Operational report results"
         >
           <div className="flex flex-col gap-1">
-            <h2 className="font-heading text-lg font-semibold">
+            <SectionTitle>
               {REPORT_OPTIONS.find((option) => option.value === kind)?.label}
-            </h2>
+            </SectionTitle>
             <p className="text-sm text-muted-foreground">
               {kind === "dues" ? (
                 <>

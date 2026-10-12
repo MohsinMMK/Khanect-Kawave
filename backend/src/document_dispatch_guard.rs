@@ -93,7 +93,17 @@ impl CanonicalDispatchGuard {
                 return Ok(GuardDecision::Suppress("sender_authority_lost"));
             }
         }
-        if !Capability::DeliveryRequest.allowed(role) {
+        // Effective permission at send time: an owner who narrows the sender's
+        // `delivery_request` (migration 0083) suppresses queued sends too.
+        let override_rows: Vec<(String, bool)> = sqlx::query_as(
+            "SELECT permission, allowed FROM staff_permission_overrides WHERE user_id=$1 ORDER BY permission",
+        )
+        .bind(&claim.actor_id)
+        .fetch_all(&mut **tx)
+        .await?;
+        let (keys, allowed) = override_rows.into_iter().unzip();
+        let overrides = crate::auth::capabilities::parse_overrides(keys, allowed);
+        if !Capability::DeliveryRequest.effective(role, &overrides) {
             return Ok(GuardDecision::Suppress("sender_authority_lost"));
         }
         match claim.purpose.as_str() {

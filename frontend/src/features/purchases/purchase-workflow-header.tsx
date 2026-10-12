@@ -48,7 +48,7 @@ export function PurchaseWorkflowHeader({
   return (
     <WorkspaceHeader>
       <SidebarTrigger className="relative z-10 size-11 shrink-0 md:hidden" />
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
         <WorkspaceTitle>{title}</WorkspaceTitle>
         <p className="hidden max-w-prose text-sm text-muted-foreground md:block">
           {description}

@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { QuickPartySheet } from "./quick-party-sheet"
+import { PartyCreateSheet } from "./party-create-sheet"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -24,7 +24,7 @@ function renderSheet(
   })
   render(
     <QueryClientProvider client={client}>
-      <QuickPartySheet
+      <PartyCreateSheet
         open
         onOpenChange={vi.fn()}
         origin="trade_in"
@@ -36,7 +36,7 @@ function renderSheet(
   )
 }
 
-describe("QuickPartySheet", () => {
+describe("PartyCreateSheet", () => {
   it("requires explicit distinct-person confirmation before saving a matching new profile", async () => {
     const fetchMock = vi.fn(
       async () =>
@@ -179,6 +179,7 @@ describe("inline company buyer", () => {
       screen.queryByLabelText("Contact person (optional)")
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole("radio", { name: "Company" }))
+    await user.click(screen.getByRole("button", { name: "More details" }))
     await user.type(
       screen.getByRole("textbox", { name: "Company name" }),
       "Demo Gulf Trading"
@@ -237,6 +238,7 @@ describe("inline company buyer", () => {
     renderSheet(vi.fn())
     const user = userEvent.setup()
     await user.click(screen.getByRole("radio", { name: "Company" }))
+    await user.click(screen.getByRole("button", { name: "More details" }))
     await user.type(
       screen.getByRole("textbox", { name: "Company name" }),
       "Demo company"

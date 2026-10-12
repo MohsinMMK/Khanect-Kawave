@@ -123,7 +123,9 @@ function renderCashier(
     component: () => (
       <QueryClientProvider client={queryClient}>
         <SidebarProvider>
-          <NewSaleContext.Provider value={{ openSale, warmSale: vi.fn() }}>
+          <NewSaleContext.Provider
+            value={{ openSale, sellTo: vi.fn(), warmSale: vi.fn() }}
+          >
             {showSell ? (
               <SellWorkspace
                 open

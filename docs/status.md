@@ -44,7 +44,7 @@ Routes and pages: [architecture](architecture.md#frontend-routes). HTTP contract
 - **Hardware:** physical barcode scanner, camera scanning, receipt/label printers, cash drawer.
 - **People:** owner and accountant acceptance; statutory, tax and legal review.
 - **Browser coverage gaps:** full matrices for opening balances, transfers, stocktakes, adjustments, FEFO/expired-sale denial and remaining reservation cases; managed expired-capability, two-business isolation and managed Team flows (no managed mail fixture); phone and RTL beyond Home, Settings, palette and the Sell drawer; quote → convert and stock adjustment end to end.
-- **Accessibility:** WCAG 2.2 AA is a target, not a certification; RTL layout is not Arabic translation.
+- **Accessibility:** WCAG 2.2 AA is a target, not a certification; Arabic covers the shell, Settings and Home only; it has not had a native-speaker review.
 - **Not delivered by design:** tax computation, payment-provider charging, offline mode, deferred promotion types. See [policy exclusions](policies.md#product-and-release-exclusions).
 
 ## Open backlog
@@ -98,8 +98,19 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | TEST-3 | `purchases-workspace.test.tsx` `findByText` can pass its 10 s limit under CI load |
 | REV-8 | The card refund guard on returns is business-wide: it refuses only when card clearing would go negative (`commerce.rs`), so a refund against a receipt already paid out still passes while other card sales await payout. Cancellation already checks the receipt's own payout (`reversal.rs`); give returns the same per-payment check (see REV-1) |
 | REV-9 | Every database statement timeout answers "The report took too long. Choose a shorter date range.", including non-report actions; word it per route |
+| FU-11 | Feature code still sets hover, focus and selected colours through `className` where the shadcn lint cannot see it (Home `TaskLink` tiles and the Things to do button, trade-in customer and device choice labels); move them to named `Item`/`RecordPanel` variants. The design guard (`frontend/src/qa/design-rules.test.ts`) does not check colour states |
+| FU-12 | Add item no longer sets product attributes (set them in product editing), and Trade-in has no New item |
+| FU-13 | Customer profile does not yet list the customer's devices under warranty; supplier contact person is only under More details in Add supplier |
 | COPY-2 | Leftover shop wording: CSV and report rows name the seeded location "Current shop" instead of the shop's location name (`reports.rs`, `stock_movements.rs`); `shortage-lot-editor.tsx` falls back to `loc_current_shop`; Purchases detail still uses its own layout instead of the invoice-style document; purchase accounting lines show raw account names |
 | DEMO-1 | Sample accessories without a unit can be quoted but not sold (quote rule in `sales_work.rs` differs from the sale rule in `ledger.rs`; samples come from `catalog_import.rs`); align the rules or give samples a unit |
+| I18N-1 | Arabic covers the shell, Settings and Home only: translate the remaining screens (Sell, invoices, quotes, purchasing, inventory, Money, accounting, reports, onboarding, login), server-sent text (errors, checklist steps, alerts) and the remaining English messages in `settings-model.ts`; dates and numbers still use English formatting |
+| I18N-2 | Native-speaker review of the Arabic wording, then decide Arabic or bilingual printed receipts and invoices (statutory wording needs review; papers stay English today) |
+| SET-1 | Shop profile has no Commercial Registration (CR) or tax number fields, so documents cannot print them. Adding them needs a migration, the printed snapshot fields and owner approval, then a manual release |
+| SET-2 | Per-person permissions (migration 0083) need the manual release path and `khanect-migrate-business` for managed businesses before they reach production |
+| SET-3 | Leftover role wording after per-person permissions: the shared permission alert (“Your role can't …”), the parties cashier note, and the shared `FormSheet` close/discard and password show/hide labels are still English-only or role-based |
+| SET-4 | The login page cannot show a notice, so “Password changed, sign in again” after a Profile password change is a toast only |
+| SET-5 | Revising a quote is offered only to owners and accountants, while the server allows anyone with `sales_document_issue` (cashiers included); decide which is intended and align the UI or the server |
+| SET-6 | Warranty terms count characters on screen, but the server limits them to 4,000 bytes, so long Arabic text can pass the counter and still be rejected |
 
 ## Release history
 

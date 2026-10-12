@@ -235,7 +235,7 @@ export function ConvertToInvoiceSheet({
           </PostedInvoiceActions>
         </div>
       ) : (
-        <div className="flex min-h-full flex-col gap-5">
+        <div className="flex min-h-full flex-col gap-4">
           {fulfill.error ? (
             <div className="flex flex-col gap-2">
               <ErrorAlert error={fulfill.error} title="Invoice not saved" />

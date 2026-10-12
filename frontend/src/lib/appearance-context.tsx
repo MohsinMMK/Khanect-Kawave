@@ -6,6 +6,7 @@ import { DirectionProvider } from "@/components/ui/direction"
 import {
   APPEARANCE_STORAGE_KEY,
   DEFAULT_APPEARANCE_PREFERENCES,
+  directionForLanguage,
   isAppearancePreferences,
   readAppearancePreferences,
   writeAppearancePreferences,
@@ -97,8 +98,8 @@ export function AppearanceProvider({
 
   React.useEffect(() => {
     const root = document.documentElement
-    root.lang = "en"
-    root.dir = preferences.direction
+    root.lang = preferences.language
+    root.dir = directionForLanguage(preferences.language)
     root.dataset.density = preferences.density
     root.dataset.textSize = preferences.textSize
     root.dataset.motion = preferences.motion
@@ -181,11 +182,16 @@ export function AppearanceProvider({
 
   return (
     <AppearanceContext.Provider value={value}>
-      <DirectionProvider direction={preferences.direction}>
+      <DirectionProvider direction={directionForLanguage(preferences.language)}>
         {children}
       </DirectionProvider>
     </AppearanceContext.Provider>
   )
+}
+
+/** The appearance context, or undefined outside `AppearanceProvider`. */
+export function useOptionalAppearance() {
+  return React.useContext(AppearanceContext)
 }
 
 export function useAppearance() {

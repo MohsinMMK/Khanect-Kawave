@@ -23,6 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -71,7 +72,8 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer"
 import { FormSheet } from "@/components/form-sheet"
-import { MoneyText } from "@/components/money-text"
+import { AmountFigure, MoneyText } from "@/components/money-text"
+import { SectionTitle } from "@/components/workspace-heading"
 import {
   Popover,
   PopoverContent,
@@ -125,6 +127,7 @@ import {
 } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { STALE } from "@/lib/query-policy"
+import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import { useIsMobile } from "@/hooks/use-mobile"
 import {
@@ -207,6 +210,7 @@ export function SellWorkspace({
   onStartAnother,
   onCompleted,
   initialReplacementFor,
+  customerRequest,
   returnFocusRef,
   onGuardChange,
 }: {
@@ -215,12 +219,18 @@ export function SellWorkspace({
   onStartAnother: () => void
   onCompleted: () => void
   initialReplacementFor?: string
+  /** A customer chosen before the cart, e.g. New sale from a customer. */
+  customerRequest?: { id: number; partyId: string }
   returnFocusRef?: RefObject<HTMLElement | null>
   onGuardChange?: (guarded: boolean) => void
 }) {
   const { user } = useAuth()
   const isMobile = useIsMobile()
-  const canOverridePrice = Boolean(user && isBooksRole(user.role))
+  // Changing a saved price follows the per-person permission; seeing every
+  // held cart and supplier history stays with the books roles.
+  // Memoized so React Compiler keeps the edit callbacks below memoized.
+  const canOverridePrice = useMemo(() => can(user, "price_override"), [user])
+  const booksRole = Boolean(user && isBooksRole(user.role))
   const queryClient = useQueryClient()
   const [discardOpen, setDiscardOpen] = useState(false)
   const [postedSale, setPostedSale] = useState<DocumentView | null>(null)
@@ -665,6 +675,17 @@ export function SellWorkspace({
       )
     }
   }
+
+  const appliedCustomerRequest = useRef<number | null>(null)
+  const applyCustomerRequest = useEffectEvent((nextPartyId: string) => {
+    if (nextPartyId !== partyId) void changeCustomer(nextPartyId)
+  })
+  useEffect(() => {
+    if (!customerRequest) return
+    if (appliedCustomerRequest.current === customerRequest.id) return
+    appliedCustomerRequest.current = customerRequest.id
+    applyCustomerRequest(customerRequest.partyId)
+  }, [customerRequest])
 
   useEffect(() => {
     if (wasAccessoryBarcodeOpen.current && !accessoryBarcodeOpen) {
@@ -1555,11 +1576,8 @@ export function SellWorkspace({
           {moneyPositive(changeDue) ? (
             <p role="status" aria-atomic="true" className="flex flex-col gap-1">
               <span className="text-sm font-medium">Change due </span>
-              <bdi
-                dir="ltr"
-                className="font-heading text-2xl font-semibold tracking-tight break-words tabular-nums sm:text-3xl"
-              >
-                {formatQar(changeDue)}
+              <bdi dir="ltr">
+                <AmountFigure>{formatQar(changeDue)}</AmountFigure>
               </bdi>
             </p>
           ) : null}
@@ -1793,8 +1811,11 @@ export function SellWorkspace({
   const checkoutFooter =
     checkoutStep === 0 ? (
       <div className="flex w-full flex-col gap-2">
-        <div
-          className="flex min-w-0 items-center justify-between gap-3 rounded-lg bg-muted/60 px-3 py-2"
+        <RecordPanel
+          variant="muted"
+          padding="sm"
+          spacing="compact"
+          className="flex items-center justify-between"
           aria-live="polite"
         >
           <div className="min-w-0">
@@ -1805,10 +1826,10 @@ export function SellWorkspace({
                 : "Add at least one valid item to continue"}
             </p>
           </div>
-          <strong className="shrink-0 font-heading text-lg font-semibold tabular-nums">
+          <strong className="shrink-0 text-lg font-medium tabular-nums">
             {draftGross ? <MoneyText value={draftGross} /> : "—"}
           </strong>
-        </div>
+        </RecordPanel>
         <div className="flex flex-wrap items-center gap-2">
           {holdAction}
           <Button
@@ -2061,7 +2082,7 @@ export function SellWorkspace({
             </p>
           ) : null}
           <HeldCartsList
-            booksRole={canOverridePrice}
+            booksRole={booksRole}
             locked={checkoutPending}
             isLocked={heldActionsLocked}
             onResume={requestResume}
@@ -2164,6 +2185,27 @@ export function SellWorkspace({
               Resumed sale — review payment and till before continuing.
             </p>
           ) : null}
+          {checkoutStep === 0 && partyId ? (
+            <div className="flex min-w-0 items-center justify-between gap-3 lg:col-span-full">
+              <p className="min-w-0 truncate text-sm">
+                <span className="text-muted-foreground">Selling to </span>
+                <bdi className="font-medium">
+                  {customerOptions.find(
+                    (customer) => customer.value === partyId
+                  )?.label ?? "the chosen customer"}
+                </bdi>
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={checkoutPending || pendingPartyId !== null}
+                onClick={() => void changeCustomer("")}
+              >
+                Remove customer
+              </Button>
+            </div>
+          ) : null}
           {checkoutStep === 0 ? (
             <fieldset
               disabled={held.pending || held.uncertain || resumePending}
@@ -2179,12 +2221,9 @@ export function SellWorkspace({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <h2
-                      id="sell-add-heading"
-                      className="font-heading text-lg font-semibold md:text-xl"
-                    >
+                    <SectionTitle id="sell-add-heading">
                       Add an item
-                    </h2>
+                    </SectionTitle>
                     {policyHelp}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -2220,7 +2259,7 @@ export function SellWorkspace({
                   {addedItemMessage}
                 </p>
                 <Tabs
-                  className="mt-3 md:mt-5"
+                  className="mt-3 md:mt-4"
                   value={itemTab}
                   onValueChange={(value) => {
                     setItemTab(value)
@@ -2230,7 +2269,7 @@ export function SellWorkspace({
                   <TabsList
                     variant="narrow"
                     aria-label="Item to add"
-                    className="mb-4 w-full md:mb-5 [&>button]:flex-1"
+                    className="mb-4 w-full [&>button]:flex-1"
                   >
                     <TabsTrigger value="device">Device</TabsTrigger>
                     <TabsTrigger value="accessory">Accessory</TabsTrigger>
@@ -2294,7 +2333,7 @@ export function SellWorkspace({
                       </Field>
                       <DeviceSalePreview
                         identifier={lookup}
-                        canViewSuppliers={canOverridePrice}
+                        canViewSuppliers={booksRole}
                       />
                       <Field>
                         <FieldLabel htmlFor="device-price">
@@ -2489,7 +2528,7 @@ export function SellWorkspace({
                           ) : null}
                         </Field>
                       ) : null}
-                      <div className="grid gap-4 md:grid-cols-2 md:gap-5">
+                      <div className="grid gap-4 md:grid-cols-2">
                         <Field>
                           <FieldLabel htmlFor="acc-qty">
                             Quantity
@@ -2791,14 +2830,14 @@ export function SellWorkspace({
                 className="flex min-w-0 flex-col gap-4"
               >
                 <div className="flex items-center gap-2">
-                  <h2
+                  <SectionTitle
                     id="sale-cart-heading"
                     ref={cartRef}
                     tabIndex={-1}
-                    className="font-heading text-lg font-semibold outline-none"
+                    className="outline-none"
                   >
                     Your cart
-                  </h2>
+                  </SectionTitle>
                 </div>
                 <SellCart
                   lines={lines}
@@ -2814,11 +2853,9 @@ export function SellWorkspace({
               </section>
             ) : null}
             {checkoutStep === 1 ? (
-              <section className="flex flex-col gap-5">
+              <section className="flex flex-col gap-4">
                 <header className="flex flex-col gap-1">
-                  <h2 className="font-heading text-lg font-semibold">
-                    Payment
-                  </h2>
+                  <SectionTitle>Payment</SectionTitle>
                   <p className="text-sm text-muted-foreground">
                     Payments must add up to the total. For card payments enter
                     the terminal reference, never the card number.
@@ -2846,6 +2883,7 @@ export function SellWorkspace({
                           placeholder="Optional unless on account"
                           parties={parties.data ?? []}
                           disabled={pendingPartyId !== null || checkoutPending}
+                          canAdd={can(user, "party_write")}
                         />
                       </div>
                       <SaleCustomerBalance
@@ -2999,7 +3037,7 @@ export function SellWorkspace({
                       idPrefix="sell"
                       pending={checkoutPending}
                     />
-                    <FieldGroup density="form-compact" className="mt-5">
+                    <FieldGroup density="form-compact" className="mt-4">
                       <Field>
                         <FieldLabel htmlFor="sell-period">
                           Accounting period
@@ -3082,7 +3120,7 @@ export function SellWorkspace({
               </section>
             ) : null}
             {checkoutStep === 2 ? (
-              <section className="flex flex-col gap-5">
+              <section className="flex flex-col gap-4">
                 {!attemptedReview ? (
                   <PostingDateNotice date={transactionDate} />
                 ) : null}

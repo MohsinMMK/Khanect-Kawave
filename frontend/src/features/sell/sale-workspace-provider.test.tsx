@@ -96,7 +96,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 function BackgroundPage() {
-  const { openSale } = useNewSale()
+  const { openSale, sellTo } = useNewSale()
   const navigate = useNavigate()
   const [filter, setFilter] = useState("Invoice 123")
   return (
@@ -112,6 +112,9 @@ function BackgroundPage() {
       </button>
       <button type="button" onClick={() => openSale("original-sale")}>
         Replacement sale
+      </button>
+      <button type="button" onClick={() => sellTo("maya")}>
+        Sell to Maya
       </button>
       <button type="button" onClick={() => void navigate({ to: "/reports" })}>
         Other page
@@ -198,6 +201,52 @@ async function startService(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("global sale workspace", () => {
+  it("starts a sale for a customer chosen first and keeps them on the draft", async () => {
+    const baseFetch = fetch
+    const maya = {
+      id: "maya",
+      display_name: "Maya Stores",
+      is_customer: true,
+      is_supplier: false,
+      is_active: true,
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/pos/sell-bootstrap"))
+          return json({ ...bootstrap, customers: [maya] })
+        if (input.endsWith("/api/parties")) return json([maya])
+        return baseFetch(input, init)
+      })
+    )
+    renderWorkspace()
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole("button", { name: "Sell to Maya" })
+    )
+    // The lazy workspace replaces the loading sheet, so query the page.
+    expect(
+      await screen.findByText("Maya Stores", { selector: "bdi" })
+    ).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    await user.click(screen.getByRole("button", { name: "Launch sale" }))
+    const reopened = await screen.findByRole("dialog", { name: "New sale" })
+    expect(
+      within(reopened).getByText("Maya Stores", { selector: "bdi" })
+    ).toBeInTheDocument()
+    await user.click(
+      within(reopened).getByRole("button", { name: "Remove customer" })
+    )
+    await waitFor(() =>
+      expect(
+        within(reopened).queryByText("Maya Stores", { selector: "bdi" })
+      ).not.toBeInTheDocument()
+    )
+  })
+
   it("keeps one cart and tender across pages without changing background filters or URL", async () => {
     const { history } = renderWorkspace()
     const user = userEvent.setup()

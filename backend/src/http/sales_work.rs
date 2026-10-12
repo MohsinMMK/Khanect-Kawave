@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 
 use crate::AppState;
+use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::reservations::{
     self, ExtendRequest, ReleaseRequest, ReservationView, ReserveRequest,
@@ -85,7 +86,7 @@ pub async fn create(
             create_sales_work(
                 &__tenant_pool,
                 &user.id,
-                user.role != Role::Cashier,
+                user.can(Capability::PriceOverride),
                 request,
             )
             .await?,
@@ -105,7 +106,7 @@ pub async fn update(
         update_sales_work(
             &__tenant_pool,
             &user.id,
-            user.role != Role::Cashier,
+            user.can(Capability::PriceOverride),
             &id,
             request,
         )

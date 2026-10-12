@@ -61,11 +61,11 @@ export function EditorShortcutsHelp({
               className="flex items-center justify-between gap-3"
             >
               <dt className="min-w-0">{row.label}</dt>
-              <dd className="flex shrink-0 items-center gap-1.5">
+              <dd className="flex shrink-0 items-center gap-2">
                 {row.keys.map((combo, index) => (
                   <span
                     key={combo.join("+")}
-                    className="flex items-center gap-1.5"
+                    className="flex items-center gap-2"
                   >
                     {index > 0 ? (
                       <span className="text-xs text-muted-foreground">or</span>

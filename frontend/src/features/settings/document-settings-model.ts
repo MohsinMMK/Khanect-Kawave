@@ -1,4 +1,8 @@
+import { translate, type MessageKey, type Translate } from "@/lib/i18n/i18n"
 import type { DocumentSettingsPatch, ShopSettings } from "@/lib/types"
+
+/** English wording when no interface translator is passed (tests, defaults). */
+const englishT: Translate = (key, values) => translate("en", key, values)
 
 /**
  * Limits mirrored from `PATCH /api/settings/documents` (docs/api.md). The
@@ -17,9 +21,6 @@ export type DocumentTextField = keyof typeof DOCUMENT_TEXT_LIMITS
 export const QUOTE_VALIDITY_MAX_DAYS = 365
 export const NUMBER_PREFIX_PATTERN = /^[A-Z0-9]([A-Z0-9-]{0,10}[A-Z0-9])?$/
 export const NUMBER_PREFIX_MAX_LENGTH = 12
-export const LOGO_MAX_BYTES = 256 * 1024
-export const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"] as const
-export type LogoMime = (typeof LOGO_TYPES)[number]
 
 export type DocumentTemplateDefault = "simple" | "detailed"
 export type DocumentPaperDefault = "a4" | "a5" | "thermal"
@@ -77,63 +78,78 @@ function hasForbiddenControl(value: string): boolean {
   return false
 }
 
-const TEXT_LABELS: Record<DocumentTextField, string> = {
-  invoice_default_notes: "Default invoice notes",
-  quote_default_terms: "Default quote terms",
-  payment_details_text: "Payment details",
-  receipt_footer_text: "Footer message",
-  return_policy_text: "Return policy",
+const TEXT_LABELS: Record<DocumentTextField, MessageKey> = {
+  invoice_default_notes: "settings.documents.field.invoiceNotes",
+  quote_default_terms: "settings.documents.field.quoteTerms",
+  payment_details_text: "settings.documents.field.paymentDetails",
+  receipt_footer_text: "settings.documents.field.footer",
+  return_policy_text: "settings.documents.field.returnPolicy",
 }
 
 export function documentTextError(
   field: DocumentTextField,
-  value: string
+  value: string,
+  t: Translate = englishT
 ): string | undefined {
   const limit = DOCUMENT_TEXT_LIMITS[field]
+  const label = t(TEXT_LABELS[field])
   if (characterCount(value.trim()) > limit)
-    return `${TEXT_LABELS[field]} must be ${limit.toLocaleString()} characters or fewer.`
+    return t("settings.documents.error.textTooLong", {
+      label,
+      limit: limit.toLocaleString(),
+    })
   if (hasForbiddenControl(value))
-    return `${TEXT_LABELS[field]} can contain line breaks and tabs but no other control characters.`
+    return t("settings.documents.error.textControl", { label })
   return undefined
 }
 
-export function quoteValidityError(value: string): string | undefined {
+export function quoteValidityError(
+  value: string,
+  t: Translate = englishT
+): string | undefined {
   const trimmed = value.trim()
   if (!trimmed) return undefined
-  if (!/^\d+$/.test(trimmed))
-    return "Quote validity must be a whole number of days."
+  if (!/^\d+$/.test(trimmed)) return t("settings.documents.error.validityWhole")
   const days = Number(trimmed)
   if (days < 1 || days > QUOTE_VALIDITY_MAX_DAYS)
-    return `Quote validity must be between 1 and ${QUOTE_VALIDITY_MAX_DAYS} days.`
+    return t("settings.documents.error.validityRange", {
+      max: QUOTE_VALIDITY_MAX_DAYS,
+    })
   return undefined
 }
 
 /** Uppercase letters, digits and single hyphens; 1–12 characters. */
-export function numberPrefixError(value: string): string | undefined {
+export function numberPrefixError(
+  value: string,
+  t: Translate = englishT
+): string | undefined {
   const trimmed = value.trim().toUpperCase()
   if (!trimmed) return undefined
   if (trimmed.length > NUMBER_PREFIX_MAX_LENGTH)
-    return `Use at most ${NUMBER_PREFIX_MAX_LENGTH} characters.`
+    return t("settings.documents.error.prefixLength", {
+      max: NUMBER_PREFIX_MAX_LENGTH,
+    })
   if (!NUMBER_PREFIX_PATTERN.test(trimmed) || trimmed.includes("--"))
-    return "Use letters A–Z, digits and single hyphens, starting and ending with a letter or digit."
+    return t("settings.documents.error.prefixPattern")
   return undefined
 }
 
 export function documentSettingsErrors(
-  draft: DocumentSettingsDraft
+  draft: DocumentSettingsDraft,
+  t: Translate = englishT
 ): DocumentSettingsErrors {
   const errors: DocumentSettingsErrors = {}
-  const validity = quoteValidityError(draft.quote_validity_days)
+  const validity = quoteValidityError(draft.quote_validity_days, t)
   if (validity) errors.quote_validity_days = validity
   for (const field of Object.keys(
     DOCUMENT_TEXT_LIMITS
   ) as DocumentTextField[]) {
-    const error = documentTextError(field, draft[field])
+    const error = documentTextError(field, draft[field], t)
     if (error) errors[field] = error
   }
-  const invoicePrefix = numberPrefixError(draft.invoice_number_prefix)
+  const invoicePrefix = numberPrefixError(draft.invoice_number_prefix, t)
   if (invoicePrefix) errors.invoice_number_prefix = invoicePrefix
-  const quotePrefix = numberPrefixError(draft.quote_number_prefix)
+  const quotePrefix = numberPrefixError(draft.quote_number_prefix, t)
   if (quotePrefix) errors.quote_number_prefix = quotePrefix
   return errors
 }
@@ -186,6 +202,30 @@ export function documentSettingsPatch(
   return patch
 }
 
+/**
+ * Moves unsaved edits onto newer saved settings after a version conflict:
+ * fields the person changed from `base` keep their edit; untouched fields
+ * take the `latest` value, so saving again never reverts someone else's
+ * change to a field this person did not edit.
+ */
+export function rebaseDocumentSettingsDraft(
+  draft: DocumentSettingsDraft,
+  base: DocumentSettingsDraft,
+  latest: DocumentSettingsDraft
+): DocumentSettingsDraft {
+  const next = { ...draft }
+  for (const key of Object.keys(draft) as (keyof DocumentSettingsDraft)[]) {
+    const mine = draft[key]
+    const before = base[key]
+    const untouched =
+      typeof mine === "string" && typeof before === "string"
+        ? mine.trim() === before.trim()
+        : mine === before
+    if (untouched) Object.assign(next, { [key]: latest[key] })
+  }
+  return next
+}
+
 /** Number of changed fields in a patch (ignoring the version). */
 export function patchFieldCount(patch: DocumentSettingsPatch): number {
   return Object.keys(patch).filter((key) => key !== "expected_version").length
@@ -204,27 +244,4 @@ export function exampleDocumentNumber(
   if (kind === "invoice")
     return `${normalized || "KW-SI"}-${"42".padStart(8, "0")}`
   return `${normalized || "QT"}-${"42".padStart(6, "0")}`
-}
-
-/** Client-side pre-check before reading a chosen logo file. */
-export function logoFileError(file: {
-  type: string
-  size: number
-}): string | undefined {
-  if (!(LOGO_TYPES as readonly string[]).includes(file.type))
-    return "Choose a PNG, JPEG or WebP image. SVG and other formats are not accepted."
-  if (file.size > LOGO_MAX_BYTES)
-    return `The logo must be 256 KB or smaller (this file is ${Math.ceil(file.size / 1024).toLocaleString()} KB).`
-  if (file.size === 0) return "The chosen file is empty."
-  return undefined
-}
-
-/** Base64 of a file without a `data:` prefix. */
-export async function fileToBase64(file: Blob): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer())
-  let binary = ""
-  const chunk = 0x8000
-  for (let index = 0; index < bytes.length; index += chunk)
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunk))
-  return btoa(binary)
 }

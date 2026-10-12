@@ -16,7 +16,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ThemeProvider } from "@/components/theme-provider"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
-import { SettingsDialogContext } from "@/features/settings/settings-dialog-context"
 import { useEditorShortcuts } from "@/features/sales-documents/use-editor-shortcuts"
 import { useAppearance } from "@/lib/appearance-context"
 import { AuthProvider } from "@/lib/auth"
@@ -166,6 +165,7 @@ const PAGE_PATHS = [
   "/accounting",
   "/reports",
   "/settings",
+  "/settings/$section",
 ] as const
 
 async function renderPalette({
@@ -180,7 +180,6 @@ async function renderPalette({
   withEditor?: boolean
 } = {}) {
   const openSale = vi.fn()
-  const openSettings = vi.fn()
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -189,12 +188,14 @@ async function renderPalette({
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
           <NewSaleContext.Provider
-            value={{ openSale, warmSale: () => undefined }}
+            value={{
+              openSale,
+              sellTo: () => undefined,
+              warmSale: () => undefined,
+            }}
           >
-            <SettingsDialogContext.Provider value={openSettings}>
-              <ThemeProbe />
-              <Outlet />
-            </SettingsDialogContext.Provider>
+            <ThemeProbe />
+            <Outlet />
           </NewSaleContext.Provider>
         </ThemeProvider>
       </QueryClientProvider>
@@ -225,7 +226,7 @@ async function renderPalette({
   // mounted before dispatching keys or bus events.
   await screen.findByTestId("theme")
   if (withEditor) await screen.findByLabelText("Editor item search")
-  return { ...rendered, router, openSale, openSettings }
+  return { ...rendered, router, openSale }
 }
 
 function stubMatchMedia(phone = false) {
@@ -878,12 +879,12 @@ describe("selection", () => {
     )
   })
 
-  it("closes the palette before opening Settings", async () => {
+  it("closes the palette before opening the Settings page", async () => {
     const user = userEvent.setup()
-    const { openSettings } = await renderPalette()
-    const focusedAtCall: (Element | null)[] = []
-    openSettings.mockImplementation(() => {
-      focusedAtCall.push(document.activeElement)
+    const { router } = await renderPalette()
+    const focusedAtNavigation: (Element | null)[] = []
+    const unsubscribe = router.subscribe("onBeforeNavigate", () => {
+      focusedAtNavigation.push(document.activeElement)
     })
     const trigger = screen.getByTestId("palette-trigger")
     trigger.focus()
@@ -891,9 +892,12 @@ describe("selection", () => {
     await user.click(
       screen.getByRole("option", { name: /Settings · Appearance/ })
     )
-    await waitFor(() => expect(openSettings).toHaveBeenCalledWith("appearance"))
-    expect(focusedAtCall[0]).toBe(trigger)
-    expect(trigger).toHaveFocus()
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/settings/appearance")
+    )
+    unsubscribe()
+    expect(focusedAtNavigation[0]).toBe(trigger)
+    expect(await screen.findByText("Body /settings/$section")).toBeVisible()
     await waitFor(() =>
       expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
     )
@@ -933,14 +937,16 @@ describe("session epoch", () => {
         <QueryClientProvider client={queryClient}>
           <ThemeProvider>
             <NewSaleContext.Provider
-              value={{ openSale: () => undefined, warmSale: () => undefined }}
+              value={{
+                openSale: () => undefined,
+                sellTo: () => undefined,
+                warmSale: () => undefined,
+              }}
             >
-              <SettingsDialogContext.Provider value={() => undefined}>
-                <AuthProvider>
-                  <ThemeProbe />
-                  <Outlet />
-                </AuthProvider>
-              </SettingsDialogContext.Provider>
+              <AuthProvider>
+                <ThemeProbe />
+                <Outlet />
+              </AuthProvider>
             </NewSaleContext.Provider>
           </ThemeProvider>
         </QueryClientProvider>

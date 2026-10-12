@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { AppSelect } from "@/components/app-select"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { RecordPanel } from "@/components/ui/record-panel"
 import { fetchParties } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 
@@ -50,9 +51,12 @@ export function ExtraStockCostEditor({
           onChange(item.variantId, { ...entry, ...patch })
         const idPrefix = `extra-stock-${index}`
         return (
-          <fieldset
+          <RecordPanel
             key={item.variantId}
-            className="grid gap-2 rounded-md border p-3 sm:grid-cols-2"
+            render={<fieldset />}
+            padding="sm"
+            spacing="tight"
+            className="grid sm:grid-cols-2"
           >
             <legend className="px-1 text-sm font-medium">{item.name}</legend>
             <Field>
@@ -110,7 +114,7 @@ export function ExtraStockCostEditor({
                 </FieldDescription>
               ) : null}
             </Field>
-          </fieldset>
+          </RecordPanel>
         )
       })}
     </section>

@@ -1,5 +1,8 @@
 import { RecordPanel } from "@/components/ui/record-panel"
-import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import {
+  CenteredWorkspaceHeader,
+  SectionTitle,
+} from "@/components/workspace-heading"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useEffect, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -48,6 +51,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { useAuth } from "@/lib/auth"
+import { can } from "@/lib/permissions"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { locationLabel } from "@/lib/location-label"
 import { utcToQatarWall } from "@/lib/qatar"
@@ -183,6 +187,9 @@ export function StocktakesWorkspace({
   createRequested?: boolean
 }) {
   const { user } = useAuth()
+  // Reading counts follows the role; starting, counting and refreshing a
+  // count follow the per-person stock permission.
+  const canManage = can(user, "stock_manage")
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -201,7 +208,7 @@ export function StocktakesWorkspace({
   const [recountConfirmed, setRecountConfirmed] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   useEffect(() => {
-    if (!createRequested || user?.role === "cashier") return
+    if (!createRequested || !canManage) return
     let active = true
     queueMicrotask(() => {
       if (!active) return
@@ -216,7 +223,7 @@ export function StocktakesWorkspace({
     return () => {
       active = false
     }
-  }, [createRequested, navigate, user?.role])
+  }, [canManage, createRequested, navigate])
   const [approveReason, setApproveReason] = useState("count_correction")
   const [approveNote, setApproveNote] = useState("")
   const [approvePeriod, setApprovePeriod] = useState("")
@@ -641,21 +648,23 @@ export function StocktakesWorkspace({
           <SidebarTrigger className="relative z-10 size-11 shrink-0 md:hidden" />
         }
         trailing={
-          <div className="relative z-10 ms-auto flex shrink-0 items-center">
-            <Button
-              type="button"
-              aria-label="Start stock count"
-              size="header-action"
-              onClick={() => {
-                setFormError(null)
-                setCreateOpen(true)
-              }}
-            >
-              <HugeiconsIcon icon={Add01Icon} size={17} aria-hidden="true" />
-              <span className="md:hidden">New</span>
-              <span className="hidden md:inline">Start stock count</span>
-            </Button>
-          </div>
+          canManage ? (
+            <div className="relative z-10 ms-auto flex shrink-0 items-center">
+              <Button
+                type="button"
+                aria-label="Start stock count"
+                size="header-action"
+                onClick={() => {
+                  setFormError(null)
+                  setCreateOpen(true)
+                }}
+              >
+                <HugeiconsIcon icon={Add01Icon} size={17} aria-hidden="true" />
+                <span className="md:hidden">New</span>
+                <span className="hidden md:inline">Start stock count</span>
+              </Button>
+            </div>
+          ) : undefined
         }
       />
 
@@ -810,9 +819,9 @@ export function StocktakesWorkspace({
                 </Button>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base font-semibold">
+                <SectionTitle size="sm">
                   {approved ? "Applied" : "Draft"} at {sessionLocation(session)}
-                </h2>
+                </SectionTitle>
                 {approved ? (
                   <Badge variant="outline">Applied</Badge>
                 ) : session.stale ? (
@@ -905,6 +914,7 @@ export function StocktakesWorkspace({
                             lineKey={key}
                             initial={counts[key] ?? row.counted_quantity ?? ""}
                             disabled={
+                              !canManage ||
                               saveCounts.isPending ||
                               rebase.isPending ||
                               approved
@@ -941,7 +951,7 @@ export function StocktakesWorkspace({
                 <Checkbox
                   id="confirm-recount"
                   checked={effectiveConfirmed}
-                  disabled={approved}
+                  disabled={!canManage || approved}
                   onCheckedChange={(checked) => {
                     stampEditVersion()
                     setRecountConfirmed(checked)
@@ -951,35 +961,37 @@ export function StocktakesWorkspace({
                   I counted again after stock changed
                 </FieldLabel>
               </Field>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  onClick={() => saveCounts.mutate(session)}
-                  disabled={
-                    saveCounts.isPending || rebase.isPending || approved
-                  }
-                >
-                  {saveCounts.isPending
-                    ? "Saving"
-                    : "Save counts (stock unchanged)"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    if (Object.keys(counts).length > 0) {
-                      setRebaseConfirmation(session)
-                    } else {
-                      rebase.mutate(session)
+              {canManage ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => saveCounts.mutate(session)}
+                    disabled={
+                      saveCounts.isPending || rebase.isPending || approved
                     }
-                  }}
-                  disabled={
-                    rebase.isPending || saveCounts.isPending || approved
-                  }
-                >
-                  {rebase.isPending ? "Refreshing" : "Refresh count"}
-                </Button>
-              </div>
+                  >
+                    {saveCounts.isPending
+                      ? "Saving"
+                      : "Save counts (stock unchanged)"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      if (Object.keys(counts).length > 0) {
+                        setRebaseConfirmation(session)
+                      } else {
+                        rebase.mutate(session)
+                      }
+                    }}
+                    disabled={
+                      rebase.isPending || saveCounts.isPending || approved
+                    }
+                  >
+                    {rebase.isPending ? "Refreshing" : "Refresh count"}
+                  </Button>
+                </div>
+              ) : null}
               {approved ? (
                 <Alert>
                   <AlertTitle>
@@ -1001,7 +1013,7 @@ export function StocktakesWorkspace({
                   spacing="compact"
                   className="grid"
                 >
-                  <h3 className="text-sm font-semibold">
+                  <h3 className="text-sm font-medium">
                     Apply count (owner only)
                   </h3>
                   <p className="text-xs text-muted-foreground">
@@ -1139,7 +1151,7 @@ export function StocktakesWorkspace({
                       </>
                     }
                   >
-                    <div className="flex flex-col gap-5">
+                    <div className="flex flex-col gap-4">
                       <PostingReview
                         items={[
                           {

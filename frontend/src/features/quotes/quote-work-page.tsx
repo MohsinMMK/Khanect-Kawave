@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
+import { useRecordRecent } from "@/components/nav-memory"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { buttonVariants } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -27,6 +28,18 @@ export function QuoteWorkPage({
     queryKey: keys.salesWorkItem(workId),
     queryFn: () => fetchSalesWorkItem(workId),
   })
+  // An opened quote joins the sidebar's Recent list once it has loaded.
+  useRecordRecent(
+    work.data
+      ? {
+          href: `/quotes/${work.data.id}`,
+          label: work.data.party_name
+            ? `${work.data.work_number} · ${work.data.party_name}`
+            : work.data.work_number,
+          kind: "quote",
+        }
+      : null
+  )
   if (work.data)
     return work.data.status === "draft" ? (
       <QuoteEditorPage key={work.data.id} work={work.data} />

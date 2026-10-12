@@ -16,6 +16,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { fetchLocalReadiness } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { useT, type Translate } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 import type { ReadinessStep } from "@/lib/types"
 
@@ -46,13 +47,13 @@ function readinessDestination(href: string): ReadinessDestination | null {
   return null
 }
 
-function actionCopy(href: string) {
+function actionCopy(href: string, t: Translate) {
   const destination = readinessDestination(href)
-  if (!destination) return "Open"
-  if (destination.to === "/catalog") return "Open catalog"
-  if (destination.to === "/purchases") return "Open purchases"
-  if (destination.search) return "Open accounting"
-  return "Review accounting"
+  if (!destination) return t("home.setup.open")
+  if (destination.to === "/catalog") return t("home.setup.openCatalog")
+  if (destination.to === "/purchases") return t("home.setup.openPurchases")
+  if (destination.search) return t("home.setup.openAccounting")
+  return t("home.setup.reviewAccounting")
 }
 
 function isObserved(step: ReadinessStep | undefined) {
@@ -85,16 +86,17 @@ function SetupRow({
   done: boolean
   href: string
 }) {
+  const t = useT()
   const destination = readinessDestination(href)
   const content = (
     <>
       <ItemContent>
         <ItemTitle>{title}</ItemTitle>
-        <ItemDescription>{actionCopy(href)}</ItemDescription>
+        <ItemDescription>{actionCopy(href, t)}</ItemDescription>
       </ItemContent>
       <ItemActions>
         <Badge variant={done ? "success" : "outline"}>
-          {done ? "Done" : "To do"}
+          {done ? t("home.setup.done") : t("home.setup.toDo")}
         </Badge>
       </ItemActions>
     </>
@@ -132,6 +134,7 @@ function SetupRow({
 }
 
 export function SetupChecklist() {
+  const t = useT()
   const { user } = useAuth()
   const isOwner = user?.role === "owner"
   const titleId = useId()
@@ -156,7 +159,7 @@ export function SetupChecklist() {
   const failed = query.isError || (query.isSuccess && !ready)
 
   return (
-    <div className="mt-5">
+    <div className="mt-6">
       <Card
         role="region"
         aria-labelledby={titleId}
@@ -164,7 +167,7 @@ export function SetupChecklist() {
       >
         <CardHeader>
           <CardTitle>
-            <h2 id={titleId}>Get ready to sell</h2>
+            <h2 id={titleId}>{t("home.setup.title")}</h2>
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -176,29 +179,29 @@ export function SetupChecklist() {
             </div>
           ) : failed ? (
             <p className="flex flex-wrap items-center gap-3 text-sm">
-              <span>Setup steps could not be loaded.</span>
+              <span>{t("home.setup.loadFailed")}</span>
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => void query.refetch()}
               >
-                Try again
+                {t("home.tryAgain")}
               </Button>
             </p>
           ) : (
             <ItemGroup>
               <SetupRow
-                title="Add your first product"
+                title={t("home.addFirstProduct")}
                 done={isObserved(catalog)}
                 href={catalog?.action_href ?? CATALOG_HREF}
               />
               <SetupRow
-                title="Open an accounting period (needed before sales)"
+                title={t("home.setup.period")}
                 done={isObserved(period)}
                 href={period?.action_href ?? PERIOD_HREF}
               />
               <SetupRow
-                title="Add your starting stock or record a purchase"
+                title={t("home.setup.stock")}
                 done={stock.done}
                 href={stock.href}
               />

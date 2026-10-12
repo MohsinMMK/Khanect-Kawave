@@ -162,11 +162,32 @@ pub fn dated_payload(
     Ok(payload)
 }
 
+/// Role-default form kept for callers and tests that have no per-person
+/// adjustments: owner/accountant may back-date, a cashier may not.
+#[cfg(test)]
 pub fn validate_date(
     input: &DateInput,
     today: NaiveDate,
     last: Option<NaiveDate>,
     role: &str,
+    historical_supported: bool,
+) -> Result<NaiveDate, AppError> {
+    validate_date_for(
+        input,
+        today,
+        last,
+        matches!(role, "owner" | "accountant"),
+        historical_supported,
+    )
+}
+
+/// `may_backdate` is the effective `backdate` permission: the role default
+/// adjusted by the person's stored adjustment (migration 0083).
+pub fn validate_date_for(
+    input: &DateInput,
+    today: NaiveDate,
+    last: Option<NaiveDate>,
+    may_backdate: bool,
     historical_supported: bool,
 ) -> Result<NaiveDate, AppError> {
     let date = input.transaction_date.unwrap_or(today);
@@ -178,7 +199,7 @@ pub fn validate_date(
         ));
     }
     if date < today {
-        if !matches!(role, "owner" | "accountant") {
+        if !may_backdate {
             return Err(AppError::forbidden());
         }
         if !historical_supported {
@@ -278,6 +299,10 @@ pub async fn admit(
     if !active {
         return Err(AppError::unauthenticated());
     }
+    // Read after the actor row lock in its own statement, so a concurrent
+    // owner permission change (which updates this row) is either fully
+    // before or fully after this admission.
+    let may_backdate = may_backdate(&mut **tx, actor, &role).await?;
     // Singleton is created by migration; never insert-if-absent without a lock.
     let (last, sequence): (Option<NaiveDate>, i64) = sqlx::query_as(
         "SELECT last_date, last_sequence FROM transaction_date_cursor WHERE singleton FOR UPDATE",
@@ -289,7 +314,7 @@ pub async fn admit(
         sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date")
             .fetch_one(&mut **tx)
             .await?;
-    let date = validate_date(input, today, last, &role, historical_supported)?;
+    let date = validate_date_for(input, today, last, may_backdate, historical_supported)?;
     let source = if input.transaction_date.is_some() {
         "explicit"
     } else {
@@ -300,6 +325,17 @@ pub async fn admit(
         .bind(date).bind(next).bind(source).bind(&input.backdate_reason).bind(actor).bind(today)
         .execute(&mut **tx).await?;
     require(tx).await
+}
+
+/// Effective `backdate` permission for the server-stored role.
+async fn may_backdate(
+    executor: impl sqlx::PgExecutor<'_>,
+    actor: &str,
+    role: &str,
+) -> Result<bool, AppError> {
+    let role = crate::auth::extract::Role::parse(role)?;
+    let overrides = super::staff_permissions::load_overrides(executor, actor).await?;
+    Ok(crate::auth::capabilities::Capability::Backdate.effective(role, &overrides))
 }
 
 pub async fn readiness(pool: &PgPool, actor: &str) -> Result<DateReadiness, AppError> {
@@ -315,8 +351,9 @@ pub async fn readiness(pool: &PgPool, actor: &str) -> Result<DateReadiness, AppE
     if !active {
         return Err(AppError::unauthenticated());
     }
+    let can_post_historical = may_backdate(pool, actor, &role).await?;
     Ok(DateReadiness {
-        can_post_historical: matches!(role.as_str(), "owner" | "accountant"),
+        can_post_historical,
         historical_posting_enabled: true,
         reason_max_length: 500,
         reason_length_unit: "unicode_scalar_values",

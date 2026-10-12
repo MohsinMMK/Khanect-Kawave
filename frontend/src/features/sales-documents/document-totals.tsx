@@ -1,4 +1,5 @@
 import { MoneyText } from "@/components/money-text"
+import { RecordPanel } from "@/components/ui/record-panel"
 import { Spinner } from "@/components/ui/spinner"
 import { moneyEqual } from "@/lib/money"
 
@@ -33,10 +34,13 @@ export function DocumentTotals({
     lineDiscounts !== null && !moneyEqual(lineDiscounts, "0.00")
   const showDiscount = discount !== null && !moneyEqual(discount, "0.00")
   return (
-    <section
+    <RecordPanel
+      render={<section />}
       aria-label="Document totals"
       data-slot="document-totals"
-      className="flex min-w-0 flex-col gap-2 rounded-lg bg-muted/60 px-3 py-2"
+      variant="muted"
+      padding="sm"
+      className="flex flex-col gap-2"
     >
       <dl className="flex flex-col gap-1 text-sm" aria-live="polite">
         <div className="flex items-center justify-between gap-3">
@@ -63,13 +67,13 @@ export function DocumentTotals({
         ) : null}
         <div className="flex items-center justify-between gap-3">
           <dt className="font-medium">Total</dt>
-          <dd className="flex items-center gap-2 font-heading text-lg font-semibold tabular-nums">
+          <dd className="flex items-center gap-2 text-lg font-medium tabular-nums">
             {pending ? <Spinner aria-label="Updating total" /> : null}
             <Amount value={total} />
           </dd>
         </div>
       </dl>
       {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
-    </section>
+    </RecordPanel>
   )
 }

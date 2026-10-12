@@ -2,6 +2,8 @@ import { createContext, useContext } from "react"
 
 export const NewSaleContext = createContext<{
   openSale: (replacementFor?: string) => void
+  /** Opens the sale with this customer chosen; an open cart keeps its items. */
+  sellTo: (customerId: string) => void
   warmSale: () => void
 } | null>(null)
 

@@ -46,7 +46,7 @@ import { AppSelect } from "@/components/app-select"
 import { QueryGate } from "@/components/query-state"
 import { RecordsTable } from "@/components/records-table"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/lib/auth"
@@ -351,7 +351,7 @@ export function AdjustmentsWorkspace({
         to="/documents/$documentId"
         params={{ documentId: id }}
         aria-label="View stock correction"
-        className="inline-flex size-9 shrink-0 items-center justify-center rounded-md hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+        className={buttonVariants({ variant: "ghost", size: "icon" })}
       >
         <HugeiconsIcon icon={File01Icon} size={18} />
       </Link>
@@ -426,7 +426,7 @@ export function AdjustmentsWorkspace({
               Enter stock changes, review, then confirm. This cannot be undone.
             </SheetDescription>
           </SheetHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
             {formError ? (
               <Alert variant="destructive">
                 <AlertTitle>Stock correction failed</AlertTitle>
@@ -477,7 +477,7 @@ export function AdjustmentsWorkspace({
               }
             >
               <StepPanel step={2}>
-                <div className="grid gap-5">
+                <div className="grid gap-4">
                   <Button
                     type="button"
                     variant="outline"
@@ -649,10 +649,10 @@ export function AdjustmentsWorkspace({
                   {lines.map((line, index) => (
                     <div
                       key={index}
-                      className="grid gap-3 border-t pt-4 md:gap-4 md:pt-5"
+                      className="grid gap-3 border-t pt-4 md:gap-4"
                     >
                       {lines.length > 1 ? (
-                        <h2 className="font-semibold">Item {index + 1}</h2>
+                        <h2 className="font-medium">Item {index + 1}</h2>
                       ) : null}
                       <Field>
                         <FieldLabel htmlFor={`variant-${index}`}>

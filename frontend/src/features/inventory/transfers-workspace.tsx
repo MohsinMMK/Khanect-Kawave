@@ -1,6 +1,7 @@
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
+import { SectionTitle } from "@/components/workspace-heading"
 import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -24,6 +25,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/lib/auth"
+import { can } from "@/lib/permissions"
 import {
   cancelTransfer,
   createTransfer,
@@ -147,6 +149,9 @@ export function TransfersWorkspace() {
   const [formError, setFormError] = useState<string | null>(null)
 
   const canUse = user?.role === "owner" || user?.role === "accountant"
+  // Reading transfers follows the role; creating, sending, receiving and
+  // returning them follow the per-person stock permission.
+  const canManage = can(user, "stock_manage")
   const list = useQuery({
     queryKey: keys.transfers,
     queryFn: fetchTransfers,
@@ -473,7 +478,7 @@ export function TransfersWorkspace() {
         </Alert>
       ) : null}
 
-      {needsSecondLocation ? (
+      {!canManage ? null : needsSecondLocation ? (
         <Empty kind="nothing-yet" className="min-h-48">
           <EmptyHeader>
             <EmptyTitle>Add a second location first</EmptyTitle>
@@ -499,12 +504,7 @@ export function TransfersWorkspace() {
           spacing="default"
           className="@container grid"
         >
-          <h2
-            id="transfer-draft-title"
-            className="font-heading text-lg font-semibold"
-          >
-            New transfer
-          </h2>
+          <SectionTitle id="transfer-draft-title">New transfer</SectionTitle>
           <StepFlow
             pending={postingLocked}
             steps={[
@@ -857,10 +857,10 @@ export function TransfersWorkspace() {
           {transfer ? (
             <section className="grid min-w-0 gap-4">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base font-semibold">
+                <SectionTitle size="sm">
                   {locationName(transfer.source_location_id)} →{" "}
                   {locationName(transfer.dest_location_id)}
-                </h2>
+                </SectionTitle>
                 <Badge variant="outline">
                   {transferStatusLabel(transfer.status)}
                 </Badge>
@@ -939,51 +939,53 @@ export function TransfersWorkspace() {
               </div>
               {!settled ? (
                 <div className="grid gap-3">
-                  {transfer.status === "draft" ? (
+                  {canManage && transfer.status === "draft" ? (
                     <p className="text-xs text-muted-foreground">
                       Sending takes every item, in full, out of the From
                       location. It stays on its way until it is received.
                     </p>
                   ) : null}
-                  <div className="flex flex-wrap gap-2">
-                    {transfer.status === "draft" ? (
-                      <>
-                        <Button
-                          type="button"
-                          onClick={() => dispatch.mutate(transfer)}
-                          disabled={dispatch.isPending || postingLocked}
-                        >
-                          {dispatch.isPending ? "Sending" : "Send transfer"}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => cancel.mutate(transfer)}
-                          disabled={cancel.isPending || postingLocked}
-                        >
-                          Discard draft
-                        </Button>
-                      </>
-                    ) : (
-                      <>
-                        <Button
-                          type="button"
-                          onClick={() => submitMovement("receive", transfer)}
-                          disabled={postingLocked}
-                        >
-                          Receive
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => submitMovement("return", transfer)}
-                          disabled={postingLocked}
-                        >
-                          Send the rest back
-                        </Button>
-                      </>
-                    )}
-                  </div>
+                  {canManage ? (
+                    <div className="flex flex-wrap gap-2">
+                      {transfer.status === "draft" ? (
+                        <>
+                          <Button
+                            type="button"
+                            onClick={() => dispatch.mutate(transfer)}
+                            disabled={dispatch.isPending || postingLocked}
+                          >
+                            {dispatch.isPending ? "Sending" : "Send transfer"}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => cancel.mutate(transfer)}
+                            disabled={cancel.isPending || postingLocked}
+                          >
+                            Discard draft
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <Button
+                            type="button"
+                            onClick={() => submitMovement("receive", transfer)}
+                            disabled={postingLocked}
+                          >
+                            Receive
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => submitMovement("return", transfer)}
+                            disabled={postingLocked}
+                          >
+                            Send the rest back
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  ) : null}
                   {user?.role === "owner" && transfer.status !== "draft" ? (
                     <RecordPanel
                       aria-label="Lost in transit"
@@ -992,7 +994,7 @@ export function TransfersWorkspace() {
                       spacing="compact"
                       className="grid"
                     >
-                      <h3 className="text-sm font-semibold">
+                      <h3 className="text-sm font-medium">
                         Write off stock lost in transit (owner only)
                       </h3>
                       <fieldset

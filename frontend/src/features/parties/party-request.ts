@@ -17,6 +17,8 @@ export type PartyCreateInput = {
   customerGroupId: string
   customerTermsDays: number | null
   supplierTermsDays: number | null
+  /** Where the record was added; the Customers and Suppliers pages by default. */
+  sourceContext?: "sale" | "purchase" | "trade_in"
 }
 
 /**
@@ -32,7 +34,7 @@ export function buildCreatePartyPayload(input: PartyCreateInput) {
     phone: input.phone.trim(),
     email: input.email.trim(),
     notes: input.notes.trim(),
-    source_context: "directory" as const,
+    source_context: input.sourceContext ?? ("directory" as const),
     ...partyProfilePatch(input.profile),
     ...(input.books
       ? {

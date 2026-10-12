@@ -11,6 +11,7 @@ import { AppSelect } from "@/components/app-select"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import { RecordsTable } from "@/components/records-table"
+import { SectionTitle } from "@/components/workspace-heading"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -197,7 +198,7 @@ export function ReportsPanel({
             <TableFooter>
               <TableRow>
                 <TableCell>
-                  <span className="font-semibold">Total</span>
+                  <span className="font-medium">Total</span>
                 </TableCell>
                 <TableCell variant="numeric">
                   <MoneyText value={data.total_debit} />
@@ -237,7 +238,7 @@ export function ReportsPanel({
             rows={data.cogs}
             onOpenLedger={openGeneralLedger}
           />
-          <div className="flex items-center justify-between border-y py-3 font-semibold">
+          <div className="flex items-center justify-between border-y py-3 font-medium">
             <span>Gross profit</span>
             <MoneyText value={data.gross_profit} />
           </div>
@@ -246,7 +247,7 @@ export function ReportsPanel({
             rows={data.expenses}
             onOpenLedger={openGeneralLedger}
           />
-          <div className="flex items-center justify-between border-y-2 py-3 font-heading text-base font-semibold">
+          <div className="flex items-center justify-between border-y-2 py-3 text-base font-medium">
             <span>Net result</span>
             <MoneyText value={data.net_result} />
           </div>
@@ -263,7 +264,7 @@ export function ReportsPanel({
             rows={data.assets}
             onOpenLedger={openGeneralLedger}
           />
-          <div className="flex items-center justify-between border-y py-3 font-semibold">
+          <div className="flex items-center justify-between border-y py-3 font-medium">
             <span>Total assets</span>
             <MoneyText value={data.total_assets} />
           </div>
@@ -286,7 +287,7 @@ export function ReportsPanel({
             </span>
             <MoneyText value={data.current_result} />
           </div>
-          <div className="flex items-center justify-between border-y-2 py-3 font-heading text-base font-semibold">
+          <div className="flex items-center justify-between border-y-2 py-3 text-base font-medium">
             <span>Total liabilities and equity</span>
             <MoneyText value={data.total_liabilities_and_equity} />
           </div>
@@ -297,8 +298,13 @@ export function ReportsPanel({
     if (report === "stock") {
       if (!isStockValuation(data)) return <InvalidReport onRetry={retry} />
       return (
-        <div className="grid gap-5 lg:grid-cols-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-4 py-3 lg:col-span-2">
+        <div className="grid gap-6 lg:grid-cols-2">
+          <RecordPanel
+            variant="muted"
+            padding="row"
+            spacing="tight"
+            className="flex flex-wrap items-center justify-between lg:col-span-2"
+          >
             <div>
               <p className="font-medium">{data.location_context.name}</p>
               <p className="text-sm text-muted-foreground">
@@ -308,7 +314,7 @@ export function ReportsPanel({
             <span className="font-mono text-sm">
               {data.location_context.code}
             </span>
-          </div>
+          </RecordPanel>
           <div className="lg:col-span-2">
             <a
               href="/stock-movements"
@@ -318,9 +324,9 @@ export function ReportsPanel({
             </a>
           </div>
           <section className="lg:col-span-2" aria-label="Stock by location">
-            <h3 className="mb-2 font-heading font-semibold">
+            <SectionTitle level={3} size="sm" className="mb-2">
               Stock by location
-            </h3>
+            </SectionTitle>
             {data.locations.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 No valued stock by location.
@@ -348,7 +354,9 @@ export function ReportsPanel({
             )}
           </section>
           <section>
-            <h3 className="mb-2 font-heading font-semibold">Devices</h3>
+            <SectionTitle level={3} size="sm" className="mb-2">
+              Devices
+            </SectionTitle>
             <RecordsTable
               rows={data.devices.map((row) => ({ ...row, id: row.device_id }))}
               emptyTitle="No valued devices"
@@ -370,7 +378,9 @@ export function ReportsPanel({
             />
           </section>
           <section>
-            <h3 className="mb-2 font-heading font-semibold">Accessories</h3>
+            <SectionTitle level={3} size="sm" className="mb-2">
+              Accessories
+            </SectionTitle>
             <RecordsTable
               rows={data.accessories.map((row) => ({
                 ...row,
@@ -405,7 +415,7 @@ export function ReportsPanel({
               ]}
             />
           </section>
-          <div className="flex items-center justify-between border-y-2 py-3 font-heading text-base font-semibold lg:col-span-2">
+          <div className="flex items-center justify-between border-y-2 py-3 text-base font-medium lg:col-span-2">
             <span>Total stock value</span>
             <MoneyText value={data.total} />
           </div>
@@ -612,13 +622,11 @@ export function ReportsPanel({
       ) : null}
       <section
         aria-label={selectedReport.label}
-        className="flex min-w-0 flex-col gap-5"
+        className="flex min-w-0 flex-col gap-4"
       >
         <header className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="font-heading text-lg font-semibold">
-              {selectedReport.label}
-            </h3>
+            <SectionTitle level={3}>{selectedReport.label}</SectionTitle>
             <p className="mt-1 text-sm text-muted-foreground">
               {usesAsOf
                 ? appliedAsOf
@@ -633,7 +641,7 @@ export function ReportsPanel({
           </div>
           {isMobile ? exportAction : null}
         </header>
-        <div className="flex min-w-0 flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-4">
           {exportError ? (
             <p role="alert" className="text-sm text-destructive">
               {exportError}

@@ -1,0 +1,206 @@
+import type { AppearanceLanguage } from "./appearance"
+import type { BusinessRole } from "./business-access"
+import { apiRequest } from "./http"
+import type { Translate } from "./i18n/i18n"
+import { QATAR_ZONE } from "./qatar"
+import { businessQueryKey } from "./session-runtime"
+import type { AuthUser } from "./types"
+
+/**
+ * The signed-in person's own account calls for Settings › Profile: their
+ * name, password, signed-in sessions and shops. The server checks every one;
+ * these helpers only shape requests and the rules shown beside the fields.
+ */
+
+/** One live sign-in of this person (`GET /api/auth/sessions`). */
+export type SignedInSession = {
+  session_id: string
+  /** `legacy-public` for single-shop accounts. */
+  business_id: string
+  created_at: string
+  expires_at: string
+  last_seen_at: string
+  /** The sign-in this browser is using. */
+  current: boolean
+}
+
+export type SignedInSessionList = { sessions: SignedInSession[] }
+
+/** A shop this person belongs to (`GET /api/auth/businesses`). */
+export type MyBusiness = {
+  business_id: string
+  display_name: string | null
+  role: BusinessRole
+}
+
+export type MyBusinessList = { businesses: MyBusiness[] }
+
+/** Display name limits, matching `PATCH /api/auth/profile`. */
+export const DISPLAY_NAME_MAX_CHARS = 80
+
+/**
+ * New password limits. Every self-service change uses the managed rule
+ * (`validate_managed_password` in `backend/src/auth/credentials.rs`), for
+ * single-shop accounts too.
+ */
+export const NEW_PASSWORD_MIN_CHARS = 15
+export const NEW_PASSWORD_MAX_CHARS = 256
+
+const CONTROL_CHARACTER = /\p{Cc}/u
+
+/** Unicode characters, not UTF-16 units, as the server counts them. */
+export function characterCount(value: string): number {
+  return value.match(/./gsu)?.length ?? 0
+}
+
+export type DisplayNameProblem = "required" | "tooLong" | "notAllowed"
+
+/** Why a display name would be refused, after trimming; undefined when fine. */
+export function displayNameProblem(
+  value: string
+): DisplayNameProblem | undefined {
+  const name = value.trim()
+  if (!name) return "required"
+  if (characterCount(name) > DISPLAY_NAME_MAX_CHARS) return "tooLong"
+  if (CONTROL_CHARACTER.test(name)) return "notAllowed"
+  return undefined
+}
+
+export type NewPasswordProblem = "length" | "notAllowed"
+
+/** Why a new password would be refused; undefined when it meets the rule. */
+export function newPasswordProblem(
+  value: string
+): NewPasswordProblem | undefined {
+  const count = characterCount(value)
+  if (count < NEW_PASSWORD_MIN_CHARS || count > NEW_PASSWORD_MAX_CHARS)
+    return "length"
+  if (CONTROL_CHARACTER.test(value)) return "notAllowed"
+  return undefined
+}
+
+export const profileQueryKeys = {
+  /** Scoped to the session, so a switch or sign-out drops the old list. */
+  sessions: () => businessQueryKey(["auth", "sessions"]),
+  /** Shared with the sidebar shop switcher. */
+  businesses: () => businessQueryKey(["auth", "businesses"]),
+  team: () => businessQueryKey(["profile", "team-admins"]),
+}
+
+/** Saves the person's display name; managed accounts only. */
+export function updateDisplayName(displayName: string): Promise<AuthUser> {
+  return apiRequest<AuthUser>("PATCH", "/api/auth/profile", {
+    body: { display_name: displayName.trim() },
+  })
+}
+
+export function fetchSignedInSessions(
+  signal?: AbortSignal
+): Promise<SignedInSessionList> {
+  return apiRequest<SignedInSessionList>("GET", "/api/auth/sessions", {
+    signal,
+  })
+}
+
+/** Signs out one of this person's sessions. */
+export function signOutSession(sessionId: string): Promise<void> {
+  return apiRequest<void>(
+    "DELETE",
+    `/api/auth/sessions/${encodeURIComponent(sessionId)}`
+  )
+}
+
+export type PasswordChangeResult = { signed_out: boolean }
+
+/** Changes the password and signs out every session, this one included. */
+export function changePassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<PasswordChangeResult> {
+  return apiRequest<PasswordChangeResult>("POST", "/api/auth/password-change", {
+    body: { current_password: currentPassword, new_password: newPassword },
+  })
+}
+
+export function fetchMyBusinesses(
+  signal?: AbortSignal
+): Promise<MyBusinessList> {
+  return apiRequest<MyBusinessList>("GET", "/api/auth/businesses", { signal })
+}
+
+/** Active admins of the current shop, read only to explain the last-owner rule. */
+export async function fetchActiveAdminCount(
+  signal?: AbortSignal
+): Promise<number> {
+  const team = await apiRequest<{
+    members: { role: BusinessRole; status: string }[]
+  }>("GET", "/api/business/team", { signal })
+  return team.members.filter(
+    (member) => member.role === "admin" && member.status === "active"
+  ).length
+}
+
+export type LeaveShopCommand = {
+  expected_membership_version: number
+  idempotency_key: string
+}
+
+export type LeaveShopResult = {
+  identity_id: string
+  status: string
+  membership_version: number
+}
+
+/** Leaves the current shop (`POST /api/business/leave`) with a password check. */
+export function leaveCurrentShop(
+  command: LeaveShopCommand,
+  currentPassword: string
+): Promise<LeaveShopResult> {
+  return apiRequest<LeaveShopResult>("POST", "/api/business/leave", {
+    body: { ...command, current_password: currentPassword },
+  })
+}
+
+/** Western digits in both languages, as the rest of the app shows numbers. */
+function locale(language: AppearanceLanguage): string {
+  return language === "ar" ? "ar-QA-u-nu-latn" : "en-GB"
+}
+
+/** A sign-in moment as Qatar wall time, such as “3 Oct 2026, 14:05”. */
+export function formatSignedInAt(
+  value: string,
+  language: AppearanceLanguage
+): string {
+  const instant = new Date(value)
+  if (Number.isNaN(instant.getTime())) return value
+  return new Intl.DateTimeFormat(locale(language), {
+    timeZone: QATAR_ZONE,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(instant)
+}
+
+/** How long ago, such as “2 minutes ago”; under a minute reads “just now”. */
+export function formatLastActive(
+  value: string,
+  now: number,
+  language: AppearanceLanguage,
+  t: Translate
+): string {
+  const instant = Date.parse(value)
+  if (!Number.isFinite(instant)) return value
+  const seconds = Math.max(0, Math.round((now - instant) / 1000))
+  if (seconds < 60) return t("settings.profile.justNow")
+  const format = new Intl.RelativeTimeFormat(locale(language), {
+    numeric: "auto",
+  })
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return format.format(-minutes, "minute")
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return format.format(-hours, "hour")
+  return format.format(-Math.round(hours / 24), "day")
+}

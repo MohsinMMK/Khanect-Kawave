@@ -70,6 +70,7 @@ import type {
   Promotion,
   Product,
   ProductTrim,
+  VariantStock,
   VariantSupplier,
   ProfitAndLoss,
   PurchaseOrder,
@@ -176,6 +177,10 @@ export function fetchLocalReadiness() {
 
 export function patchSettings(body: {
   shop_name?: string
+  /** Contact details printed on new documents; a blank string clears one. */
+  business_address?: string
+  business_phone?: string
+  business_email?: string
   tax_treatment?: string
   tax_configured?: boolean
   warranty_terms_text?: string
@@ -1095,6 +1100,10 @@ export function fetchVariantSuppliers(variantId: string) {
     "GET",
     `/api/variants/${variantId}/suppliers`
   )
+}
+
+export function fetchVariantStock(variantId: string) {
+  return apiRequest<VariantStock>("GET", `/api/variants/${variantId}/stock`)
 }
 
 export function fetchVariantByBarcode(barcode: string) {

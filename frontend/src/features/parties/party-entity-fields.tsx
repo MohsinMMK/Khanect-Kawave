@@ -16,11 +16,14 @@ export function PartyEntityFields({
   value,
   onChange,
   disabled = false,
+  partyLabel = "buyer",
 }: {
   idPrefix: string
   value: PartyEntityType
   onChange: (value: "person" | "company") => void
   disabled?: boolean
+  /** What the record is to the shop, e.g. "buyer" or "supplier". */
+  partyLabel?: string
 }) {
   const legendId = `${idPrefix}-entity-legend`
   const descriptionId = `${idPrefix}-entity-description`
@@ -50,10 +53,10 @@ export function PartyEntityFields({
       </RadioGroup>
       <FieldDescription id={descriptionId}>
         {value === "unknown"
-          ? "Not classified. Choose a type when you know who the buyer is."
+          ? `Not classified. Choose a type when you know who the ${partyLabel} is.`
           : value === "company"
-            ? "The company is the buyer. Its contact person is recorded separately."
-            : "The person is the buyer."}
+            ? `The company is the ${partyLabel}. Its contact person is recorded separately.`
+            : `The person is the ${partyLabel}.`}
       </FieldDescription>
     </FieldSet>
   )

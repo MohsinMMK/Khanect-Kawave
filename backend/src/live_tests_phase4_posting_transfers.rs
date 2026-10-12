@@ -2519,3 +2519,169 @@ async fn migration_36_preserves_occupied_account_and_transit_codes() {
     );
     pool.close().await;
 }
+
+fn decimal_field(value: &serde_json::Value) -> Decimal {
+    value.as_str().unwrap().parse().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn variant_stock_reads_quantity_per_location_for_every_role() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    bootstrap_owner(&pool, "owner", "correct-horse-battery")
+        .await
+        .expect("bootstrap");
+    let owner = login(router.clone(), "owner", "correct-horse-battery").await;
+    let created_cashier = post(
+        router.clone(),
+        "/api/users",
+        serde_json::json!({
+            "username": "stock_cashier",
+            "password": "cashier-pass-1",
+            "role": "cashier"
+        }),
+        &owner,
+    )
+    .await;
+    assert_eq!(created_cashier.status(), StatusCode::CREATED);
+    let cashier = login(router.clone(), "stock_cashier", "cashier-pass-1").await;
+
+    let supplier = make_party(router.clone(), &owner, true).await;
+    let product = make_product(router.clone(), &owner).await;
+    let variant = make_qty_variant(router.clone(), &owner, &product, "P4-STOCK-READ").await;
+    let period = make_period(router.clone(), &owner, "2026-10-stock-read").await;
+    let stock_url = format!("/api/variants/{variant}/stock");
+
+    let empty = json_body(get_authed(router.clone(), &stock_url, &cashier).await).await;
+    assert_eq!(decimal_field(&empty["total"]), Decimal::ZERO);
+    assert_eq!(decimal_field(&empty["in_transit"]), Decimal::ZERO);
+    assert_eq!(empty["locations"], serde_json::json!([]));
+
+    let main = location_id(&locations(router.clone(), &owner).await, "MAIN");
+    let branch = json_body(
+        post(
+            router.clone(),
+            "/api/inventory/locations",
+            serde_json::json!({"code": "DOHA-7", "name": "Stock branch"}),
+            &owner,
+        )
+        .await,
+    )
+    .await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    purchase_qty(
+        router.clone(),
+        "stock-read-po",
+        &period,
+        &supplier,
+        &variant,
+        "4",
+        "10.00",
+        "40.00",
+        &owner,
+    )
+    .await;
+    let draft = json_body(
+        post(
+            router.clone(),
+            "/api/inventory/transfers",
+            serde_json::json!({
+                "source_location_id": main,
+                "dest_location_id": branch,
+                "idempotency_key": "stock-read-tr",
+                "lines": [{"variant_id": variant, "quantity": "3"}]
+            }),
+            &owner,
+        )
+        .await,
+    )
+    .await;
+    let transfer_id = draft["id"].as_str().unwrap().to_string();
+    let dispatched = post(
+        router.clone(),
+        &format!("/api/inventory/transfers/{transfer_id}/dispatch"),
+        serde_json::json!({"idempotency_key": "stock-read-dispatch"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(dispatched.status(), StatusCode::OK);
+    let received = post(
+        router.clone(),
+        &format!("/api/inventory/transfers/{transfer_id}/receive"),
+        serde_json::json!({
+            "idempotency_key": "stock-read-receive",
+            "lines": [{"variant_id": variant, "quantity": "1"}]
+        }),
+        &owner,
+    )
+    .await;
+    assert_eq!(received.status(), StatusCode::OK);
+
+    // One unit stays at MAIN, one reached the branch and two are still moving.
+    let response = get_authed(router.clone(), &stock_url, &cashier).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let stock = json_body(response).await;
+    assert_eq!(stock["variant_id"], variant.as_str());
+    assert_eq!(decimal_field(&stock["total"]), Decimal::new(2, 0));
+    assert_eq!(decimal_field(&stock["in_transit"]), Decimal::new(2, 0));
+    let rows = stock["locations"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["location_id"], main.as_str());
+    assert_eq!(rows[0]["is_current"], true);
+    assert_eq!(decimal_field(&rows[0]["quantity"]), Decimal::ONE);
+    assert_eq!(rows[1]["location_id"], branch.as_str());
+    assert_eq!(rows[1]["location_name"], "Stock branch");
+    assert_eq!(rows[1]["is_current"], false);
+    assert_eq!(decimal_field(&rows[1]["quantity"]), Decimal::ONE);
+    // Quantities only: the books-role cost never reaches this read.
+    assert!(stock.get("value").is_none());
+    assert!(rows[0].get("average_unit_cost").is_none());
+    let (main_qty, _) = pool_qty(&pool, &variant, &main).await;
+    assert_eq!(main_qty, Decimal::ONE);
+
+    let device_variant = json_body(
+        post(
+            router.clone(),
+            &format!("/api/products/{product}/variants"),
+            serde_json::json!({
+                "sku": "P4-STOCK-DEVICE",
+                "name": "Phase4 device",
+                "tracking_mode": "serialized",
+                "required_identifier_kind": "imei",
+                "condition_default": "new"
+            }),
+            &owner,
+        )
+        .await,
+    )
+    .await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        get_authed(
+            router.clone(),
+            &format!("/api/variants/{device_variant}/stock"),
+            &cashier
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        get_authed(
+            router.clone(),
+            "/api/variants/missing-variant/stock",
+            &cashier
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    pool.close().await;
+}

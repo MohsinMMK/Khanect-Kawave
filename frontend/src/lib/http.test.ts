@@ -220,6 +220,30 @@ describe("HTTP revision and workspace recovery", () => {
       fieldErrors: { memo: "Too long" },
     })
   })
+  it("reads per-field codes from details.fields", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: {
+                code: "validation_failed",
+                message: "Check the permissions",
+                details: { fields: { backdate: "not_adjustable", bad: 1 } },
+              },
+            }),
+            { status: 400 }
+          )
+      )
+    )
+    await expect(
+      apiRequest("PUT", "/api/business/staff/u1/permissions")
+    ).rejects.toMatchObject({
+      status: 400,
+      fieldErrors: { backdate: "not_adjustable" },
+    })
+  })
   it.each(["json", "csv"])(
     "rejects late old-business %s responses instead of exposing their data",
     async (format) => {

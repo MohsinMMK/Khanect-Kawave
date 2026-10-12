@@ -100,7 +100,8 @@ function OrderPreview({
 }: {
   order: PurchaseOrder
   onOpen: (order: PurchaseOrder) => void
-  onReceive: (order: PurchaseOrder) => void
+  /** Absent when the person may not record purchases. */
+  onReceive?: (order: PurchaseOrder) => void
   inDrawer?: boolean
 }) {
   const [mobileTab, setMobileTab] = useState<"summary" | "history">("summary")
@@ -148,7 +149,7 @@ function OrderPreview({
       {inDrawer ? (
         <button
           type="button"
-          className="flex w-full items-center justify-between rounded-lg py-2 text-start text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary xl:hidden"
+          className="flex w-full items-center justify-between py-2 text-start text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary xl:hidden"
           aria-expanded={mobileLinesOpen}
           aria-controls={`drawer-order-lines-${order.id}`}
           onClick={() => setMobileLinesOpen((open) => !open)}
@@ -161,11 +162,12 @@ function OrderPreview({
           />
         </button>
       ) : (
-        <h3 className="mb-3 text-sm font-semibold">Order lines</h3>
+        <h3 className="mb-3 text-sm font-medium">Order lines</h3>
       )}
-      <div
+      <RecordPanel
+        divided
         id={inDrawer ? `drawer-order-lines-${order.id}` : undefined}
-        className={`${inDrawer && !mobileLinesOpen ? "hidden " : ""}divide-y rounded-xl border`}
+        className={inDrawer && !mobileLinesOpen ? "hidden" : undefined}
       >
         {order.lines.map((line) => (
           <div key={line.id} className="flex flex-col gap-2 px-3 py-3 text-sm">
@@ -196,12 +198,12 @@ function OrderPreview({
             </div>
           </div>
         ))}
-      </div>
+      </RecordPanel>
     </section>
   )
   const orderHistory = (
     <section aria-label="Order history">
-      <h3 className="mb-3 text-sm font-semibold">History</h3>
+      <h3 className="mb-3 text-sm font-medium">History</h3>
       <ol className="flex flex-col gap-4 border-s ps-4">
         {events.map((event) => (
           <li
@@ -229,12 +231,10 @@ function OrderPreview({
   )
 
   return (
-    <div className="flex min-h-0 flex-col gap-5 p-4 md:p-5">
+    <div className="flex min-h-0 flex-col gap-6 p-4 md:p-6">
       <div className="flex items-start justify-between gap-3">
         <div className={`min-w-0 ${inDrawer ? "pe-8" : ""}`}>
-          <p className="truncate font-heading text-lg font-semibold">
-            {order.supplier_name}
-          </p>
+          <p className="truncate text-lg font-medium">{order.supplier_name}</p>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {order.order_number}
             {order.supplier_reference
@@ -271,13 +271,13 @@ function OrderPreview({
             <TabsTrigger value="history">History</TabsTrigger>
           </TabsList>
           <TabsContent value="summary">
-            <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-6">
               {orderLines}
               {mobileTab === "summary" ? orderHistory : null}
             </div>
           </TabsContent>
           <TabsContent value="history">
-            <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-6">
               {mobileTab === "history" ? orderHistory : null}
             </div>
           </TabsContent>
@@ -298,7 +298,7 @@ function OrderPreview({
           Open full order
         </Button>
       ) : null}
-      {canReceive ? (
+      {canReceive && onReceive ? (
         <Button className="mt-auto w-full" onClick={() => onReceive(order)}>
           Receive remaining items
         </Button>
@@ -314,7 +314,8 @@ export function PurchaseOrderBrowser({
 }: {
   orders: PurchaseOrderSummary[]
   onOpen: (order: PurchaseOrder) => void
-  onReceive: (order: PurchaseOrder) => void
+  /** Absent when the person may not record purchases. */
+  onReceive?: (order: PurchaseOrder) => void
 }) {
   const [search, setSearch] = useState("")
   const [status, setStatus] = useState<StatusFilter>("all")
@@ -436,7 +437,7 @@ export function PurchaseOrderBrowser({
       ) : (
         <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)]">
           <RecordPanel className="min-w-0">
-            <div className="hidden grid-cols-[minmax(6rem,1.1fr)_minmax(6rem,1fr)_minmax(4.5rem,0.7fr)_minmax(5rem,0.9fr)_minmax(5rem,0.8fr)_minmax(5rem,0.7fr)] gap-2 border-b bg-muted/40 px-4 py-3 text-xs font-semibold text-muted-foreground xl:grid">
+            <div className="hidden grid-cols-[minmax(6rem,1.1fr)_minmax(6rem,1fr)_minmax(4.5rem,0.7fr)_minmax(5rem,0.9fr)_minmax(5rem,0.8fr)_minmax(5rem,0.7fr)] gap-2 border-b bg-muted/40 px-4 py-3 text-xs font-medium text-muted-foreground xl:grid">
               <span>Order</span>
               <span>Supplier</span>
               <span>Status</span>
@@ -459,7 +460,7 @@ export function PurchaseOrderBrowser({
                 >
                   <div className="flex items-start gap-2 xl:grid xl:grid-cols-[minmax(6rem,1.1fr)_minmax(6rem,1fr)_minmax(4.5rem,0.7fr)_minmax(5rem,0.9fr)_minmax(5rem,0.8fr)_minmax(5rem,0.7fr)] xl:items-center xl:gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold">
+                      <p className="truncate font-medium">
                         {order.order_number}
                       </p>
                       <p className="truncate text-sm text-muted-foreground xl:hidden">

@@ -4,6 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { fetchHealth, fetchReady } from "@/lib/api"
+import { SectionTitle } from "@/components/workspace-heading"
 
 export function ApiStatus() {
   const health = useQuery({
@@ -23,9 +24,7 @@ export function ApiStatus() {
       className="flex flex-col gap-3"
     >
       <div className="max-w-prose">
-        <h2 id="api-status-heading" className="text-xl font-semibold">
-          API status
-        </h2>
+        <SectionTitle id="api-status-heading">API status</SectionTitle>
         <p className="mt-1 text-sm text-foreground/80">
           Checks the configured <code>/api</code> connection and database
           readiness. These probes do not read or change shop records.

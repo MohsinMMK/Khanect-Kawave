@@ -70,8 +70,15 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer)
   }, [warmSale])
 
-  const openSale = useCallback(
-    (replacementFor?: string) => {
+  const customerRequestId = useRef(0)
+  const [customerRequest, setCustomerRequest] = useState<{
+    id: number
+    generation: number
+    partyId: string
+  } | null>(null)
+
+  const startSale = useCallback(
+    (replacementFor?: string, customerId?: string) => {
       if (saleGuard.current) return
       returnFocusRef.current =
         document.activeElement instanceof HTMLElement
@@ -87,17 +94,34 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
         setReplacementRequest(replacementFor)
         return
       }
-      if (!current || resetOnNextOpen.current) {
+      const freshDraft = !current || resetOnNextOpen.current
+      const generation = freshDraft
+        ? (current?.generation ?? -1) + 1
+        : current.generation
+      if (freshDraft) {
         resetOnNextOpen.current = false
-        setDraft({
-          generation: (current?.generation ?? -1) + 1,
-          replacementFor,
+        setDraft({ generation, replacementFor })
+      }
+      if (customerId) {
+        customerRequestId.current += 1
+        setCustomerRequest({
+          id: customerRequestId.current,
+          generation,
+          partyId: customerId,
         })
       }
       setOpen(true)
       warmSale()
     },
     [warmSale]
+  )
+  const openSale = useCallback(
+    (replacementFor?: string) => startSale(replacementFor),
+    [startSale]
+  )
+  const sellTo = useCallback(
+    (customerId: string) => startSale(undefined, customerId),
+    [startSale]
   )
 
   function changeOpen(next: boolean) {
@@ -140,7 +164,7 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
   }, [openSale])
 
   return (
-    <NewSaleContext.Provider value={{ openSale, warmSale }}>
+    <NewSaleContext.Provider value={{ openSale, sellTo, warmSale }}>
       {children}
       {draft ? (
         <Suspense
@@ -168,6 +192,11 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
             open={open}
             onOpenChange={changeOpen}
             initialReplacementFor={draft.replacementFor}
+            customerRequest={
+              customerRequest?.generation === draft.generation
+                ? customerRequest
+                : undefined
+            }
             returnFocusRef={returnFocusRef}
             onGuardChange={handleGuardChange}
             onCompleted={() => {

@@ -1,6 +1,10 @@
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import {
+  CenteredWorkspaceHeader,
+  SectionTitle,
+} from "@/components/workspace-heading"
+import { AmountFigure } from "@/components/money-text"
 import { SetupChecklist } from "@/features/home/setup-checklist"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -45,7 +49,9 @@ import {
   fetchSettings,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { useT } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
+import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import { formatQar } from "@/lib/money"
 
@@ -91,14 +97,14 @@ function TaskLink({
   to?:
     | "/invoices"
     | "/money"
-    | "/parties"
+    | "/customers"
     | "/purchases"
     | "/devices"
     | "/catalog"
   search?: { task: "receipt"; party: undefined }
 }) {
   const className =
-    "group flex min-h-20 flex-col items-center justify-center gap-2 rounded-xl bg-muted/40 px-2.5 py-3 text-center transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none md:min-h-22 md:flex-row md:justify-start md:gap-6 md:rounded-md md:bg-transparent md:px-2 md:py-5 md:text-start"
+    "group flex min-h-20 flex-col items-center justify-center gap-2 px-2 py-3 text-center transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none md:min-h-22 md:flex-row md:justify-start md:gap-6 md:bg-transparent md:px-2 md:py-4 md:text-start"
   const content = (
     <>
       <HugeiconsIcon
@@ -109,9 +115,7 @@ function TaskLink({
         aria-hidden="true"
       />
       <span className="min-w-0 md:flex-1">
-        <span className="block text-sm leading-snug font-semibold md:text-base md:font-medium">
-          {title}
-        </span>
+        <span className="block text-sm font-medium md:text-base">{title}</span>
         <span className="mt-1 hidden text-sm text-foreground/70 md:block">
           {description}
         </span>
@@ -125,17 +129,26 @@ function TaskLink({
     </>
   )
   return to ? (
-    <Link to={to} search={search} className={className}>
+    <RecordPanel
+      variant="muted"
+      render={<Link to={to} search={search} />}
+      className={className}
+    >
       {content}
-    </Link>
+    </RecordPanel>
   ) : (
-    <button type="button" onClick={onAction} className={className}>
+    <RecordPanel
+      variant="muted"
+      render={<button type="button" onClick={onAction} />}
+      className={className}
+    >
       {content}
-    </button>
+    </RecordPanel>
   )
 }
 
 export function HomePage() {
+  const t = useT()
   const { openSale } = useNewSale()
   const { user } = useAuth()
   const [detailsOpen, setDetailsOpen] = useState(false)
@@ -162,6 +175,11 @@ export function HomePage() {
   const openPeriod = periods.data?.[0]
   const openTill = cash.data?.find((session) => session.status === "open")
   const books = user ? isBooksRole(user.role) : false
+  // Task links that start a recording follow the per-person permissions.
+  const canTakePayment = can(user, "customer_payment_record")
+  const canAddParty = can(user, "party_write")
+  const canRecordPurchase = can(user, "purchase_record")
+  const canAddItems = can(user, "catalog_write")
   const catalogEmpty = products.isSuccess && products.data.length === 0
   const partiesEmpty = parties.isSuccess && parties.data.length === 0
   const today = new Date()
@@ -173,19 +191,19 @@ export function HomePage() {
   }).format(today)
 
   const periodLabel = periods.isPending
-    ? "Checking period"
+    ? t("home.period.checking")
     : periods.isError
-      ? "Accounting period status unavailable"
+      ? t("home.period.statusUnavailable")
       : openPeriod
-        ? `Accounting period open · ${openPeriod.name}`
-        : "Accounting period not open"
+        ? t("home.period.openNamed", { name: openPeriod.name })
+        : t("home.period.notOpen")
   const tillLabel = cash.isPending
-    ? "Checking till"
+    ? t("home.till.checking")
     : cash.isError
-      ? "Till status unavailable"
+      ? t("home.till.statusUnavailable")
       : openTill
-        ? "Till is open"
-        : "Till is closed"
+        ? t("home.till.open")
+        : t("home.till.closed")
   const periodDotClass = periods.isError
     ? "bg-destructive"
     : periods.isPending
@@ -201,19 +219,19 @@ export function HomePage() {
         ? "bg-success"
         : "bg-warning"
   const compactPeriodLabel = periods.isPending
-    ? "Checking period"
+    ? t("home.period.checking")
     : periods.isError
-      ? "Period unavailable"
+      ? t("home.period.unavailableShort")
       : openPeriod
-        ? "Period open"
-        : "Period not open"
+        ? t("home.period.openShort")
+        : t("home.period.notOpenShort")
   const compactTillLabel = cash.isPending
-    ? "Checking till"
+    ? t("home.till.checking")
     : cash.isError
-      ? "Till unavailable"
+      ? t("home.till.unavailableShort")
       : openTill
-        ? "Till is open"
-        : "Till is closed"
+        ? t("home.till.open")
+        : t("home.till.closed")
   const statusDotClass =
     periods.isError || cash.isError
       ? "bg-destructive"
@@ -222,7 +240,11 @@ export function HomePage() {
         : openPeriod && openTill
           ? "bg-success"
           : "bg-warning"
-  const taxLabel = settings.data?.tax_status?.replaceAll("_", " ")
+  const taxStatus = settings.data?.tax_status
+  const taxLabel =
+    taxStatus === "not_configured"
+      ? t("home.details.taxNotConfigured")
+      : taxStatus?.replaceAll("_", " ")
   const alertCount = operationalAlerts.data?.reduce(
     (total, alert) => total + alert.count,
     0
@@ -233,25 +255,25 @@ export function HomePage() {
   const transactionsLabel = summaryPending
     ? "—"
     : summaryUnavailable
-      ? "Unavailable"
+      ? t("home.unavailable")
       : numberFormat.format(homeSummary.data.transactions)
   const devicesLabel = summaryPending
     ? "—"
     : summaryUnavailable
-      ? "Unavailable"
+      ? t("home.unavailable")
       : numberFormat.format(homeSummary.data.available_devices)
   const alertsLabel = operationalAlerts.isPending
     ? "—"
     : operationalAlerts.isError
-      ? "Unavailable"
+      ? t("home.unavailable")
       : numberFormat.format(alertCount ?? 0)
 
   return (
     <div className="flex min-w-0 flex-col gap-0">
       <CenteredWorkspaceHeader
         role="region"
-        aria-label="Next action"
-        title="Home"
+        aria-label={t("home.header.region")}
+        title={t("nav.home")}
         leading={
           <SidebarTrigger className="relative z-10 size-11 shrink-0 md:hidden print:hidden" />
         }
@@ -271,7 +293,7 @@ export function HomePage() {
         }
         trailing={
           <div
-            aria-label="Shop status and actions"
+            aria-label={t("home.header.statusAndActions")}
             className="relative z-10 ms-auto flex min-w-0 items-center justify-end gap-1 md:w-full md:flex-wrap md:justify-start md:gap-2 lg:w-auto lg:justify-end"
           >
             <Popover open={statusOpen} onOpenChange={setStatusOpen}>
@@ -280,7 +302,10 @@ export function HomePage() {
                   <Button
                     variant="outline"
                     size="header-status"
-                    aria-label={`Shop status: ${periodLabel}; ${tillLabel}`}
+                    aria-label={t("home.status.trigger", {
+                      period: periodLabel,
+                      till: tillLabel,
+                    })}
                   />
                 }
               >
@@ -310,11 +335,15 @@ export function HomePage() {
                 sideOffset={8}
                 className="w-72 max-w-[calc(100vw-2rem)]"
               >
-                <PopoverTitle variant="compact">Shop status</PopoverTitle>
+                <PopoverTitle variant="compact">
+                  {t("home.status.title")}
+                </PopoverTitle>
                 <dl className="mt-3 flex flex-col gap-3 text-sm">
                   <div className="flex items-start justify-between gap-3">
-                    <dt className="text-muted-foreground">Accounting period</dt>
-                    <dd className="flex max-w-40 items-start gap-1.5 text-end font-medium">
+                    <dt className="text-muted-foreground">
+                      {t("home.accountingPeriod")}
+                    </dt>
+                    <dd className="flex max-w-40 items-start gap-2 text-end font-medium">
                       <span
                         aria-hidden="true"
                         className={`mt-1 size-2 shrink-0 rounded-full ${periodDotClass}`}
@@ -323,8 +352,8 @@ export function HomePage() {
                     </dd>
                   </div>
                   <div className="flex items-start justify-between gap-3">
-                    <dt className="text-muted-foreground">Till</dt>
-                    <dd className="flex max-w-40 items-start gap-1.5 text-end font-medium">
+                    <dt className="text-muted-foreground">{t("home.till")}</dt>
+                    <dd className="flex max-w-40 items-start gap-2 text-end font-medium">
                       <span
                         aria-hidden="true"
                         className={`mt-1 size-2 shrink-0 rounded-full ${tillDotClass}`}
@@ -335,7 +364,7 @@ export function HomePage() {
                 </dl>
                 {periods.isSuccess && !openPeriod && !books ? (
                   <p className="mt-3 text-sm text-muted-foreground md:hidden">
-                    Ask an owner or accountant to open a period.
+                    {t("home.status.askToOpenPeriod")}
                   </p>
                 ) : null}
                 <Button
@@ -348,86 +377,93 @@ export function HomePage() {
                   }}
                 >
                   <HugeiconsIcon icon={Store01Icon} aria-hidden="true" />
-                  Shop details
+                  {t("home.shopDetails")}
                 </Button>
               </PopoverContent>
             </Popover>
             {periods.isPending ? (
               <Button
                 size="header-action"
-                aria-label="Checking period"
+                aria-label={t("home.period.checking")}
                 disabled
               >
                 <HeaderActionContent
-                  label="Checking period"
-                  shortLabel="Wait"
+                  label={t("home.period.checking")}
+                  shortLabel={t("home.action.wait")}
                   icon={Loading03Icon}
                 />
               </Button>
             ) : periods.isError ? (
               <Button
                 size="header-action"
-                aria-label="Retry period"
+                aria-label={t("home.action.retryPeriod")}
                 disabled={periods.isFetching}
                 onClick={() => void periods.refetch()}
               >
                 <HeaderActionContent
-                  label="Retry period"
-                  shortLabel="Retry"
+                  label={t("home.action.retryPeriod")}
+                  shortLabel={t("home.action.retry")}
                   icon={RefreshIcon}
                 />
               </Button>
             ) : !openPeriod && books ? (
               <Button
                 size="header-action"
-                aria-label="Open a period"
+                aria-label={t("home.action.openPeriod")}
                 nativeButton={false}
                 render={
                   <Link to="/accounting" search={{ task: "new-period" }} />
                 }
               >
                 <HeaderActionContent
-                  label="Open a period"
-                  shortLabel="Period"
+                  label={t("home.action.openPeriod")}
+                  shortLabel={t("home.action.openPeriodShort")}
                 />
               </Button>
             ) : !openPeriod ? (
               <span className="hidden max-w-40 text-sm text-foreground/70 md:inline">
-                Ask an owner or accountant
+                {t("home.action.askOwner")}
               </span>
             ) : cash.isPending ? (
-              <Button size="header-action" aria-label="Checking till" disabled>
+              <Button
+                size="header-action"
+                aria-label={t("home.till.checking")}
+                disabled
+              >
                 <HeaderActionContent
-                  label="Checking till"
-                  shortLabel="Wait"
+                  label={t("home.till.checking")}
+                  shortLabel={t("home.action.wait")}
                   icon={Loading03Icon}
                 />
               </Button>
             ) : cash.isError ? (
               <Button
                 size="header-action"
-                aria-label="Retry till"
+                aria-label={t("home.action.retryTill")}
                 disabled={cash.isFetching}
                 onClick={() => void cash.refetch()}
               >
                 <HeaderActionContent
-                  label="Retry till"
-                  shortLabel="Retry"
+                  label={t("home.action.retryTill")}
+                  shortLabel={t("home.action.retry")}
                   icon={RefreshIcon}
                 />
               </Button>
             ) : openTill ? (
               <Button
                 size="header-action"
-                aria-label="New sale"
+                aria-label={t("shell.newSale")}
                 onClick={() => openSale()}
               >
-                <HeaderActionContent label="New sale" shortLabel="New sale" />
+                <HeaderActionContent
+                  label={t("shell.newSale")}
+                  shortLabel={t("shell.newSale")}
+                />
               </Button>
             ) : (
               <Button
                 size="header-action"
-                aria-label="Open till"
+                aria-label={t("home.action.openTill")}
                 nativeButton={false}
                 render={
                   <Link
@@ -436,7 +472,10 @@ export function HomePage() {
                   />
                 }
               >
-                <HeaderActionContent label="Open till" shortLabel="Till" />
+                <HeaderActionContent
+                  label={t("home.action.openTill")}
+                  shortLabel={t("home.till")}
+                />
               </Button>
             )}
           </div>
@@ -446,10 +485,15 @@ export function HomePage() {
       <SetupChecklist />
 
       <section
-        aria-label="Today's overview"
-        className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:gap-5"
+        aria-label={t("home.overview.region")}
+        className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:gap-6"
       >
-        <div className="flex min-h-40 items-center justify-between gap-4 rounded-xl bg-primary/10 p-6 text-foreground md:min-h-72 md:flex-col md:items-stretch md:gap-0 md:p-8 lg:min-h-[23rem] dark:bg-primary/20">
+        <RecordPanel
+          variant="muted"
+          padding="roomy"
+          spacing="default"
+          className="flex min-h-40 items-center justify-between md:min-h-72 md:flex-col md:items-stretch lg:min-h-[23rem]"
+        >
           <HugeiconsIcon
             icon={Invoice01Icon}
             size={56}
@@ -458,18 +502,18 @@ export function HomePage() {
             aria-hidden="true"
           />
           <div className="min-w-0 text-end md:text-start">
-            <h2 className="font-heading text-xl font-semibold md:text-2xl">
-              Sales today
-            </h2>
-            <p className="mt-1 font-heading text-2xl font-semibold tracking-tight break-words tabular-nums sm:text-3xl md:mt-2 md:text-4xl xl:text-5xl">
-              {summaryPending
-                ? "Checking…"
-                : summaryUnavailable
-                  ? "Unavailable"
-                  : formatQar(homeSummary.data.sales_total)}
+            <SectionTitle>{t("home.overview.salesToday")}</SectionTitle>
+            <p className="mt-1 md:mt-2">
+              <AmountFigure>
+                {summaryPending
+                  ? t("home.overview.checking")
+                  : summaryUnavailable
+                    ? t("home.unavailable")
+                    : formatQar(homeSummary.data.sales_total)}
+              </AmountFigure>
             </p>
             <p className="mt-3 hidden text-sm text-muted-foreground md:block">
-              Sales before returns · Qatar time
+              {t("home.overview.salesNote")}
             </p>
             {summaryUnavailable ? (
               <Button
@@ -478,11 +522,11 @@ export function HomePage() {
                 className="mt-2"
                 onClick={() => void homeSummary.refetch()}
               >
-                Retry figures
+                {t("home.overview.retry")}
               </Button>
             ) : null}
           </div>
-        </div>
+        </RecordPanel>
         <div className="grid gap-3">
           <RecordPanel
             className="flex min-h-24 items-center"
@@ -497,15 +541,15 @@ export function HomePage() {
               aria-hidden="true"
             />
             <div className="min-w-0 flex-1">
-              <h3 className="font-heading text-base font-semibold">
-                Number of sales
-              </h3>
+              <SectionTitle level={3} size="sm">
+                {t("home.overview.salesCount")}
+              </SectionTitle>
               <p className="mt-1 text-sm text-muted-foreground">
-                Sales made today
+                {t("home.overview.salesCountNote")}
               </p>
             </div>
-            <strong className="max-w-36 text-end font-heading text-2xl font-semibold break-words tabular-nums sm:text-3xl">
-              {transactionsLabel}
+            <strong className="max-w-36 text-end font-medium">
+              <AmountFigure>{transactionsLabel}</AmountFigure>
             </strong>
           </RecordPanel>
           <RecordPanel
@@ -521,22 +565,28 @@ export function HomePage() {
               aria-hidden="true"
             />
             <div className="min-w-0 flex-1">
-              <h3 className="font-heading text-base font-semibold">
-                Devices in stock
-              </h3>
+              <SectionTitle level={3} size="sm">
+                {t("home.overview.devices")}
+              </SectionTitle>
               <p className="mt-1 text-sm text-muted-foreground">
-                Available to sell
+                {t("home.overview.devicesNote")}
               </p>
             </div>
-            <strong className="max-w-36 text-end font-heading text-2xl font-semibold break-words tabular-nums sm:text-3xl">
-              {devicesLabel}
+            <strong className="max-w-36 text-end font-medium">
+              <AmountFigure>{devicesLabel}</AmountFigure>
             </strong>
           </RecordPanel>
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            onClick={() => setAlertsOpen(true)}
-            className="flex min-h-24 w-full items-center gap-4 rounded-xl border bg-card p-5 text-start transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:gap-6"
+          <RecordPanel
+            render={
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => setAlertsOpen(true)}
+              />
+            }
+            className="flex min-h-24 w-full items-center text-start transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+            spacing="summary"
+            padding="roomy"
           >
             <HugeiconsIcon
               icon={Alert02Icon}
@@ -546,90 +596,94 @@ export function HomePage() {
               aria-hidden="true"
             />
             <div className="min-w-0 flex-1">
-              <h3 className="font-heading text-base font-semibold">
-                Things to do
-              </h3>
+              <SectionTitle level={3} size="sm">
+                {t("home.alerts.title")}
+              </SectionTitle>
               <p className="mt-1 text-sm text-muted-foreground">
-                Items needing attention
+                {t("home.alerts.note")}
               </p>
             </div>
-            <strong className="max-w-36 text-end font-heading text-2xl font-semibold break-words text-warning-foreground tabular-nums sm:text-3xl">
-              {alertsLabel}
+            <strong className="max-w-36 text-end font-medium text-warning-foreground">
+              <AmountFigure>{alertsLabel}</AmountFigure>
             </strong>
-          </button>
+          </RecordPanel>
         </div>
       </section>
 
-      <div className="mt-8 grid gap-6 md:grid-cols-2 md:gap-12 lg:mt-12 lg:gap-16">
+      <div className="mt-6 grid gap-6 md:grid-cols-2">
         <section aria-labelledby="home-sales-heading">
-          <h2
-            id="home-sales-heading"
-            className="mb-2 font-heading text-xl font-semibold lg:text-2xl"
-          >
-            Sales &amp; customers
-          </h2>
+          <SectionTitle id="home-sales-heading" className="mb-2">
+            {t("home.sales.heading")}
+          </SectionTitle>
           <div className="grid grid-cols-2 gap-2 md:flex md:flex-col md:gap-1">
             <TaskLink
-              title="New sale"
-              description="Add items and take payment"
+              title={t("shell.newSale")}
+              description={t("home.sales.newSaleNote")}
               icon={ShoppingCart01Icon}
               onAction={() => openSale()}
             />
             <TaskLink
-              title="Invoices and returns"
-              description="View, print or return a sale"
+              title={t("home.sales.invoices")}
+              description={t("home.sales.invoicesNote")}
               icon={Invoice01Icon}
               to="/invoices"
             />
-            <TaskLink
-              title="Take customer payment"
-              description="Take money for unpaid invoices"
-              icon={Money01Icon}
-              to="/money"
-              search={{ task: "receipt", party: undefined }}
-            />
+            {canTakePayment ? (
+              <TaskLink
+                title={t("home.sales.receipt")}
+                description={t("home.sales.receiptNote")}
+                icon={Money01Icon}
+                to="/money"
+                search={{ task: "receipt", party: undefined }}
+              />
+            ) : null}
             <TaskLink
               title={
-                partiesEmpty
-                  ? "Add customers & suppliers"
+                partiesEmpty && canAddParty
+                  ? t("home.sales.addCustomers")
                   : books
-                    ? "Customer balances"
-                    : "Customers"
+                    ? t("home.sales.customerBalances")
+                    : t("nav.customers")
               }
               description={
-                partiesEmpty
-                  ? "Add a customer or supplier for sales and purchases"
+                partiesEmpty && canAddParty
+                  ? t("home.sales.addCustomersNote")
                   : books
-                    ? "See what customers still owe"
-                    : "Find or update customer details"
+                    ? t("home.sales.customerBalancesNote")
+                    : t("home.sales.customersNote")
               }
               icon={UserGroupIcon}
-              to="/parties"
+              to="/customers"
             />
           </div>
         </section>
         <section aria-labelledby="home-stock-heading">
-          <h2
-            id="home-stock-heading"
-            className="mb-2 font-heading text-xl font-semibold lg:text-2xl"
-          >
-            {books ? "Stock & suppliers" : "Stock & devices"}
-          </h2>
+          <SectionTitle id="home-stock-heading" className="mb-2">
+            {books
+              ? t("home.stock.headingBooks")
+              : t("home.stock.headingDevices")}
+          </SectionTitle>
           <div className="grid grid-cols-2 gap-2 md:flex md:flex-col md:gap-1">
             {books ? (
               <>
+                {canRecordPurchase ? (
+                  <TaskLink
+                    title={t("home.stock.purchase")}
+                    description={t("home.stock.purchaseNote")}
+                    icon={ShoppingBag01Icon}
+                    to="/purchases"
+                  />
+                ) : null}
                 <TaskLink
-                  title="Record a purchase"
-                  description="Add stock you bought from a supplier, and what you paid"
-                  icon={ShoppingBag01Icon}
-                  to="/purchases"
-                />
-                <TaskLink
-                  title={catalogEmpty ? "Add items" : "Browse catalog"}
+                  title={
+                    catalogEmpty && canAddItems
+                      ? t("home.stock.addItems")
+                      : t("home.stock.browseCatalog")
+                  }
                   description={
-                    catalogEmpty
-                      ? "Add your first product"
-                      : "Find products, accessories and services"
+                    catalogEmpty && canAddItems
+                      ? t("home.addFirstProduct")
+                      : t("home.stock.catalogNote")
                   }
                   icon={Package01Icon}
                   to="/catalog"
@@ -637,21 +691,21 @@ export function HomePage() {
               </>
             ) : (
               <TaskLink
-                title="Browse catalog"
-                description="Find products, accessories and services"
+                title={t("home.stock.browseCatalog")}
+                description={t("home.stock.catalogNote")}
                 icon={Package01Icon}
                 to="/catalog"
               />
             )}
             <TaskLink
-              title="View devices"
-              description="Browse devices in stock"
+              title={t("home.stock.devices")}
+              description={t("home.stock.devicesNote")}
               icon={SmartPhone01Icon}
               to="/devices"
             />
             <TaskLink
-              title="Find an IMEI or serial number"
-              description="Look up device information"
+              title={t("home.stock.findImei")}
+              description={t("home.stock.findImeiNote")}
               icon={Search01Icon}
               to="/devices"
             />
@@ -662,30 +716,32 @@ export function HomePage() {
       <FormSheet
         open={alertsOpen}
         onOpenChange={setAlertsOpen}
-        title="Things to do"
-        description="What needs attention now"
+        title={t("home.alerts.title")}
+        description={t("home.alerts.description")}
         footer={null}
       >
         {operationalAlerts.isPending ? (
           <p className="text-sm text-muted-foreground">
-            Checking what needs attention.
+            {t("home.alerts.checking")}
           </p>
         ) : operationalAlerts.isError ? (
           <div role="alert" className="flex flex-col gap-3 text-sm">
-            <p>Could not load this list. Try again.</p>
+            <p>{t("home.alerts.loadFailed")}</p>
             <Button
               variant="outline"
               onClick={() => void operationalAlerts.refetch()}
             >
-              Try again
+              {t("home.tryAgain")}
             </Button>
           </div>
         ) : operationalAlerts.data.length ? (
-          <ul className="flex flex-col gap-5">
+          <ul className="flex flex-col gap-4">
             {operationalAlerts.data.map((alert) => (
               <li key={alert.id} className="flex flex-col gap-2">
                 <div className="flex items-start justify-between gap-3">
-                  <h3 className="font-heading font-semibold">{alert.title}</h3>
+                  <SectionTitle level={3} size="sm">
+                    {alert.title}
+                  </SectionTitle>
                   <Badge variant="outline">{alert.count}</Badge>
                 </div>
                 <p className="text-sm text-muted-foreground">
@@ -702,7 +758,7 @@ export function HomePage() {
           </ul>
         ) : (
           <p className="text-sm text-muted-foreground">
-            No current actions need attention.
+            {t("home.alerts.empty")}
           </p>
         )}
       </FormSheet>
@@ -710,42 +766,43 @@ export function HomePage() {
       <FormSheet
         open={detailsOpen}
         onOpenChange={setDetailsOpen}
-        title="Shop details"
+        title={t("home.shopDetails")}
         description={settings.data?.shop_name ?? "Khanect Kawave"}
         footer={null}
       >
         <dl className="flex flex-col gap-6 text-sm">
           <div>
-            <dt className="text-foreground/70">Accounting period</dt>
+            <dt className="text-foreground/70">{t("home.accountingPeriod")}</dt>
             <dd className="mt-2 font-medium">{periodLabel}</dd>
           </div>
           <div>
-            <dt className="text-foreground/70">Till</dt>
+            <dt className="text-foreground/70">{t("home.till")}</dt>
             <dd className="mt-2 font-medium">{tillLabel}</dd>
             {openTill ? (
               <dd className="mt-1 text-foreground/70">
-                Opened{" "}
-                {new Intl.DateTimeFormat("en-GB", {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                  timeZone: "Asia/Qatar",
-                }).format(new Date(openTill.opened_at))}
+                {t("home.details.tillOpened", {
+                  date: new Intl.DateTimeFormat("en-GB", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                    timeZone: "Asia/Qatar",
+                  }).format(new Date(openTill.opened_at)),
+                })}
               </dd>
             ) : null}
           </div>
           <div>
-            <dt className="text-foreground/70">Currency</dt>
+            <dt className="text-foreground/70">{t("home.details.currency")}</dt>
             <dd className="mt-2 font-medium">
-              {settings.data?.base_currency ?? "Unavailable"}
+              {settings.data?.base_currency ?? t("home.unavailable")}
             </dd>
           </div>
           <div>
-            <dt className="text-foreground/70">Tax</dt>
+            <dt className="text-foreground/70">{t("home.details.tax")}</dt>
             <dd className="mt-2">
               <Badge variant="outline">
                 {settings.isPending
-                  ? "Checking status"
-                  : (taxLabel ?? "Unavailable")}
+                  ? t("home.details.checkingStatus")
+                  : (taxLabel ?? t("home.unavailable"))}
               </Badge>
             </dd>
           </div>

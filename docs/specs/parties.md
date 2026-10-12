@@ -51,7 +51,7 @@ Related: [documents](documents.md), [quotes](quotes.md), [API](../api.md), [poli
 
 ### UI default (intentional)
 
-- Both new-party forms default the radio to **Person** and always send `entity_type` on create: the directory form (`parties-workspace.tsx`) and the inline quick-add sheet used from sales, purchases and trade-ins (`quick-party-sheet.tsx`). Staff switch to Company when needed.
+- One add form (`party-create-sheet.tsx`) serves the Customers and Suppliers pages and the in-flow add from sales, quotes, purchases and trade-ins. It always sends `entity_type` on create, defaulting to **Person** for a customer or trade-in customer and **Company** for a supplier; staff change it when needed. Records added from a list page send `source_context: "directory"`, in-flow adds their origin.
 - This is a UI convenience. The API contract is unchanged: an omitted or null type on `POST` still stores unknown.
 - The edit form starts from the saved type. Unknown shows neither radio selected with a "Not classified" hint. `entity_type` is sent only when staff change it. The UI offers only Person/Company, so it never clears a type back to unknown.
 - Company reveals the optional legal name, address and contact fields. Person hides them unless a value is already present.

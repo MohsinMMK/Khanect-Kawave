@@ -1,3 +1,4 @@
+import { IconTile } from "@/components/icon-tile"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { ArrowRight01Icon, Package01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -7,7 +8,9 @@ import type { ReactNode } from "react"
 import { CopyableId } from "@/components/copyable-id"
 import { MoneyText } from "@/components/money-text"
 import { ReadOnlyDetailDrawer } from "@/components/read-only-detail-drawer"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { buttonVariants } from "@/components/ui/button"
+import { SectionTitle } from "@/components/workspace-heading"
 import { staffLabel } from "@/lib/staff-labels"
 import type { StockMovement } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -27,7 +30,7 @@ function DetailRow({
   children: ReactNode
 }) {
   return (
-    <div className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] gap-3 border-b border-border/70 py-2.5 last:border-0">
+    <div className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] gap-3 border-b border-border/70 py-3 last:border-0">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="min-w-0 font-medium break-words" dir="auto">
         {children}
@@ -45,20 +48,20 @@ function DetailsBody({
 }) {
   return (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 text-sm">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm">
         <div className="mb-4 flex min-w-0 items-start gap-3 border-b pb-4">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+          <IconTile>
             <HugeiconsIcon
               icon={Package01Icon}
               size={21}
               strokeWidth={1.6}
               aria-hidden="true"
             />
-          </span>
+          </IconTile>
           <div className="min-w-0">
-            <h3 className="font-heading text-base leading-snug font-semibold break-words">
+            <SectionTitle level={3} size="sm" className="break-words">
               {movement.product_name} · {movement.variant_name}
-            </h3>
+            </SectionTitle>
             <p
               className="mt-1 text-xs break-all text-muted-foreground"
               dir="auto"
@@ -110,13 +113,15 @@ function DetailsBody({
           </div>
         ) : null}
         {movement.location_provenance === "legacy_current_shop_backfill" ? (
-          <p className="mt-4 rounded-lg bg-warning/10 p-3 text-xs leading-relaxed text-warning-foreground">
-            Added during an upgrade. The original location was not recorded.
-          </p>
+          <Alert variant="warning" className="mt-4">
+            <AlertDescription>
+              Added during an upgrade. The original location was not recorded.
+            </AlertDescription>
+          </Alert>
         ) : null}
       </div>
       {movement.document_id ? (
-        <div className="shrink-0 border-t bg-background px-5 py-4">
+        <div className="shrink-0 border-t bg-background px-4 py-4">
           <Link
             to="/documents/$documentId"
             params={{ documentId: movement.document_id }}
@@ -161,8 +166,8 @@ export function StockMovementDetails({
         render={<aside />}
         className="flex h-[38rem] min-w-0 flex-col"
       >
-        <div className="shrink-0 border-b px-5 py-4">
-          <h2 className="font-heading text-lg font-semibold">Details</h2>
+        <div className="shrink-0 border-b px-4 py-4">
+          <SectionTitle>Details</SectionTitle>
         </div>
         <DetailsBody movement={movement} deviceLabel={deviceLabel} />
       </RecordPanel>

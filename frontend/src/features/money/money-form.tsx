@@ -73,7 +73,7 @@ export function MoneyActionCompletion({
 }) {
   const close = useStepSheetClose()
   return (
-    <div className="flex flex-1 flex-col gap-5">
+    <div className="flex flex-1 flex-col gap-4">
       <Alert role="status">
         <AlertTitle>{title}</AlertTitle>
         <AlertDescription>{description}</AlertDescription>
@@ -659,7 +659,7 @@ export function MoneyForm(props: MoneyFormProps) {
   const reviewTender = frozenReview?.tenderTotal ?? tenderTotal
 
   return (
-    <section className="flex max-w-[40rem] flex-1 flex-col gap-5">
+    <section className="flex max-w-[40rem] flex-1 flex-col gap-4">
       <p className="sr-only">{description}</p>
       {error ? (
         <p role="alert" className="text-sm text-destructive">

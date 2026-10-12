@@ -6,6 +6,7 @@ use chrono::NaiveDate;
 use serde::Deserialize;
 
 use crate::AppState;
+use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::card::{CardSettlementRequest, post_card_settlement};
 use crate::domain::cash::{
@@ -208,6 +209,7 @@ pub async fn create_purchase(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::PurchaseRecord)?;
     let pool = &__tenant_pool;
     let view = post_purchase_dated(pool, &user.id, body.command, body.date).await?;
     Ok(created_document(view, user.role))
@@ -234,10 +236,13 @@ pub async fn create_sale(
         link,
         sees_all: user.role != Role::Cashier,
     });
+    // Price changes follow the effective per-person permission (role
+    // default, cashier grant or accountant restriction); credit override
+    // stays owner-only.
     let view = post_sale_authorized_command(
         pool,
         &user.id,
-        user.role != Role::Cashier,
+        user.can(Capability::PriceOverride),
         user.role == Role::Owner,
         SaleCommand {
             request: body.sale.command,
@@ -257,6 +262,7 @@ pub async fn sale_return_preview(
 ) -> Result<Json<SaleReturnPreview>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
+    user.require_capability(Capability::SaleReturn)?;
     Ok(Json(preview_sale_return(&__tenant_pool, body).await?))
 }
 
@@ -267,6 +273,7 @@ pub async fn create_sale_return(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
+    user.require_capability(Capability::SaleReturn)?;
     let pool = &__tenant_pool;
     let view = post_sale_return(pool, &user.id, body).await?;
     Ok(created_document(view, user.role))
@@ -279,6 +286,7 @@ pub async fn create_purchase_return(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::PurchaseRecord)?;
     let pool = &__tenant_pool;
     let view = post_purchase_return(pool, &user.id, body).await?;
     Ok(created_document(view, user.role))
@@ -291,8 +299,19 @@ pub async fn create_trade_in(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    // A trade-in records a supplier purchase and a sale: it follows the
+    // per-person `purchase_record` permission, and its sale prices follow
+    // `price_override` like any other sale.
+    user.require_capability(Capability::PurchaseRecord)?;
     let pool = &__tenant_pool;
-    let view = post_trade_in(pool, &user.id, user.role == Role::Owner, body).await?;
+    let view = post_trade_in(
+        pool,
+        &user.id,
+        user.can(Capability::PriceOverride),
+        user.role == Role::Owner,
+        body,
+    )
+    .await?;
     Ok((
         StatusCode::CREATED,
         Json(serde_json::to_value(view).unwrap()),
@@ -306,6 +325,7 @@ pub async fn create_receipt(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
+    user.require_capability(Capability::CustomerPaymentRecord)?;
     let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
@@ -323,6 +343,7 @@ pub async fn create_payment(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::SupplierPaymentRecord)?;
     let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
@@ -340,6 +361,7 @@ pub async fn create_deposit(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
+    user.require_capability(Capability::CustomerPaymentRecord)?;
     let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
@@ -357,6 +379,7 @@ pub async fn create_advance(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::SupplierPaymentRecord)?;
     let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
@@ -374,6 +397,9 @@ pub async fn refund_deposit(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    // Customer deposits (taking and refunding) follow the per-person
+    // `customer_payment_record` permission.
+    user.require_capability(Capability::CustomerPaymentRecord)?;
     let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
@@ -388,6 +414,7 @@ pub async fn refund_advance(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::SupplierPaymentRecord)?;
     let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
@@ -402,6 +429,7 @@ pub async fn create_expense(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::SupplierPaymentRecord)?;
     let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
@@ -533,6 +561,7 @@ pub async fn reverse(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::DocumentReverse)?;
     let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,

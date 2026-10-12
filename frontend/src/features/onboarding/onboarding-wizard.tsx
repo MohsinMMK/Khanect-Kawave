@@ -476,7 +476,7 @@ function WizardEditor({
   const documentsValid = !(blocked && step === DOCUMENTS_STEP)
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       {error ? (
         <ErrorAlert
           error={error}

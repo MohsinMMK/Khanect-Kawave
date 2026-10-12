@@ -27,7 +27,6 @@ import { Kbd } from "@/components/ui/kbd"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
 import type { MoneyActionId } from "@/features/money/money-model"
 import { useNewSale } from "@/features/sell/use-new-sale"
-import { useOpenSettingsDialog } from "@/features/settings/settings-dialog-context"
 import {
   fetchDevices,
   fetchDocumentPage,
@@ -168,7 +167,6 @@ export function CommandPalette({
     select: (state) => state.location.pathname,
   })
   const { openSale } = useNewSale()
-  const openSettings = useOpenSettingsDialog()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [searchNonce, setSearchNonce] = useState(0)
@@ -292,11 +290,6 @@ export function CommandPalette({
         if (!target || !canGoTo(target.to, role)) return
         event.preventDefault()
         if (blockRetainedPosting()) return
-        if (target.to === "/settings") {
-          if (openSettings) openSettings("shop")
-          else void navigate({ to: "/settings" })
-          return
-        }
         void navigate({ to: target.to })
         return
       }
@@ -316,11 +309,11 @@ export function CommandPalette({
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [navigate, open, openSettings, pathname, role])
+  }, [navigate, open, pathname, role])
 
   const shortcuts = useMemo(
-    () => shortcutDefs(role, capabilities),
-    [role, capabilities]
+    () => shortcutDefs(role, capabilities, granted),
+    [role, capabilities, granted]
   )
   const settings = useMemo(
     () => settingDefs(role, capabilities, granted),
@@ -554,8 +547,10 @@ export function CommandPalette({
 
   function runSetting(item: SettingDef): void {
     closeThenRun(() => {
-      if (openSettings) openSettings(item.section)
-      else void navigate({ to: "/settings" })
+      void navigate({
+        to: "/settings/$section",
+        params: { section: item.section },
+      })
     })
   }
 
@@ -698,6 +693,12 @@ export function CommandPalette({
                                   void navigate({
                                     to: "/parties/$partyId",
                                     params: { partyId: party.id },
+                                    search: {
+                                      from:
+                                        party.is_supplier && !party.is_customer
+                                          ? "supplier"
+                                          : "customer",
+                                    },
                                   })
                               )
                             }

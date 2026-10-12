@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Link } from "@tanstack/react-router"
 import { AccountPasswordInput } from "@/components/account-fields"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { SectionTitle } from "@/components/workspace-heading"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -166,17 +167,13 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
   if (completed)
     return (
       <div className="flex flex-col gap-4">
-        <h2
-          ref={heading}
-          tabIndex={-1}
-          className="font-heading text-lg font-semibold outline-none"
-        >
+        <SectionTitle ref={heading} tabIndex={-1} className="outline-none">
           {purpose === "invite"
             ? "Invitation accepted"
             : purpose === "reset"
               ? "Password updated"
               : "Shop account ready"}
-        </h2>
+        </SectionTitle>
         <p className="text-sm text-muted-foreground">
           Sign in with your email and password to continue.
         </p>

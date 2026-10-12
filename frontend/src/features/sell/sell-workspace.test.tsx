@@ -26,6 +26,7 @@ import { KEYBOARD_WEDGE_STORAGE_KEY } from "@/lib/keyboard-wedge"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { keys } from "@/lib/query-keys"
 import type { CashSessionView } from "@/lib/types"
+import { roleCapabilities } from "@/test/permission-fixtures"
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
@@ -701,7 +702,6 @@ describe("cashier sale review", () => {
       expect(changeDue).toHaveAttribute("aria-atomic", "true")
       expect(screen.getAllByRole("status")).toHaveLength(1)
       expect(within(changeDue).getByText("QAR 50.00")).toHaveClass(
-        "font-heading",
         "text-2xl",
         "tabular-nums"
       )
@@ -2154,9 +2154,7 @@ describe("sequential sale", () => {
     await user.click(await screen.findByRole("combobox", { name: "Unit" }))
     await user.click(await screen.findByRole("option", { name: /Box \(box\)/ }))
     expect(
-      await screen.findByText(
-        "Only an owner or accountant can set a transaction-unit pack price"
-      )
+      await screen.findByText("You do not have permission to set a pack price")
     ).toBeInTheDocument()
     expect(screen.getByLabelText("Unit price (QAR) per box")).toHaveValue("")
     expect(screen.getByRole("button", { name: "Add accessory" })).toBeDisabled()
@@ -2724,7 +2722,12 @@ describe("cart line editing", () => {
         if (input.endsWith("/api/transaction-date"))
           return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
-          return json({ id: "cashier", username: "cashier", role: "cashier" })
+          return json({
+            id: "cashier",
+            username: "cashier",
+            role: "cashier",
+            capabilities: roleCapabilities("cashier"),
+          })
         if (input.endsWith("/api/variants")) {
           return json([
             {
@@ -2761,10 +2764,65 @@ describe("cart line editing", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }))
     expect(
       await screen.findByText(
-        "Only an owner or accountant can change a saved price"
+        "You do not have permission to change a saved price"
       )
     ).toBeInTheDocument()
     expect(screen.getAllByText("QAR 20.00").length).toBeGreaterThan(0)
+  })
+
+  it("lets a cashier with the price permission change a saved price", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({
+            id: "cashier",
+            username: "cashier",
+            role: "cashier",
+            capabilities: roleCapabilities("cashier", { price_override: true }),
+          })
+        if (input.endsWith("/api/variants")) {
+          return json([
+            {
+              id: "accessory",
+              sku: "CASE",
+              name: "Case",
+              tracking_mode: "quantity",
+              base_unit_symbol: "ea",
+              is_active: true,
+            },
+          ])
+        }
+        if (input.endsWith("/api/catalog/unit-profiles")) return json([])
+        if (input.includes("/api/pricing/resolve")) {
+          return json({
+            price: "20.00",
+            source_type: "base",
+            source_label: "Base selling price",
+            price_group_id: null,
+          })
+        }
+        if (input.endsWith("/api/settings"))
+          return json({ tax_status: "not_configured" })
+        return json([])
+      })
+    )
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await addPricedAccessory(user, /^Case .*CASE$/)
+    await user.click(screen.getByRole("button", { name: "Edit Case" }))
+    const price = screen.getByLabelText("Unit price for Case")
+    await user.clear(price)
+    await user.type(price, "25")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(
+      await screen.findByRole("button", { name: "Confirm QAR 25.00" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("You do not have permission to change a saved price")
+    ).not.toBeInTheDocument()
   })
 
   it("adopts a moved saved price for review on a quantity-only edit", async () => {
@@ -2815,7 +2873,7 @@ describe("cart line editing", () => {
       await screen.findByRole("button", { name: "Confirm QAR 22.00" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByText("Only an owner or accountant can change a saved price")
+      screen.queryByText("You do not have permission to change a saved price")
     ).toBeNull()
     expect(screen.getAllByText("QAR 44.00").length).toBeGreaterThan(0)
   })

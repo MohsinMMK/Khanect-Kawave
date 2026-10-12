@@ -22,7 +22,9 @@ export function useDocumentSettingsActionGroup(): DocumentActionGroup | null {
       {
         id: "document-settings",
         label: DOCUMENT_SETTINGS_LABEL,
-        link: <Link to="/settings" search={{ section: "documents" }} />,
+        link: (
+          <Link to="/settings/$section" params={{ section: "documents" }} />
+        ),
       },
     ],
   }

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
+import { SectionTitle } from "@/components/workspace-heading"
 import {
   deliveryCanRetry,
   deliveryStatusLabel,
@@ -81,12 +82,9 @@ export function DeliveryHistory({ documentId }: { documentId: string }) {
       className="no-print flex min-w-0 flex-col gap-3"
       aria-labelledby="delivery-history-heading"
     >
-      <h2
-        id="delivery-history-heading"
-        className="font-heading text-base font-semibold"
-      >
+      <SectionTitle id="delivery-history-heading" size="sm">
         Email history
-      </h2>
+      </SectionTitle>
       <p className="text-sm text-muted-foreground">
         Waiting to send or handed to the email service does not mean it reached
         the inbox. Only Delivered is confirmed.

@@ -3,6 +3,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 
 use crate::AppState;
+use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::purchase_orders::{
     PurchaseOrderCreate, PurchaseOrderReceiptRequest, PurchaseOrderReceiptResult,
@@ -42,6 +43,7 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<PurchaseOrderView>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::PurchaseRecord)?;
     Ok((
         StatusCode::CREATED,
         Json(create_purchase_order(&__tenant_pool, &user.id, request).await?),
@@ -56,6 +58,7 @@ pub async fn update(
 ) -> Result<Json<PurchaseOrderView>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::PurchaseRecord)?;
     Ok(Json(
         update_purchase_order(&__tenant_pool, &user.id, &id, request).await?,
     ))
@@ -69,6 +72,7 @@ pub async fn confirm(
 ) -> Result<Json<PurchaseOrderView>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::PurchaseRecord)?;
     Ok(Json(
         confirm_purchase_order(&__tenant_pool, &user.id, &id, request).await?,
     ))
@@ -82,6 +86,7 @@ pub async fn cancel(
 ) -> Result<Json<PurchaseOrderView>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::PurchaseRecord)?;
     Ok(Json(
         cancel_purchase_order(&__tenant_pool, &user.id, &id, request).await?,
     ))
@@ -95,6 +100,7 @@ pub async fn receive(
 ) -> Result<(StatusCode, Json<PurchaseOrderReceiptResult>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::PurchaseRecord)?;
     Ok((
         StatusCode::CREATED,
         Json(receive_purchase_order(&__tenant_pool, &user.id, &id, request).await?),

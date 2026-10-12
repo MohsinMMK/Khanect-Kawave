@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
+use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::ledger::{DocumentSummary, list_party_documents};
 use crate::domain::party::{
@@ -60,6 +61,7 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<Party>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    user.require_capability(Capability::PartyWrite)?;
     let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
@@ -84,6 +86,7 @@ pub async fn update(
 ) -> Result<Json<Party>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    user.require_capability(Capability::PartyWrite)?;
     let pool = &__tenant_pool;
     Ok(Json(redact_credit_for_role(
         update_party(
@@ -161,6 +164,7 @@ pub async fn preview_import(
 ) -> Result<Json<crate::domain::party_import::ImportPreview>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
+    user.require_capability(Capability::PartyWrite)?;
     Ok(Json(
         crate::domain::party_import::preview(&__tenant_pool, body).await?,
     ))
@@ -172,6 +176,7 @@ pub async fn commit_import(
 ) -> Result<Json<crate::domain::party_import::ImportResult>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
+    user.require_capability(Capability::PartyWrite)?;
     Ok(Json(
         crate::domain::party_import::commit(&__tenant_pool, &user.id, body).await?,
     ))

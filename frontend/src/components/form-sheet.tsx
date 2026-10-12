@@ -195,7 +195,7 @@ export function FormSheet({
           isMobile && hideMobileHeader
             ? "sr-only"
             : cn(
-                "relative shrink-0 border-b border-border p-6 text-start",
+                "relative shrink-0 border-b border-border px-4 py-6 text-start sm:px-6",
                 (!isMobile || mobileClosePlacement === "header") && "pe-16"
               )
         }
@@ -227,7 +227,7 @@ export function FormSheet({
         data-slot="form-sheet-body"
         className={cn(
           "min-h-0 flex-1 overflow-y-auto py-4",
-          presentation === "sale" ? "px-4 sm:px-6" : "px-6",
+          "px-4 sm:px-6",
           bodyClassName
         )}
       >
@@ -251,7 +251,7 @@ export function FormSheet({
             footerClassName ??
               (footerDensity === "compact"
                 ? "px-4 py-3 safe-area-footer-compact"
-                : "p-6 safe-area-footer-roomy")
+                : "px-4 pt-6 safe-area-footer-roomy sm:px-6")
           )}
         >
           {typeof footer === "function" ? footer(requestClose) : footer}

@@ -1,9 +1,13 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { businessQueryKey } from "@/lib/session-runtime"
+import { IconTile } from "@/components/icon-tile"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SearchField as SharedSearchField } from "@/components/search-field"
-import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import {
+  CenteredWorkspaceHeader,
+  SectionTitle,
+} from "@/components/workspace-heading"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
   ArrowDown01Icon,
@@ -282,8 +286,7 @@ function ClaimList({
               key={record.claim.id}
               className={cn(
                 "min-w-0 border-b border-border",
-                open &&
-                  "overflow-hidden rounded-lg border border-primary/60 bg-primary/5"
+                open && "overflow-hidden border border-primary/60 bg-primary/5"
               )}
             >
               <button
@@ -294,20 +297,20 @@ function ClaimList({
                 }
                 aria-label={`View ${deviceLabel(record.device)} claim — ${staffLabel(record.claim.status)}`}
                 className={cn(
-                  "grid min-h-20 w-full min-w-0 grid-cols-[3rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 rounded-lg px-3 py-3 text-start transition-colors hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset motion-reduce:transition-none lg:grid-cols-[3rem_minmax(0,1.25fr)_minmax(0,1fr)_auto_1.25rem] lg:px-4",
+                  "grid min-h-20 w-full min-w-0 grid-cols-[3rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 px-3 py-3 text-start transition-colors hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset motion-reduce:transition-none lg:grid-cols-[3rem_minmax(0,1.25fr)_minmax(0,1fr)_auto_1.25rem] lg:px-4",
                   selected && "hover:bg-primary/8"
                 )}
                 onClick={() => onSelect(record.claim.id)}
               >
-                <span className="flex size-12 items-center justify-center rounded-lg bg-muted text-foreground/75">
+                <IconTile size="lg">
                   <HugeiconsIcon
                     icon={Package01Icon}
                     aria-hidden="true"
                     className="size-5"
                   />
-                </span>
+                </IconTile>
                 <span className="min-w-0">
-                  <span className="block truncate font-semibold">
+                  <span className="block truncate font-medium">
                     <bdi>{primaryDeviceLabel(record.device)}</bdi>
                   </span>
                   <span className="mt-1 block truncate text-xs text-muted-foreground">
@@ -325,7 +328,7 @@ function ClaimList({
                 <span className="hidden min-w-0 truncate text-sm text-foreground/75 lg:block">
                   {record.claim.notes.trim() || "No note recorded"}
                 </span>
-                <span className="flex flex-col items-end gap-1.5">
+                <span className="flex flex-col items-end gap-2">
                   <ClaimStatusBadge value={record.claim.status} />
                   {claimDate ? (
                     <span className="text-xs whitespace-nowrap text-muted-foreground">
@@ -422,9 +425,9 @@ function ClaimDetail({
       className={cn("min-w-0 p-4 sm:p-6", inDrawer && "flex flex-col")}
     >
       {inDrawer ? (
-        <div className="mb-5 flex min-w-0 items-start justify-between gap-3 border-b pb-4">
+        <div className="mb-6 flex min-w-0 items-start justify-between gap-3 border-b pb-4">
           <div className="min-w-0">
-            <p className="font-heading font-semibold break-all">
+            <p className="font-medium break-all">
               <bdi>{primaryDeviceLabel(device)}</bdi>
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
@@ -448,14 +451,11 @@ function ClaimDetail({
         </div>
       ) : null}
       <div className="grid gap-6 lg:grid-cols-2 lg:gap-0">
-        <div className="flex flex-col gap-5 lg:pe-8">
+        <div className="flex flex-col gap-4 lg:pe-6">
           <section aria-labelledby={`claim-${claim.id}-note`}>
-            <h3
-              id={`claim-${claim.id}-note`}
-              className="font-heading text-base font-semibold"
-            >
+            <SectionTitle level={3} size="sm" id={`claim-${claim.id}-note`}>
               Saved note
-            </h3>
+            </SectionTitle>
             <p className="mt-2 text-sm whitespace-pre-wrap">
               {claim.notes.trim() || "No note recorded"}
             </p>
@@ -465,7 +465,7 @@ function ClaimDetail({
                   <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
                     {device.identifiers.map((identifier) => (
                       <div key={identifier.id} className="min-w-0">
-                        <dt className="text-xs tracking-wide text-muted-foreground uppercase">
+                        <dt className="text-xs text-muted-foreground uppercase">
                           {staffLabel(identifier.identifier_type)}
                         </dt>
                         <dd className="mt-1 font-medium break-all">
@@ -489,16 +489,13 @@ function ClaimDetail({
           </section>
         </div>
         <section
-          className="border-t pt-5 lg:border-s lg:border-t-0 lg:py-0 lg:ps-8"
+          className="border-t pt-6 lg:border-s lg:border-t-0 lg:py-0 lg:ps-6"
           aria-labelledby={`claim-${claim.id}-coverage`}
         >
           <div className="flex flex-wrap items-center gap-2">
-            <h3
-              id={`claim-${claim.id}-coverage`}
-              className="font-heading text-base font-semibold"
-            >
+            <SectionTitle level={3} size="sm" id={`claim-${claim.id}-coverage`}>
               Saved warranty coverage
-            </h3>
+            </SectionTitle>
             {snapshot ? <WarrantyStatusBadge value={snapshot.status} /> : null}
           </div>
           <p className="sr-only">
@@ -540,15 +537,12 @@ function ClaimDetail({
       </div>
       {claim.events?.length ? (
         <section
-          className={cn("mt-6 border-t pt-5", inDrawer && "order-4")}
+          className={cn("mt-6 border-t pt-6", inDrawer && "order-4")}
           aria-labelledby={`claim-${claim.id}-history`}
         >
-          <h3
-            id={`claim-${claim.id}-history`}
-            className="font-heading text-base font-semibold"
-          >
+          <SectionTitle level={3} size="sm" id={`claim-${claim.id}-history`}>
             Claim history
-          </h3>
+          </SectionTitle>
           <ol className="mt-3 flex flex-col gap-3 border-s ps-4 text-sm">
             {claim.events.map((event, index) => (
               <li key={`${event.created_at}-${index}`}>
@@ -573,7 +567,7 @@ function ClaimDetail({
       {snapshot || showStatusAction ? (
         <div
           className={cn(
-            "mt-6 flex flex-col gap-4 border-t pt-5 sm:flex-row sm:items-center sm:justify-between",
+            "mt-6 flex flex-col gap-4 border-t pt-6 sm:flex-row sm:items-center sm:justify-between",
             inDrawer && "order-2"
           )}
         >
@@ -805,13 +799,13 @@ function DeviceWarranties({
                 {rows.map(({ snapshot, device }) => (
                   <article
                     key={snapshot.id}
-                    className="flex flex-col gap-4 p-4 sm:p-5"
+                    className="flex flex-col gap-4 p-4"
                   >
                     <header className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <h2 className="font-heading font-semibold break-words">
+                        <SectionTitle size="sm" className="break-words">
                           <bdi>{deviceLabel(device)}</bdi>
-                        </h2>
+                        </SectionTitle>
                         <p className="mt-1 text-sm text-muted-foreground">
                           Warranty recorded at sale
                         </p>
@@ -954,15 +948,10 @@ function PoliciesList({
         {visible.length ? (
           <RecordPanel divided>
             {visible.map((policy) => (
-              <article
-                key={policy.id}
-                className="flex flex-col gap-3 p-4 sm:p-5"
-              >
+              <article key={policy.id} className="flex flex-col gap-3 p-4">
                 <header className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="font-heading font-semibold">
-                      {policy.name}
-                    </h2>
+                    <SectionTitle size="sm">{policy.name}</SectionTitle>
                     <p className="mt-1 text-sm text-muted-foreground">
                       {policy.duration_days === null
                         ? "No fixed duration"
@@ -1631,18 +1620,18 @@ function ClaimNoteSheet({
           </AlertDescription>
         </Alert>
       ) : step === "details" ? (
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-4">
           <div>
             <p className="text-xs font-medium text-muted-foreground">
               Step 1 of 2
             </p>
-            <h2
+            <SectionTitle
               ref={headingRef}
               tabIndex={-1}
-              className="mt-1 font-heading text-lg font-semibold outline-none"
+              className="mt-1 outline-none"
             >
               Claim details
-            </h2>
+            </SectionTitle>
           </div>
           <FieldGroup>
             {loading ? (
@@ -1705,18 +1694,18 @@ function ClaimNoteSheet({
           </FieldGroup>
         </div>
       ) : (
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-4">
           <div>
             <p className="text-xs font-medium text-muted-foreground">
               Step 2 of 2
             </p>
-            <h2
+            <SectionTitle
               ref={headingRef}
               tabIndex={-1}
-              className="mt-1 font-heading text-lg font-semibold outline-none"
+              className="mt-1 outline-none"
             >
               Review claim note
-            </h2>
+            </SectionTitle>
           </div>
           {selectedSnapshot ? (
             <RecordPanel

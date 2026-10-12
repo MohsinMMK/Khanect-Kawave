@@ -110,8 +110,7 @@ function TableRow({
         variant === "group-item" && "border-0",
         variant === "group-detail" && "border-0 bg-muted/20",
         variant === "tree-item" && "border-0 hover:bg-transparent",
-        variant === "total" &&
-          "font-heading font-medium hover:bg-transparent",
+        variant === "total" && "font-heading font-medium hover:bg-transparent",
         // Document line items stay a table row in wide @container parents.
         // Below 42rem each row is two grid lines (item and remove, then
         // quantity, unit, price and amount); below 24rem it becomes three.

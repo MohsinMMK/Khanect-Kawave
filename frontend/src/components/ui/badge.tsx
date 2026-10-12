@@ -21,6 +21,9 @@ const badgeVariants = cva(
         ghost:
           "hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
         link: "text-primary underline-offset-4 hover:underline",
+        // Count bubble on a control (applied filters); pops in when the number changes.
+        count:
+          "min-w-5 animate-in bg-primary px-1 text-primary-foreground duration-200 zoom-in-50",
       },
     },
     defaultVariants: {

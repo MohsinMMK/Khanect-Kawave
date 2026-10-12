@@ -12,7 +12,7 @@ import {
   ComboboxList,
 } from "@/components/ui/combobox"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
-import { QuickPartySheet } from "./quick-party-sheet"
+import { PartyCreateSheet } from "./party-create-sheet"
 import {
   customerMatches,
   isSelectableCustomer,
@@ -26,7 +26,7 @@ const ADD_CUSTOMER = "__add_customer__"
 /**
  * Customer picker for document editors. Searches active customers by name,
  * phone or email; the last row offers Add customer “typed text”, which opens
- * QuickPartySheet prefilled and selects the saved or reused profile.
+ * PartyCreateSheet prefilled and selects the saved or reused profile.
  *
  * A selected inactive or missing customer stays visible with its state but
  * is never offered for a new selection. A customer with overdue receivables
@@ -40,6 +40,7 @@ export function CustomerCombobox({
   label = "Customer",
   placeholder = "Walk-in customer",
   id,
+  canAdd = true,
 }: {
   /** Selected party id, or null for walk-in. */
   value: string | null
@@ -49,6 +50,8 @@ export function CustomerCombobox({
   label?: string
   placeholder?: string
   id?: string
+  /** False when the person may not add customers; the Add row is hidden. */
+  canAdd?: boolean
 }) {
   const generatedId = useId()
   const inputId = id ?? `${generatedId}-customer`
@@ -70,7 +73,8 @@ export function CustomerCombobox({
   )
   const selectedLabel = value ? selectedCustomerLabel(value, parties) : ""
   const trimmedQuery = query.trim()
-  const offerAdd = trimmedQuery.length > 0 && trimmedQuery !== selectedLabel
+  const offerAdd =
+    canAdd && trimmedQuery.length > 0 && trimmedQuery !== selectedLabel
   const items = useMemo(
     () => [
       ...selectable.map((party) => party.id),
@@ -164,7 +168,7 @@ export function CustomerCombobox({
           </AlertDescription>
         </Alert>
       ) : null}
-      <QuickPartySheet
+      <PartyCreateSheet
         key={sheetKey}
         open={sheetOpen}
         onOpenChange={setSheetOpen}

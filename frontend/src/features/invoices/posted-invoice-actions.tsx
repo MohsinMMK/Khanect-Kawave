@@ -7,6 +7,7 @@ import { EmailDocumentDialog } from "@/features/documents/email-document-dialog"
 import { InvoicePrint } from "@/features/documents/invoice-print"
 import { fetchDocument, fetchSettings } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
 import type { DocumentView } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -36,7 +37,7 @@ export function PostedInvoiceActions({
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
   const [document, setDocument] = useState(posted)
   const [emailOpen, setEmailOpen] = useState(false)
-  const canSend = user?.capabilities?.includes("delivery_request") ?? false
+  const canSend = can(user, "delivery_request")
   const canExport = user?.capabilities?.includes("document_export") ?? false
   const snapshot = Boolean(
     document.render_document && document.render_document_sha256

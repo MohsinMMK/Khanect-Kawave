@@ -3,13 +3,14 @@ import userEvent from "@testing-library/user-event"
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
 import { describe, expect, it, vi } from "vite-plus/test"
 
 import { DocumentActionsMenu } from "@/components/document-actions-menu"
-import { SettingsDialogContext } from "@/features/settings/settings-dialog-context"
 import type { Role } from "@/lib/types"
 import { useDocumentSettingsActionGroup } from "./document-settings-action"
 
@@ -23,53 +24,61 @@ function Menu() {
   return group ? <DocumentActionsMenu groups={[group]} /> : <p>No menu</p>
 }
 
-function renderMenu(open?: (section: string) => void) {
-  const rootRoute = createRootRoute({
-    component: () =>
-      open ? (
-        <SettingsDialogContext value={open}>
-          <Menu />
-        </SettingsDialogContext>
-      ) : (
-        <Menu />
-      ),
+function renderMenu() {
+  const rootRoute = createRootRoute({ component: Outlet })
+  const editorRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/quotes/new",
+    component: Menu,
   })
+  const settingsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/settings/$section",
+    component: () => {
+      const { section } = settingsRoute.useParams()
+      return <p>Settings page {section}</p>
+    },
+  })
+  const history = createMemoryHistory({ initialEntries: ["/quotes/new"] })
   const router = createRouter({
-    routeTree: rootRoute,
-    history: createMemoryHistory({ initialEntries: ["/quotes/new"] }),
+    routeTree: rootRoute.addChildren([editorRoute, settingsRoute]),
+    history,
   })
   render(<RouterProvider router={router} />)
+  return { history }
 }
 
 describe("useDocumentSettingsActionGroup", () => {
   it.each(["owner", "accountant"] as const)(
-    "links %s to the settings section instead of opening a dialog over the editor",
+    "links %s to the Invoices & quotes settings page",
     async (role) => {
       auth.role = role
-      renderMenu(vi.fn())
+      renderMenu()
       const user = userEvent.setup()
       await user.click(await screen.findByRole("button", { name: "Actions" }))
       expect(
         await screen.findByRole("menuitem", {
           name: "Invoice & quote settings",
         })
-      ).toHaveAttribute("href", "/settings?section=documents")
+      ).toHaveAttribute("href", "/settings/documents")
     }
   )
 
-  it("links to the settings section outside the app shell", async () => {
+  it("opens the settings page from the editor menu", async () => {
     auth.role = "owner"
-    renderMenu()
+    const { history } = renderMenu()
     const user = userEvent.setup()
     await user.click(await screen.findByRole("button", { name: "Actions" }))
-    expect(
+    await user.click(
       await screen.findByRole("menuitem", { name: "Invoice & quote settings" })
-    ).toHaveAttribute("href", "/settings?section=documents")
+    )
+    expect(await screen.findByText("Settings page documents")).toBeVisible()
+    expect(history.location.pathname).toBe("/settings/documents")
   })
 
   it("is not offered to cashiers", async () => {
     auth.role = "cashier"
-    renderMenu(vi.fn())
+    renderMenu()
     expect(await screen.findByText("No menu")).toBeInTheDocument()
   })
 })

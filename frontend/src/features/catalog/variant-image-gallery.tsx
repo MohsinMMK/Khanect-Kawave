@@ -1,4 +1,5 @@
 import { useBusinessAction } from "@/lib/use-business-action"
+import { SectionTitle } from "@/components/workspace-heading"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 
@@ -11,6 +12,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
+import { RecordPanel } from "@/components/ui/record-panel"
 import {
   createVariantImage,
   deleteVariantImage,
@@ -130,8 +132,10 @@ export function VariantImageGallery({
   }
 
   return (
-    <section aria-label="Item images" className="mt-6 border-t pt-5">
-      <h3 className="font-heading text-base font-semibold">Images</h3>
+    <section aria-label="Item images" className="mt-6 border-t pt-6">
+      <SectionTitle level={3} size="sm">
+        Images
+      </SectionTitle>
       {images.isPending ? (
         <p className="mt-3 text-muted-foreground">Loading images…</p>
       ) : null}
@@ -164,7 +168,7 @@ export function VariantImageGallery({
         </Empty>
       ) : null}
       {primary ? (
-        <figure className="mt-4 overflow-hidden rounded-md bg-muted/40">
+        <RecordPanel render={<figure />} variant="muted" className="mt-4">
           <img
             src={variantImageUrl(variantId, primary.id)}
             alt={`${primary.is_primary ? "Primary" : "Item"} image for this item`}
@@ -173,12 +177,12 @@ export function VariantImageGallery({
           <figcaption className="px-3 py-2 text-xs text-muted-foreground">
             Primary image
           </figcaption>
-        </figure>
+        </RecordPanel>
       ) : null}
       {visible.length > 0 ? (
         <ul className="mt-4 grid grid-cols-2 gap-3">
           {visible.map((image, index) => (
-            <li key={image.id} className="min-w-0 rounded-md border p-2">
+            <RecordPanel key={image.id} render={<li />} padding="sm">
               <img
                 src={variantImageUrl(variantId, image.id)}
                 alt={`Item image ${index + 1}`}
@@ -255,7 +259,7 @@ export function VariantImageGallery({
                   </Button>
                 </div>
               ) : null}
-            </li>
+            </RecordPanel>
           ))}
         </ul>
       ) : null}

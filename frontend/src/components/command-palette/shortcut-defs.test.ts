@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 
+import { roleCapabilities } from "@/test/permission-fixtures"
 import { canGoTo, settingDefs, shortcutDefs } from "./shortcut-defs"
 
 const FULL_CAPABILITIES = {
@@ -73,6 +74,40 @@ describe("shortcutDefs", () => {
     expect(ids).toContain("receive-stock")
   })
 
+  it("follows per-person permissions for create shortcuts", () => {
+    const accountant = shortcutDefs(
+      "accountant",
+      FULL_CAPABILITIES,
+      roleCapabilities("accountant", {
+        purchase_record: false,
+        catalog_write: false,
+        stock_manage: false,
+        supplier_payment_record: false,
+      })
+    ).map((item) => item.id)
+    for (const hidden of [
+      "receive-stock",
+      "new-purchase-order",
+      "start-trade-in",
+      "add-catalog-item",
+      "start-stocktake",
+      "money-supplier-payment",
+      "money-expense",
+    ]) {
+      expect(accountant).not.toContain(hidden)
+    }
+    // Reading destinations and role-only tasks stay.
+    expect(accountant).toContain("transfers")
+    const cashier = shortcutDefs(
+      "cashier",
+      FULL_CAPABILITIES,
+      roleCapabilities("cashier", { customer_payment_record: false })
+    ).map((item) => item.id)
+    expect(cashier).not.toContain("money-customer-payment")
+    expect(cashier).not.toContain("money-customer-deposit")
+    expect(cashier).toContain("money-cash-shift")
+  })
+
   it("hints New sale with the Alt+N chord", () => {
     const sale = shortcutDefs("cashier", FULL_CAPABILITIES).find(
       (item) => item.id === "new-sale"
@@ -85,6 +120,7 @@ describe("settingDefs", () => {
   it("shows every section to owners even without a capability list", () => {
     const ids = settingDefs("owner", FULL_CAPABILITIES).map((item) => item.id)
     expect(ids).toEqual([
+      "settings-profile",
       "settings-appearance",
       "settings-devices",
       "settings-shop",
@@ -93,8 +129,8 @@ describe("settingDefs", () => {
       "settings-warranty",
       "settings-team",
       "settings-capabilities",
-      "settings-system",
       "settings-readiness",
+      "settings-system",
     ])
     expect(settingDefs("owner").map((item) => item.id)).toEqual(ids)
   })
@@ -102,10 +138,16 @@ describe("settingDefs", () => {
   it("hides view-only shop policy from staff and keeps books sections for accountants", () => {
     expect(
       settingDefs("cashier", FULL_CAPABILITIES, []).map((item) => item.id)
-    ).toEqual(["settings-appearance", "settings-devices", "settings-system"])
+    ).toEqual([
+      "settings-profile",
+      "settings-appearance",
+      "settings-devices",
+      "settings-system",
+    ])
     expect(
       settingDefs("accountant", FULL_CAPABILITIES, []).map((item) => item.id)
     ).toEqual([
+      "settings-profile",
       "settings-appearance",
       "settings-devices",
       "settings-locations",

@@ -81,23 +81,30 @@ Staff requests take business authority from the server session and its lease-pin
 
 ### Transaction dates
 
-Only `POST /api/sales`, `/api/purchases`, `/api/opening-balances`, `/api/receipts`, `/api/payments`, `/api/deposits` and `/api/advances` accept optional `transaction_date` and `backdate_reason`. Any other JSON request carrying either key is rejected with `400 validation_failed`. Future dates are `transaction_date_future`; past dates need owner/accountant, a supported operation and a 1–500 character reason. Absent fields keep existing request hashes. Rules: [transaction-dates spec](specs/transaction-dates.md).
+Only `POST /api/sales`, `/api/purchases`, `/api/opening-balances`, `/api/receipts`, `/api/payments`, `/api/deposits` and `/api/advances` accept optional `transaction_date` and `backdate_reason`. Any other JSON request carrying either key is rejected with `400 validation_failed`. Future dates are `transaction_date_future`; past dates need the effective `backdate` permission (owner/accountant by default, a cashier only when the owner grants it, re-read inside the posting transaction), a supported operation and a 1–500 character reason. `GET /api/transaction-date` `can_post_historical` reports the same effective permission. Absent fields keep existing request hashes. Rules: [transaction-dates spec](specs/transaction-dates.md).
 
 ## Permission matrix
 
-Roles are enforced on the server. Capabilities are presentation hints returned by `GET /api/auth/me`; server role, business and resource checks stay authoritative.
+Roles and effective capabilities are enforced on the server. `GET /api/auth/me` returns the effective capability list (role defaults adjusted by the person's [staff permissions](#staff-permissions)); the UI uses it for presentation only, and server role, business and resource checks stay authoritative.
 
-| Capability | Owner/admin | Accountant | Cashier |
-| --- | --- | --- | --- |
-| `sales_document_read`, `sales_document_write`, `sales_document_issue`, `customer_payment_record`, `document_export`, `delivery_request` | Y | Y | Y |
-| `supplier_payment_record`, `correction_issue`, `financial_export` | Y | Y | N |
-| `member_manage`, `business_configure`, `credit_override` | Y | N | N |
+| Capability | Owner/admin | Accountant | Cashier | Owner may change per person |
+| --- | --- | --- | --- | --- |
+| `sales_document_read`, `sales_document_write`, `sales_document_issue`, `document_export` | Y | Y | Y | no |
+| `customer_payment_record`, `delivery_request`, `sale_return`, `party_write` | Y | Y | Y | off for accountant or cashier |
+| `price_override`, `backdate` | Y | Y | N | off for accountant; on for cashier |
+| `supplier_payment_record`, `correction_issue`, `document_reverse`, `purchase_record`, `catalog_write`, `stock_manage` | Y | Y | N | off for accountant |
+| `financial_export` | Y | Y | N | no |
+| `member_manage`, `business_configure`, `credit_override` | Y | N | N | no |
+
+In the action table below, a Y can be narrowed per person by the capability named in brackets. Per-person permissions never widen visibility: cost, profit and document-kind redaction follow the role.
 
 | Action | Owner | Accountant | Cashier |
 | --- | --- | --- | --- |
 | `GET /api/auth/me`, `/api/auth/sessions`, `/api/auth/businesses`; `POST /api/auth/logout`, `/api/auth/switch`, `/api/auth/password-change`; `DELETE /api/auth/sessions/{id}` | Y | Y | Y |
 | `GET/POST /api/users`, `PATCH /api/users/{id}` (legacy sessions only) | Y | N | N |
 | `GET /api/business/team`, member patch, invitations; `GET/PUT /api/business/onboarding`, `POST /api/business/onboarding/complete` (managed only) | Y | N | N |
+| `PUT /api/business/staff/{user_id}/permissions` (managed: `member_manage`; legacy: owner) | Y | N | N |
+| `PATCH /api/auth/profile` (managed identities only) | Y | Y | Y |
 | `POST /api/business/leave` (managed only) | Y | Y | Y |
 | `GET /api/settings`, `GET /api/settings/logo`, `GET /api/business-logos/{id}` | Y | Y | Y |
 | `PATCH /api/settings` | Y | N | N |
@@ -106,32 +113,43 @@ Roles are enforced on the server. Capabilities are presentation hints returned b
 | `GET /api/pos/bootstrap`, `/api/pos/sell-bootstrap`, `/api/home-summary`, `/api/operational-alerts`, `/api/transaction-date` | Y | Y | Y |
 | `GET /api/accounts`, `GET /api/periods/open` | Y | Y | Y |
 | `POST /api/accounts`; `GET/POST /api/periods`; `POST /api/periods/{id}/close`, `/reopen`; `POST /api/journals`, `GET /api/journals/{id}` | Y | Y | N |
-| `GET/POST /api/parties`, `GET/PATCH /api/parties/{id}`, `GET /api/parties/{id}/activity`, `/open-documents` | Y | Y | Y |
-| Party pricing/terms/credit-limit fields; `POST /api/parties/imports/preview`, `/commit`; `GET /api/parties/{id}/statement` | Y | Y | N |
+| `GET /api/parties`, `GET /api/parties/{id}`, `GET /api/parties/{id}/activity`, `/open-documents` | Y | Y | Y |
+| `POST /api/parties`, `PATCH /api/parties/{id}` [`party_write`] | Y | Y | Y |
+| Party pricing/terms/credit-limit fields; `GET /api/parties/{id}/statement` | Y | Y | N |
+| `POST /api/parties/imports/preview`, `/commit` [`party_write`] | Y | Y | N |
 | `POST /api/parties/{id}/archive`, `/restore` | Y | N | N |
 | Catalog reads (`GET /api/products…`, `/api/variants…`, `/api/brands…`, `/api/catalog/…`, `/api/services…`) | Y | Y | Y |
-| Catalog writes (products, variants, trims, brands, images, categories, base units, packs, unit profiles, services, catalog imports) | Y | Y | N |
+| Catalog writes (products, variants, trims, brands, images, categories, base units, packs, unit profiles, services, catalog imports) [`catalog_write`] | Y | Y | N |
 | `GET /api/variants/{id}/suppliers` | Y | Y | N |
 | Pricing reads (`GET /api/pricing/groups`, `/api/customer-groups`, `/api/pricing/items/{kind}/{id}`, `/api/pricing/resolve`, `/api/promotions…`, `POST /api/promotions/preview`) | Y | Y | Y |
-| Pricing writes (`POST/PATCH` pricing groups, customer groups, promotions; `PUT /api/pricing/items/{kind}/{id}`) | Y | Y | N |
-| `POST /api/sales`, `/api/sales/returns`, `/api/sales/returns/preview`, `/api/receipts`, `/api/deposits` | Y | Y | Y |
+| Pricing writes (`POST/PATCH` pricing groups, customer groups, promotions; `PUT /api/pricing/items/{kind}/{id}`) [`catalog_write`] | Y | Y | N |
+| `POST /api/sales` (a changed price needs `price_override`, an earlier date needs `backdate`) | Y | Y | Y |
+| `POST /api/sales/returns`, `/api/sales/returns/preview` [`sale_return`] | Y | Y | Y |
+| `POST /api/receipts`, `/api/deposits` [`customer_payment_record`] | Y | Y | Y |
 | Invoice drafts and POS held carts: all open items | Y | Y | N (own only) |
-| Sales work (`/api/sales-work…` reads, create, update, issue, cancel, fulfill, quote revisions) | Y | Y | Y |
+| Sales work (`/api/sales-work…` reads, create, update, issue, cancel, fulfill, quote revisions; a changed price on create/update needs `price_override`) | Y | Y | Y |
 | `POST /api/sales-work/{id}/accept`; reserve, release, extend, sweep reservations | Y | Y | N |
-| Document reads (types limited for cashiers), activity, sales summary, reminders, share links, artifacts, deliveries, `GET /api/documents/{id}/balances` | Y | Y | Y |
-| Credit notes (`/api/credit-notes…`, `GET /api/sales/{sale_id}/credit-notes`) | Y | Y | N |
-| `POST /api/purchases`, `/api/purchases/returns`, `/api/trade-ins`, `/api/payments`, `/api/advances`, `/api/advances/refunds`, `/api/deposits/refunds`; purchase orders | Y | Y | N |
-| `POST /api/expenses`, `/api/opening-balances`, `/api/documents/{id}/reverse`, `/api/card-settlements`; expense categories | Y | Y | N |
+| Document reads (types limited for cashiers), activity, sales summary, artifacts, `GET /api/documents/{id}/balances` | Y | Y | Y |
+| Reminders, share links, deliveries and quote sends [`delivery_request`] | Y | Y | Y |
+| Credit notes (`/api/credit-notes…`, `GET /api/sales/{sale_id}/credit-notes`) [`correction_issue`] | Y | Y | N |
+| `POST /api/purchases`, `/api/purchases/returns`; purchase order create, update, confirm, cancel and receive [`purchase_record`] | Y | Y | N |
+| `POST /api/payments`, `/api/advances`, `/api/advances/refunds` [`supplier_payment_record`] | Y | Y | N |
+| `POST /api/trade-ins` [`purchase_record`; a changed sale price also needs `price_override`] | Y | Y | N |
+| `POST /api/deposits/refunds` [`customer_payment_record`]; purchase order reads | Y | Y | N |
+| `POST /api/expenses` [`supplier_payment_record`]; `POST /api/documents/{id}/reverse` [`document_reverse`] | Y | Y | N |
+| `POST /api/opening-balances`, `/api/card-settlements`; expense categories | Y | Y | N |
 | `POST /api/devices/{id}/write-off`, `/release-hold`, `/identifier-corrections` | Y | Y | N |
 | `GET /api/devices…`, `/api/device-warranties…`; warranty claims; `GET /api/warranty-policies` | Y | Y | Y |
 | `POST /api/warranty-policies` | Y | Y | N |
 | Cash sessions (cashiers: own tills for detail, movements, close) | Y | Y | Y |
 | Financial reports (`/api/reports/trial-balance`, `general-ledger`, `profit-and-loss`, `balance-sheet`, `stock-valuation`, `ar`, `ap`), `GET /api/inventory/stock-movements` | Y | Y | N |
 | `GET /api/reports/operational/{kind}` (purchases/audit owner/accountant only), `GET /api/due-queue` (cashier receivables only) | Y | Y | Y |
-| Stocktake list/create/get/counts/rebase | Y | Y | N |
+| Stocktake list/get | Y | Y | N |
+| Stocktake create/counts/rebase [`stock_manage`] | Y | Y | N |
 | `POST /api/stocktakes/{id}/approve`, `POST /api/inventory/adjustments` | Y | N | N |
 | `GET /api/inventory/adjustments` | Y | Y | N |
-| Transfers list/create/get/cancel/dispatch/receive/return | Y | Y | N |
+| Transfers list/get | Y | Y | N |
+| Transfers create/cancel/dispatch/receive/return [`stock_manage`] | Y | Y | N |
 | `POST /api/inventory/transfers/{id}/loss` | Y | N | N |
 | `GET /api/inventory/locations` | Y | Y | Y |
 | Location writes, lots, lot alerts, reorder planning and policies | Y | Y | N |
@@ -159,8 +177,9 @@ Rules for lifecycle, invitations, capabilities and password policy: [platform sp
 | GET | `/api/auth/businesses` | `{businesses: [{business_id, display_name, role}]}`; legacy sessions see one `legacy-public` entry |
 | POST | `/api/auth/switch` | `{business_id}` → 200 `MeResponse` with a rotated session and CSRF token; legacy sessions or unauthorized businesses 403 |
 | POST | `/api/auth/password-change` | `{current_password, new_password}` → 200 `{signed_out: true}`; revokes every own session and clears cookies; managed accounts get a security notice when lifecycle mail is configured |
+| PATCH | `/api/auth/profile` | `{display_name}` → 200 `MeResponse`. Managed identities only; trimmed, 1–80 characters, no control characters (`400 validation_failed`). The name belongs to the identity, so it shows in every business the person belongs to; audited as `identity.profile_update` in the current business (length only). Legacy sessions: `403 profile_not_editable`. No sign-out |
 
-`MeResponse`: `{id, username, role, capabilities: string[], business_context, identity: {kind: "legacy"|"managed", email, email_verified, display_name}, current_business: {business_id, display_name}, onboarding: {complete, managed}}`. `onboarding.complete` reports saved business configuration only (always false for legacy sessions).
+`MeResponse`: `{id, username, role, capabilities: string[] (effective, see [staff permissions](#staff-permissions)), business_context, identity: {kind: "legacy"|"managed", email, email_verified, display_name}, current_business: {business_id, display_name}, onboarding: {complete, managed}}`. `onboarding.complete` reports saved business configuration only (always false for legacy sessions).
 
 Pre-auth lifecycle routes are listed under [Public routes](#public-unauthenticated-routes).
 
@@ -168,7 +187,7 @@ Pre-auth lifecycle routes are listed under [Public routes](#public-unauthenticat
 
 Owner only, and only for legacy sessions: managed sessions receive `403` and use the business team routes.
 
-- `GET /api/users`; `POST /api/users` `{username, password, role}` → 201. Cannot create a second owner. The first owner comes from CLI bootstrap (`pg_advisory_xact_lock` plus a unique owner index).
+- `GET /api/users` → `[{id, username, role, is_active, permissions, permissions_version}]` (see [staff permissions](#staff-permissions)); `POST /api/users` `{username, password, role}` → 201 `{id, username, role, is_active}`. Cannot create a second owner. The first owner comes from CLI bootstrap (`pg_advisory_xact_lock` plus a unique owner index).
 - `PATCH /api/users/{id}` `{is_active?, password?}` disables/enables staff or resets a password (revokes that user's sessions). Each change runs in one transaction with audit and revocation; a failed audit or revoke rolls back. Login session insert shares an advisory lock with reset/disable and rechecks hash and active state, so a concurrent old-password login cannot keep a session. The owner cannot be disabled. Passwords are never logged or returned.
 
 ### Business access and setup (managed)
@@ -177,7 +196,7 @@ Managed sessions only. Roles are `admin`, `accountant`, `cashier`; membership st
 
 | Method | Route | Request → response |
 | --- | --- | --- |
-| GET | `/api/business/team` | `member_manage`; `{members, invitations}` for the current business |
+| GET | `/api/business/team` | `member_manage`; `{members, invitations}` for the current business; each member also carries `permissions` and `permissions_version` |
 | PATCH | `/api/business/members/{id}` | `member_manage` + password step-up; `{role?, status?, expected_membership_version, idempotency_key, current_password}` (at least one of role/status) → safe member record |
 | POST | `/api/business/leave` | Any member + password step-up; `{expected_membership_version, idempotency_key, current_password}` → revokes own membership |
 | POST | `/api/business/invitations` | `member_manage` + step-up; `{email, role, idempotency_key, current_password}` → safe invitation; encrypted 48-hour link queued atomically (requires configured lifecycle mail) |
@@ -188,6 +207,44 @@ Managed sessions only. Roles are `admin`, `accountant`, `cashier`; membership st
 | POST | `/api/business/onboarding/complete` | Same body; also sets `onboarding_completed_at` once |
 
 Member records carry identity ID, email, display name, role, status and membership version; invitation records carry ID, email, fixed role, status, version and expiry. They never contain raw tokens, hashes or envelopes. Errors: `409 version_conflict`, `409 last_active_admin`, `409 idempotency_mismatch`, foreign IDs `404`, KDF saturation `503`.
+
+### Staff permissions
+
+The owner adjusts what one person may do on top of their role (owner decision 12 Oct 2026; rules in the [platform spec](specs/platform.md#roles-and-capabilities)). One route serves managed and legacy businesses.
+
+`permissions` (team members, legacy user rows, and the PUT response) lists the twelve per-person keys in this order: `price_override`, `backdate`, `sale_return`, `customer_payment_record`, `delivery_request`, `correction_issue`, `document_reverse`, `purchase_record`, `supplier_payment_record`, `catalog_write`, `stock_manage`, `party_write`:
+
+```json
+{ "key": "price_override", "allowed": true, "default": false, "adjustable": true }
+```
+
+`allowed` is effective, `default` is the role default, `adjustable` says whether the owner may change it for this person (never for owners/admins).
+
+`PUT /api/business/staff/{user_id}/permissions` (managed: `member_manage` + current-password step-up, `{user_id}` is the member's identity ID; legacy: owner + current password):
+
+```json
+{
+  "overrides": { "price_override": true, "backdate": true, "sale_return": false },
+  "expected_permissions_version": 1,
+  "current_password": "…"
+}
+```
+
+→ 200
+
+```json
+{
+  "user_id": "…",
+  "permissions": [{ "key": "price_override", "allowed": true, "default": false, "adjustable": true }, "…12 rows"],
+  "permissions_version": 2
+}
+```
+
+- Replaces the person's whole set; keys left out return to the role default, and values equal to the default are dropped. A non-adjustable key is accepted only when it repeats the default.
+- Content-idempotent: when the stored set already equals the request (for example a retry after success), 200 with the current state and no new version or audit, whatever `expected_permissions_version` says. Otherwise a stale version is `409 version_conflict` with `details.current_version`.
+- `400 validation_failed` with `details.fields` `{"<key>": "unknown"}`, `{"<key>": "not_adjustable"}` or `{"user_id": "owner_target"}` (owners/admins always have every permission). Wrong or missing current password `401 unauthenticated` (existing step-up convention); caller without authority `403`; unknown, inactive, suspended or removed person `404`; KDF saturation `503`.
+- Audited as `staff.permissions_update` (`entity_type: "user"`, payload `{business_id, role, prior_version, version, overrides, changed}`), never the password.
+- Effect: the person's next request uses the new set, and a queued email whose sender has lost `delivery_request` is suppressed at send time (`sender_authority_lost`). No sign-out: `GET /api/auth/me` capabilities change, which resets their client session state. A role change, or an accepted invitation, clears the person's adjustments and bumps `permissions_version` in the same transaction.
 
 Onboarding `settings` uses the `PATCH /api/settings` fields plus optional business address/phone/email, `document_template_default` (`simple`/`detailed`) and `document_paper_default` (`a4`/`a5`/`thermal`). Omitted fields are preserved; empty contact strings clear them. A save atomically validates settings, bumps `configuration_version`, syncs the business directory name and writes audit/receipt; concurrent same-version saves yield one success and one `409`. Setup creates no financial or stock records.
 
@@ -274,8 +331,9 @@ Hierarchy: Brand › Product (model) › Trim (edition) › Variant (SKU). Reads
 | GET/POST | `/api/products/{id}/trims` | Trims; create `{name}` (case-insensitively unique per product) |
 | PATCH/DELETE | `/api/products/{product_id}/trims/{trim_id}` | Rename/activate or delete (variant links set to null) |
 | GET | `/api/variants?product_id=` | Variant list, optionally by product |
-| GET/PATCH | `/api/variants/{id}` | Variant detail/update (`barcode`, `trim_id`, prices, tracking) |
+| GET/PATCH | `/api/variants/{id}` | Variant detail (with `base_selling_price`) and update (`sku`, `barcode`, `name`, tracking, `base_unit_id`, `trim_id`, `is_active`); prices change through `PUT /api/pricing/items/variant/{id}` |
 | GET | `/api/variants/{id}/suppliers` | Owner/accountant; `{supplier_id, supplier_name, receipt_count, last_received_at}[]` from non-reversed supplier purchases |
+| GET | `/api/variants/{id}/stock` | Staff; accessory quantity on hand `{variant_id, base_unit_symbol, total, in_transit, locations: [{location_id, location_name, is_current, quantity}]}`. Locations with stock only, the current location first; `total` sums them and stock moving between locations is `in_transit`. Quantities only, never cost or value. Expired or quarantined batches still count. Devices (`serialized`) are refused with `400 validation_failed` |
 | GET | `/api/catalog/barcodes/{barcode}` | Exact barcode lookup; 404 when missing |
 | GET/POST | `/api/catalog/categories` | Flat categories; create with case-insensitively unique name |
 | GET/POST | `/api/brands` | `{id, name, has_logo, is_active}`; create `{name, logo_base64?, logo_mime?}` (PNG/WebP/JPEG/SVG, 512 KiB; SVG sanitized) |

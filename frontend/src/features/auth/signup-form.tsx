@@ -18,6 +18,7 @@ import {
 } from "@/lib/account-lifecycle"
 import { ApiRequestError } from "@/lib/http"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { SectionTitle } from "@/components/workspace-heading"
 import {
   SHOP_NAME_LIMIT_MESSAGE,
   shopNameByteLength,
@@ -121,13 +122,9 @@ function RegistrationForm() {
   if (accepted)
     return (
       <div className="flex flex-col gap-4">
-        <h2
-          ref={heading}
-          tabIndex={-1}
-          className="font-heading text-lg font-semibold outline-none"
-        >
+        <SectionTitle ref={heading} tabIndex={-1} className="outline-none">
           Check your email
-        </h2>
+        </SectionTitle>
         <p className="text-sm text-muted-foreground">
           If this address is eligible, setup instructions will arrive. Open the
           link to verify your address and choose a password. You will sign in

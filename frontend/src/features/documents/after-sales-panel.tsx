@@ -18,6 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { SectionTitle } from "@/components/workspace-heading"
 import {
   createFulfillment,
   fetchFulfillmentPreview,
@@ -232,14 +233,15 @@ export function AfterSalesPanel({
       aria-labelledby="after-sales-title"
     >
       <div>
-        <h2
+        <SectionTitle
           ref={headingRef}
           id="after-sales-title"
           tabIndex={-1}
-          className="font-heading text-base font-semibold outline-none"
+          size="sm"
+          className="outline-none"
         >
           Delivery, pickup and returns
-        </h2>
+        </SectionTitle>
         <p className="mt-1 text-sm text-muted-foreground">
           History only. Payment, stock and returns are recorded separately.
         </p>

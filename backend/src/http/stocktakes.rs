@@ -3,6 +3,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 
 use crate::AppState;
+use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::stocktakes::{
     ApproveStocktake, CreateStocktake, RebaseStocktake, RecordStocktakeCounts, StocktakeSession,
@@ -33,6 +34,7 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<StocktakeSession>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::StockManage)?;
     Ok((
         StatusCode::CREATED,
         Json(create_session_record(&__tenant_pool, &user.id, body).await?),
@@ -57,6 +59,7 @@ pub async fn count(
 ) -> Result<Json<StocktakeSession>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::StockManage)?;
     Ok(Json(
         record_counts_record(&__tenant_pool, &user.id, &id, body).await?,
     ))
@@ -70,6 +73,7 @@ pub async fn rebase(
 ) -> Result<Json<StocktakeSession>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::StockManage)?;
     Ok(Json(
         rebase_session_record(&__tenant_pool, &user.id, &id, body).await?,
     ))

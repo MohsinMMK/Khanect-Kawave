@@ -6,6 +6,7 @@ import {
   MoneyReceive01Icon,
   MoneySend01Icon,
 } from "@hugeicons/core-free-icons"
+import type { PermissionKey } from "@/lib/permissions"
 import type { DocumentView } from "@/lib/types"
 
 export type MoneyLegacyTask = "receipt" | "payment" | "cash"
@@ -61,6 +62,8 @@ export type MoneyAction = {
   searchTerms: string
   icon: typeof MoneyReceive01Icon
   requiresBooks?: boolean
+  /** The per-person permission the action also needs, when it has one. */
+  permission?: PermissionKey
 }
 
 export const MONEY_DIRECTIONS: {
@@ -95,6 +98,7 @@ export const MONEY_ACTIONS: MoneyAction[] = [
     description: "Take payment for a customer's unpaid invoices.",
     searchTerms: "customer payment receive invoice unpaid",
     icon: MoneyReceive01Icon,
+    permission: "customer_payment_record",
   },
   {
     id: "customer-deposit",
@@ -104,6 +108,7 @@ export const MONEY_ACTIONS: MoneyAction[] = [
     description: "Record money received before a sale.",
     searchTerms: "customer deposit receive advance",
     icon: MoneyAdd01Icon,
+    permission: "customer_payment_record",
   },
   {
     id: "supplier-advance-refund",
@@ -113,6 +118,7 @@ export const MONEY_ACTIONS: MoneyAction[] = [
     description: "Record an unused advance returned by a supplier.",
     searchTerms: "supplier advance refund returned",
     icon: MoneyReceive01Icon,
+    permission: "supplier_payment_record",
     requiresBooks: true,
   },
   {
@@ -123,6 +129,9 @@ export const MONEY_ACTIONS: MoneyAction[] = [
     description: "Return an unused customer deposit.",
     searchTerms: "customer deposit refund return",
     icon: MoneySend01Icon,
+    // `POST /api/deposits/refunds` is owner/accountant only.
+    permission: "customer_payment_record",
+    requiresBooks: true,
   },
   {
     id: "supplier-payment",
@@ -132,6 +141,7 @@ export const MONEY_ACTIONS: MoneyAction[] = [
     description: "Pay a supplier and optionally cover unpaid purchases.",
     searchTerms: "supplier payment pay purchase owed",
     icon: MoneySend01Icon,
+    permission: "supplier_payment_record",
     requiresBooks: true,
   },
   {
@@ -142,6 +152,7 @@ export const MONEY_ACTIONS: MoneyAction[] = [
     description: "Record money paid before a purchase.",
     searchTerms: "supplier advance prepayment",
     icon: MoneySend01Icon,
+    permission: "supplier_payment_record",
     requiresBooks: true,
   },
   {
@@ -161,6 +172,7 @@ export const MONEY_ACTIONS: MoneyAction[] = [
     description: "Record a shop expense and how it was paid.",
     searchTerms: "expense cost payment operating",
     icon: Invoice01Icon,
+    permission: "supplier_payment_record",
     requiresBooks: true,
   },
   {

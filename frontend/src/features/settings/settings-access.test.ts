@@ -8,6 +8,7 @@ import {
 } from "./settings-model"
 
 const ALL: SettingsSection[] = [
+  "profile",
   "appearance",
   "devices",
   "shop",
@@ -42,11 +43,17 @@ describe("settingsSectionVisible", () => {
   })
 
   it("gives cashiers only the sections they can use", () => {
-    expect(visible("cashier", [])).toEqual(["appearance", "devices", "system"])
+    expect(visible("cashier", [])).toEqual([
+      "profile",
+      "appearance",
+      "devices",
+      "system",
+    ])
   })
 
   it("gives accountants locations, invoices and warranty, not shop policy or team", () => {
     expect(visible("accountant", [])).toEqual([
+      "profile",
       "appearance",
       "devices",
       "locations",
@@ -55,6 +62,12 @@ describe("settingsSectionVisible", () => {
       "system",
     ])
     expect(visible("accountant", [], false)).not.toContain("warranty")
+  })
+
+  it("shows Profile to every role", () => {
+    for (const role of ["owner", "accountant", "cashier"] as const) {
+      expect(visible(role, [])).toContain("profile")
+    }
   })
 
   it("shows team for member_manage and shop policy for business_configure", () => {

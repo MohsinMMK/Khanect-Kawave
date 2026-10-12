@@ -338,7 +338,7 @@ async fn foundation_schema_local_admission_does_not_share_business_cursor() {
     let _guard = LIVE_DB.lock().await;
     let pg = OwnedTestPostgres::spawn();
     let f = Fixture::new(pg.migrated_pool().await).await;
-    sqlx::raw_sql("CREATE SCHEMA date_other; CREATE TABLE date_other.users (LIKE public.users INCLUDING ALL); INSERT INTO date_other.users SELECT * FROM public.users; CREATE TABLE date_other.transaction_date_cursor (LIKE public.transaction_date_cursor INCLUDING ALL); INSERT INTO date_other.transaction_date_cursor(singleton) VALUES(TRUE);").execute(&f.pool).await.unwrap();
+    sqlx::raw_sql("CREATE SCHEMA date_other; CREATE TABLE date_other.users (LIKE public.users INCLUDING ALL); INSERT INTO date_other.users SELECT * FROM public.users; CREATE TABLE date_other.staff_permission_overrides (LIKE public.staff_permission_overrides INCLUDING ALL); CREATE TABLE date_other.transaction_date_cursor (LIKE public.transaction_date_cursor INCLUDING ALL); INSERT INTO date_other.transaction_date_cursor(singleton) VALUES(TRUE);").execute(&f.pool).await.unwrap();
     let mut first = f.pool.begin().await.unwrap();
     admit(&mut first, &f.actor, &past("2026-07-01"), true)
         .await

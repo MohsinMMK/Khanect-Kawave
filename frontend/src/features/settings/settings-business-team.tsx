@@ -1,35 +1,41 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
-  type ComponentProps,
   type FormEvent,
+  type RefObject,
 } from "react"
 import { useQuery } from "@tanstack/react-query"
+import {
+  Logout01Icon,
+  MailSend01Icon,
+  MoreVerticalIcon,
+  Shield01Icon,
+  UserAdd01Icon,
+  UserBlock01Icon,
+  UserCheck01Icon,
+  UserEdit01Icon,
+  UserRemove01Icon,
+  Cancel01Icon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { AccountPasswordInput } from "@/components/account-fields"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogCancel,
-  AlertDialogAction,
-} from "@/components/ui/alert-dialog"
-import { Spinner } from "@/components/ui/spinner"
+import { SettingsList, SettingsListItem } from "@/components/settings-rows"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
-import { RecordPanel } from "@/components/ui/record-panel"
+import { Spinner } from "@/components/ui/spinner"
 import {
   BusinessScopeController,
   BusinessScopeChangedError,
@@ -43,70 +49,73 @@ import {
   type MemberStatus,
   type TeamCommand,
 } from "@/lib/business-access"
+import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import { formatQatar } from "@/lib/qatar"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
-import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
+import {
+  PersonAvatar,
+  PersonSummary,
+  RoleChoice,
+  RolesOverview,
+  StaffPermissionsSheet,
+  TeamDiscardDialog,
+  TeamListSection,
+  TeamTaskSheet,
+  type RoleOption,
+} from "./staff-permissions-sheet"
+import {
+  ROLE_LABELS,
+  businessRoleToRole,
+  type PermissionTarget,
+  type TeamTaskState,
+} from "./team-access"
 
-type Selection =
+export { TeamDiscardDialog } from "./staff-permissions-sheet"
+export type { TeamTaskState } from "./team-access"
+
+/** What a member row's menu item asks for. */
+type MemberIntent = "role" | "suspend" | "reactivate" | "remove"
+type ChangeSelection =
   | { kind: "invite" }
-  | { kind: "member"; member: BusinessMember }
+  | { kind: "member"; member: BusinessMember; intent: MemberIntent }
   | { kind: "leave"; member: BusinessMember }
   | { kind: "resend"; invitation: BusinessInvitation }
   | { kind: "revoke"; invitation: BusinessInvitation }
+type Selection =
+  | ChangeSelection
+  | { kind: "permissions"; member: BusinessMember }
+
 const roles: BusinessRole[] = ["admin", "accountant", "cashier"]
-const roleLabels: Record<BusinessRole, string> = {
-  admin: "Owner",
-  accountant: "Accountant",
-  cashier: "Cashier",
+const ROLE_OPTIONS: readonly RoleOption<BusinessRole>[] = [
+  { value: "admin", role: "owner" },
+  { value: "accountant", role: "accountant" },
+  { value: "cashier", role: "cashier" },
+]
+
+const INTENT_STATUS: Record<Exclude<MemberIntent, "role">, MemberStatus> = {
+  suspend: "suspended",
+  reactivate: "active",
+  remove: "revoked",
 }
 
-export type TeamTaskState = Readonly<{ dirty: boolean; locked: boolean }>
-const memberStatusLabels: Record<string, string> = {
-  active: "Active",
-  suspended: "Suspended",
-  revoked: "Access removed",
+const memberStatusLabels: Record<MemberStatus, MessageKey> = {
+  active: "settings.team.business.member.active",
+  suspended: "settings.team.business.member.suspended",
+  revoked: "settings.team.business.member.revoked",
 }
-const invitationStatusLabels: Record<string, string> = {
-  pending: "Waiting to accept",
-  accepted: "Accepted",
-  revoked: "Cancelled",
-  expired: "Expired",
+const memberStatusVariants: Record<
+  MemberStatus,
+  "secondary" | "warning" | "outline"
+> = {
+  active: "secondary",
+  suspended: "warning",
+  revoked: "outline",
 }
+
 const idleTask: TeamTaskState = { dirty: false, locked: false }
-
-export function TeamDiscardDialog({
-  open,
-  onOpenChange,
-  onDiscard,
-  finalFocus,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onDiscard: () => void
-  finalFocus?: ComponentProps<typeof AlertDialogContent>["finalFocus"]
-}) {
-  return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent finalFocus={finalFocus}>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Discard team changes?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Your proposed team changes have not been saved.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep editing</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={onDiscard}>
-            Discard changes
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  )
-}
 
 function record(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value))
@@ -155,7 +164,7 @@ function validInvitation(value: unknown): value is BusinessInvitation {
 function confirmedOutcome(
   value: unknown,
   command: TeamCommand,
-  selection: Selection
+  selection: ChangeSelection
 ): boolean {
   if (command.kind === "member" || command.kind === "leave") {
     if (!validMember(value)) return false
@@ -192,6 +201,21 @@ function confirmedOutcome(
   )
 }
 
+function memberName(member: BusinessMember): string {
+  return member.display_name || member.email
+}
+
+function memberTarget(member: BusinessMember): PermissionTarget {
+  return {
+    id: member.identity_id,
+    name: memberName(member),
+    email: member.email,
+    role: businessRoleToRole(member.role),
+    permissions: member.permissions,
+    permissions_version: member.permissions_version,
+  }
+}
+
 /** Mounted with a business/staff key so changing authority discards the editor. */
 export function BusinessTeamSection({
   businessId,
@@ -206,6 +230,7 @@ export function BusinessTeamSection({
   canManage: boolean
   onTaskStateChange?: (state: TeamTaskState) => void
 }) {
+  const t = useT()
   const [mountedEpoch] = useState(() => sessionRuntime.getSnapshot().epoch)
   const mounted = useRef(true)
   const isCurrent = useCallback(
@@ -251,13 +276,17 @@ export function BusinessTeamSection({
   }, [])
   useEffect(() => () => onTaskStateChange?.(idleTask), [onTaskStateChange])
   const [selection, setSelection] = useState<Selection | null>(null)
+  const [open, setOpen] = useState(false)
+  const [sheetKey, setSheetKey] = useState(0)
   const [message, setMessage] = useState("")
   const lastTrigger = useRef<HTMLButtonElement | null>(null)
   const inviteTrigger = useRef<HTMLButtonElement | null>(null)
-  function openReview(next: Selection, trigger: HTMLButtonElement) {
-    if (!isCurrent()) return
+  function openReview(next: Selection, trigger: HTMLButtonElement | null) {
+    if (!isCurrent() || task.current.locked) return
     lastTrigger.current = trigger
+    setSheetKey((key) => key + 1)
     setSelection(next)
+    setOpen(true)
   }
   function restoreFocus() {
     requestAnimationFrame(() => {
@@ -271,19 +300,41 @@ export function BusinessTeamSection({
   function closeReview() {
     if (!isCurrent() || task.current.locked) return
     reportTask(idleTask)
-    setSelection(null)
+    setOpen(false)
     restoreFocus()
   }
+  async function reloadTeam(): Promise<BusinessTeam> {
+    mountedAuthority.assertCurrent()
+    const result = await team.refetch()
+    mountedAuthority.assertCurrent()
+    if (!isCurrent()) throw new BusinessScopeChangedError()
+    if (result.error) throw result.error
+    if (!result.data) throw new Error(t("settings.team.business.loadFailed"))
+    return result.data
+  }
+  async function finish(text: string) {
+    if (!isCurrent()) return
+    reportTask(idleTask)
+    setOpen(false)
+    setMessage(text)
+    await team.refetch()
+    if (isCurrent()) restoreFocus()
+  }
+
+  const members = team.data?.members ?? []
+  const waiting = (team.data?.invitations ?? []).filter(
+    (invitation) => invitation.status === "pending"
+  )
 
   return (
     <section
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-6"
       aria-labelledby="business-team-heading"
     >
       <SectionHeader
         id="business-team-heading"
-        title="Team"
-        description="Staff and invitations for this shop."
+        title={t("settings.section.team")}
+        description={t("settings.team.business.description")}
         action={
           canManage ? (
             <>
@@ -297,25 +348,29 @@ export function BusinessTeamSection({
                 }}
                 disabled={team.isFetching || taskState.locked}
               >
-                Reload team
+                {t("settings.team.business.reload")}
               </Button>
-              {!selection ? (
-                <Button
-                  ref={inviteTrigger}
-                  onClick={(event) =>
-                    openReview({ kind: "invite" }, event.currentTarget)
-                  }
-                >
-                  Invite staff member
-                </Button>
-              ) : null}
+              <Button
+                ref={inviteTrigger}
+                disabled={open}
+                onClick={(event) =>
+                  openReview({ kind: "invite" }, event.currentTarget)
+                }
+              >
+                <HugeiconsIcon
+                  icon={UserAdd01Icon}
+                  data-icon="inline-start"
+                  aria-hidden="true"
+                />
+                {t("settings.team.business.invite")}
+              </Button>
             </>
           ) : undefined
         }
       />
       {!canManage ? (
         <SettingsPermissionNotice>
-          Only an owner can view and manage this team.
+          {t("settings.team.business.ownerOnly")}
         </SettingsPermissionNotice>
       ) : (
         <>
@@ -324,187 +379,406 @@ export function BusinessTeamSection({
               {message}
             </p>
           ) : null}
-          {selection ? (
-            <TeamChangeForm
-              key={JSON.stringify(selection)}
-              selection={selection}
-              change={client.change}
-              reload={async () => {
-                mountedAuthority.assertCurrent()
-                const result = await team.refetch()
-                mountedAuthority.assertCurrent()
-                if (!isCurrent()) throw new BusinessScopeChangedError()
-                if (result.error) throw result.error
-                if (!result.data)
-                  throw new Error(
-                    "The current team could not be loaded. Reload and try again."
-                  )
-                return result.data
-              }}
-              onTaskStateChange={reportTask}
-              registerReload={registerReload}
-              onCancel={closeReview}
-              onSaved={async (kind) => {
-                if (!isCurrent()) return
-                reportTask(idleTask)
-                setSelection(null)
-                setMessage(
-                  kind === "invite" || kind === "resend"
-                    ? "Invitation saved. The email is sent separately."
-                    : kind === "leave"
-                      ? "You left this shop. Sign in again to continue."
-                      : "Access updated. That person is logged out everywhere."
-                )
-                await team.refetch()
-                if (isCurrent()) restoreFocus()
-              }}
-            />
-          ) : null}
           <QueryGate
             isPending={team.isPending}
             error={team.error}
-            errorTitle="Team is unavailable"
+            errorTitle={t("settings.team.business.unavailable")}
             onRetry={() => void team.refetch()}
             isRetrying={team.isFetching}
           >
             {team.data ? (
               <>
-                <RecordPanel>
-                  <ul className="divide-y" aria-label="Team members">
-                    {team.data.members.length === 0 ? (
-                      <li className="p-4 text-sm text-muted-foreground">
-                        No staff were returned.
-                      </li>
+                <TeamListSection
+                  id="business-team-staff"
+                  title={t("settings.team.list.staff")}
+                >
+                  <SettingsList
+                    aria-label={t("settings.team.business.membersList")}
+                  >
+                    {members.length === 0 ? (
+                      <div
+                        role="listitem"
+                        className="py-4 text-sm text-muted-foreground"
+                      >
+                        {t("settings.team.business.noStaff")}
+                      </div>
                     ) : (
-                      team.data.members.map((member) => (
-                        <li
+                      members.map((member) => (
+                        <MemberRow
                           key={member.identity_id}
-                          className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-3"
-                        >
-                          <div className="min-w-0 text-sm">
-                            <p className="font-medium" dir="auto">
-                              {member.display_name || member.email}
-                            </p>
-                            <p className="break-all text-muted-foreground">
-                              <bdi dir="ltr">{member.email}</bdi>
-                            </p>
-                            <p>
-                              {roleLabels[member.role]} ·{" "}
-                              {memberStatusLabels[member.status] ?? "Unknown"}
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={Boolean(selection)}
-                              aria-label={`Change access for ${member.email}`}
-                              onClick={(event) =>
-                                openReview(
-                                  { kind: "member", member },
-                                  event.currentTarget
-                                )
-                              }
-                            >
-                              Change access
-                            </Button>
-                            {currentEmail?.toLowerCase() ===
-                              member.email.toLowerCase() &&
-                            member.status === "active" ? (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={Boolean(selection)}
-                                onClick={(event) =>
-                                  openReview(
-                                    { kind: "leave", member },
-                                    event.currentTarget
-                                  )
-                                }
-                              >
-                                Leave shop
-                              </Button>
-                            ) : null}
-                          </div>
-                        </li>
+                          member={member}
+                          isSelf={
+                            currentEmail?.toLowerCase() ===
+                            member.email.toLowerCase()
+                          }
+                          disabled={open}
+                          onSelect={openReview}
+                        />
                       ))
                     )}
-                  </ul>
-                </RecordPanel>
-                <h3 className="font-medium">Invitations</h3>
-                <RecordPanel>
-                  <ul className="divide-y" aria-label="Invitations">
-                    {team.data.invitations.length === 0 ? (
-                      <li className="p-4 text-sm text-muted-foreground">
-                        No invitations yet. Invite a staff member to give them
-                        access.
-                      </li>
-                    ) : (
-                      team.data.invitations.map((invitation) => (
-                        <li
+                  </SettingsList>
+                </TeamListSection>
+                {waiting.length > 0 ? (
+                  <TeamListSection
+                    id="business-team-waiting"
+                    title={t("settings.team.list.waiting")}
+                    description={t("settings.team.list.waitingDescription")}
+                  >
+                    <SettingsList aria-label={t("settings.team.list.waiting")}>
+                      {waiting.map((invitation) => (
+                        <InvitationRow
                           key={invitation.invitation_id}
-                          className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-3"
-                        >
-                          <div className="min-w-0 text-sm">
-                            <p className="font-medium break-all">
-                              <bdi dir="ltr">{invitation.email}</bdi>
-                            </p>
-                            <p>
-                              {roleLabels[invitation.role]} ·{" "}
-                              {invitationStatusLabels[invitation.status] ??
-                                "Unknown"}
-                            </p>
-                            <p className="text-muted-foreground">
-                              Expires {formatQatar(invitation.expires_at)}
-                            </p>
-                          </div>
-                          {invitation.status === "pending" ? (
-                            <div className="flex flex-wrap gap-2">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={Boolean(selection)}
-                                aria-label={`Resend invitation to ${invitation.email}`}
-                                onClick={(event) =>
-                                  openReview(
-                                    { kind: "resend", invitation },
-                                    event.currentTarget
-                                  )
-                                }
-                              >
-                                Resend
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={Boolean(selection)}
-                                aria-label={`Cancel invitation to ${invitation.email}`}
-                                onClick={(event) =>
-                                  openReview(
-                                    { kind: "revoke", invitation },
-                                    event.currentTarget
-                                  )
-                                }
-                              >
-                                Cancel invitation
-                              </Button>
-                            </div>
-                          ) : null}
-                        </li>
-                      ))
-                    )}
-                  </ul>
-                </RecordPanel>
+                          invitation={invitation}
+                          disabled={open}
+                          onSelect={openReview}
+                        />
+                      ))}
+                    </SettingsList>
+                  </TeamListSection>
+                ) : null}
+                <RolesOverview />
               </>
             ) : null}
           </QueryGate>
+          {selection?.kind === "permissions" ? (
+            <StaffPermissionsSheet
+              key={sheetKey}
+              open={open}
+              target={memberTarget(selection.member)}
+              save={(body) =>
+                client.updatePermissions(selection.member.identity_id, body)
+              }
+              reload={async () => {
+                const fresh = await reloadTeam()
+                const member = Array.isArray(fresh.members)
+                  ? fresh.members.find(
+                      (row) =>
+                        validMember(row) &&
+                        row.identity_id === selection.member.identity_id &&
+                        row.status === "active"
+                    )
+                  : undefined
+                return member ? memberTarget(member) : null
+              }}
+              onSaved={() =>
+                void finish(
+                  t("settings.team.permissions.saved", {
+                    name: memberName(selection.member),
+                  })
+                )
+              }
+              onClose={closeReview}
+              onTaskStateChange={reportTask}
+              returnFocusRef={lastTrigger}
+            />
+          ) : selection ? (
+            <TeamChangeSheet
+              key={sheetKey}
+              open={open}
+              selection={selection}
+              change={client.change}
+              reload={reloadTeam}
+              onTaskStateChange={reportTask}
+              registerReload={registerReload}
+              onCancel={closeReview}
+              returnFocusRef={lastTrigger}
+              onSaved={(kind) =>
+                finish(
+                  kind === "invite" || kind === "resend"
+                    ? t("settings.team.business.savedInvitation")
+                    : kind === "leave"
+                      ? t("settings.team.business.savedLeave")
+                      : t("settings.team.business.savedAccess")
+                )
+              }
+            />
+          ) : null}
         </>
       )}
     </section>
   )
 }
 
-function TeamChangeForm({
+function RowMenuTrigger({
+  label,
+  disabled,
+  triggerRef,
+}: {
+  label: string
+  disabled: boolean
+  triggerRef: RefObject<HTMLButtonElement | null>
+}) {
+  return (
+    <DropdownMenuTrigger
+      render={
+        <Button
+          ref={triggerRef}
+          type="button"
+          variant="ghost"
+          size="icon"
+          disabled={disabled}
+          aria-label={label}
+        />
+      }
+    >
+      <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+    </DropdownMenuTrigger>
+  )
+}
+
+function MemberRow({
+  member,
+  isSelf,
+  disabled,
+  onSelect,
+}: {
+  member: BusinessMember
+  isSelf: boolean
+  disabled: boolean
+  onSelect: (selection: Selection, trigger: HTMLButtonElement | null) => void
+}) {
+  const t = useT()
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const name = memberName(member)
+  const role = businessRoleToRole(member.role)
+  const choose = (next: Selection) => onSelect(next, trigger.current)
+  const current = member.status !== "revoked"
+  return (
+    <SettingsListItem
+      media={<PersonAvatar name={name} />}
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          <span dir="auto">{name}</span>
+          {isSelf ? (
+            <Badge variant="secondary">{t("settings.team.list.you")}</Badge>
+          ) : null}
+        </span>
+      }
+      description={
+        <span className="break-all">
+          <bdi dir="ltr">{member.email}</bdi>
+        </span>
+      }
+      actions={
+        <DropdownMenu>
+          <RowMenuTrigger
+            label={t("settings.team.actions.menuFor", {
+              username: member.email,
+            })}
+            disabled={disabled}
+            triggerRef={trigger}
+          />
+          <DropdownMenuContent align="end" className="w-56">
+            {current ? (
+              <>
+                {member.status === "active" ? (
+                  // The server only adjusts active members' permissions.
+                  <DropdownMenuItem
+                    onClick={() => choose({ kind: "permissions", member })}
+                  >
+                    <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
+                    {t("settings.team.menu.permissions")}
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem
+                  onClick={() =>
+                    choose({ kind: "member", member, intent: "role" })
+                  }
+                >
+                  <HugeiconsIcon icon={UserEdit01Icon} aria-hidden="true" />
+                  {t("settings.team.menu.changeRole")}
+                </DropdownMenuItem>
+              </>
+            ) : null}
+            {member.status === "active" ? (
+              <DropdownMenuItem
+                onClick={() =>
+                  choose({ kind: "member", member, intent: "suspend" })
+                }
+              >
+                <HugeiconsIcon icon={UserBlock01Icon} aria-hidden="true" />
+                {t("settings.team.menu.suspend")}
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem
+                onClick={() =>
+                  choose({ kind: "member", member, intent: "reactivate" })
+                }
+              >
+                <HugeiconsIcon icon={UserCheck01Icon} aria-hidden="true" />
+                {t("settings.team.menu.reactivate")}
+              </DropdownMenuItem>
+            )}
+            {current ? (
+              <>
+                <DropdownMenuSeparator />
+                {isSelf && member.status === "active" ? (
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => choose({ kind: "leave", member })}
+                  >
+                    <HugeiconsIcon icon={Logout01Icon} aria-hidden="true" />
+                    {t("settings.team.menu.leave")}
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() =>
+                    choose({ kind: "member", member, intent: "remove" })
+                  }
+                >
+                  <HugeiconsIcon icon={UserRemove01Icon} aria-hidden="true" />
+                  {t("settings.team.menu.remove")}
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      }
+    >
+      <div className="flex flex-wrap gap-2 pt-1">
+        <Badge variant="outline">{t(ROLE_LABELS[role])}</Badge>
+        <Badge variant={memberStatusVariants[member.status] ?? "outline"}>
+          {t(
+            memberStatusLabels[member.status] ??
+              "settings.team.business.unknown"
+          )}
+        </Badge>
+      </div>
+    </SettingsListItem>
+  )
+}
+
+function InvitationRow({
+  invitation,
+  disabled,
+  onSelect,
+}: {
+  invitation: BusinessInvitation
+  disabled: boolean
+  onSelect: (selection: Selection, trigger: HTMLButtonElement | null) => void
+}) {
+  const t = useT()
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  return (
+    <SettingsListItem
+      media={<PersonAvatar name={invitation.email} />}
+      title={
+        <span className="break-all">
+          <bdi dir="ltr">{invitation.email}</bdi>
+        </span>
+      }
+      actions={
+        <DropdownMenu>
+          <RowMenuTrigger
+            label={t("settings.team.actions.menuFor", {
+              username: invitation.email,
+            })}
+            disabled={disabled}
+            triggerRef={trigger}
+          />
+          <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuItem
+              onClick={() =>
+                onSelect({ kind: "resend", invitation }, trigger.current)
+              }
+            >
+              <HugeiconsIcon icon={MailSend01Icon} aria-hidden="true" />
+              {t("settings.team.menu.resend")}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() =>
+                onSelect({ kind: "revoke", invitation }, trigger.current)
+              }
+            >
+              <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
+              {t("settings.team.menu.cancelInvitation")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      }
+    >
+      <div className="flex flex-wrap gap-2 pt-1">
+        <Badge variant="outline">
+          {t(ROLE_LABELS[businessRoleToRole(invitation.role)])}
+        </Badge>
+        <Badge variant="outline">
+          {t("settings.team.list.invited", {
+            date: formatQatar(invitation.expires_at),
+          })}
+        </Badge>
+      </div>
+    </SettingsListItem>
+  )
+}
+
+function changeTitleKey(selection: ChangeSelection): MessageKey {
+  switch (selection.kind) {
+    case "invite":
+      return "settings.team.business.invite"
+    case "leave":
+      return "settings.team.business.leave"
+    case "resend":
+      return "settings.team.sheet.resendTitle"
+    case "revoke":
+      return "settings.team.sheet.revokeTitle"
+    case "member":
+      return selection.intent === "role"
+        ? "settings.team.sheet.roleTitle"
+        : selection.intent === "suspend"
+          ? "settings.team.sheet.suspendTitle"
+          : selection.intent === "reactivate"
+            ? "settings.team.sheet.reactivateTitle"
+            : "settings.team.sheet.removeTitle"
+  }
+}
+
+function changeHintKey(selection: ChangeSelection): MessageKey {
+  switch (selection.kind) {
+    case "invite":
+      return "settings.team.change.hint.invite"
+    case "leave":
+      return "settings.team.change.hint.leave"
+    case "resend":
+      return "settings.team.change.hint.resend"
+    case "revoke":
+      return "settings.team.change.hint.revoke"
+    case "member":
+      return selection.intent === "role"
+        ? "settings.team.change.hint.member"
+        : selection.intent === "suspend"
+          ? "settings.team.change.hint.suspend"
+          : selection.intent === "reactivate"
+            ? "settings.team.change.hint.reactivate"
+            : "settings.team.change.hint.remove"
+  }
+}
+
+function submitKey(selection: ChangeSelection): MessageKey {
+  switch (selection.kind) {
+    case "invite":
+      return "settings.team.change.send"
+    case "leave":
+      return "settings.team.business.leave"
+    case "resend":
+      return "settings.team.sheet.resendTitle"
+    case "revoke":
+      return "settings.team.sheet.revokeTitle"
+    case "member":
+      return selection.intent === "role"
+        ? "settings.team.change.submit.role"
+        : selection.intent === "suspend"
+          ? "settings.team.change.submit.suspend"
+          : selection.intent === "reactivate"
+            ? "settings.team.change.submit.reactivate"
+            : "settings.team.change.submit.remove"
+  }
+}
+
+function TeamChangeSheet({
+  open,
   selection,
   change,
   reload,
@@ -512,23 +786,25 @@ function TeamChangeForm({
   onCancel,
   onTaskStateChange,
   registerReload,
+  returnFocusRef,
 }: {
-  selection: Selection
+  open: boolean
+  selection: ChangeSelection
   change: ReturnType<typeof businessAccessClient>["change"]
   reload: () => Promise<BusinessTeam>
   onSaved: (kind: TeamCommand["kind"]) => Promise<void>
   onCancel: () => void
   onTaskStateChange: (state: TeamTaskState) => void
   registerReload: (reload: (() => Promise<void>) | null) => void
+  returnFocusRef: RefObject<HTMLButtonElement | null>
 }) {
+  const t = useT()
+  const formId = useId()
   const [mountedEpoch] = useState(() => sessionRuntime.getSnapshot().epoch)
   const [currentSelection, setCurrentSelection] = useState(selection)
   const [email, setEmail] = useState("")
   const [role, setRole] = useState<BusinessRole>(
     selection.kind === "member" ? selection.member.role : "cashier"
-  )
-  const [status, setStatus] = useState<MemberStatus>(
-    selection.kind === "member" ? selection.member.status : "active"
   )
   const [password, setPassword] = useState("")
   const [visible, setVisible] = useState(false)
@@ -545,7 +821,6 @@ function TeamChangeForm({
   const dirty = useRef(false)
   const lock = useRef(false)
   const reviewLock = useRef(false)
-  const form = useRef<HTMLFormElement>(null)
   const active = useRef(true)
   const isCurrent = useCallback(
     () => active.current && sessionRuntime.getSnapshot().epoch === mountedEpoch,
@@ -564,7 +839,6 @@ function TeamChangeForm({
   }
   useEffect(() => {
     active.current = true
-    form.current?.querySelector<HTMLInputElement>("input")?.focus()
     return () => {
       active.current = false
     }
@@ -582,10 +856,8 @@ function TeamChangeForm({
         !Array.isArray(fresh.members) ||
         !Array.isArray(fresh.invitations)
       )
-        throw new Error(
-          "The team could not be loaded properly. Reload and try again."
-        )
-      let next: Selection = currentSelection
+        throw new Error(t("settings.team.change.badTeam"))
+      let next: ChangeSelection = currentSelection
       if (
         currentSelection.kind === "member" ||
         currentSelection.kind === "leave"
@@ -599,10 +871,11 @@ function TeamChangeForm({
           !member ||
           (currentSelection.kind === "leave" && member.status !== "active")
         )
-          throw new Error(
-            "This staff member is unavailable for this change. Reload and try again, or close this review."
-          )
-        next = { kind: currentSelection.kind, member }
+          throw new Error(t("settings.team.change.memberUnavailable"))
+        next =
+          currentSelection.kind === "member"
+            ? { kind: "member", member, intent: currentSelection.intent }
+            : { kind: "leave", member }
       } else if (
         currentSelection.kind === "resend" ||
         currentSelection.kind === "revoke"
@@ -613,9 +886,7 @@ function TeamChangeForm({
             row.invitation_id === currentSelection.invitation.invitation_id
         )
         if (!invitation || invitation.status !== "pending")
-          throw new Error(
-            "This invitation is missing or is no longer pending. Reload and try again, or close this review."
-          )
+          throw new Error(t("settings.team.change.invitationUnavailable"))
         next = { kind: currentSelection.kind, invitation }
       }
       setCurrentSelection(next)
@@ -623,9 +894,7 @@ function TeamChangeForm({
       setReviewRequired(false)
       setRefreshFailed(false)
       setError(null)
-      setReviewMessage(
-        "Current access loaded. Check your change and confirm it; nothing has been sent yet."
-      )
+      setReviewMessage(t("settings.team.change.loaded"))
     } catch (failure) {
       if (isCurrent()) {
         setError(failure)
@@ -640,30 +909,50 @@ function TeamChangeForm({
         onTaskStateChange({ dirty: dirty.current, locked: uncertain.current })
       }
     }
-  }, [currentSelection, reload, onTaskStateChange, isCurrent])
+  }, [currentSelection, reload, onTaskStateChange, isCurrent, t])
   useEffect(() => {
+    if (!open) return
     registerReload(refreshReview)
     return () => registerReload(null)
-  }, [refreshReview, registerReload])
+  }, [open, refreshReview, registerReload])
   const name =
     selection.kind === "invite"
-      ? "Invite staff member"
+      ? t("settings.team.business.invite")
       : selection.kind === "member"
-        ? `Change access for ${selection.member.email}`
+        ? t(
+            selection.intent === "role"
+              ? "settings.team.sheet.roleFor"
+              : selection.intent === "suspend"
+                ? "settings.team.sheet.suspendFor"
+                : selection.intent === "reactivate"
+                  ? "settings.team.sheet.reactivateFor"
+                  : "settings.team.sheet.removeFor",
+            { email: selection.member.email }
+          )
         : selection.kind === "leave"
-          ? "Leave shop"
-          : `${selection.kind === "resend" ? "Resend" : "Cancel"} invitation to ${selection.invitation.email}`
+          ? t("settings.team.business.leave")
+          : t(
+              selection.kind === "resend"
+                ? "settings.team.business.resendTo"
+                : "settings.team.business.cancelTo",
+              { email: selection.invitation.email }
+            )
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!isCurrent() || lock.current || reviewLock.current) return
-    if (
-      currentSelection.kind === "member" &&
-      !attemptRef.current &&
-      role === currentSelection.member.role &&
-      status === currentSelection.member.status
-    ) {
-      setError(new Error("Choose a different role or access status."))
-      return
+    if (currentSelection.kind === "member" && !attemptRef.current) {
+      const target =
+        currentSelection.intent === "role"
+          ? null
+          : INTENT_STATUS[currentSelection.intent]
+      if (target === null && role === currentSelection.member.role) {
+        setError(new Error(t("settings.team.change.sameRole")))
+        return
+      }
+      if (target !== null && target === currentSelection.member.status) {
+        setError(new Error(t("settings.team.change.sameStatus")))
+        return
+      }
     }
     let command = attemptRef.current
     if (!command) {
@@ -679,8 +968,14 @@ function TeamChangeForm({
         command = {
           kind: "member",
           identity_id: currentSelection.member.identity_id,
-          role,
-          status,
+          role:
+            currentSelection.intent === "role"
+              ? role
+              : currentSelection.member.role,
+          status:
+            currentSelection.intent === "role"
+              ? currentSelection.member.status
+              : INTENT_STATUS[currentSelection.intent],
           expected_membership_version:
             currentSelection.member.membership_version,
           idempotency_key: key,
@@ -712,7 +1007,7 @@ function TeamChangeForm({
       const result: unknown = await change(command, password)
       if (!isCurrent()) return
       if (!confirmedOutcome(result, command, currentSelection))
-        throw new Error(UNCERTAIN_OUTCOME_MESSAGE)
+        throw new Error(t("settings.team.uncertainOutcome"))
       uncertain.current = false
       dirty.current = false
       await onSaved(command.kind)
@@ -752,195 +1047,183 @@ function TeamChangeForm({
     if (dirty.current) setDiscardOpen(true)
     else onCancel()
   }
+  const editable = !(pending || refreshing || Boolean(attempt))
+  const shownMember =
+    currentSelection.kind === "member" || currentSelection.kind === "leave"
+      ? currentSelection.member
+      : null
+  const destructive =
+    selection.kind === "revoke" ||
+    selection.kind === "leave" ||
+    (selection.kind === "member" && selection.intent === "remove")
   return (
-    <form
-      ref={form}
-      onSubmit={(event) => void submit(event)}
-      className="flex flex-col gap-4"
-      aria-label={name}
-    >
-      <h3 className="font-medium">
-        {selection.kind === "member" ? (
-          <>
-            Change access for <bdi dir="ltr">{selection.member.email}</bdi>
-          </>
-        ) : selection.kind === "resend" || selection.kind === "revoke" ? (
-          <>
-            {selection.kind === "resend" ? "Resend" : "Cancel"} invitation to{" "}
-            <bdi dir="ltr">{selection.invitation.email}</bdi>
-          </>
-        ) : (
-          name
-        )}
-      </h3>
-      <p className="text-sm text-muted-foreground">
-        {selection.kind === "invite" || selection.kind === "resend"
-          ? selection.kind === "invite"
-            ? "The recipient must accept before joining with the selected role."
-            : "Resending invalidates the previous link. The recipient must accept the new invitation before joining."
-          : selection.kind === "revoke"
-            ? "The invitation link will stop working."
-            : "Changing a role or access logs that person out. The shop must keep at least one active owner."}
-      </p>
-      <FieldGroup density="form-compact">
-        {selection.kind === "invite" ? (
-          <Field>
-            <FieldLabel htmlFor="member-email">Email address</FieldLabel>
-            <Input
-              id="member-email"
-              type="email"
-              autoComplete="email"
-              required
-              maxLength={254}
-              value={email}
-              disabled={pending || refreshing || Boolean(attempt)}
-              onChange={(event) => {
-                if (!isCurrent() || lock.current || attemptRef.current) return
-                markDirty()
-                setEmail(event.target.value)
-              }}
+    <>
+      <TeamTaskSheet
+        open={open}
+        title={t(changeTitleKey(selection))}
+        description={t(changeHintKey(selection))}
+        locked={!editable}
+        onRequestClose={closeReview}
+        returnFocusRef={returnFocusRef}
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!editable}
+              onClick={closeReview}
+            >
+              {t("settings.team.change.close")}
+            </Button>
+            <Button
+              type="submit"
+              form={formId}
+              variant={destructive ? "destructive" : "default"}
+              disabled={pending || refreshing || reviewRequired}
+            >
+              {pending ? <Spinner data-icon="inline-start" /> : null}
+              {reviewRequired
+                ? t("settings.team.change.reviewRequired")
+                : pending
+                  ? t("settings.team.change.saving")
+                  : attempt && error
+                    ? t("settings.team.change.tryAgain")
+                    : t(submitKey(selection))}
+            </Button>
+          </div>
+        }
+      >
+        <form
+          id={formId}
+          onSubmit={(event) => void submit(event)}
+          className="flex flex-col gap-4"
+          aria-label={name}
+        >
+          {shownMember ? (
+            <PersonSummary
+              name={memberName(shownMember)}
+              email={shownMember.email}
+              role={businessRoleToRole(shownMember.role)}
             />
-          </Field>
-        ) : null}
-        {selection.kind === "invite" || selection.kind === "member" ? (
-          <Field>
-            <FieldLabel htmlFor="member-role">Role</FieldLabel>
-            <NativeSelect
-              id="member-role"
-              value={role}
-              disabled={pending || refreshing || Boolean(attempt)}
-              onChange={(event) => {
-                if (!isCurrent() || lock.current || attemptRef.current) return
-                markDirty()
-                const next = event.target.value
-                if (roles.includes(next as BusinessRole))
-                  setRole(next as BusinessRole)
-              }}
+          ) : selection.kind === "resend" || selection.kind === "revoke" ? (
+            <PersonSummary
+              name={selection.invitation.email}
+              role={businessRoleToRole(selection.invitation.role)}
+            />
+          ) : null}
+          <FieldGroup density="form-compact">
+            {selection.kind === "invite" ? (
+              <Field>
+                <FieldLabel htmlFor="member-email">
+                  {t("settings.team.change.email")}
+                </FieldLabel>
+                <Input
+                  id="member-email"
+                  type="email"
+                  dir="ltr"
+                  autoComplete="email"
+                  required
+                  maxLength={254}
+                  value={email}
+                  disabled={!editable}
+                  onChange={(event) => {
+                    if (!isCurrent() || lock.current || attemptRef.current)
+                      return
+                    markDirty()
+                    setEmail(event.target.value)
+                  }}
+                />
+              </Field>
+            ) : null}
+            {selection.kind === "invite" ||
+            (selection.kind === "member" && selection.intent === "role") ? (
+              <RoleChoice
+                id="member-role"
+                value={role}
+                options={ROLE_OPTIONS}
+                disabled={!editable}
+                onChange={(next) => {
+                  if (!isCurrent() || lock.current || attemptRef.current) return
+                  markDirty()
+                  setRole(next)
+                }}
+                description={
+                  selection.kind === "member" ? (
+                    <>
+                      <span className="block">
+                        {t("settings.team.change.roleHelp")}
+                      </span>
+                      <span className="block">
+                        {t("settings.team.change.hint.roleReset")}
+                      </span>
+                    </>
+                  ) : (
+                    t("settings.team.change.roleHelp")
+                  )
+                }
+              />
+            ) : null}
+            <Field>
+              <FieldLabel htmlFor="team-current-password">
+                {t("settings.team.change.currentPassword")}
+              </FieldLabel>
+              <AccountPasswordInput
+                id="team-current-password"
+                autoComplete="current-password"
+                required
+                maxLength={256}
+                value={password}
+                disabled={pending || refreshing || reviewRequired}
+                visible={visible}
+                onVisibilityChange={(next) => {
+                  if (isCurrent() && !lock.current) setVisible(next)
+                }}
+                onChange={(event) => {
+                  if (!isCurrent() || lock.current) return
+                  markDirty()
+                  setPassword(event.target.value)
+                }}
+              />
+            </Field>
+          </FieldGroup>
+          {error ? (
+            <ErrorAlert
+              error={error}
+              title={t("settings.team.change.errorTitle")}
+              onRetry={refreshFailed ? () => void refreshReview() : undefined}
+              isRetrying={refreshing}
+              retryLabel={t("settings.team.change.reload")}
+              recovery={
+                reviewRequired && !refreshFailed
+                  ? t("settings.team.change.conflict")
+                  : undefined
+              }
+            />
+          ) : null}
+          {attempt && error ? (
+            <p role="status" className="text-sm">
+              {t("settings.team.change.retryNote")}
+            </p>
+          ) : null}
+          {reviewMessage ? (
+            <p role="status" className="text-sm">
+              {reviewMessage}
+            </p>
+          ) : null}
+          {reviewRequired && !refreshFailed ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={refreshing}
+              onClick={() => void refreshReview()}
             >
-              {roles.map((value) => (
-                <NativeSelectOption key={value} value={value}>
-                  {roleLabels[value]}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-            <FieldDescription>
-              Owners have equal rights and can manage shop settings and team
-              access.
-            </FieldDescription>
-          </Field>
-        ) : null}
-        {selection.kind === "member" ? (
-          <Field>
-            <FieldLabel htmlFor="member-status">Access status</FieldLabel>
-            <NativeSelect
-              id="member-status"
-              value={status}
-              disabled={pending || refreshing || Boolean(attempt)}
-              onChange={(event) => {
-                if (!isCurrent() || lock.current || attemptRef.current) return
-                markDirty()
-                const next = event.target.value
-                if (
-                  next === "active" ||
-                  next === "suspended" ||
-                  next === "revoked"
-                )
-                  setStatus(next)
-              }}
-            >
-              <NativeSelectOption value="active">Active</NativeSelectOption>
-              <NativeSelectOption value="suspended">
-                Suspended
-              </NativeSelectOption>
-              <NativeSelectOption value="revoked">
-                Access removed
-              </NativeSelectOption>
-            </NativeSelect>
-          </Field>
-        ) : null}
-        <Field>
-          <FieldLabel htmlFor="team-current-password">
-            Your current password
-          </FieldLabel>
-          <AccountPasswordInput
-            id="team-current-password"
-            autoComplete="current-password"
-            required
-            maxLength={200}
-            value={password}
-            disabled={pending || refreshing || reviewRequired}
-            visible={visible}
-            onVisibilityChange={(next) => {
-              if (isCurrent() && !lock.current) setVisible(next)
-            }}
-            onChange={(event) => {
-              if (!isCurrent() || lock.current) return
-              markDirty()
-              setPassword(event.target.value)
-            }}
-          />
-        </Field>
-      </FieldGroup>
-      {error ? (
-        <ErrorAlert
-          error={error}
-          title="We couldn’t confirm the team change"
-          onRetry={refreshFailed ? () => void refreshReview() : undefined}
-          isRetrying={refreshing}
-          retryLabel="Reload"
-          recovery={
-            reviewRequired && !refreshFailed
-              ? "Someone else changed the team. Reload to see the latest, then check your change."
-              : undefined
-          }
-        />
-      ) : null}
-      {attempt && error ? (
-        <p role="status" className="text-sm">
-          Trying again sends the same change once. Enter your password to
-          confirm.
-        </p>
-      ) : null}
-      {reviewMessage ? (
-        <p role="status" className="text-sm">
-          {reviewMessage}
-        </p>
-      ) : null}
-      {reviewRequired && !refreshFailed ? (
-        <Button
-          type="button"
-          variant="outline"
-          disabled={refreshing}
-          onClick={() => void refreshReview()}
-        >
-          {refreshing ? "Reloading team" : "Reload and review"}
-        </Button>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="submit"
-          disabled={pending || refreshing || reviewRequired}
-        >
-          {pending ? <Spinner data-icon="inline-start" /> : null}
-          {reviewRequired
-            ? "Review required"
-            : pending
-              ? "Saving"
-              : attempt && error
-                ? "Try again"
-                : selection.kind === "invite"
-                  ? "Send invitation"
-                  : "Confirm change"}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={pending || refreshing || Boolean(attempt)}
-          onClick={closeReview}
-        >
-          Close review
-        </Button>
-      </div>
+              {refreshing
+                ? t("settings.team.change.reloading")
+                : t("settings.team.change.reloadReview")}
+            </Button>
+          ) : null}
+        </form>
+      </TeamTaskSheet>
       <TeamDiscardDialog
         open={discardOpen}
         onOpenChange={setDiscardOpen}
@@ -951,6 +1234,6 @@ function TeamChangeForm({
           onCancel()
         }}
       />
-    </form>
+    </>
   )
 }

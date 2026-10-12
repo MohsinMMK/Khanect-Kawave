@@ -8,6 +8,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
+import { Kbd } from "@/components/ui/kbd"
 
 type SearchFieldProps = Omit<
   ComponentProps<typeof InputGroupInput>,
@@ -19,6 +20,8 @@ type SearchFieldProps = Omit<
   clearLabel?: string
   className?: string
   inputRef?: RefObject<HTMLInputElement | null>
+  /** Desktop keyboard hint shown while the field is empty, e.g. "/". */
+  shortcut?: string
 }
 
 /** Shared search anatomy; callers retain filtering, debounce and draft scope. */
@@ -30,6 +33,7 @@ export function SearchField({
   className,
   inputRef,
   disabled,
+  shortcut,
   ...props
 }: SearchFieldProps) {
   const internalRef = useRef<HTMLInputElement>(null)
@@ -41,6 +45,7 @@ export function SearchField({
         autoComplete="off"
         {...props}
         ref={controlRef}
+        aria-keyshortcuts={shortcut}
         value={value}
         disabled={disabled}
         onChange={(event) => onValueChange(event.target.value)}
@@ -48,6 +53,11 @@ export function SearchField({
       <InputGroupAddon>
         <HugeiconsIcon icon={Search01Icon} aria-hidden="true" />
       </InputGroupAddon>
+      {shortcut && !value ? (
+        <InputGroupAddon align="inline-end" className="max-md:hidden">
+          <Kbd aria-hidden="true">{shortcut}</Kbd>
+        </InputGroupAddon>
+      ) : null}
       {value ? (
         <InputGroupAddon align="inline-end">
           <InputGroupButton

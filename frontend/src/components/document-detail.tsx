@@ -50,6 +50,7 @@ import { documentDateFacts } from "@/lib/render-document-dates"
 import { staffLabel } from "@/lib/staff-labels"
 import { cn } from "@/lib/utils"
 import type { DocumentView } from "@/lib/types"
+import { SectionTitle } from "@/components/workspace-heading"
 
 /** Plain name of the record a return or cancellation came from. */
 function originalDocumentName(docType: string): string {
@@ -107,11 +108,11 @@ export function DocumentDetail({
           className="flex min-w-0 flex-col gap-4"
         >
           <div className={presentation === "page" ? "print-only" : undefined}>
-            <h2 className="flex flex-wrap items-center gap-2 font-heading text-lg font-semibold">
+            <SectionTitle className="flex flex-wrap items-center gap-2">
               {document.doc_number}
               <StatusBadge value={document.doc_type} />
               <StatusBadge value={document.status} />
-            </h2>
+            </SectionTitle>
           </div>
           <div className="grid min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-x-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,15rem)] print:grid-cols-[minmax(0,1fr)_auto] print:items-center">
             <dl className="flex min-w-0 flex-col gap-y-3 text-sm">
@@ -252,16 +253,11 @@ export function DocumentDetail({
           aria-labelledby={`totals-${document.id}`}
           className="flex min-w-0 flex-col gap-3 text-sm"
         >
-          <h2
-            id={`totals-${document.id}`}
-            className="font-heading text-lg font-semibold"
-          >
-            Totals
-          </h2>
+          <SectionTitle id={`totals-${document.id}`}>Totals</SectionTitle>
           <dl className="flex flex-col divide-y">
             <div className="flex items-baseline justify-between gap-4 py-3 first:pt-0">
               <dt>Line total</dt>
-              <dd className="shrink-0 font-semibold">
+              <dd className="shrink-0 font-medium">
                 <MoneyText value={lineTotal} />
               </dd>
             </div>
@@ -392,7 +388,7 @@ export function DocumentDetail({
       </div>
       <section className="flex flex-col gap-3">
         <header className="flex flex-col gap-1">
-          <h2 className="font-heading text-lg font-semibold">Payments</h2>
+          <SectionTitle>Payments</SectionTitle>
           <p className="text-sm text-muted-foreground">
             Terminal reference only. No card numbers stored.
           </p>

@@ -6,6 +6,7 @@ import type {
 } from "@/lib/types"
 
 export type SettingsSection =
+  | "profile"
   | "shop"
   | "locations"
   | "warranty"
@@ -48,6 +49,7 @@ export function settingsSectionVisible(
   if (section === "warranty" && audience.warrantiesEnabled === false)
     return false
   switch (section) {
+    case "profile":
     case "appearance":
     case "devices":
     case "system":

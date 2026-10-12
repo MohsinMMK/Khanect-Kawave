@@ -154,7 +154,10 @@ async fn legacy_login_response(
             &session.session_id,
             user.role,
         ),
-        capabilities: crate::auth::capabilities::Capability::for_role(user.role),
+        capabilities: crate::auth::capabilities::Capability::effective_for(
+            user.role,
+            &crate::domain::staff_permissions::load_overrides(pool, &user.id).await?,
+        ),
         identity: IdentityMeta {
             kind: "legacy",
             email: None,
@@ -240,9 +243,11 @@ async fn managed_login_response(
             },
         ),
         role: Role::parse(target.canonical_role.domain_alias())?,
-        capabilities: crate::auth::capabilities::Capability::for_role(Role::parse(
-            target.canonical_role.domain_alias(),
-        )?),
+        capabilities: crate::auth::capabilities::Capability::effective_for(
+            Role::parse(target.canonical_role.domain_alias())?,
+            &crate::domain::staff_permissions::load_overrides(lease.pool(), &target.actor_user_id)
+                .await?,
+        ),
         identity: IdentityMeta {
             kind: "managed",
             email: Some(target.email_normalized.clone()),
@@ -290,14 +295,22 @@ pub async fn me(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<MeResponse>, AppError> {
+    Ok(Json(me_response(&state, user).await?))
+}
+
+/// Session view shared by `GET /api/auth/me` and `PATCH /api/auth/profile`.
+/// Capabilities are the effective set: role defaults adjusted by the
+/// person's stored permission adjustments, read with this request's session.
+async fn me_response(state: &AppState, user: AuthUser) -> Result<MeResponse, AppError> {
     let business_context = crate::auth::business_context::BusinessContext::from_user(&user)?;
+    let capabilities = user.capabilities();
     match &user.tenant {
-        crate::tenancy::TenantSelection::Legacy => Ok(Json(MeResponse {
+        crate::tenancy::TenantSelection::Legacy => Ok(MeResponse {
             id: user.id,
             username: user.username,
             business_context,
             role: user.role,
-            capabilities: crate::auth::capabilities::Capability::for_role(user.role),
+            capabilities,
             identity: IdentityMeta {
                 kind: "legacy",
                 email: None,
@@ -312,7 +325,7 @@ pub async fn me(
                 complete: false,
                 managed: false,
             },
-        })),
+        }),
         crate::tenancy::TenantSelection::Managed(_) => {
             let control = require_pool(&state.control)?;
             let identity_id = user
@@ -337,17 +350,17 @@ pub async fn me(
             .bind(&business_id)
             .fetch_optional(control)
             .await?;
-            let settings_pool = user.tenant_pool(&state)?;
+            let settings_pool = user.tenant_pool(state)?;
             let setup_complete = crate::domain::settings::get_settings(&settings_pool)
                 .await?
                 .onboarding_completed_at
                 .is_some();
-            Ok(Json(MeResponse {
+            Ok(MeResponse {
                 id: user.id,
                 username: email.clone(),
                 business_context,
                 role: user.role,
-                capabilities: crate::auth::capabilities::Capability::for_role(user.role),
+                capabilities,
                 identity: IdentityMeta {
                     kind: "managed",
                     email: Some(email),
@@ -366,9 +379,87 @@ pub async fn me(
                     complete: setup_complete,
                     managed: true,
                 },
-            }))
+            })
         }
     }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileUpdateRequest {
+    pub display_name: String,
+}
+
+/// Trimmed 1-80 Unicode characters, no control characters.
+pub(crate) fn validate_profile_name(raw: &str) -> Result<String, AppError> {
+    let name = raw.trim();
+    let length = name.chars().count();
+    if length == 0 || length > 80 || name.chars().any(char::is_control) {
+        return Err(AppError::validation(
+            "Enter a name of 1 to 80 characters without line breaks.",
+        ));
+    }
+    Ok(name.to_string())
+}
+
+/// `PATCH /api/auth/profile` — a managed person renames themselves. The name
+/// belongs to the identity, so it shows in every shop they belong to.
+/// Legacy username accounts have no profile name (403 `profile_not_editable`).
+/// Origin + CSRF enforced before this handler; returns the `/me` shape.
+pub async fn profile_update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<ProfileUpdateRequest>,
+) -> Result<Json<MeResponse>, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    let identity_id = match (&user.tenant, user.identity_id.as_deref()) {
+        (crate::tenancy::TenantSelection::Managed(_), Some(identity)) => identity.to_string(),
+        _ => {
+            return Err(AppError::new(
+                StatusCode::FORBIDDEN,
+                "profile_not_editable",
+                "This sign-in has no profile name to change. Ask the owner to rename the account.",
+            ));
+        }
+    };
+    let name = validate_profile_name(&body.display_name)?;
+    // One transaction on the session's lease-pinned pool: the qualified
+    // identity row and this shop's audit commit together.
+    let mut tx = pool.begin().await?;
+    crate::auth::credentials::acquire_credential_lock_tx(&mut tx, &identity_id).await?;
+    let prior: Option<String> = sqlx::query_scalar(
+        "SELECT display_name FROM kawave_control.identities
+         WHERE identity_id = $1 AND is_active FOR UPDATE",
+    )
+    .bind(&identity_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let prior = prior.ok_or_else(AppError::unauthenticated)?;
+    if prior != name {
+        sqlx::query(
+            "UPDATE kawave_control.identities SET display_name = $2 WHERE identity_id = $1",
+        )
+        .bind(&identity_id)
+        .bind(&name)
+        .execute(&mut *tx)
+        .await?;
+        // The name is not secret, but only its length is recorded.
+        sqlx::query(
+            "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+             VALUES ($1, $2, 'identity.profile_update', 'identity', $3, $4)",
+        )
+        .bind(crate::ids::new_id())
+        .bind(&user.id)
+        .bind(&identity_id)
+        .bind(serde_json::json!({
+            "business_id": user.business_id,
+            "display_name_length": name.chars().count(),
+        }))
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(me_response(&state, user).await?))
 }
 
 #[derive(Debug, Serialize)]
@@ -604,9 +695,14 @@ pub async fn switch_business_route(
         username: email.clone(),
         business_context: crate::auth::business_context::BusinessContext::managed(&switched.meta),
         role: Role::parse(switched.meta.canonical_role.domain_alias())?,
-        capabilities: crate::auth::capabilities::Capability::for_role(Role::parse(
-            switched.meta.canonical_role.domain_alias(),
-        )?),
+        capabilities: crate::auth::capabilities::Capability::effective_for(
+            Role::parse(switched.meta.canonical_role.domain_alias())?,
+            &crate::domain::staff_permissions::load_overrides(
+                lease.pool(),
+                &switched.meta.actor_user_id,
+            )
+            .await?,
+        ),
         identity: IdentityMeta {
             kind: "managed",
             email: Some(email),

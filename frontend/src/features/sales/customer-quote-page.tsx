@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { WorkspaceTitle } from "@/components/workspace-heading"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
@@ -118,7 +119,7 @@ function BusinessIdentity({
           className="mb-2 h-auto max-h-16 w-auto max-w-48 self-start object-contain"
         />
       ) : null}
-      <p className="font-heading text-lg font-semibold break-words" dir="auto">
+      <p className="text-lg font-medium break-words" dir="auto">
         {business.display_name}
       </p>
       {business.legal_name && business.legal_name !== business.display_name ? (
@@ -350,7 +351,7 @@ export function CustomerQuotePage({
   )
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10">
+    <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 px-4 py-6 sm:px-6">
       <meta name="referrer" content="no-referrer" />
       <header className="flex min-w-0 flex-col gap-4">
         {quote ? (
@@ -359,7 +360,7 @@ export function CustomerQuotePage({
             logoSrc={logoSrc}
           />
         ) : null}
-        <h1 className="font-heading text-2xl font-semibold">Review quote</h1>
+        <WorkspaceTitle>Review quote</WorkspaceTitle>
       </header>
       {receipt ? (
         <Alert>

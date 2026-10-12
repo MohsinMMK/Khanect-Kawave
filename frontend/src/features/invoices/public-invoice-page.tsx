@@ -9,6 +9,7 @@ import { MoneyText } from "@/components/money-text"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { WorkspaceTitle } from "@/components/workspace-heading"
 import { CustomerInvoice } from "@/features/documents/customer-invoice"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { downloadPublicInvoicePdf, fetchPublicInvoiceLogo } from "@/lib/api"
@@ -77,10 +78,7 @@ function BusinessIdentity({ issuer }: { issuer: DocumentIdentity }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {issuer.name ? (
-        <p
-          className="font-heading text-lg font-semibold break-words"
-          dir="auto"
-        >
+        <p className="text-lg font-medium break-words" dir="auto">
           {issuer.name}
         </p>
       ) : null}
@@ -262,13 +260,13 @@ export function PublicInvoicePage({
   const printPaper = invoice ? publicPrintPaper(invoice) : "a4"
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10">
+    <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-6 px-4 py-6 sm:px-6">
       <meta name="referrer" content="no-referrer" />
       <header className="flex min-w-0 flex-col gap-4">
         {invoice ? (
           <BusinessIdentity issuer={invoice.render_document.issuer} />
         ) : null}
-        <h1 className="font-heading text-2xl font-semibold">
+        <WorkspaceTitle>
           {invoice ? (
             <>
               Invoice <bdi>{invoice.document_number}</bdi>
@@ -276,7 +274,7 @@ export function PublicInvoicePage({
           ) : (
             "Invoice"
           )}
-        </h1>
+        </WorkspaceTitle>
       </header>
       {unavailable ? (
         <Alert>

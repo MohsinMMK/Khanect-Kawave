@@ -22,6 +22,7 @@ import { Route as AppAccountingRouteImport } from './routes/_app/accounting'
 import { Route as AppAdjustmentsRouteImport } from './routes/_app/adjustments'
 import { Route as AppCatalogRouteImport } from './routes/_app/catalog'
 import { Route as AppCheckRouteImport } from './routes/_app/check'
+import { Route as AppCustomersRouteImport } from './routes/_app/customers'
 import { Route as AppLotsRouteImport } from './routes/_app/lots'
 import { Route as AppMoneyRouteImport } from './routes/_app/money'
 import { Route as AppPurchaseOrdersRouteImport } from './routes/_app/purchase-orders'
@@ -30,9 +31,9 @@ import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppSalesRouteImport } from './routes/_app/sales'
 import { Route as AppSalesPlanningRouteImport } from './routes/_app/sales-planning'
 import { Route as AppSellRouteImport } from './routes/_app/sell'
-import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppStockMovementsRouteImport } from './routes/_app/stock-movements'
 import { Route as AppStocktakesRouteImport } from './routes/_app/stocktakes'
+import { Route as AppSuppliersRouteImport } from './routes/_app/suppliers'
 import { Route as AppTradeInsRouteImport } from './routes/_app/trade-ins'
 import { Route as AppTransfersRouteImport } from './routes/_app/transfers'
 import { Route as AppWarrantiesRouteImport } from './routes/_app/warranties'
@@ -46,6 +47,8 @@ import { Route as AppPartiesPartyIdRouteImport } from './routes/_app/parties/$pa
 import { Route as AppQuotesIndexRouteImport } from './routes/_app/quotes/index'
 import { Route as AppQuotesWorkIdRouteImport } from './routes/_app/quotes/$workId'
 import { Route as AppQuotesNewRouteImport } from './routes/_app/quotes/new'
+import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
+import { Route as AppSettingsSectionRouteImport } from './routes/_app/settings/$section'
 import { Route as IBusinessIdInvoiceIdRouteImport } from './routes/i.$businessId.$invoiceId'
 import { Route as QuotesBusinessIdQuoteIdRouteImport } from './routes/quotes.$businessId.$quoteId'
 import { Route as AppInvoicesDraftsDraftIdRouteImport } from './routes/_app/invoices/drafts/$draftId'
@@ -114,6 +117,11 @@ const AppCheckRoute = AppCheckRouteImport.update({
   path: '/check',
   getParentRoute: () => AppRoute,
 } as any)
+const AppCustomersRoute = AppCustomersRouteImport.update({
+  id: '/customers',
+  path: '/customers',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppLotsRoute = AppLotsRouteImport.update({
   id: '/lots',
   path: '/lots',
@@ -154,11 +162,6 @@ const AppSellRoute = AppSellRouteImport.update({
   path: '/sell',
   getParentRoute: () => AppRoute,
 } as any)
-const AppSettingsRoute = AppSettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppStockMovementsRoute = AppStockMovementsRouteImport.update({
   id: '/stock-movements',
   path: '/stock-movements',
@@ -167,6 +170,11 @@ const AppStockMovementsRoute = AppStockMovementsRouteImport.update({
 const AppStocktakesRoute = AppStocktakesRouteImport.update({
   id: '/stocktakes',
   path: '/stocktakes',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSuppliersRoute = AppSuppliersRouteImport.update({
+  id: '/suppliers',
+  path: '/suppliers',
   getParentRoute: () => AppRoute,
 } as any)
 const AppTradeInsRoute = AppTradeInsRouteImport.update({
@@ -234,6 +242,16 @@ const AppQuotesNewRoute = AppQuotesNewRouteImport.update({
   path: '/quotes/new',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
+  id: '/settings/',
+  path: '/settings/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsSectionRoute = AppSettingsSectionRouteImport.update({
+  id: '/settings/$section',
+  path: '/settings/$section',
+  getParentRoute: () => AppRoute,
+} as any)
 const IBusinessIdInvoiceIdRoute = IBusinessIdInvoiceIdRouteImport.update({
   id: '/i/$businessId/$invoiceId',
   path: '/i/$businessId/$invoiceId',
@@ -264,6 +282,7 @@ export interface FileRoutesByFullPath {
   '/adjustments': typeof AppAdjustmentsRoute
   '/catalog': typeof AppCatalogRoute
   '/check': typeof AppCheckRoute
+  '/customers': typeof AppCustomersRoute
   '/lots': typeof AppLotsRoute
   '/money': typeof AppMoneyRoute
   '/purchase-orders': typeof AppPurchaseOrdersRoute
@@ -272,9 +291,9 @@ export interface FileRoutesByFullPath {
   '/sales': typeof AppSalesRoute
   '/sales-planning': typeof AppSalesPlanningRoute
   '/sell': typeof AppSellRoute
-  '/settings': typeof AppSettingsRoute
   '/stock-movements': typeof AppStockMovementsRoute
   '/stocktakes': typeof AppStocktakesRoute
+  '/suppliers': typeof AppSuppliersRoute
   '/trade-ins': typeof AppTradeInsRoute
   '/transfers': typeof AppTransfersRoute
   '/warranties': typeof AppWarrantiesRoute
@@ -284,12 +303,14 @@ export interface FileRoutesByFullPath {
   '/parties/$partyId': typeof AppPartiesPartyIdRoute
   '/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/quotes/new': typeof AppQuotesNewRoute
+  '/settings/$section': typeof AppSettingsSectionRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/devices/': typeof AppDevicesIndexRoute
   '/invoices/': typeof AppInvoicesIndexRoute
   '/parties/': typeof AppPartiesIndexRoute
   '/quotes/': typeof AppQuotesIndexRoute
+  '/settings/': typeof AppSettingsIndexRoute
   '/invoices/drafts/$draftId': typeof AppInvoicesDraftsDraftIdRoute
 }
 export interface FileRoutesByTo {
@@ -304,6 +325,7 @@ export interface FileRoutesByTo {
   '/adjustments': typeof AppAdjustmentsRoute
   '/catalog': typeof AppCatalogRoute
   '/check': typeof AppCheckRoute
+  '/customers': typeof AppCustomersRoute
   '/lots': typeof AppLotsRoute
   '/money': typeof AppMoneyRoute
   '/purchase-orders': typeof AppPurchaseOrdersRoute
@@ -312,9 +334,9 @@ export interface FileRoutesByTo {
   '/sales': typeof AppSalesRoute
   '/sales-planning': typeof AppSalesPlanningRoute
   '/sell': typeof AppSellRoute
-  '/settings': typeof AppSettingsRoute
   '/stock-movements': typeof AppStockMovementsRoute
   '/stocktakes': typeof AppStocktakesRoute
+  '/suppliers': typeof AppSuppliersRoute
   '/trade-ins': typeof AppTradeInsRoute
   '/transfers': typeof AppTransfersRoute
   '/warranties': typeof AppWarrantiesRoute
@@ -325,12 +347,14 @@ export interface FileRoutesByTo {
   '/parties/$partyId': typeof AppPartiesPartyIdRoute
   '/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/quotes/new': typeof AppQuotesNewRoute
+  '/settings/$section': typeof AppSettingsSectionRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/devices': typeof AppDevicesIndexRoute
   '/invoices': typeof AppInvoicesIndexRoute
   '/parties': typeof AppPartiesIndexRoute
   '/quotes': typeof AppQuotesIndexRoute
+  '/settings': typeof AppSettingsIndexRoute
   '/invoices/drafts/$draftId': typeof AppInvoicesDraftsDraftIdRoute
 }
 export interface FileRoutesById {
@@ -347,6 +371,7 @@ export interface FileRoutesById {
   '/_app/adjustments': typeof AppAdjustmentsRoute
   '/_app/catalog': typeof AppCatalogRoute
   '/_app/check': typeof AppCheckRoute
+  '/_app/customers': typeof AppCustomersRoute
   '/_app/lots': typeof AppLotsRoute
   '/_app/money': typeof AppMoneyRoute
   '/_app/purchase-orders': typeof AppPurchaseOrdersRoute
@@ -355,9 +380,9 @@ export interface FileRoutesById {
   '/_app/sales': typeof AppSalesRoute
   '/_app/sales-planning': typeof AppSalesPlanningRoute
   '/_app/sell': typeof AppSellRoute
-  '/_app/settings': typeof AppSettingsRoute
   '/_app/stock-movements': typeof AppStockMovementsRoute
   '/_app/stocktakes': typeof AppStocktakesRoute
+  '/_app/suppliers': typeof AppSuppliersRoute
   '/_app/trade-ins': typeof AppTradeInsRoute
   '/_app/transfers': typeof AppTransfersRoute
   '/_app/warranties': typeof AppWarrantiesRoute
@@ -368,12 +393,14 @@ export interface FileRoutesById {
   '/_app/parties/$partyId': typeof AppPartiesPartyIdRoute
   '/_app/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/_app/quotes/new': typeof AppQuotesNewRoute
+  '/_app/settings/$section': typeof AppSettingsSectionRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/_app/devices/': typeof AppDevicesIndexRoute
   '/_app/invoices/': typeof AppInvoicesIndexRoute
   '/_app/parties/': typeof AppPartiesIndexRoute
   '/_app/quotes/': typeof AppQuotesIndexRoute
+  '/_app/settings/': typeof AppSettingsIndexRoute
   '/_app/invoices/drafts/$draftId': typeof AppInvoicesDraftsDraftIdRoute
 }
 export interface FileRouteTypes {
@@ -391,6 +418,7 @@ export interface FileRouteTypes {
     | '/adjustments'
     | '/catalog'
     | '/check'
+    | '/customers'
     | '/lots'
     | '/money'
     | '/purchase-orders'
@@ -399,9 +427,9 @@ export interface FileRouteTypes {
     | '/sales'
     | '/sales-planning'
     | '/sell'
-    | '/settings'
     | '/stock-movements'
     | '/stocktakes'
+    | '/suppliers'
     | '/trade-ins'
     | '/transfers'
     | '/warranties'
@@ -411,12 +439,14 @@ export interface FileRouteTypes {
     | '/parties/$partyId'
     | '/quotes/$workId'
     | '/quotes/new'
+    | '/settings/$section'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
     | '/devices/'
     | '/invoices/'
     | '/parties/'
     | '/quotes/'
+    | '/settings/'
     | '/invoices/drafts/$draftId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -431,6 +461,7 @@ export interface FileRouteTypes {
     | '/adjustments'
     | '/catalog'
     | '/check'
+    | '/customers'
     | '/lots'
     | '/money'
     | '/purchase-orders'
@@ -439,9 +470,9 @@ export interface FileRouteTypes {
     | '/sales'
     | '/sales-planning'
     | '/sell'
-    | '/settings'
     | '/stock-movements'
     | '/stocktakes'
+    | '/suppliers'
     | '/trade-ins'
     | '/transfers'
     | '/warranties'
@@ -452,12 +483,14 @@ export interface FileRouteTypes {
     | '/parties/$partyId'
     | '/quotes/$workId'
     | '/quotes/new'
+    | '/settings/$section'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
     | '/devices'
     | '/invoices'
     | '/parties'
     | '/quotes'
+    | '/settings'
     | '/invoices/drafts/$draftId'
   id:
     | '__root__'
@@ -473,6 +506,7 @@ export interface FileRouteTypes {
     | '/_app/adjustments'
     | '/_app/catalog'
     | '/_app/check'
+    | '/_app/customers'
     | '/_app/lots'
     | '/_app/money'
     | '/_app/purchase-orders'
@@ -481,9 +515,9 @@ export interface FileRouteTypes {
     | '/_app/sales'
     | '/_app/sales-planning'
     | '/_app/sell'
-    | '/_app/settings'
     | '/_app/stock-movements'
     | '/_app/stocktakes'
+    | '/_app/suppliers'
     | '/_app/trade-ins'
     | '/_app/transfers'
     | '/_app/warranties'
@@ -494,12 +528,14 @@ export interface FileRouteTypes {
     | '/_app/parties/$partyId'
     | '/_app/quotes/$workId'
     | '/_app/quotes/new'
+    | '/_app/settings/$section'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
     | '/_app/devices/'
     | '/_app/invoices/'
     | '/_app/parties/'
     | '/_app/quotes/'
+    | '/_app/settings/'
     | '/_app/invoices/drafts/$draftId'
   fileRoutesById: FileRoutesById
 }
@@ -609,6 +645,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCheckRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/customers': {
+      id: '/_app/customers'
+      path: '/customers'
+      fullPath: '/customers'
+      preLoaderRoute: typeof AppCustomersRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/lots': {
       id: '/_app/lots'
       path: '/lots'
@@ -665,13 +708,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSellRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/settings': {
-      id: '/_app/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof AppSettingsRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/stock-movements': {
       id: '/_app/stock-movements'
       path: '/stock-movements'
@@ -684,6 +720,13 @@ declare module '@tanstack/react-router' {
       path: '/stocktakes'
       fullPath: '/stocktakes'
       preLoaderRoute: typeof AppStocktakesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/suppliers': {
+      id: '/_app/suppliers'
+      path: '/suppliers'
+      fullPath: '/suppliers'
+      preLoaderRoute: typeof AppSuppliersRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/trade-ins': {
@@ -777,6 +820,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppQuotesNewRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings/': {
+      id: '/_app/settings/'
+      path: '/settings'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof AppSettingsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/$section': {
+      id: '/_app/settings/$section'
+      path: '/settings/$section'
+      fullPath: '/settings/$section'
+      preLoaderRoute: typeof AppSettingsSectionRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/i/$businessId/$invoiceId': {
       id: '/i/$businessId/$invoiceId'
       path: '/i/$businessId/$invoiceId'
@@ -806,6 +863,7 @@ interface AppRouteChildren {
   AppAdjustmentsRoute: typeof AppAdjustmentsRoute
   AppCatalogRoute: typeof AppCatalogRoute
   AppCheckRoute: typeof AppCheckRoute
+  AppCustomersRoute: typeof AppCustomersRoute
   AppLotsRoute: typeof AppLotsRoute
   AppMoneyRoute: typeof AppMoneyRoute
   AppPurchaseOrdersRoute: typeof AppPurchaseOrdersRoute
@@ -814,9 +872,9 @@ interface AppRouteChildren {
   AppSalesRoute: typeof AppSalesRoute
   AppSalesPlanningRoute: typeof AppSalesPlanningRoute
   AppSellRoute: typeof AppSellRoute
-  AppSettingsRoute: typeof AppSettingsRoute
   AppStockMovementsRoute: typeof AppStockMovementsRoute
   AppStocktakesRoute: typeof AppStocktakesRoute
+  AppSuppliersRoute: typeof AppSuppliersRoute
   AppTradeInsRoute: typeof AppTradeInsRoute
   AppTransfersRoute: typeof AppTransfersRoute
   AppWarrantiesRoute: typeof AppWarrantiesRoute
@@ -827,10 +885,12 @@ interface AppRouteChildren {
   AppPartiesPartyIdRoute: typeof AppPartiesPartyIdRoute
   AppQuotesWorkIdRoute: typeof AppQuotesWorkIdRoute
   AppQuotesNewRoute: typeof AppQuotesNewRoute
+  AppSettingsSectionRoute: typeof AppSettingsSectionRoute
   AppDevicesIndexRoute: typeof AppDevicesIndexRoute
   AppInvoicesIndexRoute: typeof AppInvoicesIndexRoute
   AppPartiesIndexRoute: typeof AppPartiesIndexRoute
   AppQuotesIndexRoute: typeof AppQuotesIndexRoute
+  AppSettingsIndexRoute: typeof AppSettingsIndexRoute
   AppInvoicesDraftsDraftIdRoute: typeof AppInvoicesDraftsDraftIdRoute
 }
 
@@ -839,6 +899,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAdjustmentsRoute: AppAdjustmentsRoute,
   AppCatalogRoute: AppCatalogRoute,
   AppCheckRoute: AppCheckRoute,
+  AppCustomersRoute: AppCustomersRoute,
   AppLotsRoute: AppLotsRoute,
   AppMoneyRoute: AppMoneyRoute,
   AppPurchaseOrdersRoute: AppPurchaseOrdersRoute,
@@ -847,9 +908,9 @@ const AppRouteChildren: AppRouteChildren = {
   AppSalesRoute: AppSalesRoute,
   AppSalesPlanningRoute: AppSalesPlanningRoute,
   AppSellRoute: AppSellRoute,
-  AppSettingsRoute: AppSettingsRoute,
   AppStockMovementsRoute: AppStockMovementsRoute,
   AppStocktakesRoute: AppStocktakesRoute,
+  AppSuppliersRoute: AppSuppliersRoute,
   AppTradeInsRoute: AppTradeInsRoute,
   AppTransfersRoute: AppTransfersRoute,
   AppWarrantiesRoute: AppWarrantiesRoute,
@@ -860,10 +921,12 @@ const AppRouteChildren: AppRouteChildren = {
   AppPartiesPartyIdRoute: AppPartiesPartyIdRoute,
   AppQuotesWorkIdRoute: AppQuotesWorkIdRoute,
   AppQuotesNewRoute: AppQuotesNewRoute,
+  AppSettingsSectionRoute: AppSettingsSectionRoute,
   AppDevicesIndexRoute: AppDevicesIndexRoute,
   AppInvoicesIndexRoute: AppInvoicesIndexRoute,
   AppPartiesIndexRoute: AppPartiesIndexRoute,
   AppQuotesIndexRoute: AppQuotesIndexRoute,
+  AppSettingsIndexRoute: AppSettingsIndexRoute,
   AppInvoicesDraftsDraftIdRoute: AppInvoicesDraftsDraftIdRoute,
 }
 

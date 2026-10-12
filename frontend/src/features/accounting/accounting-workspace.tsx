@@ -13,6 +13,8 @@ import {
   Invoice01Icon,
 } from "@hugeicons/core-free-icons"
 import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
+import { RecordPanel } from "@/components/ui/record-panel"
+import { SectionTitle } from "@/components/workspace-heading"
 import { PermissionAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import {
@@ -110,7 +112,7 @@ export function AccountingWorkspace({
         <PermissionAlert action="view reports or post journals" />
       ) : selected ? (
         <section
-          className="flex min-w-0 flex-col gap-5"
+          className="flex min-w-0 flex-col gap-6"
           aria-labelledby="accounting-action-title"
         >
           <header className="flex items-center gap-3">
@@ -132,13 +134,13 @@ export function AccountingWorkspace({
                 aria-hidden="true"
               />
             </Button>
-            <h2
+            <SectionTitle
               id="accounting-action-title"
               tabIndex={-1}
-              className="font-heading text-xl font-semibold outline-none"
+              className="outline-none"
             >
               {report ? "Financial reports" : title}
-            </h2>
+            </SectionTitle>
           </header>
           {report ? <ReportsPanel /> : null}
           {selected === "periods" ? (
@@ -160,7 +162,7 @@ export function AccountingWorkspace({
       ) : (
         <section
           aria-label="Accounting actions"
-          className="flex min-w-0 flex-col gap-5"
+          className="flex min-w-0 flex-col gap-6"
         >
           <SearchField
             type="search"
@@ -175,12 +177,10 @@ export function AccountingWorkspace({
               <section
                 key={group.title}
                 aria-label={group.title}
-                className="p-3 sm:p-5"
+                className="p-3 sm:p-4"
               >
-                <h2 className="mb-2 font-heading text-lg font-semibold">
-                  {group.title}
-                </h2>
-                <div className="rounded-2xl bg-muted/50">
+                <SectionTitle className="mb-2">{group.title}</SectionTitle>
+                <RecordPanel variant="muted" className="overflow-visible">
                   <ItemGroup role="list">
                     {group.actions.map((action) => (
                       <div key={action.id} role="listitem">
@@ -212,7 +212,7 @@ export function AccountingWorkspace({
                       </div>
                     ))}
                   </ItemGroup>
-                </div>
+                </RecordPanel>
               </section>
             ))}
             {!visibleGroups.length ? (

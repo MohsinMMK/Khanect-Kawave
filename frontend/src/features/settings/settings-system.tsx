@@ -1,13 +1,20 @@
-import { RecordPanel } from "@/components/ui/record-panel"
 import { ArrowUpRight01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Link } from "@tanstack/react-router"
 
+import { SettingsGroup, SettingsRow } from "@/components/settings-rows"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import { useT, type Translate } from "@/lib/i18n/i18n"
 import type { ShopSettings } from "@/lib/types"
 import { SectionHeader } from "./settings-chrome"
 
+/** Readable fallback for stored status values the screen has no wording for. */
 function formatStatusLabel(value: string): string {
   const readableValue = value.replaceAll("_", " ")
   return readableValue.charAt(0).toUpperCase() + readableValue.slice(1)
@@ -17,110 +24,105 @@ function formatStatusLabel(value: string): string {
  * The stored cost policy status is an internal marker, so staff read the cost
  * method instead. Per-location moving average is the approved quantity policy.
  */
-function accessoryValuation(settings: ShopSettings): {
+function accessoryValuation(
+  settings: ShopSettings,
+  t: Translate
+): {
   label: string
   description: string
 } {
   if (settings.accessory_cost_method === "moving_weighted_average")
     return {
-      label: "Average cost",
-      description:
-        "Accessories are costed at the average price paid for the stock on hand at each location.",
+      label: t("settings.system.averageCost"),
+      description: t("settings.system.averageCostHelp"),
     }
   const method = formatStatusLabel(settings.accessory_cost_method)
-  return { label: method, description: "Accessories are costed this way." }
+  return { label: method, description: t("settings.system.otherCostHelp") }
 }
 
 export function SystemSection({ settings }: { settings: ShopSettings }) {
+  const t = useT()
   const taxLabel = settings.tax_applied
-    ? "Applied"
+    ? t("settings.system.taxApplied")
     : settings.tax_configured
       ? formatStatusLabel(settings.tax_status)
-      : "Not applied"
+      : t("settings.system.taxNotApplied")
   const taxDescription = settings.tax_applied
-    ? "Sales currently use the tax setting."
+    ? t("settings.system.taxAppliedHelp")
     : settings.tax_configured
-      ? "Tax is set up, but sales are currently saved without tax."
-      : "Tax is not set up. Sales are currently saved without tax."
-  const valuation = accessoryValuation(settings)
+      ? t("settings.system.taxConfiguredHelp")
+      : t("settings.system.taxNotSetUpHelp")
+  const valuation = accessoryValuation(settings, t)
 
   return (
     <section
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-6"
       aria-labelledby="system-heading"
     >
       <SectionHeader
         id="system-heading"
-        title="About & checks"
-        description="Tax, stock cost method and technical checks."
+        title={t("settings.section.system")}
+        description={t("settings.system.description")}
       />
-      <RecordPanel>
-        <section className="px-4 py-3" aria-labelledby="tax-heading">
-          <h3 id="tax-heading" className="font-medium">
-            Tax
-          </h3>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <Badge variant="outline">{taxLabel}</Badge>
-            <p dir="ltr" className="text-sm text-muted-foreground">
-              {taxDescription}
-            </p>
-          </div>
-          <details className="mt-3 border-t pt-3 text-sm">
-            <summary className="cursor-pointer font-medium underline-offset-4 hover:underline">
-              View details
-            </summary>
-            <p dir="ltr" className="mt-2 max-w-prose text-muted-foreground">
-              {settings.compliance_certified
-                ? "This tax setup is marked as certified."
-                : "This only shows your tax setting. It is not a tax certificate."}{" "}
-              {settings.not_legal_guidance
-                ? "It is not legal advice."
-                : "Check the tax rules with your adviser."}
-            </p>
-          </details>
-        </section>
-        <section
-          className="border-t px-4 py-3"
-          aria-labelledby="valuation-heading"
+      <SettingsGroup title={t("settings.system.aboutGroup")}>
+        <SettingsRow
+          label={t("settings.system.tax")}
+          description={taxDescription}
         >
-          <h3 id="valuation-heading" className="font-medium">
-            Stock cost method
-          </h3>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Collapsible>
+            <div className="flex flex-col items-start gap-1">
+              <Badge variant="outline">{taxLabel}</Badge>
+              <CollapsibleTrigger
+                render={
+                  <Button type="button" variant="link" size="text-link" />
+                }
+              >
+                {t("settings.system.viewDetails")}
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <p className="max-w-prose text-sm text-muted-foreground">
+                  {settings.compliance_certified
+                    ? t("settings.system.certified")
+                    : t("settings.system.notCertificate")}{" "}
+                  {settings.not_legal_guidance
+                    ? t("settings.system.notLegalAdvice")
+                    : t("settings.system.checkAdviser")}
+                </p>
+              </CollapsibleContent>
+            </div>
+          </Collapsible>
+        </SettingsRow>
+        <SettingsRow
+          label={t("settings.system.costMethod")}
+          description={valuation.description}
+        >
+          <div>
             <Badge variant="secondary" className="whitespace-normal">
               {valuation.label}
             </Badge>
-            <p dir="ltr" className="text-sm text-muted-foreground">
-              {valuation.description}
-            </p>
           </div>
-        </section>
-        <section
-          className="flex flex-col gap-3 border-t px-4 py-3 @lg/settings:flex-row @lg/settings:items-center @lg/settings:justify-between"
-          aria-labelledby="checks-heading"
+        </SettingsRow>
+        <SettingsRow
+          label={t("settings.system.checks")}
+          description={t("settings.system.checksHelp")}
         >
           <div>
-            <h3 id="checks-heading" className="font-medium">
-              Technical checks
-            </h3>
-            <p dir="ltr" className="mt-1 text-sm text-muted-foreground">
-              Open the checks that help find problems.
-            </p>
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={<Link to="/check" />}
+            >
+              <HugeiconsIcon
+                icon={ArrowUpRight01Icon}
+                data-icon="inline-start"
+                className="rtl:-scale-x-100"
+                aria-hidden="true"
+              />
+              {t("settings.system.openChecks")}
+            </Button>
           </div>
-          <Button
-            variant="outline"
-            nativeButton={false}
-            render={<Link to="/check" />}
-          >
-            <HugeiconsIcon
-              icon={ArrowUpRight01Icon}
-              data-icon="inline-start"
-              aria-hidden="true"
-            />
-            Open technical checks
-          </Button>
-        </section>
-      </RecordPanel>
+        </SettingsRow>
+      </SettingsGroup>
     </section>
   )
 }

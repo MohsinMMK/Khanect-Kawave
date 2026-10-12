@@ -5,6 +5,7 @@ import { Moon02Icon, Sun01Icon } from "@hugeicons/core-free-icons"
 
 import { Button } from "@/components/ui/button"
 import { useTheme } from "@/components/theme-provider"
+import { WorkspaceTitle } from "@/components/workspace-heading"
 
 export function AuthLayout({
   title,
@@ -24,12 +25,12 @@ export function AuthLayout({
       <aside className="hidden flex-col justify-between gap-8 bg-muted px-12 py-10 lg:col-span-2 lg:flex">
         <Link
           to="/login"
-          className="w-fit font-heading text-lg font-semibold tracking-tight outline-offset-4"
+          className="w-fit font-heading text-lg font-medium tracking-tight outline-offset-4"
         >
           Khanect Kawave
         </Link>
         <div className="flex flex-col gap-6 py-12">
-          <p className="max-w-sm font-heading text-4xl leading-tight font-semibold tracking-tight">
+          <p className="max-w-sm font-heading text-3xl font-medium tracking-tight">
             Your shop.
             <br />
             Your next chapter.
@@ -44,7 +45,7 @@ export function AuthLayout({
         <div className="flex items-center justify-between gap-2 lg:justify-end lg:gap-3">
           <Link
             to="/login"
-            className="min-w-0 font-heading text-sm font-semibold tracking-tight outline-offset-4 sm:text-lg lg:hidden"
+            className="min-w-0 font-heading text-sm font-medium tracking-tight outline-offset-4 sm:text-lg lg:hidden"
           >
             Khanect Kawave
           </Link>
@@ -69,9 +70,7 @@ export function AuthLayout({
         {/* Top-aligned account column: tab panels/errors grow downward, never recenter heading or tabs. */}
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col gap-6 pt-10 pb-8 sm:pt-12 lg:pt-16">
           <div className="flex flex-col gap-2">
-            <h1 className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
-              {title}
-            </h1>
+            <WorkspaceTitle>{title}</WorkspaceTitle>
             <p className="text-sm text-muted-foreground">{description}</p>
           </div>
           {children}

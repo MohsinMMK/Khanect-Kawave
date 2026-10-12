@@ -1,25 +1,500 @@
-import { useBusinessAction } from "@/lib/use-business-action"
-import { RecordPanel } from "@/components/ui/record-panel"
+import {
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type FormEvent,
+  type ReactNode,
+} from "react"
+import { flushSync } from "react-dom"
 import { useQueryClient } from "@tanstack/react-query"
-import { useEffect, useRef, useState } from "react"
+import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 
-import { ErrorAlert } from "@/components/query-state"
-import { Button } from "@/components/ui/button"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { settingsRegionOf } from "@/components/settings-region"
+import {
+  SettingsGroup,
+  SettingsRow,
+  SettingsSaveBar,
+} from "@/components/settings-rows"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { patchSettings } from "@/lib/api"
+import { Textarea } from "@/components/ui/textarea"
+import { fetchSettings, patchSettings } from "@/lib/api"
+import { ApiRequestError } from "@/lib/http"
+import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 import type { ShopSettings } from "@/lib/types"
+import { useBusinessAction } from "@/lib/use-business-action"
 
-import { useReportSettingsDirty } from "./settings-dirty"
+import { DocumentSettingsPreview } from "./document-settings-preview"
+import { sampleDocumentSource } from "./sample-documents"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
-import { errorMessage, shopNameError } from "./settings-model"
+import { useReportSettingsDirty } from "./settings-dirty"
+import { shopNameError } from "./settings-model"
+import { ShopLogoRow } from "./shop-logo-card"
+
+export type ProfileFieldKey =
+  | "shop_name"
+  | "business_address"
+  | "business_phone"
+  | "business_email"
+export type ProfileFieldsPatch = Partial<Record<ProfileFieldKey, string>>
 
 /**
- * Legacy Settings › Shop: the shop name edits inline in its own card with a
- * scoped Save. No sheet opens for this single value.
+ * How Shop profile saves. Legacy and managed shops differ only here; the
+ * rows, their states and the layout are shared.
+ */
+export type ShopProfileSaver = {
+  /**
+   * One save of exactly these changed fields. Calling the returned function
+   * again repeats the identical request (same body, same request key).
+   */
+  prepare: (changed: ProfileFieldsPatch) => () => Promise<ShopSettings>
+  /** True when repeating an uncertain save is safe because the server replays it. */
+  retriesUncertain: boolean
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const PROFILE_FIELDS: readonly ProfileFieldKey[] = [
+  "shop_name",
+  "business_address",
+  "business_phone",
+  "business_email",
+]
+
+function profileValues(
+  settings: ShopSettings
+): Record<ProfileFieldKey, string> {
+  return {
+    shop_name: settings.shop_name,
+    business_address: settings.business_address ?? "",
+    business_phone: settings.business_phone ?? "",
+    business_email: settings.business_email ?? "",
+  }
+}
+
+function isUncertain(error: unknown): boolean {
+  return (
+    !(error instanceof ApiRequestError) ||
+    error.status === 0 ||
+    error.status >= 500
+  )
+}
+
+/** The page title and description, shared by every Shop profile state. */
+export function ShopProfileFrame({ children }: { children?: ReactNode }) {
+  const t = useT()
+  return (
+    <section
+      className="flex min-w-0 flex-col gap-6"
+      aria-labelledby="shop-heading"
+    >
+      <SectionHeader
+        id="shop-heading"
+        title={t("settings.section.shop")}
+        description={t("settings.shop.description")}
+      />
+      {children}
+    </section>
+  )
+}
+
+/**
+ * Settings › Shop profile: the one home for what prints on every invoice,
+ * quote and receipt. The logo acts at once; name and contact details save
+ * together through the page's save bar, which sends only the changed
+ * fields. Below them, the top of a real example invoice shows the result,
+ * unsaved edits included.
+ */
+export function ShopProfile({
+  saved,
+  canEdit,
+  saver,
+  onLogoSaved,
+  reload,
+}: {
+  saved: ShopSettings
+  canEdit: boolean
+  saver: ShopProfileSaver
+  onLogoSaved: (result: ShopSettings) => void
+  /** Loads the latest saved settings into `saved` after a version conflict. */
+  reload: () => Promise<unknown>
+}) {
+  const t = useT()
+  const formId = useId()
+  const baseId = useId()
+  const savedValues = profileValues(saved)
+  const [draft, setDraft] = useState(() => profileValues(saved))
+  // The saved values the draft was compared with. When newer ones arrive (a
+  // reload after a conflict, from either the rows or the logo), untouched
+  // fields take them, so saving again never reverts someone else's change.
+  const [base, setBase] = useState(savedValues)
+  if (PROFILE_FIELDS.some((key) => base[key] !== savedValues[key])) {
+    setBase(savedValues)
+    setDraft((current) => {
+      const next = { ...current }
+      for (const key of PROFILE_FIELDS)
+        if (current[key] === base[key]) next[key] = savedValues[key]
+      return next
+    })
+  }
+  const [submitErrors, setSubmitErrors] = useState<Record<string, string>>({})
+  const [error, setError] = useState<unknown>(null)
+  const [conflict, setConflict] = useState(false)
+  const [retained, setRetained] = useState<{
+    attempt: () => Promise<ShopSettings>
+    count: number
+  } | null>(null)
+  const [notice, setNotice] = useState<"" | "saved" | "reloaded">("")
+  const [pending, setPending] = useState(false)
+  const [reloading, setReloading] = useState(false)
+  const [region, setRegion] = useState<string | null>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const noticeRef = useRef<HTMLParagraphElement>(null)
+
+  const changed = PROFILE_FIELDS.filter(
+    (key) => draft[key] !== savedValues[key]
+  )
+  // A retained uncertain save is unsaved work even when a reload made the
+  // draft match the saved values, so it keeps the bar and the leave guard.
+  const count = canEdit ? (retained?.count ?? changed.length) : 0
+  useReportSettingsDirty("shop-profile", count > 0)
+
+  // The model owns the name rule; only its message is chosen here.
+  const nameError =
+    shopNameError(draft.shop_name) !== undefined
+      ? draft.shop_name.trim()
+        ? t("settings.shop.name.tooLong")
+        : t("settings.shop.name.required")
+      : undefined
+  const errors: Record<string, string | undefined> = {
+    ...submitErrors,
+    ...(nameError ? { shop_name: nameError } : {}),
+  }
+
+  const source = useMemo(
+    () => sampleDocumentSource(saved, { profile: draft }),
+    [saved, draft]
+  )
+
+  function change(key: ProfileFieldKey, value: string) {
+    setDraft((current) => ({ ...current, [key]: value }))
+    setSubmitErrors((current) => ({ ...current, [key]: "" }))
+    setNotice("")
+    if (!conflict && !retained) setError(null)
+  }
+
+  function discard() {
+    setDraft(profileValues(saved))
+    setSubmitErrors({})
+    setRetained(null)
+    setNotice("")
+    if (!conflict) setError(null)
+  }
+
+  function announce(next: "saved" | "reloaded") {
+    flushSync(() => setNotice(next))
+    noticeRef.current?.focus()
+  }
+
+  /** Validates and builds a new save, or returns null when there is none. */
+  function nextAttempt(): {
+    attempt: () => Promise<ShopSettings>
+    count: number
+  } | null {
+    const next: Record<string, string> = {}
+    const email = draft.business_email.trim()
+    if (email && !EMAIL_PATTERN.test(email))
+      next.business_email = t("settings.shop.contact.emailInvalid")
+    setSubmitErrors(next)
+    const first = nameError ? "shop_name" : Object.keys(next)[0]
+    if (first) {
+      formRef.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus()
+      return null
+    }
+    const patch: ProfileFieldsPatch = {}
+    for (const key of changed)
+      patch[key] =
+        key === "shop_name" || key === "business_email"
+          ? draft[key].trim()
+          : draft[key]
+    if (changed.length === 0) return null
+    return { attempt: saver.prepare(patch), count: changed.length }
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!canEdit || pending || conflict || reloading) return
+    // An uncertain save repeats its exact request before any validation or
+    // change detection, even when a reload made the draft match.
+    const next = retained ?? nextAttempt()
+    if (!next) return
+    setPending(true)
+    setError(null)
+    setNotice("")
+    try {
+      const result = await next.attempt()
+      setDraft(profileValues(result))
+      setRetained(null)
+      setSubmitErrors({})
+      announce("saved")
+      toast.success(t("settings.shop.savedToast"))
+    } catch (failure) {
+      setError(failure)
+      if (failure instanceof ApiRequestError && failure.status === 409) {
+        setConflict(true)
+        setRetained(null)
+      } else if (saver.retriesUncertain && isUncertain(failure)) {
+        setRetained(next)
+      }
+      if (failure instanceof ApiRequestError)
+        setSubmitErrors({ ...failure.fieldErrors })
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function reloadLatest() {
+    setReloading(true)
+    try {
+      await reload()
+      setConflict(false)
+      setError(null)
+      announce("reloaded")
+    } catch (failure) {
+      setError(failure)
+    } finally {
+      setReloading(false)
+    }
+  }
+
+  function followFocus(event: FocusEvent) {
+    setRegion(settingsRegionOf(event.target))
+  }
+
+  function leaveFocus(event: FocusEvent<HTMLElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+      setRegion(null)
+  }
+
+  const frozen = !canEdit || pending || reloading || retained !== null
+
+  function savedHint(key: ProfileFieldKey) {
+    if (notice !== "reloaded" || draft[key] === savedValues[key]) return null
+    return (
+      <FieldDescription className="break-words whitespace-pre-line" dir="auto">
+        {t("settings.shop.currentlySaved", {
+          value: savedValues[key] || t("settings.shop.notProvided"),
+        })}
+      </FieldDescription>
+    )
+  }
+
+  function contactRow(
+    key: Exclude<ProfileFieldKey, "shop_name">,
+    label: MessageKey,
+    type: "textarea" | "tel" | "email",
+    maxLength: number
+  ) {
+    return (
+      <SettingsRow
+        label={t(label)}
+        htmlFor={`${baseId}-${key}`}
+        control={type === "textarea" ? "wide" : "compact"}
+        highlight="shop-contact"
+        error={errors[key]}
+      >
+        {(control) => (
+          <>
+            {type === "textarea" ? (
+              <Textarea
+                {...control}
+                name={key}
+                value={draft[key]}
+                disabled={frozen}
+                maxLength={maxLength}
+                dir="auto"
+                onChange={(event) => change(key, event.target.value)}
+              />
+            ) : (
+              <Input
+                {...control}
+                name={key}
+                type={type}
+                value={draft[key]}
+                disabled={frozen}
+                maxLength={maxLength}
+                autoComplete="off"
+                // Phone numbers and emails read left to right in either language.
+                dir="ltr"
+                onChange={(event) => change(key, event.target.value)}
+              />
+            )}
+            {savedHint(key)}
+          </>
+        )}
+      </SettingsRow>
+    )
+  }
+
+  const saveError = conflict ? (
+    <>
+      {t("settings.shop.conflictRecovery")}{" "}
+      <Button
+        type="button"
+        variant="outline"
+        disabled={reloading}
+        onClick={() => void reloadLatest()}
+      >
+        {reloading ? <Spinner data-icon="inline-start" /> : null}
+        {t("settings.shop.loadLatest")}
+      </Button>
+    </>
+  ) : error ? (
+    [
+      `${t("settings.shop.notSaved")}.`,
+      retained
+        ? t("settings.shop.uncertainOutcome")
+        : error instanceof Error
+          ? error.message
+          : "",
+    ]
+      .filter(Boolean)
+      .join(" ")
+  ) : undefined
+
+  return (
+    <ShopProfileFrame>
+      {!canEdit ? (
+        <SettingsPermissionNotice>
+          {t("settings.shop.ownerOnly")}
+        </SettingsPermissionNotice>
+      ) : null}
+      <form
+        ref={formRef}
+        id={formId}
+        noValidate
+        aria-label={t("settings.shop.formLabel")}
+        onSubmit={(event) => void submit(event)}
+        onFocusCapture={followFocus}
+        onBlurCapture={leaveFocus}
+        className="flex min-w-0 flex-col gap-6"
+      >
+        <SettingsGroup title={t("settings.shop.identity.legend")}>
+          <ShopLogoRow
+            settings={saved}
+            canEdit={canEdit}
+            onSaved={onLogoSaved}
+            onReload={reload}
+          />
+          <SettingsRow
+            label={t("settings.shop.name.title")}
+            htmlFor={`${baseId}-shop_name`}
+            description={`${t("settings.shop.name.description")} ${t(
+              "settings.shop.name.hint"
+            )}`}
+            highlight="header"
+            error={errors.shop_name}
+          >
+            {(control) => (
+              <>
+                <Input
+                  {...control}
+                  name="shop_name"
+                  value={draft.shop_name}
+                  disabled={frozen}
+                  autoComplete="off"
+                  dir="auto"
+                  onChange={(event) => change("shop_name", event.target.value)}
+                />
+                {savedHint("shop_name")}
+              </>
+            )}
+          </SettingsRow>
+        </SettingsGroup>
+        <SettingsGroup
+          title={t("settings.shop.contact.title")}
+          description={`${t("settings.shop.contact.description")} ${t(
+            "settings.shop.contact.hint"
+          )}`}
+        >
+          {contactRow(
+            "business_address",
+            "settings.shop.contact.address",
+            "textarea",
+            2000
+          )}
+          {contactRow(
+            "business_phone",
+            "settings.shop.contact.phone",
+            "tel",
+            80
+          )}
+          {contactRow(
+            "business_email",
+            "settings.shop.contact.email",
+            "email",
+            254
+          )}
+        </SettingsGroup>
+      </form>
+      <p
+        ref={noticeRef}
+        role="status"
+        tabIndex={-1}
+        className={notice ? "text-sm" : "sr-only"}
+      >
+        {notice === "saved"
+          ? t("settings.shop.savedReceipt")
+          : notice === "reloaded"
+            ? t("settings.shop.reloadedNotice")
+            : ""}
+      </p>
+      <FieldSet density="compact" className="min-w-0">
+        <FieldLegend>{t("settings.shop.preview.title")}</FieldLegend>
+        <FieldDescription>
+          {t("settings.shop.preview.description")}
+        </FieldDescription>
+        <DocumentSettingsPreview
+          variant="compact"
+          source={source}
+          defaults={{ template: "detailed", paper: "a4" }}
+          highlight={region}
+        />
+        <Link
+          to="/settings/$section"
+          params={{ section: "documents" }}
+          className={buttonVariants({
+            variant: "link",
+            size: "text-link",
+            className: "self-start",
+          })}
+        >
+          {t("settings.shop.preview.fullLink")}
+        </Link>
+      </FieldSet>
+      {canEdit ? (
+        <SettingsSaveBar
+          count={count}
+          pending={pending}
+          form={formId}
+          onDiscard={discard}
+          saveLabel={retained ? t("settings.shop.tryAgain") : undefined}
+          saveDisabled={conflict || reloading}
+          error={saveError}
+        />
+      ) : null}
+    </ShopProfileFrame>
+  )
+}
+
+/**
+ * Legacy (non-managed) shops: the same Shop profile, saved through
+ * `PATCH /api/settings`. Owners edit; other roles see it read-only.
  */
 export function ShopSection({
   settings,
@@ -28,127 +503,43 @@ export function ShopSection({
   settings: ShopSettings
   canEdit: boolean
 }) {
+  const client = useQueryClient()
   const businessAction = useBusinessAction()
+  // Local baseline: only our own results or an explicit reload replace it,
+  // so a normalized server value leaves the rows clean right away.
+  const [saved, setSaved] = useState(settings)
 
-  // Local baseline: only our own save results replace it, so a normalized
-  // server value (trimmed name) leaves the card clean right away.
-  const [savedName, setSavedName] = useState(settings.shop_name)
-  const [name, setName] = useState(settings.shop_name)
-  const [pending, setPending] = useState(false)
-  const [requestError, setRequestError] = useState<string | null>(null)
-  const [saved, setSaved] = useState(false)
-  const receiptRef = useRef<HTMLParagraphElement>(null)
-  const queryClient = useQueryClient()
-  const validationError = shopNameError(name)
-  const dirty = name !== savedName
-  useReportSettingsDirty("shop-name", canEdit && dirty)
-
-  // After an inline save, keep focus on the focusable success receipt.
-  useEffect(() => {
-    if (saved) receiptRef.current?.focus()
-  }, [saved])
-
-  function discard() {
-    setName(savedName)
-    setRequestError(null)
-    setSaved(false)
+  function publish(result: ShopSettings) {
+    setSaved(result)
+    client.setQueryData(keys.settings, result)
+    void client.invalidateQueries({ queryKey: keys.settings })
   }
 
-  async function save() {
-    if (!canEdit || pending || !dirty || validationError) return
-    setPending(true)
-    setRequestError(null)
-    setSaved(false)
-    try {
-      const result = await businessAction(() =>
-        patchSettings({ shop_name: name.trim() })
-      )
-      setSavedName(result.shop_name)
-      setName(result.shop_name)
-      await queryClient.invalidateQueries({ queryKey: keys.settings })
-      setSaved(true)
-      toast.success("Shop name saved")
-    } catch (error) {
-      setRequestError(errorMessage(error))
-    } finally {
-      setPending(false)
-    }
+  const saver: ShopProfileSaver = {
+    // These saves carry no request key, so an uncertain one is not retried
+    // as the same request; Save stays available instead.
+    retriesUncertain: false,
+    prepare: (changed) => async () => {
+      const result = await businessAction(() => patchSettings(changed))
+      publish(result)
+      return result
+    },
   }
 
   return (
-    <section
-      className="flex min-w-0 flex-col gap-4"
-      aria-labelledby="shop-heading"
-    >
-      <SectionHeader
-        id="shop-heading"
-        title="Shop"
-        description="Manage the name staff see for this shop."
-      />
-      <RecordPanel
-        padding="default"
-        spacing="default"
-        className="flex flex-col"
-      >
-        <Field>
-          <FieldLabel htmlFor="shop-name">Shop name</FieldLabel>
-          <Input
-            id="shop-name"
-            value={name}
-            disabled={!canEdit || pending}
-            onChange={(event) => {
-              setName(event.target.value)
-              setRequestError(null)
-              setSaved(false)
-            }}
-            autoComplete="off"
-            aria-invalid={Boolean(validationError)}
-          />
-          <FieldError>{validationError}</FieldError>
-        </Field>
-        {requestError ? (
-          <ErrorAlert
-            error={new Error(requestError)}
-            title="Shop name was not saved"
-          />
-        ) : null}
-        {saved && !dirty ? (
-          <p ref={receiptRef} role="status" tabIndex={-1} className="text-sm">
-            Shop name saved. Staff will now see the refreshed shop name.
-          </p>
-        ) : null}
-        {canEdit ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              type="button"
-              disabled={pending || !dirty || Boolean(validationError)}
-              onClick={() => void save()}
-            >
-              {pending ? (
-                <>
-                  <Spinner data-icon="inline-start" /> Saving…
-                </>
-              ) : (
-                "Save shop name"
-              )}
-            </Button>
-            {dirty && !pending ? (
-              <Button type="button" variant="ghost" onClick={discard}>
-                Discard changes
-              </Button>
-            ) : null}
-            <span className="text-sm text-muted-foreground" aria-live="polite">
-              {dirty ? "Unsaved changes." : "No unsaved changes."}
-            </span>
-          </div>
-        ) : null}
-      </RecordPanel>
-      {!canEdit ? (
-        <SettingsPermissionNotice>
-          Only the owner can change the shop name. Your role can still view the
-          saved value.
-        </SettingsPermissionNotice>
-      ) : null}
-    </section>
+    <ShopProfile
+      saved={saved}
+      canEdit={canEdit}
+      saver={saver}
+      onLogoSaved={publish}
+      reload={async () => {
+        const latest = await client.fetchQuery({
+          queryKey: keys.settings,
+          queryFn: fetchSettings,
+          staleTime: 0,
+        })
+        setSaved(latest)
+      }}
+    />
   )
 }

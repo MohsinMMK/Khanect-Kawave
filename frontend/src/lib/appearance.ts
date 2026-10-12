@@ -1,5 +1,6 @@
 export type AppearanceTheme = "light" | "dark" | "system"
-export type AppearanceDirection = "ltr" | "rtl"
+/** Interface language; Arabic also sets the layout right-to-left. */
+export type AppearanceLanguage = "en" | "ar"
 export type AppearanceDensity = "comfortable" | "compact"
 export type AppearanceTextSize = "default" | "larger"
 export type AppearanceMotion = "system" | "reduce"
@@ -7,7 +8,7 @@ export type AppearanceSidebar = "expanded" | "collapsed"
 
 export type AppearancePreferences = {
   theme: AppearanceTheme
-  direction: AppearanceDirection
+  language: AppearanceLanguage
   density: AppearanceDensity
   textSize: AppearanceTextSize
   motion: AppearanceMotion
@@ -18,7 +19,7 @@ export const APPEARANCE_STORAGE_KEY = "khanect-appearance-v1"
 
 export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
   theme: "system",
-  direction: "ltr",
+  language: "en",
   density: "comfortable",
   textSize: "default",
   motion: "system",
@@ -26,7 +27,7 @@ export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
 }
 
 const THEME_VALUES: AppearanceTheme[] = ["light", "dark", "system"]
-const DIRECTION_VALUES: AppearanceDirection[] = ["ltr", "rtl"]
+const LANGUAGE_VALUES: AppearanceLanguage[] = ["en", "ar"]
 const DENSITY_VALUES: AppearanceDensity[] = ["comfortable", "compact"]
 const TEXT_SIZE_VALUES: AppearanceTextSize[] = ["default", "larger"]
 const MOTION_VALUES: AppearanceMotion[] = ["system", "reduce"]
@@ -49,12 +50,37 @@ export function isAppearancePreferences(
   const candidate = value as Record<string, unknown>
   return (
     includesValue(THEME_VALUES, candidate.theme) &&
-    includesValue(DIRECTION_VALUES, candidate.direction) &&
+    includesValue(LANGUAGE_VALUES, candidate.language) &&
     includesValue(DENSITY_VALUES, candidate.density) &&
     includesValue(TEXT_SIZE_VALUES, candidate.textSize) &&
     includesValue(MOTION_VALUES, candidate.motion) &&
     includesValue(SIDEBAR_VALUES, candidate.sidebar)
   )
+}
+
+/** The layout direction a language reads in. */
+export function directionForLanguage(
+  language: AppearanceLanguage
+): "ltr" | "rtl" {
+  return language === "ar" ? "rtl" : "ltr"
+}
+
+/**
+ * Saved preferences from before the language choice carried a separate
+ * direction. Direction now follows the language, so they start in English.
+ */
+function upgradeStoredPreferences(value: unknown): unknown {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return value
+  }
+  const candidate = value as Record<string, unknown>
+  if ("language" in candidate || !("direction" in candidate)) return value
+  const upgraded: Record<string, unknown> = {
+    ...candidate,
+    language: DEFAULT_APPEARANCE_PREFERENCES.language,
+  }
+  delete upgraded.direction
+  return upgraded
 }
 
 export type AppearanceReadResult = {
@@ -78,7 +104,7 @@ export function readAppearancePreferences(
 
     if (stored !== null) {
       try {
-        const parsed: unknown = JSON.parse(stored)
+        const parsed = upgradeStoredPreferences(JSON.parse(stored))
         return {
           preferences: isAppearancePreferences(parsed)
             ? parsed
@@ -94,16 +120,12 @@ export function readAppearancePreferences(
     }
 
     const legacyTheme = target.getItem("theme")
-    const legacyDirection = target.getItem("khanect-text-direction")
     return {
       preferences: {
         ...DEFAULT_APPEARANCE_PREFERENCES,
         theme: includesValue(THEME_VALUES, legacyTheme)
           ? legacyTheme
           : DEFAULT_APPEARANCE_PREFERENCES.theme,
-        direction: includesValue(DIRECTION_VALUES, legacyDirection)
-          ? legacyDirection
-          : DEFAULT_APPEARANCE_PREFERENCES.direction,
       },
       storageAvailable: true,
     }

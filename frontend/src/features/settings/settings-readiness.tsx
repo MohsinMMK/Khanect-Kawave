@@ -1,16 +1,18 @@
-import { RecordPanel } from "@/components/ui/record-panel"
 import {
+  ArrowRight01Icon,
   CheckmarkCircle02Icon,
-  CircleArrowRightIcon,
+  CircleIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Link } from "@tanstack/react-router"
 import type { UseQueryResult } from "@tanstack/react-query"
 
 import { QueryGate } from "@/components/query-state"
+import { SettingsList, SettingsListItem } from "@/components/settings-rows"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { buttonVariants } from "@/components/ui/button"
+import { useT, type Translate } from "@/lib/i18n/i18n"
 import type { LocalReadiness } from "@/lib/types"
 
 import { SectionHeader } from "./settings-chrome"
@@ -21,6 +23,7 @@ export function ReadinessSection({
 }: {
   readiness: UseQueryResult<LocalReadiness, Error>
 }) {
+  const t = useT()
   return (
     <section
       className="flex min-w-0 flex-col gap-4"
@@ -28,13 +31,13 @@ export function ReadinessSection({
     >
       <SectionHeader
         id="readiness-heading"
-        title="Setup checklist"
-        description="Finishing these steps does not confirm that tax, hardware or online services are ready."
+        title={t("settings.section.readiness")}
+        description={t("settings.readiness.description")}
       />
       <QueryGate
         isPending={readiness.isPending}
         error={readiness.error}
-        errorTitle="The setup checklist could not be loaded"
+        errorTitle={t("settings.readiness.loadError")}
         recovery={errorMessage(readiness.error)}
         onRetry={() => void readiness.refetch()}
         isRetrying={readiness.isFetching}
@@ -46,78 +49,85 @@ export function ReadinessSection({
 }
 
 function ReadinessBody({ data }: { data: LocalReadiness }) {
+  const t = useT()
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-6">
       <Alert>
         <AlertTitle dir="auto">
           {data.overall_status === "recorded_facts_require_review"
-            ? "Some setup steps need your review"
-            : "Some setup steps are not finished"}
+            ? t("settings.readiness.needsReview")
+            : t("settings.readiness.notFinished")}
         </AlertTitle>
-        <AlertDescription dir="auto">{progressSummary(data)}</AlertDescription>
+        <AlertDescription dir="auto">
+          {progressSummary(data, t)}
+        </AlertDescription>
       </Alert>
-      <RecordPanel render={<ol />} divided aria-label="Setup steps">
-        {data.steps.map((step, index) => (
-          <li key={step.id} className="px-4 py-3">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-muted-foreground">
-                  Step {index + 1}
-                </p>
-                <h3 className="font-heading font-medium">{step.label}</h3>
-              </div>
-              <Badge
-                variant={step.status === "observed" ? "secondary" : "outline"}
-                className="whitespace-normal"
-              >
-                {statusLabel(step.status)}
-              </Badge>
-            </div>
-            <p dir="auto" className="mt-1 text-sm text-muted-foreground">
-              {step.description}
-            </p>
-            <ReadinessActionLink
-              href={step.action_href}
-              label={step.action_label}
-              observed={
-                step.status === "observed" ||
-                step.status === "optional_observed"
+      <SettingsList aria-label={t("settings.readiness.steps")}>
+        {data.steps.map((step, index) => {
+          const observed =
+            step.status === "observed" || step.status === "optional_observed"
+          return (
+            <SettingsListItem
+              key={step.id}
+              media={
+                <HugeiconsIcon
+                  icon={observed ? CheckmarkCircle02Icon : CircleIcon}
+                  aria-hidden="true"
+                  className={
+                    observed
+                      ? "size-5 text-primary"
+                      : "size-5 text-muted-foreground"
+                  }
+                />
+              }
+              title={
+                <>
+                  <span className="sr-only">
+                    {t("settings.readiness.step", { number: index + 1 })}
+                    {": "}
+                  </span>
+                  <span dir="auto">{step.label}</span>
+                </>
+              }
+              description={<span dir="auto">{step.description}</span>}
+              actions={
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <Badge
+                    variant={observed ? "secondary" : "outline"}
+                    className="whitespace-normal"
+                  >
+                    {statusLabel(step.status, t)}
+                  </Badge>
+                  <ReadinessActionLink
+                    href={step.action_href}
+                    label={step.action_label}
+                  />
+                </div>
               }
             />
-          </li>
-        ))}
-      </RecordPanel>
+          )
+        })}
+      </SettingsList>
     </div>
   )
 }
 
-function ReadinessActionLink({
-  href,
-  label,
-  observed,
-}: {
-  href: string
-  label: string
-  observed: boolean
-}) {
+function ReadinessActionLink({ href, label }: { href: string; label: string }) {
   const target = readinessTarget(href)
   return (
     <Link
       // Server hrefs are internal app paths; the types below are dynamic.
       to={target.to as never}
       search={target.search as never}
-      className={buttonVariants({
-        variant: "ghost",
-        size: "sm",
-        className: "-ms-3 mt-2",
-      })}
+      className={buttonVariants({ variant: "ghost", size: "sm" })}
     >
-      {observed ? (
-        <HugeiconsIcon icon={CheckmarkCircle02Icon} aria-hidden="true" />
-      ) : (
-        <HugeiconsIcon icon={CircleArrowRightIcon} aria-hidden="true" />
-      )}
       {label}
+      <HugeiconsIcon
+        icon={ArrowRight01Icon}
+        data-icon="inline-end"
+        aria-hidden="true"
+        className="rtl:rotate-180"
+      />
     </Link>
   )
 }
@@ -126,34 +136,62 @@ function ReadinessActionLink({
  * Required steps are the ones that can be done or not done; optional steps
  * and the owner's own check are listed too, so the count names them.
  */
-function progressSummary(data: LocalReadiness): string {
+function progressSummary(data: LocalReadiness, t: Translate): string {
   const optional = Math.max(
     0,
     data.total_steps - data.required_steps - data.manual_review_steps
   )
+  const checks = data.manual_review_steps
   const extras = [
-    optional ? `${optional} optional ${optional === 1 ? "step" : "steps"}` : "",
-    data.manual_review_steps
-      ? `${data.manual_review_steps} ${data.manual_review_steps === 1 ? "check" : "checks"} only you can do`
+    optional
+      ? t(
+          optional === 1
+            ? "settings.readiness.optionalStep"
+            : "settings.readiness.optionalSteps",
+          { count: optional }
+        )
+      : "",
+    checks
+      ? t(
+          checks === 1
+            ? "settings.readiness.ownerCheck"
+            : "settings.readiness.ownerChecks",
+          { count: checks }
+        )
       : "",
   ].filter(Boolean)
-  const done = `${data.observed_required_steps} of ${data.required_steps} required steps are done.`
-  return extras.length
-    ? `${done} The list also has ${extras.join(" and ")}.`
-    : done
+  const progress = t("settings.readiness.progress", {
+    done: data.observed_required_steps,
+    required: data.required_steps,
+  })
+  if (!extras.length) return progress
+  const joined =
+    extras.length === 2
+      ? t("settings.readiness.extrasJoin", {
+          first: extras[0],
+          second: extras[1],
+        })
+      : extras[0]
+  return t("settings.readiness.progressWithExtras", {
+    progress,
+    extras: joined,
+  })
 }
 
-function statusLabel(status: LocalReadiness["steps"][number]["status"]) {
+function statusLabel(
+  status: LocalReadiness["steps"][number]["status"],
+  t: Translate
+) {
   switch (status) {
     case "observed":
-      return "Done"
+      return t("settings.readiness.status.done")
     case "missing":
-      return "Not done"
+      return t("settings.readiness.status.notDone")
     case "review_required":
-      return "Needs your review"
+      return t("settings.readiness.status.review")
     case "optional_observed":
-      return "Optional — done"
+      return t("settings.readiness.status.optionalDone")
     case "optional_not_recorded":
-      return "Optional — not done"
+      return t("settings.readiness.status.optionalNotDone")
   }
 }

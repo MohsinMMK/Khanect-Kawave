@@ -1,4 +1,5 @@
 import { RecordPanel } from "@/components/ui/record-panel"
+import { SectionTitle } from "@/components/workspace-heading"
 import { useMemo, useState } from "react"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { toast } from "sonner"
@@ -176,15 +177,15 @@ export function CatalogBaseUnitsSheet({
       pending={pending}
       footer={null}
     >
-      <div className="flex flex-col gap-7">
+      <div className="flex flex-col gap-6">
         <section
           className="flex flex-col gap-4"
           aria-labelledby="unit-create-heading"
         >
           <div>
-            <h3 id="unit-create-heading" className="font-heading font-semibold">
+            <SectionTitle level={3} size="sm" id="unit-create-heading">
               Add reusable unit
-            </h3>
+            </SectionTitle>
             <p className="mt-1 text-sm text-muted-foreground">
               Examples: Each (ea), Kilogram (kg), Metre (m). Names and symbols
               are unique.
@@ -227,9 +228,9 @@ export function CatalogBaseUnitsSheet({
           aria-labelledby="unit-list-heading"
         >
           <div>
-            <h3 id="unit-list-heading" className="font-heading font-semibold">
+            <SectionTitle level={3} size="sm" id="unit-list-heading">
               Unit directory
-            </h3>
+            </SectionTitle>
             <p className="mt-1 text-sm text-muted-foreground">
               Units that items use cannot be turned off.
             </p>
@@ -278,9 +279,9 @@ export function CatalogBaseUnitsSheet({
           aria-labelledby="unit-assign-heading"
         >
           <div>
-            <h3 id="unit-assign-heading" className="font-heading font-semibold">
+            <SectionTitle level={3} size="sm" id="unit-assign-heading">
               Set an item's unit
-            </h3>
+            </SectionTitle>
             <p className="mt-1 text-sm text-muted-foreground">
               Existing items have no unit until you save one. Once stock or
               documents exist, the unit's meaning cannot change.
@@ -371,12 +372,9 @@ export function CatalogBaseUnitsSheet({
           aria-labelledby="pack-management-heading"
         >
           <div>
-            <h3
-              id="pack-management-heading"
-              className="font-heading font-semibold"
-            >
+            <SectionTitle level={3} size="sm" id="pack-management-heading">
               Buying and selling packs
-            </h3>
+            </SectionTitle>
             <p className="mt-1 text-sm text-muted-foreground">
               Say how many units are in each pack, such as 1 box = 12 pieces.
               Changing a pack saves a new version and keeps the old one for past

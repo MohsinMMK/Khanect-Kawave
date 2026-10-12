@@ -83,7 +83,7 @@ export function InvoiceSummaryCards({
               </span>
               <span
                 id={`invoice-summary-${card.value}`}
-                className="flex min-w-0 flex-col gap-0.5"
+                className="flex min-w-0 flex-col gap-1"
               >
                 <SummaryValue
                   bucket={summary.data?.[card.value]}

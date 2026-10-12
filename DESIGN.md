@@ -154,7 +154,8 @@ spacing:
   control-height-sm: 32px
   control-height-xs: 24px
   control-height-lg: 40px
-  sidebar-width: 16rem
+  sidebar-width: 19rem
+  sidebar-rail-width: 3rem
   floating-panel-inset: 8px
 components:
   page:
@@ -250,6 +251,14 @@ components:
   field-description:
     textColor: "{colors.muted-foreground}"
     typography: "{typography.body-sm}"
+  settings-row:
+    textColor: "{colors.foreground}"
+    typography: "{typography.body-md}"
+    padding: "{spacing.lg}"
+  settings-save-bar:
+    backgroundColor: "{colors.background}"
+    textColor: "{colors.muted-foreground}"
+    typography: "{typography.body-sm}"
   badge:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.primary-foreground}"
@@ -293,6 +302,11 @@ components:
     textColor: "{colors.foreground}"
     typography: "{typography.body-md}"
     rounded: "{rounded.2xl}"
+  icon-tile:
+    backgroundColor: "{colors.muted}"
+    textColor: "{colors.muted-foreground}"
+    rounded: "{rounded.lg}"
+    size: 44px
   record-panel-dark:
     backgroundColor: "{colors.dark-background}"
     textColor: "{colors.dark-foreground}"
@@ -498,21 +512,21 @@ Two families from the preset, two weights, nothing else.
 - **Labels** ({typography.label-md}, {typography.label-sm}) are the same sizes at weight 500: field labels, buttons, table headings, menu items, badges.
 - **Figures** ({typography.figure-md}, {typography.figure-lg}) are DM Sans with tabular numerals (`tabular-nums`) so amounts align in columns. Totals use `figure-lg`. Never round away recorded precision; QAR shows its decimals.
 
-Weights are **400 and 500 only**, as in the preset. No `font-semibold` or `font-bold`; hierarchy comes from size, family and color (`muted-foreground`), not weight. Page titles are the only text larger than 18px apart from key totals. Descriptive copy is `text-sm` at a comfortable measure. Long names wrap, or truncate only when the full value stays reachable. Interface language is English; RTL readiness does not imply Arabic translation. Kbd hints and identifiers (IMEI, invoice numbers) render left-to-right inside RTL.
+Weights are **400 and 500 only**, as in the preset. No `font-semibold` or `font-bold`; hierarchy comes from size, family and color (`muted-foreground`), not weight. Page titles are the only text larger than 18px apart from key totals. Feature code never sets the heading font, size above `text-lg`, letter spacing or line height itself: page titles use `WorkspaceTitle`, section titles `SectionTitle` (`size="sm"` for {typography.title-card}), card titles `CardTitle`, and key totals `AmountFigure`. Descriptive copy is `text-sm` at a comfortable measure. Long names wrap, or truncate only when the full value stays reachable. The interface is English or Arabic (owner decision, 12 Oct 2026): Arabic text uses Noto Sans Arabic as the fallback in both font stacks, and the layout follows the language. Feature text comes from `useT()` catalogs, never hard-coded in a translated screen; printed documents stay English. Kbd hints and identifiers (IMEI, invoice numbers) render left-to-right inside RTL.
 
 ## Layout
 
-A 4px grid ({spacing.unit}). Feature layout picks from five steps: {spacing.xs} (`gap-1`), {spacing.sm} (`gap-2`), {spacing.md} (`gap-3`), {spacing.lg} (`gap-4`) and {spacing.xl} (`gap-6`); {spacing.2xl} is reserved for the Empty state. Other Tailwind steps (`0.5`, `1.5`, `2.5`, `5`, `7`) belong inside primitives, which own their internal spacing; feature code does not use them. Major page sections are separated by {spacing.section}; cards pad by {spacing.card-padding}.
+A 4px grid ({spacing.unit}). Feature layout picks from five steps: {spacing.xs} (`gap-1`), {spacing.sm} (`gap-2`), {spacing.md} (`gap-3`), {spacing.lg} (`gap-4`) and {spacing.xl} (`gap-6`); {spacing.2xl} is reserved for the Empty state. Other Tailwind steps (`0.5`, `1.5`, `2.5`, `5`, `7` and above) belong inside primitives, which own their internal spacing; feature code does not use them, except `mt-0.5` to align an icon optically with the first line of text. Major page sections are separated by {spacing.section}; cards pad by {spacing.card-padding}.
 
 **Controls** are {spacing.control-height} tall from 768px and {spacing.control-height-touch} below it: buttons, inputs, selects, input groups, toggles and horizontal tabs. This touch height is the project's one deliberate change to preset sizing, made for counter use with fingers. Keep the preset's `sm` ({spacing.control-height-sm}), `xs` ({spacing.control-height-xs}) and `lg` ({spacing.control-height-lg}) sizes for inline and emphasized controls.
 
-**Shell**: a {spacing.sidebar-width} sidebar that collapses to icons and moves to the right under RTL; on phones a floating dock replaces it per section. Details are in [Workspace directions](docs/workspaces.md#shell-and-navigation).
+**Shell**: a {spacing.sidebar-width} two-column sidebar, a {spacing.sidebar-rail-width} icon rail of sections beside the selected section's panel; the panel hides to leave the rail, and the sidebar moves to the right under RTL; on phones a floating dock replaces it per section. Details are in [Workspace directions](docs/workspaces.md#shell-and-navigation).
 
 **Page families.** Every screen is one of five. This is a shared reading order, not one layout for every task.
 
 | Family | Reading order | Typical surfaces |
 | --- | --- | --- |
-| Browse/register | Page title and primary action → search and filters → result count or state → records → selected detail when applicable | Sales, Purchases, Catalog, Devices, Customers & suppliers, Stock counts |
+| Browse/register | Page title and primary action → search and filters → result count or state → records → selected detail when applicable | Sales, Purchases, Catalog, Devices, Customers, Suppliers, Stock counts |
 | Guided task | Task title and Back/Close → prerequisite and current step → fields → review → one explicit post/save action → result with one next action | New sale checkout, receiving, returns, stock corrections, transfers |
 | Record detail | Identity and Back → status and key facts → related records or timeline → role-allowed actions | Invoices, purchase orders, devices, warranty claims |
 | Document editor | Title, Back and save status → customer → lines → terms and notes beside a live paper preview → one primary action; posting happens in a reviewed sheet | Invoice and quote drafts |
@@ -531,7 +545,7 @@ The preset's elevation, used sparingly. The page is flat: content sits directly 
 - **Level 0, flat**: page content, `RecordPanel`, tables, the borderless Empty state.
 - **Level 1, card**: `Card`, the preset's `shadow-md` with a 1px `ring-foreground/5`. Use a Card only when its full anatomy (header, content, optional footer or `CardAction`) earns it, never as a generic wrapper.
 - **Level 2, floating**: popovers, menus, selects and the combobox list at `shadow-lg` with the same ring, on the preset's translucent menu surface.
-- **Level 3, modal**: Dialog, AlertDialog, Sheet and Drawer at `shadow-xl` over a dimmed backdrop. Side Sheets float {spacing.floating-panel-inset} from the top, bottom and outer edge (12px top and bottom from 1024px); phone Drawers rise from the bottom edge with 8px side gaps.
+- **Level 3, modal**: Dialog, AlertDialog, Sheet and Drawer at `shadow-xl` over a dimmed backdrop. Side Sheets float {spacing.floating-panel-inset} from the top, bottom and outer edge (12px top and bottom from 1024px); phone Drawers rise from the bottom edge with 8px side gaps. Overlay headers, bodies and footers share one side gutter, `px-4` on phones and `px-6` from 640px, supplied by the task variants and `FormSheet`.
 
 No other shadows, glows, gradients or blur. Overlays scroll internally so the task underneath never moves. In dark mode, raised surfaces separate by the lighter `card`/`popover` value, not by darker shadows.
 
@@ -545,10 +559,10 @@ Soft and nested, from one base radius ({rounded.base}, the CSS `--radius`) that 
 | Floating surface and field | {rounded.3xl} | Popover, menus, Select popup, Input, Select trigger, Toggle, Badge |
 | Inner surface | {rounded.2xl} | Alert, Textarea, `RecordPanel`, outlined `Item`, menu items, Skeleton |
 | Row | {rounded.xl} | Sidebar items, Item rows, Tooltip |
-| Small chip | {rounded.lg} | Kbd, receipt code tile |
+| Small chip | {rounded.lg} | Kbd, receipt code tile, `IconTile` |
 | Round | {rounded.full} | Avatar, Switch, Radio, Tabs list and trigger, Progress, status dots |
 
-Feature code does not set radius; it inherits it from the component. A feature that needs a rounded box uses `RecordPanel` or `Card` instead of `rounded-*` utilities. Edge-attached sheets (top and bottom sides) and the bottom edge of a phone Drawer are square. Printed paper is square.
+Feature code does not set radius; it inherits it from the component. A feature that needs a rounded box uses `RecordPanel` or `Card` instead of `rounded-*` utilities, and the muted square beside a record name (kind icon, brand initials, product photo) is `IconTile`. Only `rounded-full` (a round element such as a status dot) and `rounded-none` are allowed in feature code. Edge-attached sheets (top and bottom sides) and the bottom edge of a phone Drawer are square. Printed paper is square.
 
 ## Components
 
@@ -566,6 +580,7 @@ Shared Base UI / shadcn primitives live in `frontend/src/components/ui/` and mat
 | Need | Use |
 | --- | --- |
 | An action | `Button` (`default` primary, `secondary`, `outline`, `ghost`, `destructive`, `link`); several related actions in `ButtonGroup`; a route stays a link rendered through the button. |
+| A setting | `SettingsGroup` (a `FieldSet` with legend) of `SettingsRow`s: label and description at the start, the control at the end (`compact`, or `wide` for long text), stacking on narrow containers; `inline` keeps a Switch or Checkbox beside its label on phones. Records inside Settings (locations, sessions, staff) use `SettingsList`. One `SettingsSaveBar` per page. No Cards in Settings. |
 | A form field | `Field` + `FieldLabel` + control + `FieldDescription`/`FieldError`, grouped by `FieldGroup`/`FieldSet`. Controls: `Input`, `Textarea`, `InputGroup` (search, amounts with a unit), `Select`/`AppSelect` (options in `SelectGroup`), `NativeSelect` when native change events are needed, `Combobox` for searchable records, `Checkbox` for one yes/no, `Switch` for a setting that applies instantly, `RadioGroup` for one exclusive choice, `ToggleGroup` for a view or unit choice. |
 | Navigation | `Sidebar`, `Breadcrumb`, `Tabs` (real panels for in-place views), `DropdownMenu`, `Collapsible`, `Pagination`. |
 | Records and data | `Table` for columns, `Item` for action rows, `Card` for a full card, `RecordPanel` for a flat group of facts, `Badge` for a status, `Kbd` for a real shortcut. |
@@ -577,20 +592,20 @@ Shared Base UI / shadcn primitives live in `frontend/src/components/ui/` and mat
 | Component | Project variant or prop | Why |
 | --- | --- | --- |
 | Button | `max-md` touch height on `default`, `lg`, `icon` sizes; primary hover mix | 44px phone targets; legible hover |
-| Button | `header-action`, `header-status`, `text-link`, `menu-row`, `field-help`, `password-toggle`, `summary-card`, `receipt-code` | Repeated header, inline, menu, register-filter and receipt controls |
-| Badge | `success`, `warning` | Semantic status colors |
+| Button | `header-action`, `header-status`, `text-link`, `menu-row`, `field-help`, `password-toggle`, `summary-card`, `receipt-code`, `field`, `filter-chip` | Repeated header, inline, menu, register-filter and receipt controls; `menu-row` marks the open page through `aria-current`; `field` is a collapsed search with the InputGroup fill; `filter-chip` removes an applied filter |
+| Badge | `success`, `warning`, `count` | Semantic status colors; `count` is the applied-filter bubble on a control |
 | Alert | `warning`; `layout` (stacked, inline action) | Attention without failure |
 | Empty | `nothing-yet`, `no-results`, `read-only` | The three empty states |
-| Field | `density`, `layout="responsive-two-column"` on `FieldGroup`/`FieldSet` | Repeated form densities |
+| Field | `density`, `layout="responsive-two-column"` and `layout="rows"` on `FieldGroup`/`FieldSet` | Repeated form densities; `rows` divides Settings rows by hairlines with no gap (owner decision, 12 Oct 2026) |
 | Table | `density`, header `variant`, `numeric`, `columnWidth`, `hideBelowWide`, `hideOnMobile`, `printHidden`, tree props, `scrollHint` | Registers, catalog tree, amounts, print |
-| Tabs | `narrow`, `scroll-filter`, `status-filter` | Register status filters |
+| Tabs | `narrow`, `scroll-filter`, `status-filter`, `toolbar` (sliding `TabsIndicator`); `TabsContent motion="fade"` | Register status filters; page view switch with motion |
 | Dialog | `command` | Search & actions palette |
 | Sheet, Drawer, Popover | `variant`, `printHidden`, `showSwipeHandle`, `motion` | Overlay geometries and print |
 | Item, Label, Collapsible, Select, Avatar, Switch, NativeSelect, ToggleGroup, Calendar, Combobox, Command | the named `variant`/`size`/`spacing` props in their files | Line-item, register-row and picker compositions |
 | `RecordPanel` (project primitive) | `variant`, `padding`, `spacing`, `scroll`, `divided` | Flat fact groups without Card anatomy |
 | `HelpPopper` (project primitive) | — | Inline field help |
 
-Adding to this table needs the owner's approval. Shared compositions built from these (`SearchField`, `FormSheet`, `StepFlow`, `TaskActionBar`, `RecordsTable`, `DocumentActionsMenu`, `PaperPreview` and others) and their behavior are specified in [Workspace directions](docs/workspaces.md#shared-components-and-patterns).
+Adding to this table needs the owner's approval. `SectionTitle`, `AmountFigure` and `IconTile` carry the section-title, key-total and record-icon styles for feature code. Shared compositions built from these (`SearchField`, `FormSheet`, `StepFlow`, `TaskActionBar`, `RecordsTable`, `DocumentActionsMenu`, `PaperPreview`, the Settings rows in `settings-rows.tsx` and others) and their behavior are specified in [Workspace directions](docs/workspaces.md#shared-components-and-patterns).
 
 **States.** Every interactive control has its default, hover, focus-visible, selected, disabled, pending and error state, all supplied by the primitive. Keyboard behavior comes from Base UI; never rebuild tab, select, menu or dialog roles from plain buttons. Visible focus, reduced motion, RTL order and safe-area padding are preserved everywhere.
 
@@ -604,9 +619,9 @@ Adding to this table needs the owner's approval. Shared compositions built from 
 - **Do** keep money in tabular figures with its recorded precision, and status as a visible label next to its color.
 - **Do** show only source-backed content: server-owned permissions, immutable document snapshots and real loading, empty and error states.
 - **Do** retest a changed control at phone (360–390px) and desktop widths, in light and dark, with keyboard focus, RTL and reduced motion where relevant.
-- **Do** keep tokens and `index.css` in step and run `pnpm run design:lint` and `pnpm run lint` (shadcn rules, zero warnings) in `frontend/`. Neither linter proves a page looks right; check it in the browser.
+- **Do** keep tokens and `index.css` in step and run `pnpm run design:lint` and `pnpm run lint` (shadcn rules, zero warnings) in `frontend/`. `src/qa/design-rules.test.ts` enforces the feature-code rules on this page for `src/features` and `src/routes`; a deliberate exception goes in its list with a reason. Neither linter proves a page looks right; check it in the browser.
 - **Don't** pass color, radius, font size, weight, padding, height or shadow to a primitive through `className`. Add a named variant in `components/ui/` instead.
-- **Don't** use arbitrary values (`h-[52px]`, `text-[13px]`, `rounded-[10px]`) in feature code. The exceptions live in shared code, not features: exact print geometry, POS grids, accessibility preferences (text size, density, motion), safe-area utilities and the mobile Drawer workaround in `index.css`, plus one-line lint exceptions with their reason at the source.
+- **Don't** use arbitrary values for type, color, radius, shadow or spacing (`text-[13px]`, `rounded-[10px]`, `p-[18px]`) in feature code. Layout may use them for grid templates, container widths and viewport heights (`grid-cols-[minmax(0,1fr)_auto]`, `max-h-[90dvh]`). The exceptions live in shared code, not features: exact print geometry, POS grids, accessibility preferences (text size, density, motion), safe-area utilities and the mobile Drawer workaround in `index.css`, plus one-line lint exceptions with their reason at the source.
 - **Don't** wrap content in a Card to make it look finished, add shadows to flat content, or nest a bordered box inside another bordered box.
 - **Don't** use Tailwind palette colors, hex or `oklch()` literals, `font-semibold`, `font-bold` or `rounded-*` in feature code.
 - **Don't** treat a cleanup as permission for a redesign, replace the preset with another component family, invent product facts, metrics, imagery or posting events, or expose technical IDs where a meaningful label exists.
@@ -621,9 +636,9 @@ Owner decisions of 9 October 2026; they apply to every new or changed screen.
 3. **Ask only what the books need now.** Required steps ask the minimum; everything else is prefilled or deferred to the Home checklist.
 4. **Prefill, don't ask.** Preselect knowable answers (the single open period for the date, QAR, the signup shop name, last-used paper) and keep them visible and changeable.
 5. **Progressive disclosure.** Rare fields live behind one collapsed "More details" `Collapsible`, auto-expanded when they hold a value or an error.
-6. **No modal on modal.** Create inside pickers (Combobox create row) instead of stacking overlays; Settings edits simple values inline.
+6. **No modal on modal.** Create inside pickers (Combobox create row) instead of stacking overlays; Settings edits simple values inline, in rows.
 7. **Plain words.** No technical copy ("Server truth", "provisional", IDs, enum names). Use the names in [Words we use](#words-we-use). `frontend/src/qa/plain-copy.test.ts` guards visible copy.
-8. **Same save model everywhere.** Toggles and appearance apply instantly; text and money fields use an explicit Save scoped to their card; posting is always explicit, reviewed and never autosaved.
+8. **Same save model everywhere.** Toggles and appearance apply instantly; text and money fields use an explicit Save scoped to their form. In Settings that is one save bar per page (owner decision, 12 Oct 2026), pinned to the bottom of the settings column only while something changed: “N unsaved changes · Discard · Save”, with errors at their rows; it replaces per-card Save. Posting is always explicit, reviewed and never autosaved.
 9. **Every state designed.** Empty (`nothing-yet`, `no-results`, `read-only`), loading (skeleton in the final layout), error (what happened + one recovery), pending (locked controls), success (receipt + next action).
 10. **Role-shaped surfaces.** Hide what a role cannot use; where an action is visible but unavailable, the disabled item says why.
 
@@ -652,7 +667,7 @@ One name per concept, identical in the sidebar, page title, button, field label,
 | Returning goods to a supplier | Return to supplier | Purchase return, Supplier return |
 | Shop identity | Shop / Shop name / Shop details | Business, Business name |
 | People | Team (list), Staff member (a person), Who / By (column) | Actor, Staff user, member |
-| Customers and suppliers | Customer or supplier; nav "Customers & suppliers" | Party, Party ID, Add party |
+| Customers and suppliers | Customer or supplier; nav "Customers" and "Suppliers"; "Also a supplier" / "Also a customer" for a record with both roles | Party, Party ID, Add party |
 | Catalog | Product (brand and model), Item (what is sold), Device (has IMEI or serial number), Accessory (counted by quantity), Unit, Pack | Variant, Serialized, Individual device, Quantity item, Sellable option, Stock unit |
 | Identifier | IMEI or serial number | Identifier, Identifier type |
 | Item code | Item code | SKU, Product code, Stock code |

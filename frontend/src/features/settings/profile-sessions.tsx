@@ -1,0 +1,208 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
+import { toast } from "sonner"
+
+import { ErrorAlert } from "@/components/query-state"
+import {
+  SettingsGroup,
+  SettingsList,
+  SettingsListItem,
+} from "@/components/settings-rows"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
+import { ApiRequestError } from "@/lib/http"
+import { useLanguage, useT } from "@/lib/i18n/i18n"
+import {
+  fetchSignedInSessions,
+  formatLastActive,
+  formatSignedInAt,
+  profileQueryKeys,
+  signOutSession,
+  type MyBusiness,
+  type SignedInSession,
+} from "@/lib/profile-api"
+
+/** A missing sign-in is already signed out. */
+function alreadyGone(error: unknown): boolean {
+  return error instanceof ApiRequestError && error.status === 404
+}
+
+/**
+ * Settings › Profile › Signed-in devices: each live sign-in of this person
+ * with when it started and was last used, the current one marked. Others
+ * can be signed out one by one or all at once.
+ */
+export function ProfileSessions({
+  businesses,
+}: {
+  /** Shop names for managed sign-ins; omitted for single-shop accounts. */
+  businesses?: readonly MyBusiness[]
+}) {
+  const t = useT()
+  const language = useLanguage()
+  const queryClient = useQueryClient()
+  const [busy, setBusy] = useState<string | null>(null)
+  const [failure, setFailure] = useState<unknown>(null)
+  const queryKey = profileQueryKeys.sessions()
+  const sessions = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => fetchSignedInSessions(signal),
+    retry: false,
+  })
+  const rows = sessions.data?.sessions ?? []
+  const others = rows.filter((session) => !session.current)
+  // “Active … ago” is measured from when the list was read, not each render.
+  const now = sessions.dataUpdatedAt
+  const showShop = (businesses?.length ?? 0) > 1
+
+  function shopName(session: SignedInSession): string | null {
+    if (!showShop) return null
+    const shop = businesses?.find(
+      (business) => business.business_id === session.business_id
+    )
+    return shop
+      ? (shop.display_name ?? t("settings.profile.unnamedShop"))
+      : null
+  }
+
+  async function signOut(targets: SignedInSession[], scope: string) {
+    if (busy || !targets.length) return
+    setBusy(scope)
+    setFailure(null)
+    let firstError: unknown = null
+    for (const session of targets) {
+      try {
+        await signOutSession(session.session_id)
+      } catch (error) {
+        if (!alreadyGone(error) && !firstError) firstError = error
+      }
+    }
+    await queryClient.invalidateQueries({ queryKey })
+    setBusy(null)
+    if (firstError) setFailure(firstError)
+    else
+      toast.success(
+        scope === "others"
+          ? t("settings.profile.signedOutOthers")
+          : t("settings.profile.signedOutOne")
+      )
+  }
+
+  return (
+    <SettingsGroup
+      title={t("settings.profile.sessions")}
+      description={t("settings.profile.sessionsHelp")}
+      action={
+        others.length ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy !== null}
+            aria-busy={busy === "others" || undefined}
+            onClick={() => void signOut(others, "others")}
+          >
+            {busy === "others" ? (
+              <>
+                <Spinner data-icon="inline-start" aria-hidden="true" />
+                {t("settings.profile.signingOut")}
+              </>
+            ) : (
+              t("settings.profile.signOutOthers")
+            )}
+          </Button>
+        ) : undefined
+      }
+    >
+      {sessions.isPending ? (
+        <div
+          role="status"
+          aria-label={t("settings.profile.sessionsLoading")}
+          className="flex flex-col gap-2 py-4"
+        >
+          <Skeleton className="h-5 w-2/3" />
+          <Skeleton className="h-5 w-1/2" />
+        </div>
+      ) : sessions.isError ? (
+        <div className="py-4">
+          <ErrorAlert
+            error={sessions.error}
+            title={t("settings.profile.sessionsUnavailable")}
+            onRetry={() => void sessions.refetch()}
+            isRetrying={sessions.isFetching}
+            retryLabel={t("settings.profile.retry")}
+          />
+        </div>
+      ) : (
+        <SettingsList
+          aria-label={t("settings.profile.sessions")}
+          className="border-y-0"
+        >
+          {rows.map((session) => {
+            const signedIn = formatSignedInAt(session.created_at, language)
+            const active = formatLastActive(
+              session.last_seen_at,
+              now,
+              language,
+              t
+            )
+            const shop = shopName(session)
+            return (
+              <SettingsListItem
+                key={session.session_id}
+                title={t("settings.profile.signedIn", { date: signedIn })}
+                description={
+                  shop
+                    ? t("settings.profile.activeWithShop", {
+                        time: active,
+                        shop,
+                      })
+                    : t("settings.profile.active", { time: active })
+                }
+                actions={
+                  session.current ? (
+                    <Badge variant="secondary">
+                      {t("settings.profile.thisDevice")}
+                    </Badge>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy !== null}
+                      aria-label={t("settings.profile.signOutNamed", {
+                        date: signedIn,
+                      })}
+                      onClick={() =>
+                        void signOut([session], session.session_id)
+                      }
+                    >
+                      {busy === session.session_id ? (
+                        <Spinner data-icon="inline-start" aria-hidden="true" />
+                      ) : null}
+                      {t("settings.profile.signOut")}
+                    </Button>
+                  )
+                }
+              />
+            )
+          })}
+        </SettingsList>
+      )}
+      {sessions.isSuccess && !others.length ? (
+        <p className="py-3 text-sm text-muted-foreground">
+          {t("settings.profile.sessionsEmpty")}
+        </p>
+      ) : null}
+      {failure ? (
+        <div className="py-4">
+          <ErrorAlert
+            error={failure}
+            title={t("settings.profile.signOutFailed")}
+          />
+        </div>
+      ) : null}
+    </SettingsGroup>
+  )
+}

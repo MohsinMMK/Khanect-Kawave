@@ -1239,7 +1239,9 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     })
     render(
       <QueryClientProvider client={queryClient}>
-        <NewSaleContext.Provider value={{ openSale, warmSale: vi.fn() }}>
+        <NewSaleContext.Provider
+          value={{ openSale, sellTo: vi.fn(), warmSale: vi.fn() }}
+        >
           <SidebarProvider>
             <MoneyWorkspace initialTab="cash-shift" />
           </SidebarProvider>

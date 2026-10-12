@@ -14,13 +14,20 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 
 import { keys } from "@/lib/query-keys"
+import { roleCapabilities } from "@/test/permission-fixtures"
 
 import { TradeInWorkspace } from "./trade-in-workspace"
 
+const authState = vi.hoisted(() => ({
+  user: {
+    id: "books",
+    username: "books",
+    role: "accountant",
+  } as { id: string; username: string; role: string; capabilities?: string[] },
+}))
+
 vi.mock("@/lib/auth", () => ({
-  useAuth: () => ({
-    user: { id: "books", username: "books", role: "accountant" },
-  }),
+  useAuth: () => ({ user: authState.user }),
 }))
 
 const json = (data: unknown, status = 200) =>
@@ -247,6 +254,22 @@ async function completeSplitPayments(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("TradeInWorkspace", () => {
+  it("asks for the purchase permission when the owner turned it off", async () => {
+    installTradeFixture()
+    const previous = authState.user
+    authState.user = {
+      ...previous,
+      capabilities: roleCapabilities("accountant", { purchase_record: false }),
+    }
+    try {
+      renderTrade()
+      expect(await screen.findByText("Not permitted")).toBeVisible()
+      expect(screen.queryByRole("button", { name: "Continue" })).toBeNull()
+    } finally {
+      authState.user = previous
+    }
+  })
+
   it("posts a contract-valid serial trade-in and exposes both documents", async () => {
     const fixture = installTradeFixture({ removeDeviceAfterPost: true })
     const { queryClient } = renderTrade()

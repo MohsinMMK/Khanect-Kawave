@@ -82,10 +82,11 @@ Signed-in sidebar (role and capability restrictions apply):
 | Sales | Invoices `/invoices` (`/invoices/new`, `/invoices/drafts/$draftId`), Quotes `/quotes` (`/quotes/new`, `/quotes/$workId`), Warranties `/warranties`. `/sales` and `/sales-planning` redirect. New sale is a global action (Alt+N); `/sell` stays for direct links |
 | Purchasing | Purchases `/purchases`, Purchase orders `/purchase-orders`, Trade-ins `/trade-ins` |
 | Inventory | Catalog `/catalog`, Devices `/devices` (`/devices/$deviceId`), Stock history `/stock-movements`, Stock counts `/stocktakes`, Stock corrections `/adjustments`, Transfers `/transfers`, Batches & expiry `/lots` |
-| Customers & suppliers | `/parties` (`/parties/$partyId`) |
+| Customers | `/customers` |
+| Suppliers | `/suppliers`. Both lists open the shared profile `/parties/$partyId?from=customer|supplier` (`from` picks the way back and the highlighted nav item); `/parties` redirects to `/customers` |
 | Money | Cash & payments `/money`, Accounting `/accounting` |
 | Reports | `/reports` |
-| Settings | `/settings?section=…` (shop, locations, warranty, documents, team, system, appearance, devices, capabilities, readiness) |
+| Settings | `/settings` (section list), `/settings/$section` (shop, locations, warranty, documents, team, system, appearance, devices, capabilities, readiness); `?section=` redirects |
 
 Other signed-in pages: `/documents/$documentId` (shared document detail, opened from Sales, Purchasing, Money and Reports) and `/check` (Technical checks).
 
@@ -113,12 +114,12 @@ Public pages: `/login`, `/signup`, `/setup`, `/invite`, `/reset`, `/forgot-passw
 - Lot/FEFO identity does not change financial costing. Expired or quarantined stock is not sellable; transit is not available to promise.
 - Customer AR and supplier AP stay distinct, even for a dual-role party.
 - Accounting reports derive only from posted facts; operational reports label unavailable dimensions instead of inventing them.
-- Roles, open-period checks, idempotency and audit are enforced on the server, never only in the UI.
+- Roles, per-person permissions, open-period checks, idempotency and audit are enforced on the server, never only in the UI. A per-person permission only narrows or (for a cashier's price changes and earlier dates) extends what a person may do; it never widens what a role can see (cost, profit and document-kind redaction stay role-based).
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (71 files, latest `0082_pos_held_carts.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0006_business_access.sql`).
-- **Next free business number: 0083.** Next free control number: 0010.
+- `backend/migrations/` holds business migrations (72 files, latest `0083_staff_permissions.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0006_business_access.sql`).
+- **Next free business number: 0084.** Next free control number: 0010.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
 - Reserve a number by adding it to the table below in the same change that adds the SQL. Check `backend/migrations/` first.
@@ -139,3 +140,4 @@ Public pages: `/login`, `/signup`, `/setup`, `/invite`, `/reset`, `/forgot-passw
 | 0080 | Invoice follow-up: reminders, public invoice links, register filter index |
 | 0081 | Invoice terms override, per-line discounts |
 | 0082 | POS held carts |
+| 0083 | Per-person staff permissions: `staff_permission_overrides`, `users.permissions_version` |

@@ -119,7 +119,7 @@ function DialogHeader({
       data-variant={variant}
       className={cn(
         "flex flex-col gap-1.5",
-        variant === "workspace" && "shrink-0 border-b px-5 py-4 sm:px-6",
+        variant === "workspace" && "shrink-0 border-b px-4 py-4 sm:px-6",
         className
       )}
       {...props}

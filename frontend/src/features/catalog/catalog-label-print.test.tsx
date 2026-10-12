@@ -132,6 +132,121 @@ describe("CatalogLabelPrint", () => {
     expect(document.querySelector(".catalog-label-print-root")).toBeNull()
   })
 
+  it("prints every item of a batch in one run with its own count", async () => {
+    const print = vi.spyOn(window, "print").mockImplementation(() => undefined)
+    const black = variant({ base_selling_price: "45.00" })
+    const clear = variant({
+      id: "variant-2",
+      sku: "CASE-CLR",
+      barcode: null,
+      name: "Clear",
+    })
+    const user = userEvent.setup()
+    render(
+      <CatalogLabelPrint
+        open
+        onOpenChange={() => undefined}
+        products={[product]}
+        variants={[black, clear]}
+        items={[
+          { variantId: black.id, quantity: 2 },
+          { variantId: clear.id, quantity: 1 },
+          { variantId: black.id, quantity: 1 },
+          { variantId: "variant-gone", quantity: 4 },
+        ]}
+      />
+    )
+    const dialog = screen.getByRole("dialog", { name: "Print labels" })
+    const blackCount = within(dialog).getByLabelText(`${product.name} · Black`)
+    const clearCount = within(dialog).getByLabelText(`${product.name} · Clear`)
+    expect(blackCount).toHaveValue("3")
+    expect(clearCount).toHaveValue("1")
+    expect(
+      within(dialog).getByRole("checkbox", { name: "Include price" })
+    ).toBeChecked()
+    expect(
+      within(dialog).getByRole("checkbox", { name: "Include stored barcode" })
+    ).toBeChecked()
+
+    await waitForPrintReady(dialog)
+    const printRoot = document.querySelector<HTMLElement>(
+      ".catalog-label-print-root"
+    )
+    const labels = printRoot?.querySelectorAll(".catalog-product-label") ?? []
+    expect(labels).toHaveLength(4)
+    expect(labels[0]).toHaveTextContent("QAR 45.00")
+    expect(labels[3]).toHaveTextContent("Item code CASE-CLR")
+    expect(labels[3]).not.toHaveTextContent("QAR")
+
+    await user.clear(clearCount)
+    await user.type(clearCount, "0")
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll(
+          ".catalog-label-print-root .catalog-product-label"
+        )
+      ).toHaveLength(3)
+    )
+    await user.clear(blackCount)
+    await user.type(blackCount, "0")
+    expect(
+      within(dialog).getByText("Enter at least one label.")
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole("button", { name: "Print labels" })
+    ).toBeDisabled()
+
+    await user.clear(blackCount)
+    await user.type(blackCount, "101")
+    expect(
+      within(dialog).getByText(
+        `Labels for ${product.name} · Black must be from 0 to 100`
+      )
+    ).toBeInTheDocument()
+    await user.clear(blackCount)
+    await user.type(blackCount, "2")
+    await waitForPrintReady(dialog)
+    await user.click(
+      within(dialog).getByRole("button", { name: "Print 2 labels" })
+    )
+    await waitFor(() => expect(print).toHaveBeenCalledOnce())
+  })
+
+  it("names the batch item whose label does not fit", async () => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.closest('[data-label-item$="Clear"]') ? 500 : 10
+      }
+    )
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(10)
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100)
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(100)
+    const black = variant()
+    const clear = variant({ id: "variant-2", sku: "CASE-CLR", name: "Clear" })
+    render(
+      <CatalogLabelPrint
+        open
+        onOpenChange={() => undefined}
+        products={[product]}
+        variants={[black, clear]}
+        items={[
+          { variantId: black.id, quantity: 1 },
+          { variantId: clear.id, quantity: 1 },
+        ]}
+      />
+    )
+    const dialog = screen.getByRole("dialog", { name: "Print labels" })
+    expect(
+      await within(dialog).findByText(
+        `The name, price or item code of ${product.name} · Clear does not fit at this label size. Increase the label width or height, or leave the price off.`
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole("button", { name: "Print 2 labels" })
+    ).toBeDisabled()
+    expect(document.querySelector(".catalog-label-print-root")).toBeNull()
+  })
+
   it("prints identity and item code when the selected variant has no barcode", async () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => undefined)
     const withoutBarcode = variant({
@@ -327,7 +442,7 @@ describe("CatalogLabelPrint", () => {
 
     expect(
       await within(dialog).findByText(
-        "The product name or item code does not fit at this label size. Increase the label width or height before printing."
+        "The product name, price or item code does not fit at this label size. Increase the label width or height, or leave the price off."
       )
     ).toBeInTheDocument()
     expect(within(dialog).getByRole("button", { name: /Print/ })).toBeDisabled()

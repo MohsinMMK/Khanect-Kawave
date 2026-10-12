@@ -46,6 +46,7 @@ pub mod reversal;
 pub mod sale;
 pub mod sales_work;
 pub mod settings;
+pub mod staff_permissions;
 pub mod stock;
 pub mod stock_movements;
 pub mod stocktakes;

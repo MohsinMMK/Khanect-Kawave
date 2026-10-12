@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test"
 import type { DocumentAction } from "@/lib/document-actions"
 import type { RenderDocument } from "@/lib/render-document"
 import type { DocumentView, FulfillmentWorkspace } from "@/lib/types"
+import { roleCapabilities } from "@/test/permission-fixtures"
 import {
   invoiceActions,
   invoiceIsReversed,
@@ -293,13 +294,16 @@ describe("invoiceActions", () => {
   it("explains cashier limits for allowance, email and reversal", () => {
     const actions = byId(
       sale(),
-      context({ role: "cashier", capabilities: ["document_export"] })
+      context({
+        role: "cashier",
+        capabilities: roleCapabilities("cashier", { delivery_request: false }),
+      })
     )
     expect(actions["issue-allowance"].disabledReason).toBe(
       "Only owner or accountant can give credit notes"
     )
     expect(actions["email-invoice"].disabledReason).toBe(
-      "Your role cannot email documents"
+      "You do not have permission to email documents"
     )
     expect(actions["reverse-invoice"].disabledReason).toBe(
       "Only owner or accountant can cancel an invoice"
@@ -313,11 +317,48 @@ describe("invoiceActions", () => {
   it("explains a books role without correction capability", () => {
     const actions = byId(
       sale(),
-      context({ role: "accountant", capabilities: ["delivery_request"] })
+      context({
+        role: "accountant",
+        capabilities: roleCapabilities("accountant", {
+          correction_issue: false,
+        }),
+      })
     )
     expect(actions["issue-allowance"].disabledReason).toBe(
-      "Your role cannot give credit notes"
+      "You do not have permission to give credit notes"
     )
+  })
+
+  it("follows per-person permissions for returns, payments and cancelling", () => {
+    const restricted = byId(
+      sale(),
+      context({
+        role: "accountant",
+        capabilities: roleCapabilities("accountant", {
+          sale_return: false,
+          customer_payment_record: false,
+          document_reverse: false,
+        }),
+      })
+    )
+    expect(restricted["start-return"]).toMatchObject({
+      link: undefined,
+      disabledReason: "You do not have permission to take returns",
+    })
+    expect(restricted["record-payment"]).toMatchObject({
+      link: undefined,
+      disabledReason: "You do not have permission to record customer payments",
+    })
+    expect(restricted["reverse-invoice"].disabledReason).toBe(
+      "You do not have permission to cancel invoices"
+    )
+    // A cashier with the role defaults keeps returns and payments.
+    const cashier = byId(
+      sale(),
+      context({ role: "cashier", capabilities: roleCapabilities("cashier") })
+    )
+    expect(cashier["start-return"].disabledReason).toBeUndefined()
+    expect(cashier["record-payment"].disabledReason).toBeUndefined()
   })
 
   it("waits for the allowance credit list before a new proposal", () => {
@@ -346,9 +387,16 @@ describe("invoiceActions", () => {
       byId(sale(), context({ reversed: true }))["send-reminder"].disabledReason
     ).toBe("Cancelled invoices take no reminders")
     expect(
-      byId(sale(), context({ capabilities: [] }))["send-reminder"]
-        .disabledReason
-    ).toBe("Your role cannot send reminders")
+      byId(
+        sale(),
+        context({
+          role: "accountant",
+          capabilities: roleCapabilities("accountant", {
+            delivery_request: false,
+          }),
+        })
+      )["send-reminder"].disabledReason
+    ).toBe("You do not have permission to send reminders")
   })
 
   it("offers a share link for posted, unreversed invoices to roles that can send", () => {
@@ -362,9 +410,16 @@ describe("invoiceActions", () => {
       byId(sale(), context({ reversed: true }))["share-link"].disabledReason
     ).toBe("Cancelled invoices cannot be shared")
     expect(
-      byId(sale(), context({ capabilities: ["document_export"] }))["share-link"]
-        .disabledReason
-    ).toBe("Your role cannot share invoice links")
+      byId(
+        sale(),
+        context({
+          role: "cashier",
+          capabilities: roleCapabilities("cashier", {
+            delivery_request: false,
+          }),
+        })
+      )["share-link"].disabledReason
+    ).toBe("You do not have permission to share invoice links")
     expect(
       byId(sale({ render_document: undefined }), context())["share-link"]
         .disabledReason

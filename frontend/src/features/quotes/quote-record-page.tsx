@@ -12,6 +12,7 @@ import { TaskActionBar } from "@/components/task-action-bar"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { Item } from "@/components/ui/item"
 import { cn } from "@/lib/utils"
 import {
   Collapsible,
@@ -67,7 +68,7 @@ function quoteActivityQueryKey(workId: string) {
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
+    <div className="flex min-w-0 flex-col gap-1">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="text-sm break-words" dir="auto">
         {children}
@@ -344,7 +345,7 @@ export function QuoteRecordPage({
         </Alert>
       ) : null}
       <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-6">
           {quote?.state === "declined" ? (
             <QuoteDeclineFacts quote={quote} books={books} />
           ) : null}
@@ -533,20 +534,26 @@ export function QuoteRecordPage({
             >
               <h2 className="text-sm font-medium">Invoices</h2>
               {work.fulfillments.map((item) => (
-                <Link
+                <Item
                   key={item.id}
-                  to="/documents/$documentId"
-                  params={{ documentId: item.document_id }}
+                  variant="outline"
+                  size="sm"
+                  render={
+                    <Link
+                      to="/documents/$documentId"
+                      params={{ documentId: item.document_id }}
+                    />
+                  }
                   aria-disabled={busy || undefined}
                   tabIndex={busy ? -1 : undefined}
                   onClick={(event) => {
                     if (transition.isLocked()) event.preventDefault()
                   }}
-                  className="flex items-center justify-between rounded-lg border p-3 text-sm hover:bg-muted"
+                  className="justify-between"
                 >
                   <span>{item.document_number}</span>
                   <MoneyText value={item.total} />
-                </Link>
+                </Item>
               ))}
             </section>
           ) : null}

@@ -92,7 +92,7 @@ export function InvoiceDraftsList({ tabs }: { tabs?: ReactNode }) {
   })
 
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-6">
       <div className="no-print grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
         <SearchField
           aria-label="Search drafts"

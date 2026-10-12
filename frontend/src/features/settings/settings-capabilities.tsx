@@ -1,27 +1,18 @@
 import { useBusinessAction } from "@/lib/use-business-action"
-import { RecordPanel } from "@/components/ui/record-panel"
-import { InformationCircleIcon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
-import { ErrorAlert } from "@/components/query-state"
-import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from "@/components/ui/field"
+  SettingsGroup,
+  SettingsRow,
+  SettingsSaveBar,
+} from "@/components/settings-rows"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
-import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
 import { patchSettings } from "@/lib/api"
+import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 import type { RetailCapabilities, ShopSettings } from "@/lib/types"
 
@@ -31,48 +22,56 @@ import { capabilitiesError, errorMessage } from "./settings-model"
 
 type Profile = ShopSettings["business_profile"]
 
-const profileLabel: Record<Profile, string> = {
-  electronics: "Electronics",
-  general_retail: "General retail",
+const profileLabel: Record<Profile, MessageKey> = {
+  electronics: "settings.capabilities.profile.electronics",
+  general_retail: "settings.capabilities.profile.generalRetail",
 }
 
 const capabilityRows: Array<{
   key: keyof RetailCapabilities
-  label: string
-  description: string
+  label: MessageKey
+  description: MessageKey
 }> = [
   {
     key: "device_identity",
-    label: "Track phones by IMEI",
-    description: "Ask for an IMEI or serial number on each phone.",
+    label: "settings.capabilities.deviceIdentity",
+    description: "settings.capabilities.deviceIdentityHelp",
   },
   {
     key: "trade_ins",
-    label: "Trade-ins",
-    description: "Let customers trade in old phones.",
+    label: "settings.capabilities.tradeIns",
+    description: "settings.capabilities.tradeInsHelp",
   },
   {
     key: "warranties",
-    label: "Warranties",
-    description: "Track warranties and claims on sold devices.",
+    label: "settings.capabilities.warranties",
+    description: "settings.capabilities.warrantiesHelp",
   },
   {
     key: "immediate_services",
-    label: "Services",
-    description: "Sell services that use no stock.",
+    label: "settings.capabilities.services",
+    description: "settings.capabilities.servicesHelp",
   },
   {
     key: "delivery",
-    label: "Delivery",
-    description: "Track deliveries your staff make.",
+    label: "settings.capabilities.delivery",
+    description: "settings.capabilities.deliveryHelp",
   },
 ]
 
+/** `capabilitiesError` returns English; these are its known messages. */
+const validationMessageKeys: Record<string, MessageKey> = {
+  "Electronics requires device identity tracking.":
+    "settings.capabilities.electronicsNeedsIdentity",
+  "Trade-ins and warranties require device identity tracking.":
+    "settings.capabilities.needsIdentity",
+}
+
 /**
- * Settings › Capabilities: the profile radio and workflow switches edit
- * inline in one card behind a scoped Save. The Save stays because choosing a
- * profile rewrites the switches, and turning off device identity clears
- * trade-ins and warranties, so individual switches cannot apply instantly.
+ * Settings › Features: the shop type and feature switches are rows saved
+ * together with the page save bar. They do not apply instantly, because
+ * choosing a shop type rewrites the switches and turning off device identity
+ * clears trade-ins and warranties.
  */
 export function CapabilitiesSection({
   settings,
@@ -82,23 +81,52 @@ export function CapabilitiesSection({
   canEdit: boolean
 }) {
   const businessAction = useBusinessAction()
+  const t = useT()
 
   const [profile, setProfile] = useState<Profile>(settings.business_profile)
   const [capabilities, setCapabilities] = useState<RetailCapabilities>(
     settings.capabilities
   )
+  // Newer saved values (another device, a refetch) replace an untouched
+  // draft, so the save bar never offers to write back stale switches.
+  const [seenProfile, setSeenProfile] = useState(settings.business_profile)
+  const [seenCapabilities, setSeenCapabilities] = useState(
+    settings.capabilities
+  )
+  if (
+    seenProfile !== settings.business_profile ||
+    seenCapabilities !== settings.capabilities
+  ) {
+    const untouched =
+      profile === seenProfile &&
+      capabilityRows.every(
+        (capability) =>
+          capabilities[capability.key] === seenCapabilities[capability.key]
+      )
+    setSeenProfile(settings.business_profile)
+    setSeenCapabilities(settings.capabilities)
+    if (untouched) {
+      setProfile(settings.business_profile)
+      setCapabilities(settings.capabilities)
+    }
+  }
   const [pending, setPending] = useState(false)
   const [requestError, setRequestError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const receiptRef = useRef<HTMLParagraphElement>(null)
   const queryClient = useQueryClient()
   const validationError = capabilitiesError(profile, capabilities)
-  const dirty =
-    profile !== settings.business_profile ||
-    capabilityRows.some(
+  const validationKey = validationError
+    ? validationMessageKeys[validationError]
+    : undefined
+  const validationMessage = validationKey ? t(validationKey) : validationError
+  const changeCount =
+    (profile !== settings.business_profile ? 1 : 0) +
+    capabilityRows.filter(
       (capability) =>
         capabilities[capability.key] !== settings.capabilities[capability.key]
-    )
+    ).length
+  const dirty = changeCount > 0
   useReportSettingsDirty("capabilities", canEdit && dirty)
 
   // After an inline save, keep focus on the focusable success receipt.
@@ -136,7 +164,8 @@ export function CapabilitiesSection({
     setSaved(false)
   }
 
-  // Orchestrator decision: one Save stays for the whole card — the profile radio rewrites the switches, so switches never save instantly.
+  // One save for the page: the shop type rewrites the switches, so the
+  // switches never save on their own.
   async function save() {
     if (!canEdit || pending || !dirty || validationError) return
     setPending(true)
@@ -151,7 +180,7 @@ export function CapabilitiesSection({
       )
       await queryClient.invalidateQueries({ queryKey: keys.settings })
       setSaved(true)
-      toast.success("Features saved")
+      toast.success(t("settings.capabilities.savedToast"))
     } catch (error) {
       setRequestError(errorMessage(error))
     } finally {
@@ -163,23 +192,31 @@ export function CapabilitiesSection({
 
   return (
     <section
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-6"
       aria-labelledby="capabilities-heading"
     >
       <SectionHeader
         id="capabilities-heading"
-        title="Features"
-        description="Turn on the features your shop uses."
+        title={t("settings.section.capabilities")}
+        description={t("settings.capabilities.description")}
       />
-      <RecordPanel
-        padding="default"
-        spacing="default"
-        className="flex flex-col"
-      >
-        <FieldGroup density="comfortable">
-          <FieldSet>
-            <FieldLegend variant="label">Shop type</FieldLegend>
+      {!canEdit ? (
+        <SettingsPermissionNotice>
+          {t("settings.capabilities.ownerOnly")}
+        </SettingsPermissionNotice>
+      ) : null}
+      <SettingsGroup title={t("settings.capabilities.shopType")}>
+        <SettingsRow
+          label={t("settings.capabilities.shopTypeRow")}
+          description={t("settings.capabilities.shopTypeHelp", {
+            profile: t(profileLabel[settings.business_profile]),
+          })}
+          control="wide"
+          disabled={!canEdit}
+        >
+          {(control) => (
             <RadioGroup
+              {...control}
               value={profile}
               disabled={frozen}
               onValueChange={(value) => {
@@ -195,8 +232,7 @@ export function CapabilitiesSection({
                   disabled={frozen}
                 />
                 <FieldLabel htmlFor="profile-electronics">
-                  Electronics — phones with IMEI or serial numbers, trade-ins,
-                  warranties and services.
+                  {t("settings.capabilities.electronicsOption")}
                 </FieldLabel>
               </Field>
               <Field orientation="horizontal">
@@ -206,118 +242,84 @@ export function CapabilitiesSection({
                   disabled={frozen}
                 />
                 <FieldLabel htmlFor="profile-general-retail">
-                  General retail — items counted by quantity, and services.
+                  {t("settings.capabilities.generalRetailOption")}
                 </FieldLabel>
               </Field>
             </RadioGroup>
-            <FieldDescription>
-              Choosing a shop type suggests matching features. You can change
-              them below before saving. Currently saved:{" "}
-              {profileLabel[settings.business_profile]}.
-            </FieldDescription>
-          </FieldSet>
-          <FieldSet>
-            <FieldLegend variant="label">Features</FieldLegend>
-            {capabilityRows.map((capability) => {
-              const disabled =
-                frozen ||
-                (profile === "electronics" &&
-                  capability.key === "device_identity")
-              const checked = capabilities[capability.key]
-              return (
-                <Field key={capability.key} orientation="horizontal">
-                  <Checkbox
-                    id={`capability-${capability.key}`}
-                    aria-describedby={`capability-${capability.key}-description`}
-                    checked={checked}
-                    disabled={disabled}
-                    onCheckedChange={(next) => {
-                      const nextValue = next === true
-                      setCapabilities((current) => {
-                        const updated = {
-                          ...current,
-                          [capability.key]: nextValue,
-                        }
-                        if (
-                          capability.key === "device_identity" &&
-                          !nextValue
-                        ) {
-                          updated.trade_ins = false
-                          updated.warranties = false
-                        }
-                        return updated
-                      })
-                      setRequestError(null)
-                      setSaved(false)
-                    }}
-                  />
-                  <FieldContent>
-                    <FieldLabel htmlFor={`capability-${capability.key}`}>
-                      {capability.label}
-                    </FieldLabel>
-                    <FieldDescription
-                      id={`capability-${capability.key}-description`}
-                    >
-                      {capability.description}
-                    </FieldDescription>
-                  </FieldContent>
-                </Field>
-              )
-            })}
-            <FieldError>{validationError}</FieldError>
-          </FieldSet>
-        </FieldGroup>
-        {requestError ? (
-          <ErrorAlert
-            error={new Error(requestError)}
-            title="Features were not saved"
-          />
-        ) : null}
-        {saved && !dirty ? (
-          <p ref={receiptRef} role="status" tabIndex={-1} className="text-sm">
-            Features saved. Your shop type and features are updated.
-          </p>
-        ) : null}
-        {canEdit ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              type="button"
-              disabled={pending || !dirty || Boolean(validationError)}
-              onClick={() => void save()}
+          )}
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup
+        title={t("settings.capabilities.features")}
+        description={t("settings.capabilities.note")}
+      >
+        {capabilityRows.map((capability) => {
+          const disabled =
+            frozen ||
+            (profile === "electronics" && capability.key === "device_identity")
+          const id = `capability-${capability.key}`
+          return (
+            <SettingsRow
+              key={capability.key}
+              label={t(capability.label)}
+              description={t(capability.description)}
+              htmlFor={id}
+              inline
+              disabled={disabled}
+              error={
+                capability.key === "device_identity"
+                  ? validationMessage
+                  : undefined
+              }
             >
-              {pending ? (
-                <>
-                  <Spinner data-icon="inline-start" /> Saving…
-                </>
-              ) : (
-                "Save features"
+              {(control) => (
+                <Switch
+                  {...control}
+                  checked={capabilities[capability.key]}
+                  disabled={disabled}
+                  onCheckedChange={(next) => {
+                    const nextValue = next === true
+                    setCapabilities((current) => {
+                      const updated = {
+                        ...current,
+                        [capability.key]: nextValue,
+                      }
+                      if (capability.key === "device_identity" && !nextValue) {
+                        updated.trade_ins = false
+                        updated.warranties = false
+                      }
+                      return updated
+                    })
+                    setRequestError(null)
+                    setSaved(false)
+                  }}
+                />
               )}
-            </Button>
-            {dirty && !pending ? (
-              <Button type="button" variant="ghost" onClick={discard}>
-                Discard changes
-              </Button>
-            ) : null}
-            <span className="text-sm text-muted-foreground" aria-live="polite">
-              {dirty ? "Unsaved changes." : "No unsaved changes."}
-            </span>
-          </div>
-        ) : null}
-      </RecordPanel>
-      <p className="flex items-start gap-2 text-sm text-muted-foreground">
-        <HugeiconsIcon
-          icon={InformationCircleIcon}
-          className="mt-0.5 size-4 shrink-0"
-          aria-hidden="true"
+            </SettingsRow>
+          )
+        })}
+      </SettingsGroup>
+      {saved && !dirty ? (
+        <p ref={receiptRef} role="status" tabIndex={-1} className="text-sm">
+          {t("settings.capabilities.savedReceipt")}
+        </p>
+      ) : null}
+      {canEdit ? (
+        <SettingsSaveBar
+          count={changeCount}
+          pending={pending}
+          onSave={() => void save()}
+          onDiscard={discard}
+          saveLabel={t("settings.capabilities.save")}
+          saveDisabled={Boolean(validationError)}
+          error={
+            requestError
+              ? t("settings.capabilities.notSavedReason", {
+                  reason: requestError,
+                })
+              : undefined
+          }
         />
-        Changing these settings does not change saved documents, stock, devices,
-        balances or accounting.
-      </p>
-      {!canEdit ? (
-        <SettingsPermissionNotice>
-          Only the owner can change features. You can still see what is turned
-          on.
-        </SettingsPermissionNotice>
       ) : null}
     </section>
   )

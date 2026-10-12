@@ -100,7 +100,7 @@ import {
 } from "@/lib/invoice-drafts"
 import { moneyEqual, parseStaffMoney, subMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
-import { isBooksRole } from "@/lib/roles"
+import { can } from "@/lib/permissions"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { fetchTransactionDateReadiness } from "@/lib/transaction-date-api"
 import type { DocumentView } from "@/lib/types"
@@ -228,7 +228,9 @@ export function InvoiceEditorPage({
   focusItemSearch?: boolean
 }) {
   const { user } = useAuth()
-  const books = Boolean(user && isBooksRole(user.role))
+  // Price changes, packs and promotion replacement follow the per-person
+  // price permission.
+  const canOverridePrice = can(user, "price_override")
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
@@ -740,7 +742,7 @@ export function InvoiceEditorPage({
           )
         : undefined
     const packs =
-      books && profile
+      canOverridePrice && profile
         ? profile.packs
             .filter((pack) => pack.is_active)
             .map((pack) => ({
@@ -774,7 +776,7 @@ export function InvoiceEditorPage({
       unitPrice: line.unit_price,
       priceEditable:
         !line.attention &&
-        (books ||
+        (canOverridePrice ||
           (!line.pack_version_id && !line.price_source?.price) ||
           false),
       amount: invoiceLineAmount(line),
@@ -880,7 +882,7 @@ export function InvoiceEditorPage({
   const form = (
     <fieldset
       disabled={reviewOpen || discard.isPending}
-      className="flex min-w-0 flex-col gap-5 pb-4"
+      className="flex min-w-0 flex-col gap-6 pb-4"
     >
       <legend className="sr-only">Invoice details</legend>
       {block && state.lines.length ? (
@@ -916,6 +918,7 @@ export function InvoiceEditorPage({
           onChange={(partyId) => void changeCustomer(partyId)}
           parties={partyList}
           disabled={customerPending}
+          canAdd={can(user, "party_write")}
         />
         {customerPending ? (
           <p role="status" className="text-sm text-muted-foreground">
@@ -966,7 +969,7 @@ export function InvoiceEditorPage({
             discount_value: discount.value,
           }))
         }
-        onPackChange={books ? changePack : undefined}
+        onPackChange={canOverridePrice ? changePack : undefined}
         onRemove={(key) =>
           commit(
             {
@@ -1034,7 +1037,7 @@ export function InvoiceEditorPage({
                 line discounts replace them; they never stack.
               </FieldDescription>
             </Field>
-            {books && manualDiscountActive && !lineDiscountActive ? (
+            {canOverridePrice && manualDiscountActive && !lineDiscountActive ? (
               <Field>
                 <FieldLabel htmlFor="invoice-discount-reason">
                   Promotion replacement reason

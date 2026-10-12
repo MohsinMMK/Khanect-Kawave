@@ -2,8 +2,11 @@ import { businessQueryKey } from "@/lib/session-runtime"
 import { locationLabel } from "@/lib/location-label"
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { IconTile } from "@/components/icon-tile"
 import { StatusBadge } from "@/components/staff-status"
 import { Button } from "@/components/ui/button"
+import { RecordPanel } from "@/components/ui/record-panel"
+import { SectionTitle } from "@/components/workspace-heading"
 import {
   brandLogoUrl,
   fetchDevices,
@@ -100,23 +103,27 @@ export function DeviceSalePreview({
     images.data?.find((item) => item.is_active && item.is_primary) ??
     images.data?.find((item) => item.is_active)
   return (
-    <section
-      aria-label="Device preview"
-      className="min-w-0 space-y-3 rounded-lg bg-muted/60 p-3 text-sm"
+    <RecordPanel
+      variant="muted"
+      padding="sm"
+      render={<section aria-label="Device preview" />}
+      className="space-y-3"
     >
       <div className="flex items-start gap-3">
         {image ? (
-          <img
-            className="size-20 shrink-0 rounded-lg object-contain"
-            src={variantImageUrl(variantId, image.id)}
-            alt={product?.name ?? variant?.name ?? "Device"}
-          />
+          <IconTile size="photo">
+            <img
+              className="size-full object-contain"
+              src={variantImageUrl(variantId, image.id)}
+              alt={product?.name ?? variant?.name ?? "Device"}
+            />
+          </IconTile>
         ) : null}
         <div className="min-w-0 flex-1">
-          <h3 className="font-heading font-semibold break-words">
+          <SectionTitle level={3} size="sm" className="break-words">
             {[product?.name, variant?.name].filter(Boolean).join(" · ") ||
               "Device"}
-          </h3>
+          </SectionTitle>
           {product ? (
             <div className="mt-1 flex items-center gap-2">
               {product.brand_id && product.brand_has_logo ? (
@@ -209,6 +216,6 @@ export function DeviceSalePreview({
           added.
         </p>
       ) : null}
-    </section>
+    </RecordPanel>
   )
 }

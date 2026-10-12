@@ -3,6 +3,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 
 use crate::AppState;
+use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::adjustments::{
     AdjustmentSummary, AdjustmentView, StandaloneAdjustmentRequest,
@@ -66,6 +67,7 @@ pub async fn create_transfer(
 ) -> Result<(StatusCode, Json<TransferView>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::StockManage)?;
     let pool = &__tenant_pool;
     let view = create_transfer_record(pool, &user.id, body).await?;
     Ok((StatusCode::CREATED, Json(view)))
@@ -89,6 +91,7 @@ pub async fn cancel_transfer(
 ) -> Result<Json<TransferView>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::StockManage)?;
     let pool = &__tenant_pool;
     Ok(Json(cancel_transfer_record(pool, &user.id, &id).await?))
 }
@@ -101,6 +104,7 @@ pub async fn dispatch_transfer(
 ) -> Result<Json<TransferView>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::StockManage)?;
     let pool = &__tenant_pool;
     Ok(Json(
         dispatch_transfer_record(pool, &user.id, &id, body).await?,
@@ -115,6 +119,7 @@ pub async fn receive_transfer(
 ) -> Result<Json<TransferView>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::StockManage)?;
     let pool = &__tenant_pool;
     Ok(Json(
         receive_transfer_record(pool, &user.id, &id, body).await?,
@@ -129,6 +134,7 @@ pub async fn return_transfer(
 ) -> Result<Json<TransferView>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::StockManage)?;
     let pool = &__tenant_pool;
     Ok(Json(
         return_transfer_record(pool, &user.id, &id, body).await?,

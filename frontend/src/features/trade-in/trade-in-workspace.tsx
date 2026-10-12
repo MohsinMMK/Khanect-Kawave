@@ -21,6 +21,7 @@ import { FormSheet } from "@/components/form-sheet"
 import { TaskActionBar } from "@/components/task-action-bar"
 import { MoneyText } from "@/components/money-text"
 import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
+import { SectionTitle } from "@/components/workspace-heading"
 import { PeriodField } from "@/components/period-field"
 import { PostingReview } from "@/components/posting-review"
 import { ErrorAlert, PermissionAlert } from "@/components/query-state"
@@ -46,7 +47,7 @@ import {
   postTradeIn,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { QuickPartySheet } from "@/features/parties/quick-party-sheet"
+import { PartyCreateSheet } from "@/features/parties/party-create-sheet"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import {
   moneyAtLeast,
@@ -56,6 +57,7 @@ import {
   subMoney,
 } from "@/lib/money"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
+import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import {
   buildSettlements,
@@ -137,7 +139,7 @@ function SettlementReview({
     <div
       role="group"
       aria-label={`${label} details`}
-      className="flex flex-col gap-1.5"
+      className="flex flex-col gap-2"
     >
       <ul className="flex flex-col gap-1">
         {settlements.map((settlement, index) => (
@@ -156,7 +158,7 @@ function SettlementReview({
           </li>
         ))}
       </ul>
-      <p className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-border pt-1.5 font-medium">
+      <p className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-border pt-2 font-medium">
         <span>Total</span>
         <MoneyText value={total} />
       </p>
@@ -190,7 +192,10 @@ export function TradeInWorkspace({
 }) {
   const { user } = useAuth()
   const navigate = useNavigate()
-  const canWrite = user ? isBooksRole(user.role) : false
+  // A trade-in records a purchase, so it needs that permission too.
+  const canWrite = user
+    ? isBooksRole(user.role) && can(user, "purchase_record")
+    : false
   const queryClient = useQueryClient()
   const [activeStep, setActiveStep] = useState(0)
   const [partySearch, setPartySearch] = useState("")
@@ -521,7 +526,7 @@ export function TradeInWorkspace({
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <QuickPartySheet
+      <PartyCreateSheet
         open={quickCustomerOpen}
         onOpenChange={setQuickCustomerOpen}
         origin="trade_in"
@@ -536,20 +541,23 @@ export function TradeInWorkspace({
 
       <section
         aria-labelledby="trade-in-question"
-        className="mx-auto flex w-full max-w-3xl flex-col gap-8 pb-4 sm:gap-10 sm:pt-2"
+        className="mx-auto flex w-full max-w-3xl flex-col gap-6 pb-4 sm:pt-2"
       >
         <header className="flex items-start justify-between gap-4">
-          <h2
+          <SectionTitle
             ref={stepHeadingRef}
             id="trade-in-question"
             dir="auto"
             tabIndex={-1}
-            className="min-w-0 font-heading text-xl font-semibold text-balance outline-none sm:text-2xl"
+            className="text-balance outline-none"
           >
             {activeStepCopy.title}
-          </h2>
-          <div
-            className="flex w-20 shrink-0 flex-col gap-2 rounded-xl bg-muted px-3 py-2"
+          </SectionTitle>
+          <RecordPanel
+            variant="muted"
+            padding="sm"
+            spacing="tight"
+            className="flex w-20 shrink-0 flex-col"
             role="progressbar"
             aria-label="Trade-in progress"
             aria-valuemin={1}
@@ -571,12 +579,12 @@ export function TradeInWorkspace({
                 />
               ))}
             </span>
-          </div>
+          </RecordPanel>
         </header>
 
         <fieldset disabled={mutation.isPending} className="min-w-0">
           {activeStep === 0 ? (
-            <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
+            <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
               <Field>
                 <FieldLabel htmlFor="trade-party-search" className="sr-only">
                   Search eligible customers by name
@@ -594,14 +602,16 @@ export function TradeInWorkspace({
                   />
                 </InputGroup>
               </Field>
-              <Button
-                type="button"
-                variant="outline"
-                className="self-start"
-                onClick={() => setQuickCustomerOpen(true)}
-              >
-                Add trade-in customer
-              </Button>
+              {can(user, "party_write") ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="self-start"
+                  onClick={() => setQuickCustomerOpen(true)}
+                >
+                  Add trade-in customer
+                </Button>
+              ) : null}
               {parties.isPending ? (
                 <QueryLoading label="Loading eligible customers…" />
               ) : parties.error ? (
@@ -619,11 +629,12 @@ export function TradeInWorkspace({
                   aria-label="Eligible customers"
                 >
                   {visibleParties.map((candidate) => (
-                    <label
+                    <RecordPanel
                       key={candidate.id}
-                      htmlFor={`trade-party-${candidate.id}`}
+                      render={<label htmlFor={`trade-party-${candidate.id}`} />}
                       data-selected={candidate.id === partyId || undefined}
-                      className="flex min-h-20 cursor-pointer items-center justify-between gap-4 rounded-xl border border-border px-5 py-4 transition-colors hover:bg-muted/60 data-[selected=true]:border-primary data-[selected=true]:bg-primary/8"
+                      padding="default"
+                      className="flex min-h-20 cursor-pointer items-center justify-between gap-4 transition-colors hover:bg-muted/60 data-[selected=true]:border-primary data-[selected=true]:bg-primary/8"
                     >
                       <span className="min-w-0">
                         <span className="block truncate font-medium">
@@ -638,7 +649,7 @@ export function TradeInWorkspace({
                         value={candidate.id}
                         className="size-5 after:-inset-3"
                       />
-                    </label>
+                    </RecordPanel>
                   ))}
                 </RadioGroup>
               ) : (
@@ -677,7 +688,7 @@ export function TradeInWorkspace({
           ) : null}
 
           {activeStep === 1 ? (
-            <div className="mx-auto flex w-full max-w-md flex-col gap-5">
+            <div className="mx-auto flex w-full max-w-md flex-col gap-4">
               <PeriodField
                 id="trade-period"
                 value={periodId}
@@ -691,7 +702,7 @@ export function TradeInWorkspace({
           ) : null}
 
           {activeStep === 2 ? (
-            <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
+            <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
               {variants.isPending ? (
                 <QueryLoading label="Loading devices…" />
               ) : variants.error ? (
@@ -703,7 +714,7 @@ export function TradeInWorkspace({
                   isRetrying={variants.isFetching}
                 />
               ) : (
-                <div className="grid gap-5 sm:grid-cols-2">
+                <div className="grid gap-4 sm:grid-cols-2">
                   <Field className="sm:col-span-2">
                     <FieldLabel htmlFor="trade-incoming-variant">
                       Incoming model
@@ -788,7 +799,7 @@ export function TradeInWorkspace({
           ) : null}
 
           {activeStep === 3 ? (
-            <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
+            <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
               <Field>
                 <FieldLabel htmlFor="trade-device-search" className="sr-only">
                   Search available devices
@@ -831,13 +842,16 @@ export function TradeInWorkspace({
                         (candidate) => candidate.id === device.variant_id
                       )
                       return (
-                        <label
+                        <RecordPanel
                           key={device.id}
-                          htmlFor={`trade-device-${device.id}`}
+                          render={
+                            <label htmlFor={`trade-device-${device.id}`} />
+                          }
                           data-selected={
                             device.id === saleDeviceId || undefined
                           }
-                          className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border px-4 py-3 transition-colors hover:bg-muted/60 data-[selected=true]:border-primary data-[selected=true]:bg-primary/8"
+                          padding="row"
+                          className="flex cursor-pointer items-center justify-between gap-4 transition-colors hover:bg-muted/60 data-[selected=true]:border-primary data-[selected=true]:bg-primary/8"
                         >
                           <span className="min-w-0">
                             <span className="block truncate font-medium">
@@ -854,7 +868,7 @@ export function TradeInWorkspace({
                             value={device.id}
                             className="size-5 after:-inset-3"
                           />
-                        </label>
+                        </RecordPanel>
                       )
                     })}
                   </RadioGroup>
@@ -891,7 +905,7 @@ export function TradeInWorkspace({
           {activeStep === 4 ? (
             <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
               <RecordPanel divided>
-                <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-4 p-4">
                   <div>
                     <p className="font-medium">Incoming purchase payment</p>
                     <p className="mt-1 text-sm text-muted-foreground">
@@ -908,7 +922,7 @@ export function TradeInWorkspace({
                     {purchasePaymentValid ? "Edit payment" : "Set payment"}
                   </Button>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-4 p-4">
                   <div>
                     <p className="font-medium">Outgoing sale payment</p>
                     <p className="mt-1 text-sm text-muted-foreground">
@@ -959,7 +973,7 @@ export function TradeInWorkspace({
           ) : null}
 
           {activeStep === 5 && posted ? (
-            <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
+            <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
               <Alert>
                 <AlertTitle>Trade-in saved</AlertTitle>
                 <AlertDescription>
@@ -997,7 +1011,7 @@ export function TradeInWorkspace({
           ) : null}
 
           {activeStep === 5 && !posted ? (
-            <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
+            <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
               <PostingReview
                 items={[
                   { label: "Customer", value: party?.display_name ?? "—" },

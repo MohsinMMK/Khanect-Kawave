@@ -1,9 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import type { Role, Variant, VariantUnitProfile } from "@/lib/types"
+import type {
+  Role,
+  Variant,
+  VariantStock,
+  VariantUnitProfile,
+} from "@/lib/types"
 
 import { CatalogWorkspace } from "./catalog-workspace"
 
@@ -35,6 +40,13 @@ function json(data: unknown, status = 200) {
     status,
     headers: { "Content-Type": "application/json" },
   })
+}
+
+/** Brand and category live in the toolbar's Filters popover. */
+async function openCatalogFilters(user: ReturnType<typeof userEvent.setup>) {
+  if (screen.queryByRole("dialog", { name: "Filters" })) return
+  await user.click(screen.getByRole("button", { name: /^Filters/ }))
+  await screen.findByRole("dialog", { name: "Filters" })
 }
 
 function renderCatalog() {
@@ -171,22 +183,48 @@ catalogUnitProfiles.find(
   },
 ]
 
+const emptyVariantStock: VariantStock = {
+  variant_id: "variant-case-clear",
+  base_unit_symbol: "ea",
+  total: "0.0000",
+  in_transit: "0.0000",
+  locations: [],
+}
+
 function stubCatalog({
   products = catalogProducts,
   variants = catalogVariants,
   units = catalogBaseUnits,
   brands = [],
+  stock = emptyVariantStock,
+  failWrite = () => null,
 }: {
   products?: typeof catalogProducts
   variants?: typeof catalogVariants
   units?: typeof catalogBaseUnits
   brands?: { id: string; name: string; has_logo: boolean; is_active: boolean }[]
+  stock?: VariantStock
+  /** Returns a response to fail a write at this path, or null to accept it. */
+  failWrite?: (path: string) => Response | null
 } = {}) {
+  const writes: CatalogWrite[] = []
+  // Accepted writes show up in later reads, as they would from the API.
+  const served = { products: [...products], variants: [...variants], brands }
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: string) => {
+    vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input)
-      if (url.endsWith("/api/products")) return json(products)
+      const method = init?.method ?? "GET"
+      if (method !== "GET") {
+        const path = url.replace(/^https?:\/\/[^/]+/, "").split("?")[0]
+        const body =
+          typeof init?.body === "string" ? JSON.parse(init.body) : null
+        writes.push({ method, path, body })
+        const failure = failWrite(path)
+        if (failure) return failure
+        return acceptCatalogWrite(served, path, body)
+      }
+      if (url.endsWith("/api/products")) return json(served.products)
       if (url.endsWith("/api/brands")) return json(brands)
       if (url.endsWith("/suppliers"))
         return json([
@@ -199,7 +237,8 @@ function stubCatalog({
         ])
       if (url.endsWith("/images")) return json([])
       if (url.endsWith("/trims")) return json([])
-      if (url.includes("/api/variants")) return json(variants)
+      if (url.endsWith("/stock")) return json(stock)
+      if (url.includes("/api/variants")) return json(served.variants)
       if (url.endsWith("/api/catalog/categories"))
         return json([
           { id: "category-phones", name: "Phones", is_active: true },
@@ -212,27 +251,417 @@ function stubCatalog({
       return json({ error: { code: "not_found", message: url } }, 404)
     })
   )
+  return writes
+}
+
+type CatalogWrite = {
+  method: string
+  path: string
+  body: Record<string, unknown> | null
+}
+
+function acceptCatalogWrite(
+  served: {
+    products: CatalogProductFixture[]
+    variants: Variant[]
+    brands: { id: string; name: string }[]
+  },
+  path: string,
+  body: Record<string, unknown> | null
+): Response {
+  if (path === "/api/products") {
+    const product: CatalogProductFixture = {
+      id: "product-new",
+      name: typeof body?.name === "string" ? body.name : "",
+      brand: "",
+      brand_id: typeof body?.brand_id === "string" ? body.brand_id : null,
+      brand_name:
+        served.brands.find((brand) => brand.id === body?.brand_id)?.name ??
+        null,
+      category_id: null,
+      category_name: null,
+      attributes: [],
+      notes: "",
+      is_active: true,
+    }
+    served.products.push(product)
+    return json(product, 201)
+  }
+  const variantPath = /^\/api\/products\/([^/]+)\/variants$/.exec(path)
+  if (variantPath) {
+    const variant = {
+      id: "variant-new",
+      product_id: variantPath[1],
+      base_selling_price: null,
+      trim_id: null,
+      trim_name: null,
+      is_active: true,
+      ...body,
+    } as Variant
+    served.variants.push(variant)
+    return json(variant, 201)
+  }
+  const pricingPath = /^\/api\/pricing\/items\/variant\/([^/]+)$/.exec(path)
+  if (pricingPath) {
+    served.variants = served.variants.map((variant) =>
+      variant.id === pricingPath[1]
+        ? {
+            ...variant,
+            base_selling_price:
+              typeof body?.base_selling_price === "string"
+                ? body.base_selling_price
+                : null,
+          }
+        : variant
+    )
+    return json({})
+  }
+  return json({ error: { code: "not_found", message: path } }, 404)
 }
 
 describe("CatalogWorkspace", () => {
-  it("keeps item-type help beside the step title without a duplicate row", async () => {
+  it("starts Add item by asking what is being added", async () => {
     stubCatalog()
     const user = userEvent.setup()
     renderCatalog()
 
     await user.click(await screen.findByRole("button", { name: "Add item" }))
-    const title = await screen.findByRole("heading", {
-      name: "Choose item type",
-    })
-    const help = screen.getByRole("button", {
-      name: "Explain catalog item types",
-    })
-    expect(title.parentElement).toContainElement(help)
-    expect(screen.queryByText("Item type", { exact: true })).toBeNull()
-    expect(screen.queryByText(/A model needs at least one/)).toBeNull()
+    expect(
+      await screen.findByRole("heading", { name: "What are you adding?" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: /^Device/ })).toBeChecked()
+    expect(screen.getByRole("radio", { name: /^Service/ })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Add model and items" })
+    ).toBeInTheDocument()
 
-    await user.click(help)
-    expect(await screen.findByText(/Add at least one item/)).toBeInTheDocument()
+    await user.click(screen.getByRole("combobox", { name: "Product" }))
+    await user.click(await screen.findByRole("option", { name: /iPhone 15/ }))
+    expect(
+      screen.getByText(/Already in the catalog: 128 GB Black/)
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+  })
+
+  it("creates a product, item, price and shop barcode, then prints its labels", async () => {
+    const writes = stubCatalog({
+      brands: [
+        { id: "brand-apple", name: "Apple", has_logo: false, is_active: true },
+      ],
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await user.click(await screen.findByRole("button", { name: "Add item" }))
+    await user.type(
+      await screen.findByRole("combobox", { name: "Product" }),
+      "iPhone 16"
+    )
+    await user.click(
+      await screen.findByRole("option", { name: "Add new product “iPhone 16”" })
+    )
+    expect(screen.getByLabelText("Product name")).toHaveValue("iPhone 16")
+    await user.click(screen.getByRole("combobox", { name: "Brand" }))
+    await user.click(await screen.findByRole("option", { name: "Apple" }))
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+
+    expect(
+      await screen.findByRole("heading", { name: "Details and price" })
+    ).toBeInTheDocument()
+    await user.type(screen.getByLabelText("Color"), "Black")
+    await user.type(screen.getByLabelText("Storage"), "256")
+    expect(screen.getByLabelText("Item name")).toHaveValue("256 GB · Black")
+    await user.type(screen.getByLabelText("Selling price"), "3499")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+
+    expect(
+      await screen.findByRole("heading", { name: "Barcode and label" })
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Item code")).toHaveValue("IP16-256-BLC")
+    expect(
+      screen.getByRole("radio", { name: /^Print a shop barcode/ })
+    ).toBeChecked()
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "256 GB · Black is in the catalog",
+      })
+    ).toHaveFocus()
+    expect(writes.map((write) => `${write.method} ${write.path}`)).toEqual([
+      "POST /api/products",
+      "POST /api/products/product-new/variants",
+      "PUT /api/pricing/items/variant/variant-new",
+    ])
+    expect(writes[0].body).toMatchObject({
+      name: "iPhone 16",
+      brand_id: "brand-apple",
+      category_id: null,
+    })
+    expect(writes[1].body).toMatchObject({
+      sku: "IP16-256-BLC",
+      barcode: "IP16-256-BLC",
+      name: "256 GB · Black",
+      tracking_mode: "serialized",
+      required_identifier_kind: "imei",
+      base_unit_id: null,
+    })
+    expect(writes[2].body).toEqual({
+      base_selling_price: "3499.00",
+      group_prices: [],
+    })
+    expect(
+      screen.getByRole("button", { name: "Add another item to iPhone 16" })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Print labels" }))
+    expect(
+      await screen.findByRole("dialog", { name: "Product label preview" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("checkbox", { name: "Include price" })
+    ).toBeChecked()
+    expect(
+      screen.getAllByRole("img", { name: "Barcode IP16-256-BLC" }).length
+    ).toBeGreaterThan(0)
+  })
+
+  it("opens contextual Add item at the details step", async () => {
+    stubCatalog()
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await user.click(
+      await screen.findByRole("button", { name: "Add item to iPhone 15" })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Details and price" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Add an item to Apple · iPhone 15.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+
+    await user.type(screen.getByLabelText("Item name"), "256 GB Blue")
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    expect(screen.getByText("Discard unsaved changes?")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Keep editing" }))
+    expect(screen.getByLabelText("Item name")).toHaveValue("256 GB Blue")
+
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(screen.getByRole("combobox", { name: "Product" })).toBeDisabled()
+    expect(screen.getByRole("combobox", { name: "Product" })).toHaveValue(
+      "Apple · iPhone 15"
+    )
+  })
+
+  it("rejects invalid storage and an item code another item uses", async () => {
+    const writes = stubCatalog()
+    const user = userEvent.setup()
+    renderCatalog()
+    await user.click(
+      await screen.findByRole("button", { name: "Add item to iPhone 15" })
+    )
+    await user.type(await screen.findByLabelText("Storage"), "-1")
+    expect(
+      screen.getByText("Enter the storage as a number, like 256.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await user.clear(screen.getByLabelText("Storage"))
+    await user.type(screen.getByLabelText("Storage"), "512")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+
+    const code = await screen.findByLabelText("Item code")
+    await user.clear(code)
+    await user.type(code, "ip15-128-blk")
+    expect(
+      screen.getByText(
+        "Another item already uses this code (128 GB Black). Enter a different one."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Save item" })).toBeDisabled()
+    await user.clear(code)
+    await user.type(code, "IP15-128-BLK-é")
+    expect(
+      screen.getByText(
+        "Use English letters, numbers and dashes so the code prints as a barcode."
+      )
+    ).toBeInTheDocument()
+    expect(writes).toHaveLength(0)
+  })
+
+  it("saves the barcode on the box with a trimmed value", async () => {
+    const writes = stubCatalog()
+    const user = userEvent.setup()
+    renderCatalog()
+    await user.click(
+      await screen.findByRole("button", { name: "Add item to iPhone 15" })
+    )
+    await user.type(await screen.findByLabelText("Item name"), "256 GB Blue")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(
+      await screen.findByRole("radio", { name: /^Use the barcode on the box/ })
+    )
+    expect(screen.getByRole("button", { name: "Save item" })).toBeDisabled()
+    await user.type(
+      screen.getByLabelText("Barcode on the box"),
+      "0123456789012"
+    )
+    expect(
+      screen.getByText(
+        "This barcode already belongs to 128 GB Black (IP15-128-BLK)."
+      )
+    ).toBeInTheDocument()
+    await user.clear(screen.getByLabelText("Barcode on the box"))
+    await user.type(
+      screen.getByLabelText("Barcode on the box"),
+      " 0012345678906 {Enter}"
+    )
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+
+    await screen.findByRole("heading", {
+      name: "256 GB Blue is in the catalog",
+    })
+    expect(writes).toHaveLength(1)
+    expect(writes[0].path).toBe("/api/products/product-iphone/variants")
+    expect(writes[0].body).toMatchObject({
+      barcode: "0012345678906",
+      name: "256 GB Blue",
+      tracking_mode: "serialized",
+    })
+  })
+
+  it("adds an accessory with a unit to an existing product", async () => {
+    const writes = stubCatalog()
+    const user = userEvent.setup()
+    renderCatalog()
+    await user.click(await screen.findByRole("button", { name: "Add item" }))
+    await user.click(await screen.findByRole("radio", { name: /^Accessory/ }))
+    await user.click(screen.getByRole("combobox", { name: "Product" }))
+    await user.click(
+      await screen.findByRole("option", { name: /Clear phone case/ })
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.type(await screen.findByLabelText("Item name"), "Black")
+    await user.click(screen.getByRole("button", { name: "More details" }))
+    await user.click(screen.getByRole("combobox", { name: "Unit" }))
+    await user.click(await screen.findByRole("option", { name: "Each (ea)" }))
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(await screen.findByRole("button", { name: "Save item" }))
+
+    await screen.findByRole("heading", { name: "Black is in the catalog" })
+    expect(writes[0].body).toMatchObject({
+      name: "Black",
+      tracking_mode: "quantity",
+      required_identifier_kind: null,
+      base_unit_id: "unit-each",
+    })
+  })
+
+  it("keeps values after a failed save and reuses the new product on retry", async () => {
+    let failVariant = true
+    const writes = stubCatalog({
+      brands: [
+        { id: "brand-apple", name: "Apple", has_logo: false, is_active: true },
+      ],
+      failWrite: (path) => {
+        if (!path.endsWith("/variants") || !failVariant) return null
+        failVariant = false
+        return json({ error: { code: "conflict", message: "Code taken" } }, 409)
+      },
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+    await user.click(await screen.findByRole("button", { name: "Add item" }))
+    await user.click(await screen.findByRole("combobox", { name: "Product" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Add a new product" })
+    )
+    await user.type(screen.getByLabelText("Product name"), "Phone")
+    await user.click(screen.getByRole("combobox", { name: "Brand" }))
+    await user.click(await screen.findByRole("option", { name: "Apple" }))
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.type(await screen.findByLabelText("Color"), "Blue")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(await screen.findByRole("button", { name: "Save item" }))
+
+    expect(await screen.findByText("Code taken")).toBeInTheDocument()
+    expect(screen.getByText("Not saved")).toBeInTheDocument()
+    expect(screen.getByLabelText("Item code")).toHaveValue("PH-BLU")
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(screen.getByRole("combobox", { name: "Product" })).toHaveValue(
+      "Apple · Phone"
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+    await screen.findByRole("heading", { name: "Blue is in the catalog" })
+    expect(writes.map((write) => `${write.method} ${write.path}`)).toEqual([
+      "POST /api/products",
+      "POST /api/products/product-new/variants",
+      "POST /api/products/product-new/variants",
+    ])
+  })
+
+  it("says when the item saved but its price did not", async () => {
+    stubCatalog({
+      failWrite: (path) =>
+        path.startsWith("/api/pricing/")
+          ? json(
+              {
+                error: { code: "validation_error", message: "Price rejected" },
+              },
+              422
+            )
+          : null,
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+    await user.click(
+      await screen.findByRole("button", { name: "Add item to iPhone 15" })
+    )
+    await user.type(await screen.findByLabelText("Item name"), "256 GB Blue")
+    await user.type(screen.getByLabelText("Selling price"), "12.5")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(await screen.findByRole("button", { name: "Save item" }))
+
+    expect(
+      await screen.findByText("The price wasn’t saved")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Entered at each sale")).toBeInTheDocument()
+  })
+
+  it("adds a product with the selected brand prefilled without marking the untouched form dirty", async () => {
+    stubCatalog({
+      products: catalogProducts.map((product) =>
+        product.id === "product-iphone"
+          ? { ...product, brand_id: "brand-apple", brand_name: "Apple" }
+          : product
+      ),
+      brands: [
+        { id: "brand-apple", name: "Apple", has_logo: false, is_active: true },
+      ],
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+    await user.click(
+      await screen.findByRole("button", { name: "Actions for Apple brand" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Add product to this brand" })
+    )
+    await screen.findByRole("dialog", { name: "Add item" })
+    expect(screen.getByLabelText("Product name")).toHaveValue("")
+    expect(screen.getByRole("combobox", { name: "Brand" })).toHaveTextContent(
+      "Apple"
+    )
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
   })
 
   it("filters products and variants by the selected brand", async () => {
@@ -259,8 +688,15 @@ describe("CatalogWorkspace", () => {
     const user = userEvent.setup()
     renderCatalog()
     await screen.findByRole("heading", { name: /^Apple \(\d+\)$/ })
+    await openCatalogFilters(user)
     await user.click(screen.getByRole("combobox", { name: "Brand" }))
     await user.click(await screen.findByRole("option", { name: "Apple" }))
+    expect(
+      screen.getByRole("button", { name: "Filters (1 applied)" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Clear brand filter: Apple" })
+    ).toBeInTheDocument()
     expect(
       screen.getByRole("heading", { name: /^Apple \(\d+\)$/ })
     ).toBeInTheDocument()
@@ -273,64 +709,6 @@ describe("CatalogWorkspace", () => {
     await user.click(screen.getByRole("tab", { name: "Items" }))
     expect(screen.getAllByText("IP15-128-BLK").length).toBeGreaterThan(0)
     expect(screen.queryByText("CASE-CLEAR")).not.toBeInTheDocument()
-  })
-
-  it("sends selected brand_id when creating product", async () => {
-    const posts: Record<string, unknown>[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        const url = String(input)
-        if (url.endsWith("/api/brands"))
-          return json([
-            {
-              id: "brand-apple",
-              name: "Apple",
-              has_logo: true,
-              is_active: true,
-            },
-          ])
-        if (url.endsWith("/api/products") && init?.method === "POST") {
-          const body = JSON.parse(init.body as string) as Record<
-            string,
-            unknown
-          >
-          posts.push(body)
-          return json(
-            {
-              id: "p1",
-              ...body,
-              brand: "Apple",
-              attributes: [],
-              notes: "",
-              is_active: true,
-            },
-            201
-          )
-        }
-        if (url.endsWith("/api/products")) return json([])
-        if (url.includes("/api/variants")) return json([])
-        if (
-          url.endsWith("/api/services") ||
-          url.endsWith("/api/catalog/categories") ||
-          url.endsWith("/api/catalog/base-units") ||
-          url.endsWith("/api/catalog/unit-profiles")
-        )
-          return json([])
-        return json({ error: { code: "not_found", message: url } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderCatalog()
-    await user.click(await screen.findByRole("button", { name: "Add item" }))
-    await user.click(await screen.findByRole("button", { name: "Continue" }))
-    await user.type(screen.getByLabelText("Model or accessory name"), "iPhone")
-    await user.click(screen.getByRole("combobox", { name: "Brand" }))
-    await user.click(await screen.findByRole("option", { name: "Apple" }))
-    await user.click(screen.getByRole("button", { name: "Save model" }))
-    await waitFor(() => expect(posts).toHaveLength(1))
-    expect(posts[0]).toMatchObject({ name: "iPhone", brand_id: "brand-apple" })
-    expect(posts[0]).not.toHaveProperty("brand")
   })
 
   it("opens a selected variant in the right-side details sheet", async () => {
@@ -436,6 +814,9 @@ describe("CatalogWorkspace", () => {
     expect(
       screen.queryByRole("button", { name: "Edit product information" })
     ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Browse devices" })
+    ).toHaveAttribute("href", "/devices")
     await user.click(screen.getByRole("button", { name: "Profile actions" }))
     expect(
       await screen.findByRole("menuitem", { name: "Copy item code" })
@@ -445,6 +826,99 @@ describe("CatalogWorkspace", () => {
         name: "Edit item & IMEI or serial rule",
       })
     ).not.toBeInTheDocument()
+  })
+
+  it("shows accessory stock per location to a cashier without cost", async () => {
+    authState.role = "cashier"
+    stubCatalog({
+      stock: {
+        variant_id: "variant-case-clear",
+        base_unit_symbol: "ea",
+        total: "4.0000",
+        in_transit: "2.0000",
+        locations: [
+          {
+            location_id: "loc-main",
+            location_name: "Doha shop",
+            is_current: true,
+            quantity: "3.0000",
+          },
+          {
+            location_id: "loc-branch",
+            location_name: "Wakra branch",
+            is_current: false,
+            quantity: "1.5000",
+          },
+        ],
+      },
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Expand items needing a brand",
+      })
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "Expand Clear phone case" })
+    )
+    await user.click(
+      await screen.findByRole("button", {
+        name: "View details for Clear phone case Clear",
+      })
+    )
+    const onHand = await screen.findByRole("group", { name: "On hand" })
+    const rows = await within(onHand).findAllByRole("listitem")
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Doha shop · Main location3 ea",
+      "Wakra branch1.5 ea",
+      "All locations4 ea",
+      "In transit · not for sale yet2 ea",
+    ])
+    expect(onHand).not.toHaveTextContent("QAR")
+    // Accessories have no devices, so the cashier profile offers no footer link.
+    expect(screen.queryByRole("link", { name: "Browse devices" })).toBeNull()
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.some(([url]) =>
+          (url as string).endsWith("/api/variants/variant-case-clear/stock")
+        )
+    ).toBe(true)
+  })
+
+  it("says when an accessory has none in stock and skips stock for devices", async () => {
+    stubCatalog()
+    const user = userEvent.setup()
+    renderCatalog()
+    await user.click(
+      await screen.findByRole("button", {
+        name: "View details for iPhone 15 128 GB Black",
+      })
+    )
+    await screen.findByRole("dialog")
+    expect(screen.queryByRole("group", { name: "On hand" })).toBeNull()
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.some(([url]) => (url as string).endsWith("/stock"))
+    ).toBe(false)
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Expand items needing a brand",
+      })
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "Expand Clear phone case" })
+    )
+    await user.click(
+      await screen.findByRole("button", {
+        name: "View details for Clear phone case Clear",
+      })
+    )
+    const onHand = await screen.findByRole("group", { name: "On hand" })
+    expect(await within(onHand).findByText("None in stock")).toBeInTheDocument()
   })
 
   it("opens the same variant details in a bottom drawer on mobile", async () => {
@@ -574,36 +1048,6 @@ describe("CatalogWorkspace", () => {
     expect(
       screen.queryByRole("option", { name: /CASE-CLR/ })
     ).not.toBeInTheDocument()
-  })
-
-  it("adds a product with the selected brand prefilled without marking the untouched form dirty", async () => {
-    stubCatalog({
-      products: catalogProducts.map((product) =>
-        product.id === "product-iphone"
-          ? { ...product, brand_id: "brand-apple", brand_name: "Apple" }
-          : product
-      ),
-      brands: [
-        { id: "brand-apple", name: "Apple", has_logo: false, is_active: true },
-      ],
-    })
-    const user = userEvent.setup()
-    renderCatalog()
-    await user.click(
-      await screen.findByRole("button", { name: "Actions for Apple brand" })
-    )
-    await user.click(
-      await screen.findByRole("menuitem", { name: "Add product to this brand" })
-    )
-    await screen.findByRole("dialog", { name: "Add model or accessory" })
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(
-      await screen.findByRole("combobox", { name: "Brand" })
-    ).toHaveTextContent("Apple")
-    await user.click(screen.getByRole("button", { name: "Close" }))
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    )
   })
 
   it("groups products by brand and reveals real variant fields", async () => {
@@ -983,88 +1427,6 @@ describe("CatalogWorkspace", () => {
     expect(screen.queryByText("IP15-128-BLK")).not.toBeInTheDocument()
   })
 
-  it("opens contextual Add item at the details step", async () => {
-    stubCatalog()
-    const user = userEvent.setup()
-    renderCatalog()
-
-    await user.click(
-      await screen.findByRole("button", { name: "Add item to iPhone 15" })
-    )
-    expect(
-      await screen.findByRole("heading", { name: "Add item" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("heading", { name: "Item details" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("heading", { name: "Choose item type" })
-    ).not.toBeInTheDocument()
-    expect(screen.getByLabelText("Product")).toBeDisabled()
-    expect(
-      screen.getByText(/adding this variant to iPhone 15/i)
-    ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Save item" })).toBeDisabled()
-
-    await user.type(screen.getByLabelText("Item code"), "IP15-256-BLU")
-    await user.type(screen.getByLabelText("Barcode"), "0123456789013")
-    await user.type(screen.getByLabelText("Name"), "256 GB Blue")
-    expect(screen.getByRole("button", { name: "Save item" })).toBeEnabled()
-
-    await user.click(screen.getByRole("button", { name: "Close" }))
-    expect(screen.getByText("Discard unsaved changes?")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Keep editing" }))
-    expect(screen.getByLabelText("Item code")).toHaveValue("IP15-256-BLU")
-    expect(screen.getByLabelText("Barcode")).toHaveValue("0123456789013")
-    await user.clear(screen.getByLabelText("Item code"))
-    await user.clear(screen.getByLabelText("Name"))
-    await user.click(screen.getByRole("button", { name: "Close" }))
-    expect(
-      screen.queryByRole("heading", { name: "Add item" })
-    ).not.toBeInTheDocument()
-  })
-
-  it("saves phone color and storage in the generated variant name and rejects invalid capacity", async () => {
-    const variantWrites: unknown[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        const url = String(input)
-        if (url.includes("/variants") && init?.method === "POST") {
-          variantWrites.push(
-            typeof init.body === "string" ? JSON.parse(init.body) : {}
-          )
-          return json({ ...catalogVariants[0], id: "variant-new" }, 201)
-        }
-        if (url.endsWith("/api/products")) return json(catalogProducts)
-        if (url.includes("/api/variants")) return json(catalogVariants)
-        if (url.endsWith("/api/services")) return json([])
-        return json({ error: { code: "not_found", message: url } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderCatalog()
-    await user.click(
-      await screen.findByRole("button", { name: "Add item to iPhone 15" })
-    )
-    await user.type(screen.getByLabelText("Color"), "Black")
-    await user.type(screen.getByLabelText("Storage capacity"), "-1")
-    await user.type(screen.getByLabelText("Item code"), "IP15-512-BLK")
-    expect(screen.getByRole("button", { name: "Save item" })).toBeDisabled()
-    expect(
-      screen.getByText("Enter a positive storage capacity.")
-    ).toBeInTheDocument()
-    await user.clear(screen.getByLabelText("Storage capacity"))
-    await user.type(screen.getByLabelText("Storage capacity"), "512")
-    expect(screen.getByLabelText("Name")).toHaveValue("512 GB · Black")
-    await user.click(screen.getByRole("button", { name: "Save item" }))
-    await waitFor(() => expect(variantWrites).toHaveLength(1))
-    expect(variantWrites[0]).toMatchObject({
-      name: "512 GB · Black",
-      sku: "IP15-512-BLK",
-    })
-  })
-
   it("provides variant-specific actions without exposing cashier writes", async () => {
     authState.role = "cashier"
     stubCatalog()
@@ -1087,215 +1449,6 @@ describe("CatalogWorkspace", () => {
     expect(
       screen.queryByRole("menuitem", { name: "Manage pricing" })
     ).not.toBeInTheDocument()
-  })
-
-  it("submits an optional barcode with the new variant", async () => {
-    const variantWrites: unknown[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        const url = String(input)
-        if (url.includes("/variants") && init?.method === "POST") {
-          variantWrites.push(
-            typeof init.body === "string" ? JSON.parse(init.body) : {}
-          )
-          return json({ ...catalogVariants[0], id: "variant-new" }, 201)
-        }
-        if (url.endsWith("/api/products")) return json(catalogProducts)
-        if (url.includes("/api/variants")) return json(catalogVariants)
-        if (url.endsWith("/api/services")) return json([])
-        return json({ error: { code: "not_found", message: url } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderCatalog()
-
-    await user.click(
-      await screen.findByRole("button", { name: "Add item to iPhone 15" })
-    )
-    await user.type(screen.getByLabelText("Item code"), "IP15-256-BLU")
-    await user.type(screen.getByLabelText("Barcode"), " 0012345678906 ")
-    await user.type(screen.getByLabelText("Name"), "256 GB Blue")
-    await user.click(screen.getByRole("button", { name: "Save item" }))
-
-    await waitFor(() => expect(variantWrites).toHaveLength(1))
-    expect(variantWrites[0]).toMatchObject({
-      sku: "IP15-256-BLU",
-      barcode: "0012345678906",
-      name: "256 GB Blue",
-      tracking_mode: "serialized",
-      required_identifier_kind: "imei",
-    })
-  })
-
-  it("assigns an active base unit while creating a quantity variant", async () => {
-    const variantWrites: unknown[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        const url = String(input)
-        if (url.includes("/variants") && init?.method === "POST") {
-          variantWrites.push(
-            typeof init.body === "string" ? JSON.parse(init.body) : {}
-          )
-          return json({ ...catalogVariants[1], id: "variant-bulk" }, 201)
-        }
-        if (url.endsWith("/api/products")) return json(catalogProducts)
-        if (url.includes("/api/variants")) return json(catalogVariants)
-        if (url.endsWith("/api/catalog/base-units"))
-          return json(catalogBaseUnits)
-        if (url.endsWith("/api/catalog/categories")) return json([])
-        if (url.endsWith("/api/services")) return json([])
-        return json({ error: { code: "not_found", message: url } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderCatalog()
-
-    await user.click(
-      await screen.findByRole("button", { name: "Add item to iPhone 15" })
-    )
-    await user.click(
-      screen.getByRole("radio", { name: "Accessory (counted by quantity)" })
-    )
-    await user.type(screen.getByLabelText("Item code"), "RICE-BULK")
-    await user.type(screen.getByLabelText("Name"), "Bulk")
-    await user.click(screen.getByRole("combobox", { name: "Unit" }))
-    await user.click(await screen.findByRole("option", { name: "Each (ea)" }))
-    await user.click(screen.getByRole("button", { name: "Save item" }))
-
-    await waitFor(() => expect(variantWrites).toHaveLength(1))
-    expect(variantWrites[0]).toMatchObject({
-      sku: "RICE-BULK",
-      tracking_mode: "quantity",
-      required_identifier_kind: null,
-      base_unit_id: "unit-each",
-    })
-  })
-
-  it("opens Add item sheet and keeps values after a failed save", async () => {
-    const posts: unknown[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        const url = String(input)
-        if (url.endsWith("/api/brands"))
-          return json([
-            {
-              id: "brand-apple",
-              name: "Apple",
-              has_logo: false,
-              is_active: true,
-            },
-          ])
-        if (url.endsWith("/api/products") && init?.method === "POST") {
-          posts.push(typeof init.body === "string" ? JSON.parse(init.body) : {})
-          return json(
-            { error: { code: "conflict", message: "Name taken" } },
-            409
-          )
-        }
-        if (url.endsWith("/api/products")) return json([])
-        if (url.includes("/api/variants")) return json([])
-        if (url.endsWith("/api/services")) return json([])
-        return json({ error: { code: "not_found", message: url } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderCatalog()
-    await user.click(await screen.findByRole("button", { name: "Add item" }))
-    expect(
-      await screen.findByText("Add model or accessory")
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByLabelText("Model or accessory name")
-    ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.type(screen.getByLabelText("Model or accessory name"), "Phone")
-    await user.click(screen.getByRole("combobox", { name: "Brand" }))
-    await user.click(await screen.findByRole("option", { name: "Apple" }))
-    await user.click(screen.getByRole("button", { name: "Save model" }))
-    expect(await screen.findByText("Name taken")).toHaveAttribute(
-      "role",
-      "alert"
-    )
-    expect(screen.getByLabelText("Model or accessory name")).toHaveValue(
-      "Phone"
-    )
-    await waitFor(() => expect(posts).toHaveLength(1))
-    expect(posts[0]).toEqual({
-      name: "Phone",
-      brand_id: "brand-apple",
-      category_id: null,
-      attributes: [],
-    })
-  })
-
-  it("creates a product with multiple searchable attributes", async () => {
-    const posts: unknown[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        const url = String(input)
-        if (url.endsWith("/api/brands"))
-          return json([
-            {
-              id: "brand-apple",
-              name: "Apple",
-              has_logo: false,
-              is_active: true,
-            },
-          ])
-        if (url.endsWith("/api/products") && init?.method === "POST") {
-          const body =
-            typeof init.body === "string" ? JSON.parse(init.body) : {}
-          posts.push(body)
-          return json(
-            {
-              id: "product-new",
-              ...body,
-              brand: body.brand ?? "",
-              category_name: null,
-              notes: "",
-              is_active: true,
-            },
-            201
-          )
-        }
-        if (url.endsWith("/api/products")) return json([])
-        if (url.includes("/api/variants")) return json([])
-        if (url.endsWith("/api/services")) return json([])
-        if (url.endsWith("/api/catalog/categories")) return json([])
-        return json({ error: { code: "not_found", message: url } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderCatalog()
-
-    await user.click(await screen.findByRole("button", { name: "Add item" }))
-    await user.click(await screen.findByRole("button", { name: "Continue" }))
-    await user.type(
-      screen.getByLabelText("Model or accessory name"),
-      "Desk chair"
-    )
-    await user.click(screen.getByRole("combobox", { name: "Brand" }))
-    await user.click(await screen.findByRole("option", { name: "Apple" }))
-    await user.click(screen.getByRole("button", { name: "Add attribute" }))
-    await user.type(screen.getByLabelText("Name 1"), "Color")
-    await user.type(screen.getByLabelText("Value 1"), "Black")
-    await user.click(screen.getByRole("button", { name: "Add attribute" }))
-    await user.type(screen.getByLabelText("Name 2"), "Material")
-    await user.type(screen.getByLabelText("Value 2"), "Mesh")
-    await user.click(screen.getByRole("button", { name: "Save model" }))
-
-    await waitFor(() => expect(posts).toHaveLength(1))
-    expect(posts[0]).toMatchObject({
-      name: "Desk chair",
-      attributes: [
-        { name: "Color", value: "Black" },
-        { name: "Material", value: "Mesh" },
-      ],
-    })
   })
 
   it("edits product metadata without changing variants", async () => {
@@ -1474,6 +1627,60 @@ describe("CatalogWorkspace", () => {
     ).toBeInTheDocument()
   })
 
+  it("opens phone search from the header and keeps the query as a chip", async () => {
+    const desktopWidth = window.innerWidth
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    })
+    try {
+      stubCatalog()
+      const user = userEvent.setup()
+      renderCatalog()
+      await screen.findByRole("heading", { name: /^Apple \(\d+\)$/ })
+      expect(
+        screen.queryByRole("textbox", { name: "Search catalog" })
+      ).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole("button", { name: "Search catalog" }))
+      const search = screen.getByRole("textbox", { name: "Search catalog" })
+      expect(search).toHaveFocus()
+      expect(
+        screen.queryByRole("heading", { level: 1, name: "Catalog" })
+      ).not.toBeInTheDocument()
+
+      await user.type(search, "Galaxy{Enter}")
+      const trigger = screen.getByRole("button", {
+        name: "Search catalog (searching for Galaxy)",
+      })
+      expect(trigger).toHaveFocus()
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Catalog" })
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("heading", { name: /^Apple \(\d+\)$/ })
+      ).not.toBeInTheDocument()
+
+      await user.click(
+        screen.getByRole("button", { name: "Clear search: Galaxy" })
+      )
+      expect(
+        await screen.findByRole("heading", { name: /^Apple \(\d+\)$/ })
+      ).toBeInTheDocument()
+
+      await user.click(screen.getByRole("button", { name: "Search catalog" }))
+      await user.keyboard("{Escape}")
+      expect(
+        screen.getByRole("button", { name: "Search catalog" })
+      ).toHaveFocus()
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: desktopWidth,
+      })
+    }
+  })
+
   it("brand-group menu keeps search and category as an intersection", async () => {
     stubCatalog()
     const user = userEvent.setup()
@@ -1501,6 +1708,7 @@ describe("CatalogWorkspace", () => {
       screen.queryByRole("heading", { name: /^Apple \(\d+\)$/ })
     ).not.toBeInTheDocument()
 
+    await openCatalogFilters(user)
     await user.click(await screen.findByRole("combobox", { name: "Category" }))
     await user.click(await screen.findByRole("option", { name: "Phones" }))
     expect(
@@ -1510,7 +1718,9 @@ describe("CatalogWorkspace", () => {
     await user.click(await screen.findByRole("option", { name: "Accessories" }))
     expect(await screen.findByText("No catalog matches")).toBeInTheDocument()
     await user.click(
-      screen.getByRole("button", { name: "Clear category filter" })
+      screen.getByRole("button", {
+        name: "Clear category filter: Accessories",
+      })
     )
     expect(
       await screen.findByRole("heading", { name: /^Samsung \(\d+\)$/ })
@@ -1544,6 +1754,7 @@ describe("CatalogWorkspace", () => {
     ).toBeInTheDocument()
 
     await user.type(search, "Galaxy")
+    await openCatalogFilters(user)
     await user.click(screen.getByRole("combobox", { name: "Brand" }))
     await user.click(await screen.findByRole("option", { name: "All brands" }))
     expect(search).toHaveValue("Galaxy")

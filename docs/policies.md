@@ -16,6 +16,16 @@ These are binding approved rules, not a feature wish list or production certific
 - Reference products (Midday, Twenty, Meteroid and similar) are studied for behaviour only: no copied code, styles, assets or datasets, and no new feature merely because an upstream product has it.
 - Implementation, automated tests, independent review, browser acceptance, hardware checks and production approval are distinct claims.
 
+## Per-person staff permissions
+
+Owner decision of 12 October 2026:
+
+- Roles keep their defaults. The owner may narrow the listed permissions for one accountant or cashier (price changes, earlier-date posting, sale returns, customer payments and deposit refunds, sending documents, corrections, reversals, purchases and trade-ins, supplier payments and expenses, catalog and pricing writes, stock transfers and counts, customer/supplier edits) as set out in the [platform spec](specs/platform.md#roles-and-capabilities).
+- A cashier may change an item's price on a sale or post on an earlier date only when the owner grants it to that cashier. Nothing else can be granted above a role's default.
+- Per-person permissions never widen what a person can see: cost, profit, statements and document-kind visibility follow the role. Owners/admins always have every permission.
+- Every change is owner-only, needs the owner's current password, is audited and takes effect on the person's next request. A role change clears the person's adjustments.
+- Everything else (credit override, stock adjustments and losses, stocktake approval, party archive, configuration, team management) is unchanged and stays with the roles that hold it today.
+
 ## Invoice drafts, presentation and quote decline
 
 Owner decisions of 8 October 2026:
@@ -59,7 +69,7 @@ Owner decisions of 8 October 2026 (round 2):
 Owner decisions of 8 October 2026 (round 2, lane R2-BC):
 
 - **Payment terms / due date override.** Any staff role may set either payment terms in days (0–3650) or an explicit due date (from the invoice's business date up to 3650 days later) on a direct customer invoice, overriding the customer's effective terms for that invoice only. It matters for on-account receivables but is allowed and frozen on any customer invoice. Walk-in sales and accepted-order fulfillment (whose accepted offer already carries terms) reject it. The receivable records provenance `invoice_override`; the override, its actor and the customer's effective terms it replaced are immutable and audited. Without an override, terms and frozen documents are unchanged.
-- **Per-line discounts.** Any staff role may give a discount on a direct invoice line (device, accessory or service) as an amount, or as a percent the server converts with half-away rounding at 2 decimals. It must be greater than zero and at most the line amount; no reason is required, but the actor and every discounted line are audited. A cashier still cannot change a saved unit price: the line discount is separate.
+- **Per-line discounts.** Any staff role may give a discount on a direct invoice line (device, accessory or service) as an amount, or as a percent the server converts with half-away rounding at 2 decimals. It must be greater than zero and at most the line amount; no reason is required, but the actor and every discounted line are audited. A cashier still cannot change a saved unit price unless the owner has granted them price changes: the line discount is separate.
 - **Never stack with promotions.** Any line discount replaces automatic promotions for the whole invoice: promotions are not evaluated and no promotion review is required. A document manual discount may be combined with line discounts and is then allocated over the amounts left after line discounts. Without line discounts, the existing manual-discount rules below are unchanged (a manual discount that replaces a promotion still needs owner/accountant and a reason).
 - **Accounting.** Line discounts post like the manual discount: revenue at gross, the total of all discounts debited to contra-revenue discounts, so net revenue is gross minus discounts. Cost of sales and stock are unaffected. Each line's frozen net entitlement includes its discount, so returns and credit notes refund at most the discounted net.
 
@@ -78,8 +88,8 @@ Owner decisions of 8 October 2026 (round 2, lane R2-BC):
 
 - Percentage and fixed-QAR rules support explicit item/category/customer-group eligibility sets. Unrestricted rules apply to all relevant customers/items.
 - One winning promotion per line: priority, then stable ID tie-break. No stacking.
-- Owner/accountant configure rules; cashier price-override authority does not expand.
-- Automatic promotions cannot coexist with manual document discounts. Owner/accountant may explicitly replace promotions with a manual discount and mandatory reason; cashier cannot. Preserve standalone manual-discount permissions.
+- Owner/accountant configure rules; cashier price-override authority does not expand beyond what the owner grants per person.
+- Automatic promotions cannot coexist with manual document discounts. Owner/accountant may explicitly replace promotions with a manual discount and mandatory reason; cashier cannot. This follows the person's effective `price_override` permission: a cashier granted price changes may, an accountant whose price changes are turned off may not. Preserve standalone manual-discount permissions.
 - Any staff per-line discount replaces automatic promotions for the whole invoice (round 2 decision above); promotions are then not evaluated.
 - Allocate new-document discounts proportionally over eligible gross lines using deterministic largest remainder; stable line order breaks cent ties.
 - A winning fixed-QAR promotion applies once per document, clamps to the aggregate gross of only the lines it wins, then allocates across those lines. Percentage promotions remain line-based.

@@ -1,5 +1,4 @@
 import { useBusinessAction } from "@/lib/use-business-action"
-import { RecordPanel } from "@/components/ui/record-panel"
 import { Add01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query"
@@ -8,11 +7,20 @@ import { toast } from "sonner"
 
 import { FormSheet } from "@/components/form-sheet"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
-import { RecordsTable } from "@/components/records-table"
+import {
+  SettingsGroup,
+  SettingsList,
+  SettingsListItem,
+} from "@/components/settings-rows"
 import { StatusBadge } from "@/components/staff-status"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import {
   Field,
   FieldDescription,
@@ -22,7 +30,9 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { SectionTitle } from "@/components/workspace-heading"
 import { createInventoryLocation, patchInventoryLocation } from "@/lib/api"
+import { useT, type Translate } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 import { locationLabel } from "@/lib/location-label"
 import type { InventoryLocation } from "@/lib/types"
@@ -39,28 +49,99 @@ import { errorMessage, type EditorStage } from "./settings-model"
 const TRANSIT_LOCATION_ID = "loc_transit"
 
 function LocationType({ location }: { location: InventoryLocation }) {
-  if (location.is_current) return <Badge>Main location</Badge>
+  const t = useT()
+  if (location.is_current)
+    return <Badge>{t("settings.locations.typeMain")}</Badge>
   return (
     <span className="text-sm text-muted-foreground">
       {location.id === TRANSIT_LOCATION_ID
-        ? "Stock on the way"
-        : "Stock location"}
+        ? t("settings.locations.typeTransit")
+        : t("settings.locations.typeStock")}
     </span>
   )
 }
 
-function codeError(value: string) {
+/** Make main and Deactivate/Activate for one location row. */
+function LocationActions({
+  location,
+  busy,
+  onUpdate,
+}: {
+  location: InventoryLocation
+  busy: boolean
+  onUpdate: (
+    location: InventoryLocation,
+    body: { is_active?: boolean; is_current?: boolean },
+    success: string
+  ) => Promise<void>
+}) {
+  const t = useT()
+  const reasonId = `location-${location.id}-main-reason`
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex flex-wrap justify-end gap-2">
+        {!location.is_current && location.can_be_current ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() =>
+              void onUpdate(
+                location,
+                { is_current: true },
+                t("settings.locations.mainUpdated")
+              )
+            }
+          >
+            {busy ? <Spinner data-icon="inline-start" /> : null}
+            {t("settings.locations.makeMain")}
+          </Button>
+        ) : null}
+        {location.id === TRANSIT_LOCATION_ID ? null : (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={location.is_current || busy}
+            aria-describedby={location.is_current ? reasonId : undefined}
+            onClick={() =>
+              void onUpdate(
+                location,
+                { is_active: !location.is_active },
+                location.is_active
+                  ? t("settings.locations.deactivated")
+                  : t("settings.locations.activated")
+              )
+            }
+          >
+            {location.is_active
+              ? t("settings.locations.deactivate")
+              : t("settings.locations.activate")}
+          </Button>
+        )}
+      </div>
+      {location.is_current ? (
+        <p id={reasonId} className="text-end text-xs text-muted-foreground">
+          {t("settings.locations.mainReason")}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+function codeError(value: string, t: Translate) {
   const code = value.trim().toUpperCase()
   if (!/^[A-Z0-9][A-Z0-9-]{1,23}$/.test(code)) {
-    return "Use 2 to 24 letters, numbers, or hyphens."
+    return t("settings.locations.codeInvalid")
   }
   return undefined
 }
 
-function nameError(value: string) {
+function nameError(value: string, t: Translate) {
   const name = value.trim()
-  if (!name) return "Location name is required."
-  if (name.length > 120) return "Location name must be 120 characters or fewer."
+  if (!name) return t("settings.locations.nameRequired")
+  if (name.length > 120) return t("settings.locations.nameTooLong")
   return undefined
 }
 
@@ -71,6 +152,7 @@ export function LocationsSection({
   locations: UseQueryResult<InventoryLocation[], Error>
   canManage: boolean
 }) {
+  const t = useT()
   const businessAction = useBusinessAction()
 
   const [createOpen, setCreateOpen] = useState(false)
@@ -79,17 +161,19 @@ export function LocationsSection({
   const [code, setCode] = useState("")
   const [pending, setPending] = useState(false)
   const [requestError, setRequestError] = useState<string | null>(null)
+  // The add sheet keeps its own error so a failed add never shows on the page.
+  const [createError, setCreateError] = useState<string | null>(null)
   const [actionId, setActionId] = useState<string | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const reviewRef = useRef<HTMLHeadingElement>(null)
   const queryClient = useQueryClient()
-  const validationError = nameError(name) ?? codeError(code)
+  const validationError = nameError(name, t) ?? codeError(code, t)
 
   function resetDraft() {
     setName("")
     setCode("")
     setStage("edit")
-    setRequestError(null)
+    setCreateError(null)
   }
 
   async function updateLocation(
@@ -115,174 +199,110 @@ export function LocationsSection({
 
   return (
     <section
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-6"
       aria-labelledby="locations-heading"
     >
       <SectionHeader
         id="locations-heading"
-        title="Locations"
-        description="The places where you keep stock."
+        title={t("settings.section.locations")}
+        description={t("settings.locations.description")}
         action={
           canManage ? (
-            <Button type="button" onClick={() => setCreateOpen(true)}>
+            <Button
+              type="button"
+              onClick={() => {
+                // A finished add starts the next one blank.
+                if (stage === "success") resetDraft()
+                setCreateOpen(true)
+              }}
+            >
               <HugeiconsIcon icon={Add01Icon} data-icon="inline-start" />
-              Add location
+              {t("settings.locations.add")}
             </Button>
           ) : undefined
         }
       />
-      <Alert>
-        <AlertTitle>Stock by location</AlertTitle>
-        <AlertDescription>
-          Move stock between active locations. Stock on the way is counted
-          separately until it arrives or is sent back.
-        </AlertDescription>
-      </Alert>
       {!canManage ? (
         <SettingsPermissionNotice>
-          Cashiers can view locations. Owners and accountants can create or
-          manage them.
+          {t("settings.locations.viewOnly")}
         </SettingsPermissionNotice>
       ) : null}
       {requestError ? (
         <ErrorAlert
           error={new Error(requestError)}
-          title="Location was not changed"
+          title={t("settings.locations.notChanged")}
         />
       ) : null}
-      <QueryGate
-        isPending={locations.isPending}
-        error={locations.error}
-        errorTitle="Locations are unavailable"
-        recovery={errorMessage(locations.error)}
-        onRetry={() => void locations.refetch()}
-        isRetrying={locations.isFetching}
+      <SettingsGroup
+        title={t("settings.locations.byLocationTitle")}
+        description={t("settings.locations.byLocationDescription")}
       >
-        <RecordPanel>
-          <RecordsTable
-            rows={locations.data ?? []}
-            caption="Stock locations"
-            emptyTitle="No locations available"
-            emptyDescription="Try again before you move or count stock."
-            columns={[
-              {
-                id: "name",
-                header: "Location",
-                cell: (row) => (
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <span className="font-medium">{locationLabel(row)}</span>
-                    {/* Phones fold Type and Status into this cell. */}
-                    <span className="flex flex-wrap items-center gap-2 md:hidden">
+        <QueryGate
+          isPending={locations.isPending}
+          error={locations.error}
+          errorTitle={t("settings.locations.unavailable")}
+          recovery={errorMessage(locations.error)}
+          onRetry={() => void locations.refetch()}
+          isRetrying={locations.isFetching}
+        >
+          {locations.data?.length ? (
+            <SettingsList
+              aria-label={t("settings.locations.caption")}
+              className="border-y-0"
+            >
+              {locations.data.map((row) => (
+                <SettingsListItem
+                  key={row.id}
+                  title={<span dir="auto">{locationLabel(row)}</span>}
+                  description={
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs" dir="ltr">
+                        {row.code}
+                      </span>
                       <LocationType location={row} />
                       <StatusBadge
                         value={row.is_active ? "active" : "inactive"}
                       />
                     </span>
-                  </div>
-                ),
-              },
-              {
-                id: "code",
-                header: "Code",
-                hideOnMobile: true,
-                cell: (row) => (
-                  <span className="font-mono text-xs text-muted-foreground">
-                    {row.code}
-                  </span>
-                ),
-              },
-              {
-                id: "context",
-                header: "Type",
-                hideOnMobile: true,
-                cell: (row) => <LocationType location={row} />,
-              },
-              {
-                id: "status",
-                header: "Status",
-                kind: "status",
-                hideOnMobile: true,
-                cell: (row) => (
-                  <StatusBadge value={row.is_active ? "active" : "inactive"} />
-                ),
-              },
-            ]}
-            rowActions={
-              canManage
-                ? (row) => (
-                    <div className="flex flex-wrap justify-end gap-2">
-                      {!row.is_current && row.can_be_current ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={actionId === row.id}
-                          onClick={() =>
-                            void updateLocation(
-                              row,
-                              { is_current: true },
-                              "Main location updated"
-                            )
-                          }
-                        >
-                          {actionId === row.id ? <Spinner /> : null}
-                          Make main location
-                        </Button>
-                      ) : null}
-                      {row.id === TRANSIT_LOCATION_ID ? null : (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          disabled={row.is_current || actionId === row.id}
-                          aria-describedby={
-                            row.is_current
-                              ? `location-${row.id}-main-reason`
-                              : undefined
-                          }
-                          onClick={() =>
-                            void updateLocation(
-                              row,
-                              { is_active: !row.is_active },
-                              row.is_active
-                                ? "Location deactivated"
-                                : "Location activated"
-                            )
-                          }
-                        >
-                          {row.is_active ? "Deactivate" : "Activate"}
-                        </Button>
-                      )}
-                      {row.is_current ? (
-                        <p
-                          id={`location-${row.id}-main-reason`}
-                          className="w-full text-end text-xs text-muted-foreground"
-                        >
-                          Make another location main before you deactivate this
-                          one.
-                        </p>
-                      ) : null}
-                    </div>
-                  )
-                : undefined
-            }
-          />
-        </RecordPanel>
-      </QueryGate>
+                  }
+                  actions={
+                    canManage ? (
+                      <LocationActions
+                        location={row}
+                        busy={actionId === row.id}
+                        onUpdate={updateLocation}
+                      />
+                    ) : undefined
+                  }
+                />
+              ))}
+            </SettingsList>
+          ) : (
+            <Empty variant="compact">
+              <EmptyHeader>
+                <EmptyTitle>{t("settings.locations.emptyTitle")}</EmptyTitle>
+                <EmptyDescription>
+                  {t("settings.locations.emptyDescription")}
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )}
+        </QueryGate>
+      </SettingsGroup>
       <FormSheet
         open={createOpen}
         onOpenChange={setCreateOpen}
         title={
           stage === "edit"
-            ? "Add location"
+            ? t("settings.locations.add")
             : stage === "review"
-              ? "Review location"
-              : "Location added"
+              ? t("settings.locations.review")
+              : t("settings.locations.addedTitle")
         }
         description={
           stage === "success"
-            ? "The location list is up to date."
-            : `Step ${stage === "edit" ? 1 : 2} of 2`
+            ? t("settings.locations.listUpToDate")
+            : t("settings.locations.step", { step: stage === "edit" ? 1 : 2 })
         }
         dirty={stage !== "success" && (name !== "" || code !== "")}
         pending={pending}
@@ -296,14 +316,14 @@ export function LocationsSection({
                 variant="outline"
                 onClick={() => setCreateOpen(false)}
               >
-                Cancel
+                {t("settings.locations.cancel")}
               </Button>
               <Button
                 type="button"
                 disabled={Boolean(validationError)}
                 onClick={() => setStage("review")}
               >
-                Review location
+                {t("settings.locations.review")}
               </Button>
             </>
           ) : stage === "review" ? (
@@ -314,14 +334,14 @@ export function LocationsSection({
                 disabled={pending}
                 onClick={() => setStage("edit")}
               >
-                Back
+                {t("settings.locations.back")}
               </Button>
               <Button
                 type="button"
                 disabled={pending}
                 onClick={async () => {
                   setPending(true)
-                  setRequestError(null)
+                  setCreateError(null)
                   try {
                     await businessAction(() =>
                       createInventoryLocation({
@@ -338,88 +358,112 @@ export function LocationsSection({
                       }),
                     ])
                     setStage("success")
-                    toast.success("Location added")
+                    toast.success(t("settings.locations.added"))
                   } catch (error) {
-                    setRequestError(errorMessage(error))
+                    setCreateError(errorMessage(error))
                   } finally {
                     setPending(false)
                   }
                 }}
               >
                 {pending ? <Spinner data-icon="inline-start" /> : null}
-                Add location
+                {t("settings.locations.add")}
               </Button>
             </>
           ) : (
             <Button type="button" onClick={() => setCreateOpen(false)}>
-              Done
+              {t("settings.locations.done")}
             </Button>
           )
         }
       >
         {stage === "edit" ? (
           <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="location-name">Location name</FieldLabel>
+            <Field data-invalid={Boolean(nameError(name, t)) || undefined}>
+              <FieldLabel htmlFor="location-name">
+                {t("settings.locations.nameLabel")}
+              </FieldLabel>
               <Input
                 ref={nameRef}
                 id="location-name"
                 value={name}
                 maxLength={121}
+                aria-invalid={Boolean(nameError(name, t)) || undefined}
+                aria-describedby={
+                  nameError(name, t) ? "location-name-error" : undefined
+                }
                 onChange={(event) => setName(event.target.value)}
               />
-              <FieldError>{nameError(name)}</FieldError>
+              <FieldError id="location-name-error">
+                {nameError(name, t)}
+              </FieldError>
             </Field>
-            <Field>
-              <FieldLabel htmlFor="location-code">Location code</FieldLabel>
+            <Field data-invalid={Boolean(codeError(code, t)) || undefined}>
+              <FieldLabel htmlFor="location-code">
+                {t("settings.locations.codeLabel")}
+              </FieldLabel>
               <Input
                 id="location-code"
                 value={code}
                 maxLength={24}
                 autoCapitalize="characters"
+                dir="ltr"
+                aria-invalid={Boolean(codeError(code, t)) || undefined}
+                aria-describedby={
+                  codeError(code, t)
+                    ? "location-code-help location-code-error"
+                    : "location-code-help"
+                }
                 onChange={(event) => setCode(event.target.value.toUpperCase())}
               />
-              <FieldDescription>
-                A short code of 2–24 characters, such as DOHA-2.
+              <FieldDescription id="location-code-help">
+                {t("settings.locations.codeHelp")}
               </FieldDescription>
-              <FieldError>{codeError(code)}</FieldError>
+              <FieldError id="location-code-error">
+                {codeError(code, t)}
+              </FieldError>
             </Field>
           </FieldGroup>
         ) : stage === "review" ? (
           <div className="flex flex-col gap-4">
-            <h3
+            <SectionTitle
               ref={reviewRef}
+              level={3}
               tabIndex={-1}
-              className="font-heading text-lg font-semibold outline-none"
+              className="outline-none"
             >
-              Confirm the empty location
-            </h3>
+              {t("settings.locations.confirmEmpty")}
+            </SectionTitle>
             <ComparisonRows
               rows={[
-                { label: "Name", saved: "New", proposed: name.trim() },
                 {
-                  label: "Code",
-                  saved: "New",
+                  label: t("settings.locations.rowName"),
+                  saved: t("settings.locations.new"),
+                  proposed: name.trim(),
+                },
+                {
+                  label: t("settings.locations.rowCode"),
+                  saved: t("settings.locations.new"),
                   proposed: code.trim().toUpperCase(),
                 },
                 {
-                  label: "Stock",
-                  saved: "No stock",
-                  proposed: "Empty stock location",
+                  label: t("settings.locations.rowStock"),
+                  saved: t("settings.locations.noStock"),
+                  proposed: t("settings.locations.emptyStock"),
                 },
               ]}
             />
-            {requestError ? (
+            {createError ? (
               <ErrorAlert
-                error={new Error(requestError)}
-                title="Location was not added"
+                error={new Error(createError)}
+                title={t("settings.locations.notAdded")}
               />
             ) : null}
           </div>
         ) : (
           <SuccessMessage
-            title="Location added"
-            description="This location is ready to use for stock transfers."
+            title={t("settings.locations.addedTitle")}
+            description={t("settings.locations.readyForTransfers")}
           />
         )}
       </FormSheet>

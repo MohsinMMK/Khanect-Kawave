@@ -55,9 +55,18 @@ pub struct InvitationRecord {
     pub version: i32,
     pub expires_at: chrono::DateTime<chrono::Utc>,
 }
+/// Team list row: the safe member record plus the person's permission list
+/// (owner decision 12 Oct 2026). Member mutation responses stay unchanged.
+#[derive(Debug, Serialize)]
+pub struct TeamMemberView {
+    #[serde(flatten)]
+    pub member: MemberRecord,
+    #[serde(flatten)]
+    pub permissions: crate::domain::staff_permissions::PersonPermissions,
+}
 #[derive(Serialize)]
 pub struct TeamView {
-    pub members: Vec<MemberRecord>,
+    pub members: Vec<TeamMemberView>,
     pub invitations: Vec<InvitationRecord>,
 }
 
@@ -100,7 +109,11 @@ pub(crate) struct StepUp {
     version: i32,
     hash: String,
 }
-async fn step_up(pool: &PgPool, identity: &str, password: &str) -> Result<StepUp, AppError> {
+pub(crate) async fn step_up(
+    pool: &PgPool,
+    identity: &str,
+    password: &str,
+) -> Result<StepUp, AppError> {
     if password.is_empty() || password.len() > 2048 {
         return Err(AppError::unauthenticated());
     }
@@ -266,8 +279,32 @@ async fn invitation(
 pub async fn list_team(actor: &ManagedActor) -> Result<TeamView, AppError> {
     let mut tx = actor.pool.begin().await?;
     lock_actor(&mut tx, actor, &[], true, None).await?;
-    let members=sqlx::query_as("SELECT m.identity_id,i.email_normalized AS email,i.display_name,m.canonical_role AS role,m.status,m.membership_version FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id WHERE m.business_id=$1 ORDER BY i.email_normalized")
+    let records:Vec<MemberRecord>=sqlx::query_as("SELECT m.identity_id,i.email_normalized AS email,i.display_name,m.canonical_role AS role,m.status,m.membership_version FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id WHERE m.business_id=$1 ORDER BY i.email_normalized")
         .bind(&actor.meta.business_id).fetch_all(&mut *tx).await?;
+    let ids: Vec<String> = records.iter().map(|m| m.identity_id.clone()).collect();
+    let mut people = crate::domain::staff_permissions::load_people(&mut *tx, &ids).await?;
+    let members = records
+        .into_iter()
+        .map(|member| {
+            let permissions = match people.remove(&member.identity_id) {
+                Some(found) => found,
+                // Not yet projected: the membership role's defaults.
+                None => {
+                    let role = crate::auth::extract::Role::parse(
+                        CanonicalRole::parse(&member.role)?.domain_alias(),
+                    )?;
+                    crate::domain::staff_permissions::PersonPermissions {
+                        permissions: crate::auth::capabilities::permission_views(role, &[]),
+                        permissions_version: 1,
+                    }
+                }
+            };
+            Ok(TeamMemberView {
+                member,
+                permissions,
+            })
+        })
+        .collect::<Result<Vec<_>, AppError>>()?;
     let invitations=sqlx::query_as("SELECT invitation_id,email_normalized AS email,canonical_role AS role,status,version,expires_at FROM kawave_control.invitations WHERE business_id=$1 ORDER BY created_at DESC LIMIT 200")
         .bind(&actor.meta.business_id).fetch_all(&mut *tx).await?;
     tx.commit().await?;
@@ -688,6 +725,9 @@ pub async fn accept_invitation(
             .bind(&email).execute(&mut *tx).await?;
     }
     crate::tenancy::project_actor_tx(&mut tx, &recipient, CanonicalRole::parse(&role)?).await?;
+    // An accepted invitation is a fresh membership: it starts from the
+    // invited role's defaults even when the person held adjustments before.
+    crate::domain::staff_permissions::reset_for_role_change_tx(&mut tx, &recipient).await?;
     sqlx::query("INSERT INTO kawave_control.memberships(business_id,identity_id,canonical_role,status,actor_user_id) VALUES($1,$2,$3,'active',$2) ON CONFLICT(business_id,identity_id) DO UPDATE SET canonical_role=$3,status='active',membership_version=kawave_control.memberships.membership_version+1,updated_at=clock_timestamp()")
         .bind(&business).bind(&recipient).bind(&role).execute(&mut *tx).await?;
     crate::tenancy::revoke_managed_sessions_for_member_tx(&mut tx, &business, &recipient).await?;

@@ -241,8 +241,8 @@ describe("HomePage", () => {
         "/catalog"
       )
       expect(
-        screen.getByRole("link", { name: /Add customers & suppliers/ })
-      ).toHaveAttribute("href", "/parties")
+        screen.getByRole("link", { name: /Add customers/ })
+      ).toHaveAttribute("href", "/customers")
       expect(
         screen.queryByText("Accessory moving average remains provisional.")
       ).not.toBeInTheDocument()

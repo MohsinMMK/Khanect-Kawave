@@ -20,6 +20,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { RecordPanel } from "@/components/ui/record-panel"
 import { Textarea } from "@/components/ui/textarea"
 import { documentBalancesQueryKey } from "@/features/documents/document-query-keys"
 import {
@@ -258,9 +259,12 @@ export function SendReminderDialog({
               characters.
             </FieldDescription>
           </Field>
-          <section
+          <RecordPanel
+            render={<section />}
             aria-label="Email summary"
-            className="flex flex-col gap-1 rounded-lg bg-muted/50 p-3 text-sm"
+            variant="muted"
+            padding="sm"
+            className="flex flex-col gap-1"
           >
             <p className="font-medium">
               Invoice <bdi>{document.doc_number}</bdi>
@@ -278,7 +282,7 @@ export function SendReminderDialog({
             <p className="text-xs text-muted-foreground">
               The amount and due date are fixed when the email is sent.
             </p>
-          </section>
+          </RecordPanel>
           {latest ? (
             <p className="text-xs text-muted-foreground">
               Last reminder: <bdi>{latest.recipient_email}</bdi> ·{" "}

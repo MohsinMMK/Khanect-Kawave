@@ -1135,6 +1135,11 @@ pub async fn project_actor_tx(
 ) -> Result<String, AppError> {
     let actor_id = actor_id_for_identity(identity_id)?;
     let domain_role = canonical_role.domain_alias();
+    let prior_role: Option<String> =
+        sqlx::query_scalar("SELECT role FROM users WHERE id = $1 FOR UPDATE")
+            .bind(&actor_id)
+            .fetch_optional(&mut **tx)
+            .await?;
     sqlx::query(
         "INSERT INTO users (id, username, password_hash, role, is_active)
          VALUES ($1, $2, '!', $3, TRUE)
@@ -1145,6 +1150,11 @@ pub async fn project_actor_tx(
     .bind(domain_role)
     .execute(&mut **tx)
     .await?;
+    // A role change starts the person again from the new role's defaults,
+    // in the same transaction as the projection (migration 0083).
+    if prior_role.is_some_and(|prior| prior != domain_role) {
+        crate::domain::staff_permissions::reset_for_role_change_tx(tx, &actor_id).await?;
+    }
     Ok(actor_id)
 }
 

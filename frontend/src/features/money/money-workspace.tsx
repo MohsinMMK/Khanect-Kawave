@@ -34,7 +34,11 @@ import { toast } from "sonner"
 import { AccountField } from "@/components/account-field"
 import { PeriodField } from "@/components/period-field"
 import { MoneyText } from "@/components/money-text"
-import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import {
+  SectionTitle,
+  WorkspaceHeader,
+  WorkspaceTitle,
+} from "@/components/workspace-heading"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import {
   Item,
@@ -123,6 +127,7 @@ import {
 } from "./cash-shift"
 import { CashShiftSuccess, CloseTillFlow } from "./cash-shift-flow"
 
+import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import {
   buildSettlements,
@@ -601,8 +606,13 @@ export function MoneyWorkspace({
   const expenseTender = settlementsDraftTotal(expenseSettle, false)
   const expenseMoney = parseStaffMoney(expenseAmount.trim() || "0.00")
   const availableActions = useMemo(
-    () => MONEY_ACTIONS.filter((action) => !action.requiresBooks || books),
-    [books]
+    () =>
+      MONEY_ACTIONS.filter(
+        (action) =>
+          (!action.requiresBooks || books) &&
+          (!action.permission || can(user, action.permission))
+      ),
+    [books, user]
   )
   const selectedAction = availableActions.find(
     (action) => action.id === selectedActionId
@@ -882,7 +892,7 @@ export function MoneyWorkspace({
       {!selectedAction || useActionSheet ? (
         <section
           aria-label="Money actions"
-          className="@container/money-actions flex w-full min-w-0 flex-col gap-5"
+          className="@container/money-actions flex w-full min-w-0 flex-col gap-6"
         >
           <div className="flex min-w-0 flex-col gap-4 @3xl/money-actions:flex-row @3xl/money-actions:items-center">
             <Field className="min-w-0 flex-1">
@@ -909,17 +919,14 @@ export function MoneyWorkspace({
                   <section
                     key={item.value}
                     aria-labelledby={`money-${item.value}-heading`}
-                    className="p-3 sm:p-5"
+                    className="p-3 sm:p-4"
                   >
                     <header className="mb-2">
-                      <h2
-                        id={`money-${item.value}-heading`}
-                        className="font-heading text-lg font-semibold"
-                      >
+                      <SectionTitle id={`money-${item.value}-heading`}>
                         <bdi>{item.label}</bdi>
-                      </h2>
+                      </SectionTitle>
                     </header>
-                    <div className="rounded-2xl bg-muted/50">
+                    <RecordPanel variant="muted" className="overflow-visible">
                       <ItemGroup role="list">
                         {actions.map((action) => (
                           <div key={action.id} role="listitem">
@@ -967,7 +974,7 @@ export function MoneyWorkspace({
                           </div>
                         ))}
                       </ItemGroup>
-                    </div>
+                    </RecordPanel>
                   </section>
                 )
               })
@@ -1023,7 +1030,7 @@ export function MoneyWorkspace({
             aria-labelledby={
               useActionSheet ? undefined : "selected-money-action"
             }
-            className="flex max-w-5xl flex-1 flex-col gap-5"
+            className="flex max-w-5xl flex-1 flex-col gap-6"
           >
             {!useActionSheet ? (
               <header className="flex items-center gap-3">
@@ -1043,13 +1050,13 @@ export function MoneyWorkspace({
                   />
                 </Button>
                 <div>
-                  <h2
+                  <SectionTitle
                     id="selected-money-action"
                     tabIndex={-1}
-                    className="font-heading text-xl font-semibold outline-none"
+                    className="outline-none"
                   >
                     <bdi>{selectedAction.label}</bdi>
-                  </h2>
+                  </SectionTitle>
                 </div>
               </header>
             ) : null}
@@ -1393,12 +1400,13 @@ export function MoneyWorkspace({
                               render={<section />}
                               padding="default"
                             >
-                              <h3
+                              <SectionTitle
                                 id="daily-reconciliation-heading"
-                                className="font-heading font-semibold"
+                                level={3}
+                                size="sm"
                               >
                                 Daily cash check
-                              </h3>
+                              </SectionTitle>
                               <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                                 {[
                                   [
@@ -1426,9 +1434,10 @@ export function MoneyWorkspace({
                                     reconciliation.data.expected_cash,
                                   ],
                                 ].map(([label, value]) => (
-                                  <div
+                                  <RecordPanel
                                     key={label}
-                                    className="rounded-lg bg-muted/50 p-3"
+                                    variant="muted"
+                                    padding="sm"
                                   >
                                     <dt className="text-xs text-muted-foreground">
                                       {label}
@@ -1436,7 +1445,7 @@ export function MoneyWorkspace({
                                     <dd className="mt-1 font-medium">
                                       <MoneyText value={value} />
                                     </dd>
-                                  </div>
+                                  </RecordPanel>
                                 ))}
                               </dl>
                               <section
@@ -1468,9 +1477,10 @@ export function MoneyWorkspace({
                                       reconciliation.data.card_outstanding,
                                     ],
                                   ].map(([label, amount]) => (
-                                    <div
+                                    <RecordPanel
                                       key={label as string}
-                                      className="rounded-lg bg-muted/50 p-3"
+                                      variant="muted"
+                                      padding="sm"
                                     >
                                       <dt className="text-xs text-muted-foreground">
                                         {label as string}
@@ -1496,7 +1506,7 @@ export function MoneyWorkspace({
                                           </Badge>
                                         )}
                                       </dd>
-                                    </div>
+                                    </RecordPanel>
                                   ))}
                                 </dl>
                               </section>
@@ -1619,11 +1629,9 @@ export function MoneyWorkspace({
                             </Button>
                           </Alert>
                         ) : (
-                          <section className="flex max-w-[40rem] flex-1 flex-col gap-5">
+                          <section className="flex max-w-[40rem] flex-1 flex-col gap-4">
                             <header className="flex flex-col gap-1">
-                              <h2 className="font-heading text-lg font-semibold">
-                                Open till
-                              </h2>
+                              <SectionTitle>Open till</SectionTitle>
                               <p className="text-sm text-muted-foreground">
                                 Enter the cash already in the drawer.
                               </p>
@@ -1687,11 +1695,9 @@ export function MoneyWorkspace({
                           </section>
                         )
                       ) : selectedAction.id === "cash-movement" ? (
-                        <section className="flex max-w-[40rem] flex-1 flex-col gap-5">
+                        <section className="flex max-w-[40rem] flex-1 flex-col gap-4">
                           <header className="flex flex-col gap-1">
-                            <h2 className="font-heading text-lg font-semibold">
-                              Cash in or out
-                            </h2>
+                            <SectionTitle>Cash in or out</SectionTitle>
                             <p className="text-sm text-muted-foreground">
                               Put cash into the till or take cash out. Add a
                               reason if it should be on the record.
@@ -1976,11 +1982,11 @@ export function MoneyWorkspace({
                   </section>
                 ) : null}
                 {books && selectedAction.tab === "categories" ? (
-                  <section className="flex flex-col gap-5">
+                  <section className="flex flex-col gap-6">
                     <div className="flex max-w-[40rem] flex-col gap-4">
-                      <h3 className="font-heading text-base font-semibold">
+                      <SectionTitle level={3} size="sm">
                         {categoryEditId ? "Edit category" : "New category"}
-                      </h3>
+                      </SectionTitle>
                       <FieldGroup
                         density="compact"
                         layout="responsive-two-column"
@@ -2183,7 +2189,7 @@ export function MoneyWorkspace({
                   </section>
                 ) : null}
                 {books && selectedAction.tab === "expense" ? (
-                  <section className="flex max-w-[40rem] flex-1 flex-col gap-5">
+                  <section className="flex max-w-[40rem] flex-1 flex-col gap-4">
                     <StepFlow
                       key={expenseKey.key}
                       fill
@@ -2451,7 +2457,7 @@ export function MoneyWorkspace({
                   </section>
                 ) : null}
                 {books && selectedAction.tab === "card" ? (
-                  <section className="flex max-w-[40rem] flex-1 flex-col gap-5">
+                  <section className="flex max-w-[40rem] flex-1 flex-col gap-4">
                     <StepFlow
                       key={cardKey.key}
                       fill

@@ -13,7 +13,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
 import { toast } from "sonner"
@@ -24,6 +24,7 @@ import { PurchasesWorkspace } from "./purchases-workspace"
 import type { AuthUser, DocumentListRow, Variant } from "@/lib/types"
 import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
+import { roleCapabilities } from "@/test/permission-fixtures"
 
 // jsdom has no panel geometry; browser checks exercise the actual resize handle.
 vi.mock("@/components/ui/resizable", () => ({
@@ -357,9 +358,15 @@ describe("PurchasesWorkspace", () => {
           queryClient.getQueryState(keys.catalogUnitProfiles)
             ?.dataUpdateCount ?? 0
         currentVariants = nextVariants
-        await user.click(
-          screen.getByRole("button", { name: "Refresh item choices" })
-        )
+        // A background refresh, as after saving a new item or refocusing.
+        await act(async () => {
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: keys.variants }),
+            queryClient.invalidateQueries({
+              queryKey: keys.catalogUnitProfiles,
+            }),
+          ])
+        })
         await waitFor(() => {
           for (const [queryKey, previousCount] of [
             [keys.variants, dataUpdateCount],
@@ -400,7 +407,7 @@ describe("PurchasesWorkspace", () => {
       expect(
         screen.getByRole("combobox", { name: "Device" })
       ).toHaveAccessibleDescription(
-        /This device is not available.*choose another device/
+        /This device is no longer available.*Choose another device/
       )
       await user.click(screen.getByRole("button", { name: "Add device" }))
       expect(screen.getByRole("alert")).toHaveTextContent(
@@ -1543,6 +1550,43 @@ describe("PurchasesWorkspace", () => {
       screen.getByText("An owner or accountant can purchase or buy back stock.")
     ).toBeInTheDocument()
     expect(requests).toHaveLength(0)
+  })
+
+  it("hides purchase recording from an accountant without the purchase permission", async () => {
+    authMock.user = {
+      id: "u2",
+      username: "reader",
+      role: "accountant",
+      capabilities: roleCapabilities("accountant", { purchase_record: false }),
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
+        const url = String(input)
+        if (url.includes("/api/documents?doc_type=supplier_purchase"))
+          return json([purchase])
+        if (url.includes("/api/documents?doc_type=customer_purchase"))
+          return json([])
+        if (url.includes("/api/documents?doc_type=purchase_return"))
+          return json([])
+        if (url.endsWith("/api/documents/po1")) return json(purchase)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+
+    // Bills stay readable; recording a purchase or return is not offered.
+    await user.click(await screen.findByRole("button", { name: "View PO-1" }))
+    expect(await screen.findAllByText("PO-1")).not.toHaveLength(0)
+    expect(
+      screen.queryByRole("button", { name: "New purchase" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Return to supplier" })
+    ).not.toBeInTheDocument()
   })
 
   it("offers a pack transaction unit and previews exact stock before adding", async () => {

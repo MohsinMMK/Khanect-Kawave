@@ -36,6 +36,7 @@ pub struct TradeInView {
 pub async fn post_trade_in(
     pool: &PgPool,
     actor_id: &str,
+    can_override_price: bool,
     can_override_credit: bool,
     mut request: TradeInRequest,
 ) -> Result<TradeInView, AppError> {
@@ -111,7 +112,7 @@ pub async fn post_trade_in(
     let sale = post_sale_tx(
         &mut tx,
         actor_id,
-        true,
+        can_override_price,
         can_override_credit,
         request.sale,
         Some(sale_id.clone()),

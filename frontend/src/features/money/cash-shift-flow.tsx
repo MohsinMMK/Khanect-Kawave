@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from "react"
 
 import { PeriodField } from "@/components/period-field"
 import { MoneyText } from "@/components/money-text"
+import { RecordPanel } from "@/components/ui/record-panel"
 import { StepContinue, StepFlow, StepPanel } from "@/components/step-flow"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -55,7 +56,7 @@ export function CashShiftSuccess({
     headingRef.current?.focus()
   }, [title])
   return (
-    <div className="flex flex-1 flex-col gap-5">
+    <div className="flex flex-1 flex-col gap-4">
       <Alert role="status">
         <h2
           ref={headingRef}
@@ -410,19 +411,19 @@ function TillDifference({
     >
       <h3 className="text-sm font-medium">Expected, counted and difference</h3>
       <dl className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-lg bg-muted/50 p-3">
+        <RecordPanel variant="muted" padding="sm">
           <dt className="text-xs text-muted-foreground">Expected</dt>
           <dd className="mt-1">
             <MoneyText value={expected} />
           </dd>
-        </div>
-        <div className="rounded-lg bg-muted/50 p-3">
+        </RecordPanel>
+        <RecordPanel variant="muted" padding="sm">
           <dt className="text-xs text-muted-foreground">Counted</dt>
           <dd className="mt-1">
             <MoneyText value={counted} />
           </dd>
-        </div>
-        <div className="rounded-lg bg-muted/50 p-3">
+        </RecordPanel>
+        <RecordPanel variant="muted" padding="sm">
           <dt className="text-xs text-muted-foreground">Difference</dt>
           <dd className="mt-1">
             {kind.tone === "none" ? (
@@ -437,7 +438,7 @@ function TillDifference({
               </>
             )}
           </dd>
-        </div>
+        </RecordPanel>
       </dl>
     </section>
   )

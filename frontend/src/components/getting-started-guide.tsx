@@ -39,12 +39,17 @@ const stages = [
   {
     title: "Add customers and suppliers",
     roles: ["owner", "accountant", "cashier"],
-    text: "One record can be a customer, a supplier, or both. Search first and use one record for the same person or business.",
+    text: "Customers are who you sell to; suppliers are who you buy from. One record can be both, so search first and use one record for the same person or business.",
     links: [
       {
-        to: "/parties",
-        title: "Customers & suppliers",
-        text: "Choose Add customer or supplier, enter the name, roles and any known contact details, then save. Open the customer or supplier to see their history and account statements. An owner can archive and later restore a record; records are never permanently deleted. Owners and accountants can import CSV or Excel from More.",
+        to: "/customers",
+        title: "Customers",
+        text: "Choose Add customer and enter the name and phone; email and other details are optional. Open a customer to start a new sale for them, or add the customer during a sale. An owner can archive and later restore a record; records are never permanently deleted. Owners and accountants can import CSV or Excel from More.",
+      },
+      {
+        to: "/suppliers",
+        title: "Suppliers",
+        text: "Choose Add supplier and enter the company, contact and phone. Payment terms are under More details. If you buy from an existing customer, use their record as a supplier too instead of adding a second one.",
       },
     ],
   },

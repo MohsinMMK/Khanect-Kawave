@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router"
 import { PaymentStatusBadge } from "@/components/document-status-badges"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
+import { SectionTitle } from "@/components/workspace-heading"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { fetchPartyActivity } from "@/lib/api"
@@ -29,7 +30,6 @@ export function PartyActivity({
   partyId: string
   headingLevel?: 2 | 3
 }) {
-  const Heading = headingLevel === 2 ? "h2" : "h3"
   const [offset, setOffset] = useState(0)
   const activity = useQuery({
     queryKey: keys.partyActivity(partyId, offset),
@@ -42,9 +42,7 @@ export function PartyActivity({
       className="flex min-w-0 flex-col gap-3"
     >
       <div>
-        <Heading className="font-heading text-lg font-semibold tracking-tight">
-          Transaction history
-        </Heading>
+        <SectionTitle level={headingLevel}>Transaction history</SectionTitle>
       </div>
       <QueryGate
         isPending={activity.isPending}

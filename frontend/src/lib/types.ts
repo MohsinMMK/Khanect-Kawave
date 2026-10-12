@@ -873,6 +873,21 @@ export type VariantSupplier = {
   last_received_at: string
 }
 
+/** Accessory quantity on hand per location; no cost, so every role may read it. */
+export type VariantStock = {
+  variant_id: string
+  base_unit_symbol: string | null
+  /** Sum of `locations`; stock in transit is reported separately. */
+  total: string
+  in_transit: string
+  locations: {
+    location_id: string
+    location_name: string
+    is_current: boolean
+    quantity: string
+  }[]
+}
+
 export type Service = {
   id: string
   name: string

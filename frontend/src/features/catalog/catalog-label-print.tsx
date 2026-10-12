@@ -1,4 +1,5 @@
 import { PrinterIcon } from "@hugeicons/core-free-icons"
+import { SectionTitle } from "@/components/workspace-heading"
 import { HugeiconsIcon } from "@hugeicons/react"
 import JsBarcode from "jsbarcode"
 import {
@@ -25,24 +26,31 @@ import {
 } from "@/components/ui/dialog"
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { RecordPanel } from "@/components/ui/record-panel"
+import { formatQar } from "@/lib/money"
 import type { Product, Variant } from "@/lib/types"
+
+import {
+  CSS_PIXELS_PER_MM,
+  DEFAULT_DIMENSIONS,
+  LABEL_HORIZONTAL_PADDING_MM,
+  MIN_BARCODE_MODULE_CSS_PIXELS,
+  isCode128Printable,
+  type LabelDimensions,
+} from "./label-barcode"
 
 import "./catalog-label-print.css"
 
 type LabelLayout = "sheet" | "single"
-
-type LabelDimensions = {
-  width: number
-  height: number
-  gap: number
-  columns: number
-}
 
 type LabelTemplate = {
   value: string
@@ -56,6 +64,8 @@ type LabelIdentity = {
   variantName: string
   sku: string
   barcode: string | null
+  /** Base selling price as a canonical amount, or null when sold at a manual price. */
+  price: string | null
 }
 
 type LabelDimensionStyle = CSSProperties & {
@@ -70,13 +80,6 @@ type PreviewFrameStyle = CSSProperties & {
 
 type PreviewScaleStyle = CSSProperties & {
   "--catalog-preview-scale": number
-}
-
-const DEFAULT_DIMENSIONS: LabelDimensions = {
-  width: 60,
-  height: 40,
-  gap: 3,
-  columns: 3,
 }
 
 const LABEL_TEMPLATES: LabelTemplate[] = [
@@ -97,12 +100,13 @@ const LABEL_TEMPLATES: LabelTemplate[] = [
   },
 ]
 
-const CSS_PIXELS_PER_MM = 96 / 25.4
-const LABEL_HORIZONTAL_PADDING_MM = 5
-const MIN_BARCODE_MODULE_CSS_PIXELS = 1
-
 type LabelFitError = "barcode-density" | "content" | null
-type LabelFitResult = { key: string; error: LabelFitError }
+type LabelFitResult = {
+  key: string
+  error: LabelFitError
+  /** The item that failed, in a batch. */
+  itemName: string | null
+}
 
 const PRINT_LIMITS = {
   quantity: { min: 1, max: 100 },
@@ -111,10 +115,6 @@ const PRINT_LIMITS = {
   gap: { min: 0, max: 20 },
   columns: { min: 1, max: 6 },
 } as const
-
-function isCode128Printable(value: string): boolean {
-  return value.length > 0 && /^[\x20-\x7e]+$/.test(value)
-}
 
 function integerError(
   value: string,
@@ -173,12 +173,14 @@ function BarcodeSvg({ value }: { value: string }) {
 function ProductLabel({
   identity,
   includeBarcode,
+  includePrice,
   dimensions,
   labelRef,
   className,
 }: {
   identity: LabelIdentity
   includeBarcode: boolean
+  includePrice: boolean
   dimensions: Pick<LabelDimensions, "width" | "height">
   labelRef?: Ref<HTMLElement>
   className?: string
@@ -187,6 +189,9 @@ function ProductLabel({
     "--catalog-label-width": `${dimensions.width}mm`,
     "--catalog-label-height": `${dimensions.height}mm`,
   }
+  const showsBarcode = includeBarcode && Boolean(identity.barcode)
+  // A shop barcode is the item code, and its printed digits already show it.
+  const showsItemCode = !(showsBarcode && identity.barcode === identity.sku)
 
   return (
     <article
@@ -204,11 +209,18 @@ function ProductLabel({
         <p className="catalog-product-label-variant" dir="auto" data-label-fit>
           {identity.variantName}
         </p>
-        <p className="catalog-product-label-sku" dir="auto" data-label-fit>
-          Item code <bdi>{identity.sku}</bdi>
-        </p>
+        {includePrice && identity.price ? (
+          <p className="catalog-product-label-price" data-label-fit>
+            <bdi dir="ltr">{formatQar(identity.price)}</bdi>
+          </p>
+        ) : null}
+        {showsItemCode ? (
+          <p className="catalog-product-label-sku" dir="auto" data-label-fit>
+            Item code <bdi>{identity.sku}</bdi>
+          </p>
+        ) : null}
       </div>
-      {includeBarcode && identity.barcode ? (
+      {showsBarcode && identity.barcode ? (
         <div className="catalog-product-label-code">
           <BarcodeSvg value={identity.barcode} />
           <p data-label-fit>
@@ -220,57 +232,207 @@ function ProductLabel({
   )
 }
 
+/**
+ * One label at its printed 60 × 40 mm size, for flows that show what will be
+ * printed before the item exists. Printing still goes through
+ * CatalogLabelPrint, which checks fit and scale.
+ */
+export function CatalogLabelSample(identity: LabelIdentity) {
+  return (
+    <div className="catalog-label-sample" aria-hidden="true">
+      <ProductLabel
+        identity={identity}
+        includeBarcode={Boolean(
+          identity.barcode && isCode128Printable(identity.barcode)
+        )}
+        includePrice
+        dimensions={DEFAULT_DIMENSIONS}
+      />
+    </div>
+  )
+}
+
+/**
+ * Why a label measured at print size cannot print: a barcode below one CSS
+ * pixel per module, or required copy clipped by the label box.
+ */
+function labelFitError(
+  label: HTMLElement,
+  includeBarcode: boolean,
+  availableBarcodeWidth: number
+): LabelFitError {
+  const barcode = includeBarcode
+    ? label.querySelector<SVGSVGElement>(".catalog-label-barcode")
+    : null
+  const encodedWidth = Number.parseFloat(barcode?.getAttribute("width") ?? "")
+  if (
+    Number.isFinite(encodedWidth) &&
+    encodedWidth > 0 &&
+    availableBarcodeWidth / (encodedWidth / 2) < MIN_BARCODE_MODULE_CSS_PIXELS
+  )
+    return "barcode-density"
+  const clipped = [
+    label,
+    ...label.querySelectorAll<HTMLElement>("[data-label-fit]"),
+  ].some(
+    (element) =>
+      element.scrollWidth > element.clientWidth + 1 ||
+      element.scrollHeight > element.clientHeight + 1
+  )
+  return clipped ? "content" : null
+}
+
+/** One item and how many of its labels to print. */
+export type LabelPrintItem = { variantId: string; quantity: number }
+
+type BatchLine = { variantId: string; quantity: string }
+
+type PrintLine = {
+  variantId: string
+  name: string
+  identity: LabelIdentity
+  count: number
+}
+
+/** Most labels one print run may hold across every item. */
+const BATCH_LABEL_LIMIT = 500
+
+function clampQuantity(value: number, min: number): number {
+  return Math.min(PRINT_LIMITS.quantity.max, Math.max(min, Math.ceil(value)))
+}
+
+/** Sums repeated items, keeps first-seen order and drops empty counts. */
+function mergeLabelItems(items: LabelPrintItem[]): BatchLine[] {
+  const counts = new Map<string, number>()
+  for (const item of items) {
+    if (!(item.quantity > 0)) continue
+    counts.set(
+      item.variantId,
+      (counts.get(item.variantId) ?? 0) + item.quantity
+    )
+  }
+  return Array.from(counts, ([variantId, quantity]) => ({
+    variantId,
+    quantity: String(clampQuantity(quantity, 1)),
+  }))
+}
+
+function labelIdentity(
+  variant: Variant | undefined,
+  product: Product | undefined
+): LabelIdentity | null {
+  return variant && product
+    ? {
+        productName: product.name,
+        brand: product.brand,
+        variantName: variant.name,
+        sku: variant.sku,
+        barcode: variant.barcode,
+        price: variant.base_selling_price,
+      }
+    : null
+}
+
+function itemName(identity: LabelIdentity): string {
+  return `${identity.productName} · ${identity.variantName}`
+}
+
+function identityKey(identity: LabelIdentity): string {
+  return [
+    identity.productName,
+    identity.brand,
+    identity.variantName,
+    identity.sku,
+    identity.barcode,
+    identity.price,
+  ].join("|")
+}
+
 export function CatalogLabelPrint({
   open,
   onOpenChange,
   products,
   variants,
+  initialVariantId = "",
+  initialQuantity = 1,
+  items,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   products: Product[]
   variants: Variant[]
+  /** Preselects an item, e.g. one just saved or just received. */
+  initialVariantId?: string
+  /** Prefills how many labels to print, clamped to the print limits. */
+  initialQuantity?: number
+  /**
+   * Prints several items in one run, each with its own label count, e.g.
+   * everything a purchase received. Replaces the single item choice.
+   */
+  items?: LabelPrintItem[]
 }) {
   const productsById = useMemo(
     () => new Map(products.map((product) => [product.id, product])),
     [products]
   )
-  const [variantId, setVariantId] = useState("")
-  const [quantity, setQuantity] = useState("1")
+  const variantsById = useMemo(
+    () => new Map(variants.map((variant) => [variant.id, variant])),
+    [variants]
+  )
+  const batch = items !== undefined
+  const [batchLines, setBatchLines] = useState<BatchLine[]>(() =>
+    items ? mergeLabelItems(items) : []
+  )
+  const initialVariants = batch
+    ? batchLines.flatMap((line) => variantsById.get(line.variantId) ?? [])
+    : [variantsById.get(initialVariantId)].filter(
+        (variant): variant is Variant => variant !== undefined
+      )
+  const [variantId, setVariantId] = useState(initialVariants[0]?.id ?? "")
+  const [quantity, setQuantity] = useState(() =>
+    String(clampQuantity(initialQuantity, PRINT_LIMITS.quantity.min))
+  )
   const [template, setTemplate] = useState("standard-60x40")
   const [width, setWidth] = useState(String(DEFAULT_DIMENSIONS.width))
   const [height, setHeight] = useState(String(DEFAULT_DIMENSIONS.height))
   const [gap, setGap] = useState(String(DEFAULT_DIMENSIONS.gap))
   const [columns, setColumns] = useState(String(DEFAULT_DIMENSIONS.columns))
   const [layout, setLayout] = useState<LabelLayout>("sheet")
-  const [includeBarcode, setIncludeBarcode] = useState(false)
+  const [includeBarcode, setIncludeBarcode] = useState(() =>
+    initialVariants.some((variant) => Boolean(variant.barcode))
+  )
+  const [includePrice, setIncludePrice] = useState(() =>
+    initialVariants.some((variant) => Boolean(variant.base_selling_price))
+  )
   const [previewScale, setPreviewScale] = useState(1)
   const [fitResult, setFitResult] = useState<LabelFitResult | null>(null)
   const previewCanvasRef = useRef<HTMLDivElement>(null)
   const previewLabelRef = useRef<HTMLElement>(null)
+  const measureRootRef = useRef<HTMLDivElement>(null)
 
-  const selectedVariant = variants.find((variant) => variant.id === variantId)
+  function identityFor(id: string): LabelIdentity | null {
+    const variant = variantsById.get(id)
+    return labelIdentity(
+      variant,
+      variant ? productsById.get(variant.product_id) : undefined
+    )
+  }
+
+  // In a batch, variantId is the item shown in the preview.
+  const selectedVariant = variantsById.get(variantId)
   const selectedProduct = selectedVariant
     ? productsById.get(selectedVariant.product_id)
     : undefined
-  const identity = useMemo<LabelIdentity | null>(
-    () =>
-      selectedVariant && selectedProduct
-        ? {
-            productName: selectedProduct.name,
-            brand: selectedProduct.brand,
-            variantName: selectedVariant.name,
-            sku: selectedVariant.sku,
-            barcode: selectedVariant.barcode,
-          }
-        : null,
+  const identity = useMemo(
+    () => labelIdentity(selectedVariant, selectedProduct),
     [selectedProduct, selectedVariant]
   )
 
   function selectVariant(nextVariantId: string) {
-    const nextVariant = variants.find((variant) => variant.id === nextVariantId)
+    const nextVariant = variantsById.get(nextVariantId)
     setVariantId(nextVariantId)
     setIncludeBarcode(Boolean(nextVariant?.barcode))
+    setIncludePrice(Boolean(nextVariant?.base_selling_price))
   }
 
   function selectTemplate(nextTemplate: string) {
@@ -293,19 +455,83 @@ export function CatalogLabelPrint({
     setTemplate("custom")
   }
 
-  const quantityError = integerError(
+  const batchRows = batchLines.flatMap((line) => {
+    const lineIdentity = identityFor(line.variantId)
+    if (!lineIdentity) return []
+    const name = itemName(lineIdentity)
+    const error = integerError(line.quantity, `Labels for ${name}`, {
+      min: 0,
+      max: PRINT_LIMITS.quantity.max,
+    })
+    return [
+      {
+        ...line,
+        name,
+        identity: lineIdentity,
+        error,
+        count: error ? 0 : Number(line.quantity),
+      },
+    ]
+  })
+  const singleQuantityError = integerError(
     quantity,
     "Label quantity",
     PRINT_LIMITS.quantity
   )
+  const batchTotal = batchRows.reduce((total, row) => total + row.count, 0)
+  const quantityError = batch
+    ? (batchRows.find((row) => row.error)?.error ??
+      (batchTotal === 0
+        ? "Enter at least one label."
+        : batchTotal > BATCH_LABEL_LIMIT
+          ? `Print at most ${BATCH_LABEL_LIMIT} labels at once.`
+          : null))
+    : singleQuantityError
+  const printLines: PrintLine[] = batch
+    ? batchRows
+        .filter((row) => row.count > 0)
+        .map(({ variantId: id, name, identity: lineIdentity, count }) => ({
+          variantId: id,
+          name,
+          identity: lineIdentity,
+          count,
+        }))
+    : identity
+      ? [
+          {
+            variantId,
+            name: itemName(identity),
+            identity,
+            count: singleQuantityError ? 0 : Number(quantity),
+          },
+        ]
+      : []
+  const anyBarcode = batch
+    ? batchRows.some((row) => Boolean(row.identity.barcode))
+    : Boolean(identity?.barcode)
+  const anyPrice = batch
+    ? batchRows.some((row) => Boolean(row.identity.price))
+    : Boolean(identity?.price)
+
   const widthError = decimalError(width, "Label width", PRINT_LIMITS.width)
   const heightError = decimalError(height, "Label height", PRINT_LIMITS.height)
   const gapError = decimalError(gap, "Label gap", PRINT_LIMITS.gap)
   const columnsError = integerError(columns, "Columns", PRINT_LIMITS.columns)
+  const unprintableBarcodes = includeBarcode
+    ? printLines.filter(
+        (line) =>
+          line.identity.barcode && !isCode128Printable(line.identity.barcode)
+      )
+    : []
   const barcodeError =
+    unprintableBarcodes.length === 0
+      ? null
+      : batch
+        ? `${unprintableBarcodes.map((line) => line.name).join(", ")} ${unprintableBarcodes.length === 1 ? "has a barcode" : "have barcodes"} with characters that can't be printed on a label. Turn off Include stored barcode to print names and item codes only.`
+        : "This barcode has characters that can't be printed on a label. Turn off Include stored barcode to print the name and item code only."
+  const previewBarcodeBlocked = Boolean(
     includeBarcode && identity?.barcode && !isCode128Printable(identity.barcode)
-      ? "This barcode has characters that can't be printed on a label. Turn off Include stored barcode to print the name and item code only."
-      : null
+  )
   const dimensionError =
     widthError ||
     heightError ||
@@ -313,31 +539,39 @@ export function CatalogLabelPrint({
     (layout === "sheet" ? columnsError : null)
   const validationError = quantityError || dimensionError || barcodeError
 
+  const labelWidth = Number(width) || DEFAULT_DIMENSIONS.width
+  const labelHeight = Number(height) || DEFAULT_DIMENSIONS.height
   const dimensions: LabelDimensions = {
-    width: Number(width) || DEFAULT_DIMENSIONS.width,
-    height: Number(height) || DEFAULT_DIMENSIONS.height,
+    width: labelWidth,
+    height: labelHeight,
     gap: Number(gap) || 0,
     columns: Number(columns) || 1,
   }
+  // Every distinct label in the run is measured, not only the one previewed.
+  const measuredLines = batch
+    ? printLines
+    : identity
+      ? [{ variantId, name: itemName(identity), identity, count: 1 }]
+      : []
   const canMeasureFit = Boolean(
-    open && identity && !dimensionError && !barcodeError
+    open && measuredLines.length > 0 && !dimensionError && !barcodeError
   )
   const fitKey = [
-    identity?.productName,
-    identity?.brand,
-    identity?.variantName,
-    identity?.sku,
-    identity?.barcode,
+    ...measuredLines.map((line) => identityKey(line.identity)),
     includeBarcode,
+    includePrice,
     dimensions.width,
     dimensions.height,
   ].join("|")
   const isFitChecked = canMeasureFit && fitResult?.key === fitKey
   const fitError = isFitChecked ? fitResult.error : null
+  const fitItemName = isFitChecked ? fitResult.itemName : null
   const canPrint = Boolean(
-    identity && !validationError && isFitChecked && !fitError
+    printLines.length > 0 && !validationError && isFitChecked && !fitError
   )
-  const labelCount = quantityError ? 0 : Number(quantity)
+  const labelCount = quantityError
+    ? 0
+    : printLines.reduce((total, line) => total + line.count, 0)
   const printButtonLabel = quantityError
     ? "Print labels"
     : `Print ${labelCount} ${labelCount === 1 ? "label" : "labels"}`
@@ -369,62 +603,49 @@ export function CatalogLabelPrint({
     if (availableWidth <= 0 || availableHeight <= 0) return
 
     const nextScale = Math.min(
-      availableWidth / (dimensions.width * CSS_PIXELS_PER_MM),
-      availableHeight / (dimensions.height * CSS_PIXELS_PER_MM)
+      availableWidth / (labelWidth * CSS_PIXELS_PER_MM),
+      availableHeight / (labelHeight * CSS_PIXELS_PER_MM)
     )
     setPreviewScale((currentScale) =>
       Math.abs(currentScale - nextScale) > 0.001 ? nextScale : currentScale
     )
-  }, [dimensions.height, dimensions.width])
+  }, [labelHeight, labelWidth])
 
   const measureLabelFit = useCallback(() => {
-    const label = previewLabelRef.current
-    if (!label || !canMeasureFit) return
+    if (!canMeasureFit) return
+    const labels: { label: HTMLElement; name: string | null }[] = batch
+      ? Array.from(
+          measureRootRef.current?.querySelectorAll<HTMLElement>(
+            "[data-label-item]"
+          ) ?? [],
+          (wrapper) => ({
+            label:
+              wrapper.querySelector<HTMLElement>(".catalog-product-label") ??
+              wrapper,
+            name: wrapper.dataset.labelItem ?? null,
+          })
+        )
+      : previewLabelRef.current
+        ? [{ label: previewLabelRef.current, name: null }]
+        : []
+    if (labels.length === 0) return
 
-    const requiredElements = [
-      label,
-      ...label.querySelectorAll<HTMLElement>("[data-label-fit]"),
-    ]
-    const hasClippedContent = requiredElements.some(
-      (element) =>
-        element.scrollWidth > element.clientWidth + 1 ||
-        element.scrollHeight > element.clientHeight + 1
-    )
-
-    let barcodeIsTooDense = false
-    if (includeBarcode && identity?.barcode) {
-      const barcode = label.querySelector<SVGSVGElement>(
-        ".catalog-label-barcode"
-      )
-      const encodedWidth = Number.parseFloat(
-        barcode?.getAttribute("width") ?? ""
-      )
-      if (Number.isFinite(encodedWidth) && encodedWidth > 0) {
-        const moduleCount = encodedWidth / 2
-        const availableBarcodeWidth =
-          Math.max(0, dimensions.width - LABEL_HORIZONTAL_PADDING_MM) *
-            CSS_PIXELS_PER_MM -
-          2
-        barcodeIsTooDense =
-          availableBarcodeWidth / moduleCount < MIN_BARCODE_MODULE_CSS_PIXELS
-      }
-    }
-
+    const availableBarcodeWidth =
+      Math.max(0, labelWidth - LABEL_HORIZONTAL_PADDING_MM) *
+        CSS_PIXELS_PER_MM -
+      2
+    const failure = labels
+      .map(({ label, name }) => ({
+        name,
+        error: labelFitError(label, includeBarcode, availableBarcodeWidth),
+      }))
+      .find((entry) => entry.error !== null)
     setFitResult({
       key: fitKey,
-      error: barcodeIsTooDense
-        ? "barcode-density"
-        : hasClippedContent
-          ? "content"
-          : null,
+      error: failure?.error ?? null,
+      itemName: failure?.name ?? null,
     })
-  }, [
-    canMeasureFit,
-    dimensions.width,
-    fitKey,
-    identity?.barcode,
-    includeBarcode,
-  ])
+  }, [batch, canMeasureFit, labelWidth, fitKey, includeBarcode])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -441,12 +662,12 @@ export function CatalogLabelPrint({
     if (!canMeasureFit) return
 
     let frame = window.requestAnimationFrame(measureLabelFit)
-    const label = previewLabelRef.current
+    const measured = batch ? measureRootRef.current : previewLabelRef.current
     const resizeObserver =
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(measureLabelFit)
         : null
-    if (label) resizeObserver?.observe(label)
+    if (measured) resizeObserver?.observe(measured)
 
     void document.fonts?.ready.then(() => {
       window.cancelAnimationFrame(frame)
@@ -457,7 +678,7 @@ export function CatalogLabelPrint({
       window.cancelAnimationFrame(frame)
       resizeObserver?.disconnect()
     }
-  }, [canMeasureFit, identity, includeBarcode, measureLabelFit])
+  }, [batch, canMeasureFit, identity, measureLabelFit])
 
   const previewFrameStyle: PreviewFrameStyle = {
     "--catalog-preview-frame-width": `${dimensions.width * CSS_PIXELS_PER_MM * previewScale}px`,
@@ -469,9 +690,13 @@ export function CatalogLabelPrint({
 
   const fitErrorMessage =
     fitError === "barcode-density"
-      ? "The barcode would be too narrow to scan at this width. Make the label wider or turn off Include stored barcode."
+      ? fitItemName
+        ? `The barcode for ${fitItemName} would be too narrow to scan at this width. Make the label wider or turn off Include stored barcode.`
+        : "The barcode would be too narrow to scan at this width. Make the label wider or turn off Include stored barcode."
       : fitError === "content"
-        ? "The product name or item code does not fit at this label size. Increase the label width or height before printing."
+        ? fitItemName
+          ? `The name, price or item code of ${fitItemName} does not fit at this label size. Increase the label width or height, or leave the price off.`
+          : "The product name, price or item code does not fit at this label size. Increase the label width or height, or leave the price off."
         : null
 
   async function printLabels() {
@@ -480,72 +705,134 @@ export function CatalogLabelPrint({
     window.print()
   }
 
+  const layoutField = (
+    <Field>
+      <FieldLabel htmlFor="catalog-label-layout">Layout</FieldLabel>
+      <AppSelect
+        id="catalog-label-layout"
+        value={layout}
+        placeholder="Sheet grid"
+        onChange={(value) => setLayout(value === "single" ? "single" : "sheet")}
+        options={[
+          { value: "sheet", label: "Sheet grid" },
+          { value: "single", label: "One label per page" },
+        ]}
+      />
+    </Field>
+  )
+
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent variant="label-print" showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>Product label preview</DialogTitle>
+            <DialogTitle>
+              {batch ? "Print labels" : "Product label preview"}
+            </DialogTitle>
             <DialogDescription>
-              Select an existing item, size the labels in millimetres, then open
-              the browser print dialog.
+              {batch
+                ? "Check how many labels each item needs and the label size, then print them all at once."
+                : "Select an existing item, size the labels in millimetres, then open the browser print dialog."}
             </DialogDescription>
           </DialogHeader>
 
           <div className="catalog-label-dialog-grid">
             <FieldGroup density="comfortable" className="content-start">
-              <Field>
-                <FieldLabel htmlFor="catalog-label-variant">Item</FieldLabel>
-                <AppSelect
-                  id="catalog-label-variant"
-                  value={variantId}
-                  onChange={selectVariant}
-                  placeholder="Select an item"
-                  options={variants.map((variant) => {
-                    const product = productsById.get(variant.product_id)
-                    return {
-                      value: variant.id,
-                      label: `${product?.name ?? "Unknown product"} · ${variant.name} · ${variant.sku}`,
-                    }
-                  })}
-                />
-                <FieldDescription>
-                  Printing does not create stock or assign a new barcode.
-                </FieldDescription>
-              </Field>
+              {batch ? (
+                <>
+                  <FieldSet>
+                    <FieldLegend variant="label">Labels per item</FieldLegend>
+                    <FieldDescription>
+                      Set 0 to skip an item. Printing does not create stock or
+                      assign a new barcode.
+                    </FieldDescription>
+                    <FieldGroup density="compact">
+                      {batchRows.map((row) => (
+                        <Field
+                          key={row.variantId}
+                          orientation="horizontal"
+                          data-invalid={Boolean(row.error) || undefined}
+                        >
+                          <FieldContent>
+                            <FieldLabel
+                              htmlFor={`catalog-label-count-${row.variantId}`}
+                            >
+                              <span dir="auto">{row.name}</span>
+                            </FieldLabel>
+                            <FieldDescription>
+                              <bdi>{row.identity.sku}</bdi>
+                            </FieldDescription>
+                          </FieldContent>
+                          <Input
+                            id={`catalog-label-count-${row.variantId}`}
+                            inputMode="numeric"
+                            className="w-20 shrink-0"
+                            value={row.quantity}
+                            aria-invalid={Boolean(row.error)}
+                            onChange={(event) => {
+                              const next = event.target.value
+                              setBatchLines((current) =>
+                                current.map((line) =>
+                                  line.variantId === row.variantId
+                                    ? { ...line, quantity: next }
+                                    : line
+                                )
+                              )
+                            }}
+                          />
+                        </Field>
+                      ))}
+                    </FieldGroup>
+                    {quantityError ? (
+                      <FieldError>{quantityError}</FieldError>
+                    ) : null}
+                  </FieldSet>
+                  {layoutField}
+                </>
+              ) : (
+                <>
+                  <Field>
+                    <FieldLabel htmlFor="catalog-label-variant">
+                      Item
+                    </FieldLabel>
+                    <AppSelect
+                      id="catalog-label-variant"
+                      value={variantId}
+                      onChange={selectVariant}
+                      placeholder="Select an item"
+                      options={variants.map((variant) => {
+                        const product = productsById.get(variant.product_id)
+                        return {
+                          value: variant.id,
+                          label: `${product?.name ?? "Unknown product"} · ${variant.name} · ${variant.sku}`,
+                        }
+                      })}
+                    />
+                    <FieldDescription>
+                      Printing does not create stock or assign a new barcode.
+                    </FieldDescription>
+                  </Field>
 
-              <div className="grid grid-cols-2 gap-4">
-                <Field data-invalid={Boolean(quantityError)}>
-                  <FieldLabel htmlFor="catalog-label-quantity">
-                    Quantity
-                  </FieldLabel>
-                  <Input
-                    id="catalog-label-quantity"
-                    inputMode="numeric"
-                    value={quantity}
-                    aria-invalid={Boolean(quantityError)}
-                    onChange={(event) => setQuantity(event.target.value)}
-                  />
-                  {quantityError ? (
-                    <FieldError>{quantityError}</FieldError>
-                  ) : null}
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="catalog-label-layout">Layout</FieldLabel>
-                  <AppSelect
-                    id="catalog-label-layout"
-                    value={layout}
-                    placeholder="Sheet grid"
-                    onChange={(value) =>
-                      setLayout(value === "single" ? "single" : "sheet")
-                    }
-                    options={[
-                      { value: "sheet", label: "Sheet grid" },
-                      { value: "single", label: "One label per page" },
-                    ]}
-                  />
-                </Field>
-              </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <Field data-invalid={Boolean(quantityError)}>
+                      <FieldLabel htmlFor="catalog-label-quantity">
+                        Quantity
+                      </FieldLabel>
+                      <Input
+                        id="catalog-label-quantity"
+                        inputMode="numeric"
+                        value={quantity}
+                        aria-invalid={Boolean(quantityError)}
+                        onChange={(event) => setQuantity(event.target.value)}
+                      />
+                      {quantityError ? (
+                        <FieldError>{quantityError}</FieldError>
+                      ) : null}
+                    </Field>
+                    {layoutField}
+                  </div>
+                </>
+              )}
 
               <Field>
                 <FieldLabel htmlFor="catalog-label-template">
@@ -642,7 +929,7 @@ export function CatalogLabelPrint({
                 <Checkbox
                   id="catalog-label-barcode"
                   checked={includeBarcode}
-                  disabled={!identity?.barcode}
+                  disabled={!anyBarcode}
                   onCheckedChange={(checked) =>
                     setIncludeBarcode(checked === true)
                   }
@@ -652,13 +939,42 @@ export function CatalogLabelPrint({
                     Include stored barcode
                   </FieldLabel>
                   <FieldDescription>
-                    {identity?.barcode
-                      ? "Printed as a standard barcode. The saved barcode does not change."
-                      : "This item has no barcode. The label will show the name and item code only."}
+                    {batch
+                      ? anyBarcode
+                        ? "Printed as a standard barcode on items that have one. Saved barcodes do not change."
+                        : "These items have no barcode. Labels show the name and item code only."
+                      : identity?.barcode
+                        ? "Printed as a standard barcode. The saved barcode does not change."
+                        : "This item has no barcode. The label will show the name and item code only."}
                   </FieldDescription>
                 </div>
               </Field>
               {barcodeError ? <FieldError>{barcodeError}</FieldError> : null}
+
+              <Field orientation="horizontal">
+                <Checkbox
+                  id="catalog-label-price"
+                  checked={includePrice}
+                  disabled={!anyPrice}
+                  onCheckedChange={(checked) =>
+                    setIncludePrice(checked === true)
+                  }
+                />
+                <div>
+                  <FieldLabel htmlFor="catalog-label-price">
+                    Include price
+                  </FieldLabel>
+                  <FieldDescription>
+                    {batch
+                      ? anyPrice
+                        ? "Prints the selling price on items that have one. Reprint the labels when a price changes."
+                        : "These items have no selling price. Set prices in Manage pricing to print them."
+                      : identity?.price
+                        ? "Prints the selling price. Reprint the labels when the price changes."
+                        : "This item has no selling price. Set one in Manage pricing to print it."}
+                  </FieldDescription>
+                </div>
+              </Field>
             </FieldGroup>
 
             <section
@@ -666,23 +982,44 @@ export function CatalogLabelPrint({
               aria-labelledby="catalog-label-preview-heading"
             >
               <div>
-                <h3
+                <SectionTitle
+                  level={3}
+                  size="sm"
                   id="catalog-label-preview-heading"
-                  className="font-heading font-semibold"
                 >
                   Label preview
-                </h3>
+                </SectionTitle>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Shown at the printed size ({dimensions.width} ×{" "}
                   {dimensions.height} mm), shrunk to fit here. Keep the browser
                   print scale at 100%.
                 </p>
               </div>
+              {batch && batchRows.length > 1 ? (
+                <Field>
+                  <FieldLabel htmlFor="catalog-label-preview-item">
+                    Previewing
+                  </FieldLabel>
+                  <AppSelect
+                    id="catalog-label-preview-item"
+                    value={variantId}
+                    onChange={setVariantId}
+                    placeholder="Select an item"
+                    options={batchRows.map((row) => ({
+                      value: row.variantId,
+                      label: row.name,
+                    }))}
+                  />
+                  <FieldDescription>
+                    Every item is checked to fit before printing.
+                  </FieldDescription>
+                </Field>
+              ) : null}
               <div
                 ref={previewCanvasRef}
                 className="catalog-label-preview-canvas"
               >
-                {identity && !barcodeError ? (
+                {identity && !previewBarcodeBlocked ? (
                   <div
                     className="catalog-label-preview-frame"
                     style={previewFrameStyle}
@@ -694,6 +1031,7 @@ export function CatalogLabelPrint({
                       <ProductLabel
                         identity={identity}
                         includeBarcode={includeBarcode}
+                        includePrice={includePrice}
                         dimensions={dimensions}
                         labelRef={previewLabelRef}
                       />
@@ -701,7 +1039,7 @@ export function CatalogLabelPrint({
                   </div>
                 ) : (
                   <p className="max-w-sm text-center text-sm text-muted-foreground">
-                    {barcodeError
+                    {previewBarcodeBlocked
                       ? "Turn off the stored barcode to preview a label with the name and item code only."
                       : "Select an item to preview its name and item code."}
                   </p>
@@ -710,9 +1048,31 @@ export function CatalogLabelPrint({
               {fitErrorMessage ? (
                 <FieldError aria-live="polite">{fitErrorMessage}</FieldError>
               ) : null}
-              <section
+              {batch && canMeasureFit ? (
+                <div
+                  ref={measureRootRef}
+                  className="catalog-label-measure"
+                  aria-hidden="true"
+                  inert
+                >
+                  {printLines.map((line) => (
+                    <div key={line.variantId} data-label-item={line.name}>
+                      <ProductLabel
+                        identity={line.identity}
+                        includeBarcode={includeBarcode}
+                        includePrice={includePrice}
+                        dimensions={dimensions}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              <RecordPanel
+                render={<section />}
+                variant="muted"
+                padding="sm"
                 aria-labelledby="catalog-label-calibration-heading"
-                className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground"
+                className="text-xs text-muted-foreground"
               >
                 <h4
                   id="catalog-label-calibration-heading"
@@ -738,7 +1098,7 @@ export function CatalogLabelPrint({
                   will behave. Any printer works through normal browser
                   printing, and codes can always be typed in.
                 </p>
-              </section>
+              </RecordPanel>
             </section>
           </div>
 
@@ -758,7 +1118,7 @@ export function CatalogLabelPrint({
         </DialogContent>
       </Dialog>
 
-      {open && identity && !validationError && isFitChecked && !fitError
+      {open && canPrint
         ? createPortal(
             <>
               {/* oxlint-disable-next-line shadcn/no-inline-styles -- Exact custom label media needs a runtime @page size. */}
@@ -772,14 +1132,17 @@ export function CatalogLabelPrint({
                 aria-hidden="true"
                 inert
               >
-                {Array.from({ length: labelCount }, (_, index) => (
-                  <ProductLabel
-                    key={index}
-                    identity={identity}
-                    includeBarcode={includeBarcode}
-                    dimensions={dimensions}
-                  />
-                ))}
+                {printLines.flatMap((line) =>
+                  Array.from({ length: line.count }, (_, index) => (
+                    <ProductLabel
+                      key={`${line.variantId}-${index}`}
+                      identity={line.identity}
+                      includeBarcode={includeBarcode}
+                      includePrice={includePrice}
+                      dimensions={dimensions}
+                    />
+                  ))
+                )}
               </div>
             </>,
             document.body

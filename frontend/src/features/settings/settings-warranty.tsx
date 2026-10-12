@@ -1,34 +1,43 @@
 import { useBusinessAction } from "@/lib/use-business-action"
-import { RecordPanel } from "@/components/ui/record-panel"
 import { Link } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
-import { ErrorAlert } from "@/components/query-state"
-import { Button } from "@/components/ui/button"
 import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
+  SettingsGroup,
+  SettingsRow,
+  SettingsSaveBar,
+} from "@/components/settings-rows"
 import { Input } from "@/components/ui/input"
-import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { patchSettings } from "@/lib/api"
+import { useT, type Translate } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 import type { ShopSettings } from "@/lib/types"
 
 import { useReportSettingsDirty } from "./settings-dirty"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
-import { errorMessage, warrantyDaysError } from "./settings-model"
+import {
+  errorMessage,
+  MAX_WARRANTY_DAYS,
+  warrantyDaysError,
+} from "./settings-model"
+
+/** The model owns the duration rule; only its message is chosen here. */
+function durationErrorText(value: string, t: Translate): string | undefined {
+  if (warrantyDaysError(value) === undefined) return undefined
+  return /^\d+$/.test(value.trim())
+    ? t("settings.warranty.durationRange", {
+        max: MAX_WARRANTY_DAYS.toLocaleString(),
+      })
+    : t("settings.warranty.durationWhole")
+}
 
 /**
- * Settings › Warranty: the shop default duration and terms edit inline in
- * their own card with a scoped Save that sends only the changed fields. No
- * sheet opens for these values. Per-device warranty policies live under
+ * Settings › Warranty: the shop default duration and terms are rows saved
+ * with the page save bar, which sends only the changed fields. No sheet
+ * opens for these values. Per-device warranty policies live under
  * Warranties › Policies and link back here.
  */
 export function WarrantySection({
@@ -38,6 +47,7 @@ export function WarrantySection({
   settings: ShopSettings
   canEdit: boolean
 }) {
+  const t = useT()
   const businessAction = useBusinessAction()
 
   // Local baselines: only our own save results replace them, so a normalized
@@ -53,14 +63,13 @@ export function WarrantySection({
   const [saved, setSaved] = useState(false)
   const receiptRef = useRef<HTMLParagraphElement>(null)
   const queryClient = useQueryClient()
-  const durationError = warrantyDaysError(days)
+  const durationError = durationErrorText(days, t)
   const termsError =
-    terms.length > 4000
-      ? "Warranty terms must be 4,000 characters or fewer."
-      : undefined
+    terms.length > 4000 ? t("settings.warranty.termsTooLong") : undefined
   const daysDirty = days !== savedDays
   const termsDirty = terms !== savedTerms
   const dirty = daysDirty || termsDirty
+  const changeCount = (daysDirty ? 1 : 0) + (termsDirty ? 1 : 0)
   useReportSettingsDirty("warranty", canEdit && dirty)
 
   // After an inline save, keep focus on the focusable success receipt.
@@ -100,7 +109,7 @@ export function WarrantySection({
       setTerms(result.warranty_terms_text)
       await queryClient.invalidateQueries({ queryKey: keys.settings })
       setSaved(true)
-      toast.success("Warranty terms saved")
+      toast.success(t("settings.warranty.savedToast"))
     } catch (error) {
       setRequestError(errorMessage(error))
     } finally {
@@ -110,26 +119,45 @@ export function WarrantySection({
 
   return (
     <section
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-6"
       aria-labelledby="warranty-heading"
     >
       <SectionHeader
         id="warranty-heading"
-        title="Warranty terms"
-        description="Default warranty terms for new sales. Warranties already sold keep their original terms."
+        title={t("settings.section.warranty")}
+        description={t("settings.warranty.description")}
       />
-      <RecordPanel
-        padding="default"
-        spacing="default"
-        className="flex flex-col"
+      {!canEdit ? (
+        <SettingsPermissionNotice>
+          {t("settings.warranty.ownerOnly")}
+        </SettingsPermissionNotice>
+      ) : null}
+      <SettingsGroup
+        title={t("settings.warranty.defaultsGroup")}
+        description={
+          <>
+            {t("settings.warranty.policiesBefore")}{" "}
+            <Link
+              to="/warranties"
+              search={{ tab: "policies" }}
+              className="font-medium text-primary underline-offset-4 hover:underline focus-visible:underline"
+            >
+              {t("settings.warranty.policiesLink")}
+            </Link>
+            {t("settings.warranty.policiesAfter")}
+          </>
+        }
       >
-        <FieldGroup density="comfortable">
-          <Field>
-            <FieldLabel htmlFor="warranty-days">
-              Default duration in days
-            </FieldLabel>
+        <SettingsRow
+          label={t("settings.warranty.daysLabel")}
+          description={t("settings.warranty.daysHelp")}
+          htmlFor="warranty-days"
+          error={durationError}
+          disabled={!canEdit}
+        >
+          {(control) => (
             <Input
-              id="warranty-days"
+              {...control}
               inputMode="numeric"
               value={days}
               disabled={!canEdit || pending}
@@ -138,19 +166,23 @@ export function WarrantySection({
                 setRequestError(null)
                 setSaved(false)
               }}
-              aria-invalid={Boolean(durationError)}
               autoComplete="off"
             />
-            <FieldDescription>
-              Leave blank for no fixed duration. Use a whole number from 0 to
-              2,147,483,647.
-            </FieldDescription>
-            <FieldError>{durationError}</FieldError>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="warranty-terms">Default terms</FieldLabel>
+          )}
+        </SettingsRow>
+        <SettingsRow
+          label={t("settings.warranty.termsLabel")}
+          description={t("settings.warranty.termsCount", {
+            count: terms.length.toLocaleString(),
+          })}
+          htmlFor="warranty-terms"
+          error={termsError}
+          control="wide"
+          disabled={!canEdit}
+        >
+          {(control) => (
             <Textarea
-              id="warranty-terms"
+              {...control}
               value={terms}
               disabled={!canEdit || pending}
               onChange={(event) => {
@@ -158,71 +190,30 @@ export function WarrantySection({
                 setRequestError(null)
                 setSaved(false)
               }}
-              aria-invalid={Boolean(termsError)}
               className="min-h-36"
             />
-            <FieldDescription>
-              {terms.length.toLocaleString()} of 4,000 characters. Not legal
-              guidance.
-            </FieldDescription>
-            <FieldError>{termsError}</FieldError>
-          </Field>
-        </FieldGroup>
-        {requestError ? (
-          <ErrorAlert
-            error={new Error(requestError)}
-            title="Warranty terms were not saved"
-          />
-        ) : null}
-        {saved && !dirty ? (
-          <p ref={receiptRef} role="status" tabIndex={-1} className="text-sm">
-            Warranty terms saved. New sales will use these default terms.
-          </p>
-        ) : null}
-        {canEdit ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              type="button"
-              disabled={
-                pending || !dirty || Boolean(durationError || termsError)
-              }
-              onClick={() => void save()}
-            >
-              {pending ? (
-                <>
-                  <Spinner data-icon="inline-start" /> Saving…
-                </>
-              ) : (
-                "Save terms"
-              )}
-            </Button>
-            {dirty && !pending ? (
-              <Button type="button" variant="ghost" onClick={discard}>
-                Discard changes
-              </Button>
-            ) : null}
-            <span className="text-sm text-muted-foreground" aria-live="polite">
-              {dirty ? "Unsaved changes." : "No unsaved changes."}
-            </span>
-          </div>
-        ) : null}
-      </RecordPanel>
-      <p dir="ltr" className="text-sm text-muted-foreground">
-        Warranty terms for individual products live under{" "}
-        <Link
-          to="/warranties"
-          search={{ tab: "policies" }}
-          className="font-medium text-primary underline-offset-4 hover:underline focus-visible:underline"
-        >
-          Manage warranty terms
-        </Link>
-        . This page keeps the default terms used for new sales.
-      </p>
-      {!canEdit ? (
-        <SettingsPermissionNotice>
-          Only the owner can change these shop defaults. You can manage warranty
-          terms.
-        </SettingsPermissionNotice>
+          )}
+        </SettingsRow>
+      </SettingsGroup>
+      {saved && !dirty ? (
+        <p ref={receiptRef} role="status" tabIndex={-1} className="text-sm">
+          {t("settings.warranty.savedReceipt")}
+        </p>
+      ) : null}
+      {canEdit ? (
+        <SettingsSaveBar
+          count={changeCount}
+          pending={pending}
+          onSave={() => void save()}
+          onDiscard={discard}
+          saveLabel={t("settings.warranty.save")}
+          saveDisabled={Boolean(durationError || termsError)}
+          error={
+            requestError
+              ? t("settings.warranty.notSavedReason", { reason: requestError })
+              : undefined
+          }
+        />
       ) : null}
     </section>
   )

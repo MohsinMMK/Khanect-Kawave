@@ -1,4 +1,5 @@
 import { useBusinessAction } from "@/lib/use-business-action"
+import { IconTile } from "@/components/icon-tile"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -6,11 +7,12 @@ import { toast } from "sonner"
 
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { brandLogoUrl, createBrand, fetchBrands, updateBrand } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
+import { cn } from "@/lib/utils"
 import type { Brand, Product } from "@/lib/types"
 
 const logoTypes = ["image/png", "image/webp", "image/jpeg", "image/svg+xml"]
@@ -140,8 +142,8 @@ export function BrandManagerSheet({
       }}
       footer={null}
     >
-      <div className="flex flex-col gap-5">
-        <div className="flex flex-col gap-3 border-b pb-5">
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-3 border-b pb-6">
           <Field>
             <FieldLabel htmlFor="new-catalog-brand">Add a brand</FieldLabel>
             <Input
@@ -203,7 +205,10 @@ export function BrandManagerSheet({
               key={brand.id}
               className="flex flex-wrap items-center gap-3 p-3"
             >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-sm font-semibold">
+              <IconTile
+                size="sm"
+                className="text-sm font-medium text-foreground"
+              >
                 {brand.has_logo ? (
                   <img
                     src={brandLogoUrl(brand.id)}
@@ -213,7 +218,7 @@ export function BrandManagerSheet({
                 ) : (
                   brand.name.slice(0, 2).toLocaleUpperCase()
                 )}
-              </span>
+              </IconTile>
               <div className="min-w-0 flex-1">
                 {editingId === brand.id ? (
                   <Input
@@ -267,7 +272,12 @@ export function BrandManagerSheet({
                     >
                       Rename
                     </Button>
-                    <label className="inline-flex min-h-9 cursor-pointer items-center rounded-md px-3 text-sm focus-within:ring-2 focus-within:ring-ring hover:bg-muted">
+                    <label
+                      className={cn(
+                        buttonVariants({ variant: "ghost", size: "sm" }),
+                        "cursor-pointer focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30"
+                      )}
+                    >
                       Logo
                       <input
                         type="file"

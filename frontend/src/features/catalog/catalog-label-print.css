@@ -216,3 +216,39 @@
     box-shadow: none;
   }
 }
+
+.catalog-product-label-price {
+  overflow: hidden;
+  margin-top: 0.8mm !important;
+  font-size: 10pt;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An unscaled label inside a form: the muted canvas of the print preview,
+   sized to the label instead of the dialog. */
+.catalog-label-sample {
+  display: grid;
+  place-items: center;
+  overflow-x: auto;
+  border-radius: var(--radius);
+  background: var(--muted);
+  padding: 1.25rem 1rem;
+}
+
+.catalog-label-sample .catalog-product-label {
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 12%);
+}
+
+/* Off-screen copies of every label in a batch, laid out at print size so
+   each one can be checked to fit. */
+.catalog-label-measure {
+  position: absolute;
+  top: 0;
+  left: -10000px;
+  visibility: hidden;
+  pointer-events: none;
+}

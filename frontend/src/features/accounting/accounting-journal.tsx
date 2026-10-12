@@ -8,6 +8,7 @@ import { AccountField } from "@/components/account-field"
 import { MoneyText } from "@/components/money-text"
 import { PeriodField } from "@/components/period-field"
 import { PostingReview } from "@/components/posting-review"
+import { SectionTitle } from "@/components/workspace-heading"
 import { ErrorAlert } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -348,9 +349,9 @@ export function JournalPanel({
 
   if (postedJournalId) {
     return (
-      <section className="flex flex-col gap-5">
+      <section className="flex flex-col gap-4">
         <header className="flex flex-col gap-1">
-          <h2 className="font-heading text-lg font-semibold">Journal posted</h2>
+          <SectionTitle>Journal posted</SectionTitle>
           <p className="text-sm text-muted-foreground">
             The ledger now uses journal <bdi dir="ltr">{postedJournalId}</bdi>{" "}
             as the posted record.
@@ -376,7 +377,7 @@ export function JournalPanel({
   }
 
   return (
-    <section className="flex flex-col gap-5">
+    <section className="flex flex-col gap-4">
       {postingError ? (
         <ErrorAlert
           error={postingError}

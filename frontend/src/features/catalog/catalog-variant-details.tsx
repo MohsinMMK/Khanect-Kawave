@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react"
+import { SectionTitle } from "@/components/workspace-heading"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Add01Icon, Cancel01Icon, Edit02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -40,6 +41,7 @@ import { formatQatarPostedOn } from "@/lib/posted-on"
 import type { Product, Variant } from "@/lib/types"
 import { CatalogIconAction, CatalogRowMenu } from "./catalog-actions"
 import { copyCatalogText } from "./catalog-utils"
+import { CatalogVariantStock } from "./catalog-variant-stock"
 import { ProductEditSheet } from "./product-edit-sheet"
 import { VariantEditSheet } from "./variant-edit-sheet"
 import { VariantImageGallery } from "./variant-image-gallery"
@@ -60,6 +62,8 @@ export function CatalogVariantDetails({
   product,
   onClose,
   canWrite,
+  canViewSuppliers = canWrite,
+  canReceiveStock = canWrite,
   onManagePricing,
   onAddVariant,
   onPrintLabels,
@@ -67,10 +71,15 @@ export function CatalogVariantDetails({
   variant: Variant | null
   product: Product | null
   onClose: () => void
+  /** Catalog edits: the per-person catalog permission. */
   canWrite: boolean
+  /** Supplier purchase history: owner and accountant roles. */
+  canViewSuppliers?: boolean
+  /** Receive stock link: the per-person purchase permission. */
+  canReceiveStock?: boolean
   onManagePricing: (variantId: string) => void
   onAddVariant: (productId: string) => void
-  onPrintLabels: (productId: string) => void
+  onPrintLabels: (productId: string, variantId: string) => void
 }) {
   const isMobile = useIsMobile()
   const direction = useDirection()
@@ -83,7 +92,7 @@ export function CatalogVariantDetails({
   const suppliers = useQuery({
     queryKey: keys.variantSuppliers(variantId),
     queryFn: () => fetchVariantSuppliers(variantId),
-    enabled: open && canWrite,
+    enabled: open && canViewSuppliers,
   })
   const images = useQuery({
     queryKey: keys.variantImages(variantId),
@@ -113,10 +122,14 @@ export function CatalogVariantDetails({
     setSelectedImageId(null)
     onClose()
   }
+  // Cashiers only get a footer link where there is something to browse:
+  // accessories have no devices, so their read-only profile has no footer.
+  const hasFooter =
+    canWrite || canReceiveStock || variant?.tracking_mode === "serialized"
   const content = variant ? (
     <>
-      <Header className="shrink-0 border-b px-5 py-5 text-start sm:px-6">
-        <div className="flex min-w-0 items-center gap-3 sm:pe-8">
+      <Header className="shrink-0 border-b p-4 text-start sm:px-6">
+        <div className="flex min-w-0 items-center gap-3 sm:pe-6">
           {product?.brand_id && product.brand_has_logo ? (
             <img
               src={brandLogoUrl(product.brand_id)}
@@ -146,20 +159,22 @@ export function CatalogVariantDetails({
           ) : null}
         </div>
       </Header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 text-sm sm:px-6">
+      <div
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto px-4 pt-4 text-sm sm:px-6",
+          hasFooter ? "pb-4" : "safe-area-footer"
+        )}
+      >
         <div className="mb-4 flex min-w-0 items-center justify-between gap-2">
           <div className="min-w-0">
-            <h2
-              className="font-heading text-xl font-semibold break-words"
-              dir="auto"
-            >
+            <SectionTitle level={2} className="break-words" dir="auto">
               {variant.name}
-            </h2>
+            </SectionTitle>
             <p className="mt-1 text-xs text-muted-foreground" dir="auto">
               {variant.sku}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-1">
             {canWrite && product ? (
               <>
                 <CatalogIconAction
@@ -199,10 +214,10 @@ export function CatalogVariantDetails({
                   <DropdownMenuItem
                     onClick={() => {
                       handleClose()
-                      onPrintLabels(product.id)
+                      onPrintLabels(product.id, variant.id)
                     }}
                   >
-                    Print product labels
+                    Print labels
                   </DropdownMenuItem>
                 ) : null}
                 <DropdownMenuLabel>
@@ -228,7 +243,7 @@ export function CatalogVariantDetails({
           </div>
         </div>
         {images.isPending ? (
-          <p role="status" className="py-8 text-muted-foreground">
+          <p role="status" className="py-6 text-muted-foreground">
             Loading product photo…
           </p>
         ) : images.isError ? (
@@ -291,9 +306,9 @@ export function CatalogVariantDetails({
         )}
         <section aria-label="Item details" className="mb-6">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-heading text-base font-semibold">
+            <SectionTitle level={3} size="sm">
               Item details
-            </h3>
+            </SectionTitle>
             {canWrite ? (
               <CatalogIconAction
                 label="Edit item details"
@@ -329,9 +344,9 @@ export function CatalogVariantDetails({
         </section>
         <section aria-label="Product specifications" className="mb-6">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-heading text-base font-semibold">
+            <SectionTitle level={3} size="sm">
               Specifications
-            </h3>
+            </SectionTitle>
             {canWrite && product ? (
               <CatalogIconAction
                 label="Edit specifications"
@@ -365,9 +380,9 @@ export function CatalogVariantDetails({
           ) : null}
         </section>
         <section aria-label="Stock and IMEI or serial numbers" className="mb-6">
-          <h3 className="font-heading text-base font-semibold">
+          <SectionTitle level={3} size="sm">
             Stock & IMEI or serial numbers
-          </h3>
+          </SectionTitle>
           <dl className="grid grid-cols-2 gap-x-6">
             <DetailField label="Item code" value={variant.sku} />
             <DetailField label="Barcode" value={variant.barcode || "Not set"} />
@@ -390,6 +405,9 @@ export function CatalogVariantDetails({
               />
             ) : null}
           </dl>
+          {variant.tracking_mode === "quantity" ? (
+            <CatalogVariantStock variantId={variant.id} enabled={open} />
+          ) : null}
           {variant.tracking_mode === "serialized" ? (
             <a
               href="/devices"
@@ -399,9 +417,11 @@ export function CatalogVariantDetails({
             </a>
           ) : null}
         </section>
-        {canWrite ? (
+        {canViewSuppliers ? (
           <section aria-label="Suppliers from purchases">
-            <h3 className="font-heading text-base font-semibold">Suppliers</h3>
+            <SectionTitle level={3} size="sm">
+              Suppliers
+            </SectionTitle>
             {suppliers.isPending ? (
               <p role="status" className="mt-2 text-muted-foreground">
                 Loading suppliers…
@@ -447,14 +467,32 @@ export function CatalogVariantDetails({
           </section>
         ) : null}
       </div>
-      <div className="flex shrink-0 gap-2 border-t p-5 safe-area-footer">
-        {canWrite ? (
-          <>
-            <Button className="flex-1" onClick={() => setEditor("variant")}>
-              Edit item
-            </Button>
+      {hasFooter ? (
+        <div className="flex shrink-0 gap-2 border-t p-4 safe-area-footer">
+          {canWrite || canReceiveStock ? (
+            <>
+              {canWrite ? (
+                <Button className="flex-1" onClick={() => setEditor("variant")}>
+                  Edit item
+                </Button>
+              ) : null}
+              {canReceiveStock ? (
+                <a
+                  href="/purchases?create=true"
+                  className={cn(
+                    buttonVariants({
+                      variant: "outline",
+                      className: "flex-1",
+                    })
+                  )}
+                >
+                  Receive stock
+                </a>
+              ) : null}
+            </>
+          ) : (
             <a
-              href="/purchases?create=true"
+              href="/devices"
               className={cn(
                 buttonVariants({
                   variant: "outline",
@@ -462,23 +500,11 @@ export function CatalogVariantDetails({
                 })
               )}
             >
-              Receive stock
+              Browse devices
             </a>
-          </>
-        ) : (
-          <a
-            href="/devices"
-            className={cn(
-              buttonVariants({
-                variant: "outline",
-                className: "flex-1",
-              })
-            )}
-          >
-            Browse devices
-          </a>
-        )}
-      </div>
+          )}
+        </div>
+      ) : null}
       {canWrite && editor === "product" && product ? (
         <ProductEditSheet
           key={product.id}

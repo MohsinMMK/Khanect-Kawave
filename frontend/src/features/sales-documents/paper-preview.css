@@ -1,7 +1,8 @@
 /*
- * Live paper preview for document editors. The paper keeps its real A4
- * width (from .invoice-paper) and is scaled down to the pane through
- * --paper-preview-scale, which PaperPreview measures with a ResizeObserver.
+ * Live paper preview for document editors and Settings. The paper keeps its
+ * real width (A4 from .invoice-paper, A5 and 80 mm from their modifiers) and
+ * is scaled down to the pane through --paper-preview-scale, which
+ * PaperPreview measures with a ResizeObserver.
  */
 .paper-preview-canvas {
   min-width: 0;
@@ -9,6 +10,16 @@
   padding: 1rem;
   border-radius: var(--radius);
   background: var(--muted);
+}
+/* A height-limited canvas scrolls, and takes focus so keys can scroll it. */
+.paper-preview-canvas[data-scrollable] {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.paper-preview-canvas[data-scrollable]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 .paper-preview-frame {
   width: var(--paper-preview-frame-width, auto);
@@ -23,8 +34,38 @@
   transform: scale(var(--paper-preview-scale, 1));
   transform-origin: top left;
 }
-[dir="rtl"] .paper-preview-sheet {
+/* The sheet's own direction: a left-to-right paper stays anchored left. */
+.paper-preview-sheet:dir(rtl) {
   transform-origin: top right;
+}
+
+/*
+ * Settings highlight: while a setting has focus, the part of the paper it
+ * prints on is outlined in the focus ring colour (`data-highlight`).
+ */
+.paper-preview-sheet[data-highlight="header"] .invoice-paper-header,
+.paper-preview-sheet[data-highlight="document-number"]
+  .invoice-paper-header
+  > div:last-child,
+.paper-preview-sheet[data-highlight="shop-contact"]
+  .customer-invoice
+  > .invoice-paper-details
+  > div:first-child,
+.paper-preview-sheet[data-highlight="dates"]
+  .customer-invoice
+  > .invoice-paper-meta:not(.invoice-paper-details),
+.paper-preview-sheet[data-highlight="details"]
+  .customer-invoice
+  > .invoice-paper-details,
+.paper-preview-sheet[data-highlight="payment"]
+  .invoice-paper-presentation[aria-label="Payment details"],
+.paper-preview-sheet[data-highlight="return-policy"]
+  .invoice-paper-presentation[aria-label="Return policy"],
+.paper-preview-sheet[data-highlight="footer"] .invoice-paper-footer {
+  outline: 2px solid var(--ring);
+  outline-offset: 1.5mm;
+  border-radius: 1mm;
+  background: color-mix(in oklab, var(--ring) 10%, transparent);
 }
 @media print {
   .paper-preview-canvas {

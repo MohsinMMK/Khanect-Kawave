@@ -3,12 +3,14 @@ import {
   settingsSectionVisible,
   type SettingsSection,
 } from "@/features/settings/settings-model"
+import { can, type PermissionKey } from "@/lib/permissions"
 import { BOOKS_ROLES, canRole } from "@/lib/roles"
 import type { RetailCapabilities, Role } from "@/lib/types"
 
 /**
- * Role-filtered shortcut rows for the palette, using the same gates the
- * sidebar uses. Cashiers never see books or owner rows.
+ * Role- and permission-filtered shortcut rows for the palette, using the same
+ * gates the sidebar and workspaces use. Cashiers never see books or owner
+ * rows; a create shortcut also needs the person's matching permission.
  */
 export type ShortcutKind =
   | "sale"
@@ -50,38 +52,49 @@ function isBooksRole(role: Role): boolean {
 
 export function shortcutDefs(
   role: Role,
-  capabilities?: RetailCapabilities
+  capabilities?: RetailCapabilities,
+  granted?: readonly string[]
 ): ShortcutDef[] {
   const books = isBooksRole(role)
+  const allows = (key: PermissionKey) =>
+    can({ role, capabilities: granted ? [...granted] : undefined }, key)
   const defs: ShortcutDef[] = [
     { id: "new-sale", label: "New sale", hint: "Alt N", kind: "sale" },
     { id: "new-invoice", label: "New invoice", kind: "invoice" },
     { id: "new-quote", label: "New quote", kind: "quote" },
   ]
   if (books) {
-    defs.push(
-      { id: "receive-stock", label: "Receive stock", kind: "receive-stock" },
-      {
-        id: "new-purchase-order",
-        label: "New purchase order",
-        kind: "purchase-order",
-      }
-    )
-    if (capabilities?.trade_ins !== false) {
+    if (allows("purchase_record")) {
+      defs.push(
+        { id: "receive-stock", label: "Receive stock", kind: "receive-stock" },
+        {
+          id: "new-purchase-order",
+          label: "New purchase order",
+          kind: "purchase-order",
+        }
+      )
+    }
+    if (capabilities?.trade_ins !== false && allows("purchase_record")) {
       defs.push({
         id: "start-trade-in",
         label: "Start trade-in",
         kind: "trade-in",
       })
     }
-    defs.push(
-      {
+    if (allows("catalog_write")) {
+      defs.push({
         id: "add-catalog-item",
         label: "Add catalog item",
         kind: "catalog-create",
-      },
-      { id: "start-stocktake", label: "Start stock count", kind: "stocktake" }
-    )
+      })
+    }
+    if (allows("stock_manage")) {
+      defs.push({
+        id: "start-stocktake",
+        label: "Start stock count",
+        kind: "stocktake",
+      })
+    }
     if (role === "owner") {
       defs.push({
         id: "new-adjustment",
@@ -94,6 +107,7 @@ export function shortcutDefs(
   for (const action of MONEY_ACTIONS) {
     if (!PALETTE_MONEY_IDS.has(action.id)) continue
     if (action.requiresBooks && !books) continue
+    if (action.permission && !allows(action.permission)) continue
     defs.push({
       id: `money-${action.id}`,
       label: action.label,
@@ -118,8 +132,9 @@ export type SettingDef = {
 }
 
 /**
- * Settings rows the person can use, matching the Settings rail. Team needs
- * `member_manage`. Shop and Features need `business_configure`. Warranty
+ * Settings rows the person can use, matching the Settings rail. Profile is
+ * there for everyone. Team needs
+ * `member_manage`. Shop profile and Features need `business_configure`. Warranty
  * is owner and accountant while that retail capability is on, and the Setup
  * checklist stays owner-only.
  */
@@ -129,16 +144,17 @@ export function settingDefs(
   granted?: readonly string[]
 ): SettingDef[] {
   const sections: { value: SettingsSection; label: string }[] = [
+    { value: "profile", label: "Profile" },
     { value: "appearance", label: "Appearance" },
     { value: "devices", label: "Printer and scanner" },
-    { value: "shop", label: "Shop" },
+    { value: "shop", label: "Shop profile" },
     { value: "locations", label: "Locations" },
     { value: "documents", label: "Invoices & quotes" },
     { value: "warranty", label: "Warranty" },
     { value: "team", label: "Team" },
     { value: "capabilities", label: "Features" },
-    { value: "system", label: "About & checks" },
     { value: "readiness", label: "Setup checklist" },
+    { value: "system", label: "About & checks" },
   ]
   const warrantiesEnabled =
     capabilities === undefined ? undefined : capabilities.warranties !== false

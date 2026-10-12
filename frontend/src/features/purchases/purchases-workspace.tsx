@@ -10,7 +10,10 @@ import {
 } from "@/components/posting-date-fields"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import {
+  CenteredWorkspaceHeader,
+  SectionTitle,
+} from "@/components/workspace-heading"
 import { StepFlow, StepPanel } from "@/components/step-flow"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -110,7 +113,7 @@ import {
   validateCatalogConversion,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { QuickPartySheet } from "@/features/parties/quick-party-sheet"
+import { PartyCreateSheet } from "@/features/parties/party-create-sheet"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { useOriginReturnDocuments } from "@/lib/document-list"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
@@ -121,6 +124,7 @@ import {
   settlementsDraftTotal,
   type SettlementDraft,
 } from "@/lib/settlement"
+import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import {
   addMoney,
@@ -141,8 +145,11 @@ import type {
   AccessoryIntake,
   DeviceIntake,
   IdentifierInput,
+  Variant,
 } from "@/lib/types"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
+import { AddItemSheet } from "@/features/catalog/add-item-flow"
+import { ReceivedLabels } from "@/features/catalog/received-labels"
 import { PurchaseBillBrowser } from "./purchase-bill-browser"
 import { PurchaseWorkflowHeader } from "./purchase-workflow-header"
 import { buildPurchaseRequest } from "./purchase-request"
@@ -154,7 +161,10 @@ export function PurchasesWorkspace({
 }) {
   const { user } = useAuth()
   const navigate = useNavigate()
+  // Reading purchases follows the role; recording purchases and supplier
+  // returns follows the per-person permission.
   const canWrite = user ? isBooksRole(user.role) : false
+  const canRecord = can(user, "purchase_record")
   const [workspaceMode, setWorkspaceMode] = useState<
     "reader" | "new" | "return"
   >("reader")
@@ -232,7 +242,7 @@ export function PurchasesWorkspace({
   const newPurchaseRef = useRef<HTMLDivElement>(null)
   const supplierReturnRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!createRequested || !canWrite) return
+    if (!createRequested || !canRecord) return
     let active = true
     queueMicrotask(() => {
       if (!active) return
@@ -247,7 +257,7 @@ export function PurchasesWorkspace({
     return () => {
       active = false
     }
-  }, [canWrite, createRequested, navigate])
+  }, [canRecord, createRequested, navigate])
   useEffect(() => {
     if (workspaceMode === "reader") return
     const activeWrapper =
@@ -323,27 +333,29 @@ export function PurchasesWorkspace({
               }
               trailing={
                 <div className="relative z-10 ms-auto flex shrink-0 items-center gap-2">
-                  <Button
-                    type="button"
-                    aria-label="New purchase"
-                    size="header-action"
-                    className="hidden md:inline-flex"
-                    onClick={() => {
-                      setOpenedForms((current) => ({
-                        ...current,
-                        newPurchase: true,
-                      }))
-                      setWorkspaceMode("new")
-                    }}
-                  >
-                    <HugeiconsIcon
-                      icon={Add01Icon}
-                      className="hidden md:block"
-                      aria-hidden="true"
-                    />
-                    <span className="md:hidden">New</span>
-                    <span className="hidden md:inline">New purchase</span>
-                  </Button>
+                  {canRecord ? (
+                    <Button
+                      type="button"
+                      aria-label="New purchase"
+                      size="header-action"
+                      className="hidden md:inline-flex"
+                      onClick={() => {
+                        setOpenedForms((current) => ({
+                          ...current,
+                          newPurchase: true,
+                        }))
+                        setWorkspaceMode("new")
+                      }}
+                    >
+                      <HugeiconsIcon
+                        icon={Add01Icon}
+                        className="hidden md:block"
+                        aria-hidden="true"
+                      />
+                      <span className="md:hidden">New</span>
+                      <span className="hidden md:inline">New purchase</span>
+                    </Button>
+                  ) : null}
                   <DropdownMenu>
                     <DropdownMenuTrigger
                       render={
@@ -417,14 +429,18 @@ export function PurchasesWorkspace({
           parties={parties.data ?? []}
           kind={readerKind}
           onKindChange={setReaderKind}
-          onReturn={(id) => {
-            setReturnOriginId(id)
-            setOpenedForms((current) => ({
-              ...current,
-              supplierReturn: true,
-            }))
-            setWorkspaceMode("return")
-          }}
+          onReturn={
+            canRecord
+              ? (id) => {
+                  setReturnOriginId(id)
+                  setOpenedForms((current) => ({
+                    ...current,
+                    supplierReturn: true,
+                  }))
+                  setWorkspaceMode("return")
+                }
+              : undefined
+          }
           pending={documentPages.isPending || parties.isPending}
           error={
             (documentPages.isPending ? documentPages.error : null) ??
@@ -516,7 +532,12 @@ function PurchaseReturnHelp() {
 
 function PurchasePolicy({ kind }: { kind: "purchase" | "return" }) {
   return (
-    <p className="max-w-4xl rounded-lg bg-primary/5 px-4 py-2.5 text-sm text-foreground/80">
+    <RecordPanel
+      render={<p />}
+      variant="muted"
+      padding="row"
+      className="max-w-4xl text-foreground/80"
+    >
       {kind === "purchase" ? (
         <>
           This purchase adds the stock you received and updates what you owe the
@@ -532,11 +553,15 @@ function PurchasePolicy({ kind }: { kind: "purchase" | "return" }) {
       ) : (
         "This return is linked to a saved purchase. Saving it sends stock back and changes what you owe the supplier."
       )}
-    </p>
+    </RecordPanel>
   )
 }
 
 function PurchaseForm() {
+  const { user } = useAuth()
+  // Quick-add of a supplier or catalog item follows those permissions.
+  const canAddParty = can(user, "party_write")
+  const canAddItem = can(user, "catalog_write")
   const queryClient = useQueryClient()
   const [postedPurchase, setPostedPurchase] = useState<{
     id: string
@@ -566,6 +591,8 @@ function PurchaseForm() {
   const [source, setSource] = useState("supplier")
   const [quickPartyOpen, setQuickPartyOpen] = useState(false)
   const [itemKind, setItemKind] = useState<"device" | "accessory">("device")
+  const [newItemOpen, setNewItemOpen] = useState(false)
+  const [newItemKey, setNewItemKey] = useState(0)
   const [variantId, setVariantId] = useState("")
   const [selectedDeviceChoice, setSelectedDeviceChoice] = useState<{
     value: string
@@ -768,6 +795,57 @@ function PurchaseForm() {
     (devices.length > 0 || accessories.length > 0) && draftTotal
   )
 
+  // One label per device, and one per counted accessory in its stock unit.
+  const receivedLabels = (() => {
+    const counts = new Map<string, number>()
+    for (const device of devices) {
+      counts.set(device.variant_id, (counts.get(device.variant_id) ?? 0) + 1)
+    }
+    for (const line of accessories) {
+      const pack = line.pack_version_id
+        ? unitProfiles.data
+            ?.find((profile) => profile.variant_id === line.variant_id)
+            ?.packs.find((entry) => entry.id === line.pack_version_id)
+        : undefined
+      const stockQuantity = pack
+        ? (Number(line.quantity) * Number(pack.stock_numerator)) /
+          Number(pack.stock_denominator)
+        : Number(line.quantity)
+      counts.set(
+        line.variant_id,
+        (counts.get(line.variant_id) ?? 0) + Math.ceil(stockQuantity)
+      )
+    }
+    return Array.from(counts, ([id, count]) => ({
+      variant: (variants.data ?? []).find((variant) => variant.id === id),
+      count,
+    })).filter(
+      (entry): entry is { variant: Variant; count: number } =>
+        entry.variant !== undefined
+    )
+  })()
+
+  function openNewItem() {
+    setNewItemKey((value) => value + 1)
+    setNewItemOpen(true)
+  }
+
+  function chooseNewItem(variant: Variant) {
+    if (variant.tracking_mode === "serialized") {
+      setItemKind("device")
+      setVariantId(variant.id)
+      setSelectedDeviceChoice({
+        value: variant.id,
+        label: `${variant.sku} ${variant.name}`,
+      })
+      setIntakeError(null)
+    } else {
+      setItemKind("accessory")
+      setAccVariant(variant.id)
+      setAccPackId("")
+    }
+  }
+
   function receiveAnother() {
     setStep(0)
     setReviewPeriodName("")
@@ -883,7 +961,7 @@ function PurchaseForm() {
 
   return (
     <>
-      <QuickPartySheet
+      <PartyCreateSheet
         open={quickPartyOpen}
         onOpenChange={setQuickPartyOpen}
         origin="purchase"
@@ -891,19 +969,31 @@ function PurchaseForm() {
         existingParties={parties.data ?? []}
         onSelected={setPartyId}
       />
+      {/* Mounted on first use; each New item starts a fresh sheet. */}
+      {newItemKey > 0 ? (
+        <AddItemSheet
+          key={newItemKey}
+          purpose="purchase"
+          open={newItemOpen}
+          onOpenChange={setNewItemOpen}
+          initialKind={itemKind}
+          onSaved={({ variant }) => chooseNewItem(variant)}
+        />
+      ) : null}
       {postedPurchase ? (
         <section
           aria-labelledby="purchase-posted-title"
-          className="flex w-full max-w-4xl min-w-0 flex-col gap-5"
+          className="flex w-full max-w-4xl min-w-0 flex-col gap-6"
         >
           <header className="flex flex-col gap-1">
-            <h2
+            <SectionTitle
+              level={2}
               id="purchase-posted-title"
               tabIndex={-1}
-              className="font-heading text-lg font-semibold outline-none"
+              className="outline-none"
             >
               Purchase {postedPurchase.docNumber} saved
-            </h2>
+            </SectionTitle>
             <p className="text-sm text-muted-foreground">
               Stock and what you owe the supplier are updated together.
             </p>
@@ -924,6 +1014,7 @@ function PurchaseForm() {
               Receive another
             </Button>
           </div>
+          <ReceivedLabels entries={receivedLabels} />
         </section>
       ) : (
         <StepFlow
@@ -983,11 +1074,11 @@ function PurchaseForm() {
           ]}
         >
           <StepPanel step={0}>
-            <section className="flex flex-col gap-5">
+            <section className="flex flex-col gap-6">
               <header className="flex flex-col gap-1">
-                <h3 className="font-heading text-base font-semibold">
+                <SectionTitle level={3} size="sm">
                   Who you bought from
-                </h3>
+                </SectionTitle>
                 <p className="text-sm text-muted-foreground">
                   A direct purchase records stock already in hand. To order
                   stock for later, use purchase orders instead.
@@ -1070,24 +1161,26 @@ function PurchaseForm() {
                           }))}
                       />
                     </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setQuickPartyOpen(true)}
-                    >
-                      Add {source === "supplier" ? "supplier" : "seller"}
-                    </Button>
+                    {canAddParty ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setQuickPartyOpen(true)}
+                      >
+                        Add {source === "supplier" ? "supplier" : "seller"}
+                      </Button>
+                    ) : null}
                   </div>
                 </Field>
               </FieldGroup>
             </section>
           </StepPanel>
           <StepPanel step={1}>
-            <section className="flex flex-col gap-5">
+            <section className="flex flex-col gap-6">
               <header className="flex flex-col gap-1">
-                <h3 className="font-heading text-base font-semibold">
+                <SectionTitle level={3} size="sm">
                   Items in this purchase
-                </h3>
+                </SectionTitle>
                 <p className="text-sm text-muted-foreground">
                   {source === "supplier"
                     ? `Receiving from ${selectedParty?.display_name ?? "the chosen supplier"}.`
@@ -1110,31 +1203,6 @@ function PurchaseForm() {
                   <TabsTrigger value="device">Device</TabsTrigger>
                   <TabsTrigger value="accessory">Accessory</TabsTrigger>
                 </TabsList>
-                <p className="text-xs text-muted-foreground">
-                  Missing an item?{" "}
-                  <Link
-                    to="/catalog"
-                    search={{ create: true }}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-medium text-primary underline underline-offset-4"
-                  >
-                    Add it in Catalog
-                  </Link>{" "}
-                  in a new tab. Your purchase stays open.
-                </p>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  className="self-start"
-                  onClick={() => {
-                    void variants.refetch()
-                    void unitProfiles.refetch()
-                  }}
-                >
-                  Refresh item choices
-                </Button>
                 <TabsContent value="device">
                   <div className="flex flex-col gap-4 pt-2">
                     <FieldGroup
@@ -1143,36 +1211,54 @@ function PurchaseForm() {
                     >
                       <Field data-invalid={deviceVariantUnavailable}>
                         <FieldLabel htmlFor="po-variant">Device</FieldLabel>
-                        <AppSelect
-                          id="po-variant"
-                          value={variantId}
-                          onChange={(value) => {
-                            // Base UI may clear a value when refreshed options disappear.
-                            if (!value) return
-                            setVariantId(value)
-                            const choice = deviceChoices.find(
-                              (option) => option.value === value
-                            )
-                            if (
-                              choice &&
-                              value !== selectedDeviceChoice?.value
-                            ) {
-                              setSelectedDeviceChoice(choice)
-                            }
-                          }}
-                          placeholder="Device"
-                          options={deviceChoices}
-                          aria-invalid={deviceVariantUnavailable}
-                          aria-describedby={
-                            deviceVariantUnavailable
-                              ? "po-variant-unavailable"
-                              : undefined
-                          }
-                        />
+                        <div className="flex items-center gap-2">
+                          <div className="min-w-0 flex-1">
+                            <AppSelect
+                              id="po-variant"
+                              value={variantId}
+                              onChange={(value) => {
+                                // Base UI may clear a value when refreshed options disappear.
+                                if (!value) return
+                                setVariantId(value)
+                                const choice = deviceChoices.find(
+                                  (option) => option.value === value
+                                )
+                                if (
+                                  choice &&
+                                  value !== selectedDeviceChoice?.value
+                                ) {
+                                  setSelectedDeviceChoice(choice)
+                                }
+                              }}
+                              placeholder="Device"
+                              options={deviceChoices}
+                              aria-invalid={deviceVariantUnavailable}
+                              aria-describedby={
+                                deviceVariantUnavailable
+                                  ? "po-variant-unavailable"
+                                  : undefined
+                              }
+                            />
+                          </div>
+                          {canAddItem ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={openNewItem}
+                            >
+                              <HugeiconsIcon
+                                icon={Add01Icon}
+                                data-icon="inline-start"
+                                aria-hidden="true"
+                              />
+                              New item
+                            </Button>
+                          ) : null}
+                        </div>
                         {deviceVariantUnavailable ? (
                           <FieldDescription id="po-variant-unavailable">
-                            This device is not available. Refresh item choices
-                            or choose another device before adding it.
+                            This device is no longer available. Choose another
+                            device, or add it as a new item.
                           </FieldDescription>
                         ) : null}
                       </Field>
@@ -1287,19 +1373,37 @@ function PurchaseForm() {
                     >
                       <Field>
                         <FieldLabel htmlFor="po-acc">Accessory</FieldLabel>
-                        <AppSelect
-                          id="po-acc"
-                          value={accVariant}
-                          onChange={(value) => {
-                            setAccVariant(value)
-                            setAccPackId("")
-                          }}
-                          placeholder="Accessory"
-                          options={quantity.map((variant) => ({
-                            value: variant.id,
-                            label: `${variant.sku} ${variant.name}${variant.base_unit_symbol ? ` · per ${variant.base_unit_symbol}` : ""}`,
-                          }))}
-                        />
+                        <div className="flex items-center gap-2">
+                          <div className="min-w-0 flex-1">
+                            <AppSelect
+                              id="po-acc"
+                              value={accVariant}
+                              onChange={(value) => {
+                                setAccVariant(value)
+                                setAccPackId("")
+                              }}
+                              placeholder="Accessory"
+                              options={quantity.map((variant) => ({
+                                value: variant.id,
+                                label: `${variant.sku} ${variant.name}${variant.base_unit_symbol ? ` · per ${variant.base_unit_symbol}` : ""}`,
+                              }))}
+                            />
+                          </div>
+                          {canAddItem ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={openNewItem}
+                            >
+                              <HugeiconsIcon
+                                icon={Add01Icon}
+                                data-icon="inline-start"
+                                aria-hidden="true"
+                              />
+                              New item
+                            </Button>
+                          ) : null}
+                        </div>
                       </Field>
                       <Field>
                         <FieldLabel htmlFor="po-aunit">Unit</FieldLabel>
@@ -1457,27 +1561,29 @@ function PurchaseForm() {
               </Tabs>
               <div className="flex flex-col gap-3">
                 <div className="flex items-baseline justify-between gap-3">
-                  <h3
-                    id="purchase-items-title"
-                    className="font-heading text-base font-semibold"
-                  >
+                  <SectionTitle level={3} size="sm" id="purchase-items-title">
                     Added items
-                  </h3>
+                  </SectionTitle>
                   <span className="text-sm text-muted-foreground">
                     {lineSummary}
                   </span>
                 </div>
                 {devices.length === 0 && accessories.length === 0 ? (
-                  <p className="rounded-lg bg-muted/50 px-4 py-5 text-sm text-muted-foreground">
+                  <RecordPanel
+                    render={<p />}
+                    variant="muted"
+                    padding="default"
+                    className="text-muted-foreground"
+                  >
                     Add a device or accessory received from this customer or
                     supplier.
-                  </p>
+                  </RecordPanel>
                 ) : (
                   <RecordPanel divided>
                     {devices.map((device, index) => (
                       <div
                         key={`${device.variant_id}-${index}`}
-                        className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm"
+                        className="flex items-center justify-between gap-3 px-3 py-3 text-sm"
                       >
                         <div className="min-w-0">
                           <p className="truncate font-medium">
@@ -1519,7 +1625,7 @@ function PurchaseForm() {
                     {accessories.map((line, index) => (
                       <div
                         key={`${line.variant_id}-${index}`}
-                        className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm"
+                        className="flex items-center justify-between gap-3 px-3 py-3 text-sm"
                       >
                         <div className="min-w-0">
                           <p className="truncate font-medium">
@@ -1559,7 +1665,7 @@ function PurchaseForm() {
                     ))}
                   </RecordPanel>
                 )}
-                <div className="flex items-center justify-between gap-3 text-sm font-semibold">
+                <div className="flex items-center justify-between gap-3 text-sm font-medium">
                   <span>Draft total</span>
                   <span>
                     {draftTotal ? <MoneyText value={draftTotal} /> : "—"}
@@ -1569,11 +1675,11 @@ function PurchaseForm() {
             </section>
           </StepPanel>
           <StepPanel step={2}>
-            <section className="flex flex-col gap-5">
+            <section className="flex flex-col gap-6">
               <header className="flex flex-col gap-1">
-                <h3 className="font-heading text-base font-semibold">
+                <SectionTitle level={3} size="sm">
                   Payment
-                </h3>
+                </SectionTitle>
                 <p className="text-sm text-muted-foreground">
                   Payments must add up to the purchase total. For card, only the
                   terminal reference is saved, never the card number.
@@ -1598,7 +1704,7 @@ function PurchaseForm() {
             </section>
           </StepPanel>
           <StepPanel step={3}>
-            <section className="flex flex-col gap-5">
+            <section className="flex flex-col gap-6">
               <PostingDateNotice date={transactionDate} />
               <PostingReview
                 items={[
@@ -1969,7 +2075,7 @@ function PurchaseReturnForm({
         ]}
       >
         <StepPanel step={0}>
-          <section className="flex flex-col gap-5">
+          <section className="flex flex-col gap-6">
             <FieldGroup
               density="compact"
               className="grid @2xl/page-frame:grid-cols-2"
@@ -2222,11 +2328,11 @@ function PurchaseReturnForm({
           </section>
         </StepPanel>
         <StepPanel step={1}>
-          <section className="flex flex-col gap-5">
+          <section className="flex flex-col gap-6">
             <header className="flex flex-col gap-1">
-              <h3 className="font-heading text-base font-semibold">
+              <SectionTitle level={3} size="sm">
                 Refund method
-              </h3>
+              </SectionTitle>
               <p className="text-sm text-muted-foreground">
                 Match the refund to the return total. On-account refunds reduce
                 what you owe the supplier; for card refunds only the terminal
@@ -2251,7 +2357,7 @@ function PurchaseReturnForm({
           </section>
         </StepPanel>
         <StepPanel step={2}>
-          <section className="flex flex-col gap-5">
+          <section className="flex flex-col gap-6">
             <PostingReview
               items={[
                 { label: "Accounting period", value: reviewPeriodName },

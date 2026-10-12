@@ -1,0 +1,446 @@
+//! Per-person staff permissions (owner decision 12 Oct 2026, migration 0083).
+//!
+//! The role sets defaults (`Capability::allowed`); the owner replaces a
+//! person's whole adjustment set behind current-password step-up. Only
+//! differences from the role default are stored. Owners/admins are never
+//! adjustable. Every change is compare-and-set on `users.permissions_version`
+//! and audited as `staff.permissions_update`; a role change clears the set and
+//! bumps the version (`reset_for_role_change_tx`). Sessions read adjustments
+//! on every request, so a change applies on the person's next request without
+//! signing them out.
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use sqlx::{PgPool, Postgres, Transaction};
+
+use crate::auth::capabilities::{
+    Capability, PermissionOverride, PermissionView, parse_overrides, permission_views,
+};
+use crate::auth::extract::{AuthUser, Role};
+use crate::domain::business_access::ManagedActor;
+use crate::error::AppError;
+use crate::ids::new_id;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermissionsReplace {
+    pub overrides: BTreeMap<String, bool>,
+    pub expected_permissions_version: i32,
+    pub current_password: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct StaffPermissionsView {
+    pub user_id: String,
+    pub permissions: Vec<PermissionView>,
+    pub permissions_version: i32,
+}
+
+/// Permissions block attached to each person in the team / user lists.
+#[derive(Debug, Clone, Serialize)]
+pub struct PersonPermissions {
+    pub permissions: Vec<PermissionView>,
+    pub permissions_version: i32,
+}
+
+/// Stored adjustments for one person (unknown keys dropped).
+pub async fn load_overrides(
+    executor: impl sqlx::PgExecutor<'_>,
+    user_id: &str,
+) -> Result<Vec<PermissionOverride>, AppError> {
+    let rows: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT permission, allowed FROM staff_permission_overrides
+         WHERE user_id = $1 ORDER BY permission",
+    )
+    .bind(user_id)
+    .fetch_all(executor)
+    .await?;
+    let (keys, allowed) = rows.into_iter().unzip();
+    Ok(parse_overrides(keys, allowed))
+}
+
+/// (user id, role, permissions version, override keys, override allowed).
+type PersonRow = (String, String, i32, Vec<String>, Vec<bool>);
+
+/// Permission blocks for many people of one business (team / user lists).
+/// Roles come from the local `users` projection that enforcement reads.
+pub async fn load_people(
+    executor: impl sqlx::PgExecutor<'_>,
+    user_ids: &[String],
+) -> Result<BTreeMap<String, PersonPermissions>, AppError> {
+    let rows: Vec<PersonRow> = sqlx::query_as(
+        "SELECT u.id, u.role, u.permissions_version,
+                ARRAY(SELECT o.permission FROM staff_permission_overrides o
+                      WHERE o.user_id = u.id ORDER BY o.permission),
+                ARRAY(SELECT o.allowed FROM staff_permission_overrides o
+                      WHERE o.user_id = u.id ORDER BY o.permission)
+         FROM users u WHERE u.id = ANY($1)",
+    )
+    .bind(user_ids)
+    .fetch_all(executor)
+    .await?;
+    rows.into_iter()
+        .map(|(id, role, version, keys, allowed)| {
+            let role = Role::parse(&role)?;
+            Ok((
+                id,
+                PersonPermissions {
+                    permissions: permission_views(role, &parse_overrides(keys, allowed)),
+                    permissions_version: version,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// Role changes start the person again from the new role's defaults. Runs in
+/// the caller's role-change transaction so no session ever sees an old
+/// adjustment under a new role, and bumps the version so a concurrent
+/// owner save based on the old role conflicts.
+pub async fn reset_for_role_change_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM staff_permission_overrides WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query(
+        "UPDATE users SET permissions_version = permissions_version + 1, updated_at = clock_timestamp()
+         WHERE id = $1",
+    )
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+fn field_errors(fields: BTreeMap<String, &'static str>, message: &str) -> AppError {
+    let mut error = AppError::validation(message);
+    error.details = Some(serde_json::json!({ "fields": fields }));
+    error
+}
+
+/// Parse request keys. Unknown keys are a 400 before any password work.
+fn parse_request(overrides: &BTreeMap<String, bool>) -> Result<Vec<PermissionOverride>, AppError> {
+    let mut parsed = Vec::with_capacity(overrides.len());
+    let mut unknown = BTreeMap::new();
+    for (key, allowed) in overrides {
+        match Capability::parse(key).filter(|key| Capability::PERSONAL.contains(key)) {
+            Some(capability) => parsed.push((capability, *allowed)),
+            None => {
+                unknown.insert(key.clone(), "unknown");
+            }
+        }
+    }
+    if unknown.is_empty() {
+        Ok(parsed)
+    } else {
+        Err(field_errors(
+            unknown,
+            "One of these permissions does not exist. Reload the page and try again.",
+        ))
+    }
+}
+
+/// Keep only real differences from the role default. A key that cannot be
+/// adjusted for the role is accepted only when it repeats the default.
+fn normalize_for_role(
+    role: Role,
+    requested: &[PermissionOverride],
+) -> Result<Vec<PermissionOverride>, AppError> {
+    let mut rejected = BTreeMap::new();
+    let mut kept = Vec::new();
+    for (key, allowed) in requested {
+        if *allowed == key.allowed(role) {
+            continue;
+        }
+        if key.adjustable(role) {
+            kept.push((*key, *allowed));
+        } else {
+            rejected.insert(key.as_str().to_string(), "not_adjustable");
+        }
+    }
+    if !rejected.is_empty() {
+        return Err(field_errors(
+            rejected,
+            "This permission cannot be changed for this role.",
+        ));
+    }
+    kept.sort();
+    Ok(kept)
+}
+
+fn normalized_stored(role: Role, stored: &[PermissionOverride]) -> Vec<PermissionOverride> {
+    let mut kept: Vec<_> = stored
+        .iter()
+        .copied()
+        .filter(|(key, allowed)| key.adjustable(role) && *allowed != key.allowed(role))
+        .collect();
+    kept.sort();
+    kept
+}
+
+/// Shared replacement once the caller holds its authority locks and proof.
+async fn replace_locked(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_user_id: &str,
+    business_id: Option<&str>,
+    target: &str,
+    requested: &[PermissionOverride],
+    expected_version: i32,
+) -> Result<StaffPermissionsView, AppError> {
+    let row: Option<(String, bool, i32)> = sqlx::query_as(
+        "SELECT role, is_active, permissions_version FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(target)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((role, true, version)) = row else {
+        return Err(AppError::not_found("Staff member not found."));
+    };
+    let role = Role::parse(&role)?;
+    if role == Role::Owner {
+        return Err(field_errors(
+            BTreeMap::from([("user_id".to_string(), "owner_target")]),
+            "Owners and admins always have every permission.",
+        ));
+    }
+    let wanted = normalize_for_role(role, requested)?;
+    let stored = normalized_stored(role, &load_overrides(&mut **tx, target).await?);
+    if wanted == stored {
+        // Content-idempotent: a retry of a saved change, or a save that
+        // changes nothing, returns the current state without a new version.
+        return Ok(StaffPermissionsView {
+            user_id: target.to_string(),
+            permissions: permission_views(role, &stored),
+            permissions_version: version,
+        });
+    }
+    if version != expected_version {
+        return Err(AppError::version_conflict(version));
+    }
+    sqlx::query("DELETE FROM staff_permission_overrides WHERE user_id = $1")
+        .bind(target)
+        .execute(&mut **tx)
+        .await?;
+    for (key, allowed) in &wanted {
+        sqlx::query(
+            "INSERT INTO staff_permission_overrides (user_id, permission, allowed, updated_by)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(target)
+        .bind(key.as_str())
+        .bind(allowed)
+        .bind(actor_user_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+    let next = version.checked_add(1).ok_or_else(AppError::internal)?;
+    sqlx::query(
+        "UPDATE users SET permissions_version = $2, updated_at = clock_timestamp() WHERE id = $1",
+    )
+    .bind(target)
+    .bind(next)
+    .execute(&mut **tx)
+    .await?;
+    let summary: BTreeMap<&str, bool> = wanted
+        .iter()
+        .map(|(key, allowed)| (key.as_str(), *allowed))
+        .collect();
+    let changed: Vec<&str> = Capability::PERSONAL
+        .into_iter()
+        .filter(|key| key.effective(role, &stored) != key.effective(role, &wanted))
+        .map(Capability::as_str)
+        .collect();
+    sqlx::query(
+        "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+         VALUES ($1, $2, 'staff.permissions_update', 'user', $3, $4)",
+    )
+    .bind(new_id())
+    .bind(actor_user_id)
+    .bind(target)
+    .bind(serde_json::json!({
+        "business_id": business_id,
+        "role": role.as_str(),
+        "prior_version": version,
+        "version": next,
+        "overrides": summary,
+        "changed": changed,
+    }))
+    .execute(&mut **tx)
+    .await?;
+    Ok(StaffPermissionsView {
+        user_id: target.to_string(),
+        permissions: permission_views(role, &wanted),
+        permissions_version: next,
+    })
+}
+
+/// Managed business: `member_manage` admin, current-password step-up, then
+/// the business_access lock order (credential locks, business row, actor
+/// recheck) before the target row.
+pub async fn replace_managed(
+    actor: &ManagedActor,
+    target: &str,
+    request: PermissionsReplace,
+) -> Result<StaffPermissionsView, AppError> {
+    // Canonical form: actor rows, credential locks and memberships all use
+    // the lowercase hyphenated identity ID.
+    let target = &crate::tenancy::actor_id_for_identity(target)
+        .map_err(|_| AppError::not_found("Staff member not found."))?;
+    let requested = parse_request(&request.overrides)?;
+    let proof = crate::domain::business_access::step_up(
+        &actor.pool,
+        &actor.meta.identity_id,
+        &request.current_password,
+    )
+    .await?;
+    let mut tx = actor.pool.begin().await?;
+    crate::domain::business_access::lock_actor(&mut tx, actor, &[target], true, Some(&proof))
+        .await?;
+    let status: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM kawave_control.memberships WHERE business_id = $1 AND identity_id = $2",
+    )
+    .bind(&actor.meta.business_id)
+    .bind(target)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if status.as_deref() != Some("active") {
+        return Err(AppError::not_found("Staff member not found."));
+    }
+    let view = replace_locked(
+        &mut tx,
+        &actor.meta.actor_user_id,
+        Some(&actor.meta.business_id),
+        target,
+        &requested,
+        request.expected_permissions_version,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(view)
+}
+
+/// Legacy business: the owner, current password verified before the
+/// transaction and rechecked unchanged under the owner's auth lock.
+pub async fn replace_legacy(
+    pool: &PgPool,
+    actor: &AuthUser,
+    target: &str,
+    request: PermissionsReplace,
+) -> Result<StaffPermissionsView, AppError> {
+    if actor.role != Role::Owner {
+        return Err(AppError::forbidden());
+    }
+    if target.is_empty() || target.len() > 128 {
+        return Err(AppError::not_found("Staff member not found."));
+    }
+    let requested = parse_request(&request.overrides)?;
+    let password = request.current_password;
+    if password.is_empty() || password.len() > 2048 {
+        return Err(AppError::unauthenticated());
+    }
+    let stored_hash: Option<String> =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1 AND is_active")
+            .bind(&actor.id)
+            .fetch_optional(pool)
+            .await?;
+    let Some(stored_hash) = stored_hash else {
+        return Err(AppError::unauthenticated());
+    };
+    if !crate::auth::credentials::verify_managed_bounded(password, Some(stored_hash.clone()))
+        .await?
+    {
+        return Err(AppError::unauthenticated());
+    }
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!("user-auth:{}", actor.id))
+        .execute(&mut *tx)
+        .await?;
+    let live: Option<(String, String, bool)> =
+        sqlx::query_as("SELECT password_hash, role, is_active FROM users WHERE id = $1 FOR SHARE")
+            .bind(&actor.id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    match live {
+        Some((hash, role, true)) if hash == stored_hash && role == Role::Owner.as_str() => {}
+        _ => return Err(AppError::unauthenticated()),
+    }
+    let view = replace_locked(
+        &mut tx,
+        &actor.id,
+        None,
+        target,
+        &requested,
+        request.expected_permissions_version,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(view)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_keys_must_be_personal_permissions() {
+        let ok = BTreeMap::from([("price_override".to_string(), true)]);
+        assert_eq!(
+            parse_request(&ok).unwrap(),
+            vec![(Capability::PriceOverride, true)]
+        );
+        for key in ["teleport", "member_manage", "financial_export", ""] {
+            let error = parse_request(&BTreeMap::from([(key.to_string(), true)])).unwrap_err();
+            assert_eq!(error.code, "validation_failed");
+            assert_eq!(
+                error.details.unwrap()["fields"][key],
+                serde_json::json!("unknown")
+            );
+        }
+    }
+
+    #[test]
+    fn normalization_drops_defaults_and_rejects_non_adjustable_changes() {
+        let requested = [
+            (Capability::PriceOverride, true),
+            (Capability::SaleReturn, true),
+            (Capability::CorrectionIssue, false),
+            (Capability::PartyWrite, false),
+        ];
+        assert_eq!(
+            normalize_for_role(Role::Cashier, &requested).unwrap(),
+            vec![
+                (Capability::PriceOverride, true),
+                (Capability::PartyWrite, false)
+            ]
+        );
+        let error =
+            normalize_for_role(Role::Cashier, &[(Capability::CorrectionIssue, true)]).unwrap_err();
+        assert_eq!(
+            error.details.unwrap()["fields"]["correction_issue"],
+            serde_json::json!("not_adjustable")
+        );
+        assert!(
+            normalize_for_role(Role::Accountant, &[(Capability::PriceOverride, false)]).is_ok()
+        );
+        assert!(normalize_for_role(Role::Owner, &[(Capability::PriceOverride, false)]).is_err());
+    }
+
+    #[test]
+    fn stored_rows_compare_after_role_normalization() {
+        // A stale row that is no longer a difference (or not adjustable)
+        // does not make an identical request look like a change.
+        let stored = [
+            (Capability::CorrectionIssue, true),
+            (Capability::SaleReturn, true),
+            (Capability::Backdate, true),
+        ];
+        assert_eq!(
+            normalized_stored(Role::Cashier, &stored),
+            vec![(Capability::Backdate, true)]
+        );
+    }
+}

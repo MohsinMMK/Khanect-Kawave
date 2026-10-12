@@ -13,6 +13,7 @@ import {
   InformationCircleIcon,
   Key01Icon,
   MoreVerticalIcon,
+  Shield01Icon,
   UserBlock01Icon,
   UserCheck01Icon,
   ViewIcon,
@@ -20,14 +21,13 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query"
-import { useMemo, useRef, useState, type RefObject } from "react"
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
-import { RecordsTable } from "@/components/records-table"
-import { StatusBadge } from "@/components/staff-status"
+import { SettingsList, SettingsListItem } from "@/components/settings-rows"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,7 +56,11 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { SectionTitle } from "@/components/workspace-heading"
 import { createUser, patchUser } from "@/lib/api"
+import type { StaffPermissionsResult } from "@/lib/business-access"
+import { apiRequest } from "@/lib/http"
+import { useT } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 import type { Role, UserRecord } from "@/lib/types"
 
@@ -73,22 +77,98 @@ import {
   type RoleFilter,
   type StatusFilter,
 } from "./settings-model"
+import {
+  PersonAvatar,
+  RoleChoice,
+  RoleDefaultsList,
+  RolesOverview,
+  StaffPermissionsSheet,
+  TeamListSection,
+  type RoleOption,
+} from "./staff-permissions-sheet"
+import {
+  ROLE_DESCRIPTIONS,
+  ROLE_LABELS,
+  type PermissionTarget,
+  type PermissionsCommand,
+  type TeamTaskState,
+} from "./team-access"
+
+const roleKeys = ROLE_LABELS
+
+/** Legacy staff rows gain `permissions` + `permissions_version` (12 Oct 2026). */
+type StaffRecord = UserRecord & {
+  permissions?: unknown
+  permissions_version?: unknown
+}
+
+const CREATE_ROLE_OPTIONS: readonly RoleOption<"cashier" | "accountant">[] = [
+  { value: "cashier", role: "cashier" },
+  { value: "accountant", role: "accountant" },
+]
+
+function staffTarget(row: StaffRecord): PermissionTarget {
+  return {
+    id: row.id,
+    name: row.username,
+    role: row.role,
+    permissions: row.permissions,
+    permissions_version: row.permissions_version,
+  }
+}
+
+/** `PUT /api/business/staff/{user_id}/permissions` for a legacy shop (owner). */
+function saveStaffPermissions(
+  userId: string,
+  body: PermissionsCommand & { current_password: string }
+) {
+  return apiRequest<StaffPermissionsResult>(
+    "PUT",
+    `/api/business/staff/${encodeURIComponent(userId)}/permissions`,
+    { body }
+  )
+}
 
 export function TeamSection({
   canManage,
   currentRole,
   users,
+  onTaskStateChange,
 }: {
   canManage: boolean
   currentRole?: Role
   users: UseQueryResult<UserRecord[], Error>
+  /** Reports an open permissions change so Settings can guard or block leaving. */
+  onTaskStateChange?: (state: TeamTaskState) => void
 }) {
+  const t = useT()
+  const queryClient = useQueryClient()
   const [search, setSearch] = useState("")
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all")
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
   const [createOpen, setCreateOpen] = useState(false)
   const [createUserSession, setCreateUserSession] = useState(0)
-  const [accessUser, setAccessUser] = useState<UserRecord | null>(null)
+  const [permissionsUser, setPermissionsUser] = useState<StaffRecord | null>(
+    null
+  )
+  const [permissionsOpen, setPermissionsOpen] = useState(false)
+  const [permissionsSession, setPermissionsSession] = useState(0)
+  const [permissionsTask, setPermissionsTask] = useState<TeamTaskState>({
+    dirty: false,
+    locked: false,
+  })
+  const permissionsTrigger = useRef<HTMLButtonElement | null>(null)
+  const reportedDirty = permissionsOpen && permissionsTask.dirty
+  const reportedLocked = permissionsOpen && permissionsTask.locked
+  // Same guard as managed Team: edits ask before leaving, and a pending or
+  // unconfirmed save blocks leaving until it is finished or retried.
+  useEffect(() => {
+    onTaskStateChange?.({ dirty: reportedDirty, locked: reportedLocked })
+  }, [onTaskStateChange, reportedDirty, reportedLocked])
+  useEffect(
+    () => () => onTaskStateChange?.({ dirty: false, locked: false }),
+    [onTaskStateChange]
+  )
   const filteredUsers = useMemo(() => {
     const normalizedSearch = search.trim().toLocaleLowerCase()
     return (users.data ?? []).filter(
@@ -109,15 +189,20 @@ export function TeamSection({
     setStatusFilter("all")
   }
 
+  function closePermissions() {
+    setPermissionsOpen(false)
+    setPermissionsTask({ dirty: false, locked: false })
+  }
+
   return (
     <section
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-6"
       aria-labelledby="team-heading"
     >
       <SectionHeader
         id="team-heading"
-        title="Team"
-        description="Manage staff accounts and access."
+        title={t("settings.section.team")}
+        description={t("settings.team.members.description")}
         action={
           canManage ? (
             <Button
@@ -132,7 +217,7 @@ export function TeamSection({
                 data-icon="inline-start"
                 aria-hidden="true"
               />
-              Add staff member
+              {t("settings.team.members.add")}
             </Button>
           ) : undefined
         }
@@ -140,217 +225,216 @@ export function TeamSection({
       {!canManage ? (
         <div className="flex flex-col gap-4">
           <SettingsPermissionNotice>
-            Only the owner can list or manage staff accounts.
+            {t("settings.team.members.ownerOnly")}
           </SettingsPermissionNotice>
-          <AccessExplanation role={currentRole ?? "cashier"} />
+          <RoleDefaultsList role={currentRole ?? "cashier"} />
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2 @lg/settings:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @xl/settings:grid-cols-[minmax(0,1fr)_8.5rem_8.5rem_auto] @xl/settings:items-end">
-            <Field className="col-span-2 @lg/settings:col-span-3 @xl/settings:col-span-1">
-              <FieldLabel htmlFor="staff-search" className="sr-only">
-                Search staff
-              </FieldLabel>
-              <SearchField
-                id="staff-search"
-                type="search"
-                placeholder="Search staff…"
-                value={search}
-                onValueChange={setSearch}
-                clearLabel="Clear staff search"
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="staff-role" className="sr-only">
-                Role
-              </FieldLabel>
-              <AppSelect
-                id="staff-role"
-                value={roleFilter}
-                onChange={(value) => setRoleFilter(value as RoleFilter)}
-                placeholder="Role"
-                options={[
-                  { value: "all", label: "All roles" },
-                  { value: "owner", label: "Owner" },
-                  { value: "accountant", label: "Accountant" },
-                  { value: "cashier", label: "Cashier" },
-                ]}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="staff-status" className="sr-only">
-                Status
-              </FieldLabel>
-              <AppSelect
-                id="staff-status"
-                value={statusFilter}
-                onChange={(value) => setStatusFilter(value as StatusFilter)}
-                placeholder="Status"
-                options={[
-                  { value: "all", label: "All statuses" },
-                  { value: "active", label: "Active" },
-                  { value: "inactive", label: "Inactive" },
-                ]}
-              />
-            </Field>
-            <Button
-              type="button"
-              variant="ghost"
-              className="col-span-2 justify-start @lg/settings:col-span-1"
-              disabled={!filtersActive}
-              onClick={resetFilters}
-            >
-              <HugeiconsIcon
-                icon={Cancel01Icon}
-                data-icon="inline-start"
-                aria-hidden="true"
-              />
-              Reset filters
-            </Button>
-          </div>
-          <QueryGate
-            isPending={users.isPending}
-            error={users.error}
-            errorTitle="Staff accounts are unavailable"
-            recovery={errorMessage(users.error)}
-            onRetry={() => void users.refetch()}
-            isRetrying={users.isFetching}
+          <TeamListSection
+            id="team-staff"
+            title={t("settings.team.list.staff")}
           >
-            <RecordPanel>
-              <div className="flex items-center justify-between border-b px-3 py-2 text-sm text-muted-foreground">
-                <p>
-                  {filteredUsers.length} of {(users.data ?? []).length} staff
-                  shown
-                </p>
-              </div>
-              <RecordsTable
-                density="compact-mobile"
-                rows={filteredUsers}
-                caption="Staff accounts"
-                emptyTitle={
-                  filtersActive ? "No matching staff" : "No staff members"
-                }
-                emptyDescription={
-                  filtersActive
-                    ? "Reset filters to show all staff accounts."
-                    : "Create a cashier or accountant account."
-                }
-                emptyAction={
-                  filtersActive ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={resetFilters}
-                    >
-                      Reset filters
-                    </Button>
-                  ) : (
-                    <Button type="button" onClick={() => setCreateOpen(true)}>
-                      Add staff member
-                    </Button>
-                  )
-                }
-                columns={[
-                  {
-                    id: "username",
-                    header: "Username",
-                    wrap: true,
-                    cell: (row) => (
-                      <div className="min-w-0">
-                        <span
-                          className="block font-medium break-all"
-                          dir="auto"
-                        >
+            <div className="grid grid-cols-2 gap-2 @lg/settings:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @xl/settings:grid-cols-[minmax(0,1fr)_8.5rem_8.5rem_auto] @xl/settings:items-end">
+              <Field className="col-span-2 @lg/settings:col-span-3 @xl/settings:col-span-1">
+                <FieldLabel htmlFor="staff-search" className="sr-only">
+                  {t("settings.team.members.searchLabel")}
+                </FieldLabel>
+                <SearchField
+                  id="staff-search"
+                  type="search"
+                  placeholder={t("settings.team.members.searchPlaceholder")}
+                  value={search}
+                  onValueChange={setSearch}
+                  clearLabel={t("settings.team.members.clearSearch")}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="staff-role" className="sr-only">
+                  {t("settings.team.members.role")}
+                </FieldLabel>
+                <AppSelect
+                  id="staff-role"
+                  value={roleFilter}
+                  onChange={(value) => setRoleFilter(value as RoleFilter)}
+                  placeholder={t("settings.team.members.role")}
+                  options={[
+                    {
+                      value: "all",
+                      label: t("settings.team.members.allRoles"),
+                    },
+                    { value: "owner", label: t("shell.role.owner") },
+                    { value: "accountant", label: t("shell.role.accountant") },
+                    { value: "cashier", label: t("shell.role.cashier") },
+                  ]}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="staff-status" className="sr-only">
+                  {t("settings.team.members.status")}
+                </FieldLabel>
+                <AppSelect
+                  id="staff-status"
+                  value={statusFilter}
+                  onChange={(value) => setStatusFilter(value as StatusFilter)}
+                  placeholder={t("settings.team.members.status")}
+                  options={[
+                    {
+                      value: "all",
+                      label: t("settings.team.members.allStatuses"),
+                    },
+                    {
+                      value: "active",
+                      label: t("settings.team.members.active"),
+                    },
+                    {
+                      value: "inactive",
+                      label: t("settings.team.list.disabled"),
+                    },
+                  ]}
+                />
+              </Field>
+              <Button
+                type="button"
+                variant="ghost"
+                className="col-span-2 justify-start @lg/settings:col-span-1"
+                disabled={!filtersActive}
+                onClick={resetFilters}
+              >
+                <HugeiconsIcon
+                  icon={Cancel01Icon}
+                  data-icon="inline-start"
+                  aria-hidden="true"
+                />
+                {t("settings.team.members.resetFilters")}
+              </Button>
+            </div>
+            <QueryGate
+              isPending={users.isPending}
+              error={users.error}
+              errorTitle={t("settings.team.members.unavailable")}
+              recovery={errorMessage(users.error)}
+              onRetry={() => void users.refetch()}
+              isRetrying={users.isFetching}
+            >
+              <p className="text-sm text-muted-foreground">
+                {t("settings.team.members.shown", {
+                  shown: filteredUsers.length,
+                  total: (users.data ?? []).length,
+                })}
+              </p>
+              <SettingsList aria-label={t("settings.team.members.caption")}>
+                {filteredUsers.length === 0 ? (
+                  <div
+                    role="listitem"
+                    className="flex flex-col items-start gap-3 py-4 text-sm"
+                  >
+                    <div>
+                      <p className="font-medium">
+                        {filtersActive
+                          ? t("settings.team.members.emptyFiltered")
+                          : t("settings.team.members.empty")}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {filtersActive
+                          ? t("settings.team.members.emptyFilteredDescription")
+                          : t("settings.team.members.emptyDescription")}
+                      </p>
+                    </div>
+                    {filtersActive ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={resetFilters}
+                      >
+                        {t("settings.team.members.resetFilters")}
+                      </Button>
+                    ) : (
+                      <Button type="button" onClick={() => setCreateOpen(true)}>
+                        {t("settings.team.members.add")}
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  filteredUsers.map((row) => (
+                    <SettingsListItem
+                      key={row.id}
+                      media={<PersonAvatar name={row.username} />}
+                      title={
+                        <span className="break-all" dir="auto">
                           {row.username}
                         </span>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 md:hidden">
-                          <span className="text-xs text-muted-foreground capitalize">
-                            {row.role}
-                          </span>
-                          <StatusBadge
-                            value={row.is_active ? "active" : "inactive"}
+                      }
+                      actions={
+                        row.role === "owner" ? (
+                          <Badge variant="outline">
+                            {t("settings.team.members.protected")}
+                          </Badge>
+                        ) : (
+                          <UserActions
+                            row={row}
+                            onPermissions={(trigger) => {
+                              permissionsTrigger.current = trigger
+                              setPermissionsUser(row)
+                              setPermissionsSession((session) => session + 1)
+                              setPermissionsOpen(true)
+                            }}
                           />
-                        </div>
+                        )
+                      }
+                    >
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <Badge variant="outline">{t(roleKeys[row.role])}</Badge>
+                        <Badge
+                          variant={row.is_active ? "secondary" : "warning"}
+                        >
+                          {row.is_active
+                            ? t("settings.team.members.active")
+                            : t("settings.team.list.disabled")}
+                        </Badge>
                       </div>
-                    ),
-                  },
-                  {
-                    id: "role",
-                    header: "Role",
-                    hideOnMobile: true,
-                    cell: (row) =>
-                      row.role.charAt(0).toUpperCase() + row.role.slice(1),
-                  },
-                  {
-                    id: "status",
-                    header: "Status",
-                    kind: "status",
-                    hideOnMobile: true,
-                    cell: (row) => (
-                      <StatusBadge
-                        value={row.is_active ? "active" : "inactive"}
-                      />
-                    ),
-                  },
-                  {
-                    id: "actions",
-                    header: "Actions",
-                    kind: "actions",
-                    cell: (row) =>
-                      row.role === "owner" ? (
-                        <Badge variant="outline">Protected</Badge>
-                      ) : (
-                        <UserActions
-                          row={row}
-                          onViewAccess={() => setAccessUser(row)}
-                        />
-                      ),
-                  },
-                ]}
+                    </SettingsListItem>
+                  ))
+                )}
+              </SettingsList>
+            </QueryGate>
+            <p className="flex items-start gap-2 text-sm text-muted-foreground">
+              <HugeiconsIcon
+                icon={InformationCircleIcon}
+                className="mt-0.5 size-4 shrink-0"
+                aria-hidden="true"
               />
-            </RecordPanel>
-          </QueryGate>
-          <p
-            dir="ltr"
-            className="flex items-start gap-2 text-sm text-muted-foreground"
-          >
-            <HugeiconsIcon
-              icon={InformationCircleIcon}
-              className="mt-0.5 size-4 shrink-0"
-              aria-hidden="true"
+              {t("settings.team.members.protectedNote")}
+            </p>
+          </TeamListSection>
+          <RolesOverview />
+          {permissionsUser ? (
+            <StaffPermissionsSheet
+              key={permissionsSession}
+              open={permissionsOpen}
+              target={staffTarget(permissionsUser)}
+              save={(body) => saveStaffPermissions(permissionsUser.id, body)}
+              reload={async () => {
+                const result = await users.refetch()
+                if (result.error) throw result.error
+                const fresh = (result.data ?? []).find(
+                  (row) => row.id === permissionsUser.id && row.is_active
+                )
+                return fresh ? staffTarget(fresh) : null
+              }}
+              onSaved={() => {
+                void queryClient.invalidateQueries({ queryKey: keys.users })
+                toast.success(
+                  t("settings.team.permissions.saved", {
+                    name: permissionsUser.username,
+                  })
+                )
+                closePermissions()
+              }}
+              onClose={closePermissions}
+              onTaskStateChange={setPermissionsTask}
+              returnFocusRef={permissionsTrigger}
             />
-            Owner account is protected. Resetting a password or disabling an
-            account logs that staff member out everywhere.
-          </p>
-          {accessUser ? (
-            <RecordPanel
-              aria-label={"Access for " + accessUser.username}
-              render={<section />}
-              padding="default"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-heading text-lg font-semibold" dir="auto">
-                    Access · {accessUser.username}
-                  </h3>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Current role: {accessUser.role}
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Close access details"
-                  onClick={() => setAccessUser(null)}
-                >
-                  <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
-                </Button>
-              </div>
-              <div className="mt-4">
-                <AccessExplanation role={accessUser.role} />
-              </div>
-            </RecordPanel>
           ) : null}
           <CreateUserSheet
             key={createUserSession}
@@ -363,46 +447,16 @@ export function TeamSection({
   )
 }
 
-export function AccessExplanation({ role }: { role: Role }) {
-  const lines =
-    role === "owner"
-      ? [
-          "Can view every Settings section.",
-          "Can edit Shop and Warranty terms.",
-          "Can manage Invoices & quotes settings.",
-          "Can create cashier/accountant accounts and manage non-owner staff.",
-          "Cannot be disabled, and another owner cannot be created here.",
-        ]
-      : role === "accountant"
-        ? [
-            "Can manage invoice and quote settings, locations and warranty terms.",
-            "Cannot change shop details, warranty defaults or manage the team.",
-          ]
-        : [
-            "Can use Appearance and printer settings.",
-            "Cannot change shop settings.",
-          ]
-
-  return (
-    <ul className="grid gap-2 text-sm text-foreground/80">
-      {lines.map((line) => (
-        <li key={line} className="flex items-start gap-2">
-          <span className="mt-2 size-1 shrink-0 rounded-full bg-primary" />
-          <span dir="ltr">{line}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 export function UserActions({
   row,
-  onViewAccess,
+  onPermissions,
 }: {
   row: UserRecord
-  onViewAccess: () => void
+  onPermissions: (trigger: HTMLButtonElement | null) => void
 }) {
+  const t = useT()
   const businessAction = useBusinessAction()
+  const trigger = useRef<HTMLButtonElement | null>(null)
 
   const [resetOpen, setResetOpen] = useState(false)
   const [confirmStatusOpen, setConfirmStatusOpen] = useState(false)
@@ -420,7 +474,9 @@ export function UserActions({
       void queryClient.invalidateQueries({ queryKey: keys.users })
       setConfirmStatusOpen(false)
       toast.success(
-        row.is_active ? "Staff member disabled" : "Staff member enabled"
+        row.is_active
+          ? t("settings.team.actions.disabledToast")
+          : t("settings.team.actions.enabledToast")
       )
     } catch (error) {
       setStatusError(errorMessage(error))
@@ -435,23 +491,28 @@ export function UserActions({
         <DropdownMenuTrigger
           render={
             <Button
+              ref={trigger}
               type="button"
               variant="ghost"
-              size="icon-sm"
-              aria-label={"Actions for " + row.username}
+              size="icon"
+              aria-label={t("settings.team.actions.menuFor", {
+                username: row.username,
+              })}
             />
           }
         >
           <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52">
-          <DropdownMenuItem onClick={onViewAccess}>
-            <HugeiconsIcon icon={ViewIcon} aria-hidden="true" />
-            View access
-          </DropdownMenuItem>
+        <DropdownMenuContent align="end" className="w-56">
+          {row.is_active ? (
+            <DropdownMenuItem onClick={() => onPermissions(trigger.current)}>
+              <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
+              {t("settings.team.menu.permissions")}
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem onClick={() => setResetOpen(true)}>
             <HugeiconsIcon icon={Key01Icon} aria-hidden="true" />
-            Reset password
+            {t("settings.team.actions.resetPassword")}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
@@ -465,7 +526,9 @@ export function UserActions({
               icon={row.is_active ? UserBlock01Icon : UserCheck01Icon}
               aria-hidden="true"
             />
-            {row.is_active ? "Disable account" : "Enable account"}
+            {row.is_active
+              ? t("settings.team.actions.disable")
+              : t("settings.team.actions.enable")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -481,12 +544,17 @@ export function UserActions({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {row.is_active ? "Disable" : "Enable"} {row.username}?
+              {t(
+                row.is_active
+                  ? "settings.team.actions.disableTitle"
+                  : "settings.team.actions.enableTitle",
+                { username: row.username }
+              )}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {row.is_active
-                ? "This stops sign-in and logs them out now. You can enable the account later."
-                : "This restores sign-in with the account’s current password."}
+                ? t("settings.team.actions.disableDescription")
+                : t("settings.team.actions.enableDescription")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {statusError ? (
@@ -496,7 +564,7 @@ export function UserActions({
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={statusPending}>
-              Cancel
+              {t("settings.team.cancel")}
             </AlertDialogCancel>
             <AlertDialogAction
               type="button"
@@ -506,12 +574,13 @@ export function UserActions({
             >
               {statusPending ? (
                 <>
-                  <Spinner data-icon="inline-start" /> Updating…
+                  <Spinner data-icon="inline-start" />{" "}
+                  {t("settings.team.actions.updating")}
                 </>
               ) : row.is_active ? (
-                "Disable account"
+                t("settings.team.actions.disable")
               ) : (
-                "Enable account"
+                t("settings.team.actions.enable")
               )}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -532,6 +601,7 @@ export function PasswordInput({
   onChange: (value: string) => void
   inputRef?: RefObject<HTMLInputElement | null>
 }) {
+  const t = useT()
   const [visible, setVisible] = useState(false)
   return (
     <InputGroup>
@@ -547,7 +617,11 @@ export function PasswordInput({
         <InputGroupButton
           type="button"
           size="icon-sm"
-          aria-label={visible ? "Hide password" : "Show password"}
+          aria-label={
+            visible
+              ? t("settings.team.password.hide")
+              : t("settings.team.password.show")
+          }
           onClick={() => setVisible((current) => !current)}
         >
           <HugeiconsIcon
@@ -569,6 +643,7 @@ export function ResetPasswordSheet({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const t = useT()
   const businessAction = useBusinessAction()
 
   const [stage, setStage] = useState<EditorStage>("edit")
@@ -594,15 +669,15 @@ export function ResetPasswordSheet({
       }}
       title={
         stage === "edit"
-          ? "Reset password · " + row.username
+          ? t("settings.team.reset.title", { username: row.username })
           : stage === "review"
-            ? "Review password reset · " + row.username
-            : "Password reset complete"
+            ? t("settings.team.reset.reviewTitle", { username: row.username })
+            : t("settings.team.reset.complete")
       }
       description={
         stage === "success"
-          ? "They have been logged out."
-          : "Step " + (stage === "edit" ? 1 : 2) + " of 2"
+          ? t("settings.team.reset.loggedOut")
+          : t("settings.team.step", { step: stage === "edit" ? 1 : 2 })
       }
       dirty={stage !== "success" && password !== ""}
       pending={pending}
@@ -616,7 +691,7 @@ export function ResetPasswordSheet({
               variant="outline"
               onClick={() => onOpenChange(false)}
             >
-              Cancel
+              {t("settings.team.cancel")}
             </Button>
             <Button
               type="button"
@@ -626,7 +701,7 @@ export function ResetPasswordSheet({
                 requestAnimationFrame(() => reviewHeadingRef.current?.focus())
               }}
             >
-              Review reset
+              {t("settings.team.reset.review")}
             </Button>
           </>
         ) : stage === "review" ? (
@@ -640,7 +715,7 @@ export function ResetPasswordSheet({
                 requestAnimationFrame(() => inputRef.current?.focus())
               }}
             >
-              Back
+              {t("settings.team.back")}
             </Button>
             <Button
               type="button"
@@ -652,7 +727,7 @@ export function ResetPasswordSheet({
                   await businessAction(() => patchUser(row.id, { password }))
                   setPassword("")
                   setStage("success")
-                  toast.success("Password reset. They have been logged out.")
+                  toast.success(t("settings.team.reset.toast"))
                 } catch (error) {
                   setRequestError(errorMessage(error))
                 } finally {
@@ -662,23 +737,26 @@ export function ResetPasswordSheet({
             >
               {pending ? (
                 <>
-                  <Spinner data-icon="inline-start" /> Resetting…
+                  <Spinner data-icon="inline-start" />{" "}
+                  {t("settings.team.reset.resetting")}
                 </>
               ) : (
-                "Reset password"
+                t("settings.team.actions.resetPassword")
               )}
             </Button>
           </>
         ) : (
           <Button type="button" onClick={() => onOpenChange(false)}>
-            Done
+            {t("settings.team.done")}
           </Button>
         )
       }
     >
       {stage === "edit" ? (
         <Field>
-          <FieldLabel htmlFor={"reset-" + row.id}>New password</FieldLabel>
+          <FieldLabel htmlFor={"reset-" + row.id}>
+            {t("settings.team.reset.newPassword")}
+          </FieldLabel>
           <PasswordInput
             id={"reset-" + row.id}
             value={password}
@@ -688,20 +766,19 @@ export function ResetPasswordSheet({
             }}
             inputRef={inputRef}
           />
-          <FieldDescription>
-            Use 12 to 200 characters. Resetting logs them out everywhere.
-          </FieldDescription>
+          <FieldDescription>{t("settings.team.reset.help")}</FieldDescription>
           <FieldError>{validationError}</FieldError>
         </Field>
       ) : stage === "review" ? (
         <div className="flex flex-col gap-4">
-          <h3
+          <SectionTitle
             ref={reviewHeadingRef}
+            level={3}
             tabIndex={-1}
-            className="font-heading text-lg font-semibold outline-none"
+            className="outline-none"
           >
-            Confirm password reset
-          </h3>
+            {t("settings.team.reset.confirmHeading")}
+          </SectionTitle>
           <RecordPanel
             render={<dl />}
             padding="default"
@@ -709,35 +786,43 @@ export function ResetPasswordSheet({
             className="grid text-sm"
           >
             <div>
-              <dt className="text-muted-foreground">Account</dt>
+              <dt className="text-muted-foreground">
+                {t("settings.team.reset.account")}
+              </dt>
               <dd className="mt-1 font-medium" dir="auto">
                 {row.username}
               </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">New password</dt>
+              <dt className="text-muted-foreground">
+                {t("settings.team.reset.newPassword")}
+              </dt>
               <dd className="mt-1 font-medium">
-                Hidden · meets the 12–200 character rule
+                {t("settings.team.hiddenPassword")}
               </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">Sessions</dt>
-              <dd className="mt-1 font-medium">Revoke after reset</dd>
+              <dt className="text-muted-foreground">
+                {t("settings.team.reset.sessions")}
+              </dt>
+              <dd className="mt-1 font-medium">
+                {t("settings.team.reset.revoke")}
+              </dd>
             </div>
           </RecordPanel>
           {requestError ? (
             <ErrorAlert
               error={new Error(requestError)}
-              title="Password was not reset"
+              title={t("settings.team.reset.failed")}
             />
           ) : null}
         </div>
       ) : (
         <SuccessMessage
-          title="Password reset complete"
-          description={
-            row.username + " must sign in again with the new password."
-          }
+          title={t("settings.team.reset.complete")}
+          description={t("settings.team.reset.successDescription", {
+            username: row.username,
+          })}
         />
       )}
     </FormSheet>
@@ -751,6 +836,7 @@ export function CreateUserSheet({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const t = useT()
   const businessAction = useBusinessAction()
 
   const [stage, setStage] = useState<EditorStage>("edit")
@@ -784,18 +870,21 @@ export function CreateUserSheet({
       }}
       title={
         stage === "edit"
-          ? "Add staff member"
+          ? t("settings.team.members.add")
           : stage === "review"
-            ? "Review staff member"
-            : "Staff member added"
+            ? t("settings.team.create.reviewTitle")
+            : t("settings.team.create.added")
       }
       description={
         stage === "success"
-          ? "The account is active and ready for sign-in."
-          : "Step " +
-            (stage === "edit" ? 1 : 2) +
-            " of 2 · " +
-            (stage === "edit" ? "Account details" : "Confirm access")
+          ? t("settings.team.create.ready")
+          : t("settings.team.create.stepDetail", {
+              step: stage === "edit" ? 1 : 2,
+              stage:
+                stage === "edit"
+                  ? t("settings.team.create.accountDetails")
+                  : t("settings.team.create.confirmAccess"),
+            })
       }
       dirty={stage !== "success" && dirty}
       pending={pending}
@@ -809,7 +898,7 @@ export function CreateUserSheet({
               variant="outline"
               onClick={() => onOpenChange(false)}
             >
-              Cancel
+              {t("settings.team.cancel")}
             </Button>
             <Button
               type="button"
@@ -819,7 +908,7 @@ export function CreateUserSheet({
                 requestAnimationFrame(() => reviewHeadingRef.current?.focus())
               }}
             >
-              Review staff member
+              {t("settings.team.create.reviewTitle")}
             </Button>
           </>
         ) : stage === "review" ? (
@@ -833,7 +922,7 @@ export function CreateUserSheet({
                 requestAnimationFrame(() => usernameInputRef.current?.focus())
               }}
             >
-              Back
+              {t("settings.team.back")}
             </Button>
             <Button
               type="button"
@@ -852,7 +941,7 @@ export function CreateUserSheet({
                   void queryClient.invalidateQueries({ queryKey: keys.users })
                   setPassword("")
                   setStage("success")
-                  toast.success("Staff member added")
+                  toast.success(t("settings.team.create.added"))
                 } catch (error) {
                   setRequestError(errorMessage(error))
                 } finally {
@@ -862,16 +951,17 @@ export function CreateUserSheet({
             >
               {pending ? (
                 <>
-                  <Spinner data-icon="inline-start" /> Adding…
+                  <Spinner data-icon="inline-start" />{" "}
+                  {t("settings.team.create.adding")}
                 </>
               ) : (
-                "Add staff member"
+                t("settings.team.members.add")
               )}
             </Button>
           </>
         ) : (
           <Button type="button" onClick={() => onOpenChange(false)}>
-            Done
+            {t("settings.team.done")}
           </Button>
         )
       }
@@ -879,7 +969,9 @@ export function CreateUserSheet({
       {stage === "edit" ? (
         <FieldGroup density="comfortable">
           <Field>
-            <FieldLabel htmlFor="new-user">Username</FieldLabel>
+            <FieldLabel htmlFor="new-user">
+              {t("settings.team.members.username")}
+            </FieldLabel>
             <Input
               ref={usernameInputRef}
               id="new-user"
@@ -893,12 +985,14 @@ export function CreateUserSheet({
               aria-invalid={Boolean(nameError)}
             />
             <FieldDescription>
-              3 to 32 letters, numbers, or underscores.
+              {t("settings.team.create.usernameHelp")}
             </FieldDescription>
             <FieldError>{nameError}</FieldError>
           </Field>
           <Field>
-            <FieldLabel htmlFor="new-pass">Password</FieldLabel>
+            <FieldLabel htmlFor="new-pass">
+              {t("settings.team.create.password")}
+            </FieldLabel>
             <PasswordInput
               id="new-pass"
               value={password}
@@ -907,35 +1001,29 @@ export function CreateUserSheet({
                 setRequestError(null)
               }}
             />
-            <FieldDescription>Use 12 to 200 characters.</FieldDescription>
+            <FieldDescription>
+              {t("settings.team.create.passwordHelp")}
+            </FieldDescription>
             <FieldError>{passError}</FieldError>
           </Field>
-          <Field>
-            <FieldLabel htmlFor="new-role">Role</FieldLabel>
-            <AppSelect
-              id="new-role"
-              value={role}
-              onChange={(value) => setRole(value as "cashier" | "accountant")}
-              placeholder="Choose role"
-              options={[
-                { value: "cashier", label: "Cashier" },
-                { value: "accountant", label: "Accountant" },
-              ]}
-            />
-            <FieldDescription>
-              Additional owner accounts cannot be created here.
-            </FieldDescription>
-          </Field>
+          <RoleChoice
+            id="new-role"
+            value={role}
+            options={CREATE_ROLE_OPTIONS}
+            onChange={setRole}
+            description={t("settings.team.create.noOwner")}
+          />
         </FieldGroup>
       ) : stage === "review" ? (
         <div className="flex flex-col gap-4">
-          <h3
+          <SectionTitle
             ref={reviewHeadingRef}
+            level={3}
             tabIndex={-1}
-            className="font-heading text-lg font-semibold outline-none"
+            className="outline-none"
           >
-            Confirm the staff account
-          </h3>
+            {t("settings.team.create.confirmHeading")}
+          </SectionTitle>
           <RecordPanel
             render={<dl />}
             padding="default"
@@ -943,37 +1031,47 @@ export function CreateUserSheet({
             className="grid text-sm"
           >
             <div>
-              <dt className="text-muted-foreground">Username</dt>
+              <dt className="text-muted-foreground">
+                {t("settings.team.members.username")}
+              </dt>
               <dd className="mt-1 font-medium" dir="auto">
                 {username.trim()}
               </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">Role</dt>
-              <dd className="mt-1 font-medium capitalize">{role}</dd>
+              <dt className="text-muted-foreground">
+                {t("settings.team.members.role")}
+              </dt>
+              <dd className="mt-1 font-medium">
+                {t(roleKeys[role])}
+                <span className="mt-1 block font-normal text-muted-foreground">
+                  {t(ROLE_DESCRIPTIONS[role])}
+                </span>
+              </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">Password</dt>
+              <dt className="text-muted-foreground">
+                {t("settings.team.create.password")}
+              </dt>
               <dd className="mt-1 font-medium">
-                Hidden · meets the 12–200 character rule
+                {t("settings.team.hiddenPassword")}
               </dd>
             </div>
           </RecordPanel>
-          <AccessExplanation role={role} />
+          <RoleDefaultsList role={role} />
           {requestError ? (
             <ErrorAlert
               error={new Error(requestError)}
-              title="Staff member was not added"
+              title={t("settings.team.create.failed")}
             />
           ) : null}
         </div>
       ) : (
         <SuccessMessage
-          title="Staff member added"
-          description={
-            username.trim() +
-            " can sign in with the new credentials. The password is not shown again."
-          }
+          title={t("settings.team.create.added")}
+          description={t("settings.team.create.successDescription", {
+            username: username.trim(),
+          })}
         />
       )}
     </FormSheet>

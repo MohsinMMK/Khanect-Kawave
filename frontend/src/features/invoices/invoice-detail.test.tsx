@@ -20,6 +20,7 @@ import {
   type DocumentView,
   type FulfillmentWorkspace,
 } from "@/lib/types"
+import { roleCapabilities } from "@/test/permission-fixtures"
 import type { InvoiceFulfillmentState } from "./invoice-actions"
 import { InvoiceDetail } from "./invoice-detail"
 
@@ -374,7 +375,10 @@ describe("InvoiceDetail", () => {
           original_on_account: "0.00",
         }),
       }),
-      user: { ...owner(["document_export"]), role: "cashier" },
+      user: {
+        ...owner(roleCapabilities("cashier", { delivery_request: false })),
+        role: "cashier",
+      },
       fulfillment: {
         state: "ready",
         workspace: {
@@ -398,7 +402,9 @@ describe("InvoiceDetail", () => {
     )
     expect(
       within(menu).getByRole("menuitem", { name: /Email invoice/ })
-    ).toHaveAccessibleDescription("Your role cannot email documents")
+    ).toHaveAccessibleDescription(
+      "You do not have permission to email documents"
+    )
     expect(
       within(menu).getByRole("menuitem", { name: /Cancel invoice/ })
     ).toHaveAccessibleDescription(

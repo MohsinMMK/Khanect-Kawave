@@ -1,17 +1,40 @@
 import { useEffect, useRef, type ReactNode } from "react"
+import { cn } from "@/lib/utils"
 import "@/features/documents/sales-invoice.css"
 import "./paper-preview.css"
 
+export type PaperPreviewPaper = "a4" | "a5" | "thermal"
+
 /**
- * Screen-only preview of A4 document paper on a muted canvas. The paper keeps
- * its printed width and is scaled to fit the pane (never enlarged); it has a
- * plain border and no decorative shadow, and is hidden when printing.
+ * Screen-only preview of document paper (A4 by default, or A5 or an 80 mm
+ * roll) on a muted canvas. The paper keeps its printed width and is scaled to
+ * fit the pane (never enlarged); it has a plain border and no decorative
+ * shadow, and is hidden when printing.
  */
 export function PaperPreview({
   label = "Document preview",
+  paper = "a4",
+  dir,
+  highlight,
+  scrollable = false,
+  className,
   children,
 }: {
   label?: string
+  paper?: PaperPreviewPaper
+  /** Printed documents read left to right; pass "ltr" to keep that in RTL. */
+  dir?: "ltr" | "rtl"
+  /**
+   * Names a region of the paper to outline (`data-highlight`), for example
+   * while a setting that prints there has focus. See `paper-preview.css`.
+   */
+  highlight?: string | null
+  /**
+   * Lets the canvas scroll inside a height set through `className`; the
+   * canvas then takes keyboard focus so it can be scrolled without a mouse.
+   */
+  scrollable?: boolean
+  className?: string
   children: ReactNode
 }) {
   const canvasRef = useRef<HTMLDivElement>(null)
@@ -56,10 +79,22 @@ export function PaperPreview({
       role="region"
       aria-label={label}
       data-slot="paper-preview"
-      className="paper-preview-canvas print:hidden"
+      data-scrollable={scrollable || undefined}
+      tabIndex={scrollable ? 0 : undefined}
+      className={cn("paper-preview-canvas print:hidden", className)}
     >
-      <div className="paper-preview-frame">
-        <div ref={sheetRef} className="invoice-paper paper-preview-sheet">
+      {/* The frame carries the direction too: an over-wide sheet lines up
+          with its frame's start edge, which must match the scaling origin. */}
+      <div className="paper-preview-frame" dir={dir}>
+        <div
+          ref={sheetRef}
+          data-paper={paper}
+          data-highlight={highlight || undefined}
+          className={cn(
+            "invoice-paper paper-preview-sheet",
+            paper !== "a4" && `invoice-paper-${paper}`
+          )}
+        >
           {children}
         </div>
       </div>

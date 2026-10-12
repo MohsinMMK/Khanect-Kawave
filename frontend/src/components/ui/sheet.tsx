@@ -115,7 +115,7 @@ function SheetHeader({
       data-variant={variant}
       className={cn(
         "flex flex-col gap-1.5 p-6",
-        variant === "task" && "shrink-0 px-5 pt-6 pb-3",
+        variant === "task" && "shrink-0 px-4 pt-6 pb-3 sm:px-6",
         className
       )}
       {...props}
@@ -135,7 +135,7 @@ function SheetFooter({
       className={cn(
         "mt-auto flex flex-col gap-2 p-6",
         variant === "task" &&
-          "shrink-0 border-t bg-background px-5 py-4 safe-area-footer",
+          "shrink-0 border-t bg-background px-4 py-4 safe-area-footer sm:px-6",
         className
       )}
       {...props}

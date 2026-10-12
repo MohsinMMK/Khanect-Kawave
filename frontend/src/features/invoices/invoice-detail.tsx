@@ -37,6 +37,7 @@ import { fetchInvoiceActivity } from "@/lib/api"
 import { listCreditNotes } from "@/lib/credit-notes"
 import { fetchDocumentBalances } from "@/lib/document-balances"
 import { moneyEqual } from "@/lib/money"
+import { can } from "@/lib/permissions"
 import type { AuthUser, DocumentView } from "@/lib/types"
 import {
   canIssueAllowanceCredits,
@@ -114,7 +115,7 @@ export function InvoiceDetail({
   const role = user?.role ?? null
   const capabilities = user?.capabilities
   const canExport = capabilities?.includes("document_export") ?? false
-  const canSend = capabilities?.includes("delivery_request") ?? false
+  const canSend = can(user, "delivery_request")
   const canAllowance = canIssueAllowanceCredits(role, capabilities)
   const reversed = invoiceIsReversed(
     document,

@@ -70,7 +70,7 @@ export function QuotesPage({
   )
 
   return (
-    <div className="flex min-h-[calc(100dvh-3rem)] min-w-0 flex-col gap-5 sm:min-h-[calc(100dvh-4rem)]">
+    <div className="flex min-h-[calc(100dvh-3rem)] min-w-0 flex-col gap-6 sm:min-h-[calc(100dvh-4rem)]">
       <CenteredWorkspaceHeader
         title="Quotes"
         leading={<SidebarTrigger className="relative z-10 size-11 shrink-0" />}

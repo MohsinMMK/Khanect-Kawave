@@ -10,6 +10,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { SectionTitle } from "@/components/workspace-heading"
 
 type CheckFormValues = {
   sku: string
@@ -56,9 +57,7 @@ export function CheckForm() {
       className="flex flex-col gap-3"
     >
       <div className="max-w-prose">
-        <h2 id="form-demo-heading" className="text-xl font-semibold">
-          Validation example
-        </h2>
+        <SectionTitle id="form-demo-heading">Validation example</SectionTitle>
         <p className="mt-1 text-sm text-foreground/80">
           Submit stays in this browser session. Nothing is written to the API or
           a database.

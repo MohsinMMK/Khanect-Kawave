@@ -347,7 +347,7 @@ export function ShareLinkDialog({
                     key={link.id}
                     className="flex min-w-0 items-start justify-between gap-3 py-2"
                   >
-                    <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="flex min-w-0 flex-col gap-1">
                       <span className="flex flex-wrap items-center gap-2">
                         <LinkStateBadge state={link.state} />
                         <span className="text-muted-foreground">

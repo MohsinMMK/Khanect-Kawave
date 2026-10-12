@@ -130,7 +130,7 @@ export function PartyImportSheet({
         </div>
       }
     >
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4">
         <Button
           className="self-start"
           variant="outline"

@@ -13,6 +13,8 @@ function Probe() {
 afterEach(() => {
   window.localStorage.clear()
   document.documentElement.classList.remove("light", "dark")
+  document.documentElement.removeAttribute("dir")
+  document.documentElement.lang = ""
   vi.restoreAllMocks()
 })
 
@@ -56,7 +58,7 @@ describe("AppearanceProvider", () => {
       APPEARANCE_STORAGE_KEY,
       JSON.stringify({
         theme: "light",
-        direction: "rtl",
+        language: "ar",
         density: "compact",
         textSize: "larger",
         motion: "reduce",
@@ -73,5 +75,30 @@ describe("AppearanceProvider", () => {
 
     expect(screen.getByText("light:light")).toBeVisible()
     expect(setItem).not.toHaveBeenCalled()
+  })
+
+  it("sets the document language and right-to-left layout for Arabic", async () => {
+    window.localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({
+        theme: "light",
+        language: "ar",
+        density: "comfortable",
+        textSize: "default",
+        motion: "system",
+        sidebar: "expanded",
+      })
+    )
+
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>
+    )
+
+    await waitFor(() => {
+      expect(document.documentElement.lang).toBe("ar")
+      expect(document.documentElement.dir).toBe("rtl")
+    })
   })
 })

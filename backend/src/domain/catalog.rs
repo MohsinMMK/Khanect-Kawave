@@ -110,6 +110,75 @@ pub async fn list_variant_suppliers(
 }
 
 #[derive(Debug, Serialize)]
+pub struct VariantLocationStock {
+    pub location_id: String,
+    pub location_name: String,
+    pub is_current: bool,
+    pub quantity: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VariantStock {
+    pub variant_id: String,
+    pub base_unit_symbol: Option<String>,
+    /// Sum of `locations`; excludes stock moving between locations.
+    pub total: String,
+    pub in_transit: String,
+    pub locations: Vec<VariantLocationStock>,
+}
+
+/// Quantity on hand per location for a quantity-tracked item. Quantities only:
+/// value and average cost stay in the books-role stock valuation report, so
+/// every staff role may read this. Devices are counted one by one on Devices.
+pub async fn variant_stock(pool: &PgPool, variant_id: &str) -> Result<VariantStock, AppError> {
+    let variant = get_variant(pool, variant_id).await?;
+    if variant.tracking_mode != "quantity" {
+        return Err(AppError::validation(
+            "This item is tracked by IMEI or serial number. See its devices on Devices.",
+        ));
+    }
+    let rows = sqlx::query(
+        "SELECT l.id, l.name, COALESCE(l.id = s.current_location_id, FALSE) AS is_current,
+                SUM(e.quantity) AS quantity
+         FROM stock_cost_events e
+         JOIN inventory_locations l ON l.id = e.location_id
+         LEFT JOIN shop_settings s ON s.id = 1
+         WHERE e.variant_id = $1 AND e.device_id IS NULL
+         GROUP BY l.id, l.name, s.current_location_id
+         HAVING SUM(e.quantity) <> 0
+         ORDER BY is_current DESC, l.name, l.id",
+    )
+    .bind(variant_id)
+    .fetch_all(pool)
+    .await?;
+    let mut total = rust_decimal::Decimal::ZERO;
+    let mut in_transit = rust_decimal::Decimal::ZERO;
+    let mut locations = Vec::new();
+    for row in rows {
+        let location_id: String = row.try_get("id")?;
+        let quantity: rust_decimal::Decimal = row.try_get("quantity")?;
+        if location_id == super::adjustments::TRANSIT_LOCATION_ID {
+            in_transit = quantity;
+            continue;
+        }
+        total += quantity;
+        locations.push(VariantLocationStock {
+            location_id,
+            location_name: row.try_get("name")?,
+            is_current: row.try_get("is_current")?,
+            quantity: crate::money::quantity_string(quantity),
+        });
+    }
+    Ok(VariantStock {
+        variant_id: variant.id,
+        base_unit_symbol: variant.base_unit_symbol,
+        total: crate::money::quantity_string(total),
+        in_transit: crate::money::quantity_string(in_transit),
+        locations,
+    })
+}
+
+#[derive(Debug, Serialize)]
 pub struct CatalogCategory {
     pub id: String,
     pub name: String,

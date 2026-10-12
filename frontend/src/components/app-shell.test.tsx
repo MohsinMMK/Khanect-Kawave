@@ -14,7 +14,10 @@ import { useSyncExternalStore } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ThemeProvider } from "@/components/theme-provider"
-import { APPEARANCE_STORAGE_KEY } from "@/lib/appearance"
+import {
+  APPEARANCE_STORAGE_KEY,
+  DEFAULT_APPEARANCE_PREFERENCES,
+} from "@/lib/appearance"
 import { AppDirectionProvider } from "@/lib/direction-context"
 import type { AuthUser, RetailCapabilities, Role } from "@/lib/types"
 import { useNewSale } from "@/features/sell/use-new-sale"
@@ -77,24 +80,6 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   }),
   fetchSettings: () =>
     Promise.resolve({ capabilities: capabilitiesMock.value }),
-}))
-
-vi.mock("@/features/settings/settings-workspace", () => ({
-  SettingsWorkspace: ({
-    initialSection,
-    onOpenChange,
-  }: {
-    initialSection: string
-    onOpenChange: (open: boolean) => void
-  }) => (
-    <div role="dialog" aria-label="Settings">
-      <p>{initialSection} settings</p>
-      <Link to="/catalog">Open catalog from Settings</Link>
-      <button type="button" onClick={() => onOpenChange(false)}>
-        Close Settings
-      </button>
-    </div>
-  ),
 }))
 
 const cashier: AuthUser = {
@@ -323,6 +308,11 @@ function renderShell({
     path: "/lots",
     component: page("Lots body"),
   })
+  const partyRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/parties/$partyId",
+    component: page("Party body"),
+  })
   const purchasesRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/purchases",
@@ -369,10 +359,19 @@ function renderShell({
     path: "/settings",
     component: page("Settings body"),
   })
+  const settingsSectionRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/settings/$section",
+    component: function SettingsSectionBody() {
+      const { section } = settingsSectionRoute.useParams()
+      return <p>{section} settings page</p>
+    },
+  })
   const history = createMemoryHistory({ initialEntries: [path] })
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       indexRoute,
+      partyRoute,
       sellRoute,
       salesRoute,
       salesPlanningRoute,
@@ -398,6 +397,7 @@ function renderShell({
       documentRoute,
       loginRoute,
       settingsRoute,
+      settingsSectionRoute,
     ]),
     history,
   })
@@ -490,150 +490,165 @@ describe("AppShell role nav", () => {
     setViewport(1024)
     const user = userEvent.setup()
     renderShell({ role: "cashier" })
-    const sales = await screen.findByRole("button", { name: "Sales" })
-    expect(screen.getByRole("link", { name: "Home" })).toBeInTheDocument()
-    expect(
-      screen.getByRole("link", { name: "Customers & suppliers" })
-    ).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Reports" })).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Account menu for till" })
-    )
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+    for (const name of [
+      "Home",
+      "Sales",
+      "Purchasing",
+      "Inventory",
+      "Money",
+      "Settings",
+    ]) {
+      expect(within(rail).getByRole("button", { name })).toBeInTheDocument()
+    }
     expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Account menu for till" })
-    )
-    expect(
-      screen.queryByRole("button", { name: "Purchasing" })
-    ).not.toBeInTheDocument()
 
-    await user.click(sales)
-    expect(screen.getByRole("link", { name: "Invoices" })).toBeInTheDocument()
+    await user.click(within(rail).getByRole("button", { name: "Sales" }))
     expect(screen.getByRole("link", { name: "Invoices" })).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Quotes" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Customers" })).toBeInTheDocument()
     expect(
       screen.queryByRole("link", { name: "Checks" })
     ).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Inventory" }))
-    expect(screen.getByRole("link", { name: "Catalog" })).toBeInTheDocument()
+    // Cashiers see Suppliers but no purchases and no purchase action.
+    await user.click(within(rail).getByRole("button", { name: "Purchasing" }))
+    expect(screen.getByRole("link", { name: "Suppliers" })).toBeInTheDocument()
     expect(
-      screen.queryByRole("link", { name: "Stock history" })
+      screen.queryByRole("link", { name: "Purchases" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "New purchase" })
     ).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Money" }))
+    await user.click(within(rail).getByRole("button", { name: "Inventory" }))
+    expect(screen.getByRole("link", { name: "Catalog" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Stock" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Add item" })
+    ).not.toBeInTheDocument()
+
+    await user.click(within(rail).getByRole("button", { name: "Money" }))
     expect(
       screen.getByRole("link", { name: "Cash & payments" })
     ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Reports" })).toBeInTheDocument()
     expect(
       screen.queryByRole("link", { name: "Accounting" })
     ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Record payment" })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Settings" }))
+    const settingsPanel = screen.getByRole("navigation", { name: "Settings" })
+    expect(
+      within(settingsPanel).getByRole("link", { name: "Appearance" })
+    ).toHaveAttribute("href", "/settings/appearance")
+    expect(
+      within(settingsPanel).queryByRole("link", { name: "Shop profile" })
+    ).not.toBeInTheDocument()
   })
 
-  it("groups every owner workspace under its domain", async () => {
+  it("groups every owner workspace under its rail section", async () => {
     setViewport(1024)
     const user = userEvent.setup()
     renderShell({ role: "owner" })
-    const navigation = await screen.findByRole("navigation", { name: "Main" })
-    const directLinks = [
-      ["Home", "/"],
-      ["Customers & suppliers", "/parties"],
-      ["Reports", "/reports"],
-    ] as const
-    for (const [name, href] of directLinks) {
-      expect(within(navigation).getByRole("link", { name })).toHaveAttribute(
-        "href",
-        href
-      )
-    }
-
-    const topLevelItems = [
-      within(navigation).getByRole("link", { name: "Home" }),
-      ...["Sales", "Purchasing", "Inventory", "Money"].map((name) =>
-        within(navigation).getByRole("button", { name })
-      ),
-      within(navigation).getByRole("link", {
-        name: "Customers & suppliers",
-      }),
-      within(navigation).getByRole("link", { name: "Reports" }),
-    ]
-    for (let index = 0; index < topLevelItems.length - 1; index += 1) {
-      expect(
-        topLevelItems[index].compareDocumentPosition(topLevelItems[index + 1]) &
-          Node.DOCUMENT_POSITION_FOLLOWING
-      ).toBeTruthy()
-    }
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+    const railButtons = within(rail).getAllByRole("button")
+    expect(
+      railButtons.map((button) => button.getAttribute("aria-label"))
+    ).toEqual(["Home", "Sales", "Purchasing", "Inventory", "Money", "Settings"])
 
     const sections = [
       {
         name: "Sales",
+        action: "New sale",
         links: [
           ["Invoices", "/invoices"],
           ["Quotes", "/quotes"],
           ["Warranties", "/warranties"],
+          ["Customers", "/customers"],
+          ["Drafts", "/invoices?tab=drafts"],
         ],
       },
       {
         name: "Purchasing",
+        action: "New purchase",
         links: [
           ["Purchases", "/purchases"],
           ["Purchase orders", "/purchase-orders"],
           ["Trade-ins", "/trade-ins"],
+          ["Suppliers", "/suppliers"],
         ],
       },
       {
         name: "Inventory",
+        action: "Add item",
         links: [
           ["Catalog", "/catalog"],
           ["Devices", "/devices"],
-          ["Stock history", "/stock-movements"],
           ["Stock counts", "/stocktakes"],
-          ["Stock corrections", "/adjustments"],
-          ["Transfers", "/transfers"],
-          ["Batches & expiry", "/lots"],
         ],
       },
       {
         name: "Money",
+        action: "Record payment",
         links: [
           ["Cash & payments", "/money"],
           ["Accounting", "/accounting"],
+          ["Reports", "/reports"],
         ],
       },
     ] as const
 
-    const openedSections = new Set<string>()
     for (const section of sections) {
-      const toggle = within(navigation).getByRole("button", {
-        name: section.name,
-      })
-      expect(toggle).toHaveAttribute("aria-expanded", "false")
-      await user.click(toggle)
-      openedSections.add(section.name)
-      expect(toggle).toHaveAttribute("aria-expanded", "true")
+      const button = within(rail).getByRole("button", { name: section.name })
+      await user.click(button)
+      expect(button).toHaveAttribute("aria-pressed", "true")
+      const panel = screen.getByRole("navigation", { name: section.name })
       for (const [name, href] of section.links) {
-        expect(within(navigation).getByRole("link", { name })).toHaveAttribute(
+        expect(within(panel).getByRole("link", { name })).toHaveAttribute(
           "href",
           href
         )
       }
-      for (const otherSection of sections.filter(
+      expect(
+        screen.getByRole("button", { name: section.action })
+      ).toBeInTheDocument()
+      for (const other of sections.filter(
         (candidate) => candidate.name !== section.name
       )) {
-        const remainsOpen = openedSections.has(otherSection.name)
         expect(
-          within(navigation).getByRole("button", { name: otherSection.name })
-        ).toHaveAttribute("aria-expanded", String(remainsOpen))
-        for (const [name] of otherSection.links) {
-          const link = within(navigation).queryByRole("link", { name })
-          if (remainsOpen) {
-            expect(link).toBeInTheDocument()
-          } else {
-            expect(link).not.toBeInTheDocument()
-          }
-        }
+          within(rail).getByRole("button", { name: other.name })
+        ).toHaveAttribute("aria-pressed", "false")
       }
     }
+
+    // Stock folds the less used Inventory pages away.
+    await user.click(within(rail).getByRole("button", { name: "Inventory" }))
+    expect(
+      screen.queryByRole("link", { name: "Stock history" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Stock" }))
+    for (const [name, href] of [
+      ["Stock history", "/stock-movements"],
+      ["Stock corrections", "/adjustments"],
+      ["Transfers", "/transfers"],
+      ["Batches & expiry", "/lots"],
+    ]) {
+      expect(screen.getByRole("link", { name })).toHaveAttribute("href", href)
+    }
+
+    // On a Stock page the fold starts open but still closes.
+    await user.click(screen.getByRole("link", { name: "Stock history" }))
+    expect(await screen.findByText("Stock movements body")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Stock" }))
+    expect(
+      screen.queryByRole("link", { name: "Stock history" })
+    ).not.toBeInTheDocument()
   })
 
   it("shows accountant purchases and accounting", async () => {
@@ -648,206 +663,250 @@ describe("AppShell role nav", () => {
 })
 
 describe("AppShell active nested routes", () => {
-  it("opens Inventory and marks Devices current on nested device path", async () => {
+  it("shows Inventory and marks Devices current on nested device path", async () => {
     setViewport(1024)
     renderShell({ path: "/devices/dev-1" })
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
     expect(
-      await screen.findByRole("button", { name: "Inventory" })
-    ).toHaveAttribute("aria-expanded", "true")
-    const devices = await screen.findByRole("link", { name: "Devices" })
-    expect(devices).toHaveAttribute("aria-current", "page")
-    expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute(
-      "aria-current"
-    )
-    expect(screen.getByRole("button", { name: "Sales" })).toHaveAttribute(
-      "aria-expanded",
+      within(rail).getByRole("button", { name: "Inventory" })
+    ).toHaveAttribute("aria-pressed", "true")
+    expect(within(rail).getByRole("button", { name: "Home" })).toHaveAttribute(
+      "aria-pressed",
       "false"
     )
+    expect(
+      await screen.findByRole("link", { name: "Devices" })
+    ).toHaveAttribute("aria-current", "page")
     expect(
       screen.queryByRole("link", { name: "Invoices" })
     ).not.toBeInTheDocument()
   })
 })
 
-describe("AppShell grouped navigation", () => {
-  it("marks only the open section containing the current page", async () => {
+describe("AppShell rail and panel", () => {
+  it("switches panels from the rail and follows the current page", async () => {
     setViewport(1024)
     const user = userEvent.setup()
     renderShell({ path: "/invoices" })
-    const sales = await screen.findByRole("button", { name: "Sales" })
-    const inventory = screen.getByRole("button", { name: "Inventory" })
-    const salesSection = sales.closest('[data-sidebar="menu-item"]')
-    const inventorySection = inventory.closest('[data-sidebar="menu-item"]')
-
-    expect(salesSection).toHaveAttribute("data-current")
-    await user.click(inventory)
-    expect(inventory).toHaveAttribute("aria-expanded", "true")
-    expect(inventorySection).not.toHaveAttribute("data-current")
-    expect(salesSection).toHaveAttribute("data-current")
-
-    await user.click(screen.getByRole("link", { name: "Devices" }))
-    expect(await screen.findByText("Devices list")).toBeInTheDocument()
-    expect(sales).toHaveAttribute("aria-expanded", "true")
-    expect(salesSection).not.toHaveAttribute("data-current")
-    expect(inventorySection).toHaveAttribute("data-current")
-  })
-
-  it("keeps sections open independently and navigates to the selected page", async () => {
-    setViewport(1024)
-    const user = userEvent.setup()
-    renderShell()
-    const sales = await screen.findByRole("button", { name: "Sales" })
-    const inventory = screen.getByRole("button", { name: "Inventory" })
-    const sidebarMenu = sales.closest('[data-sidebar="menu"]')
-
-    expect(sales).toHaveAttribute("aria-expanded", "false")
-    expect(sidebarMenu).not.toHaveAttribute("data-has-open-section")
-    expect(
-      screen.queryByRole("link", { name: "Invoices" })
-    ).not.toBeInTheDocument()
-    await user.click(inventory)
-    expect(inventory).toHaveAttribute("aria-expanded", "true")
-    expect(sidebarMenu).toHaveAttribute("data-has-open-section")
-    expect(screen.getByRole("link", { name: "Catalog" })).toBeInTheDocument()
-
-    await user.click(sales)
-    expect(sales).toHaveAttribute("aria-expanded", "true")
-    expect(inventory).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByRole("link", { name: "Catalog" })).toBeInTheDocument()
-
-    await user.click(sales)
-    expect(sales).toHaveAttribute("aria-expanded", "false")
-    expect(inventory).toHaveAttribute("aria-expanded", "true")
-    expect(sidebarMenu).toHaveAttribute("data-has-open-section")
-    await user.click(inventory)
-    expect(sidebarMenu).not.toHaveAttribute("data-has-open-section")
-    await user.click(sales)
-
-    await user.click(screen.getByRole("link", { name: "Invoices" }))
-    expect(await screen.findByText("Invoices body")).toBeInTheDocument()
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+    const sales = within(rail).getByRole("button", { name: "Sales" })
+    const inventory = within(rail).getByRole("button", { name: "Inventory" })
+    expect(sales).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByRole("link", { name: "Invoices" })).toHaveAttribute(
       "aria-current",
       "page"
     )
+
+    await user.click(inventory)
+    expect(inventory).toHaveAttribute("aria-pressed", "true")
+    expect(sales).toHaveAttribute("aria-pressed", "false")
+    expect(
+      screen.queryByRole("link", { name: "Invoices" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("link", { name: "Devices" }))
+    expect(await screen.findByText("Devices list")).toBeInTheDocument()
+    expect(inventory).toHaveAttribute("aria-pressed", "true")
   })
 
-  it("reopens the active Sales section after browser Back", async () => {
+  it("returns to the page's panel after browser Back and Forward", async () => {
     setViewport(1024)
     const user = userEvent.setup()
     const { history } = renderShell({ path: "/invoices" })
-    const sales = await screen.findByRole("button", { name: "Sales" })
-    const inventory = screen.getByRole("button", { name: "Inventory" })
-    expect(sales).toHaveAttribute("aria-expanded", "true")
-
-    await user.click(inventory)
-    expect(sales).toHaveAttribute("aria-expanded", "true")
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+    await user.click(within(rail).getByRole("button", { name: "Money" }))
     await user.click(screen.getByRole("link", { name: "Reports" }))
     expect(await screen.findByText("Reports body")).toBeInTheDocument()
 
     await act(async () => history.back())
     expect(await screen.findByText("Invoices body")).toBeInTheDocument()
-    expect(sales).toHaveAttribute("aria-expanded", "true")
-    expect(inventory).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByRole("link", { name: "Invoices" })).toHaveAttribute(
-      "aria-current",
-      "page"
+    expect(within(rail).getByRole("button", { name: "Sales" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
     )
-  })
-
-  it("reopens the active Sales section after browser Forward", async () => {
-    setViewport(1024)
-    const user = userEvent.setup()
-    const { history } = renderShell({ path: "/reports" })
-    const sales = await screen.findByRole("button", { name: "Sales" })
-    await user.click(sales)
-    await user.click(screen.getByRole("link", { name: "Invoices" }))
-    expect(await screen.findByText("Invoices body")).toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: "Inventory" }))
-    expect(sales).toHaveAttribute("aria-expanded", "true")
-    await act(async () => history.back())
-    expect(await screen.findByText("Reports body")).toBeInTheDocument()
     await act(async () => history.forward())
-    expect(await screen.findByText("Invoices body")).toBeInTheDocument()
-    expect(sales).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByRole("link", { name: "Invoices" })).toHaveAttribute(
-      "aria-current",
-      "page"
-    )
-  })
-
-  it("keeps Sales open on an invoice reached without using the sidebar", async () => {
-    setViewport(1024)
-    const user = userEvent.setup()
-    renderShell()
-    await user.click(
-      await screen.findByRole("link", { name: "Start sale from home" })
-    )
-    expect(await screen.findByText("Invoices body")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Sales" })).toHaveAttribute(
-      "aria-expanded",
-      "true"
-    )
-
-    await user.click(screen.getByRole("link", { name: "Open invoice" }))
-    expect(await screen.findByText("Document body")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Sales" })).toHaveAttribute(
-      "aria-expanded",
+    expect(await screen.findByText("Reports body")).toBeInTheDocument()
+    expect(within(rail).getByRole("button", { name: "Money" })).toHaveAttribute(
+      "aria-pressed",
       "true"
     )
   })
 
-  it("preserves an open Sales section while visiting Reports and a document", async () => {
+  it("keeps the opening panel on a document page", async () => {
     setViewport(1024)
     const user = userEvent.setup()
     renderShell({ path: "/invoices" })
-    const sales = await screen.findByRole("button", { name: "Sales" })
-    expect(sales).toHaveAttribute("aria-expanded", "true")
-
-    await user.click(screen.getByRole("link", { name: "Reports" }))
-    expect(await screen.findByText("Reports body")).toBeInTheDocument()
-    expect(sales).toHaveAttribute("aria-expanded", "true")
-    await user.click(
-      screen.getByRole("link", { name: "Open document from reports" })
-    )
+    await user.click(await screen.findByRole("link", { name: "Open invoice" }))
     expect(await screen.findByText("Document body")).toBeInTheDocument()
-    expect(sales).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: "Sales" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
     expect(screen.getByRole("link", { name: "Invoices" })).toBeInTheDocument()
   })
 
-  it("marks the current section when its child page is closed", async () => {
+  it("opens Home from the rail", async () => {
     setViewport(1024)
     const user = userEvent.setup()
-    renderShell({ path: "/invoices" })
-    const sales = await screen.findByRole("button", { name: "Sales" })
-    await user.click(sales)
-
-    expect(sales).toHaveAttribute("aria-expanded", "false")
-    expect(
-      screen.queryByRole("link", { name: "Invoices" })
-    ).not.toBeInTheDocument()
-    expect(sales).toHaveAttribute("aria-current", "location")
-    expect(sales.closest('[data-sidebar="menu-item"]')).not.toHaveAttribute(
-      "data-current"
+    const { history } = renderShell({ path: "/invoices" })
+    await user.click(await screen.findByRole("button", { name: "Home" }))
+    expect(await screen.findByText("Home body")).toBeInTheDocument()
+    expect(history.location.pathname).toBe("/")
+    expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
     )
+    expect(screen.getByText("Pinned")).toBeInTheDocument()
+  })
+
+  it("starts each section's main task from its panel", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    const { history } = renderShell({ role: "owner" })
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+
+    await user.click(within(rail).getByRole("button", { name: "Purchasing" }))
+    await user.click(screen.getByRole("button", { name: "New purchase" }))
+    await waitFor(() => expect(history.location.pathname).toBe("/purchases"))
+    expect(history.location.search).toContain("create=true")
+
+    await user.click(within(rail).getByRole("button", { name: "Inventory" }))
+    await user.click(screen.getByRole("button", { name: "Add item" }))
+    await waitFor(() => expect(history.location.pathname).toBe("/catalog"))
+    expect(history.location.search).toContain("create=true")
+
+    await user.click(within(rail).getByRole("button", { name: "Money" }))
+    await user.click(screen.getByRole("button", { name: "Record payment" }))
+    await waitFor(() => expect(history.location.pathname).toBe("/money"))
+    expect(history.location.search).toContain("customer-payment")
+  })
+
+  it("pins a page to Home and unpins it", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/invoices" })
+    await user.click(await screen.findByRole("button", { name: "Pin Quotes" }))
+    expect(
+      screen.getByRole("button", { name: "Unpin Quotes" })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Home" }))
+    expect(await screen.findByText("Home body")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Quotes" })).toHaveAttribute(
+      "href",
+      "/quotes"
+    )
+    await user.click(screen.getByRole("button", { name: "Unpin Quotes" }))
+    expect(
+      screen.queryByRole("link", { name: "Quotes" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText("Pin a page or customer to keep it here.")
+    ).toBeInTheDocument()
+  })
+
+  it("moves pinned pages to the top in pin order, apart from Stock", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/catalog" })
+    const panel = await screen.findByRole("navigation", { name: "Inventory" })
+    const groupLinks = (label: string) => {
+      const group = within(panel)
+        .getByText(label, { selector: '[data-slot="sidebar-group-label"]' })
+        .closest('[data-slot="sidebar-group"]') as HTMLElement
+      return within(group)
+        .getAllByRole("link")
+        .map((link) => link.textContent)
+    }
+
+    await user.click(within(panel).getByRole("button", { name: "Pin Devices" }))
+    await user.click(within(panel).getByRole("button", { name: "Pin Catalog" }))
+    await user.click(within(panel).getByRole("button", { name: "Stock" }))
+    await user.click(
+      within(panel).getByRole("button", { name: "Pin Transfers" })
+    )
+
+    expect(groupLinks("Pinned")).toEqual(["Devices", "Catalog"])
+    expect(groupLinks("Pinned stock")).toEqual(["Transfers"])
+    expect(groupLinks("Pages")).toEqual(["Stock counts"])
+    expect(
+      within(panel).getAllByRole("link", { name: "Devices" })
+    ).toHaveLength(1)
+    expect(
+      within(panel).getAllByRole("link", { name: "Transfers" })
+    ).toHaveLength(1)
+
+    // Unpinning closes the gap and returns the page to its list.
+    await user.click(
+      within(panel).getByRole("button", { name: "Unpin Devices" })
+    )
+    expect(groupLinks("Pinned")).toEqual(["Catalog"])
+    expect(groupLinks("Pages")).toEqual(["Devices", "Stock counts"])
+  })
+
+  it("marks Drafts, not Invoices, current on the drafts tab", async () => {
+    setViewport(1024)
+    renderShell({ role: "owner", path: "/invoices?tab=drafts" })
+    const panel = await screen.findByRole("navigation", { name: "Sales" })
+    expect(within(panel).getByRole("link", { name: "Drafts" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
+    expect(
+      within(panel).getByRole("link", { name: "Invoices" })
+    ).not.toHaveAttribute("aria-current")
+  })
+
+  it("shows a customer profile under Sales with Customers current", async () => {
+    setViewport(1024)
+    renderShell({ role: "owner", path: "/parties/p1?from=customer" })
+    expect(await screen.findByText("Party body")).toBeInTheDocument()
+    const panel = screen.getByRole("navigation", { name: "Sales" })
+    expect(
+      within(panel).getByRole("link", { name: "Customers" })
+    ).toHaveAttribute("aria-current", "page")
+  })
+
+  it("opens a Settings section from the Settings panel", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    const { history } = renderShell({ role: "owner", path: "/invoices" })
+    await user.click(await screen.findByRole("button", { name: "Settings" }))
+    const panel = screen.getByRole("navigation", { name: "Settings" })
+    await user.click(
+      within(panel).getByRole("link", { name: "Invoices & quotes" })
+    )
+    expect(
+      await screen.findByText("documents settings page")
+    ).toBeInTheDocument()
+    expect(history.location.pathname).toBe("/settings/documents")
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull()
+    // The panel stays on Settings and marks the open page.
+    expect(
+      within(screen.getByRole("navigation", { name: "Settings" })).getByRole(
+        "link",
+        { name: "Invoices & quotes" }
+      )
+    ).toHaveAttribute("aria-current", "page")
   })
 })
 
 describe("AppShell desktop collapse", () => {
-  it("shows the signed-in user and working help actions in the sidebar footer", async () => {
+  it("keeps theme and help in the account menu, not the rail", async () => {
     setViewport(1024)
     const user = userEvent.setup()
     renderShell({ role: "owner", username: "testowner" })
 
-    expect(await screen.findByText("testowner")).toBeVisible()
+    expect(
+      await screen.findByRole("button", { name: "Account menu for testowner" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Help and shortcuts" })
+    ).toBeNull()
     await user.click(
       screen.getByRole("button", { name: "Account menu for testowner" })
     )
-    const appearance = screen.getByRole("button", { name: /Appearance/ })
-    expect(appearance).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByRole("button", { name: "Dark" })).toBeNull()
-    await user.click(appearance)
-    expect(appearance).toHaveAttribute("aria-expanded", "true")
+    // Light and Dark show directly, with no Appearance step.
+    expect(screen.queryByRole("button", { name: /^Appearance/ })).toBeNull()
     expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -862,15 +921,11 @@ describe("AppShell desktop collapse", () => {
       "aria-pressed",
       "true"
     )
-    await user.click(screen.getByRole("button", { name: "Help & shortcuts" }))
-    expect(screen.getByRole("button", { name: /Toggle sidebar/ })).toBeVisible()
-    expect(
-      screen.getByRole("button", { name: "Appearance settings" })
-    ).toBeVisible()
-    await user.click(screen.getByRole("button", { name: "Help and shortcuts" }))
-    await user.click(screen.getByRole("button", { name: "Help and shortcuts" }))
-
-    expect(screen.getByText("Help & shortcuts")).toBeVisible()
+    const help = screen.getByRole("button", { name: "Help & shortcuts" })
+    expect(help).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("button", { name: "Getting started" })).toBeNull()
+    await user.click(help)
+    expect(help).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByRole("button", { name: /Toggle sidebar/ })).toBeVisible()
     expect(
       screen.getByRole("button", { name: "Appearance settings" })
@@ -881,7 +936,7 @@ describe("AppShell desktop collapse", () => {
     ).toBeVisible()
   })
 
-  it("opens settings and signs out through the account menu", async () => {
+  it("signs out through the account menu, which has no Settings row", async () => {
     setViewport(1024)
     const user = userEvent.setup()
     const { history } = renderShell({ role: "owner", username: "testowner" })
@@ -890,23 +945,16 @@ describe("AppShell desktop collapse", () => {
     })
 
     await user.click(account)
-    await user.click(screen.getByRole("button", { name: /Appearance/ }))
-    await user.click(screen.getByRole("button", { name: "Settings" }))
-    const settingsDialog = await screen.findByRole("dialog", {
-      name: "Settings",
-    })
-    expect(within(settingsDialog).getByText("shop settings")).toBeVisible()
-    expect(history.location.pathname).toBe("/")
-    await user.click(
-      within(settingsDialog).getByRole("button", { name: "Close Settings" })
-    )
-    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull()
-
+    await user.click(screen.getByRole("button", { name: "Help & shortcuts" }))
+    const menu = screen.getByRole("dialog")
+    // Settings lives on the rail; language lives in Settings › Appearance.
+    expect(within(menu).queryByRole("button", { name: "Settings" })).toBeNull()
+    expect(within(menu).queryByRole("switch")).toBeNull()
     await user.click(account)
-    expect(screen.getByRole("button", { name: /Appearance/ })).toHaveAttribute(
-      "aria-expanded",
-      "false"
-    )
+    await user.click(account)
+    expect(
+      screen.getByRole("button", { name: "Help & shortcuts" })
+    ).toHaveAttribute("aria-expanded", "false")
     await user.click(screen.getByRole("button", { name: "Sign out" }))
     await waitFor(() => {
       expect(authMock.logout).toHaveBeenCalledOnce()
@@ -914,44 +962,21 @@ describe("AppShell desktop collapse", () => {
     })
   })
 
-  it("closes Settings when a dialog link opens another page", async () => {
-    setViewport(1024)
-    const user = userEvent.setup()
-    const { history } = renderShell({ role: "owner", path: "/invoices" })
-    await user.click(
-      await screen.findByRole("button", { name: "Account menu for owner" })
-    )
-    await user.click(screen.getByRole("button", { name: "Settings" }))
-    const settingsDialog = await screen.findByRole("dialog", {
-      name: "Settings",
-    })
-    await user.click(
-      within(settingsDialog).getByRole("link", {
-        name: "Open catalog from Settings",
-      })
-    )
-    await waitFor(() => {
-      expect(history.location.pathname).toBe("/catalog")
-      expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull()
-    })
-  })
-
   it("opens the Appearance section from the help menu", async () => {
     setViewport(1024)
     const user = userEvent.setup()
-    renderShell({ role: "owner" })
+    const { history } = renderShell({ role: "owner" })
     await user.click(
-      await screen.findByRole("button", { name: "Help and shortcuts" })
+      await screen.findByRole("button", { name: "Account menu for owner" })
     )
+    await user.click(screen.getByRole("button", { name: "Help & shortcuts" }))
     await user.click(
       screen.getByRole("button", { name: "Appearance settings" })
     )
-    const settingsDialog = await screen.findByRole("dialog", {
-      name: "Settings",
-    })
     expect(
-      within(settingsDialog).getByText("appearance settings")
-    ).toBeVisible()
+      await screen.findByText("appearance settings page")
+    ).toBeInTheDocument()
+    expect(history.location.pathname).toBe("/settings/appearance")
   })
 
   it("uses the device preference as the desktop starting state", async () => {
@@ -960,7 +985,7 @@ describe("AppShell desktop collapse", () => {
       APPEARANCE_STORAGE_KEY,
       JSON.stringify({
         theme: "system",
-        direction: "ltr",
+        language: "en",
         density: "comfortable",
         textSize: "default",
         motion: "system",
@@ -981,7 +1006,7 @@ describe("AppShell desktop collapse", () => {
       APPEARANCE_STORAGE_KEY,
       JSON.stringify({
         theme: "system",
-        direction: "ltr",
+        language: "en",
         density: "comfortable",
         textSize: "default",
         motion: "system",
@@ -995,8 +1020,8 @@ describe("AppShell desktop collapse", () => {
       "data-state",
       "collapsed"
     )
-    expect(sales).toHaveAttribute("aria-expanded", "false")
-    expect(sales).toHaveAttribute("aria-current", "location")
+    expect(sales).toHaveAttribute("aria-pressed", "false")
+    expect(sales).toHaveAttribute("data-active")
   })
 
   it("expands the icon rail when opening a section", async () => {
@@ -1005,7 +1030,7 @@ describe("AppShell desktop collapse", () => {
       APPEARANCE_STORAGE_KEY,
       JSON.stringify({
         theme: "system",
-        direction: "ltr",
+        language: "en",
         density: "comfortable",
         textSize: "default",
         motion: "system",
@@ -1027,26 +1052,23 @@ describe("AppShell desktop collapse", () => {
         "expanded"
       )
     })
-    expect(sales).toHaveAttribute("aria-expanded", "true")
+    expect(sales).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByRole("link", { name: "Invoices" })).toBeVisible()
   })
 
-  it("keeps the toggle before the brand in expanded and icon-only mode", async () => {
+  it("keeps the panel toggle at the top of the rail in both modes", async () => {
     setViewport(1024)
     const user = userEvent.setup()
     renderShell()
-    await screen.findByRole("button", { name: "Sales" })
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
     const sidebar = document.querySelector('[data-slot="sidebar"]')
-    const sidebarHeader = document.querySelector(
-      '[data-slot="sidebar-header"]'
+    const trigger = rail.parentElement?.querySelector(
+      '[data-sidebar="trigger"]'
     ) as HTMLElement
-    const trigger = within(sidebarHeader).getByRole("button", {
-      name: "Toggle Sidebar",
-    })
-    const brand = trigger.nextElementSibling
-
-    expect(brand).toHaveTextContent("Khanect Kawave")
-    expect(brand).toHaveClass("group-data-[collapsible=icon]:sr-only")
+    expect(trigger).toBeVisible()
+    expect(
+      trigger.compareDocumentPosition(rail) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     expect(
       within(screen.getByRole("main")).getByRole("button", {
         name: "Toggle Sidebar",
@@ -1055,45 +1077,40 @@ describe("AppShell desktop collapse", () => {
     expect(sidebar).toHaveAttribute("data-state", "expanded")
     await user.click(trigger)
     await waitFor(() => {
-      expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
-        "data-state",
-        "collapsed"
-      )
+      expect(sidebar).toHaveAttribute("data-state", "collapsed")
     })
-    expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
-      "data-collapsible",
-      "icon"
-    )
+    expect(sidebar).toHaveAttribute("data-collapsible", "icon")
     expect(
-      screen.getByRole("button", { name: "Help and shortcuts" })
+      screen.getByRole("button", { name: "Account menu for till" })
     ).toBeVisible()
     expect(trigger).toBeVisible()
     await user.click(trigger)
     expect(sidebar).toHaveAttribute("data-state", "expanded")
   })
 
-  it("keeps the sidebar toggle before the brand in RTL", async () => {
+  it("turns right-to-left and translates the shell in Arabic", async () => {
     setViewport(1024)
+    window.localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_APPEARANCE_PREFERENCES, language: "ar" })
+    )
     const user = userEvent.setup()
     renderShell()
-    await user.click(
-      await screen.findByRole("button", { name: "Account menu for till" })
-    )
-    await user.click(screen.getByRole("button", { name: /Appearance/ }))
-    await user.click(
-      await screen.findByRole("switch", { name: "Right-to-left (RTL)" })
-    )
+    const rail = await screen.findByRole("navigation", { name: "الأقسام" })
+    expect(
+      within(rail).getByRole("button", { name: "المبيعات" })
+    ).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe("ar")
+    expect(
+      screen.getByRole("button", { name: "قائمة حساب till" })
+    ).toBeInTheDocument()
 
     const sidebar = document.querySelector('[data-slot="sidebar"]')
-    const sidebarHeader = document.querySelector(
-      '[data-slot="sidebar-header"]'
+    const trigger = rail.parentElement?.querySelector(
+      '[data-sidebar="trigger"]'
     ) as HTMLElement
-    const trigger = within(sidebarHeader).getByRole("button", {
-      name: "Toggle Sidebar",
-    })
     expect(document.documentElement.dir).toBe("rtl")
     expect(sidebar).toHaveAttribute("data-side", "right")
-    expect(trigger.nextElementSibling).toHaveTextContent("Khanect Kawave")
     await user.click(trigger)
     expect(sidebar).toHaveAttribute("data-state", "collapsed")
   })
@@ -1114,7 +1131,7 @@ describe("AppShell desktop collapse", () => {
 })
 
 describe("AppShell mobile drawer", () => {
-  it("opens from the page toggle and closes from the sidebar brand row", async () => {
+  it("opens from the page toggle and closes from the sidebar toggle", async () => {
     setViewport(375)
     const user = userEvent.setup()
     renderShell()
@@ -1125,15 +1142,9 @@ describe("AppShell mobile drawer", () => {
 
     await user.click(pageTrigger)
     const dialog = await screen.findByRole("dialog")
-    const sidebarHeader = dialog.querySelector(
-      '[data-slot="sidebar-header"]'
+    const sidebarTrigger = dialog.querySelector(
+      '[data-sidebar="trigger"]'
     ) as HTMLElement
-    const sidebarTrigger = within(sidebarHeader).getByRole("button", {
-      name: "Toggle Sidebar",
-    })
-    expect(sidebarTrigger.nextElementSibling).toHaveTextContent(
-      "Khanect Kawave"
-    )
     await user.click(sidebarTrigger)
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
@@ -1153,9 +1164,9 @@ describe("AppShell mobile drawer", () => {
     await user.click(trigger)
     const dialog = await screen.findByRole("dialog")
     const sales = within(dialog).getByRole("button", { name: "Sales" })
-    expect(sales).toHaveAttribute("aria-expanded", "false")
+    expect(sales).toHaveAttribute("aria-pressed", "false")
     await user.click(sales)
-    expect(sales).toHaveAttribute("aria-expanded", "true")
+    expect(sales).toHaveAttribute("aria-pressed", "true")
     const newSale = within(dialog).getByRole("link", {
       name: "Invoices",
     })
@@ -1787,9 +1798,6 @@ describe("AppShell authenticated chrome", () => {
     const trigger = screen.getByRole("button", {
       name: `Account menu for ${LONGEST_USERNAME}`,
     })
-    const label = trigger.querySelector("span.min-w-0")
-    expect(label).toHaveClass("min-w-0", "truncate")
-    expect(label).toHaveTextContent(LONGEST_USERNAME)
     await user.click(trigger)
     expect(
       screen.getByRole("heading", { name: LONGEST_USERNAME })
@@ -1811,24 +1819,36 @@ describe("AppShell authenticated chrome", () => {
           name: `Account menu for ${LONGEST_USERNAME}`,
         })
       )
-      const appearance = screen.getByRole("button", { name: /Appearance/ })
-      expect(appearance).toHaveAttribute("aria-expanded", "false")
-      await user.click(appearance)
-      const rtl = screen.getByRole("switch", { name: "Right-to-left (RTL)" })
-      const theme = screen.getByRole("button", { name: "Dark" })
-      const signOut = screen.getByRole("button", { name: "Sign out" })
-      expect(rtl).toBeVisible()
-      expect(theme).toBeVisible()
-      expect(signOut).toBeVisible()
-      expect(screen.getByText("Accountant")).toBeInTheDocument()
-      await user.click(rtl)
-      expect(rtl).toBeChecked()
-      expect(document.documentElement.dir).toBe("rtl")
-      expect(
-        screen.getByRole("switch", { name: "Right-to-left (RTL)" })
-      ).toBeVisible()
       expect(screen.getByRole("button", { name: "Dark" })).toBeVisible()
       expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible()
+      expect(screen.getByText("Accountant")).toBeInTheDocument()
+    }
+  )
+
+  it.each([320, 375] as const)(
+    "keeps accountant chrome discoverable at %ipx in Arabic",
+    async (width) => {
+      setViewport(width)
+      window.localStorage.setItem(
+        APPEARANCE_STORAGE_KEY,
+        JSON.stringify({ ...DEFAULT_APPEARANCE_PREFERENCES, language: "ar" })
+      )
+      const user = userEvent.setup()
+      renderShell({ role: "accountant", username: LONGEST_USERNAME })
+      await user.click(
+        await screen.findByRole("button", {
+          name: "إظهار الشريط الجانبي أو إخفاؤه",
+        })
+      )
+      await user.click(
+        screen.getByRole("button", {
+          name: `قائمة حساب ${LONGEST_USERNAME}`,
+        })
+      )
+      expect(document.documentElement.dir).toBe("rtl")
+      expect(screen.getByRole("button", { name: "داكن" })).toBeVisible()
+      expect(screen.getByRole("button", { name: "تسجيل الخروج" })).toBeVisible()
+      expect(screen.getByText("المحاسب")).toBeInTheDocument()
     }
   )
 
@@ -1842,7 +1862,7 @@ describe("AppShell authenticated chrome", () => {
       screen.queryByRole("button", { name: /Sign out/ })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("switch", { name: "RTL" })
+      screen.queryByRole("button", { name: "العربية" })
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Dark" })

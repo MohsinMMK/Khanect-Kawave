@@ -315,7 +315,7 @@ function MovementRegister({
               <div className="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto_1rem] gap-x-2 gap-y-1 px-4 py-3 xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_4.25rem_6rem_7.5rem] xl:items-center xl:gap-2 xl:px-3 2xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_6rem_4.25rem_6rem_7.5rem]">
                 <button
                   type="button"
-                  className="absolute inset-0 z-10 rounded-sm focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
+                  className="absolute inset-0 z-10 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
                   aria-label={`View stock history details for ${itemName} on ${formatOccurredAt(row.occurred_at)}`}
                   aria-pressed={selected}
                   onClick={() => onSelect(row)}
@@ -360,7 +360,7 @@ function MovementRegister({
                 <div className="col-start-2 row-start-1 self-start text-end xl:col-auto xl:row-auto xl:self-center">
                   <p
                     className={cn(
-                      "text-sm font-semibold tabular-nums xl:text-xs",
+                      "text-sm font-medium tabular-nums xl:text-xs",
                       direction === "in" ? "text-primary" : "text-foreground"
                     )}
                     dir="ltr"
@@ -716,10 +716,10 @@ export function StockMovementsWorkspace() {
                 />
               </Button>
             </DrawerHeader>
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
               <FilterFields idPrefix="movement-mobile" {...filterFields} />
             </div>
-            <div className="flex shrink-0 gap-2 border-t bg-background px-5 py-4">
+            <div className="flex shrink-0 gap-2 border-t bg-background px-4 py-4">
               <Button
                 type="button"
                 className="flex-1"

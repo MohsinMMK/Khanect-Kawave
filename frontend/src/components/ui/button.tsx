@@ -15,6 +15,12 @@ const buttonVariants = cva(
           "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:bg-transparent dark:hover:bg-input/30",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
+        // Removable applied-filter chip; fades in when the filter is applied.
+        "filter-chip":
+          "animate-in bg-secondary text-secondary-foreground duration-200 fade-in-0 zoom-in-95 hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)]",
+        // A collapsed field (header search) with the InputGroup fill, so it reads as the field it opens.
+        field:
+          "bg-input/50 text-muted-foreground hover:bg-input/80 hover:text-foreground aria-expanded:bg-input/80 aria-expanded:text-foreground",
         // Inline field help: 24px visual control, 44px pointer target without enlarging the label row.
         "field-help":
           "relative text-muted-foreground before:absolute before:-inset-2.5 hover:bg-muted hover:text-foreground",
@@ -24,7 +30,7 @@ const buttonVariants = cva(
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
         "menu-row":
-          "justify-start rounded-2xl bg-transparent text-foreground hover:bg-accent focus-visible:bg-accent",
+          "justify-start rounded-2xl bg-transparent text-foreground hover:bg-accent focus-visible:bg-accent aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground",
         // Register summary card that doubles as a pressed filter (aria-pressed).
         "summary-card":
           "flex-col items-stretch justify-start rounded-2xl border-border bg-background text-start whitespace-normal hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-primary dark:bg-transparent dark:hover:bg-input/30 dark:aria-pressed:bg-primary/15",

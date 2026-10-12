@@ -15,6 +15,7 @@ import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import { PeriodField } from "@/components/period-field"
 import { PostingReview } from "@/components/posting-review"
+import { SectionTitle } from "@/components/workspace-heading"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
@@ -210,11 +211,9 @@ export function OpeningPanel({
 
   if (postedOpeningNumber) {
     return (
-      <section className="flex flex-col gap-5">
+      <section className="flex flex-col gap-4">
         <header className="flex flex-col gap-1">
-          <h2 className="font-heading text-lg font-semibold">
-            Opening balances posted
-          </h2>
+          <SectionTitle>Opening balances posted</SectionTitle>
           <p className="text-sm text-muted-foreground">
             Document {postedOpeningNumber} now sets the posted stock and ledger
             opening.
@@ -234,7 +233,7 @@ export function OpeningPanel({
   }
 
   return (
-    <section className="flex flex-col gap-5">
+    <section className="flex flex-col gap-4">
       <StepFlow
         finalAction={
           <Button

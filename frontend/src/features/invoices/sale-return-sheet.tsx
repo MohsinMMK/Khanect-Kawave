@@ -482,7 +482,7 @@ export function SaleReturnSheet({
       footer={null}
       showMobileClose={false}
     >
-      <div ref={returnPanel} className="flex min-h-full flex-col gap-5">
+      <div ref={returnPanel} className="flex min-h-full flex-col gap-4">
         {usesLineEntitlements && selectedCount > 0 ? (
           returnPreview.isFetching || returnPreview.isPending ? (
             <LoadingBlock label="Checking return refund" />
@@ -547,7 +547,7 @@ export function SaleReturnSheet({
           ]}
         >
           <StepPanel step={0}>
-            <section className="flex flex-col gap-5">
+            <section className="flex flex-col gap-4">
               <p className="text-sm text-muted-foreground">
                 Choose quantities from the original invoice. Returned devices
                 wait for inspection.
@@ -771,7 +771,7 @@ export function SaleReturnSheet({
             </section>
           </StepPanel>
           <StepPanel step={1}>
-            <section className="flex flex-col gap-5">
+            <section className="flex flex-col gap-4">
               <p className="text-sm text-muted-foreground">
                 Match the refund to the selected items.
               </p>
@@ -793,7 +793,7 @@ export function SaleReturnSheet({
             </section>
           </StepPanel>
           <StepPanel step={2}>
-            <section className="flex flex-col gap-5">
+            <section className="flex flex-col gap-4">
               <PostingReview
                 items={[
                   {

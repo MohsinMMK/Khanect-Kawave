@@ -10,6 +10,9 @@ import { cn } from "@/lib/utils"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
+import { Item } from "@/components/ui/item"
+import { RecordPanel } from "@/components/ui/record-panel"
+import { SectionTitle } from "@/components/workspace-heading"
 import {
   Empty,
   EmptyContent,
@@ -355,14 +358,16 @@ export function QuotesBrowser({
             <ul className="flex flex-col gap-1">
               {visible.map((item) => (
                 <li key={item.id} className="flex min-w-0 items-center gap-1">
-                  <Link
-                    to="/quotes/$workId"
-                    params={{ workId: item.id }}
+                  <Item
+                    size="sm"
+                    render={
+                      <Link to="/quotes/$workId" params={{ workId: item.id }} />
+                    }
                     aria-label={`Open ${item.work_number}, ${kindLabel(item.kind)} for ${item.party_name ?? "Walk-in customer"}`}
-                    className="grid min-h-20 w-full min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-lg px-3 py-3 text-start text-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1fr)]"
+                    className="grid min-h-20 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-4 text-start motion-reduce:transition-none lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1fr)]"
                   >
                     <span className="min-w-0">
-                      <span className="block truncate font-semibold">
+                      <span className="block truncate font-medium">
                         {item.work_number}
                       </span>
                       <span className="mt-1 block truncate text-foreground/75">
@@ -394,7 +399,7 @@ export function QuotesBrowser({
                         />
                       </span>
                     </span>
-                  </Link>
+                  </Item>
                   {onDuplicate ? (
                     <DocumentActionsMenu
                       trigger="row"
@@ -430,15 +435,16 @@ export function QuotesBrowser({
                   stage.statuses.includes(item.status)
                 )
                 return (
-                  <section
+                  <RecordPanel
                     key={stage.value}
+                    render={<section />}
                     aria-label={`${stage.label} stage`}
-                    className="flex w-[82vw] max-w-80 min-w-60 shrink-0 snap-start flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:w-64 lg:w-56"
+                    variant="muted"
+                    padding="sm"
+                    className="flex w-[82vw] max-w-80 min-w-60 shrink-0 snap-start flex-col gap-3 sm:w-64 lg:w-56"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <h2 className="font-heading text-base font-semibold">
-                        {stage.label}
-                      </h2>
+                      <SectionTitle size="sm">{stage.label}</SectionTitle>
                       <span className="text-xs text-foreground/70 tabular-nums">
                         {stageItems.length}
                       </span>
@@ -447,14 +453,19 @@ export function QuotesBrowser({
                       <ul className="flex flex-col gap-2">
                         {stageItems.map((item) => (
                           <li key={item.id}>
-                            <Link
-                              to="/quotes/$workId"
-                              params={{ workId: item.id }}
+                            <RecordPanel
+                              render={
+                                <Link
+                                  to="/quotes/$workId"
+                                  params={{ workId: item.id }}
+                                />
+                              }
                               aria-label={`Open ${item.work_number}, ${kindLabel(item.kind)} for ${item.party_name ?? "Walk-in customer"}`}
-                              className="flex min-h-32 w-full flex-col gap-2 rounded-lg border bg-background p-3 text-start text-sm transition-colors outline-none hover:border-primary/50 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                              padding="sm"
+                              className="flex min-h-32 w-full flex-col gap-2 text-start transition-colors outline-none hover:border-primary/50 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                             >
                               <span className="flex w-full items-start justify-between gap-2">
-                                <span className="font-semibold break-all">
+                                <span className="font-medium break-all">
                                   {item.work_number}
                                 </span>
                                 {stage.value === "closed" ||
@@ -473,19 +484,23 @@ export function QuotesBrowser({
                                 {kindLabel(item.kind)} · {item.line_count}{" "}
                                 {item.line_count === 1 ? "item" : "items"}
                               </span>
-                              <span className="mt-auto font-semibold">
+                              <span className="mt-auto font-medium">
                                 <MoneyText value={item.total} />
                               </span>
-                            </Link>
+                            </RecordPanel>
                           </li>
                         ))}
                       </ul>
                     ) : (
-                      <p className="rounded-md bg-background px-3 py-5 text-sm text-foreground/70">
+                      <RecordPanel
+                        render={<p />}
+                        padding="sm"
+                        className="text-foreground/70"
+                      >
                         Nothing at this stage.
-                      </p>
+                      </RecordPanel>
                     )}
-                  </section>
+                  </RecordPanel>
                 )
               })}
             </div>

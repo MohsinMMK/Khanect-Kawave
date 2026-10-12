@@ -66,6 +66,7 @@ async fn fixture(state: &AppState, business: &str, email: &str, role: CanonicalR
         tenant: TenantSelection::Managed(Box::new(
             TenantContext::from_lease(lease).with_session(meta),
         )),
+        permission_overrides: Vec::new(),
     };
     Fixture {
         actor: ManagedActor::from_user(&user).unwrap(),

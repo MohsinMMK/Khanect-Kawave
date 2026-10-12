@@ -1,7 +1,6 @@
 import { PartyEntityFields, type PartyEntityType } from "./party-entity-fields"
 import { PartyProfileFields } from "./party-profile-fields"
 import {
-  emptyPartyProfile,
   partyNameLabel,
   partyProfile,
   partyEntityType,
@@ -9,7 +8,6 @@ import {
   partyProfileFields,
   partyProfilePatch,
 } from "@/lib/party-profile"
-import { useBusinessAction } from "@/lib/use-business-action"
 import {
   Table,
   TableHeader,
@@ -22,6 +20,7 @@ import { RecordPanel } from "@/components/ui/record-panel"
 import { SearchField } from "@/components/search-field"
 import { PartyImportSheet } from "./party-import-sheet"
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -38,27 +37,32 @@ import {
   ArrowLeft01Icon,
   MoreVerticalIcon,
   PencilEdit01Icon,
+  ShoppingCart01Icon,
   UserBlock01Icon,
   UserCheck01Icon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { useForm } from "@tanstack/react-form"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-import { Link, useParams } from "@tanstack/react-router"
+import { Link, useParams, useSearch } from "@tanstack/react-router"
 import { toast } from "sonner"
 
 import { CopyableId } from "@/components/copyable-id"
 import { AppSelect } from "@/components/app-select"
-import { FormSheet } from "@/components/form-sheet"
 import {
-  errorMessage,
-  requiredTrimmed,
-  toFieldErrors,
-} from "@/components/form-utils"
+  useNavMemory,
+  useRecordRecent,
+  type NavMemoryEntry,
+  type NavMemoryKind,
+} from "@/components/nav-memory"
+import { FormSheet } from "@/components/form-sheet"
+import { errorMessage } from "@/components/form-utils"
 import { MoneyText } from "@/components/money-text"
-import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import {
+  CenteredWorkspaceHeader,
+  SectionTitle,
+} from "@/components/workspace-heading"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import {
   DropdownMenu,
@@ -70,6 +74,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
 import { newQuoteLink } from "@/features/quotes/quote-links"
+import { NewSaleContext } from "@/features/sell/use-new-sale"
 import { QueryGate } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -101,7 +106,6 @@ import {
 } from "@/components/ui/tooltip"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  createParty,
   fetchCustomerGroups,
   fetchParties,
   fetchParty,
@@ -109,24 +113,23 @@ import {
   restoreParty,
   updateParty,
 } from "@/lib/api"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { useAuth } from "@/lib/auth"
 import { formatPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
+import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import { staffLabel } from "@/lib/staff-labels"
 import type { CustomerGroup, Party, PartyStatementLine } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 import { CustomerGroupsSheet } from "./customer-groups-sheet"
-import {
-  buildCreatePartyPayload,
-  buildUpdatePartyPayload,
-} from "./party-request"
+import { buildUpdatePartyPayload } from "./party-request"
 import { PartyActivity } from "./party-activity"
+import { PartyCreateSheet } from "./party-create-sheet"
 import { PartyArchiveDialog } from "./party-archive-dialog"
 import { matchesPartySearch, tokenizeSearch } from "./party-search"
 
-type PartyRoleFilter = "all" | "customer" | "supplier"
 type PartyStatusFilter = "active" | "inactive"
 
 const SPLIT_VIEW_QUERY = "(min-width: 1280px)"
@@ -155,22 +158,29 @@ function parseTermsDays(value: string): {
   return { valid: days <= 3650, value: days <= 3650 ? days : null }
 }
 
-const ROLE_FILTERS: { value: PartyRoleFilter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "customer", label: "Customer" },
-  { value: "supplier", label: "Supplier" },
-]
-
-function matchesRole(party: Party, role: PartyRoleFilter): boolean {
-  if (role === "customer") return party.is_customer
-  if (role === "supplier") return party.is_supplier
-  return true
+function matchesRole(party: Party, role: PartyListRole): boolean {
+  return role === "customer" ? party.is_customer : party.is_supplier
 }
 
 function compactRoleLabel(party: Party): string {
   if (party.is_customer && party.is_supplier) return "Both"
   if (party.is_customer) return "Customer"
   return "Supplier"
+}
+
+/** The other list this record also appears on, or null. */
+function otherRoleLabel(party: Party, list: PartyListRole): string | null {
+  if (list === "customer") return party.is_supplier ? "Also a supplier" : null
+  return party.is_customer ? "Also a customer" : null
+}
+
+/** The list a profile returns to: the one it was opened from, else its role. */
+function partyListPath(
+  party: Pick<Party, "is_customer"> | null,
+  from: PartyListRole | undefined
+): "/customers" | "/suppliers" {
+  const list = from ?? (party && !party.is_customer ? "supplier" : "customer")
+  return list === "supplier" ? "/suppliers" : "/customers"
 }
 
 function partySourceLabel(source: Party["source_context"]): string {
@@ -195,18 +205,6 @@ function PartyRoleBadges({ party }: { party: Party }) {
   )
 }
 
-function PartyRoleBadge({ party }: { party: Party }) {
-  return (
-    <Badge
-      variant={
-        party.is_supplier && !party.is_customer ? "outline" : "secondary"
-      }
-    >
-      {compactRoleLabel(party)}
-    </Badge>
-  )
-}
-
 function PartyStatus({ active }: { active: boolean }) {
   return (
     <span className="inline-flex items-center gap-2 text-sm text-foreground/70">
@@ -224,26 +222,40 @@ function PartyStatus({ active }: { active: boolean }) {
 
 function PartyDirectoryRow({
   party,
+  list,
   selected,
   splitView,
   onSelect,
 }: {
   party: Party
+  list: PartyListRole
   selected: boolean
   splitView: boolean
   onSelect: (partyId: string) => void
 }) {
   "use memo"
 
+  const contact =
+    list === "supplier" && party.contact_name
+      ? [party.contact_name, party.phone].filter(Boolean).join(" · ")
+      : [party.phone, party.email].filter(Boolean).join(" · ")
+  const otherRole = otherRoleLabel(party, list)
   const content = (
     <>
       <span className="min-w-0">
         <span className="block font-medium break-words">
           <bdi>{party.display_name}</bdi>
         </span>
-        <span className="mt-1 flex flex-wrap items-center gap-2">
-          <PartyRoleBadge party={party} />
-        </span>
+        {contact || otherRole ? (
+          <span className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            {contact ? (
+              <bdi dir="auto" className="min-w-0 break-all">
+                {contact}
+              </bdi>
+            ) : null}
+            {otherRole ? <Badge variant="outline">{otherRole}</Badge> : null}
+          </span>
+        ) : null}
       </span>
       <HugeiconsIcon
         icon={ArrowRight01Icon}
@@ -265,6 +277,7 @@ function PartyDirectoryRow({
       <Link
         to="/parties/$partyId"
         params={{ partyId: party.id }}
+        search={{ from: list }}
         aria-label={`Open ${party.display_name} — ${roleAndStatus}`}
         className={className}
       >
@@ -287,34 +300,38 @@ function PartyDirectoryRow({
 }
 
 function PartyDirectory({
+  role,
   rows,
   total,
   selectedPartyId,
   splitView,
   onSelect,
 }: {
+  role: PartyListRole
   rows: Party[]
   total: number
   selectedPartyId: string | null
   splitView: boolean
   onSelect: (partyId: string) => void
 }) {
+  const noun = role === "customer" ? "customer" : "supplier"
   const countLabel =
     rows.length === total
-      ? `${rows.length} ${rows.length === 1 ? "record" : "records"}`
-      : `${rows.length} of ${total} ${total === 1 ? "record" : "records"}`
+      ? `${rows.length} ${rows.length === 1 ? noun : `${noun}s`}`
+      : `${rows.length} of ${total} ${total === 1 ? noun : `${noun}s`}`
   return (
-    <section aria-label="Customers and suppliers" className="min-w-0">
+    <section aria-label={LIST_COPY[role].title} className="min-w-0">
       <header className="flex min-h-14 items-center border-b px-4">
-        <h2 className="font-heading text-base font-semibold">
+        <SectionTitle size="sm">
           <bdi>{countLabel}</bdi>
-        </h2>
+        </SectionTitle>
       </header>
       <ul className="divide-y">
         {rows.map((party) => (
           <li key={party.id}>
             <PartyDirectoryRow
               party={party}
+              list={role}
               selected={selectedPartyId === party.id}
               splitView={splitView}
               onSelect={onSelect}
@@ -384,7 +401,6 @@ function PartyStatementSection({
   onQueryChange: (value: string) => void
   headingLevel?: 2 | 3
 }) {
-  const Heading = headingLevel === 2 ? "h2" : "h3"
   const tokens = useMemo(() => tokenizeStatementQuery(query), [query])
   const visibleRows = useMemo(
     () => rows.filter((row) => matchesStatementRow(row, tokens)),
@@ -399,9 +415,7 @@ function PartyStatementSection({
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <div>
-        <Heading className="font-heading text-lg font-semibold tracking-tight">
-          {title}
-        </Heading>
+        <SectionTitle level={headingLevel}>{title}</SectionTitle>
         {rows.length ? (
           <p className="mt-1 text-sm text-foreground/65">{description}</p>
         ) : null}
@@ -609,15 +623,22 @@ function PartyStatementAccounts({
   )
 }
 
-function PartyBackLink({ compact = false }: { compact?: boolean }) {
+function PartyBackLink({
+  to,
+  compact = false,
+}: {
+  to: "/customers" | "/suppliers"
+  compact?: boolean
+}) {
+  const label = to === "/suppliers" ? "suppliers" : "customers"
   return (
     <Link
-      to="/parties"
+      to={to}
       className={buttonVariants({
         variant: "ghost",
         size: compact ? "icon" : "sm",
       })}
-      aria-label="Back to customers and suppliers"
+      aria-label={`Back to ${label}`}
     >
       <HugeiconsIcon
         icon={ArrowLeft01Icon}
@@ -625,7 +646,7 @@ function PartyBackLink({ compact = false }: { compact?: boolean }) {
         aria-hidden="true"
         className="rtl:rotate-180"
       />
-      {!compact ? "Back to list" : null}
+      {!compact ? `Back to ${label}` : null}
     </Link>
   )
 }
@@ -634,13 +655,20 @@ function PartyAccountPanel({
   party,
   books,
   presentation = "embedded",
+  list,
 }: {
   party: Party
   books: boolean
   presentation?: "embedded" | "page"
+  /** The list the profile was opened from. */
+  list?: PartyListRole
 }) {
   const queryClient = useQueryClient()
+  const newSale = useContext(NewSaleContext)
+  const isMobile = useIsMobile()
+  const backTo = partyListPath(party, list)
   const { user } = useAuth()
+  const canEdit = can(user, "party_write")
   const [editOpen, setEditOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const restore = useMutation({
@@ -671,44 +699,83 @@ function PartyAccountPanel({
   )
   const showCustomerAccount = party.is_customer || customerRows.length > 0
   const showSupplierAccount = party.is_supplier || supplierRows.length > 0
-  // Active customers can be invoiced or quoted straight from their profile.
+  // Active customers can be sold to, invoiced or quoted from their profile.
   const sellToParty = party.is_customer && party.is_active
   const canArchive = user?.role === "owner" && party.is_active
 
-  const actions = (
-    <div className="flex shrink-0 items-center gap-2">
+  // Opening a profile remembers it in the sidebar's Recent list; the More
+  // menu can also pin it. Both use the list it was opened from as the way back.
+  const navKind: NavMemoryKind =
+    list ?? (party.is_customer ? "customer" : "supplier")
+  const navEntry: NavMemoryEntry = {
+    href: `/parties/${party.id}?from=${navKind}`,
+    label: party.display_name,
+    kind: navKind,
+  }
+  useRecordRecent(navEntry)
+  const navMemory = useNavMemory()
+  const pinned = navMemory.isPinned(navEntry.href)
+
+  // Customer first: the sale opens with this customer already chosen. On a
+  // phone profile it sits under the name, where the header has no room.
+  const phonePage = presentation === "page" && isMobile
+  const newSaleButton =
+    sellToParty && newSale ? (
       <Button
         type="button"
-        variant="outline"
-        size={presentation === "page" ? "header-status" : "default"}
-        aria-label="Edit details"
-        onClick={() => setEditOpen(true)}
+        size={
+          presentation === "page" && !phonePage ? "header-status" : "default"
+        }
+        className={cn(phonePage && "w-full")}
+        aria-label={`New sale for ${party.display_name}`}
+        onClick={() => newSale.sellTo(party.id)}
       >
         <HugeiconsIcon
-          icon={PencilEdit01Icon}
+          icon={ShoppingCart01Icon}
           data-icon="inline-start"
           aria-hidden="true"
         />
-        <span className={cn(presentation === "page" && "hidden md:inline")}>
-          Edit details
-        </span>
+        New sale
       </Button>
-      {sellToParty || canArchive ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label="More actions"
-              />
-            }
-          >
-            <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {sellToParty ? (
+    ) : null
+
+  const actions = (
+    <div className="flex shrink-0 items-center gap-2">
+      {newSaleButton && !phonePage ? newSaleButton : null}
+      {canEdit ? (
+        <Button
+          type="button"
+          variant="outline"
+          size={presentation === "page" ? "header-status" : "default"}
+          aria-label="Edit details"
+          onClick={() => setEditOpen(true)}
+        >
+          <HugeiconsIcon
+            icon={PencilEdit01Icon}
+            data-icon="inline-start"
+            aria-hidden="true"
+          />
+          <span className={cn(presentation === "page" && "hidden md:inline")}>
+            Edit details
+          </span>
+        </Button>
+      ) : null}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label="More actions"
+            />
+          }
+        >
+          <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {sellToParty ? (
+            <>
               <DropdownMenuGroup>
                 <DropdownMenuItem
                   render={<Link {...newInvoiceLink(party.id)} />}
@@ -719,18 +786,32 @@ function PartyAccountPanel({
                   New quote
                 </DropdownMenuItem>
               </DropdownMenuGroup>
-            ) : null}
-            {sellToParty && canArchive ? <DropdownMenuSeparator /> : null}
-            {canArchive ? (
+              <DropdownMenuSeparator />
+            </>
+          ) : null}
+          <DropdownMenuGroup>
+            <DropdownMenuItem
+              onClick={() =>
+                pinned
+                  ? navMemory.unpin(navEntry.href)
+                  : navMemory.pin(navEntry)
+              }
+            >
+              {pinned ? "Unpin from sidebar" : "Pin to sidebar"}
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          {canArchive ? (
+            <>
+              <DropdownMenuSeparator />
               <DropdownMenuGroup>
                 <DropdownMenuItem onClick={() => setArchiveOpen(true)}>
                   Archive
                 </DropdownMenuItem>
               </DropdownMenuGroup>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
       {user?.role === "owner" && !party.is_active ? (
         <Button
           type="button"
@@ -749,30 +830,31 @@ function PartyAccountPanel({
       aria-label={`${party.display_name} account`}
       className={cn(
         "flex min-w-0 flex-col gap-6",
-        presentation === "embedded" && "p-5 lg:p-6"
+        presentation === "embedded" && "p-4 lg:p-6"
       )}
     >
       {presentation === "page" ? (
         <>
           <div className="hidden md:flex md:items-center">
-            <PartyBackLink />
+            <PartyBackLink to={backTo} />
           </div>
           <CenteredWorkspaceHeader
             title={<bdi>{party.display_name}</bdi>}
-            leading={<PartyBackLink compact />}
+            leading={<PartyBackLink to={backTo} compact />}
             trailing={actions}
           />
           <div className="flex flex-wrap items-center gap-3">
             <PartyRoleBadges party={party} />
             <PartyStatus active={party.is_active} />
           </div>
+          {phonePage ? newSaleButton : null}
         </>
       ) : (
         <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <h2 className="font-heading text-xl font-semibold tracking-tight sm:text-2xl">
+            <SectionTitle>
               <bdi>{party.display_name}</bdi>
-            </h2>
+            </SectionTitle>
             <div className="mt-2 flex flex-wrap items-center gap-3">
               <PartyRoleBadges party={party} />
               <PartyStatus active={party.is_active} />
@@ -920,8 +1002,10 @@ function PartyAccountPanel({
           <Alert>
             <AlertTitle>Account activity</AlertTitle>
             <AlertDescription>
-              Account documents are for the owner and accountant. Cashiers can
-              edit names, contact details and roles.
+              Account documents are for the owner and accountant.
+              {canEdit
+                ? " You can edit names, contact details and roles."
+                : null}
             </AlertDescription>
           </Alert>
         )}
@@ -967,19 +1051,62 @@ function PartyAccountPanel({
   )
 }
 
-export function PartiesListPage() {
+export type PartyListRole = "customer" | "supplier"
+
+const LIST_COPY: Record<
+  PartyListRole,
+  {
+    title: string
+    plural: string
+    add: string
+    searchPlaceholder: string
+    emptyDescription: string
+  }
+> = {
+  customer: {
+    title: "Customers",
+    plural: "customers",
+    add: "Add customer",
+    searchPlaceholder: "Search name, phone or email",
+    emptyDescription:
+      "Add the people and businesses you sell to. Start a sale from a customer or add them during the sale.",
+  },
+  supplier: {
+    title: "Suppliers",
+    plural: "suppliers",
+    add: "Add supplier",
+    searchPlaceholder: "Search name, contact, phone or email",
+    emptyDescription:
+      "Add the companies and people you buy stock from. Purchases can also add a supplier as you go.",
+  },
+}
+
+export function CustomersPage() {
+  return <PartyListPage role="customer" />
+}
+
+export function SuppliersPage() {
+  return <PartyListPage role="supplier" />
+}
+
+/**
+ * Customers and Suppliers are two lists over the same records: a shop that
+ * buys from a customer adds the supplier role to that record instead of a
+ * second copy, and it then appears on both lists.
+ */
+function PartyListPage({ role }: { role: PartyListRole }) {
+  const copy = LIST_COPY[role]
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
+  // Adding, editing and importing follow the per-person contacts permission
+  // (import stays with the books roles); customer groups are pricing.
+  const canAdd = can(user, "party_write")
+  const canImport = books && canAdd
+  const canManageGroups = books && can(user, "catalog_write")
   const splitView = useSplitView()
   const queryClient = useQueryClient()
   const parties = useQuery({ queryKey: keys.parties, queryFn: fetchParties })
-  const customerGroups = useQuery({
-    queryKey: keys.customerGroups,
-    queryFn: fetchCustomerGroups,
-    enabled: books,
-  })
   const [search, setSearch] = useState("")
-  const [roleFilter, setRoleFilter] = useState<PartyRoleFilter>("all")
   const [statusFilter, setStatusFilter] = useState<PartyStatusFilter>("active")
   const [selectedPartyId, setSelectedPartyId] = useState<string | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -987,27 +1114,29 @@ export function PartiesListPage() {
   const [importOpen, setImportOpen] = useState(false)
   const [formKey, setFormKey] = useState(0)
   const tokens = useMemo(() => tokenizeSearch(search), [search])
+  const inRole = useMemo(
+    () => (parties.data ?? []).filter((party) => matchesRole(party, role)),
+    [parties.data, role]
+  )
   const rows = useMemo(
     () =>
-      (parties.data ?? []).filter(
+      inRole.filter(
         (party) =>
           matchesPartySearch(party, tokens) &&
-          matchesRole(party, roleFilter) &&
           party.is_active === (statusFilter === "active")
       ),
-    [parties.data, tokens, roleFilter, statusFilter]
+    [inRole, tokens, statusFilter]
   )
   // Total is scoped to the current status tab, matching `filtered`, which
-  // only counts search and role as narrowing. Archived parties never inflate
-  // the active count (and vice versa).
+  // only counts search as narrowing. Archived records never inflate the
+  // active count (and vice versa).
   const total = useMemo(
     () =>
-      (parties.data ?? []).filter(
-        (party) => party.is_active === (statusFilter === "active")
-      ).length,
-    [parties.data, statusFilter]
+      inRole.filter((party) => party.is_active === (statusFilter === "active"))
+        .length,
+    [inRole, statusFilter]
   )
-  // An explicit selection resolves only that ID. When the selected party is
+  // An explicit selection resolves only that ID. When the selected record is
   // absent from the current results the reader stays unavailable instead of
   // falling back to another account. Only an untouched (null) selection
   // keeps the initial first-row default. The ID is retained so the original
@@ -1018,22 +1147,16 @@ export function PartiesListPage() {
       : (rows.find((party) => party.id === selectedPartyId) ?? null)
   const explicitPartyMissing =
     splitView && selectedPartyId !== null && selectedParty === null
-  const filtered = tokens.length > 0 || roleFilter !== "all"
+  const filtered = tokens.length > 0
 
   function openAdd() {
     setFormKey((value) => value + 1)
     setSheetOpen(true)
   }
 
-  const addButton = (
-    <Button type="button" onClick={openAdd}>
-      Add customer or supplier
-    </Button>
-  )
-
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      {books ? (
+      {canImport ? (
         <PartyImportSheet
           open={importOpen}
           onOpenChange={setImportOpen}
@@ -1043,10 +1166,10 @@ export function PartiesListPage() {
         />
       ) : null}
       <CenteredWorkspaceHeader
-        title="Customers & suppliers"
+        title={copy.title}
         leading={<SidebarTrigger className="size-11 shrink-0" />}
         trailing={
-          books ? (
+          canImport || (canManageGroups && role === "customer") ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -1062,106 +1185,91 @@ export function PartiesListPage() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuGroup>
-                  <DropdownMenuItem onClick={() => setImportOpen(true)}>
-                    Import CSV or Excel
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setCustomerGroupsOpen(true)}>
-                    Customer groups
-                  </DropdownMenuItem>
+                  {canImport ? (
+                    <DropdownMenuItem onClick={() => setImportOpen(true)}>
+                      Import CSV or Excel
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canManageGroups && role === "customer" ? (
+                    <DropdownMenuItem
+                      onClick={() => setCustomerGroupsOpen(true)}
+                    >
+                      Customer groups
+                    </DropdownMenuItem>
+                  ) : null}
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
           ) : undefined
         }
       />
-      <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-center">
-        <div className="flex min-w-0 items-center gap-3 xl:flex-1">
-          <Field className="min-w-0 flex-1">
-            <FieldLabel htmlFor="party-search" className="sr-only">
-              Search by name, contact, or address
-            </FieldLabel>
-            <SearchField
-              id="party-search"
-              value={search}
-              onValueChange={setSearch}
-              placeholder="Search names, contacts, addresses"
-              clearLabel="Clear search"
-            />
-          </Field>
-          <div className="shrink-0">{addButton}</div>
-        </div>
-        <div className="flex min-w-0 items-center gap-2 xl:shrink-0 xl:gap-3">
-          <Tabs
-            value={roleFilter}
-            className="min-w-0 flex-1 sm:flex-none"
-            onValueChange={(value) => setRoleFilter(value as PartyRoleFilter)}
-          >
-            <TabsList
-              aria-label="Filter by role"
-              className="w-full max-xl:h-11"
-            >
-              {ROLE_FILTERS.map((filter) => (
-                <TabsTrigger
-                  key={filter.value}
-                  value={filter.value}
-                  variant="role-filter"
-                >
-                  {filter.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-          <Tabs
-            value={statusFilter}
-            className="shrink-0"
-            onValueChange={(value) =>
-              setStatusFilter(value as PartyStatusFilter)
-            }
-          >
-            <TabsList aria-label="Filter by status" variant="status-filter">
-              {(["active", "inactive"] as const).map((status) => {
-                const active = status === "active"
-                const label = active ? "Active" : "Inactive"
-                return (
-                  <Tooltip key={status}>
-                    <TooltipTrigger
-                      render={
-                        <TabsTrigger
-                          value={status}
-                          aria-label={label}
-                          variant="status-filter"
-                        >
-                          <HugeiconsIcon
-                            icon={active ? UserCheck01Icon : UserBlock01Icon}
-                            aria-hidden="true"
-                            className={
-                              active ? "text-success" : "text-muted-foreground"
-                            }
-                          />
-                          <span className="hidden xl:inline">{label}</span>
-                        </TabsTrigger>
-                      }
-                    />
-                    <TooltipContent side="bottom">
-                      {label} parties
-                    </TooltipContent>
-                  </Tooltip>
-                )
-              })}
-            </TabsList>
-          </Tabs>
-        </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-3">
+        <Field className="min-w-0 basis-full sm:flex-1 sm:basis-0">
+          <FieldLabel htmlFor="party-search" className="sr-only">
+            Search {copy.plural}
+          </FieldLabel>
+          <SearchField
+            id="party-search"
+            value={search}
+            onValueChange={setSearch}
+            placeholder={copy.searchPlaceholder}
+            clearLabel="Clear search"
+          />
+        </Field>
+        <Tabs
+          value={statusFilter}
+          className="shrink-0"
+          onValueChange={(value) => setStatusFilter(value as PartyStatusFilter)}
+        >
+          <TabsList aria-label="Filter by status" variant="status-filter">
+            {(["active", "inactive"] as const).map((status) => {
+              const active = status === "active"
+              const label = active ? "Active" : "Inactive"
+              return (
+                <Tooltip key={status}>
+                  <TooltipTrigger
+                    render={
+                      <TabsTrigger
+                        value={status}
+                        aria-label={label}
+                        variant="status-filter"
+                      >
+                        <HugeiconsIcon
+                          icon={active ? UserCheck01Icon : UserBlock01Icon}
+                          aria-hidden="true"
+                          className={
+                            active ? "text-success" : "text-muted-foreground"
+                          }
+                        />
+                        <span className="hidden xl:inline">{label}</span>
+                      </TabsTrigger>
+                    }
+                  />
+                  <TooltipContent side="bottom">
+                    {label} {copy.plural}
+                  </TooltipContent>
+                </Tooltip>
+              )
+            })}
+          </TabsList>
+        </Tabs>
+        {canAdd ? (
+          <Button type="button" className="ms-auto shrink-0" onClick={openAdd}>
+            {copy.add}
+          </Button>
+        ) : null}
       </div>
       <QueryGate
         isPending={parties.isPending}
         error={parties.error}
         onRetry={() => void parties.refetch()}
         isRetrying={parties.isFetching}
-        recovery="Customers and suppliers could not be loaded. Check the connection and try again."
+        recovery={`${copy.title} could not be loaded. Check the connection and try again.`}
       >
         {rows.length ? (
           <RecordPanel className="xl:grid xl:grid-cols-[minmax(20rem,0.38fr)_minmax(0,0.62fr)]">
             <PartyDirectory
+              role={role}
               rows={rows}
               total={total}
               selectedPartyId={splitView ? (selectedParty?.id ?? null) : null}
@@ -1174,16 +1282,17 @@ export function PartiesListPage() {
                   key={selectedParty.id}
                   party={selectedParty}
                   books={books}
+                  list={role}
                 />
               </div>
             ) : explicitPartyMissing ? (
-              <div className="min-w-0 border-t p-5 lg:p-6 xl:border-s xl:border-t-0">
+              <div className="min-w-0 border-t p-4 lg:p-6 xl:border-s xl:border-t-0">
                 <Empty variant="compact">
                   <EmptyHeader>
                     <EmptyTitle>Selected account unavailable</EmptyTitle>
                     <EmptyDescription>
-                      This customer or supplier is no longer in the current
-                      results. Choose a listed record to view its account.
+                      This record is no longer in the current results. Choose a
+                      listed record to view its account.
                     </EmptyDescription>
                   </EmptyHeader>
                 </Empty>
@@ -1193,78 +1302,76 @@ export function PartiesListPage() {
         ) : (
           <Empty
             className="min-h-64"
-            kind={
-              (parties.data ?? []).length === 0 ? "nothing-yet" : "no-results"
-            }
+            kind={inRole.length === 0 ? "nothing-yet" : "no-results"}
           >
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <HugeiconsIcon icon={UserGroupIcon} aria-hidden="true" />
               </EmptyMedia>
               <EmptyTitle>
-                {(parties.data ?? []).length === 0
-                  ? "No customers or suppliers"
-                  : `No ${statusFilter} customers or suppliers found`}
+                {inRole.length === 0
+                  ? `No ${copy.plural} yet`
+                  : `No ${statusFilter} ${copy.plural} found`}
               </EmptyTitle>
               <EmptyDescription>
-                {(parties.data ?? []).length === 0
-                  ? "Add a customer or supplier. The same person or shop can be both."
-                  : "Try another name, contact, address, role, or status."}
+                {inRole.length === 0
+                  ? copy.emptyDescription
+                  : "Try another name, phone, email or status."}
               </EmptyDescription>
             </EmptyHeader>
-            {(parties.data ?? []).length > 0 ? (
-              <EmptyContent>
-                {filtered ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setSearch("")
-                      setRoleFilter("all")
-                      setStatusFilter("active")
-                    }}
-                  >
-                    Clear filters
+            <EmptyContent>
+              {inRole.length === 0 ? (
+                canAdd ? (
+                  <Button type="button" onClick={openAdd}>
+                    {copy.add}
                   </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() =>
-                      setStatusFilter((current) =>
-                        current === "active" ? "inactive" : "active"
-                      )
-                    }
-                  >
-                    Show {statusFilter === "active" ? "inactive" : "active"}{" "}
-                    parties
-                  </Button>
-                )}
-              </EmptyContent>
-            ) : null}
+                ) : null
+              ) : filtered ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setSearch("")
+                    setStatusFilter("active")
+                  }}
+                >
+                  Clear filters
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    setStatusFilter((current) =>
+                      current === "active" ? "inactive" : "active"
+                    )
+                  }
+                >
+                  Show {statusFilter === "active" ? "inactive" : "active"}{" "}
+                  {copy.plural}
+                </Button>
+              )}
+            </EmptyContent>
           </Empty>
         )}
       </QueryGate>
       <PartyCreateSheet
         key={formKey}
         open={sheetOpen}
+        onOpenChange={setSheetOpen}
+        kind={role}
         books={books}
-        customerGroups={customerGroups.data ?? []}
-        onOpenChange={(open) => {
-          setSheetOpen(open)
-          if (!open) setFormKey((value) => value + 1)
-        }}
-        onCreated={async (partyId) => {
-          void queryClient.invalidateQueries({ queryKey: keys.parties })
+        existingParties={parties.data ?? []}
+        onSelected={(partyId) => {
           setSearch("")
-          setRoleFilter("all")
           setStatusFilter("active")
           setSelectedPartyId(partyId)
-          setSheetOpen(false)
-          setFormKey((value) => value + 1)
+          toast.success(
+            role === "customer" ? "Customer saved." : "Supplier saved."
+          )
         }}
       />
-      {books ? (
+      {canManageGroups && role === "customer" ? (
         <CustomerGroupsSheet
           open={customerGroupsOpen}
           onOpenChange={setCustomerGroupsOpen}
@@ -1274,448 +1381,38 @@ export function PartiesListPage() {
   )
 }
 
-function PartyCreateSheet({
-  open,
-  onOpenChange,
-  onCreated,
-  books,
-  customerGroups,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onCreated: (partyId: string) => Promise<void>
-  books: boolean
-  customerGroups: CustomerGroup[]
-}) {
-  const businessAction = useBusinessAction()
-
-  const [error, setError] = useState<string | null>(null)
-  const [createdParty, setCreatedParty] = useState<{
-    id: string
-    name: string
-  } | null>(null)
-  const [customerGroupId, setCustomerGroupId] = useState("")
-  const [customerTerms, setCustomerTerms] = useState("")
-  const [supplierTerms, setSupplierTerms] = useState("")
-  const [phone, setPhone] = useState("")
-  const [email, setEmail] = useState("")
-  const [notes, setNotes] = useState("")
-  const nameInputRef = useRef<HTMLInputElement>(null)
-  const savedHeadingRef = useRef<HTMLHeadingElement>(null)
-  useEffect(() => {
-    if (!createdParty) return
-    const timer = window.setTimeout(() => savedHeadingRef.current?.focus(), 0)
-    return () => window.clearTimeout(timer)
-  }, [createdParty])
-  const [entityType, setEntityType] = useState<PartyEntityType>("person")
-  const [commercialProfile, setCommercialProfile] = useState(emptyPartyProfile)
-  const commercialErrors = partyProfileErrors(commercialProfile)
-  const parsedCustomerTerms = parseTermsDays(customerTerms)
-  const parsedSupplierTerms = parseTermsDays(supplierTerms)
-  // Contact, group, pricing and terms live behind "More details": collapsed
-  // until one holds a value or an error names it.
-  const detailsHaveValue =
-    phone.trim() !== "" ||
-    email.trim() !== "" ||
-    notes.trim() !== "" ||
-    customerGroupId !== "" ||
-    customerTerms.trim() !== "" ||
-    supplierTerms.trim() !== "" ||
-    Object.values(commercialProfile).some((value) => value.trim() !== "")
-  const detailsHaveError =
-    !parsedCustomerTerms.valid ||
-    !parsedSupplierTerms.valid ||
-    Object.keys(commercialErrors).length > 0
-  const [detailsOpen, setDetailsOpen] = useState(false)
-  const detailsExpanded = detailsOpen || detailsHaveValue || detailsHaveError
-  const detailsNeedLatch = detailsHaveValue || detailsHaveError
-  /* oxlint-disable react/set-state-in-effect -- latch More details open once a value or error reveals it */
-  useEffect(() => {
-    if (detailsNeedLatch) setDetailsOpen(true)
-  }, [detailsNeedLatch])
-  /* oxlint-enable react/set-state-in-effect */
-  const form = useForm({
-    defaultValues: {
-      display_name: "",
-      is_customer: true,
-      is_supplier: false,
-    },
-    onSubmit: async ({ value }) => {
-      setError(null)
-      if (Object.keys(commercialErrors).length) return
-      try {
-        const created = await businessAction(() =>
-          createParty(
-            buildCreatePartyPayload({
-              displayName: value.display_name,
-              entityType,
-              isCustomer: value.is_customer,
-              isSupplier: value.is_supplier,
-              phone,
-              email,
-              notes,
-              profile: commercialProfile,
-              books,
-              customerGroupId,
-              customerTermsDays: parsedCustomerTerms.value,
-              supplierTermsDays: parsedSupplierTerms.value,
-            })
-          )
-        )
-        setCreatedParty({ id: created.id, name: value.display_name.trim() })
-      } catch (err) {
-        setError(errorMessage(err))
-      }
-    },
-  })
-
-  function addAnother() {
-    form.reset()
-    setEntityType("person")
-    setCommercialProfile(emptyPartyProfile)
-    setCustomerGroupId("")
-    setCustomerTerms("")
-    setSupplierTerms("")
-    setPhone("")
-    setEmail("")
-    setNotes("")
-    setError(null)
-    setCreatedParty(null)
-  }
-
-  return (
-    <FormSheet
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Add customer or supplier"
-      initialFocusRef={nameInputRef}
-      dirty={
-        entityType !== "person" ||
-        form.state.values.display_name.trim() !== "" ||
-        !form.state.values.is_customer ||
-        form.state.values.is_supplier ||
-        customerGroupId !== "" ||
-        customerTerms !== "" ||
-        supplierTerms !== "" ||
-        phone !== "" ||
-        email !== "" ||
-        notes !== "" ||
-        Object.values(commercialProfile).some(Boolean)
-      }
-      pending={form.state.isSubmitting}
-      footer={
-        createdParty ? null : (
-          <form.Subscribe
-            selector={(state) =>
-              [
-                state.values.is_customer,
-                state.values.is_supplier,
-                state.isSubmitting,
-              ] as const
-            }
-          >
-            {([isCustomer, isSupplier, isSubmitting]) => (
-              <Button
-                type="submit"
-                disabled={
-                  isSubmitting ||
-                  (!isCustomer && !isSupplier) ||
-                  !parsedCustomerTerms.valid ||
-                  !parsedSupplierTerms.valid ||
-                  Object.keys(commercialErrors).length > 0
-                }
-              >
-                {isSubmitting ? "Saving…" : "Save"}
-              </Button>
-            )}
-          </form.Subscribe>
-        )
-      }
-      form={{
-        onSubmit: (event) => {
-          event.preventDefault()
-          void form.handleSubmit()
-        },
-      }}
-    >
-      {createdParty ? (
-        <section
-          aria-labelledby="party-saved-title"
-          className="flex flex-col gap-4"
-        >
-          <div>
-            <h2
-              id="party-saved-title"
-              ref={savedHeadingRef}
-              tabIndex={-1}
-              className="font-heading text-lg font-semibold outline-none"
-            >
-              {createdParty.name} saved
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              They can now be chosen in sales, purchases and documents.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              onClick={() => void onCreated(createdParty.id)}
-            >
-              View details
-            </Button>
-            <Button type="button" variant="outline" onClick={addAnother}>
-              Add another
-            </Button>
-          </div>
-        </section>
-      ) : (
-        <FieldGroup density="comfortable">
-          <PartyEntityFields
-            idPrefix="party"
-            value={entityType}
-            onChange={setEntityType}
-            disabled={form.state.isSubmitting}
-          />
-          <form.Field
-            name="display_name"
-            validators={{
-              onSubmit: ({ value }) =>
-                requiredTrimmed(value, partyNameLabel(entityType)),
-            }}
-          >
-            {(field) => (
-              <Field
-                data-invalid={field.state.meta.errors.length > 0 || undefined}
-              >
-                <FieldLabel htmlFor="party-name">
-                  {partyNameLabel(entityType)}
-                </FieldLabel>
-                <Input
-                  ref={nameInputRef}
-                  id="party-name"
-                  aria-invalid={field.state.meta.errors.length > 0}
-                  value={field.state.value}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                />
-                <FieldError errors={toFieldErrors(field.state.meta.errors)} />
-              </Field>
-            )}
-          </form.Field>
-          <FieldSet aria-describedby="party-role-error" density="compact">
-            <FieldLegend variant="label">Roles</FieldLegend>
-            <form.Field name="is_customer">
-              {(field) => (
-                <Field orientation="horizontal">
-                  <Checkbox
-                    id="party-customer"
-                    checked={field.state.value}
-                    onCheckedChange={(checked) =>
-                      field.handleChange(checked === true)
-                    }
-                  />
-                  <FieldLabel htmlFor="party-customer">Customer</FieldLabel>
-                </Field>
-              )}
-            </form.Field>
-            <form.Field name="is_supplier">
-              {(field) => (
-                <Field orientation="horizontal">
-                  <Checkbox
-                    id="party-supplier"
-                    checked={field.state.value}
-                    onCheckedChange={(checked) =>
-                      field.handleChange(checked === true)
-                    }
-                  />
-                  <FieldLabel htmlFor="party-supplier">Supplier</FieldLabel>
-                </Field>
-              )}
-            </form.Field>
-            <form.Subscribe
-              selector={(state) =>
-                [state.values.is_customer, state.values.is_supplier] as const
-              }
-            >
-              {([isCustomer, isSupplier]) =>
-                !isCustomer && !isSupplier ? (
-                  <p
-                    id="party-role-error"
-                    role="alert"
-                    className="text-sm text-destructive"
-                  >
-                    Choose Customer, Supplier, or both.
-                  </p>
-                ) : null
-              }
-            </form.Subscribe>
-          </FieldSet>
-          <Collapsible open={detailsExpanded} onOpenChange={setDetailsOpen}>
-            <CollapsibleTrigger
-              render={<Button type="button" variant="ghost" size="sm" />}
-            >
-              More details
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <FieldGroup density="comfortable">
-                <PartyProfileFields
-                  entityType={entityType}
-                  disabled={form.state.isSubmitting}
-                  idPrefix="party-profile"
-                  value={commercialProfile}
-                  onChange={setCommercialProfile}
-                />
-                <FieldSet density="form">
-                  <FieldLegend variant="label">Contact</FieldLegend>
-                  <Field>
-                    <FieldLabel htmlFor="party-phone">Phone</FieldLabel>
-                    <Input
-                      id="party-phone"
-                      type="tel"
-                      autoComplete="tel"
-                      value={phone}
-                      maxLength={32}
-                      onChange={(event) => setPhone(event.target.value)}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="party-email">Email</FieldLabel>
-                    <Input
-                      id="party-email"
-                      type="email"
-                      autoComplete="email"
-                      value={email}
-                      maxLength={254}
-                      onChange={(event) => setEmail(event.target.value)}
-                    />
-                  </Field>
-                </FieldSet>
-                <Field>
-                  <FieldLabel htmlFor="party-notes">Internal note</FieldLabel>
-                  <Textarea
-                    id="party-notes"
-                    value={notes}
-                    maxLength={2000}
-                    onChange={(event) => setNotes(event.target.value)}
-                  />
-                </Field>
-                {books ? (
-                  <FieldSet density="form">
-                    <FieldLegend variant="label">
-                      Pricing and payment terms
-                    </FieldLegend>
-                    <form.Subscribe
-                      selector={(state) => state.values.is_customer}
-                    >
-                      {(isCustomer) =>
-                        isCustomer ? (
-                          <>
-                            <Field>
-                              <FieldLabel htmlFor="party-customer-group">
-                                Customer group
-                              </FieldLabel>
-                              <AppSelect
-                                id="party-customer-group"
-                                value={customerGroupId}
-                                onChange={setCustomerGroupId}
-                                placeholder="Default or base price"
-                                clearLabel="Default or base price"
-                                options={customerGroups
-                                  .filter((group) => group.is_active)
-                                  .map((group) => ({
-                                    value: group.id,
-                                    label: group.name,
-                                  }))}
-                              />
-                            </Field>
-                            <Field
-                              data-invalid={
-                                !parsedCustomerTerms.valid || undefined
-                              }
-                            >
-                              <FieldLabel htmlFor="party-customer-terms">
-                                Customer terms override (days)
-                              </FieldLabel>
-                              <Input
-                                id="party-customer-terms"
-                                value={customerTerms}
-                                onChange={(event) =>
-                                  setCustomerTerms(event.target.value)
-                                }
-                                inputMode="numeric"
-                                placeholder="Inherit group"
-                                aria-invalid={!parsedCustomerTerms.valid}
-                              />
-                            </Field>
-                          </>
-                        ) : null
-                      }
-                    </form.Subscribe>
-                    <form.Subscribe
-                      selector={(state) => state.values.is_supplier}
-                    >
-                      {(isSupplier) =>
-                        isSupplier ? (
-                          <Field
-                            data-invalid={
-                              !parsedSupplierTerms.valid || undefined
-                            }
-                          >
-                            <FieldLabel htmlFor="party-supplier-terms">
-                              Supplier payment terms (days)
-                            </FieldLabel>
-                            <Input
-                              id="party-supplier-terms"
-                              value={supplierTerms}
-                              onChange={(event) =>
-                                setSupplierTerms(event.target.value)
-                              }
-                              inputMode="numeric"
-                              placeholder="Due immediately"
-                              aria-invalid={!parsedSupplierTerms.valid}
-                            />
-                          </Field>
-                        ) : null
-                      }
-                    </form.Subscribe>
-                  </FieldSet>
-                ) : null}
-              </FieldGroup>
-            </CollapsibleContent>
-          </Collapsible>
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
-        </FieldGroup>
-      )}
-    </FormSheet>
-  )
-}
-
 export function PartyDetailPage() {
   const { partyId } = useParams({ from: "/_app/parties/$partyId" })
-  return <PartyDetailView partyId={partyId} />
+  const { from } = useSearch({ from: "/_app/parties/$partyId" })
+  return <PartyDetailView partyId={partyId} from={from} />
 }
 
-export function PartyDetailView({ partyId }: { partyId: string }) {
+export function PartyDetailView({
+  partyId,
+  from,
+}: {
+  partyId: string
+  /** The list the profile was opened from, for the way back. */
+  from?: PartyListRole
+}) {
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
   const party = useQuery({
     queryKey: keys.party(partyId),
     queryFn: () => fetchParty(partyId),
   })
+  const backTo = partyListPath(party.data ?? null, from)
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {!party.data ? (
         <>
           <div className="hidden md:flex md:items-center">
-            <PartyBackLink />
+            <PartyBackLink to={backTo} />
           </div>
           <CenteredWorkspaceHeader
-            title="Customers & suppliers"
-            leading={<PartyBackLink compact />}
+            title={backTo === "/suppliers" ? "Suppliers" : "Customers"}
+            leading={<PartyBackLink to={backTo} compact />}
           />
         </>
       ) : null}
@@ -1724,7 +1421,7 @@ export function PartyDetailView({ partyId }: { partyId: string }) {
         error={party.error}
         onRetry={() => void party.refetch()}
         isRetrying={party.isFetching}
-        recovery="This customer or supplier could not be loaded. Check the connection and try again."
+        recovery="This record could not be loaded. Check the connection and try again."
       >
         {party.data ? (
           <div className="min-w-0">
@@ -1733,6 +1430,7 @@ export function PartyDetailView({ partyId }: { partyId: string }) {
               party={party.data}
               books={books}
               presentation="page"
+              list={from}
             />
           </div>
         ) : null}
@@ -1881,6 +1579,7 @@ function PartyEditSheet({
       <FieldGroup density="comfortable">
         <PartyEntityFields
           idPrefix="edit-party"
+          partyLabel={isSupplier && !isCustomer ? "supplier" : "buyer"}
           value={entityType}
           onChange={setEntityType}
           disabled={save.isPending}

@@ -38,6 +38,7 @@ pub(crate) mod quote_approval;
 mod reorder;
 mod sales_work;
 mod settings;
+mod staff_permissions;
 mod stocktakes;
 mod users;
 
@@ -81,6 +82,10 @@ pub(crate) fn router_with_document_dependencies(
             "/api/business/members/{id}",
             patch(business_access::patch_member),
         )
+        .route(
+            "/api/business/staff/{id}/permissions",
+            put(staff_permissions::replace),
+        )
         .route("/api/business/leave", post(business_access::leave))
         .route("/api/business/invitations", post(business_access::invite))
         .route(
@@ -103,6 +108,7 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/auth/businesses", get(auth::list_businesses))
         .route("/api/auth/switch", post(auth::switch_business_route))
         .route("/api/auth/password-change", post(auth::password_change))
+        .route("/api/auth/profile", patch(auth::profile_update))
         .route("/api/auth/signup", post(auth::signup))
         .route("/api/auth/signup/resend", post(auth::resend_setup))
         .route("/api/auth/setup/approve", post(auth::setup_approve))
@@ -230,6 +236,7 @@ pub(crate) fn router_with_document_dependencies(
             "/api/variants/{id}/suppliers",
             get(catalog::list_variant_suppliers),
         )
+        .route("/api/variants/{id}/stock", get(catalog::get_variant_stock))
         .route(
             "/api/variants/{id}/base-unit",
             patch(catalog::assign_variant_base_unit),

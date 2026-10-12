@@ -71,7 +71,7 @@ Historical sale prices are recorded with `source_type: "historical_explicit"`; t
 ```
 
 - `earliest_transaction_date` is the cursor watermark (`last_date`); `null` means no economic history yet.
-- `can_post_historical` comes from the server role (owner/accountant), never a client field.
+- `can_post_historical` comes from the person's effective `backdate` permission on the server (owner and accountant by default; a cashier only when the owner grants it), never a client field.
 - The UI bounds a selectable date to the inclusive intersection of the open period, the watermark and server `today`. It never computes Qatar today from the browser clock and refreshes readiness after a posting or business switch.
 
 ## Admission, cursor and lock order

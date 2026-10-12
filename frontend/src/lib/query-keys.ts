@@ -46,6 +46,8 @@ export const keys = {
   },
   stockMovements: (filters: Record<string, string | number | undefined>) =>
     businessQueryKey(["inventory", "stock-movements", filters] as const),
+  variantStock: (id: string) =>
+    businessQueryKey(["inventory", "variant-stock", id] as const),
   get stocktakes() {
     return businessQueryKey(["inventory", "stocktakes"] as const)
   },

@@ -57,14 +57,29 @@ pub struct AuthUser {
     /// control-plane directory. Never a global default: missing context is
     /// represented by failing before an `AuthUser` exists.
     pub tenant: crate::tenancy::TenantSelection,
+    /// Per-person permission adjustments loaded with the session read
+    /// (migration 0083). Owners ignore them; see `Capability::effective`.
+    pub permission_overrides: Vec<crate::auth::capabilities::PermissionOverride>,
 }
 
 impl AuthUser {
+    /// Effective permission: role default adjusted by this person's stored
+    /// adjustments. Never widens role-based visibility (cost, profit and
+    /// document-kind redaction still key off `role`).
+    pub fn can(&self, capability: crate::auth::capabilities::Capability) -> bool {
+        capability.effective(self.role, &self.permission_overrides)
+    }
+
+    /// Effective capability list for `/api/auth/me`, login and switch.
+    pub fn capabilities(&self) -> Vec<crate::auth::capabilities::Capability> {
+        crate::auth::capabilities::Capability::effective_for(self.role, &self.permission_overrides)
+    }
+
     pub fn require_capability(
         &self,
         capability: crate::auth::capabilities::Capability,
     ) -> Result<(), AppError> {
-        if capability.allowed(self.role) {
+        if self.can(capability) {
             Ok(())
         } else {
             Err(AppError::forbidden())
@@ -101,6 +116,18 @@ impl AuthUser {
     }
 }
 
+/// (session, csrf, user, username, role, touch_due, override keys, allowed).
+type LegacySessionRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    bool,
+    Vec<String>,
+    Vec<bool>,
+);
+
 struct SessionRow {
     session_id: String,
     csrf_token: String,
@@ -116,9 +143,13 @@ pub async fn load_user_from_cookie(pool: &PgPool, jar: &CookieJar) -> Result<Aut
         .filter(|value| !value.is_empty())
         .ok_or_else(AppError::unauthenticated)?;
     let token_hash = hash_token(&token);
-    let row = sqlx::query_as::<_, (String, String, String, String, String, bool)>(
+    let row = sqlx::query_as::<_, LegacySessionRow>(
         "SELECT s.id, s.csrf_token, u.id, u.username, u.role,
-                (s.last_seen_at <= now() - interval '1 minute') AS touch_due
+                (s.last_seen_at <= now() - interval '1 minute') AS touch_due,
+                ARRAY(SELECT o.permission FROM staff_permission_overrides o
+                      WHERE o.user_id = u.id ORDER BY o.permission) AS override_keys,
+                ARRAY(SELECT o.allowed FROM staff_permission_overrides o
+                      WHERE o.user_id = u.id ORDER BY o.permission) AS override_allowed
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1
@@ -131,6 +162,7 @@ pub async fn load_user_from_cookie(pool: &PgPool, jar: &CookieJar) -> Result<Aut
     .await?
     .ok_or_else(AppError::unauthenticated)?;
     let touch_due = row.5;
+    let permission_overrides = crate::auth::capabilities::parse_overrides(row.6, row.7);
     let session = SessionRow {
         session_id: row.0,
         csrf_token: row.1,
@@ -158,6 +190,7 @@ pub async fn load_user_from_cookie(pool: &PgPool, jar: &CookieJar) -> Result<Aut
         identity_id: None,
         business_id: None,
         tenant: crate::tenancy::TenantSelection::Legacy,
+        permission_overrides,
     })
 }
 
@@ -296,15 +329,24 @@ async fn load_managed_user(state: &AppState, jar: &CookieJar) -> Result<AuthUser
     let lease = state.tenants.acquire(control, &base, &business_id).await?;
     let (meta, _role) = crate::tenancy::load_managed_session(control, &lease, &token_hash).await?;
     let domain_role = crate::tenancy::CanonicalRole::parse(meta.canonical_role.as_str())?;
-    // Actor display identity comes from the local projection row.
-    let actor: Option<(String, String)> =
-        sqlx::query_as("SELECT id, username FROM users WHERE id = $1")
-            .bind(&meta.actor_user_id)
-            .fetch_optional(lease.pool())
-            .await?;
-    let Some((actor_id, username)) = actor else {
+    // Actor display identity and per-person permission adjustments come
+    // from the local projection row.
+    let actor: Option<(String, String, Vec<String>, Vec<bool>)> = sqlx::query_as(
+        "SELECT u.id, u.username,
+                ARRAY(SELECT o.permission FROM staff_permission_overrides o
+                      WHERE o.user_id = u.id ORDER BY o.permission),
+                ARRAY(SELECT o.allowed FROM staff_permission_overrides o
+                      WHERE o.user_id = u.id ORDER BY o.permission)
+         FROM users u WHERE u.id = $1",
+    )
+    .bind(&meta.actor_user_id)
+    .fetch_optional(lease.pool())
+    .await?;
+    let Some((actor_id, username, override_keys, override_allowed)) = actor else {
         return Err(AppError::unauthenticated());
     };
+    let permission_overrides =
+        crate::auth::capabilities::parse_overrides(override_keys, override_allowed);
     // CSRF token authority is the directory row (already rechecked inside
     // load_managed_session); reload it for the response binding.
     let csrf: Option<String> =
@@ -325,6 +367,7 @@ async fn load_managed_user(state: &AppState, jar: &CookieJar) -> Result<AuthUser
         identity_id: Some(managed_identity),
         business_id: Some(managed_business),
         tenant: crate::tenancy::TenantSelection::Managed(Box::new(context)),
+        permission_overrides,
     })
 }
 

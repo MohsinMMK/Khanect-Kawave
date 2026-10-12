@@ -9,22 +9,29 @@ import {
 } from "@tanstack/react-router"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it, vi } from "vite-plus/test"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { AuthUser, DocumentView } from "@/lib/types"
+import { roleCapabilities } from "@/test/permission-fixtures"
 import { DocumentDeliveryPanel } from "./document-delivery-panel"
 import { DocumentPage } from "./document-page"
 
+const OWNER = {
+  id: "owner-1",
+  username: "owner",
+  role: "owner",
+  capabilities: [],
+} as unknown as AuthUser
+
+const authMock = vi.hoisted(() => ({ user: null as AuthUser | null }))
+
 vi.mock("@/lib/auth", () => ({
-  useAuth: () => ({
-    user: {
-      id: "owner-1",
-      username: "owner",
-      role: "owner",
-      capabilities: [],
-    } as unknown as AuthUser,
-  }),
+  useAuth: () => ({ user: authMock.user ?? OWNER }),
 }))
+
+afterEach(() => {
+  authMock.user = null
+})
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -126,6 +133,43 @@ describe("DocumentPage reverse action", () => {
       await screen.findByRole("button", { name: "More document actions" })
     )
     await screen.findByRole("menuitem", { name: "View customer or supplier" })
+    expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
+  })
+
+  it("follows the per-person reverse permission", async () => {
+    const user = userEvent.setup()
+    authMock.user = {
+      id: "acct-1",
+      username: "acct",
+      role: "accountant",
+      capabilities: roleCapabilities("accountant"),
+    }
+    renderDocument()
+    await screen.findByRole("heading", { name: "PO-1" })
+    await user.click(
+      await screen.findByRole("button", { name: "More document actions" })
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "Undo" })
+    ).toBeInTheDocument()
+  })
+
+  it("is not offered without the reverse permission", async () => {
+    const user = userEvent.setup()
+    authMock.user = {
+      id: "acct-1",
+      username: "acct",
+      role: "accountant",
+      capabilities: roleCapabilities("accountant", { document_reverse: false }),
+    }
+    renderDocument()
+    await screen.findByRole("heading", { name: "PO-1" })
+    await user.click(
+      await screen.findByRole("button", { name: "More document actions" })
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "No additional actions" })
+    ).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
   })
 })

@@ -6,6 +6,7 @@ import { toast } from "sonner"
 
 import { QueryGate } from "@/components/query-state"
 import { RecordsTable } from "@/components/records-table"
+import { SectionTitle } from "@/components/workspace-heading"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -65,7 +66,7 @@ export function AccountsPanel({
       {creating ? (
         <section className="grid gap-3 sm:grid-cols-2">
           <header className="flex flex-col gap-1 sm:col-span-full">
-            <h2 className="font-heading text-lg font-semibold">New account</h2>
+            <SectionTitle>New account</SectionTitle>
             <p className="text-sm text-muted-foreground">
               New accounts can be used in manual journals. System control
               accounts are managed automatically.

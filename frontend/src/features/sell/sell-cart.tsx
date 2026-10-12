@@ -8,8 +8,10 @@ import {
   SmartPhone01Icon,
 } from "@hugeicons/core-free-icons"
 
+import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { Badge } from "@/components/ui/badge"
+import { RecordPanel } from "@/components/ui/record-panel"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -282,11 +284,14 @@ export const SellCart = memo(function SellCart({
     >
       <ul aria-label="Cart items" className="flex flex-col gap-2">
         {lines.map((line) => (
-          <li
+          <RecordPanel
             key={line.key}
-            className="sell-cart-line grid min-w-0 grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-lg bg-muted/40 px-3 py-4 sm:grid-cols-[3rem_minmax(0,1fr)_auto]"
+            variant="muted"
+            padding="sm"
+            render={<li />}
+            className="sell-cart-line grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[3rem_minmax(0,1fr)_auto]"
           >
-            <div className="flex size-8 items-center justify-center rounded-lg bg-muted sm:size-12">
+            <IconTile size="lg" className="size-8 text-foreground sm:size-12">
               <HugeiconsIcon
                 icon={
                   line.kind === "device"
@@ -299,9 +304,9 @@ export const SellCart = memo(function SellCart({
                 strokeWidth={1.6}
                 aria-hidden="true"
               />
-            </div>
+            </IconTile>
             <div className="min-w-0">
-              <p className="text-sm font-semibold break-words sm:text-base">
+              <p className="text-sm font-medium break-words sm:text-base">
                 {line.label}
               </p>
               {line.attention ? (
@@ -396,7 +401,7 @@ export const SellCart = memo(function SellCart({
                     : "1"}
                 </span>
               </span>
-              <span className="font-semibold sm:text-base">
+              <span className="font-medium sm:text-base">
                 {lineAmount(line) ? (
                   <MoneyText value={lineAmount(line) ?? "0.00"} />
                 ) : (
@@ -474,7 +479,7 @@ export const SellCart = memo(function SellCart({
                 </div>
               </FieldGroup>
             ) : null}
-          </li>
+          </RecordPanel>
         ))}
       </ul>
     </section>

@@ -1,4 +1,5 @@
 import { MoneyText } from "@/components/money-text"
+import { SectionTitle } from "@/components/workspace-heading"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -39,9 +40,9 @@ export function StatementTable({
 }) {
   return (
     <section className="border-t pt-4 first:border-t-0 first:pt-0">
-      <h3 className="mb-2 font-heading text-sm font-semibold text-muted-foreground">
+      <SectionTitle level={3} size="sm" className="mb-2">
         {title}
-      </h3>
+      </SectionTitle>
       {rows.length === 0 ? (
         <p className="py-3 text-sm text-muted-foreground">No balances yet.</p>
       ) : (

@@ -40,7 +40,9 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { fetchDocumentPage } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
 import type { DocumentActionGroup } from "@/lib/document-actions"
+import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
 import type { DocumentPage, DocumentSummary } from "@/lib/types"
 import {
@@ -102,6 +104,9 @@ export function InvoicesPage({
   onSearchChange: (patch: Partial<InvoicesSearch>) => void
 }) {
   const { openSale, warmSale } = useNewSale()
+  const { user } = useAuth()
+  // A `returnFor` link opens the return only for people who may take returns.
+  const canReturn = can(user, "sale_return")
   const tab = invoiceRegisterTab(search)
 
   const urlQuery = search.q ?? ""
@@ -187,7 +192,7 @@ export function InvoicesPage({
   )
 
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-6">
       <CenteredWorkspaceHeader
         title="Invoices"
         leading={<SidebarTrigger className="relative z-10 size-11 shrink-0" />}
@@ -249,7 +254,7 @@ export function InvoicesPage({
         toolbar={toolbar}
       />
       <SaleReturnSheet
-        originalId={search.returnFor}
+        originalId={canReturn ? search.returnFor : undefined}
         onClose={() => onSearchChange({ returnFor: undefined })}
       />
     </div>
@@ -343,10 +348,15 @@ function RegisterList({
   const filtered = Boolean(settledSearch || search.date || payment)
   const noun = invoices ? "invoices" : "returns"
 
+  const { user } = useAuth()
+  const canReturn = can(user, "sale_return")
   const columns = useMemo(
     () =>
-      registerColumns(invoices, (row) => onSearchChange({ returnFor: row.id })),
-    [invoices, onSearchChange]
+      registerColumns(
+        invoices,
+        canReturn ? (row) => onSearchChange({ returnFor: row.id }) : null
+      ),
+    [invoices, canReturn, onSearchChange]
   )
 
   let content: ReactNode
@@ -484,7 +494,8 @@ function startReturnReason(row: DocumentSummary): string | undefined {
 function rowActions(
   row: DocumentSummary,
   invoices: boolean,
-  onStartReturn: (row: DocumentSummary) => void
+  /** Null when the person may not take returns; the action is then hidden. */
+  onStartReturn: ((row: DocumentSummary) => void) | null
 ): DocumentActionGroup[] {
   const noun = invoices ? "invoice" : "return"
   const returnReason = startReturnReason(row)
@@ -500,14 +511,16 @@ function rowActions(
           ),
         },
         ...(invoices
-          ? [
-              {
-                id: "start-return",
-                label: "Start return",
-                disabledReason: returnReason,
-                onSelect: () => onStartReturn(row),
-              },
-            ]
+          ? onStartReturn
+            ? [
+                {
+                  id: "start-return",
+                  label: "Start return",
+                  disabledReason: returnReason,
+                  onSelect: () => onStartReturn(row),
+                },
+              ]
+            : []
           : row.originating_document_id
             ? [
                 {
@@ -539,7 +552,7 @@ function rowActions(
 
 function registerColumns(
   invoices: boolean,
-  onStartReturn: (row: DocumentSummary) => void
+  onStartReturn: ((row: DocumentSummary) => void) | null
 ): RecordsTableColumn<DocumentSummary>[] {
   const reversed = (row: DocumentSummary) =>
     row.reversed || row.status === "reversed"
@@ -549,7 +562,7 @@ function registerColumns(
       header: invoices ? "Invoice" : "Return",
       wrap: true,
       cell: (row) => (
-        <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex min-w-0 flex-col gap-1">
           <Link
             to="/documents/$documentId"
             params={{ documentId: row.id }}

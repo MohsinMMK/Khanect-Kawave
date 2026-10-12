@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 
 use crate::AppState;
+use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::pricing::{
     CustomerGroup, CustomerGroupWrite, ItemPricingView, ItemPricingWrite, PriceGroup,
@@ -34,8 +35,11 @@ fn read(user: &AuthUser) -> Result<(), AppError> {
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])
 }
 
+/// Books role plus the per-person `catalog_write` permission ("Add and
+/// edit items and prices").
 fn write(user: &AuthUser) -> Result<(), AppError> {
-    user.require_role(&[Role::Owner, Role::Accountant])
+    user.require_role(&[Role::Owner, Role::Accountant])?;
+    user.require_capability(Capability::CatalogWrite)
 }
 
 pub async fn price_groups(

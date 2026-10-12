@@ -48,7 +48,11 @@ function FieldLegend({
 
 type FieldGroupProps = React.ComponentProps<"div"> & {
   density?: "default" | "compact" | "comfortable" | "form" | "form-compact"
-  layout?: "stack" | "responsive-two-column"
+  /**
+   * `rows`: Settings rows, divided by hairlines with no gap; each `Field`
+   * row pads its own block space.
+   */
+  layout?: "stack" | "responsive-two-column" | "rows"
 }
 
 function FieldGroup({
@@ -69,6 +73,8 @@ function FieldGroup({
         density === "form" && "gap-4 md:gap-6",
         density === "form-compact" && "gap-4 md:gap-5",
         layout === "responsive-two-column" && "grid sm:grid-cols-2",
+        layout === "rows" &&
+          "gap-0 divide-y divide-border border-y border-border *:data-[slot=field]:py-4",
         className
       )}
       {...props}
@@ -133,6 +139,19 @@ function FieldLabel({
       className={cn(
         "group/field-label peer/field-label flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50 has-data-checked:bg-input/30 has-[>[data-slot=field]]:rounded-2xl has-[>[data-slot=field]]:border has-[>[data-slot=field]]:not-has-[:disabled,[data-disabled]]:hover:bg-input/40 has-[>[data-slot=field]]:has-[:focus-visible]:border-ring has-[>[data-slot=field]]:has-[:focus-visible]:ring-3 has-[>[data-slot=field]]:has-[:focus-visible]:ring-ring/50 *:data-[slot=field]:p-4",
         "has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+function FieldTitle({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="field-label"
+      className={cn(
+        "flex w-fit items-center gap-2 text-sm leading-snug font-medium group-data-[disabled=true]/field:opacity-50",
         className
       )}
       {...props}
@@ -210,6 +229,7 @@ export {
   Field,
   FieldContent,
   FieldLabel,
+  FieldTitle,
   FieldDescription,
   FieldError,
   FieldGroup,

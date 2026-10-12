@@ -1,5 +1,6 @@
 import { MoneyText } from "@/components/money-text"
 import { Badge } from "@/components/ui/badge"
+import { SectionTitle } from "@/components/workspace-heading"
 import type { QuoteRevision } from "@/lib/quote-approval"
 
 const QUOTE_STATE_LABELS: Record<QuoteRevision["state"], string> = {
@@ -26,9 +27,7 @@ export function QuoteSnapshotView({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="font-heading text-lg font-semibold">
-          Quote {snapshot.quote_number}
-        </h2>
+        <SectionTitle>Quote {snapshot.quote_number}</SectionTitle>
         <Badge variant="outline">
           Version {quote.revision_number} · {QUOTE_STATE_LABELS[quote.state]}
         </Badge>

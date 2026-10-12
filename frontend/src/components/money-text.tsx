@@ -14,10 +14,7 @@ export function AmountFigure({ className, ...props }: ComponentProps<"span">) {
   return (
     <span
       data-slot="amount-figure"
-      className={cn(
-        "text-2xl font-medium tracking-tight break-words tabular-nums",
-        className
-      )}
+      className={cn("text-2xl font-medium break-words tabular-nums", className)}
       {...props}
     />
   )

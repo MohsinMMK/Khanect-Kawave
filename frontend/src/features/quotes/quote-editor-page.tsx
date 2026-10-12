@@ -74,6 +74,7 @@ import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
+import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
 import type { DeviceView, SalesWorkItem, SalesWorkKind } from "@/lib/types"
@@ -159,6 +160,9 @@ export function QuoteEditorPage({
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
   const caps = quoteCapabilities(user, books)
+  // Keeping a price that differs from the current one follows the
+  // per-person price permission.
+  const canOverridePrice = can(user, "price_override")
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const catalog = useQuoteCatalog()
@@ -280,13 +284,13 @@ export function QuoteEditorPage({
     fromItemSearch = false
   ) {
     // Staff who cannot override prices can only save current prices.
-    const priced = withCurrentPrices(edited.lines, books)
+    const priced = withCurrentPrices(edited.lines, canOverridePrice)
     const next = priced.adopted ? { ...edited, lines: priced.lines } : edited
     if (priced.adopted)
       setNotice(
         priced.adopted === 1
-          ? "1 line now uses the current price. Only an owner or accountant can keep a different price."
-          : `${priced.adopted} lines now use the current price. Only an owner or accountant can keep a different price.`
+          ? "1 line now uses the current price. Only staff allowed to change prices can keep a different price."
+          : `${priced.adopted} lines now use the current price. Only staff allowed to change prices can keep a different price.`
       )
     setDraft(next)
     if (discrete) createIfReady(next, fromItemSearch)
@@ -335,7 +339,7 @@ export function QuoteEditorPage({
     }
     const requested = linesFollowingCustomerPrice(
       latestDraft.current.lines,
-      books
+      canOverridePrice
     ).flatMap((line) =>
       line.price_ref ? [[line, line.price_ref] as const] : []
     )
@@ -425,7 +429,7 @@ export function QuoteEditorPage({
           )
         : undefined
     const packs =
-      books && profile
+      canOverridePrice && profile
         ? profile.packs
             .filter((pack) => pack.is_active)
             .map((pack) => ({
@@ -460,7 +464,7 @@ export function QuoteEditorPage({
       packOptions: packs,
       packValue: line.pack_version_id ?? "",
       unitPrice: line.unit_price,
-      priceEditable: lineUnitPriceEditable(line, books),
+      priceEditable: lineUnitPriceEditable(line, canOverridePrice),
       amount: editorLineAmount(line),
       error: editorLineError(line, catalog.stockCatalog),
       needsConfirmation: false,
@@ -725,7 +729,7 @@ export function QuoteEditorPage({
 
   const form = (
     <div
-      className="flex min-w-0 flex-col gap-5 pb-4"
+      className="flex min-w-0 flex-col gap-6 pb-4"
       onBlur={() => createIfReady(latestDraft.current)}
     >
       {primary?.disabledReason ? (
@@ -762,9 +766,9 @@ export function QuoteEditorPage({
           <AlertDescription>
             {work.has_availability_changes
               ? "Some lines are not available now. Check them before sending or accepting."
-              : books
+              : canOverridePrice
                 ? "Some saved prices differ from current prices; acceptance asks which to keep."
-                : "Some saved prices differ from current prices. Editing this draft moves them to the current price; only an owner or accountant can keep a saved price."}
+                : "Some saved prices differ from current prices. Editing this draft moves them to the current price; only staff allowed to change prices can keep a saved price."}
             <Button
               type="button"
               variant="outline"
@@ -810,6 +814,7 @@ export function QuoteEditorPage({
           value={draft.party_id}
           onChange={(partyId) => void changeCustomer(partyId)}
           parties={parties}
+          canAdd={can(user, "party_write")}
         />
         <div ref={searchRegion} className="contents">
           <ItemSearchField
@@ -834,13 +839,13 @@ export function QuoteEditorPage({
         }
         onUnitPriceChange={(key, price) =>
           patchLine(key, (line) =>
-            lineUnitPriceEditable(line, books)
+            lineUnitPriceEditable(line, canOverridePrice)
               ? withEnteredPrice(line, price)
               : line
           )
         }
         onPackChange={
-          books
+          canOverridePrice
             ? (key, packVersionId) =>
                 patchLine(
                   key,

@@ -94,7 +94,7 @@ type ErrorEnvelope = {
     field_errors?: Record<string, unknown>
     current_version?: unknown
     request_id?: unknown
-    details?: { current_version?: unknown }
+    details?: { current_version?: unknown; fields?: Record<string, unknown> }
   }
 }
 
@@ -173,7 +173,11 @@ function errorFromBody(body: unknown, status: number): ApiRequestError {
     const currentVersion =
       details?.details?.current_version ?? details?.current_version
     const fieldErrors = Object.fromEntries(
-      Object.entries(details?.field_errors ?? {}).filter(
+      // Newer endpoints put per-field codes under `details.fields`.
+      Object.entries({
+        ...details?.details?.fields,
+        ...details?.field_errors,
+      }).filter(
         (entry): entry is [string, string] => typeof entry[1] === "string"
       )
     )

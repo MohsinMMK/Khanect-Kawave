@@ -9,9 +9,8 @@ import { CommandPalette } from "./command-palette"
 
 /**
  * Shell slot for the command palette, mounted inside SaleWorkspaceProvider
- * (after SettingsWorkspace) so New sale and the Settings dialog are in
- * scope. The palette stays hidden until ⌘K/Ctrl+K, its trigger, or Help
- * opens it.
+ * so New sale is in scope. The palette stays hidden until ⌘K/Ctrl+K, its
+ * trigger, or Help opens it.
  *
  * The palette is keyed by the session/business epoch: an `/auth/me` refresh
  * that adopts another business or session remounts it, so remote results,

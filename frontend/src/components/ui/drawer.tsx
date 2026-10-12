@@ -178,7 +178,7 @@ function DrawerHeader({
       data-variant={variant}
       className={cn(
         variant === "read-only-detail" || variant === "toolbar"
-          ? "flex shrink-0 flex-row items-center justify-between border-b px-5 py-4 text-start"
+          ? "flex shrink-0 flex-row items-center justify-between border-b px-4 py-4 text-start"
           : "flex shrink-0 flex-col gap-0.5 p-4 pb-0 group-data-[swipe-axis=y]/drawer-popup:text-center md:gap-1.5 md:text-start",
         className
       )}

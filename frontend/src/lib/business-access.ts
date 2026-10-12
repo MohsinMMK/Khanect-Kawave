@@ -10,6 +10,31 @@ export type BusinessMember = {
   role: BusinessRole
   status: MemberStatus
   membership_version: number
+  /**
+   * Per-person permissions (owner decision, 12 Oct 2026): every listed
+   * permission with its effective value, the role default and whether the
+   * owner may change it. Older servers omit both fields; the screen then
+   * shows the role defaults read-only.
+   */
+  permissions?: StaffPermission[]
+  permissions_version?: number
+}
+export type StaffPermission = {
+  key: string
+  allowed: boolean
+  default: boolean
+  adjustable: boolean
+}
+/** Replaces the whole set; only differences from the role default count. */
+export type StaffPermissionsUpdate = {
+  overrides: Record<string, boolean>
+  expected_permissions_version: number
+  current_password: string
+}
+export type StaffPermissionsResult = {
+  user_id: string
+  permissions: StaffPermission[]
+  permissions_version: number
 }
 export type BusinessInvitation = {
   invitation_id: string
@@ -64,6 +89,13 @@ export function businessAccessClient(
         ...options,
         signal,
       }),
+    /** `PUT /api/business/staff/{user_id}/permissions` (member_manage + step-up). */
+    updatePermissions: (userId: string, body: StaffPermissionsUpdate) =>
+      apiRequest<StaffPermissionsResult>(
+        "PUT",
+        `/api/business/staff/${encodeURIComponent(userId)}/permissions`,
+        { ...options, body }
+      ),
     change: (command: TeamCommand, currentPassword: string) => {
       const kind = command.kind
       let body: Record<string, unknown> = {

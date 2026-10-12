@@ -1,0 +1,309 @@
+import { act, renderHook } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
+
+import type { AuthUser } from "@/lib/types"
+import {
+  NAV_MEMORY_PINNED_MAX,
+  NAV_MEMORY_RECENT_MAX,
+  useNavMemory,
+  useRecordRecent,
+  type NavMemoryEntry,
+} from "./nav-memory"
+
+const authState: { user: AuthUser | null } = { user: null }
+
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({
+    user: authState.user,
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
+let userCounter = 0
+function signIn(businessId = "shop-1"): AuthUser {
+  userCounter += 1
+  const user: AuthUser = {
+    id: `user-${userCounter}`,
+    username: `staff${userCounter}`,
+    role: "cashier",
+    current_business: { business_id: businessId, display_name: "Shop" },
+  }
+  authState.user = user
+  return user
+}
+
+function storageKeyFor(user: AuthUser): string {
+  return `kawave.nav-memory:${user.id}:${user.current_business?.business_id ?? "default"}`
+}
+
+const customer: NavMemoryEntry = {
+  href: "/parties/c1?from=customer",
+  label: "Maya Stores",
+  kind: "customer",
+}
+const invoice: NavMemoryEntry = {
+  href: "/documents/inv1",
+  label: "INV-00000042 · Maya",
+  kind: "invoice",
+}
+const page: NavMemoryEntry = {
+  href: "/invoices",
+  label: "Invoices",
+  kind: "page",
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  authState.user = null
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe("useNavMemory", () => {
+  it("keeps Recent newest first, unique by href and capped", () => {
+    signIn()
+    const hook = renderHook(() => useNavMemory())
+    act(() => {
+      hook.result.current.recordVisit(customer)
+      hook.result.current.recordVisit(invoice)
+      hook.result.current.recordVisit(customer)
+    })
+    expect(hook.result.current.recent.map((entry) => entry.href)).toEqual([
+      customer.href,
+      invoice.href,
+    ])
+    act(() => {
+      for (let index = 0; index < NAV_MEMORY_RECENT_MAX + 3; index += 1)
+        hook.result.current.recordVisit({
+          href: `/devices/d${index}`,
+          label: `Device ${index}`,
+          kind: "device",
+        })
+    })
+    expect(hook.result.current.recent).toHaveLength(NAV_MEMORY_RECENT_MAX)
+    expect(hook.result.current.recent[0]?.href).toBe(
+      `/devices/d${NAV_MEMORY_RECENT_MAX + 2}`
+    )
+    expect(
+      hook.result.current.recent.some((entry) => entry.href === customer.href)
+    ).toBe(false)
+  })
+
+  it("pins in order, reports pins, unpins and ignores pins past the cap", () => {
+    signIn()
+    const hook = renderHook(() => useNavMemory())
+    act(() => {
+      hook.result.current.pin(page)
+      hook.result.current.pin(customer)
+    })
+    expect(hook.result.current.pinned).toEqual([page, customer])
+    expect(hook.result.current.isPinned(page.href)).toBe(true)
+    expect(hook.result.current.isPinned(invoice.href)).toBe(false)
+    // Pinning again keeps the position and takes the newer label.
+    act(() => {
+      hook.result.current.pin({ ...page, label: "All invoices" })
+    })
+    expect(hook.result.current.pinned.map((entry) => entry.label)).toEqual([
+      "All invoices",
+      customer.label,
+    ])
+    act(() => {
+      hook.result.current.unpin(page.href)
+    })
+    expect(hook.result.current.pinned).toEqual([customer])
+    expect(hook.result.current.isPinned(page.href)).toBe(false)
+    act(() => {
+      for (let index = 0; index < NAV_MEMORY_PINNED_MAX + 2; index += 1)
+        hook.result.current.pin({
+          href: `/quotes/q${index}`,
+          label: `Quote ${index}`,
+          kind: "quote",
+        })
+    })
+    expect(hook.result.current.pinned).toHaveLength(NAV_MEMORY_PINNED_MAX)
+    expect(hook.result.current.pinned[0]).toEqual(customer)
+  })
+
+  it("refreshes a pinned entry's label when the record is visited again", () => {
+    signIn()
+    const hook = renderHook(() => useNavMemory())
+    act(() => {
+      hook.result.current.pin(customer)
+      hook.result.current.pin(page)
+      hook.result.current.recordVisit({ ...customer, label: "Maya Trading" })
+    })
+    expect(hook.result.current.pinned.map((entry) => entry.label)).toEqual([
+      "Maya Trading",
+      page.label,
+    ])
+    expect(hook.result.current.recent[0]?.label).toBe("Maya Trading")
+  })
+
+  it("returns stable snapshots between renders", () => {
+    signIn()
+    const hook = renderHook(() => useNavMemory())
+    act(() => {
+      hook.result.current.pin(page)
+      hook.result.current.recordVisit(customer)
+    })
+    const { pinned, recent } = hook.result.current
+    hook.rerender()
+    expect(hook.result.current.pinned).toBe(pinned)
+    expect(hook.result.current.recent).toBe(recent)
+  })
+
+  it("keeps lists separate per user and per shop", () => {
+    const first = signIn("shop-1")
+    const hook = renderHook(() => useNavMemory())
+    act(() => {
+      hook.result.current.pin(page)
+      hook.result.current.recordVisit(customer)
+    })
+    // Same person, another shop: nothing carries over.
+    authState.user = {
+      ...first,
+      current_business: { business_id: "shop-2", display_name: "Second" },
+    }
+    hook.rerender()
+    expect(hook.result.current.pinned).toEqual([])
+    expect(hook.result.current.recent).toEqual([])
+    act(() => {
+      hook.result.current.pin(invoice)
+    })
+    // Another person in the first shop sees neither list.
+    signIn("shop-1")
+    hook.rerender()
+    expect(hook.result.current.pinned).toEqual([])
+    expect(hook.result.current.recent).toEqual([])
+    // The first person's first-shop memory is still there.
+    authState.user = first
+    hook.rerender()
+    expect(hook.result.current.pinned).toEqual([page])
+    expect(hook.result.current.recent).toEqual([customer])
+    expect(localStorage.getItem(storageKeyFor(first))).toContain(page.href)
+  })
+
+  it("is empty and ignores writes while signed out", () => {
+    const hook = renderHook(() => useNavMemory())
+    act(() => {
+      hook.result.current.pin(page)
+      hook.result.current.recordVisit(customer)
+    })
+    expect(hook.result.current.pinned).toEqual([])
+    expect(hook.result.current.recent).toEqual([])
+    expect(hook.result.current.isPinned(page.href)).toBe(false)
+    expect(localStorage.length).toBe(0)
+  })
+
+  it("drops malformed stored data and keeps the valid entries", () => {
+    const user = signIn()
+    localStorage.setItem(
+      storageKeyFor(user),
+      JSON.stringify({
+        pinned: [
+          page,
+          { href: "no-leading-slash", label: "Bad", kind: "page" },
+          { href: "/parties/x", label: "", kind: "customer" },
+          { href: "/parties/y", label: "Odd kind", kind: "mystery" },
+          "not-an-object",
+          null,
+          { ...customer },
+          { ...customer, label: "Duplicate" },
+        ],
+        recent: "nope",
+      })
+    )
+    const hook = renderHook(() => useNavMemory())
+    expect(hook.result.current.pinned).toEqual([page, customer])
+    expect(hook.result.current.recent).toEqual([])
+
+    localStorage.setItem(storageKeyFor(user), "{not json")
+    const broken = renderHook(() => useNavMemory())
+    expect(broken.result.current.pinned).toEqual([])
+    expect(broken.result.current.recent).toEqual([])
+
+    localStorage.setItem(storageKeyFor(user), JSON.stringify([page]))
+    const list = renderHook(() => useNavMemory())
+    expect(list.result.current.pinned).toEqual([])
+  })
+
+  it("works in memory when storage throws", () => {
+    signIn()
+    vi.stubGlobal("localStorage", {
+      getItem: () => {
+        throw new Error("blocked")
+      },
+      setItem: () => {
+        throw new Error("blocked")
+      },
+      removeItem: () => {
+        throw new Error("blocked")
+      },
+      clear: () => {
+        throw new Error("blocked")
+      },
+      key: () => null,
+      length: 0,
+    })
+    const hook = renderHook(() => useNavMemory())
+    expect(hook.result.current.pinned).toEqual([])
+    act(() => {
+      hook.result.current.pin(page)
+      hook.result.current.recordVisit(customer)
+    })
+    expect(hook.result.current.pinned).toEqual([page])
+    expect(hook.result.current.recent).toEqual([customer])
+  })
+
+  it("updates every subscriber, including on storage events from other tabs", () => {
+    const user = signIn()
+    const first = renderHook(() => useNavMemory())
+    const second = renderHook(() => useNavMemory())
+    act(() => {
+      first.result.current.pin(page)
+    })
+    expect(second.result.current.pinned).toEqual([page])
+    act(() => {
+      localStorage.setItem(
+        storageKeyFor(user),
+        JSON.stringify({ pinned: [invoice], recent: [] })
+      )
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: storageKeyFor(user) })
+      )
+    })
+    expect(first.result.current.pinned).toEqual([invoice])
+    expect(second.result.current.pinned).toEqual([invoice])
+  })
+})
+
+describe("useRecordRecent", () => {
+  it("records once per href after the record is known", () => {
+    signIn()
+    const memory = renderHook(() => useNavMemory())
+    const hook = renderHook(
+      ({ entry }: { entry: NavMemoryEntry | null }) => useRecordRecent(entry),
+      { initialProps: { entry: null as NavMemoryEntry | null } }
+    )
+    expect(memory.result.current.recent).toEqual([])
+    hook.rerender({ entry: invoice })
+    hook.rerender({ entry: { ...invoice } })
+    expect(memory.result.current.recent).toEqual([invoice])
+    hook.rerender({ entry: customer })
+    expect(memory.result.current.recent.map((entry) => entry.href)).toEqual([
+      customer.href,
+      invoice.href,
+    ])
+    // A changed label for the same href refreshes the stored label only.
+    hook.rerender({ entry: { ...customer, label: "Maya Trading" } })
+    expect(memory.result.current.recent[0]).toEqual({
+      ...customer,
+      label: "Maya Trading",
+    })
+    expect(memory.result.current.recent).toHaveLength(2)
+  })
+})

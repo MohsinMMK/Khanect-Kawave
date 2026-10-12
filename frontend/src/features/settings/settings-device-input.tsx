@@ -1,12 +1,8 @@
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
+import { SettingsGroup, SettingsRow } from "@/components/settings-rows"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import {
@@ -17,10 +13,18 @@ import {
   type KeyboardWedgeSuffix,
 } from "@/lib/keyboard-wedge"
 import { fetchVariantByBarcode } from "@/lib/api"
+import { useT } from "@/lib/i18n/i18n"
 
 import { SectionHeader } from "./settings-chrome"
 
+/** Key names as printed on the keyboard, in every language. */
+const SUFFIX_KEY_NAMES: Readonly<Record<KeyboardWedgeSuffix, string>> = {
+  enter: "Enter",
+  tab: "Tab",
+}
+
 export function DeviceInputSection() {
+  const t = useT()
   const [suffix, setSuffix] = useState<KeyboardWedgeSuffix>(
     () => readKeyboardWedgeConfig().suffix
   )
@@ -40,7 +44,7 @@ export function DeviceInputSection() {
     const barcode = sample.trim()
     if (!barcode) {
       setResult(null)
-      setError("Scan or enter a barcode before verification.")
+      setError(t("settings.devices.sampleRequired"))
       return
     }
 
@@ -49,12 +53,12 @@ export function DeviceInputSection() {
     setError(null)
     try {
       const variant = await fetchVariantByBarcode(barcode)
-      setResult(`Found: ${variant.name} · Item code ${variant.sku}`)
+      setResult(
+        t("settings.devices.found", { name: variant.name, code: variant.sku })
+      )
       setSample("")
     } catch {
-      setError(
-        "Barcode not found. Check the product's barcode, the scanner's ending key and its barcode type."
-      )
+      setError(t("settings.devices.notFound"))
     } finally {
       setIsChecking(false)
     }
@@ -63,124 +67,113 @@ export function DeviceInputSection() {
   return (
     <section
       aria-labelledby="device-input-heading"
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-6"
     >
       <SectionHeader
         id="device-input-heading"
-        title="Printer and scanner"
-        description="Settings for this device only. Nothing here changes products, stock or shop settings."
+        title={t("settings.section.devices")}
+        description={t("settings.devices.description")}
       />
 
-      <FieldGroup density="comfortable" className="max-w-xl">
-        <Field>
-          <FieldLabel>Scanner ending key</FieldLabel>
-          <RadioGroup
-            aria-label="Scanner ending key"
-            value={suffix}
-            onValueChange={(value) => {
-              if (value === "enter" || value === "tab") changeSuffix(value)
-            }}
-            className="grid grid-cols-2"
-          >
-            {(
-              [
-                ["enter", "Enter"],
-                ["tab", "Tab"],
-              ] as const
-            ).map(([value, label]) => (
-              <FieldLabel
-                key={value}
-                htmlFor={`scanner-suffix-${value}`}
-                className="*:data-[slot=field]:min-h-11"
-              >
-                <Field orientation="horizontal">
-                  <RadioGroupItem
-                    id={`scanner-suffix-${value}`}
-                    value={value}
-                  />
-                  <span className="font-medium">{label}</span>
-                </Field>
-              </FieldLabel>
-            ))}
-          </RadioGroup>
-          <FieldDescription>
-            Choose the key your scanner presses after each scan. This choice
-            stays in this browser only; the default is{" "}
-            {DEFAULT_KEYBOARD_WEDGE_CONFIG.suffix}.
-          </FieldDescription>
-        </Field>
+      <SettingsGroup title={t("settings.devices.scannerGroup")}>
+        <SettingsRow
+          label={t("settings.devices.endingKey")}
+          description={t("settings.devices.endingKeyHelp", {
+            key: SUFFIX_KEY_NAMES[DEFAULT_KEYBOARD_WEDGE_CONFIG.suffix],
+          })}
+        >
+          {(control) => (
+            <RadioGroup
+              {...control}
+              value={suffix}
+              onValueChange={(value) => {
+                if (value === "enter" || value === "tab") changeSuffix(value)
+              }}
+              className="grid grid-cols-2"
+            >
+              {(["enter", "tab"] as const).map((value) => (
+                <FieldLabel
+                  key={value}
+                  htmlFor={`scanner-suffix-${value}`}
+                  className="*:data-[slot=field]:min-h-11"
+                >
+                  <Field orientation="horizontal">
+                    <RadioGroupItem
+                      id={`scanner-suffix-${value}`}
+                      value={value}
+                    />
+                    {/* Keyboard key names stay as printed on the key. */}
+                    <span className="font-medium" dir="ltr">
+                      {SUFFIX_KEY_NAMES[value]}
+                    </span>
+                  </Field>
+                </FieldLabel>
+              ))}
+            </RadioGroup>
+          )}
+        </SettingsRow>
+        <SettingsRow
+          label={t("settings.devices.testScan")}
+          description={t("settings.devices.testScanHelp")}
+          htmlFor="scanner-calibration-sample"
+          error={error ?? undefined}
+        >
+          {(control) => (
+            <>
+              <Input
+                {...control}
+                value={sample}
+                autoComplete="off"
+                onChange={(event) => setSample(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    shouldSubmitKeyboardWedge({
+                      key: event.key,
+                      suffix,
+                      value: sample,
+                      shiftKey: event.shiftKey,
+                      altKey: event.altKey,
+                      ctrlKey: event.ctrlKey,
+                      metaKey: event.metaKey,
+                    })
+                  ) {
+                    event.preventDefault()
+                    void verifySample()
+                  }
+                }}
+              />
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void verifySample()}
+                  disabled={isChecking}
+                >
+                  {isChecking
+                    ? t("settings.devices.checking")
+                    : t("settings.devices.testScanner")}
+                </Button>
+                {result ? (
+                  <p className="text-sm text-primary" role="status">
+                    {result}
+                  </p>
+                ) : null}
+              </div>
+            </>
+          )}
+        </SettingsRow>
+      </SettingsGroup>
 
-        <Field data-invalid={Boolean(error)}>
-          <FieldLabel htmlFor="scanner-calibration-sample">
-            Test scan
-          </FieldLabel>
-          <Input
-            id="scanner-calibration-sample"
-            value={sample}
-            autoComplete="off"
-            onChange={(event) => setSample(event.target.value)}
-            onKeyDown={(event) => {
-              if (
-                shouldSubmitKeyboardWedge({
-                  key: event.key,
-                  suffix,
-                  value: sample,
-                  shiftKey: event.shiftKey,
-                  altKey: event.altKey,
-                  ctrlKey: event.ctrlKey,
-                  metaKey: event.metaKey,
-                })
-              ) {
-                event.preventDefault()
-                void verifySample()
-              }
-            }}
-          />
-          <FieldDescription>
-            Scan a barcode you know is saved. If the item is found, the scanner
-            works. It doesn't check how clearly labels print.
-          </FieldDescription>
-        </Field>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            type="button"
-            onClick={() => void verifySample()}
-            disabled={isChecking}
-          >
-            {isChecking ? "Checking barcode" : "Test scanner"}
-          </Button>
-          {result ? (
-            <p className="text-sm text-primary" role="status">
-              {result}
-            </p>
-          ) : null}
-          {error ? (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </div>
-      </FieldGroup>
-
-      <ol className="flex list-decimal flex-col gap-2 ps-5 text-sm text-muted-foreground">
-        <li>
-          In Catalog, choose the label size loaded in your printer and print one
-          test label at 100% size.
-        </li>
-        <li>
-          Measure the printed label with a ruler. If the size is wrong, change
-          the paper size or scale in your printer settings.
-        </li>
-        <li>
-          Scan the test label here and check that it finds the right item. Test
-          again after you change the printer or scanner.
-        </li>
-      </ol>
-      <p className="text-xs text-muted-foreground">
-        The app can't see your printer or scanner. If a scanner doesn't work,
-        you can still type the code.
-      </p>
+      <SettingsGroup
+        title={t("settings.devices.printerGroup")}
+        description={t("settings.devices.note")}
+      >
+        <ol className="flex list-decimal flex-col gap-2 py-4 ps-4 text-sm text-muted-foreground">
+          <li>{t("settings.devices.step1")}</li>
+          <li>{t("settings.devices.step2")}</li>
+          <li>{t("settings.devices.step3")}</li>
+        </ol>
+      </SettingsGroup>
     </section>
   )
 }
