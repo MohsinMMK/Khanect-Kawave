@@ -1,0 +1,569 @@
+import {
+  cloneElement,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FocusEvent,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react"
+import {
+  Cancel01Icon,
+  FilterHorizontalIcon,
+  MoreVerticalIcon,
+  Search01Icon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { cn } from "cn"
+
+import { SearchField } from "@/components/search-field"
+import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import { Badge } from "@/components/ui/badge"
+import { Button, buttonVariants } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { FieldGroup } from "@/components/ui/field"
+import { Kbd } from "@/components/ui/kbd"
+import {
+  Popover,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import { SidebarTrigger } from "@/components/ui/sidebar"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { useElementWidth } from "@/hooks/use-element-width"
+import { useIsMobile } from "@/hooks/use-mobile"
+import { useT } from "@/lib/i18n/i18n"
+
+/**
+ * Below this header width the title, view switch and actions cannot share
+ * one line (owner decision, 13 Oct 2026: one row on desktop and tablet, two
+ * rows on phones and in narrow panes).
+ */
+export const WORKSPACE_TOOLBAR_ONE_LINE_MIN_WIDTH = 704
+/** From this header width the Filters label and the full search hint fit. */
+export const WORKSPACE_TOOLBAR_ROOMY_MIN_WIDTH = 880
+
+export type WorkspaceToolbarSearch = {
+  value: string
+  onValueChange: (value: string) => void
+  /** Clears the query; defaults to `onValueChange("")`. */
+  onClear?: () => void
+  /** Accessible name of the field and of the phone search button, e.g. "Search invoices". */
+  label: string
+  /** Placeholder when there is room; the phone field always shows it. */
+  placeholder: string
+  /** Placeholder for a tight one-line header; defaults to "Search". */
+  shortPlaceholder?: string
+  id?: string
+  inputRef?: RefObject<HTMLInputElement | null>
+}
+
+export type WorkspaceToolbarFilters = {
+  /** Number of filters applied: the count badge and the Filters button's name. */
+  appliedCount: number
+  /** Fields inside the Filters popover (`Field` + `FieldLabel` + a select or input). */
+  children: ReactNode
+  /** Clears every filter in the popover; the button shows while any applies. */
+  onClear?: () => void
+}
+
+export type WorkspaceToolbarChip = {
+  key: string
+  /** The filter's name, shown muted before the value, e.g. "Brand". */
+  kind: string
+  /** The applied value, e.g. "Apple". */
+  label: string
+  /** Accessible clear action, e.g. "Clear brand filter"; the chip is named `${clearLabel}: ${label}`. */
+  clearLabel: string
+  onClear: () => void
+}
+
+export type WorkspaceToolbarMoreAction = {
+  label: string
+  onSelect?: () => void
+  /** Route actions stay links: `<Link to="…" />`. */
+  render?: ReactElement
+  /** Real shortcut shown as a `Kbd` at the end of the row, e.g. "Alt+N". */
+  shortcut?: string
+  disabled?: boolean
+  variant?: "default" | "destructive"
+}
+
+export type WorkspaceToolbarPrimaryAction = {
+  /** Full label from the tablet breakpoint; also the accessible name. */
+  label: string
+  /** Shorter label on phones, e.g. "New" for "New invoice"; defaults to `label`. */
+  shortLabel?: string
+  onClick?: () => void
+  /** Route actions stay links: `<Link to="…" />`, styled as the primary button. */
+  render?: ReactElement<{ className?: string }>
+}
+
+export type WorkspaceToolbarProps = Omit<
+  ComponentProps<typeof WorkspaceHeader>,
+  "title" | "children"
+> & {
+  title: ReactNode
+  /** Extra `WorkspaceTitle` props, e.g. `compact` and `wrapOnPhone` for record numbers. */
+  titleProps?: Omit<ComponentProps<typeof WorkspaceTitle>, "children">
+  /** Muted line under the title, from the tablet breakpoint (record pages). */
+  description?: ReactNode
+  /**
+   * Replaces the phone sidebar trigger and shows on every width: the Back
+   * link of a record, detail or editor page.
+   */
+  leading?: ReactNode
+  /** Lower-weight facts after the title on one-line headers only (a date, a status). */
+  meta?: ReactNode
+  /**
+   * The page's view switch: a `TabsList variant="toolbar"` inside the page's
+   * `Tabs` root. One line: after the title; compact: first on the second row.
+   */
+  view?: ReactNode
+  search?: WorkspaceToolbarSearch
+  filters?: WorkspaceToolbarFilters
+  /** Applied scope as removable chips under the toolbar; the phone search chip is added here. */
+  chips?: readonly WorkspaceToolbarChip[]
+  /** Extra controls before More, e.g. a status popover trigger. Keep to one. */
+  actions?: ReactNode
+  /** Secondary actions behind the labelled three-dot More menu. */
+  moreActions?: readonly WorkspaceToolbarMoreAction[]
+  /** Accessible name of the More button; defaults to "More". */
+  moreLabel?: string
+  /** Hover or focus on More, so its targets can be warmed before they open. */
+  onMorePrefetch?: () => void
+  /** The page's one direct primary action. */
+  primaryAction?: WorkspaceToolbarPrimaryAction | null
+}
+
+/**
+ * The shared page header for every workspace except Settings (owner
+ * decision, 13 Oct 2026), generalised from Catalog. One line when the header
+ * is at least 704px wide on a tablet or desktop: title, view switch, search,
+ * Filters, More and the primary action. Compact (phones and narrower panes):
+ * the header holds the sidebar trigger or Back link, the title, a search
+ * button that opens the field over the title, More and the primary action;
+ * the view switch and Filters share a second row (omitted when neither
+ * exists). Applied filters, and the phone query, show as removable chips
+ * under either layout.
+ */
+export function WorkspaceToolbar({
+  title,
+  titleProps,
+  description,
+  leading,
+  meta,
+  view,
+  search,
+  filters,
+  chips = [],
+  actions,
+  moreActions = [],
+  moreLabel,
+  onMorePrefetch,
+  primaryAction,
+  className,
+  ...headerProps
+}: WorkspaceToolbarProps) {
+  const t = useT()
+  const [header, setHeader] = useState<HTMLElement | null>(null)
+  const width = useElementWidth(header)
+  const phone = useIsMobile()
+  const oneLine =
+    !phone && (width === null || width >= WORKSPACE_TOOLBAR_ONE_LINE_MIN_WIDTH)
+  const roomy =
+    oneLine && (width === null || width >= WORKSPACE_TOOLBAR_ROOMY_MIN_WIDTH)
+
+  const [searchOpen, setSearchOpen] = useState(false)
+  const fallbackInputRef = useRef<HTMLInputElement>(null)
+  const searchInputRef = search?.inputRef ?? fallbackInputRef
+  const searchTriggerRef = useRef<HTMLButtonElement>(null)
+  const searchRowRef = useRef<HTMLDivElement>(null)
+  const returnFocusToTrigger = useRef(false)
+  const compactSearchOpen = Boolean(search) && searchOpen && !oneLine
+
+  useEffect(() => {
+    if (compactSearchOpen) {
+      searchInputRef.current?.focus({ preventScroll: true })
+    } else if (returnFocusToTrigger.current) {
+      returnFocusToTrigger.current = false
+      searchTriggerRef.current?.focus({ preventScroll: true })
+    }
+  }, [compactSearchOpen, searchInputRef])
+
+  function closeSearch(returnFocus: boolean) {
+    returnFocusToTrigger.current = returnFocus
+    setSearchOpen(false)
+  }
+
+  function closeEmptySearchOnBlur(event: FocusEvent<HTMLInputElement>) {
+    if (search?.value.trim()) return
+    if (searchRowRef.current?.contains(event.relatedTarget as Node | null))
+      return
+    closeSearch(false)
+  }
+
+  const appliedSearch = search?.value.trim() ?? ""
+  const clearSearch = search
+    ? (search.onClear ?? (() => search.onValueChange("")))
+    : undefined
+  const appliedFilterCount = filters?.appliedCount ?? 0
+
+  const titleNode = (
+    <WorkspaceTitle
+      {...titleProps}
+      className={cn(
+        oneLine ? "shrink-0 whitespace-nowrap" : "min-w-0 flex-1 truncate",
+        titleProps?.className
+      )}
+    >
+      {title}
+    </WorkspaceTitle>
+  )
+  const titleBlock = description ? (
+    <div className={oneLine ? "min-w-0 shrink" : "min-w-0 flex-1"}>
+      {titleNode}
+      <p className="mt-2 hidden text-sm text-muted-foreground md:block">
+        {description}
+      </p>
+    </div>
+  ) : (
+    titleNode
+  )
+
+  const viewNode = view ? (
+    <div
+      data-slot="workspace-toolbar-view"
+      className={
+        oneLine ? "flex shrink-0" : "flex min-w-0 flex-1 *:w-full *:min-w-0"
+      }
+    >
+      {view}
+    </div>
+  ) : null
+
+  const filtersNode = filters ? (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            size={roomy ? "default" : "icon"}
+            className="relative"
+            aria-label={
+              appliedFilterCount
+                ? t("toolbar.filtersApplied", { count: appliedFilterCount })
+                : t("toolbar.filters")
+            }
+          />
+        }
+      >
+        <HugeiconsIcon
+          icon={FilterHorizontalIcon}
+          data-icon={roomy ? "inline-start" : undefined}
+          aria-hidden="true"
+        />
+        {roomy ? <span aria-hidden="true">{t("toolbar.filters")}</span> : null}
+        {appliedFilterCount ? (
+          <Badge
+            key={appliedFilterCount}
+            variant="count"
+            aria-hidden="true"
+            className="absolute -end-1.5 -top-1.5"
+          >
+            {appliedFilterCount}
+          </Badge>
+        ) : null}
+      </PopoverTrigger>
+      <PopoverContent align="end">
+        <PopoverHeader>
+          <PopoverTitle>{t("toolbar.filters")}</PopoverTitle>
+        </PopoverHeader>
+        <FieldGroup density="compact">{filters.children}</FieldGroup>
+        {appliedFilterCount && filters.onClear ? (
+          <Button type="button" variant="outline" onClick={filters.onClear}>
+            {t("toolbar.clearFilters")}
+          </Button>
+        ) : null}
+      </PopoverContent>
+    </Popover>
+  ) : null
+
+  const moreNode =
+    moreActions.length > 0 ? (
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label={moreLabel ?? t("toolbar.more")}
+                    onPointerEnter={onMorePrefetch}
+                    onFocus={onMorePrefetch}
+                  />
+                }
+              />
+            }
+          >
+            <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent>{moreLabel ?? t("toolbar.more")}</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="end">
+          <DropdownMenuGroup>
+            {moreActions.map((action) => (
+              <DropdownMenuItem
+                key={action.label}
+                render={action.render}
+                disabled={action.disabled}
+                variant={action.variant}
+                onClick={action.onSelect}
+              >
+                {action.label}
+                {action.shortcut ? (
+                  <Kbd className="ms-auto">{action.shortcut}</Kbd>
+                ) : null}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ) : null
+
+  const primaryLabels = primaryAction ? (
+    <>
+      <span className="md:hidden" aria-hidden="true">
+        {primaryAction.shortLabel ?? primaryAction.label}
+      </span>
+      <span className="hidden md:inline" aria-hidden="true">
+        {primaryAction.label}
+      </span>
+    </>
+  ) : null
+  // A route action stays a real link (role link) styled as the primary
+  // button, as the pages did before the shared header.
+  const primaryNode = primaryAction ? (
+    primaryAction.render ? (
+      cloneElement(
+        primaryAction.render as ReactElement<{
+          className?: string
+          "aria-label"?: string
+          children?: ReactNode
+        }>,
+        {
+          className: cn(
+            buttonVariants({ variant: "default", size: "default" }),
+            primaryAction.render.props.className
+          ),
+          "aria-label": primaryAction.label,
+          children: primaryLabels,
+        }
+      )
+    ) : (
+      <Button
+        type="button"
+        aria-label={primaryAction.label}
+        onClick={primaryAction.onClick}
+      >
+        {primaryLabels}
+      </Button>
+    )
+  ) : null
+
+  const allChips: WorkspaceToolbarChip[] = [
+    ...(search && appliedSearch && !oneLine
+      ? [
+          {
+            key: "search",
+            kind: t("toolbar.search"),
+            label: appliedSearch,
+            clearLabel: t("toolbar.clearSearch"),
+            onClear: clearSearch!,
+          },
+        ]
+      : []),
+    ...chips,
+  ]
+
+  return (
+    <>
+      {oneLine ? (
+        <WorkspaceHeader
+          ref={setHeader}
+          data-layout="one-line"
+          className={cn("md:mb-2 md:flex-nowrap", className)}
+          {...headerProps}
+        >
+          {leading}
+          {titleBlock}
+          {meta ? (
+            <div className="flex min-w-0 shrink items-center gap-2 text-sm text-muted-foreground">
+              {meta}
+            </div>
+          ) : null}
+          {viewNode}
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+            {search ? (
+              <SearchField
+                id={search.id}
+                aria-label={search.label}
+                className="max-w-80 min-w-36 flex-1"
+                inputRef={search.inputRef}
+                value={search.value}
+                onValueChange={search.onValueChange}
+                onClear={clearSearch}
+                placeholder={
+                  roomy
+                    ? search.placeholder
+                    : (search.shortPlaceholder ?? t("toolbar.search"))
+                }
+                shortcut="/"
+              />
+            ) : null}
+            {filtersNode}
+            {actions}
+            {moreNode}
+            {primaryNode}
+          </div>
+        </WorkspaceHeader>
+      ) : (
+        <>
+          <WorkspaceHeader
+            ref={setHeader}
+            data-layout="compact"
+            className={className}
+            {...headerProps}
+          >
+            {compactSearchOpen && search ? (
+              <div
+                ref={searchRowRef}
+                data-search-reveal
+                className="flex min-w-0 flex-1 items-center gap-2"
+              >
+                <SearchField
+                  id={search.id}
+                  aria-label={search.label}
+                  className="min-w-0 flex-1"
+                  inputRef={searchInputRef}
+                  value={search.value}
+                  onValueChange={search.onValueChange}
+                  onClear={clearSearch}
+                  placeholder={search.placeholder}
+                  enterKeyHint="search"
+                  onBlur={closeEmptySearchOnBlur}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" || event.key === "Enter") {
+                      event.preventDefault()
+                      closeSearch(true)
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => closeSearch(true)}
+                >
+                  {t("toolbar.done")}
+                </Button>
+              </div>
+            ) : (
+              <>
+                {leading ?? (
+                  <SidebarTrigger className="size-11 shrink-0 md:hidden" />
+                )}
+                {titleBlock}
+                <div className="flex shrink-0 items-center gap-2">
+                  {search ? (
+                    <Button
+                      ref={searchTriggerRef}
+                      type="button"
+                      variant="field"
+                      size="icon"
+                      className="relative"
+                      aria-label={
+                        appliedSearch
+                          ? t("toolbar.searchingFor", {
+                              label: search.label,
+                              query: appliedSearch,
+                            })
+                          : search.label
+                      }
+                      aria-keyshortcuts="/"
+                      onClick={() => setSearchOpen(true)}
+                    >
+                      <HugeiconsIcon icon={Search01Icon} aria-hidden="true" />
+                      {appliedSearch ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute end-2 top-2 size-2 animate-in rounded-full bg-primary zoom-in-0"
+                        />
+                      ) : null}
+                    </Button>
+                  ) : null}
+                  {actions}
+                  {moreNode}
+                  {primaryNode}
+                </div>
+              </>
+            )}
+          </WorkspaceHeader>
+          {viewNode || filtersNode ? (
+            <div
+              data-slot="workspace-toolbar-row"
+              className="mb-2 flex min-w-0 items-center gap-2"
+            >
+              {viewNode}
+              {filtersNode}
+            </div>
+          ) : null}
+        </>
+      )}
+      {allChips.length > 0 ? (
+        <div
+          role="group"
+          aria-label={t("toolbar.appliedFilters")}
+          className="mb-2 flex min-w-0 flex-wrap items-center gap-2"
+        >
+          {allChips.map((chip) => (
+            <Button
+              key={chip.key}
+              type="button"
+              variant="filter-chip"
+              size="sm"
+              className="max-w-full min-w-0"
+              aria-label={`${chip.clearLabel}: ${chip.label}`}
+              onClick={chip.onClear}
+            >
+              <span className="text-muted-foreground">{chip.kind}</span>
+              <bdi className="min-w-0 truncate">{chip.label}</bdi>
+              <HugeiconsIcon
+                icon={Cancel01Icon}
+                data-icon="inline-end"
+                aria-hidden="true"
+              />
+            </Button>
+          ))}
+        </div>
+      ) : null}
+    </>
+  )
+}

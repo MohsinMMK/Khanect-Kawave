@@ -533,8 +533,9 @@ A 4px grid ({spacing.unit}). Feature layout picks from five steps: {spacing.xs} 
 | Reports and settings | Workspace title → section or report choice → scoped controls → applied result or form → contextual action | Reports, Accounting, Settings |
 
 - One level-one `WorkspaceTitle` per page, through `WorkspaceHeader` (sticky on phones). Lead with the record or task name; status, date and count follow at lower weight.
+- **One page header** for every workspace except Settings: the shared `WorkspaceToolbar` (owner decision, 13 Oct 2026), modelled on Catalog. On desktop and tablet one row: title, view switch (`Tabs` `toolbar` variant), search, Filters, More and the primary action. On phones and in narrow panes two rows: the sidebar trigger or Back link, title, a search button, More and the primary action, then the view switch and Filters. Applied filters are removable chips under the header. Pages pass their content into its slots and never restyle it; the slots, families and migration steps are in [Workspace directions](docs/workspaces.md#page-header-workspacetoolbar).
 - One direct primary action per page, in its header or the phone dock. Secondary actions go in a contextual menu or beside the content they affect. Never repeat the primary action in the filter row or empty state.
-- Browse toolbars: search first, then direct filters (status, type, date), then view or export controls. Applied scope stays visible. On phones, search stacks above one compact filter row.
+- Browse toolbars: search first, then direct filters (status, type, date) behind the header's Filters, then view or export controls. Applied scope stays visible as chips. On phones, search opens over the header title and the view switch and Filters share one compact row.
 - Empty, loading, error, permission and no-match states occupy the same region as the records, so header and navigation stay put. An empty table hides its header row.
 - Choose columns from the container's width (`@container`), not the viewport; narrow panes stack instead of clipping. Grid children get `min-w-0`. Tables scroll inside their own container; the page never scrolls sideways at 360px.
 
@@ -605,7 +606,7 @@ Shared Base UI / shadcn primitives live in `frontend/src/components/ui/` and mat
 | `RecordPanel` (project primitive) | `variant`, `padding`, `spacing`, `scroll`, `divided` | Flat fact groups without Card anatomy |
 | `HelpPopper` (project primitive) | — | Inline field help |
 
-Adding to this table needs the owner's approval. `SectionTitle`, `AmountFigure` and `IconTile` carry the section-title, key-total and record-icon styles for feature code. Shared compositions built from these (`SearchField`, `FormSheet`, `StepFlow`, `TaskActionBar`, `RecordsTable`, `DocumentActionsMenu`, `PaperPreview`, the Settings rows in `settings-rows.tsx` and others) and their behavior are specified in [Workspace directions](docs/workspaces.md#shared-components-and-patterns).
+Adding to this table needs the owner's approval. `SectionTitle`, `AmountFigure` and `IconTile` carry the section-title, key-total and record-icon styles for feature code. Shared compositions built from these (`WorkspaceToolbar`, `SearchField`, `FormSheet`, `StepFlow`, `TaskActionBar`, `RecordsTable`, `DocumentActionsMenu`, `PaperPreview`, the Settings rows in `settings-rows.tsx` and others) and their behavior are specified in [Workspace directions](docs/workspaces.md#shared-components-and-patterns).
 
 **States.** Every interactive control has its default, hover, focus-visible, selected, disabled, pending and error state, all supplied by the primitive. Keyboard behavior comes from Base UI; never rebuild tab, select, menu or dialog roles from plain buttons. Visible focus, reduced motion, RTL order and safe-area padding are preserved everywhere.
 

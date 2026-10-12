@@ -304,6 +304,16 @@ export function CommandPalette({
         if (input instanceof HTMLInputElement) {
           event.preventDefault()
           input.focus()
+          return
+        }
+        // A compact page header keeps its search behind a button that
+        // declares the same shortcut; opening it focuses the field.
+        const searchButton = document.querySelector(
+          'main button[aria-keyshortcuts="/"]:not([disabled])'
+        )
+        if (searchButton instanceof HTMLButtonElement) {
+          event.preventDefault()
+          searchButton.click()
         }
       }
     }

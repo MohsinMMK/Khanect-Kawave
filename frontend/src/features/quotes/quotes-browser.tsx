@@ -1,7 +1,5 @@
-import { SearchField } from "@/components/search-field"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { useMemo, useRef } from "react"
-import { GridViewIcon, InboxIcon, KanbanIcon } from "@hugeicons/core-free-icons"
+import { useMemo } from "react"
+import { InboxIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Link } from "@tanstack/react-router"
 
@@ -21,78 +19,14 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { QuoteStatusBadge } from "@/components/document-status-badges"
-import type {
-  SalesWorkKind,
-  SalesWorkStatus,
-  SalesWorkSummary,
-} from "@/lib/types"
-
-export type PlanningView = "table" | "board"
-export type StageFilter =
-  | "all"
-  | "draft"
-  | "issued"
-  | "accepted"
-  | "partially_fulfilled"
-  | "closed"
-  | "cancelled"
-
-const stages: {
-  value: Exclude<StageFilter, "all">
-  label: string
-  statuses: SalesWorkStatus[]
-}[] = [
-  { value: "draft", label: "Draft", statuses: ["draft"] },
-  { value: "issued", label: "Sent", statuses: ["issued"] },
-  {
-    value: "accepted",
-    label: "Accepted",
-    statuses: ["accepted"],
-  },
-  {
-    value: "partially_fulfilled",
-    label: "Partly invoiced",
-    statuses: ["partially_fulfilled"],
-  },
-  // "closed" keeps its URL value for saved links; it now holds only
-  // invoiced records, and cancelled records get their own stage.
-  {
-    value: "closed",
-    label: "Invoiced",
-    statuses: ["fulfilled"],
-  },
-  {
-    value: "cancelled",
-    label: "Cancelled",
-    statuses: ["cancelled"],
-  },
-]
-
-const stageOptions: { value: StageFilter; label: string }[] = [
-  { value: "all", label: "All" },
-  ...stages.map(({ value, label }) => ({ value, label })),
-]
-
-const typeOptions: { value: SalesWorkKind | "all"; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "held_cart", label: "Held sales" },
-  { value: "quotation", label: "Quotes" },
-  { value: "sales_order", label: "Sales orders" },
-]
+import type { SalesWorkKind, SalesWorkSummary } from "@/lib/types"
+import {
+  QUOTE_STAGES,
+  stageMatches,
+  type PlanningView,
+  type StageFilter,
+} from "./quotes-filters"
 
 function kindLabel(kind: SalesWorkKind): string {
   return kind === "held_cart"
@@ -100,12 +34,6 @@ function kindLabel(kind: SalesWorkKind): string {
     : kind === "quotation"
       ? "Quote"
       : "Sales order"
-}
-
-function stageMatches(status: SalesWorkStatus, stage: StageFilter): boolean {
-  if (stage === "all") return true
-  if (stage === "closed") return status === "fulfilled"
-  return status === stage
 }
 
 /**
@@ -145,19 +73,21 @@ function PlanningEmpty({
   )
 }
 
+/**
+ * The quotes register's records in table or board view. Search, the Stage
+ * and Type filters and the view switch live in the page header
+ * (`WorkspaceToolbar` in `quotes-page.tsx`); this component applies them.
+ */
 export function QuotesBrowser({
   items,
   pending,
   error,
   onRetry,
   planningView,
-  onPlanningViewChange,
   search,
-  onSearchChange,
   kindFilter,
-  onKindFilterChange,
   stageFilter,
-  onStageFilterChange,
+  onClearFilters,
   onDuplicate,
   duplicating = false,
 }: {
@@ -166,18 +96,15 @@ export function QuotesBrowser({
   error: unknown
   onRetry: () => void
   planningView: PlanningView
-  onPlanningViewChange: (view: PlanningView) => void
   search: string
-  onSearchChange: (search: string) => void
   kindFilter: SalesWorkKind | "all"
-  onKindFilterChange: (kind: SalesWorkKind | "all") => void
   stageFilter: StageFilter
-  onStageFilterChange: (stage: StageFilter) => void
+  /** Resets search, type and stage together (no-match empty state). */
+  onClearFilters: () => void
   /** Duplicates a record into a new draft (table rows' Actions menu). */
   onDuplicate?: (id: string) => void
   duplicating?: boolean
 }) {
-  const searchRef = useRef<HTMLInputElement>(null)
   const matchingKindAndSearch = useMemo(() => {
     const query = search.trim().toLocaleLowerCase()
     return items
@@ -200,130 +127,11 @@ export function QuotesBrowser({
   )
   const visibleStages =
     stageFilter === "all"
-      ? stages
-      : stages.filter((stage) => stage.value === stageFilter)
-
-  function clearFilters() {
-    onSearchChange("")
-    onKindFilterChange("all")
-    onStageFilterChange("all")
-  }
-
-  const viewSwitch = (
-    <ToggleGroup
-      aria-label="Quotes view"
-      value={[planningView]}
-      variant="outline"
-      spacing={0}
-      onValueChange={(values) => {
-        const next = values[0]
-        if (next === "table" || next === "board") onPlanningViewChange(next)
-      }}
-    >
-      {(["table", "board"] as const).map((mode) => {
-        const label = mode === "table" ? "Table" : "Board"
-        return (
-          <Tooltip key={mode}>
-            <TooltipTrigger
-              render={
-                <ToggleGroupItem value={mode} aria-label={label}>
-                  <HugeiconsIcon
-                    icon={mode === "table" ? GridViewIcon : KanbanIcon}
-                    aria-hidden="true"
-                  />
-                </ToggleGroupItem>
-              }
-            />
-            <TooltipContent side="bottom">{label} view</TooltipContent>
-          </Tooltip>
-        )
-      })}
-    </ToggleGroup>
-  )
-
-  const searchField = (
-    <SearchField
-      className="min-w-0 lg:max-w-md lg:flex-1"
-      inputRef={searchRef}
-      aria-label="Search quotes"
-      placeholder="Search numbers or customers"
-      value={search}
-      onValueChange={onSearchChange}
-    />
-  )
-
-  const stageFilterSelect = (
-    <Select
-      value={stageFilter}
-      onValueChange={(value) => {
-        const selectedStage = stageOptions.find(
-          (option) => option.value === value
-        )
-        if (selectedStage) onStageFilterChange(selectedStage.value)
-      }}
-      items={stageOptions}
-    >
-      <SelectTrigger
-        aria-label="Filter by stage"
-        variant="outlined"
-        className="w-full min-w-0"
-      >
-        <span className="shrink-0">Stage:</span>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent alignItemWithTrigger={false} align="start">
-        <SelectGroup>
-          {stageOptions.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
-  )
-
-  const typeFilter = (
-    <Select
-      value={kindFilter}
-      onValueChange={(value) => {
-        const selectedType = typeOptions.find(
-          (option) => option.value === value
-        )
-        if (selectedType) onKindFilterChange(selectedType.value)
-      }}
-      items={typeOptions}
-    >
-      <SelectTrigger
-        aria-label="Filter by type"
-        variant="outlined"
-        className="w-full min-w-0"
-      >
-        <span className="shrink-0">Type:</span>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent alignItemWithTrigger={false} align="start">
-        <SelectGroup>
-          {typeOptions.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
-  )
+      ? QUOTE_STAGES
+      : QUOTE_STAGES.filter((stage) => stage.value === stageFilter)
 
   return (
     <section className="flex min-w-0 flex-1 flex-col gap-4" aria-label="Quotes">
-      <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
-        {searchField}
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 lg:ms-auto lg:w-[28rem] lg:shrink-0">
-          {stageFilterSelect}
-          {typeFilter}
-          {viewSwitch}
-        </div>
-      </div>
       {kindFilter === "held_cart" ? (
         <p className="text-sm text-muted-foreground" role="status">
           Older held sales are kept here. New ones are in New sale › Held.
@@ -338,7 +146,7 @@ export function QuotesBrowser({
               kindFilter !== "all" ||
               stageFilter !== "all"
             }
-            onClear={clearFilters}
+            onClear={onClearFilters}
           />
         ) : planningView === "table" ? (
           <div className="min-w-0" role="region" aria-label="Table view">
