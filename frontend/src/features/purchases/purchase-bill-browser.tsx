@@ -9,7 +9,6 @@ import {
 } from "@/components/ui/table"
 import { SectionTitle } from "@/components/workspace-heading"
 import { LoadMoreRecords } from "@/components/load-more-records"
-import { SearchField } from "@/components/search-field"
 import {
   useMemo,
   useRef,
@@ -25,15 +24,15 @@ import {
   Cancel01Icon,
   Maximize01Icon,
   Minimize01Icon,
-  DeliveryReturn01Icon,
   Package01Icon,
-  PackageReceive01Icon,
   PrinterIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
+import { Field, FieldLabel } from "@/components/ui/field"
+import type { WorkspaceToolbarProps } from "@/components/workspace-toolbar"
 import { DocumentDetail } from "@/components/document-detail"
 import { FormSheet } from "@/components/form-sheet"
 import { MoneyText } from "@/components/money-text"
@@ -81,16 +80,6 @@ const subscribeDesktopReader = (onChange: () => void) => {
 }
 const getDesktopReaderSnapshot = () => window.innerWidth >= 1280
 const getDesktopReaderServerSnapshot = () => false
-
-const DESKTOP_TOOLBAR_QUERY = "(min-width: 1024px)"
-const subscribeDesktopToolbar = (onChange: () => void) => {
-  const query = window.matchMedia(DESKTOP_TOOLBAR_QUERY)
-  query.addEventListener("change", onChange)
-  return () => query.removeEventListener("change", onChange)
-}
-const getDesktopToolbarSnapshot = () =>
-  window.matchMedia(DESKTOP_TOOLBAR_QUERY).matches
-const getDesktopToolbarServerSnapshot = () => false
 
 function formatQatarDayHeading(value: string | null) {
   if (!value || !Number.isFinite(Date.parse(value))) return "Date unavailable"
@@ -669,6 +658,11 @@ export function PurchaseBillBrowser({
   loadingMore?: boolean
   loadMoreError?: boolean
   renderHeader: (actions: {
+    /** Page-header slots: the list type switch, search, filters and chips. */
+    toolbar: Pick<
+      WorkspaceToolbarProps,
+      "view" | "search" | "filters" | "chips"
+    >
     visibleCount: number
     sortDirection: SortDirection
     onSortDirectionChange: (direction: SortDirection) => void
@@ -693,11 +687,6 @@ export function PurchaseBillBrowser({
     "purchase-list": 35,
     "purchase-detail": 65,
   })
-  const isDesktopToolbar = useSyncExternalStore(
-    subscribeDesktopToolbar,
-    getDesktopToolbarSnapshot,
-    getDesktopToolbarServerSnapshot
-  )
   const selectedBillButton = useRef<HTMLButtonElement>(null)
   const readerToggleButton = useRef<HTMLButtonElement>(null)
   // Close focus fallback when the selected row is absent: the first loaded
@@ -922,48 +911,144 @@ export function PurchaseBillBrowser({
     </section>
   ) : null
   const readerContent = receipt ?? unavailableReader
-  const kindTabs = (
-    <div className="no-print min-w-0">
+  const typeOptions =
+    kind === "purchases"
+      ? [
+          { value: "all", label: "All types" },
+          { value: "supplier_purchase", label: "From suppliers" },
+          { value: "customer_purchase", label: "Bought from customers" },
+        ]
+      : [
+          { value: "all", label: "All types" },
+          { value: "purchase_return", label: "Returns to suppliers" },
+        ]
+  const dateOptions = [
+    { value: "all", label: "All dates" },
+    { value: "today", label: "Today (Qatar time)" },
+    { value: "last-7", label: "Last 7 days" },
+    { value: "last-30", label: "Last 30 days" },
+  ]
+  const publishFilters = (
+    next: Partial<{
+      search: string
+      purchaseType: string
+      dateRange: string
+    }>
+  ) =>
+    onFiltersChange?.({
+      search,
+      purchaseType,
+      dateRange,
+      sortDirection,
+      ...next,
+    })
+  const changePurchaseType = (value: string) => {
+    setPurchaseType(value)
+    publishFilters({ purchaseType: value })
+  }
+  const changeDateRange = (value: string) => {
+    setDateRange(value)
+    publishFilters({ dateRange: value })
+  }
+  const toolbar: Pick<
+    WorkspaceToolbarProps,
+    "view" | "search" | "filters" | "chips"
+  > = {
+    view: (
       <Tabs
         className="min-w-0"
         value={kind}
         onValueChange={(value) => {
           onKindChange(value as ReaderKind)
           setPurchaseType("all")
-          onFiltersChange?.({
-            search,
-            purchaseType: "all",
-            dateRange,
-            sortDirection,
-          })
+          publishFilters({ purchaseType: "all" })
           setSelectedId(null)
           setPreviewOpen(false)
           setReaderMode("split")
         }}
       >
-        <TabsList aria-label="Purchase list type" className="w-fit max-w-full">
-          <TabsTrigger
-            value="purchases"
-            variant="compact-filter"
-            title="Purchases"
-            className="min-w-11 flex-none"
-          >
-            <HugeiconsIcon icon={PackageReceive01Icon} aria-hidden="true" />
-            <span className="max-md:sr-only">Purchases</span>
-          </TabsTrigger>
-          <TabsTrigger
-            value="returns"
-            variant="compact-filter"
-            title="Returns"
-            className="min-w-11 flex-none"
-          >
-            <HugeiconsIcon icon={DeliveryReturn01Icon} aria-hidden="true" />
-            <span className="max-md:sr-only">Returns</span>
-          </TabsTrigger>
+        <TabsList variant="toolbar" aria-label="Purchase list type">
+          <TabsTrigger value="purchases">Purchases</TabsTrigger>
+          <TabsTrigger value="returns">Returns</TabsTrigger>
         </TabsList>
       </Tabs>
-    </div>
-  )
+    ),
+    search: {
+      label: "Search purchase, supplier, IMEI or serial",
+      placeholder: "Search purchase, supplier, product or IMEI",
+      shortPlaceholder: "Search",
+      value: search,
+      onValueChange: (value) => {
+        setSearch(value)
+        publishFilters({ search: value })
+      },
+    },
+    filters: {
+      appliedCount:
+        (purchaseType !== "all" ? 1 : 0) + (dateRange !== "all" ? 1 : 0),
+      onClear: () => {
+        setPurchaseType("all")
+        setDateRange("all")
+        publishFilters({ purchaseType: "all", dateRange: "all" })
+      },
+      children: (
+        <>
+          <Field>
+            <FieldLabel htmlFor="purchase-type-filter">
+              Purchase type
+            </FieldLabel>
+            <AppSelect
+              id="purchase-type-filter"
+              value={purchaseType}
+              onChange={changePurchaseType}
+              placeholder="All types"
+              options={typeOptions}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="purchase-date-filter">
+              Date (Qatar time)
+            </FieldLabel>
+            <AppSelect
+              id="purchase-date-filter"
+              value={dateRange}
+              onChange={changeDateRange}
+              placeholder="All dates"
+              options={dateOptions}
+            />
+          </Field>
+        </>
+      ),
+    },
+    chips: [
+      ...(purchaseType !== "all"
+        ? [
+            {
+              key: "type",
+              kind: "Type",
+              label:
+                typeOptions.find((option) => option.value === purchaseType)
+                  ?.label ?? purchaseType,
+              clearLabel: "Clear type filter",
+              onClear: () => changePurchaseType("all"),
+            },
+          ]
+        : []),
+      ...(dateRange !== "all"
+        ? [
+            {
+              key: "date",
+              kind: "Date",
+              label:
+                dateOptions.find((option) => option.value === dateRange)
+                  ?.label ?? dateRange,
+              clearLabel: "Clear date filter",
+              onClear: () => changeDateRange("all"),
+            },
+          ]
+        : []),
+    ],
+  }
 
   const billList = (
     <section className="no-print min-w-0" aria-label={`${kind} list`}>
@@ -1137,6 +1222,7 @@ export function PurchaseBillBrowser({
   return (
     <div className="purchase-browser flex min-w-0 flex-col gap-6">
       {renderHeader({
+        toolbar,
         visibleCount: visible.length,
         sortDirection,
         onSortDirectionChange: (direction) => {
@@ -1152,96 +1238,6 @@ export function PurchaseBillBrowser({
       })}
       <QueryGate isPending={pending} error={error} onRetry={onRetry}>
         <div className="flex min-w-0 flex-col gap-6">
-          <div className="no-print flex min-w-0 flex-col gap-3 lg:grid lg:grid-cols-[minmax(11rem,1fr)_auto_8rem_8rem] lg:items-center lg:gap-2">
-            <SearchField
-              className="min-w-0"
-              aria-label="Search purchase, supplier, IMEI or serial"
-              placeholder="Search purchase, supplier, product or IMEI"
-              value={search}
-              onValueChange={(value) => {
-                setSearch(value)
-                onFiltersChange?.({
-                  search: value,
-                  purchaseType,
-                  dateRange,
-                  sortDirection,
-                })
-              }}
-            />
-            <div className="hidden lg:block">
-              {isDesktopToolbar ? kindTabs : null}
-            </div>
-            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 lg:contents">
-              <div className="relative min-w-0" title="Purchase type">
-                <label htmlFor="purchase-type-filter" className="sr-only">
-                  Purchase type
-                </label>
-                <AppSelect
-                  id="purchase-type-filter"
-                  value={purchaseType}
-                  onChange={(value) => {
-                    setPurchaseType(value)
-                    onFiltersChange?.({
-                      search,
-                      purchaseType: value,
-                      dateRange,
-                      sortDirection,
-                    })
-                  }}
-                  placeholder="All types"
-                  options={
-                    kind === "purchases"
-                      ? [
-                          { value: "all", label: "All types" },
-                          {
-                            value: "supplier_purchase",
-                            label: "From suppliers",
-                          },
-                          {
-                            value: "customer_purchase",
-                            label: "Bought from customers",
-                          },
-                        ]
-                      : [
-                          { value: "all", label: "All types" },
-                          {
-                            value: "purchase_return",
-                            label: "Returns to suppliers",
-                          },
-                        ]
-                  }
-                />
-              </div>
-              <div className="relative min-w-0" title="Date (Qatar time)">
-                <label htmlFor="purchase-date-filter" className="sr-only">
-                  Date (Qatar time)
-                </label>
-                <AppSelect
-                  id="purchase-date-filter"
-                  value={dateRange}
-                  onChange={(value) => {
-                    setDateRange(value)
-                    onFiltersChange?.({
-                      search,
-                      purchaseType,
-                      dateRange: value,
-                      sortDirection,
-                    })
-                  }}
-                  placeholder="All dates"
-                  options={[
-                    { value: "all", label: "All dates" },
-                    { value: "today", label: "Today (Qatar time)" },
-                    { value: "last-7", label: "Last 7 days" },
-                    { value: "last-30", label: "Last 30 days" },
-                  ]}
-                />
-              </div>
-              <div className="min-w-0 lg:hidden">
-                {isDesktopToolbar ? null : kindTabs}
-              </div>
-            </div>
-          </div>
           <div
             className="purchase-reader-layout min-w-0"
             data-reader-mode={readerMode}

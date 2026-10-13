@@ -1,5 +1,5 @@
+import { type StatusFilter } from "./purchase-order-status"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { SearchField } from "@/components/search-field"
 import { useMemo, useState, useSyncExternalStore } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -10,7 +10,6 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
-import { AppSelect } from "@/components/app-select"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
@@ -36,14 +35,6 @@ import { fetchPurchaseOrder } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { formatQatar } from "@/lib/qatar"
 import type { PurchaseOrder, PurchaseOrderSummary } from "@/lib/types"
-
-type StatusFilter =
-  | "all"
-  | "draft"
-  | "confirmed"
-  | "partial"
-  | "received"
-  | "cancelled"
 
 const COMPACT_BREAKPOINT = 1280
 function subscribeCompact(onChange: () => void): () => void {
@@ -309,17 +300,25 @@ function OrderPreview({
 
 export function PurchaseOrderBrowser({
   orders,
+  search,
+  onSearchChange,
+  status,
+  onStatusChange,
+  sort,
   onOpen,
   onReceive,
 }: {
   orders: PurchaseOrderSummary[]
+  /** Search, status and sort live in the page header (WorkspaceToolbar). */
+  search: string
+  onSearchChange: (value: string) => void
+  status: StatusFilter
+  onStatusChange: (value: StatusFilter) => void
+  sort: string
   onOpen: (order: PurchaseOrder) => void
   /** Absent when the person may not record purchases. */
   onReceive?: (order: PurchaseOrder) => void
 }) {
-  const [search, setSearch] = useState("")
-  const [status, setStatus] = useState<StatusFilter>("all")
-  const [sort, setSort] = useState("updated")
   const isCompact = useCompactOrderBrowser()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -354,53 +353,9 @@ export function PurchaseOrderBrowser({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2 md:gap-3">
-        <SearchField
-          className="min-w-0 flex-1 basis-full lg:basis-64"
-          aria-label="Search purchase orders"
-          value={search}
-          onValueChange={setSearch}
-          placeholder="Search orders or suppliers"
-        />
-        <label htmlFor="purchase-order-status" className="sr-only">
-          Filter by status
-        </label>
-        <div className="w-40! shrink-0 max-[360px]:w-36!">
-          <AppSelect
-            id="purchase-order-status"
-            value={status}
-            onChange={(value) => setStatus(value as StatusFilter)}
-            placeholder="All statuses"
-            options={[
-              { value: "all", label: "All statuses" },
-              { value: "draft", label: "Draft" },
-              { value: "confirmed", label: "Confirmed" },
-              { value: "partial", label: "Partially received" },
-              { value: "received", label: "Fully received" },
-              { value: "cancelled", label: "Cancelled" },
-            ]}
-          />
-        </div>
-        <span className="ms-auto hidden text-xs text-muted-foreground tabular-nums xl:inline">
-          {visibleOrders.length}{" "}
-          {visibleOrders.length === 1 ? "order" : "orders"}
-        </span>
-        <label htmlFor="purchase-order-sort" className="sr-only">
-          Sort orders
-        </label>
-        <div className="w-32! shrink-0 max-[360px]:w-28!">
-          <AppSelect
-            id="purchase-order-sort"
-            value={sort}
-            onChange={setSort}
-            placeholder="Newest"
-            options={[
-              { value: "updated", label: "Newest" },
-              { value: "oldest", label: "Oldest" },
-            ]}
-          />
-        </div>
-      </div>
+      <p className="hidden text-xs text-muted-foreground tabular-nums xl:block">
+        {visibleOrders.length} {visibleOrders.length === 1 ? "order" : "orders"}
+      </p>
 
       {visibleOrders.length === 0 ? (
         <Empty
@@ -425,8 +380,8 @@ export function PurchaseOrderBrowser({
               <Button
                 variant="outline"
                 onClick={() => {
-                  setSearch("")
-                  setStatus("all")
+                  onSearchChange("")
+                  onStatusChange("all")
                 }}
               >
                 Clear filters
