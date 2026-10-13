@@ -783,7 +783,7 @@ export function ResetPasswordSheet({
             render={<dl />}
             padding="default"
             spacing="compact"
-            className="grid text-sm"
+            className="grid"
           >
             <div>
               <dt className="text-muted-foreground">
@@ -1028,7 +1028,7 @@ export function CreateUserSheet({
             render={<dl />}
             padding="default"
             spacing="compact"
-            className="grid text-sm"
+            className="grid"
           >
             <div>
               <dt className="text-muted-foreground">

@@ -193,7 +193,8 @@ export function AccountingWorkspace({
                           size="sm"
                           id={`accounting-action-${action.id}`}
                           render={<button type="button" />}
-                          className="flex-nowrap text-start hover:bg-muted focus-visible:bg-muted"
+                          interactive="button"
+                          className="flex-nowrap text-start"
                           onClick={() => setSelected(action.id)}
                         >
                           <ItemMedia variant="icon">

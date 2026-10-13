@@ -288,8 +288,9 @@ export const SellCart = memo(function SellCart({
             key={line.key}
             variant="muted"
             padding="sm"
+            spacing="cartLine"
             render={<li />}
-            className="sell-cart-line grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[3rem_minmax(0,1fr)_auto]"
+            className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center sm:grid-cols-[3rem_minmax(0,1fr)_auto]"
           >
             <IconTile size="lg" className="size-8 text-foreground sm:size-12">
               <HugeiconsIcon

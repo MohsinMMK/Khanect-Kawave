@@ -47,11 +47,23 @@ const itemVariants = cva(
         default: "gap-3.5 px-4 py-3.5",
         sm: "gap-3.5 px-3.5 py-3",
         xs: "gap-2.5 px-3 py-2.5 in-data-[slot=dropdown-menu-content]:p-0",
+        list: "gap-4 px-3.5 py-3",
+      },
+      // Item rendered as a button: links already wash through [a]:hover:bg-muted.
+      interactive: {
+        none: "",
+        button: "hover:bg-muted focus-visible:bg-muted",
+      },
+      reducedMotion: {
+        false: "",
+        true: "motion-reduce:transition-none",
       },
     },
     defaultVariants: {
       variant: "default",
       size: "default",
+      interactive: "none",
+      reducedMotion: false,
     },
   }
 )
@@ -60,6 +72,8 @@ function Item({
   className,
   variant = "default",
   size = "default",
+  interactive,
+  reducedMotion,
   render,
   ...props
 }: useRender.ComponentProps<"div"> & VariantProps<typeof itemVariants>) {
@@ -67,7 +81,9 @@ function Item({
     defaultTagName: "div",
     props: mergeProps<"div">(
       {
-        className: cn(itemVariants({ variant, size, className })),
+        className: cn(
+          itemVariants({ variant, size, interactive, reducedMotion, className })
+        ),
       },
       props
     ),

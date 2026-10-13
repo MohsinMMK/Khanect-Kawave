@@ -264,7 +264,8 @@ export function SendReminderDialog({
             aria-label="Email summary"
             variant="muted"
             padding="sm"
-            className="flex flex-col gap-1"
+            spacing="xs"
+            className="flex flex-col"
           >
             <p className="font-medium">
               Invoice <bdi>{document.doc_number}</bdi>

@@ -3,12 +3,22 @@ import { useRender } from "@base-ui/react/use-render"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
-const recordPanelVariants = cva("min-w-0 text-sm", {
+const recordPanelVariants = cva("min-w-0", {
   variants: {
     variant: {
       outline: "rounded-2xl border border-border bg-background",
       muted: "rounded-2xl border border-transparent bg-muted/50",
       plain: "",
+    },
+    size: {
+      default: "text-sm",
+      xs: "text-xs",
+    },
+    tone: {
+      default: "",
+      muted: "text-muted-foreground",
+      soft: "text-foreground/80",
+      subdued: "text-foreground/70",
     },
     padding: {
       none: "",
@@ -16,6 +26,7 @@ const recordPanelVariants = cva("min-w-0 text-sm", {
       default: "p-4",
       roomy: "p-5",
       row: "px-4 py-3",
+      tile: "px-2 py-3 md:px-2 md:py-4",
     },
     scroll: {
       none: "overflow-hidden",
@@ -24,23 +35,48 @@ const recordPanelVariants = cva("min-w-0 text-sm", {
     },
     spacing: {
       none: "",
+      xs: "gap-1",
       tight: "gap-2",
       compact: "gap-3",
       default: "gap-4",
       summary: "gap-4 sm:gap-6",
+      tile: "gap-2 md:gap-6",
+      cartLine: "sell-cart-line gap-x-3 gap-y-2",
+    },
+    interactive: {
+      none: "",
+      // Whole panel is a link or button: hover wash and a visible focus ring.
+      true: "transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+      // Same, plus a primary-tinted border on hover (kanban cards).
+      card: "transition-colors outline-none hover:border-primary/50 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+      // Home action tile: the wash also shows on focus, and the panel is flat from md up.
+      tile: "transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none md:bg-transparent",
+      // Pick-one list row driven by data-selected.
+      selectable:
+        "cursor-pointer transition-colors hover:bg-muted/60 data-[selected=true]:border-primary data-[selected=true]:bg-primary/8",
     },
     divided: { true: "divide-y divide-border", false: "" },
   },
-  defaultVariants: { variant: "outline", padding: "none", scroll: "none" },
+  defaultVariants: {
+    variant: "outline",
+    size: "default",
+    tone: "default",
+    padding: "none",
+    scroll: "none",
+    interactive: "none",
+  },
 })
 
 /** Flat records/facts surface. Card remains reserved for full Card anatomy. */
 export function RecordPanel({
   className,
   variant,
+  size,
+  tone,
   padding,
   scroll,
   spacing,
+  interactive,
   divided,
   render,
   ...props
@@ -51,7 +87,16 @@ export function RecordPanel({
     props: mergeProps<"div">(
       {
         className: cn(
-          recordPanelVariants({ variant, padding, scroll, spacing, divided }),
+          recordPanelVariants({
+            variant,
+            size,
+            tone,
+            padding,
+            scroll,
+            spacing,
+            interactive,
+            divided,
+          }),
           className
         ),
       },

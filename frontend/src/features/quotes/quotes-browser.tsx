@@ -167,12 +167,13 @@ export function QuotesBrowser({
               {visible.map((item) => (
                 <li key={item.id} className="flex min-w-0 items-center gap-1">
                   <Item
-                    size="sm"
+                    size="list"
+                    reducedMotion
                     render={
                       <Link to="/quotes/$workId" params={{ workId: item.id }} />
                     }
                     aria-label={`Open ${item.work_number}, ${kindLabel(item.kind)} for ${item.party_name ?? "Walk-in customer"}`}
-                    className="grid min-h-20 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-4 text-start motion-reduce:transition-none lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1fr)]"
+                    className="grid min-h-20 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] text-start lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1fr)]"
                   >
                     <span className="min-w-0">
                       <span className="block truncate font-medium">
@@ -249,7 +250,8 @@ export function QuotesBrowser({
                     aria-label={`${stage.label} stage`}
                     variant="muted"
                     padding="sm"
-                    className="flex w-[82vw] max-w-80 min-w-60 shrink-0 snap-start flex-col gap-3 sm:w-64 lg:w-56"
+                    spacing="compact"
+                    className="flex w-[82vw] max-w-80 min-w-60 shrink-0 snap-start flex-col sm:w-64 lg:w-56"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <SectionTitle size="sm">{stage.label}</SectionTitle>
@@ -270,7 +272,9 @@ export function QuotesBrowser({
                               }
                               aria-label={`Open ${item.work_number}, ${kindLabel(item.kind)} for ${item.party_name ?? "Walk-in customer"}`}
                               padding="sm"
-                              className="flex min-h-32 w-full flex-col gap-2 text-start transition-colors outline-none hover:border-primary/50 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                              spacing="tight"
+                              interactive="card"
+                              className="flex min-h-32 w-full flex-col text-start"
                             >
                               <span className="flex w-full items-start justify-between gap-2">
                                 <span className="font-medium break-all">
@@ -300,11 +304,7 @@ export function QuotesBrowser({
                         ))}
                       </ul>
                     ) : (
-                      <RecordPanel
-                        render={<p />}
-                        padding="sm"
-                        className="text-foreground/70"
-                      >
+                      <RecordPanel render={<p />} padding="sm" tone="subdued">
                         Nothing at this stage.
                       </RecordPanel>
                     )}

@@ -634,7 +634,9 @@ export function TradeInWorkspace({
                       render={<label htmlFor={`trade-party-${candidate.id}`} />}
                       data-selected={candidate.id === partyId || undefined}
                       padding="default"
-                      className="flex min-h-20 cursor-pointer items-center justify-between gap-4 transition-colors hover:bg-muted/60 data-[selected=true]:border-primary data-[selected=true]:bg-primary/8"
+                      spacing="default"
+                      interactive="selectable"
+                      className="flex min-h-20 items-center justify-between"
                     >
                       <span className="min-w-0">
                         <span className="block truncate font-medium">
@@ -851,7 +853,9 @@ export function TradeInWorkspace({
                             device.id === saleDeviceId || undefined
                           }
                           padding="row"
-                          className="flex cursor-pointer items-center justify-between gap-4 transition-colors hover:bg-muted/60 data-[selected=true]:border-primary data-[selected=true]:bg-primary/8"
+                          spacing="default"
+                          interactive="selectable"
+                          className="flex items-center justify-between"
                         >
                           <span className="min-w-0">
                             <span className="block truncate font-medium">

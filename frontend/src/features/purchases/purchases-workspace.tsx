@@ -469,7 +469,8 @@ function PurchasePolicy({ kind }: { kind: "purchase" | "return" }) {
       render={<p />}
       variant="muted"
       padding="row"
-      className="max-w-4xl text-foreground/80"
+      tone="soft"
+      className="max-w-4xl"
     >
       {kind === "purchase" ? (
         <>
@@ -1506,7 +1507,7 @@ function PurchaseForm() {
                     render={<p />}
                     variant="muted"
                     padding="default"
-                    className="text-muted-foreground"
+                    tone="muted"
                   >
                     Add a device or accessory received from this customer or
                     supplier.

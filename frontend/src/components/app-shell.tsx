@@ -608,6 +608,7 @@ function AccountMenu({
           <button
             type="button"
             aria-label={t("shell.accountMenu", { username })}
+            // oxlint-disable-next-line shadcn/no-restyle -- Sidebar avatar button: a one-off icon-button treatment that no shared trigger variant provides.
             className="flex size-9 shrink-0 items-center justify-center rounded-xl outline-hidden transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring max-md:size-11"
           />
         }
@@ -1540,6 +1541,7 @@ function MobileSectionDock({
                   type="button"
                   aria-label={t("shell.dock.moreInventory")}
                   aria-current={overflowActive ? "page" : undefined}
+                  // oxlint-disable-next-line shadcn/no-restyle -- Mobile dock tab: styled by mobile-section-dock.css, which owns the glass dock.
                   className="mobile-section-dock__tab"
                   data-active={overflowActive ? "" : undefined}
                 />
@@ -1592,6 +1594,7 @@ function MobileSectionDock({
                 aria-label={t("shell.dock.create", { section: t("nav.sales") })}
                 onPointerEnter={warmSale}
                 onFocus={warmSale}
+                // oxlint-disable-next-line shadcn/no-restyle -- Mobile dock create button: styled by mobile-section-dock.css, which owns the glass dock.
                 className="mobile-section-dock__create mobile-section-dock__glass"
               />
             }
@@ -1648,6 +1651,7 @@ function MobileSectionDock({
                   aria-label={t("shell.dock.create", {
                     section: t("nav.money"),
                   })}
+                  // oxlint-disable-next-line shadcn/no-restyle -- Mobile dock create button: styled by mobile-section-dock.css, which owns the glass dock.
                   className="mobile-section-dock__create mobile-section-dock__glass"
                 />
               }
@@ -1716,6 +1720,7 @@ function MobileSectionDock({
                   aria-label={t("shell.dock.create", {
                     section: t("nav.inventory"),
                   })}
+                  // oxlint-disable-next-line shadcn/no-restyle -- Mobile dock create button: styled by mobile-section-dock.css, which owns the glass dock.
                   className="mobile-section-dock__create mobile-section-dock__glass"
                 />
               }
@@ -1796,6 +1801,7 @@ function MobileSectionDock({
                 aria-label={t("shell.dock.create", {
                   section: t("nav.purchasing"),
                 })}
+                // oxlint-disable-next-line shadcn/no-restyle -- Mobile dock create button: styled by mobile-section-dock.css, which owns the glass dock.
                 className="mobile-section-dock__create mobile-section-dock__glass"
               />
             }

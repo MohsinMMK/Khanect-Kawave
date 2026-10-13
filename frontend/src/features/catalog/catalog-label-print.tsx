@@ -1072,7 +1072,8 @@ export function CatalogLabelPrint({
                 variant="muted"
                 padding="sm"
                 aria-labelledby="catalog-label-calibration-heading"
-                className="text-xs text-muted-foreground"
+                size="xs"
+                tone="muted"
               >
                 <h4
                   id="catalog-label-calibration-heading"

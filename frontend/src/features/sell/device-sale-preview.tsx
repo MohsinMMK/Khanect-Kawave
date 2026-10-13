@@ -107,7 +107,8 @@ export function DeviceSalePreview({
       variant="muted"
       padding="sm"
       render={<section aria-label="Device preview" />}
-      className="space-y-3"
+      spacing="compact"
+      className="flex flex-col"
     >
       <div className="flex items-start gap-3">
         {image ? (

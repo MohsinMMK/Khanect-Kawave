@@ -927,7 +927,8 @@ export function MoneyWorkspace({
                                   disabled={workspaceBusy || moneyFormGuarded}
                                 />
                               }
-                              className="flex-nowrap text-start hover:bg-muted focus-visible:bg-muted"
+                              interactive="button"
+                              className="flex-nowrap text-start"
                               onClick={() => {
                                 if (
                                   !workspaceBusy &&
