@@ -321,7 +321,9 @@ describe("PartyDetailView", () => {
     renderParty(sellTo)
     const user = userEvent.setup()
     // Customer first: the sale opens with this customer already chosen.
-    await user.click(await screen.findByRole("button", { name: "New sale" }))
+    await user.click(
+      await screen.findByRole("button", { name: /^New sale for / })
+    )
     expect(sellTo).toHaveBeenCalledWith("p1")
     // A customer profile returns to Customers.
     expect(

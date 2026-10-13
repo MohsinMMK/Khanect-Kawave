@@ -876,6 +876,7 @@ function PartyAccountPanel({
               sellToParty && newSale
                 ? {
                     label: "New sale",
+                    accessibleLabel: `New sale for ${party.display_name}`,
                     onClick: () => newSale.sellTo(party.id),
                   }
                 : null

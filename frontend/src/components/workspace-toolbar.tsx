@@ -39,6 +39,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { SidebarTrigger } from "@/components/ui/sidebar"
+import { Spinner } from "@/components/ui/spinner"
 import {
   Tooltip,
   TooltipContent,
@@ -108,9 +109,17 @@ export type WorkspaceToolbarPrimaryAction = {
   label: string
   /** Shorter label on phones, e.g. "New" for "New invoice"; defaults to `label`. */
   shortLabel?: string
+  /** Spoken name when it needs more context than the label, e.g. "New sale for Maya Stores". */
+  accessibleLabel?: string
   onClick?: () => void
   /** Route actions stay links: `<Link to="…" />`, styled as the primary button. */
   render?: ReactElement<{ className?: string }>
+  /** Button actions only: unavailable; pair with `describedBy` to say why. */
+  disabled?: boolean
+  /** Button actions only: the action is running; shows a spinner and stays unavailable. */
+  pending?: boolean
+  /** Id of the visible text that explains a disabled action. */
+  describedBy?: string
 }
 
 export type WorkspaceToolbarProps = Omit<
@@ -374,16 +383,22 @@ export function WorkspaceToolbar({
             buttonVariants({ variant: "default", size: "default" }),
             primaryAction.render.props.className
           ),
-          "aria-label": primaryAction.label,
+          "aria-label": primaryAction.accessibleLabel ?? primaryAction.label,
           children: primaryLabels,
         }
       )
     ) : (
       <Button
         type="button"
-        aria-label={primaryAction.label}
+        aria-label={primaryAction.accessibleLabel ?? primaryAction.label}
+        aria-describedby={primaryAction.describedBy}
+        aria-busy={primaryAction.pending || undefined}
+        disabled={primaryAction.disabled || primaryAction.pending}
         onClick={primaryAction.onClick}
       >
+        {primaryAction.pending ? (
+          <Spinner data-icon="inline-start" aria-hidden="true" />
+        ) : null}
         {primaryLabels}
       </Button>
     )

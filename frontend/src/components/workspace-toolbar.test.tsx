@@ -369,6 +369,35 @@ describe("WorkspaceToolbar", () => {
     expect(link).toHaveTextContent("New invoice")
   })
 
+  it("gives the primary action a fuller spoken name, a reason when unavailable and a busy state", () => {
+    const { rerender } = render(
+      <>
+        <Fixture
+          primaryAction={{
+            label: "New sale",
+            accessibleLabel: "New sale for Maya Stores",
+            disabled: true,
+            describedBy: "sale-reason",
+          }}
+        />
+        <p id="sale-reason">Open the till first.</p>
+      </>
+    )
+    const action = screen.getByRole("button", {
+      name: "New sale for Maya Stores",
+    })
+    expect(action).toBeDisabled()
+    expect(action).toHaveAccessibleDescription("Open the till first.")
+    rerender(
+      <Fixture
+        primaryAction={{ label: "Save", onClick: () => {}, pending: true }}
+      />
+    )
+    const saving = screen.getByRole("button", { name: "Save" })
+    expect(saving).toBeDisabled()
+    expect(saving).toHaveAttribute("aria-busy", "true")
+  })
+
   it("names the More menu after the page and warms it on hover", async () => {
     const user = userEvent.setup()
     const onMorePrefetch = vi.fn()
