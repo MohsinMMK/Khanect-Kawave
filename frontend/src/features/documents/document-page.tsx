@@ -1,11 +1,7 @@
 import { DocumentDeliveryPanel } from "./document-delivery-panel"
 import { LiveBalances } from "./live-balances"
 import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  ArrowLeft01Icon,
-  MoreVerticalIcon,
-  PrinterIcon,
-} from "@hugeicons/core-free-icons"
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
@@ -17,7 +13,7 @@ import { toast } from "sonner"
 import { CopyableId } from "@/components/copyable-id"
 import { DocumentDetail } from "@/components/document-detail"
 import { FormSheet } from "@/components/form-sheet"
-import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { PostingReview } from "@/components/posting-review"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { PeriodField } from "@/components/period-field"
@@ -26,15 +22,6 @@ import { useDefaultPeriod } from "@/lib/use-default-period"
 import { qatarToday } from "@/features/invoices/invoice-terms"
 
 import { Button, buttonVariants } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
 import {
   fetchDocument,
@@ -231,100 +218,86 @@ export function DocumentPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {isSale ? null : (
-        <WorkspaceHeader className="max-w-[60rem] max-md:gap-2">
-          {backLink}
-          <div className="min-w-0 flex-1">
-            <WorkspaceTitle compact wrapOnPhone>
-              {doc?.doc_number ?? humanTitle}
-            </WorkspaceTitle>
-            {doc ? (
-              <p className="mt-2 hidden text-sm text-muted-foreground md:block">
-                {staffLabel(doc.doc_type)} · {humanDescription}
-              </p>
-            ) : null}
-          </div>
-          {doc ? (
-            <div className="flex shrink-0 items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="header-action"
-                aria-label={printLabel(doc.doc_type)}
-                onClick={() => window.print()}
-              >
-                <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
-                <span className="md:hidden">Print</span>
-                <span className="hidden md:inline">
-                  {printLabel(doc.doc_type)}
-                </span>
-              </Button>
-              <Separator orientation="vertical" className="my-2" />
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="More document actions"
-                    />
-                  }
-                >
-                  <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {doc.party_id ? (
-                    <DropdownMenuGroup>
-                      <DropdownMenuItem
-                        render={
-                          <Link
-                            to="/parties/$partyId"
-                            params={{ partyId: doc.party_id }}
-                          />
-                        }
-                      >
-                        View customer or supplier
-                      </DropdownMenuItem>
-                      {doc.doc_type === "supplier_purchase" &&
-                      canPaySupplier ? (
-                        <DropdownMenuItem
-                          render={
+        <WorkspaceToolbar
+          leading={
+            <Link
+              to={parent?.to ?? "/"}
+              className={buttonVariants({ variant: "ghost", size: "icon" })}
+              aria-label={`Back to ${parent?.label ?? "Home"}`}
+            >
+              <HugeiconsIcon
+                icon={ArrowLeft01Icon}
+                aria-hidden="true"
+                className="rtl:rotate-180"
+              />
+            </Link>
+          }
+          title={doc?.doc_number ?? humanTitle}
+          titleProps={{ compact: true, wrapOnPhone: true }}
+          description={
+            doc
+              ? `${staffLabel(doc.doc_type)} · ${humanDescription}`
+              : undefined
+          }
+          moreLabel="More document actions"
+          moreActions={
+            doc
+              ? [
+                  ...(doc.party_id
+                    ? [
+                        {
+                          label: "View customer or supplier",
+                          render: (
                             <Link
-                              to="/money"
-                              search={{ task: "payment", party: doc.party_id }}
+                              to="/parties/$partyId"
+                              params={{ partyId: doc.party_id }}
                             />
-                          }
-                        >
-                          Pay supplier
-                        </DropdownMenuItem>
-                      ) : null}
-                    </DropdownMenuGroup>
-                  ) : null}
-                  {documentCanReverse ? (
-                    <>
-                      {doc.party_id ? <DropdownMenuSeparator /> : null}
-                      <DropdownMenuGroup>
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onClick={() => setReverseOpen(true)}
-                        >
-                          {isInvoice ? "Cancel invoice" : "Undo"}
-                        </DropdownMenuItem>
-                      </DropdownMenuGroup>
-                    </>
-                  ) : null}
-                  {!doc.party_id && !documentCanReverse ? (
-                    <DropdownMenuGroup>
-                      <DropdownMenuItem disabled>
-                        No additional actions
-                      </DropdownMenuItem>
-                    </DropdownMenuGroup>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          ) : null}
-        </WorkspaceHeader>
+                          ),
+                        },
+                        ...(doc.doc_type === "supplier_purchase" &&
+                        canPaySupplier
+                          ? [
+                              {
+                                label: "Pay supplier",
+                                render: (
+                                  <Link
+                                    to="/money"
+                                    search={{
+                                      task: "payment",
+                                      party: doc.party_id,
+                                    }}
+                                  />
+                                ),
+                              },
+                            ]
+                          : []),
+                      ]
+                    : []),
+                  ...(documentCanReverse
+                    ? [
+                        {
+                          label: isInvoice ? "Cancel invoice" : "Undo",
+                          variant: "destructive" as const,
+                          onSelect: () => setReverseOpen(true),
+                        },
+                      ]
+                    : []),
+                  ...(!doc.party_id && !documentCanReverse
+                    ? [{ label: "No additional actions", disabled: true }]
+                    : []),
+                ]
+              : []
+          }
+          primaryAction={
+            doc
+              ? {
+                  label: printLabel(doc.doc_type),
+                  shortLabel: "Print",
+                  onClick: () => window.print(),
+                }
+              : null
+          }
+        />
       )}
       <QueryGate isPending={document.isPending} error={document.error}>
         {doc && isSale ? (

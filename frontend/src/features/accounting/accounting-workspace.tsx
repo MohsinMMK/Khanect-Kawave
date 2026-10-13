@@ -1,4 +1,3 @@
-import { SearchField } from "@/components/search-field"
 import {
   Empty,
   EmptyHeader,
@@ -12,7 +11,7 @@ import {
   ArrowRight01Icon,
   Invoice01Icon,
 } from "@hugeicons/core-free-icons"
-import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import { PermissionAlert } from "@/components/query-state"
@@ -107,7 +106,19 @@ export function AccountingWorkspace({
   }, [selected])
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <SimpleWorkspaceHeader title="Accounting" />
+      <WorkspaceToolbar
+        title="Accounting"
+        search={
+          user && isBooksRole(user.role) && !selected
+            ? {
+                label: "Search accounting actions",
+                placeholder: "Search accounting actions…",
+                value: search,
+                onValueChange: setSearch,
+              }
+            : undefined
+        }
+      />
       {!user || !isBooksRole(user.role) ? (
         <PermissionAlert action="view reports or post journals" />
       ) : selected ? (
@@ -164,14 +175,6 @@ export function AccountingWorkspace({
           aria-label="Accounting actions"
           className="flex min-w-0 flex-col gap-6"
         >
-          <SearchField
-            type="search"
-            aria-label="Search accounting actions"
-            placeholder="Search accounting actions…"
-            value={search}
-            onValueChange={setSearch}
-            clearLabel="Clear accounting search"
-          />
           <div className="flex flex-col gap-6" aria-live="polite">
             {visibleGroups.map((group) => (
               <section

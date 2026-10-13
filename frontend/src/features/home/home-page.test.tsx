@@ -29,8 +29,20 @@ vi.mock("@/components/ui/sidebar", () => ({
 }))
 
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, to }: { children: ReactNode; to: string }) => (
-    <a href={to}>{children}</a>
+  Link: ({
+    children,
+    to,
+    "aria-label": ariaLabel,
+    className,
+  }: {
+    children: ReactNode
+    to: string
+    "aria-label"?: string
+    className?: string
+  }) => (
+    <a href={to} aria-label={ariaLabel} className={className}>
+      {children}
+    </a>
   ),
 }))
 
@@ -203,10 +215,7 @@ describe("HomePage", () => {
       const status = await nextAction.findByRole("button", {
         name: "Shop status: Accounting period not open; Till is closed",
       })
-      expect(nextAction.getAllByRole("button")).toHaveLength(2)
-      expect(
-        nextAction.getByRole("button", { name: "Toggle Sidebar" })
-      ).toBeInTheDocument()
+      expect(nextAction.getAllByRole("button")).toHaveLength(1)
       expect(nextAction.getAllByRole("link")).toHaveLength(1)
       expect(
         nextAction.getByRole("link", { name: "Open a period" })
@@ -286,7 +295,7 @@ describe("HomePage", () => {
     const status = await nextAction.findByRole("button", {
       name: "Shop status: Checking period; Till is closed",
     })
-    expect(nextAction.getAllByRole("button")).toHaveLength(3)
+    expect(nextAction.getAllByRole("button")).toHaveLength(2)
     expect(
       nextAction.getByRole("button", { name: "Checking period" })
     ).toBeDisabled()
@@ -337,7 +346,7 @@ describe("HomePage", () => {
     const status = await nextAction.findByRole("button", {
       name: "Shop status: Accounting period status unavailable; Till is closed",
     })
-    expect(nextAction.getAllByRole("button")).toHaveLength(3)
+    expect(nextAction.getAllByRole("button")).toHaveLength(2)
     expect(screen.queryByText(/Open period: None/)).not.toBeInTheDocument()
     expect(
       nextAction.getByRole("button", { name: "Retry period" })
@@ -423,7 +432,7 @@ describe("HomePage", () => {
         expect(
           nextAction.getByRole("button", { name: action })
         ).toBeInTheDocument()
-        expect(nextAction.getAllByRole("button")).toHaveLength(3)
+        expect(nextAction.getAllByRole("button")).toHaveLength(2)
         expect(nextAction.queryByRole("link")).not.toBeInTheDocument()
       } else if (state === "open") {
         fireEvent.click(nextAction.getByRole("button", { name: action }))
@@ -434,7 +443,7 @@ describe("HomePage", () => {
           state === "open" ? "/sell" : "/money"
         )
         expect(nextAction.getAllByRole("link")).toHaveLength(1)
-        expect(nextAction.getAllByRole("button")).toHaveLength(2)
+        expect(nextAction.getAllByRole("button")).toHaveLength(1)
       }
       fireEvent.click(status)
       const readiness = within(
@@ -497,7 +506,7 @@ describe("HomePage", () => {
       screen.getByRole("link", { name: /Browse catalog/ })
     ).toHaveAttribute("href", "/catalog")
     expect(nextAction.queryByRole("link")).not.toBeInTheDocument()
-    expect(nextAction.getAllByRole("button")).toHaveLength(2)
+    expect(nextAction.getAllByRole("button")).toHaveLength(1)
     fireEvent.click(status)
     expect(
       within(screen.getByRole("dialog", { name: "Shop status" })).getByText(

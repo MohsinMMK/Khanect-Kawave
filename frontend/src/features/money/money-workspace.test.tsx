@@ -67,8 +67,11 @@ describe("MoneyWorkspace", () => {
     for (const name of ["Money in", "Money out", "Till & card payouts"]) {
       expect(screen.getByRole("heading", { name })).toBeVisible()
     }
+    await user.click(
+      screen.getByRole("button", { name: "Search money actions" })
+    )
     await user.type(
-      screen.getByRole("searchbox", { name: "Search money actions" }),
+      screen.getByRole("textbox", { name: "Search money actions" }),
       "supplier"
     )
     expect(screen.getByRole("button", { name: /^Pay supplier/ })).toBeVisible()
@@ -108,7 +111,7 @@ describe("MoneyWorkspace", () => {
       screen.getByRole("button", { name: /Pay supplier/ })
     ).toBeInTheDocument()
 
-    const search = screen.getByRole("searchbox", {
+    const search = screen.getByRole("textbox", {
       name: "Search money actions",
     })
     await user.type(search, "supplier")
@@ -141,7 +144,7 @@ describe("MoneyWorkspace", () => {
     ).toHaveFocus()
 
     await user.type(
-      screen.getByRole("searchbox", { name: "Search money actions" }),
+      screen.getByRole("textbox", { name: "Search money actions" }),
       "not a real task"
     )
     expect(
