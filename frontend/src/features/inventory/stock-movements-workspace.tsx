@@ -1,11 +1,12 @@
 import { RecordPanel } from "@/components/ui/record-panel"
 import { RegisterPagination } from "@/components/register-pagination"
-import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import {
+  WorkspaceToolbar,
+  type WorkspaceToolbarChip,
+} from "@/components/workspace-toolbar"
 import {
   ArrowRight01Icon,
-  Cancel01Icon,
   Download04Icon,
-  FilterHorizontalIcon,
   Package01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -20,13 +21,6 @@ import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from "@/components/ui/drawer"
-import {
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -36,7 +30,6 @@ import {
 } from "@/components/ui/empty"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { download } from "@/features/accounting/accounting-model"
 import {
   fetchDevices,
@@ -70,7 +63,6 @@ import { StockMovementDetails } from "./stock-movement-details"
 
 const emptyFilters: StockMovementFilters = {}
 const DETAIL_PANE_BREAKPOINT = 1280
-const DESKTOP_FILTER_BREAKPOINT = 768
 
 function subscribeDetailPane(onChange: () => void) {
   const query = window.matchMedia(`(min-width: ${DETAIL_PANE_BREAKPOINT}px)`)
@@ -82,20 +74,6 @@ function useHasDetailPane() {
   return useSyncExternalStore(
     subscribeDetailPane,
     () => window.innerWidth >= DETAIL_PANE_BREAKPOINT,
-    () => false
-  )
-}
-
-function subscribeDesktopFilters(onChange: () => void) {
-  const query = window.matchMedia(`(min-width: ${DESKTOP_FILTER_BREAKPOINT}px)`)
-  query.addEventListener("change", onChange)
-  return () => query.removeEventListener("change", onChange)
-}
-
-function useHasDesktopFilters() {
-  return useSyncExternalStore(
-    subscribeDesktopFilters,
-    () => window.innerWidth >= DESKTOP_FILTER_BREAKPOINT,
     () => false
   )
 }
@@ -136,9 +114,9 @@ function FilterFields({
   onDeviceQuery,
 }: FilterFieldsProps) {
   return (
-    <div className="grid min-w-0 gap-4 md:grid-cols-2 lg:grid-cols-4">
+    <div className="grid min-w-0 gap-4">
       {locationError ? (
-        <div className="md:col-span-2 lg:col-span-4">
+        <div>
           <ErrorAlert
             error={locationError}
             title="Could not load location filters"
@@ -147,7 +125,7 @@ function FilterFields({
         </div>
       ) : null}
       {variantError ? (
-        <div className="md:col-span-2 lg:col-span-4">
+        <div>
           <ErrorAlert
             error={variantError}
             title="Could not load item filters"
@@ -230,7 +208,7 @@ function FilterFields({
         ) : null}
       </Field>
       {dateRangeInvalid ? (
-        <p className="text-sm text-destructive md:col-span-2 lg:col-span-4">
+        <p className="text-sm text-destructive">
           From date cannot be after to date.
         </p>
       ) : null}
@@ -419,11 +397,9 @@ function MovementRegister({
 export function StockMovementsWorkspace() {
   const { user } = useAuth()
   const hasDetailPane = useHasDetailPane()
-  const hasDesktopFilters = useHasDesktopFilters()
   const [draft, setDraft] = useState<StockMovementFilters>(emptyFilters)
   const [applied, setApplied] = useState<StockMovementFilters>(emptyFilters)
   const [cursor, setCursor] = useState<string | undefined>()
-  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false)
   const [detailDrawerOpen, setDetailDrawerOpen] = useState(false)
   const [selectedMovementId, setSelectedMovementId] = useState<string | null>(
     null
@@ -442,22 +418,14 @@ export function StockMovementsWorkspace() {
   )
 
   useEffect(() => {
-    const desktopFilters = window.matchMedia(
-      `(min-width: ${DESKTOP_FILTER_BREAKPOINT}px)`
-    )
     const detailPane = window.matchMedia(
       `(min-width: ${DETAIL_PANE_BREAKPOINT}px)`
     )
-    const closeFilterDrawer = () => {
-      if (desktopFilters.matches) setFilterDrawerOpen(false)
-    }
     const closeDetailDrawer = () => {
       if (detailPane.matches) setDetailDrawerOpen(false)
     }
-    desktopFilters.addEventListener("change", closeFilterDrawer)
     detailPane.addEventListener("change", closeDetailDrawer)
     return () => {
-      desktopFilters.removeEventListener("change", closeFilterDrawer)
       detailPane.removeEventListener("change", closeDetailDrawer)
     }
   }, [])
@@ -588,7 +556,6 @@ export function StockMovementsWorkspace() {
     setApplied({ ...draft, device_id: deviceId })
     setSelectedMovementId(null)
     setDetailDrawerOpen(false)
-    setFilterDrawerOpen(false)
   }
 
   const clearFilters = () => {
@@ -601,8 +568,88 @@ export function StockMovementsWorkspace() {
     setCursor(undefined)
     setSelectedMovementId(null)
     setDetailDrawerOpen(false)
-    setFilterDrawerOpen(false)
   }
+
+  const clearFilterKey = (key: keyof StockMovementFilters) => {
+    setDraft((current) => ({ ...current, [key]: undefined }))
+    setApplied((current) => ({ ...current, [key]: undefined }))
+    if (key === "device_id") {
+      setDeviceQuery("")
+      setDeviceError(null)
+    }
+    setCursor(undefined)
+    setSelectedMovementId(null)
+    setDetailDrawerOpen(false)
+  }
+
+  const appliedLocation = (locations.data ?? []).find(
+    (location) => location.id === applied.location_id
+  )
+  const appliedVariant = (variants.data ?? []).find(
+    (variant) => variant.id === applied.variant_id
+  )
+  const chips: WorkspaceToolbarChip[] = [
+    applied.from_date
+      ? {
+          key: "from",
+          kind: "From",
+          label: applied.from_date,
+          clearLabel: "Clear from date filter",
+          onClear: () => clearFilterKey("from_date"),
+        }
+      : null,
+    applied.to_date
+      ? {
+          key: "to",
+          kind: "To",
+          label: applied.to_date,
+          clearLabel: "Clear to date filter",
+          onClear: () => clearFilterKey("to_date"),
+        }
+      : null,
+    applied.location_id
+      ? {
+          key: "location",
+          kind: "Location",
+          label: appliedLocation
+            ? locationLabel(appliedLocation)
+            : "Unknown location",
+          clearLabel: "Clear location filter",
+          onClear: () => clearFilterKey("location_id"),
+        }
+      : null,
+    applied.event_kind
+      ? {
+          key: "type",
+          kind: "Type",
+          label:
+            EVENT_KINDS.find((item) => item.value === applied.event_kind)
+              ?.label ?? applied.event_kind,
+          clearLabel: "Clear type filter",
+          onClear: () => clearFilterKey("event_kind"),
+        }
+      : null,
+    applied.variant_id
+      ? {
+          key: "item",
+          kind: "Item",
+          label: appliedVariant
+            ? `${appliedVariant.sku} · ${appliedVariant.name}`
+            : "Unknown item",
+          clearLabel: "Clear item filter",
+          onClear: () => clearFilterKey("variant_id"),
+        }
+      : null,
+    applied.device_id
+      ? {
+          key: "device",
+          kind: "Device",
+          label: deviceLabel(applied.device_id),
+          clearLabel: "Clear device filter",
+          onClear: () => clearFilterKey("device_id"),
+        }
+      : null,
+  ].filter((chip) => chip !== null)
 
   const exportCsv = async () => {
     setExportError(null)
@@ -625,116 +672,48 @@ export function StockMovementsWorkspace() {
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <CenteredWorkspaceHeader
+      <WorkspaceToolbar
         title="Stock history"
-        leading={
-          <SidebarTrigger className="relative z-10 size-11 shrink-0 md:hidden" />
+        filters={{
+          appliedCount: activeFilterCount,
+          children: (
+            <>
+              <FilterFields idPrefix="movement" {...filterFields} />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  onClick={() => void applyFilters()}
+                  disabled={dateRangeInvalid || deviceLookupPending}
+                >
+                  Apply filters
+                </Button>
+                <Button type="button" variant="outline" onClick={clearFilters}>
+                  Clear
+                </Button>
+              </div>
+            </>
+          ),
+        }}
+        chips={chips}
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            className="shrink-0"
+            onClick={() => void exportCsv()}
+            disabled={exporting}
+            aria-label="Export first 100 rows as CSV"
+          >
+            <HugeiconsIcon
+              icon={Download04Icon}
+              size={18}
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            {exporting ? "Exporting" : "Export CSV"}
+          </Button>
         }
       />
-
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          className="flex-1 justify-center md:flex-none"
-          aria-expanded={filterDrawerOpen}
-          onClick={() => setFilterDrawerOpen((current) => !current)}
-        >
-          <HugeiconsIcon
-            icon={FilterHorizontalIcon}
-            size={18}
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-          {hasDesktopFilters && filterDrawerOpen ? "Hide filters" : "Filters"}
-          {activeFilterCount ? ` · ${activeFilterCount}` : ""}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          className="flex-1 justify-center md:flex-none"
-          onClick={() => void exportCsv()}
-          disabled={exporting}
-          aria-label="Export first 100 rows as CSV"
-        >
-          <HugeiconsIcon
-            icon={Download04Icon}
-            size={18}
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-          {exporting ? "Exporting" : "Export CSV"}
-        </Button>
-      </div>
-
-      {hasDesktopFilters && filterDrawerOpen ? (
-        <section aria-label="Stock history filters" className="min-w-0">
-          <FilterFields idPrefix="movement" {...filterFields} />
-          <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-            <Button
-              type="button"
-              onClick={() => void applyFilters()}
-              disabled={dateRangeInvalid || deviceLookupPending}
-            >
-              Apply filters
-            </Button>
-            <Button type="button" variant="outline" onClick={clearFilters}>
-              Clear
-            </Button>
-          </div>
-        </section>
-      ) : null}
-
-      {!hasDesktopFilters ? (
-        <Drawer
-          open={filterDrawerOpen}
-          onOpenChange={setFilterDrawerOpen}
-          showSwipeHandle
-        >
-          <DrawerContent className="max-h-[90dvh] min-h-0 w-full [--drawer-inset:0px]">
-            <DrawerHeader variant="toolbar">
-              <div>
-                <DrawerTitle variant="toolbar">
-                  Filter stock history
-                </DrawerTitle>
-                <DrawerDescription className="sr-only">
-                  Choose filters for the stock history.
-                </DrawerDescription>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Close filters"
-                onClick={() => setFilterDrawerOpen(false)}
-              >
-                <HugeiconsIcon
-                  icon={Cancel01Icon}
-                  size={18}
-                  strokeWidth={1.8}
-                  aria-hidden="true"
-                />
-              </Button>
-            </DrawerHeader>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-              <FilterFields idPrefix="movement-mobile" {...filterFields} />
-            </div>
-            <div className="flex shrink-0 gap-2 border-t bg-background px-4 py-4">
-              <Button
-                type="button"
-                className="flex-1"
-                onClick={() => void applyFilters()}
-                disabled={dateRangeInvalid || deviceLookupPending}
-              >
-                Apply filters
-              </Button>
-              <Button type="button" variant="outline" onClick={clearFilters}>
-                Clear
-              </Button>
-            </div>
-          </DrawerContent>
-        </Drawer>
-      ) : null}
 
       {exportError ? (
         <Alert variant="destructive">

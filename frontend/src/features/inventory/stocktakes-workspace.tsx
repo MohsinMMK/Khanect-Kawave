@@ -1,16 +1,12 @@
 import { RecordPanel } from "@/components/ui/record-panel"
-import {
-  CenteredWorkspaceHeader,
-  SectionTitle,
-} from "@/components/workspace-heading"
+import { SectionTitle } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useEffect, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { Add01Icon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Empty,
   EmptyDescription,
@@ -49,7 +45,6 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import { newIdempotencyKey } from "@/lib/idempotency"
@@ -642,29 +637,19 @@ export function StocktakesWorkspace({
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <CenteredWorkspaceHeader
+      <WorkspaceToolbar
         title="Stock counts"
-        leading={
-          <SidebarTrigger className="relative z-10 size-11 shrink-0 md:hidden" />
-        }
-        trailing={
-          canManage ? (
-            <div className="relative z-10 ms-auto flex shrink-0 items-center">
-              <Button
-                type="button"
-                aria-label="Start stock count"
-                size="header-action"
-                onClick={() => {
+        primaryAction={
+          canManage
+            ? {
+                label: "Start stock count",
+                shortLabel: "New",
+                onClick: () => {
                   setFormError(null)
                   setCreateOpen(true)
-                }}
-              >
-                <HugeiconsIcon icon={Add01Icon} size={17} aria-hidden="true" />
-                <span className="md:hidden">New</span>
-                <span className="hidden md:inline">Start stock count</span>
-              </Button>
-            </div>
-          ) : undefined
+                },
+              }
+            : null
         }
       />
 

@@ -7,7 +7,7 @@ import { toast } from "sonner"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
-import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { StepContinue, StepFlow, StepPanel } from "@/components/step-flow"
 import {
   Empty,
@@ -448,7 +448,7 @@ export function TransfersWorkspace() {
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <SimpleWorkspaceHeader title="Transfers" />
+      <WorkspaceToolbar title="Transfers" />
 
       {formError ? (
         <Alert variant="destructive">

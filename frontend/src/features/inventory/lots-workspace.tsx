@@ -1,11 +1,10 @@
 import { AppSelect } from "@/components/app-select"
-import { SearchField } from "@/components/search-field"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useEffect, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
-import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
 import { SectionTitle } from "@/components/workspace-heading"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import {
@@ -200,7 +199,16 @@ export function LotsWorkspace() {
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <SimpleWorkspaceHeader title="Batches & expiry" />
+      <WorkspaceToolbar
+        title="Batches & expiry"
+        search={{
+          id: "lot-variant-search",
+          label: "Search items",
+          placeholder: "Search name or item code",
+          value: variantSearch,
+          onValueChange: setVariantSearch,
+        }}
+      />
       {notice ? (
         <Alert>
           <AlertTitle>Done</AlertTitle>
@@ -232,22 +240,6 @@ export function LotsWorkspace() {
           )
         }}
       >
-        <Field className="min-w-0 flex-1">
-          <FieldLabel htmlFor="lot-variant-search">Search items</FieldLabel>
-          <SearchField
-            id="lot-variant-search"
-            placeholder="Search name or item code"
-            value={variantSearch}
-            onValueChange={setVariantSearch}
-            disabled={variants.isPending || variants.isError}
-            // Choice filter only: Enter here must not implicitly submit
-            // Load. Explicit Load (button click or Enter on Load) still
-            // applies the draft.
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.preventDefault()
-            }}
-          />
-        </Field>
         <Field className="min-w-0 flex-1">
           <FieldLabel htmlFor="lot-variant">Item</FieldLabel>
           <AppSelect
