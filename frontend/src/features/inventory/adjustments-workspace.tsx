@@ -977,8 +977,9 @@ export function AdjustmentsWorkspace({
               <RecordPanel
                 key={row.id}
                 render={<article />}
+                padding="sm"
                 spacing="tight"
-                className="flex items-center px-3 py-3"
+                className="flex items-center"
               >
                 <div className="min-w-0 flex-1">
                   <h2 className="text-sm font-medium">

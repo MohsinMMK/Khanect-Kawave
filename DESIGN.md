@@ -603,7 +603,7 @@ Shared Base UI / shadcn primitives live in `frontend/src/components/ui/` and mat
 | Dialog | `command` | Search & actions palette |
 | Sheet, Drawer, Popover | `variant`, `printHidden`, `showSwipeHandle`, `motion` | Overlay geometries and print |
 | Item, Label, Collapsible, Select, Avatar, Switch, NativeSelect, ToggleGroup, Calendar, Combobox, Command | the named `variant`/`size`/`spacing` props in their files | Line-item, register-row and picker compositions |
-| `RecordPanel` (project primitive) | `variant`, `padding`, `spacing`, `scroll`, `divided` | Flat fact groups without Card anatomy |
+| `RecordPanel` (project primitive) | `variant`, `size`, `tone`, `padding`, `spacing`, `scroll`, `interactive` (`true`, `card`, `tile`, `selectable`), `divided` | Flat fact groups without Card anatomy |
 | `HelpPopper` (project primitive) | — | Inline field help |
 
 Adding to this table needs the owner's approval. `SectionTitle`, `AmountFigure` and `IconTile` carry the section-title, key-total and record-icon styles for feature code. Shared compositions built from these (`WorkspaceToolbar`, `SearchField`, `FormSheet`, `StepFlow`, `TaskActionBar`, `RecordsTable`, `DocumentActionsMenu`, `PaperPreview`, the Settings rows in `settings-rows.tsx` and others) and their behavior are specified in [Workspace directions](docs/workspaces.md#shared-components-and-patterns).
