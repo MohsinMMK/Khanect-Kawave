@@ -1,7 +1,6 @@
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { useBusinessAction } from "@/lib/use-business-action"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { SearchField } from "@/components/search-field"
 import {
   Empty,
   EmptyHeader,
@@ -34,12 +33,8 @@ import { toast } from "sonner"
 import { AccountField } from "@/components/account-field"
 import { PeriodField } from "@/components/period-field"
 import { MoneyText } from "@/components/money-text"
-import {
-  SectionTitle,
-  WorkspaceHeader,
-  WorkspaceTitle,
-} from "@/components/workspace-heading"
-import { SidebarTrigger } from "@/components/ui/sidebar"
+import { SectionTitle } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import {
   Item,
   ItemMedia,
@@ -882,33 +877,25 @@ export function MoneyWorkspace({
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <WorkspaceHeader>
-        <SidebarTrigger className="size-11 shrink-0 md:hidden" />
-        <WorkspaceTitle className="flex-1 text-start">
-          Cash &amp; payments
-        </WorkspaceTitle>
-        <span aria-hidden="true" className="size-11 shrink-0 md:hidden" />
-      </WorkspaceHeader>
+      <WorkspaceToolbar
+        title="Cash & payments"
+        search={
+          !selectedAction || useActionSheet
+            ? {
+                id: "money-action-search",
+                label: "Search money actions",
+                placeholder: "Search money actions…",
+                value: search,
+                onValueChange: setSearch,
+              }
+            : undefined
+        }
+      />
       {!selectedAction || useActionSheet ? (
         <section
           aria-label="Money actions"
           className="@container/money-actions flex w-full min-w-0 flex-col gap-6"
         >
-          <div className="flex min-w-0 flex-col gap-4 @3xl/money-actions:flex-row @3xl/money-actions:items-center">
-            <Field className="min-w-0 flex-1">
-              <FieldLabel htmlFor="money-action-search" className="sr-only">
-                Search money actions
-              </FieldLabel>
-              <SearchField
-                id="money-action-search"
-                type="search"
-                value={search}
-                onValueChange={setSearch}
-                placeholder="Search money actions…"
-                clearLabel="Clear money action search"
-              />
-            </Field>
-          </div>
           <div aria-live="polite" className="flex flex-col gap-6">
             {visibleActions.length > 0 ? (
               visibleDirections.map((item) => {

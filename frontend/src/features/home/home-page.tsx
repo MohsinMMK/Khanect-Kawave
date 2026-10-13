@@ -1,9 +1,10 @@
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { RecordPanel } from "@/components/ui/record-panel"
+import { SectionTitle } from "@/components/workspace-heading"
 import {
-  CenteredWorkspaceHeader,
-  SectionTitle,
-} from "@/components/workspace-heading"
+  WorkspaceToolbar,
+  type WorkspaceToolbarPrimaryAction,
+} from "@/components/workspace-toolbar"
 import { AmountFigure } from "@/components/money-text"
 import { SetupChecklist } from "@/features/home/setup-checklist"
 import { useState } from "react"
@@ -13,13 +14,10 @@ import {
   Alert02Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
-  ArrowRight02Icon,
   Invoice01Icon,
-  Loading03Icon,
   Money01Icon,
   MoreVerticalIcon,
   Package01Icon,
-  RefreshIcon,
   Search01Icon,
   ShoppingBag01Icon,
   ShoppingCart01Icon,
@@ -30,7 +28,6 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { FormSheet } from "@/components/form-sheet"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -54,33 +51,6 @@ import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import { formatQar } from "@/lib/money"
-
-function HeaderActionContent({
-  label,
-  shortLabel,
-  icon = ArrowRight02Icon,
-}: {
-  label: string
-  shortLabel: string
-  icon?: typeof ArrowRight02Icon
-}) {
-  return (
-    <>
-      <span className="sr-only">{label}</span>
-      <span aria-hidden="true" className="md:hidden">
-        {shortLabel}
-      </span>
-      <span aria-hidden="true" className="hidden md:inline">
-        {label}
-      </span>
-      <HugeiconsIcon
-        icon={icon}
-        className="hidden md:inline rtl:rotate-180"
-        aria-hidden="true"
-      />
-    </>
-  )
-}
 
 function TaskLink({
   title,
@@ -269,34 +239,79 @@ export function HomePage() {
       ? t("home.unavailable")
       : numberFormat.format(alertCount ?? 0)
 
+  const primaryAction: WorkspaceToolbarPrimaryAction | null = periods.isPending
+    ? {
+        label: t("home.period.checking"),
+        shortLabel: t("home.action.wait"),
+        render: <button type="button" disabled />,
+      }
+    : periods.isError
+      ? {
+          label: t("home.action.retryPeriod"),
+          shortLabel: t("home.action.retry"),
+          render: (
+            <button
+              type="button"
+              disabled={periods.isFetching}
+              onClick={() => void periods.refetch()}
+            />
+          ),
+        }
+      : !openPeriod && books
+        ? {
+            label: t("home.action.openPeriod"),
+            shortLabel: t("home.action.openPeriodShort"),
+            render: <Link to="/accounting" search={{ task: "new-period" }} />,
+          }
+        : !openPeriod
+          ? null
+          : cash.isPending
+            ? {
+                label: t("home.till.checking"),
+                shortLabel: t("home.action.wait"),
+                render: <button type="button" disabled />,
+              }
+            : cash.isError
+              ? {
+                  label: t("home.action.retryTill"),
+                  shortLabel: t("home.action.retry"),
+                  render: (
+                    <button
+                      type="button"
+                      disabled={cash.isFetching}
+                      onClick={() => void cash.refetch()}
+                    />
+                  ),
+                }
+              : openTill
+                ? {
+                    label: t("shell.newSale"),
+                    onClick: () => openSale(),
+                  }
+                : {
+                    label: t("home.action.openTill"),
+                    shortLabel: t("home.till"),
+                    render: (
+                      <Link
+                        to="/money"
+                        search={{ task: "cash", party: undefined }}
+                      />
+                    ),
+                  }
+
   return (
     <div className="flex min-w-0 flex-col gap-0">
-      <CenteredWorkspaceHeader
+      <WorkspaceToolbar
         role="region"
         aria-label={t("home.header.region")}
         title={t("nav.home")}
-        leading={
-          <SidebarTrigger className="relative z-10 size-11 shrink-0 md:hidden print:hidden" />
+        meta={
+          <time dir="ltr" className="text-sm text-muted-foreground">
+            {dateLabel}
+          </time>
         }
-        afterTitle={
+        actions={
           <>
-            <span
-              aria-hidden="true"
-              className="hidden h-6 w-px shrink-0 bg-border md:inline"
-            />
-            <time
-              dir="ltr"
-              className="hidden text-sm text-muted-foreground lg:inline"
-            >
-              {dateLabel}
-            </time>
-          </>
-        }
-        trailing={
-          <div
-            aria-label={t("home.header.statusAndActions")}
-            className="relative z-10 ms-auto flex min-w-0 items-center justify-end gap-1 md:w-full md:flex-wrap md:justify-start md:gap-2 lg:w-auto lg:justify-end"
-          >
             <Popover open={statusOpen} onOpenChange={setStatusOpen}>
               <PopoverTrigger
                 render={
@@ -382,105 +397,14 @@ export function HomePage() {
                 </Button>
               </PopoverContent>
             </Popover>
-            {periods.isPending ? (
-              <Button
-                size="header-action"
-                aria-label={t("home.period.checking")}
-                disabled
-              >
-                <HeaderActionContent
-                  label={t("home.period.checking")}
-                  shortLabel={t("home.action.wait")}
-                  icon={Loading03Icon}
-                />
-              </Button>
-            ) : periods.isError ? (
-              <Button
-                size="header-action"
-                aria-label={t("home.action.retryPeriod")}
-                disabled={periods.isFetching}
-                onClick={() => void periods.refetch()}
-              >
-                <HeaderActionContent
-                  label={t("home.action.retryPeriod")}
-                  shortLabel={t("home.action.retry")}
-                  icon={RefreshIcon}
-                />
-              </Button>
-            ) : !openPeriod && books ? (
-              <Button
-                size="header-action"
-                aria-label={t("home.action.openPeriod")}
-                nativeButton={false}
-                render={
-                  <Link to="/accounting" search={{ task: "new-period" }} />
-                }
-              >
-                <HeaderActionContent
-                  label={t("home.action.openPeriod")}
-                  shortLabel={t("home.action.openPeriodShort")}
-                />
-              </Button>
-            ) : !openPeriod ? (
+            {!periods.isPending && !periods.isError && !openPeriod && !books ? (
               <span className="hidden max-w-40 text-sm text-foreground/70 md:inline">
                 {t("home.action.askOwner")}
               </span>
-            ) : cash.isPending ? (
-              <Button
-                size="header-action"
-                aria-label={t("home.till.checking")}
-                disabled
-              >
-                <HeaderActionContent
-                  label={t("home.till.checking")}
-                  shortLabel={t("home.action.wait")}
-                  icon={Loading03Icon}
-                />
-              </Button>
-            ) : cash.isError ? (
-              <Button
-                size="header-action"
-                aria-label={t("home.action.retryTill")}
-                disabled={cash.isFetching}
-                onClick={() => void cash.refetch()}
-              >
-                <HeaderActionContent
-                  label={t("home.action.retryTill")}
-                  shortLabel={t("home.action.retry")}
-                  icon={RefreshIcon}
-                />
-              </Button>
-            ) : openTill ? (
-              <Button
-                size="header-action"
-                aria-label={t("shell.newSale")}
-                onClick={() => openSale()}
-              >
-                <HeaderActionContent
-                  label={t("shell.newSale")}
-                  shortLabel={t("shell.newSale")}
-                />
-              </Button>
-            ) : (
-              <Button
-                size="header-action"
-                aria-label={t("home.action.openTill")}
-                nativeButton={false}
-                render={
-                  <Link
-                    to="/money"
-                    search={{ task: "cash", party: undefined }}
-                  />
-                }
-              >
-                <HeaderActionContent
-                  label={t("home.action.openTill")}
-                  shortLabel={t("home.till")}
-                />
-              </Button>
-            )}
-          </div>
+            ) : null}
+          </>
         }
+        primaryAction={primaryAction}
       />
 
       <SetupChecklist />
