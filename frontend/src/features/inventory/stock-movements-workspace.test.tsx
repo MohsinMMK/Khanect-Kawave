@@ -566,7 +566,7 @@ describe("StockMovementsWorkspace", () => {
     ).toHaveAttribute("href", "/documents/document-2")
   })
 
-  it("applies a device filter from the mobile bottom drawer", async () => {
+  it("applies a device filter from the phone Filters popover", async () => {
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
       value: 390,
@@ -595,17 +595,15 @@ describe("StockMovementsWorkspace", () => {
     renderWorkspace()
 
     await user.click(await screen.findByRole("button", { name: "Filters" }))
-    const filterDrawer = screen.getByRole("dialog", {
-      name: "Filter stock history",
-    })
+    const filterPopover = screen.getByRole("dialog", { name: "Filters" })
     await user.type(
-      within(filterDrawer).getByRole("textbox", {
+      within(filterPopover).getByRole("textbox", {
         name: "IMEI or serial number",
       }),
       "sn-abc-7"
     )
     await user.click(
-      within(filterDrawer).getByRole("button", { name: "Apply filters" })
+      within(filterPopover).getByRole("button", { name: "Apply filters" })
     )
     await waitFor(() =>
       expect(urls.some((url) => url.includes("device_id=dev-7"))).toBe(true)

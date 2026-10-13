@@ -14,7 +14,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { CenteredWorkspaceHeader } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { StepContinue, StepFlow, StepPanel } from "@/components/step-flow"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { useEffect, useState } from "react"
@@ -30,7 +30,6 @@ import {
   File01Icon,
   MinusSignIcon,
 } from "@hugeicons/core-free-icons"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import {
   Sheet,
   SheetContent,
@@ -360,30 +359,18 @@ export function AdjustmentsWorkspace({
     )
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <CenteredWorkspaceHeader
-        leading={<SidebarTrigger className="size-11 shrink-0 md:hidden" />}
-        title={
-          <>
-            <span className="md:hidden">Stock corrections</span>
-            <span className="hidden md:inline">Stock corrections</span>
-          </>
-        }
-        trailing={
-          <Button
-            aria-label="New stock correction"
-            className="ms-auto shrink-0"
-            onClick={() => {
-              // Reopening while the outcome is unconfirmed lands on Review:
-              // the draft can only leave as the identical retry.
-              setStep(uncertain ? 2 : 0)
-              setOpen(true)
-            }}
-          >
-            <HugeiconsIcon icon={Add01Icon} size={17} />
-            <span className="md:hidden">New</span>
-            <span className="hidden md:inline">New stock correction</span>
-          </Button>
-        }
+      <WorkspaceToolbar
+        title="Stock corrections"
+        primaryAction={{
+          label: "New stock correction",
+          shortLabel: "New",
+          onClick: () => {
+            // Reopening while the outcome is unconfirmed lands on Review:
+            // the draft can only leave as the identical retry.
+            setStep(uncertain ? 2 : 0)
+            setOpen(true)
+          },
+        }}
       />
       {postedDocument && (
         <Alert>

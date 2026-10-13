@@ -4,15 +4,15 @@ import { IconTile } from "@/components/icon-tile"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SearchField as SharedSearchField } from "@/components/search-field"
+import { SectionTitle } from "@/components/workspace-heading"
 import {
-  CenteredWorkspaceHeader,
-  SectionTitle,
-} from "@/components/workspace-heading"
+  WorkspaceToolbar,
+  type WorkspaceToolbarChip,
+} from "@/components/workspace-toolbar"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
   ArrowDown01Icon,
   Cancel01Icon,
-  MoreVerticalIcon,
   Package01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -33,13 +33,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import {
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -53,7 +46,6 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
@@ -1135,189 +1127,178 @@ export function WarrantyWorkspace({
     setSearch("")
     setStatus("all")
   }
+  const chips: WorkspaceToolbarChip[] =
+    status !== "all"
+      ? [
+          {
+            key: "status",
+            kind: "Status",
+            label:
+              statusOptions.find((option) => option.value === status)?.label ??
+              status,
+            clearLabel: "Clear status filter",
+            onClear: () => setStatus("all"),
+          },
+        ]
+      : []
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <CenteredWorkspaceHeader
-        title="Warranties"
-        leading={
-          <SidebarTrigger className="relative z-10 size-11 shrink-0 md:hidden" />
-        }
-        trailing={
-          <div className="relative z-10 ms-auto flex shrink-0 items-center gap-2">
-            {books ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      aria-label="More warranty actions"
-                      className="w-9 max-md:w-11 md:w-9"
-                    />
-                  }
-                >
-                  <HugeiconsIcon
-                    icon={MoreVerticalIcon}
-                    className="size-5"
-                    aria-hidden="true"
-                  />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem onClick={() => setPolicyOpen(true)}>
-                      New warranty terms
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
-            <Button
-              type="button"
-              aria-label="Record claim note"
-              onClick={() => setClaimOpen(true)}
-            >
-              <span className="md:hidden">New</span>
-              <span className="hidden md:inline">Record claim note</span>
-            </Button>
-          </div>
-        }
-      />
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_7rem] items-center gap-2 lg:grid-cols-[minmax(0,1fr)_auto_10rem] lg:gap-3">
-        <div className="col-span-2 min-w-0 lg:col-span-1">
-          <SearchField
-            id={searchConfig.id}
-            label={searchConfig.label}
-            placeholder={searchConfig.placeholder}
-            value={search}
-            onChange={setSearch}
-          />
-        </div>
-        <Tabs
-          value={activeTab}
-          className="min-w-0"
-          onValueChange={(value) => {
-            setActiveTab(value as WarrantyTab)
-            clearFilters()
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => {
+          setActiveTab(value as WarrantyTab)
+          clearFilters()
+        }}
+      >
+        <WorkspaceToolbar
+          title="Warranties"
+          view={
+            <TabsList variant="toolbar" aria-label="Warranty workspace">
+              <TabsTrigger value="claims" aria-label="Claim notes">
+                <span className="xl:hidden">Claims</span>
+                <span className="hidden xl:inline">Claim notes</span>
+              </TabsTrigger>
+              <TabsTrigger value="devices" aria-label="Device warranties">
+                <span className="xl:hidden">Devices</span>
+                <span className="hidden xl:inline">Device warranties</span>
+              </TabsTrigger>
+              <TabsTrigger value="policies">Warranty terms</TabsTrigger>
+            </TabsList>
+          }
+          search={{
+            id: searchConfig.id,
+            label: searchConfig.label,
+            placeholder: searchConfig.placeholder,
+            value: search,
+            onValueChange: setSearch,
           }}
-        >
-          <TabsList
-            aria-label="Warranty workspace"
-            variant="scroll-filter"
-            className="w-full max-w-full lg:w-fit"
-          >
-            <TabsTrigger value="claims" aria-label="Claim notes">
-              <span className="xl:hidden">Claims</span>
-              <span className="hidden xl:inline">Claim notes</span>
-            </TabsTrigger>
-            <TabsTrigger value="devices" aria-label="Device warranties">
-              <span className="xl:hidden">Devices</span>
-              <span className="hidden xl:inline">Device warranties</span>
-            </TabsTrigger>
-            <TabsTrigger value="policies">Warranty terms</TabsTrigger>
-          </TabsList>
-        </Tabs>
-        <Field key={activeTab} className="min-w-0">
-          <FieldLabel htmlFor={`${activeTab}-status`} className="sr-only">
-            {statusLabel}
-          </FieldLabel>
-          <AppSelect
-            id={`${activeTab}-status`}
-            value={status}
-            onChange={setStatus}
-            placeholder="Status"
-
-            options={[{ value: "all", label: "All" }, ...statusOptions]}
+          filters={{
+            appliedCount: status !== "all" ? 1 : 0,
+            onClear: () => setStatus("all"),
+            children: (
+              <Field key={activeTab}>
+                <FieldLabel htmlFor={`${activeTab}-status`}>
+                  {statusLabel}
+                </FieldLabel>
+                <AppSelect
+                  id={`${activeTab}-status`}
+                  value={status}
+                  onChange={setStatus}
+                  placeholder="Status"
+                  options={[{ value: "all", label: "All" }, ...statusOptions]}
+                />
+              </Field>
+            ),
+          }}
+          chips={chips}
+          moreLabel="More warranty actions"
+          moreActions={
+            books
+              ? [
+                  {
+                    label: "New warranty terms",
+                    onSelect: () => setPolicyOpen(true),
+                  },
+                ]
+              : []
+          }
+          primaryAction={{
+            label: "Record claim note",
+            shortLabel: "New",
+            onClick: () => setClaimOpen(true),
+          }}
+        />
+        {activeTab === "claims" ? (
+          <>
+            <ClaimsReader
+              records={claimRecords}
+              search={search}
+              status={status}
+              onClearFilters={clearFilters}
+              isPending={
+                claims.isPending || search.trim() !== settledClaimSearch
+              }
+              error={claims.isFetchNextPageError ? null : claims.error}
+              isRetrying={claims.isFetching}
+              onRetry={() => void claims.refetch()}
+              onOpenStatus={openStatus}
+            />
+            <LoadMoreRecords
+              hasMore={Boolean(claims.hasNextPage)}
+              pending={claims.isFetchingNextPage}
+              onLoad={() => void claims.fetchNextPage()}
+              label="Load more claims"
+              pendingLabel="Loading claims…"
+            />
+            {claims.isFetchNextPageError ? (
+              <p role="alert" className="text-sm text-destructive">
+                More claims could not be loaded. Use Load more claims to retry.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+        {activeTab === "devices" ? (
+          <DeviceWarranties
+            rows={warrantyRows}
+            isFiltered={settledDeviceSearch !== "" || status !== "all"}
+            onClearFilters={clearFilters}
+            isPending={warrantyPages.isPending}
+            searchSettling={search.trim() !== settledDeviceSearch}
+            error={
+              warrantyPages.isFetchNextPageError ? null : warrantyPages.error
+            }
+            isRetrying={warrantyPages.isFetching}
+            onRetry={() => void warrantyPages.refetch()}
+            hasMore={Boolean(warrantyPages.hasNextPage)}
+            pendingMore={warrantyPages.isFetchingNextPage}
+            moreError={warrantyPages.isFetchNextPageError}
+            onLoadMore={() => void warrantyPages.fetchNextPage()}
           />
-        </Field>
-      </div>
-      {activeTab === "claims" ? (
-        <>
-          <ClaimsReader
-            records={claimRecords}
+        ) : null}
+        {activeTab === "policies" ? (
+          <PoliciesList
+            policies={policies.data ?? []}
+            books={books}
             search={search}
             status={status}
             onClearFilters={clearFilters}
-            isPending={claims.isPending || search.trim() !== settledClaimSearch}
-            error={claims.isFetchNextPageError ? null : claims.error}
-            isRetrying={claims.isFetching}
-            onRetry={() => void claims.refetch()}
-            onOpenStatus={openStatus}
+            isPending={policies.isPending}
+            error={policies.error}
+            isRetrying={policies.isFetching}
+            onRetry={() => void policies.refetch()}
+            onNewPolicy={() => setPolicyOpen(true)}
           />
-          <LoadMoreRecords
-            hasMore={Boolean(claims.hasNextPage)}
-            pending={claims.isFetchingNextPage}
-            onLoad={() => void claims.fetchNextPage()}
-            label="Load more claims"
-            pendingLabel="Loading claims…"
+        ) : null}
+        {books ? (
+          <PolicySheet
+            open={policyOpen}
+            onOpenChange={setPolicyOpen}
+            onSaved={async () => {
+              void queryClient.invalidateQueries({ queryKey: keys.warranties })
+            }}
           />
-          {claims.isFetchNextPageError ? (
-            <p role="alert" className="text-sm text-destructive">
-              More claims could not be loaded. Use Load more claims to retry.
-            </p>
-          ) : null}
-        </>
-      ) : null}
-      {activeTab === "devices" ? (
-        <DeviceWarranties
-          rows={warrantyRows}
-          isFiltered={settledDeviceSearch !== "" || status !== "all"}
-          onClearFilters={clearFilters}
-          isPending={warrantyPages.isPending}
-          searchSettling={search.trim() !== settledDeviceSearch}
-          error={
-            warrantyPages.isFetchNextPageError ? null : warrantyPages.error
-          }
-          isRetrying={warrantyPages.isFetching}
-          onRetry={() => void warrantyPages.refetch()}
-          hasMore={Boolean(warrantyPages.hasNextPage)}
-          pendingMore={warrantyPages.isFetchingNextPage}
-          moreError={warrantyPages.isFetchNextPageError}
-          onLoadMore={() => void warrantyPages.fetchNextPage()}
-        />
-      ) : null}
-      {activeTab === "policies" ? (
-        <PoliciesList
-          policies={policies.data ?? []}
-          books={books}
-          search={search}
-          status={status}
-          onClearFilters={clearFilters}
-          isPending={policies.isPending}
-          error={policies.error}
-          isRetrying={policies.isFetching}
-          onRetry={() => void policies.refetch()}
-          onNewPolicy={() => setPolicyOpen(true)}
-        />
-      ) : null}
-      {books ? (
-        <PolicySheet
-          open={policyOpen}
-          onOpenChange={setPolicyOpen}
-          onSaved={async () => {
-            void queryClient.invalidateQueries({ queryKey: keys.warranties })
-          }}
-        />
-      ) : null}
-      <ClaimNoteSheet
-        open={claimOpen}
-        onOpenChange={setClaimOpen}
-        onSaved={async () => {
-          void queryClient.invalidateQueries({ queryKey: keys.claims })
-        }}
-      />
-      {statusOpen ? (
-        <ClaimStatusSheet
-          key={statusClaimId}
-          open
-          onOpenChange={setStatusOpen}
-          claims={claimRecords.map((record) => record.claim)}
-          claimId={statusClaimId}
+        ) : null}
+        <ClaimNoteSheet
+          open={claimOpen}
+          onOpenChange={setClaimOpen}
           onSaved={async () => {
             void queryClient.invalidateQueries({ queryKey: keys.claims })
           }}
         />
-      ) : null}
+        {statusOpen ? (
+          <ClaimStatusSheet
+            key={statusClaimId}
+            open
+            onOpenChange={setStatusOpen}
+            claims={claimRecords.map((record) => record.claim)}
+            claimId={statusClaimId}
+            onSaved={async () => {
+              void queryClient.invalidateQueries({ queryKey: keys.claims })
+            }}
+          />
+        ) : null}
+      </Tabs>
     </div>
   )
 }

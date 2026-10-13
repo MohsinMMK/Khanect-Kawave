@@ -442,6 +442,9 @@ describe("DevicesWorkspace", () => {
       ).not.toBeInTheDocument()
     )
 
+    // Search by (IMEI / Serial) lives in the header's Filters popover.
+    await user.click(screen.getByRole("button", { name: /^Filters/ }))
+    await screen.findByRole("dialog", { name: "Filters" })
     await user.click(screen.getByRole("combobox", { name: "Search by" }))
     await user.click(await screen.findByRole("option", { name: "Serial" }))
     await user.type(

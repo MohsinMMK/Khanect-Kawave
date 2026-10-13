@@ -538,6 +538,13 @@ function renderWarrantyWorkspace() {
   return render(<RouterProvider router={router} />)
 }
 
+/** The status select lives in the header's Filters popover. */
+async function openFilters(user: ReturnType<typeof userEvent.setup>) {
+  if (screen.queryByRole("dialog", { name: "Filters" })) return
+  await user.click(screen.getByRole("button", { name: /^Filters/ }))
+  await screen.findByRole("dialog", { name: "Filters" })
+}
+
 describe("WarrantyWorkspace", () => {
   beforeEach(() => {
     authState.role = "accountant"
@@ -592,6 +599,7 @@ describe("WarrantyWorkspace", () => {
     ).toBeInTheDocument()
 
     await user.clear(search)
+    await openFilters(user)
     await user.click(screen.getByLabelText("Filter claim status"))
     await user.click(await screen.findByRole("option", { name: "Closed" }))
     const closedClaim = await screen.findByRole("button", {
@@ -1078,6 +1086,7 @@ describe("WarrantyWorkspace", () => {
     expect(
       await screen.findByText("Saved snapshot: screen and battery cover.")
     ).toBeInTheDocument()
+    await openFilters(user)
     await user.click(screen.getByLabelText("Filter device warranty status"))
     for (const option of ["None", "Active", "Expired", "Voided"]) {
       expect(
@@ -1093,6 +1102,7 @@ describe("WarrantyWorkspace", () => {
     ).not.toBeInTheDocument()
 
     await user.click(screen.getByRole("tab", { name: "Warranty terms" }))
+    await openFilters(user)
     expect(screen.getByLabelText("Search warranty terms")).toHaveValue("")
     expect(
       screen.getByLabelText("Filter warranty terms status")
@@ -1100,6 +1110,8 @@ describe("WarrantyWorkspace", () => {
     await user.click(screen.getByLabelText("Filter warranty terms status"))
     await user.click(await screen.findByRole("option", { name: "Inactive" }))
     expect(screen.getByText("No matching warranty terms")).toBeInTheDocument()
+    // Close the Filters popover so its Clear filters cannot shadow this one.
+    await user.keyboard("{Escape}")
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
     expect(screen.getByText("Standard device cover")).toBeInTheDocument()
   })
