@@ -818,37 +818,53 @@ function PartyAccountPanel({
             title={<bdi>{party.display_name}</bdi>}
             titleProps={{ compact: true, wrapOnPhone: true }}
             leading={<PartyBackLink to={backTo} />}
+            // Phones keep the row to Back, name, More and New sale: Edit
+            // details and Restore move into More there.
             actions={
-              <>
-                {canEdit ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    aria-label="Edit details"
-                    onClick={() => setEditOpen(true)}
-                  >
-                    <HugeiconsIcon
-                      icon={PencilEdit01Icon}
-                      data-icon="inline-start"
-                      aria-hidden="true"
-                    />
-                    <span className="hidden md:inline">Edit details</span>
-                  </Button>
-                ) : null}
-                {user?.role === "owner" && !party.is_active ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={restore.isPending}
-                    onClick={() => restore.mutate()}
-                  >
-                    Restore
-                  </Button>
-                ) : null}
-              </>
+              isMobile ? null : (
+                <>
+                  {canEdit ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      aria-label="Edit details"
+                      onClick={() => setEditOpen(true)}
+                    >
+                      <HugeiconsIcon
+                        icon={PencilEdit01Icon}
+                        data-icon="inline-start"
+                        aria-hidden="true"
+                      />
+                      <span className="hidden md:inline">Edit details</span>
+                    </Button>
+                  ) : null}
+                  {user?.role === "owner" && !party.is_active ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={restore.isPending}
+                      onClick={() => restore.mutate()}
+                    >
+                      Restore
+                    </Button>
+                  ) : null}
+                </>
+              )
             }
             moreLabel="More actions"
             moreActions={[
+              ...(isMobile && canEdit
+                ? [{ label: "Edit details", onSelect: () => setEditOpen(true) }]
+                : []),
+              ...(isMobile && user?.role === "owner" && !party.is_active
+                ? [
+                    {
+                      label: "Restore",
+                      disabled: restore.isPending,
+                      onSelect: () => restore.mutate(),
+                    },
+                  ]
+                : []),
               ...(sellToParty
                 ? [
                     {

@@ -885,6 +885,8 @@ export function MoneyWorkspace({
                 id: "money-action-search",
                 label: "Search money actions",
                 placeholder: "Search money actions…",
+                type: "search",
+                clearLabel: "Clear money action search",
                 value: search,
                 onValueChange: setSearch,
               }

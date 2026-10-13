@@ -225,9 +225,10 @@ describe("WorkspaceToolbar", () => {
     const search = screen.getByRole("textbox", { name: "Search items" })
     expect(search).toHaveFocus()
     expect(search).toHaveAttribute("placeholder", "Search items or codes")
+    // The page keeps its heading for screen readers while the field covers it.
     expect(
-      screen.queryByRole("heading", { level: 1, name: "Items" })
-    ).toBeNull()
+      screen.getByRole("heading", { level: 1, name: "Items" })
+    ).toHaveClass("sr-only")
     expect(screen.queryByRole("button", { name: "Toggle Sidebar" })).toBeNull()
 
     await user.type(search, "Galaxy{Enter}")
@@ -396,6 +397,63 @@ describe("WorkspaceToolbar", () => {
     const saving = screen.getByRole("button", { name: "Save" })
     expect(saving).toBeDisabled()
     expect(saving).toHaveAttribute("aria-busy", "true")
+  })
+
+  it("shows meta after the title on one line and, when asked, on its own line in the compact layout", () => {
+    stubHeaderWidth(1000)
+    const { unmount } = render(<Fixture meta={<span>Saved</span>} />)
+    expect(within(screen.getByRole("banner")).getByText("Saved")).toBeVisible()
+    unmount()
+
+    vi.stubGlobal("innerWidth", 390)
+    const phone = render(<Fixture meta={<span>Saved</span>} />)
+    expect(screen.queryByText("Saved")).toBeNull()
+    phone.unmount()
+
+    render(<Fixture meta={<span>Saved</span>} metaOnPhone />)
+    expect(within(screen.getByRole("banner")).queryByText("Saved")).toBeNull()
+    expect(
+      document.querySelector('[data-slot="workspace-toolbar-meta"]')
+    ).toHaveTextContent("Saved")
+  })
+
+  it("lets a record number wrap on phones instead of cutting it off", () => {
+    vi.stubGlobal("innerWidth", 390)
+    const { unmount } = render(<Fixture />)
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Items" })
+    ).toHaveClass("truncate")
+    unmount()
+
+    render(<Fixture titleProps={{ compact: true, wrapOnPhone: true }} />)
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Items" })
+    ).not.toHaveClass("truncate")
+  })
+
+  it("can be a native search field with its own clear label", async () => {
+    stubHeaderWidth(1000)
+    const user = userEvent.setup()
+    render(
+      <WorkspaceToolbar
+        title="Money"
+        search={{
+          label: "Search money actions",
+          placeholder: "Search money actions…",
+          type: "search",
+          clearLabel: "Clear money action search",
+          value: "pay",
+          onValueChange: onSearch,
+        }}
+      />
+    )
+    expect(
+      screen.getByRole("searchbox", { name: "Search money actions" })
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Clear money action search" })
+    )
+    expect(onSearch).toHaveBeenLastCalledWith("")
   })
 
   it("names the More menu after the page and warms it on hover", async () => {

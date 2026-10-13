@@ -181,7 +181,7 @@ describe("AccountingWorkspace", () => {
       screen.queryByRole("button", { name: "Trial balance" })
     ).not.toBeInTheDocument()
     await user.type(
-      screen.getByRole("textbox", { name: "Search accounting actions" }),
+      screen.getByRole("searchbox", { name: "Search accounting actions" }),
       "profit"
     )
     await user.click(screen.getByRole("button", { name: "Financial reports" }))
@@ -247,7 +247,7 @@ describe("AccountingWorkspace", () => {
     await waitFor(() => expect(back).toBeEnabled())
     await user.click(back)
     expect(
-      screen.getByRole("textbox", { name: "Search accounting actions" })
+      screen.getByRole("searchbox", { name: "Search accounting actions" })
     ).toBeInTheDocument()
   })
 
@@ -1239,7 +1239,7 @@ describe("Manual journal retained command recovery", () => {
         await waitFor(() => expect(ledger.posts).toHaveLength(1))
         act(() => sessionRuntime.adopt(ownerB, true))
         expect(
-          await screen.findByRole("textbox", {
+          await screen.findByRole("searchbox", {
             name: "Search accounting actions",
           })
         ).toBeVisible()

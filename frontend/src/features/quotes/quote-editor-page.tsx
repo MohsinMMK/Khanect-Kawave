@@ -665,9 +665,10 @@ export function QuoteEditorPage({
       }
       title={title}
       titleProps={{ compact: true }}
-      meta={work ? <QuoteStatusBadge status={work.status} /> : null}
-      actions={
+      metaOnPhone
+      meta={
         <>
+          {work ? <QuoteStatusBadge status={work.status} /> : null}
           <AutosaveIndicator
             status={statusForIndicator}
             onRetry={() =>
@@ -677,6 +678,10 @@ export function QuoteEditorPage({
             }
             onReview={() => setDialog("conflict")}
           />
+        </>
+      }
+      actions={
+        <>
           <EditorShortcutsHelp
             primaryLabel={
               work ? (primary?.label ?? "Primary action") : "Save draft"

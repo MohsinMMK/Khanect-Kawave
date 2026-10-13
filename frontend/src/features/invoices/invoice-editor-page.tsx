@@ -823,17 +823,20 @@ export function InvoiceEditorPage({
       }
       title={draft ? "Invoice draft" : "New invoice"}
       titleProps={{ compact: true }}
+      metaOnPhone
+      meta={
+        <AutosaveIndicator
+          status={indicatorStatus}
+          onRetry={() =>
+            draft
+              ? void autosave.flush().catch(() => undefined)
+              : createIfReady(latest.current)
+          }
+          onReview={() => setDialog("conflict")}
+        />
+      }
       actions={
         <>
-          <AutosaveIndicator
-            status={indicatorStatus}
-            onRetry={() =>
-              draft
-                ? void autosave.flush().catch(() => undefined)
-                : createIfReady(latest.current)
-            }
-            onReview={() => setDialog("conflict")}
-          />
           <EditorShortcutsHelp primaryLabel="Review invoice" />
           {draft || settingsActions ? (
             <DocumentActionsMenu

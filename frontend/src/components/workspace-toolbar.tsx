@@ -71,6 +71,12 @@ export type WorkspaceToolbarSearch = {
   shortPlaceholder?: string
   id?: string
   inputRef?: RefObject<HTMLInputElement | null>
+  /** `"search"` for a native search field (role searchbox); defaults to a text field. */
+  type?: "search"
+  /** Accessible name of the clear button; defaults to "Clear search". */
+  clearLabel?: string
+  /** The field cannot be used yet, e.g. while its options load. */
+  disabled?: boolean
 }
 
 export type WorkspaceToolbarFilters = {
@@ -136,8 +142,13 @@ export type WorkspaceToolbarProps = Omit<
    * link of a record, detail or editor page.
    */
   leading?: ReactNode
-  /** Lower-weight facts after the title on one-line headers only (a date, a status). */
+  /**
+   * Lower-weight facts after the title on one-line headers (a date, a
+   * status). The compact layout drops them unless `metaOnPhone` is set.
+   */
   meta?: ReactNode
+  /** Keep `meta` on its own line under the compact header (a status, autosave). */
+  metaOnPhone?: boolean
   /**
    * The page's view switch: a `TabsList variant="toolbar"` inside the page's
    * `Tabs` root. One line: after the title; compact: first on the second row.
@@ -176,6 +187,7 @@ export function WorkspaceToolbar({
   description,
   leading,
   meta,
+  metaOnPhone = false,
   view,
   search,
   filters,
@@ -198,6 +210,9 @@ export function WorkspaceToolbar({
     oneLine && (width === null || width >= WORKSPACE_TOOLBAR_ROOMY_MIN_WIDTH)
 
   const [searchOpen, setSearchOpen] = useState(false)
+  // A phone search left open must not reopen (and take focus) after the
+  // header widens to one line and narrows again.
+  if (oneLine && searchOpen) setSearchOpen(false)
   const fallbackInputRef = useRef<HTMLInputElement>(null)
   const searchInputRef = search?.inputRef ?? fallbackInputRef
   const searchTriggerRef = useRef<HTMLButtonElement>(null)
@@ -236,7 +251,11 @@ export function WorkspaceToolbar({
     <WorkspaceTitle
       {...titleProps}
       className={cn(
-        oneLine ? "shrink-0 whitespace-nowrap" : "min-w-0 flex-1 truncate",
+        oneLine
+          ? "min-w-0 truncate"
+          : titleProps?.wrapOnPhone
+            ? "min-w-0 flex-1"
+            : "min-w-0 flex-1 truncate",
         titleProps?.className
       )}
     >
@@ -436,7 +455,9 @@ export function WorkspaceToolbar({
             </div>
           ) : null}
           {viewNode}
-          <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+          {/* No min-w-0: the actions keep their own width (search at its
+              minimum) and a long title truncates instead of being covered. */}
+          <div className="flex flex-1 items-center justify-end gap-2">
             {search ? (
               <SearchField
                 id={search.id}
@@ -446,6 +467,9 @@ export function WorkspaceToolbar({
                 value={search.value}
                 onValueChange={search.onValueChange}
                 onClear={clearSearch}
+                clearLabel={search.clearLabel}
+                type={search.type}
+                disabled={search.disabled}
                 placeholder={
                   roomy
                     ? search.placeholder
@@ -474,6 +498,9 @@ export function WorkspaceToolbar({
                 data-search-reveal
                 className="flex min-w-0 flex-1 items-center gap-2"
               >
+                <WorkspaceTitle {...titleProps} className="sr-only">
+                  {title}
+                </WorkspaceTitle>
                 <SearchField
                   id={search.id}
                   aria-label={search.label}
@@ -482,6 +509,9 @@ export function WorkspaceToolbar({
                   value={search.value}
                   onValueChange={search.onValueChange}
                   onClear={clearSearch}
+                  clearLabel={search.clearLabel}
+                  type={search.type}
+                  disabled={search.disabled}
                   placeholder={search.placeholder}
                   enterKeyHint="search"
                   onBlur={closeEmptySearchOnBlur}
@@ -523,6 +553,7 @@ export function WorkspaceToolbar({
                           : search.label
                       }
                       aria-keyshortcuts="/"
+                      disabled={search.disabled}
                       onClick={() => setSearchOpen(true)}
                     >
                       <HugeiconsIcon icon={Search01Icon} aria-hidden="true" />
@@ -541,6 +572,14 @@ export function WorkspaceToolbar({
               </>
             )}
           </WorkspaceHeader>
+          {meta && metaOnPhone ? (
+            <div
+              data-slot="workspace-toolbar-meta"
+              className="mb-2 flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground"
+            >
+              {meta}
+            </div>
+          ) : null}
           {viewNode || filtersNode ? (
             <div
               data-slot="workspace-toolbar-row"

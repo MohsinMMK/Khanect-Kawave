@@ -113,6 +113,8 @@ export function AccountingWorkspace({
             ? {
                 label: "Search accounting actions",
                 placeholder: "Search accounting actions…",
+                type: "search",
+                clearLabel: "Clear accounting search",
                 value: search,
                 onValueChange: setSearch,
               }
