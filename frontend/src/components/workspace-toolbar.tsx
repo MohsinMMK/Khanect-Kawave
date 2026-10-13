@@ -1,6 +1,7 @@
 import {
   cloneElement,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -204,10 +205,33 @@ export function WorkspaceToolbar({
   const [header, setHeader] = useState<HTMLElement | null>(null)
   const width = useElementWidth(header)
   const phone = useIsMobile()
+  // Widths a page's own content turned out to need: a wide view switch or
+  // long labels can overflow above the fixed breakpoints, so the header
+  // first drops the labels, then takes two rows, instead of spilling over.
+  const [contentNeeds, setContentNeeds] = useState({ roomy: 0, oneLine: 0 })
   const oneLine =
-    !phone && (width === null || width >= WORKSPACE_TOOLBAR_ONE_LINE_MIN_WIDTH)
+    !phone &&
+    (width === null ||
+      width >=
+        Math.max(WORKSPACE_TOOLBAR_ONE_LINE_MIN_WIDTH, contentNeeds.oneLine))
   const roomy =
-    oneLine && (width === null || width >= WORKSPACE_TOOLBAR_ROOMY_MIN_WIDTH)
+    oneLine &&
+    (width === null ||
+      width >= Math.max(WORKSPACE_TOOLBAR_ROOMY_MIN_WIDTH, contentNeeds.roomy))
+
+  // Runs after every render: content (labels, a loaded count) can change
+  // without the header's width changing.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- measures layout after every render on purpose; the update below is guarded so it settles
+  useLayoutEffect(() => {
+    if (!header || !oneLine) return
+    const needed = header.scrollWidth
+    if (needed <= header.clientWidth + 1) return
+    const key = roomy ? "roomy" : "oneLine"
+    // oxlint-disable-next-line react/set-state-in-effect -- the overflow is only known after layout; it only grows, so it cannot loop
+    setContentNeeds((current) =>
+      current[key] >= needed ? current : { ...current, [key]: needed }
+    )
+  })
 
   const [searchOpen, setSearchOpen] = useState(false)
   // A phone search left open must not reopen (and take focus) after the
@@ -247,12 +271,16 @@ export function WorkspaceToolbar({
     : undefined
   const appliedFilterCount = filters?.appliedCount ?? 0
 
+  // On one line, workspace names keep their width while record titles
+  // (compact) shrink and wrap, so the actions are never covered.
   const titleNode = (
     <WorkspaceTitle
       {...titleProps}
       className={cn(
         oneLine
-          ? "min-w-0 truncate"
+          ? titleProps?.compact
+            ? "min-w-0"
+            : "shrink-0 whitespace-nowrap"
           : titleProps?.wrapOnPhone
             ? "min-w-0 flex-1"
             : "min-w-0 flex-1 truncate",
@@ -424,7 +452,7 @@ export function WorkspaceToolbar({
   ) : null
 
   const allChips: WorkspaceToolbarChip[] = [
-    ...(search && appliedSearch && !oneLine
+    ...(search && appliedSearch && !oneLine && !compactSearchOpen
       ? [
           {
             key: "search",

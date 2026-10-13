@@ -351,7 +351,7 @@ export function DevicesListPage() {
         <WorkspaceToolbar
           title="Devices"
           meta={
-            <time dir="ltr">
+            <time dir="ltr" className="hidden 2xl:inline">
               {new Intl.DateTimeFormat("en-GB", {
                 day: "numeric",
                 month: "long",
