@@ -87,6 +87,9 @@ export type WorkspaceToolbarFilters = {
   children: ReactNode
   /** Clears every filter in the popover; the button shows while any applies. */
   onClear?: () => void
+  /** Controls the popover, e.g. to close it after the page's own Apply. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }
 
 export type WorkspaceToolbarChip = {
@@ -208,7 +211,16 @@ export function WorkspaceToolbar({
   // Widths a page's own content turned out to need: a wide view switch or
   // long labels can overflow above the fixed breakpoints, so the header
   // first drops the labels, then takes two rows, instead of spilling over.
+  const [searchOpen, setSearchOpen] = useState(false)
   const [contentNeeds, setContentNeeds] = useState({ roomy: 0, oneLine: 0 })
+  // A new width retries the wider layouts, so needs recorded for content that
+  // has since shrunk (a long save state, a language switch) do not stick.
+  // An open phone search keeps them, so a trial pass cannot close it.
+  const [needsWidth, setNeedsWidth] = useState(width)
+  if (needsWidth !== width) {
+    setNeedsWidth(width)
+    if (!searchOpen) setContentNeeds({ roomy: 0, oneLine: 0 })
+  }
   const oneLine =
     !phone &&
     (width === null ||
@@ -233,7 +245,6 @@ export function WorkspaceToolbar({
     )
   })
 
-  const [searchOpen, setSearchOpen] = useState(false)
   // A phone search left open must not reopen (and take focus) after the
   // header widens to one line and narrows again.
   if (oneLine && searchOpen) setSearchOpen(false)
@@ -313,7 +324,7 @@ export function WorkspaceToolbar({
   ) : null
 
   const filtersNode = filters ? (
-    <Popover>
+    <Popover open={filters.open} onOpenChange={filters.onOpenChange}>
       <PopoverTrigger
         render={
           <Button

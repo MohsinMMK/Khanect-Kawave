@@ -608,5 +608,9 @@ describe("StockMovementsWorkspace", () => {
     await waitFor(() =>
       expect(urls.some((url) => url.includes("device_id=dev-7"))).toBe(true)
     )
+    // Applied filters close the popover so the list is visible again.
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Filters" })).toBeNull()
+    )
   })
 })

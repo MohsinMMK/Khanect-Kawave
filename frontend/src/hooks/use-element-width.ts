@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useLayoutEffect, useState } from "react"
 
 /**
  * Border-box width of `element`, tracked with ResizeObserver so layouts can
@@ -7,8 +7,14 @@ import { useEffect, useState } from "react"
  */
 export function useElementWidth(element: HTMLElement | null): number | null {
   const [width, setWidth] = useState<number | null>(null)
-  useEffect(() => {
-    if (!element || typeof ResizeObserver === "undefined") return
+  // Layout effect: the first width is known before paint, so layouts that
+  // depend on it do not flash their wide form first.
+  useLayoutEffect(() => {
+    if (!element) return
+    const initial = element.getBoundingClientRect().width
+    // oxlint-disable-next-line react/set-state-in-effect -- reads layout, an external system, before the first paint
+    if (initial) setWidth(initial)
+    if (typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(([entry]) => {
       const next =
         entry?.borderBoxSize?.[0]?.inlineSize ?? entry?.contentRect.width

@@ -412,6 +412,7 @@ export function StockMovementsWorkspace() {
   const [deviceQuery, setDeviceQuery] = useState("")
   const [deviceError, setDeviceError] = useState<string | null>(null)
   const [deviceLookupPending, setDeviceLookupPending] = useState(false)
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const deviceLookupSequence = useRef(0)
   const dateRangeInvalid = Boolean(
     draft.from_date && draft.to_date && draft.from_date > draft.to_date
@@ -556,6 +557,7 @@ export function StockMovementsWorkspace() {
     setApplied({ ...draft, device_id: deviceId })
     setSelectedMovementId(null)
     setDetailDrawerOpen(false)
+    setFiltersOpen(false)
   }
 
   const clearFilters = () => {
@@ -568,6 +570,7 @@ export function StockMovementsWorkspace() {
     setCursor(undefined)
     setSelectedMovementId(null)
     setDetailDrawerOpen(false)
+    setFiltersOpen(false)
   }
 
   const clearFilterKey = (key: keyof StockMovementFilters) => {
@@ -676,6 +679,8 @@ export function StockMovementsWorkspace() {
         title="Stock history"
         filters={{
           appliedCount: activeFilterCount,
+          open: filtersOpen,
+          onOpenChange: setFiltersOpen,
           children: (
             <>
               <FilterFields idPrefix="movement" {...filterFields} />

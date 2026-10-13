@@ -207,6 +207,7 @@ export function LotsWorkspace() {
           placeholder: "Search name or item code",
           value: variantSearch,
           onValueChange: setVariantSearch,
+          disabled: variants.isPending || variants.isError,
         }}
       />
       {notice ? (
