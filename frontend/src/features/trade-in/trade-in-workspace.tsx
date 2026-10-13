@@ -20,7 +20,7 @@ import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
 import { TaskActionBar } from "@/components/task-action-bar"
 import { MoneyText } from "@/components/money-text"
-import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { SectionTitle } from "@/components/workspace-heading"
 import { PeriodField } from "@/components/period-field"
 import { PostingReview } from "@/components/posting-review"
@@ -447,7 +447,7 @@ export function TradeInWorkspace({
   if (!canWrite) {
     return (
       <div className="flex flex-col gap-6">
-        <SimpleWorkspaceHeader title="Trade-ins" />
+        <WorkspaceToolbar title="Trade-ins" />
         <PermissionAlert action="post trade-in" />
       </div>
     )
@@ -537,7 +537,7 @@ export function TradeInWorkspace({
           setPartySearch("")
         }}
       />
-      <SimpleWorkspaceHeader title="Trade-ins" />
+      <WorkspaceToolbar title="Trade-ins" />
 
       <section
         aria-labelledby="trade-in-question"

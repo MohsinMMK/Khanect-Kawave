@@ -53,7 +53,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { DocumentTotals } from "@/features/sales-documents/document-totals"
 import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
@@ -804,79 +804,80 @@ export function InvoiceEditorPage({
   )
 
   const header = (
-    <WorkspaceHeader className="md:flex-nowrap">
-      <Link
-        {...(draft ? invoiceDraftsLink() : { to: "/invoices" as const })}
-        aria-label="Back to invoices"
-        className={cn(
-          buttonVariants({ variant: "ghost", size: "icon" }),
-          "shrink-0"
-        )}
-      >
-        <HugeiconsIcon
-          icon={ArrowLeft01Icon}
-          aria-hidden="true"
-          className="rtl:rotate-180"
-        />
-      </Link>
-      <div className="flex min-w-0 flex-1 flex-col gap-1 md:flex-row md:items-center md:gap-3">
-        <WorkspaceTitle compact>
-          {draft ? "Invoice draft" : "New invoice"}
-        </WorkspaceTitle>
-        <AutosaveIndicator
-          status={indicatorStatus}
-          onRetry={() =>
-            draft
-              ? void autosave.flush().catch(() => undefined)
-              : createIfReady(latest.current)
-          }
-          onReview={() => setDialog("conflict")}
-        />
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <EditorShortcutsHelp primaryLabel="Review invoice" />
-        {draft || settingsActions ? (
-          <DocumentActionsMenu
-            disabled={
-              busy ||
-              discard.isPending ||
-              duplicate.pending ||
-              duplicatePreparing
-            }
-            compactOnPhone
-            groups={[
-              {
-                id: "draft",
-                actions: !draft
-                  ? []
-                  : [
-                      {
-                        id: "duplicate",
-                        label: "Duplicate draft",
-                        onSelect: () => void duplicateDraft(),
-                        disabledReason: !state.lines.some(
-                          (line) => line.kind !== "device"
-                        )
-                          ? "Only device lines — a device is sold once"
-                          : duplicate.pending || duplicatePreparing
-                            ? "Creating the new draft…"
-                            : undefined,
-                      },
-                      {
-                        id: "discard",
-                        label: "Discard draft",
-                        variant: "destructive",
-                        onSelect: () => setDialog("discard"),
-                      },
-                    ],
-              },
-              ...(settingsActions ? [settingsActions] : []),
-            ]}
+    <WorkspaceToolbar
+      leading={
+        <Link
+          {...(draft ? invoiceDraftsLink() : { to: "/invoices" as const })}
+          aria-label="Back to invoices"
+          className={cn(
+            buttonVariants({ variant: "ghost", size: "icon" }),
+            "shrink-0"
+          )}
+        >
+          <HugeiconsIcon
+            icon={ArrowLeft01Icon}
+            aria-hidden="true"
+            className="rtl:rotate-180"
           />
-        ) : null}
-        <span className="max-md:hidden">{primaryButton}</span>
-      </div>
-    </WorkspaceHeader>
+        </Link>
+      }
+      title={draft ? "Invoice draft" : "New invoice"}
+      titleProps={{ compact: true }}
+      actions={
+        <>
+          <AutosaveIndicator
+            status={indicatorStatus}
+            onRetry={() =>
+              draft
+                ? void autosave.flush().catch(() => undefined)
+                : createIfReady(latest.current)
+            }
+            onReview={() => setDialog("conflict")}
+          />
+          <EditorShortcutsHelp primaryLabel="Review invoice" />
+          {draft || settingsActions ? (
+            <DocumentActionsMenu
+              disabled={
+                busy ||
+                discard.isPending ||
+                duplicate.pending ||
+                duplicatePreparing
+              }
+              compactOnPhone
+              groups={[
+                {
+                  id: "draft",
+                  actions: !draft
+                    ? []
+                    : [
+                        {
+                          id: "duplicate",
+                          label: "Duplicate draft",
+                          onSelect: () => void duplicateDraft(),
+                          disabledReason: !state.lines.some(
+                            (line) => line.kind !== "device"
+                          )
+                            ? "Only device lines — a device is sold once"
+                            : duplicate.pending || duplicatePreparing
+                              ? "Creating the new draft…"
+                              : undefined,
+                        },
+                        {
+                          id: "discard",
+                          label: "Discard draft",
+                          variant: "destructive",
+                          onSelect: () => setDialog("discard"),
+                        },
+                      ],
+                },
+                ...(settingsActions ? [settingsActions] : []),
+              ]}
+            />
+          ) : null}
+          <span className="max-md:hidden">{primaryButton}</span>
+        </>
+      }
+    />
   )
 
   const form = (
