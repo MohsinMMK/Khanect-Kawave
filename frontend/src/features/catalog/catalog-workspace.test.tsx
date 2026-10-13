@@ -1645,9 +1645,10 @@ describe("CatalogWorkspace", () => {
       await user.click(screen.getByRole("button", { name: "Search catalog" }))
       const search = screen.getByRole("textbox", { name: "Search catalog" })
       expect(search).toHaveFocus()
+      // The heading stays for screen readers while the field covers it.
       expect(
-        screen.queryByRole("heading", { level: 1, name: "Catalog" })
-      ).not.toBeInTheDocument()
+        screen.getByRole("heading", { level: 1, name: "Catalog" })
+      ).toHaveClass("sr-only")
 
       await user.type(search, "Galaxy{Enter}")
       const trigger = screen.getByRole("button", {
