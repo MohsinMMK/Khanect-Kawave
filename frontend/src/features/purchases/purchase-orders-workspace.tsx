@@ -597,7 +597,8 @@ export function PurchaseOrdersWorkspace({
           render={<p />}
           variant="muted"
           padding="row"
-          className="hidden text-foreground/80 md:block"
+          tone="soft"
+          className="hidden md:block"
         >
           Confirming an order does not change stock. Receiving adds the stock
           and creates a linked purchase.{" "}
@@ -609,12 +610,7 @@ export function PurchaseOrdersWorkspace({
           </Link>
         </RecordPanel>
       ) : mode === "edit" || mode === "receive" ? (
-        <RecordPanel
-          render={<p />}
-          variant="muted"
-          padding="row"
-          className="text-foreground/80"
-        >
+        <RecordPanel render={<p />} variant="muted" padding="row" tone="soft">
           {mode === "edit"
             ? "An order is a plan. Saving or confirming it does not add stock or money owed."
             : "Saving this receipt adds the stock and creates a linked purchase."}{" "}

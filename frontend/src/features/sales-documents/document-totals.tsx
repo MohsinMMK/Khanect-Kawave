@@ -40,7 +40,8 @@ export function DocumentTotals({
       data-slot="document-totals"
       variant="muted"
       padding="sm"
-      className="flex flex-col gap-2"
+      spacing="tight"
+      className="flex flex-col"
     >
       <dl className="flex flex-col gap-1 text-sm" aria-live="polite">
         <div className="flex items-center justify-between gap-3">

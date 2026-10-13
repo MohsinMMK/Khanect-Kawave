@@ -74,7 +74,7 @@ function TaskLink({
   search?: { task: "receipt"; party: undefined }
 }) {
   const className =
-    "group flex min-h-20 flex-col items-center justify-center gap-2 px-2 py-3 text-center transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none md:min-h-22 md:flex-row md:justify-start md:gap-6 md:bg-transparent md:px-2 md:py-4 md:text-start"
+    "group flex min-h-20 flex-col items-center justify-center text-center md:min-h-22 md:flex-row md:justify-start md:text-start"
   const content = (
     <>
       <HugeiconsIcon
@@ -101,6 +101,9 @@ function TaskLink({
   return to ? (
     <RecordPanel
       variant="muted"
+      padding="tile"
+      spacing="tile"
+      interactive="tile"
       render={<Link to={to} search={search} />}
       className={className}
     >
@@ -109,6 +112,9 @@ function TaskLink({
   ) : (
     <RecordPanel
       variant="muted"
+      padding="tile"
+      spacing="tile"
+      interactive="tile"
       render={<button type="button" onClick={onAction} />}
       className={className}
     >
@@ -509,7 +515,8 @@ export function HomePage() {
                 onClick={() => setAlertsOpen(true)}
               />
             }
-            className="flex min-h-24 w-full items-center text-start transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+            className="flex min-h-24 w-full items-center text-start"
+            interactive
             spacing="summary"
             padding="roomy"
           >

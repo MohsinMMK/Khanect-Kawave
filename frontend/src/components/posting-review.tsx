@@ -13,7 +13,8 @@ export function PostingReview({
       render={<section />}
       aria-label="Check before saving"
       padding="sm"
-      className="flex flex-col gap-3"
+      spacing="compact"
+      className="flex flex-col"
     >
       <p className="font-medium">Check before saving</p>
       <dl className="grid gap-3 sm:grid-cols-2">
