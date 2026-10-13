@@ -111,6 +111,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | SET-5 | Revising a quote is offered only to owners and accountants, while the server allows anyone with `sales_document_issue` (cashiers included); decide which is intended and align the UI or the server |
 | SET-6 | Warranty terms count characters on screen, but the server limits them to 4,000 bytes, so long Arabic text can pass the counter and still be rejected |
 | UI-1 | Page header (`WorkspaceToolbar`) gaps: `moreActions` has no radio items or label rows; `description` is hidden on phones; a route (`render`) primary action ignores `pending`, so Home's Checking states show no spinner; Batches & expiry keeps its own Load form although the primary action can now be disabled |
+| PERF-1 | The main JS chunk is 756 kB (221 kB gzip): `lib/i18n/i18n.ts` imports every English and Arabic catalog eagerly (Settings, Team, Profile, permissions, Home, shell), and the router update added about 80 kB. Load the Settings catalogs with the Settings route (the synchronous `t()` needs a loaded-catalog gate) and consider Rolldown `codeSplitting` groups for Base UI |
 
 ## Release history
 
