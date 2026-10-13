@@ -40,7 +40,7 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { DocumentTotals } from "@/features/sales-documents/document-totals"
 import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
@@ -646,85 +646,86 @@ export function QuoteEditorPage({
   )
 
   const header = (
-    <WorkspaceHeader className="md:flex-nowrap">
-      <Link
-        to="/quotes"
-        aria-label="Back to quotes"
-        className={cn(
-          buttonVariants({ variant: "ghost", size: "icon" }),
-          "shrink-0"
-        )}
-      >
-        <HugeiconsIcon
-          icon={ArrowLeft01Icon}
-          aria-hidden="true"
-          className="rtl:rotate-180"
-        />
-      </Link>
-      <div className="flex min-w-0 flex-1 flex-col gap-1 md:flex-row md:items-center md:gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <WorkspaceTitle compact>{title}</WorkspaceTitle>
-          {work ? <QuoteStatusBadge status={work.status} /> : null}
-        </div>
-        <AutosaveIndicator
-          status={statusForIndicator}
-          onRetry={() =>
-            work
-              ? void autosave.flush().catch(() => undefined)
-              : createIfReady(draft)
-          }
-          onReview={() => setDialog("conflict")}
-        />
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <EditorShortcutsHelp
-          primaryLabel={
-            work ? (primary?.label ?? "Primary action") : "Save draft"
-          }
-        />
-        {work || settingsActions ? (
-          <DocumentActionsMenu
-            disabled={busy || duplicate.pending || duplicatePreparing}
-            compactOnPhone
-            groups={[
-              {
-                id: "record",
-                actions: !work
-                  ? []
-                  : [
-                      {
-                        id: "duplicate",
-                        label: "Duplicate quote",
-                        disabledReason: !draft.lines.some(
-                          (line) => line.kind !== "device"
-                        )
-                          ? quoteDuplicateReason({ lines: [] })
-                          : undefined,
-                        onSelect: () => void duplicateDraft(),
-                      },
-                      {
-                        id: "reload",
-                        label: "Check current prices and stock",
-                        onSelect: () => void refreshConditions(),
-                      },
-                      {
-                        id: "cancel",
-                        label: "Discard draft",
-                        variant: "destructive",
-                        onSelect: () => {
-                          transition.reset()
-                          setDialog("cancel")
-                        },
-                      },
-                    ],
-              },
-              ...(settingsActions ? [settingsActions] : []),
-            ]}
+    <WorkspaceToolbar
+      leading={
+        <Link
+          to="/quotes"
+          aria-label="Back to quotes"
+          className={cn(
+            buttonVariants({ variant: "ghost", size: "icon" }),
+            "shrink-0"
+          )}
+        >
+          <HugeiconsIcon
+            icon={ArrowLeft01Icon}
+            aria-hidden="true"
+            className="rtl:rotate-180"
           />
-        ) : null}
-        <span className="max-md:hidden">{primaryButton}</span>
-      </div>
-    </WorkspaceHeader>
+        </Link>
+      }
+      title={title}
+      titleProps={{ compact: true }}
+      meta={work ? <QuoteStatusBadge status={work.status} /> : null}
+      actions={
+        <>
+          <AutosaveIndicator
+            status={statusForIndicator}
+            onRetry={() =>
+              work
+                ? void autosave.flush().catch(() => undefined)
+                : createIfReady(draft)
+            }
+            onReview={() => setDialog("conflict")}
+          />
+          <EditorShortcutsHelp
+            primaryLabel={
+              work ? (primary?.label ?? "Primary action") : "Save draft"
+            }
+          />
+          {work || settingsActions ? (
+            <DocumentActionsMenu
+              disabled={busy || duplicate.pending || duplicatePreparing}
+              compactOnPhone
+              groups={[
+                {
+                  id: "record",
+                  actions: !work
+                    ? []
+                    : [
+                        {
+                          id: "duplicate",
+                          label: "Duplicate quote",
+                          disabledReason: !draft.lines.some(
+                            (line) => line.kind !== "device"
+                          )
+                            ? quoteDuplicateReason({ lines: [] })
+                            : undefined,
+                          onSelect: () => void duplicateDraft(),
+                        },
+                        {
+                          id: "reload",
+                          label: "Check current prices and stock",
+                          onSelect: () => void refreshConditions(),
+                        },
+                        {
+                          id: "cancel",
+                          label: "Discard draft",
+                          variant: "destructive",
+                          onSelect: () => {
+                            transition.reset()
+                            setDialog("cancel")
+                          },
+                        },
+                      ],
+                },
+                ...(settingsActions ? [settingsActions] : []),
+              ]}
+            />
+          ) : null}
+          <span className="max-md:hidden">{primaryButton}</span>
+        </>
+      }
+    />
   )
 
   const form = (

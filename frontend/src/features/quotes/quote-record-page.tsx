@@ -19,7 +19,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { ActivityTimeline } from "@/features/sales-documents/activity-timeline"
 import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
@@ -264,29 +264,30 @@ export function QuoteRecordPage({
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <WorkspaceHeader className="md:flex-nowrap">
-        <Link
-          to="/quotes"
-          aria-label="Back to quotes"
-          aria-disabled={busy || undefined}
-          onClick={(event) => {
-            if (transition.isLocked()) event.preventDefault()
-          }}
-          className={cn(
-            buttonVariants({ variant: "ghost", size: "icon" }),
-            "shrink-0"
-          )}
-        >
-          <HugeiconsIcon
-            icon={ArrowLeft01Icon}
-            aria-hidden="true"
-            className="rtl:rotate-180"
-          />
-        </Link>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <WorkspaceTitle compact>{work.work_number}</WorkspaceTitle>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
+      <WorkspaceToolbar
+        leading={
+          <Link
+            to="/quotes"
+            aria-label="Back to quotes"
+            aria-disabled={busy || undefined}
+            onClick={(event) => {
+              if (transition.isLocked()) event.preventDefault()
+            }}
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "icon" }),
+              "shrink-0"
+            )}
+          >
+            <HugeiconsIcon
+              icon={ArrowLeft01Icon}
+              aria-hidden="true"
+              className="rtl:rotate-180"
+            />
+          </Link>
+        }
+        title={work.work_number}
+        titleProps={{ compact: true, wrapOnPhone: true }}
+        actions={
           <DocumentActionsMenu
             disabled={busy}
             groups={[
@@ -313,8 +314,8 @@ export function QuoteRecordPage({
               },
             ]}
           />
-        </div>
-      </WorkspaceHeader>
+        }
+      />
       {done && doneMatchesStatus && done !== dismissedDone ? (
         <Alert>
           <AlertTitle>

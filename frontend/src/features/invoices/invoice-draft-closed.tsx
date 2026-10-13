@@ -4,30 +4,33 @@ import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { buttonVariants } from "@/components/ui/button"
-import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import type { InvoiceDraftView } from "@/lib/invoice-drafts"
 import { cn } from "@/lib/utils"
 import { invoiceDraftsLink, newInvoiceLink } from "./invoice-links"
 
 export function DraftHeader({ title }: { title: string }) {
   return (
-    <WorkspaceHeader>
-      <Link
-        {...invoiceDraftsLink()}
-        aria-label="Back to invoice drafts"
-        className={cn(
-          buttonVariants({ variant: "ghost", size: "icon" }),
-          "shrink-0"
-        )}
-      >
-        <HugeiconsIcon
-          icon={ArrowLeft01Icon}
-          aria-hidden="true"
-          className="rtl:rotate-180"
-        />
-      </Link>
-      <WorkspaceTitle compact>{title}</WorkspaceTitle>
-    </WorkspaceHeader>
+    <WorkspaceToolbar
+      leading={
+        <Link
+          {...invoiceDraftsLink()}
+          aria-label="Back to invoice drafts"
+          className={cn(
+            buttonVariants({ variant: "ghost", size: "icon" }),
+            "shrink-0"
+          )}
+        >
+          <HugeiconsIcon
+            icon={ArrowLeft01Icon}
+            aria-hidden="true"
+            className="rtl:rotate-180"
+          />
+        </Link>
+      }
+      title={title}
+      titleProps={{ compact: true }}
+    />
   )
 }
 

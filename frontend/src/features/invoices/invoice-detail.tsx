@@ -10,7 +10,7 @@ import {
 } from "@/components/document-status-badges"
 import { MoneyText } from "@/components/money-text"
 import { Separator } from "@/components/ui/separator"
-import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { CreditNotesPanel } from "@/features/documents/credit-notes-panel"
 import {
   creditNotesQueryKey,
@@ -32,6 +32,7 @@ import { ActivityTimeline } from "@/features/sales-documents/activity-timeline"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
 import { useNewSale } from "@/features/sell/use-new-sale"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { useMinWidth } from "@/hooks/use-min-width"
 import { fetchInvoiceActivity } from "@/lib/api"
 import { listCreditNotes } from "@/lib/credit-notes"
@@ -102,6 +103,7 @@ export function InvoiceDetail({
   const { openSale } = useNewSale()
   const duplicate = useDuplicateInvoiceDraft()
   const showPaper = useMinWidth(INLINE_PAPER_MIN_WIDTH)
+  const phone = useIsMobile()
   const [fulfillmentOpen, setFulfillmentOpen] = useState(false)
   const [allowanceOpen, setAllowanceOpen] = useState(false)
   const [emailOpen, setEmailOpen] = useState(false)
@@ -164,6 +166,18 @@ export function InvoiceDetail({
     "Current balance unavailable"
   )
 
+  const statusBadges = (
+    <span className="flex flex-wrap items-center gap-2">
+      <DocumentStatusBadge state={reversed ? "reversed" : "posted"} />
+      {paymentState && paymentState !== "not_applicable" ? (
+        <span className="inline-flex items-center">
+          <span className="sr-only">Current payment status: </span>
+          <PaymentStatusBadge state={paymentState} />
+        </span>
+      ) : null}
+    </span>
+  )
+
   const actions = invoiceActions(document, {
     role,
     capabilities,
@@ -200,38 +214,35 @@ export function InvoiceDetail({
 
   return (
     <>
-      <WorkspaceHeader className="max-md:gap-2">
-        {back}
-        <div className="min-w-0 flex-1">
-          <WorkspaceTitle compact>
+      <WorkspaceToolbar
+        leading={back}
+        title={
+          <>
             {/* Phones show the number alone so it is not truncated; the name stays complete. */}
             <span className="max-sm:sr-only">Invoice</span>{" "}
             {document.doc_number}
-          </WorkspaceTitle>
-          <div className="mt-1 flex flex-wrap items-center gap-2 md:mt-2">
-            <DocumentStatusBadge state={reversed ? "reversed" : "posted"} />
-            {paymentState && paymentState !== "not_applicable" ? (
-              <span className="inline-flex items-center">
-                <span className="sr-only">Current payment status: </span>
-                <PaymentStatusBadge state={paymentState} />
-              </span>
-            ) : null}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <InvoicePrint
-            key={`${preferenceScope ?? "unscoped"}:${document.id}:${document.render_document_sha256 ?? "unavailable"}`}
-            document={document}
-            defaults={defaults}
-            partyName={partyName}
-            shopName={shopName}
-            preferenceScope={preferenceScope}
-            pdf={{ canExport, onReload }}
-          />
-          <Separator orientation="vertical" className="my-2 max-sm:hidden" />
-          <DocumentActionsMenu groups={actions} compactOnPhone />
-        </div>
-      </WorkspaceHeader>
+          </>
+        }
+        titleProps={{ compact: true, wrapOnPhone: true }}
+        description={phone ? undefined : statusBadges}
+        actions={
+          <>
+            <InvoicePrint
+              key={`${preferenceScope ?? "unscoped"}:${document.id}:${document.render_document_sha256 ?? "unavailable"}`}
+              document={document}
+              defaults={defaults}
+              partyName={partyName}
+              shopName={shopName}
+              preferenceScope={preferenceScope}
+              pdf={{ canExport, onReload }}
+            />
+            <Separator orientation="vertical" className="my-2 max-sm:hidden" />
+            <DocumentActionsMenu groups={actions} compactOnPhone />
+          </>
+        }
+      />
+      {/* The toolbar hides its description on phones, so the status stays here. */}
+      {phone ? <div className="-mt-2">{statusBadges}</div> : null}
       <div className="grid min-w-0 gap-6 xl:grid-cols-2 xl:items-start">
         <div className="flex min-w-0 flex-col gap-6">
           <SalesInvoice

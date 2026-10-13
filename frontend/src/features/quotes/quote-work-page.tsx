@@ -5,7 +5,7 @@ import { useRecordRecent } from "@/components/nav-memory"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { buttonVariants } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { fetchSalesWorkItem } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { QuoteEditorPage } from "./quote-editor-page"
@@ -53,9 +53,7 @@ export function QuoteWorkPage({
     )
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <WorkspaceHeader>
-        <WorkspaceTitle compact>Quote</WorkspaceTitle>
-      </WorkspaceHeader>
+      <WorkspaceToolbar title="Quote" titleProps={{ compact: true }} />
       {work.isError ? (
         <>
           <ErrorAlert
