@@ -1,9 +1,6 @@
 import { sessionRuntime } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
-import {
-  CenteredWorkspaceHeader,
-  SectionTitle,
-} from "@/components/workspace-heading"
+import { SectionTitle } from "@/components/workspace-heading"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
@@ -11,7 +8,6 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import {
   Add01Icon,
   Delete02Icon,
-  MoreVerticalIcon,
   Settings02Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -19,8 +15,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { AppSelect } from "@/components/app-select"
 import { DeviceIdentifierInput } from "@/components/device-identifier-input"
 import { MoneyText } from "@/components/money-text"
-import { PageHeader } from "@/components/page-header"
-import { SidebarTrigger } from "@/components/ui/sidebar"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { PeriodField } from "@/components/period-field"
 import { PostingReview } from "@/components/posting-review"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
@@ -35,13 +30,6 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import {
   Field,
   FieldDescription,
@@ -104,6 +92,10 @@ import type {
   Variant,
 } from "@/lib/types"
 import { PurchaseOrderBrowser } from "./purchase-order-browser"
+import {
+  ORDER_STATUS_OPTIONS,
+  type StatusFilter,
+} from "./purchase-order-status"
 import { PurchaseWorkflowHeader } from "./purchase-workflow-header"
 
 type DraftLine = PurchaseOrderLineWrite & { local_id: string }
@@ -200,6 +192,9 @@ export function PurchaseOrdersWorkspace({
   const queryClient = useQueryClient()
   const createKey = useIdempotencyKey("purchase-order")
   const createHandledRef = useRef(false)
+  const [orderSearch, setOrderSearch] = useState("")
+  const [orderStatus, setOrderStatus] = useState<StatusFilter>("all")
+  const [orderSort, setOrderSort] = useState("updated")
   const [mode, setMode] = useState<
     "list" | "planning" | "edit" | "detail" | "receive"
   >("list")
@@ -376,7 +371,7 @@ export function PurchaseOrdersWorkspace({
   if (!canWrite) {
     return (
       <div className="flex min-w-0 flex-col gap-6">
-        <PageHeader title="Purchase orders" />
+        <WorkspaceToolbar title="Purchase orders" />
         <Empty kind="read-only">
           <EmptyHeader>
             <EmptyTitle>Purchase orders are restricted</EmptyTitle>
@@ -499,64 +494,74 @@ export function PurchaseOrdersWorkspace({
         />
       ) : null}
       {mode === "list" ? (
-        <CenteredWorkspaceHeader
+        <WorkspaceToolbar
           title="Purchase orders"
-          leading={
-            <SidebarTrigger className="relative z-10 size-11 shrink-0" />
+          search={{
+            label: "Search purchase orders",
+            placeholder: "Search orders or suppliers",
+            shortPlaceholder: "Search",
+            value: orderSearch,
+            onValueChange: setOrderSearch,
+          }}
+          filters={{
+            appliedCount: orderStatus !== "all" ? 1 : 0,
+            onClear: () => setOrderStatus("all"),
+            children: (
+              <Field>
+                <FieldLabel htmlFor="purchase-order-status">
+                  Filter by status
+                </FieldLabel>
+                <AppSelect
+                  id="purchase-order-status"
+                  value={orderStatus}
+                  onChange={(value) => setOrderStatus(value as StatusFilter)}
+                  placeholder="All statuses"
+                  options={ORDER_STATUS_OPTIONS}
+                />
+              </Field>
+            ),
+          }}
+          chips={
+            orderStatus !== "all"
+              ? [
+                  {
+                    key: "status",
+                    kind: "Status",
+                    label:
+                      ORDER_STATUS_OPTIONS.find(
+                        (option) => option.value === orderStatus
+                      )?.label ?? orderStatus,
+                    clearLabel: "Clear status filter",
+                    onClear: () => setOrderStatus("all"),
+                  },
+                ]
+              : []
           }
-          trailing={
-            <div className="relative z-10 ms-auto flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                className="hidden lg:inline-flex"
-                onClick={() => setMode("planning")}
-              >
-                Reorder planning
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      aria-label="More purchase order actions"
-                      className="w-9 max-md:w-11 md:w-9 lg:hidden"
-                    />
-                  }
-                >
-                  <HugeiconsIcon
-                    icon={MoreVerticalIcon}
-                    aria-hidden="true"
-                    className="size-5"
-                  />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem onClick={() => setMode("planning")}>
-                      Reorder planning
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              {canRecord ? (
-                <Button
-                  type="button"
-                  aria-label="New purchase order"
-                  size="header-action"
-                  className="hidden md:inline-flex"
-                  onClick={beginNew}
-                >
-                  <HugeiconsIcon
-                    icon={Add01Icon}
-                    className="hidden xl:block"
-                    aria-hidden="true"
-                  />
-                  <span className="xl:hidden">New</span>
-                  <span className="hidden xl:inline">New purchase order</span>
-                </Button>
-              ) : null}
-            </div>
+          moreLabel="More purchase order actions"
+          moreActions={[
+            {
+              label: "Reorder planning",
+              onSelect: () => setMode("planning"),
+            },
+            {
+              label: "Sort newest first",
+              disabled: orderSort === "updated",
+              onSelect: () => setOrderSort("updated"),
+            },
+            {
+              label: "Sort oldest first",
+              disabled: orderSort === "oldest",
+              onSelect: () => setOrderSort("oldest"),
+            },
+          ]}
+          primaryAction={
+            canRecord
+              ? {
+                  label: "New purchase order",
+                  shortLabel: "New",
+                  onClick: beginNew,
+                }
+              : null
           }
         />
       ) : (
@@ -632,6 +637,11 @@ export function PurchaseOrdersWorkspace({
         >
           <PurchaseOrderBrowser
             orders={orders.data ?? []}
+            search={orderSearch}
+            onSearchChange={setOrderSearch}
+            status={orderStatus}
+            onStatusChange={setOrderStatus}
+            sort={orderSort}
             onOpen={(order) => {
               setSelected(order)
               setMode("detail")

@@ -38,8 +38,6 @@ import {
   MoreVerticalIcon,
   PencilEdit01Icon,
   ShoppingCart01Icon,
-  UserBlock01Icon,
-  UserCheck01Icon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -59,11 +57,8 @@ import {
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
 import { MoneyText } from "@/components/money-text"
-import {
-  CenteredWorkspaceHeader,
-  SectionTitle,
-} from "@/components/workspace-heading"
-import { SidebarTrigger } from "@/components/ui/sidebar"
+import { SectionTitle } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -99,11 +94,6 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { Textarea } from "@/components/ui/textarea"
 import {
   fetchCustomerGroups,
@@ -623,30 +613,19 @@ function PartyStatementAccounts({
   )
 }
 
-function PartyBackLink({
-  to,
-  compact = false,
-}: {
-  to: "/customers" | "/suppliers"
-  compact?: boolean
-}) {
+function PartyBackLink({ to }: { to: "/customers" | "/suppliers" }) {
   const label = to === "/suppliers" ? "suppliers" : "customers"
   return (
     <Link
       to={to}
-      className={buttonVariants({
-        variant: "ghost",
-        size: compact ? "icon" : "sm",
-      })}
+      className={buttonVariants({ variant: "ghost", size: "icon" })}
       aria-label={`Back to ${label}`}
     >
       <HugeiconsIcon
         icon={ArrowLeft01Icon}
-        data-icon={compact ? undefined : "inline-start"}
         aria-hidden="true"
         className="rtl:rotate-180"
       />
-      {!compact ? `Back to ${label}` : null}
     </Link>
   )
 }
@@ -835,19 +814,77 @@ function PartyAccountPanel({
     >
       {presentation === "page" ? (
         <>
-          <div className="hidden md:flex md:items-center">
-            <PartyBackLink to={backTo} />
-          </div>
-          <CenteredWorkspaceHeader
+          <WorkspaceToolbar
             title={<bdi>{party.display_name}</bdi>}
-            leading={<PartyBackLink to={backTo} compact />}
-            trailing={actions}
+            titleProps={{ compact: true, wrapOnPhone: true }}
+            leading={<PartyBackLink to={backTo} />}
+            actions={
+              <>
+                {canEdit ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-label="Edit details"
+                    onClick={() => setEditOpen(true)}
+                  >
+                    <HugeiconsIcon
+                      icon={PencilEdit01Icon}
+                      data-icon="inline-start"
+                      aria-hidden="true"
+                    />
+                    <span className="hidden md:inline">Edit details</span>
+                  </Button>
+                ) : null}
+                {user?.role === "owner" && !party.is_active ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={restore.isPending}
+                    onClick={() => restore.mutate()}
+                  >
+                    Restore
+                  </Button>
+                ) : null}
+              </>
+            }
+            moreLabel="More actions"
+            moreActions={[
+              ...(sellToParty
+                ? [
+                    {
+                      label: "New invoice",
+                      render: <Link {...newInvoiceLink(party.id)} />,
+                    },
+                    {
+                      label: "New quote",
+                      render: <Link {...newQuoteLink(party.id)} />,
+                    },
+                  ]
+                : []),
+              {
+                label: pinned ? "Unpin from sidebar" : "Pin to sidebar",
+                onSelect: () =>
+                  pinned
+                    ? navMemory.unpin(navEntry.href)
+                    : navMemory.pin(navEntry),
+              },
+              ...(canArchive
+                ? [{ label: "Archive", onSelect: () => setArchiveOpen(true) }]
+                : []),
+            ]}
+            primaryAction={
+              sellToParty && newSale
+                ? {
+                    label: "New sale",
+                    onClick: () => newSale.sellTo(party.id),
+                  }
+                : null
+            }
           />
           <div className="flex flex-wrap items-center gap-3">
             <PartyRoleBadges party={party} />
             <PartyStatus active={party.is_active} />
           </div>
-          {phonePage ? newSaleButton : null}
         </>
       ) : (
         <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -1165,100 +1202,51 @@ function PartyListPage({ role }: { role: PartyListRole }) {
           }}
         />
       ) : null}
-      <CenteredWorkspaceHeader
-        title={copy.title}
-        leading={<SidebarTrigger className="size-11 shrink-0" />}
-        trailing={
-          canImport || (canManageGroups && role === "customer") ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label="More"
-                    className="shrink-0"
-                  />
-                }
-              >
-                <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuGroup>
-                  {canImport ? (
-                    <DropdownMenuItem onClick={() => setImportOpen(true)}>
-                      Import CSV or Excel
-                    </DropdownMenuItem>
-                  ) : null}
-                  {canManageGroups && role === "customer" ? (
-                    <DropdownMenuItem
-                      onClick={() => setCustomerGroupsOpen(true)}
-                    >
-                      Customer groups
-                    </DropdownMenuItem>
-                  ) : null}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : undefined
-        }
-      />
-      <div className="flex min-w-0 flex-wrap items-center gap-3">
-        <Field className="min-w-0 basis-full sm:flex-1 sm:basis-0">
-          <FieldLabel htmlFor="party-search" className="sr-only">
-            Search {copy.plural}
-          </FieldLabel>
-          <SearchField
-            id="party-search"
-            value={search}
-            onValueChange={setSearch}
-            placeholder={copy.searchPlaceholder}
-            clearLabel="Clear search"
-          />
-        </Field>
-        <Tabs
-          value={statusFilter}
-          className="shrink-0"
-          onValueChange={(value) => setStatusFilter(value as PartyStatusFilter)}
-        >
-          <TabsList aria-label="Filter by status" variant="status-filter">
-            {(["active", "inactive"] as const).map((status) => {
-              const active = status === "active"
-              const label = active ? "Active" : "Inactive"
-              return (
-                <Tooltip key={status}>
-                  <TooltipTrigger
-                    render={
-                      <TabsTrigger
-                        value={status}
-                        aria-label={label}
-                        variant="status-filter"
-                      >
-                        <HugeiconsIcon
-                          icon={active ? UserCheck01Icon : UserBlock01Icon}
-                          aria-hidden="true"
-                          className={
-                            active ? "text-success" : "text-muted-foreground"
-                          }
-                        />
-                        <span className="hidden xl:inline">{label}</span>
-                      </TabsTrigger>
-                    }
-                  />
-                  <TooltipContent side="bottom">
-                    {label} {copy.plural}
-                  </TooltipContent>
-                </Tooltip>
-              )
-            })}
-          </TabsList>
-        </Tabs>
-        {canAdd ? (
-          <Button type="button" className="ms-auto shrink-0" onClick={openAdd}>
-            {copy.add}
-          </Button>
-        ) : null}
-      </div>
+      <Tabs
+        value={statusFilter}
+        onValueChange={(value) => setStatusFilter(value as PartyStatusFilter)}
+      >
+        <WorkspaceToolbar
+          title={copy.title}
+          view={
+            <TabsList variant="toolbar" aria-label="Filter by status">
+              <TabsTrigger value="active">Active</TabsTrigger>
+              <TabsTrigger value="inactive">Inactive</TabsTrigger>
+            </TabsList>
+          }
+          search={{
+            id: "party-search",
+            label: `Search ${copy.plural}`,
+            placeholder: copy.searchPlaceholder,
+            shortPlaceholder: "Search",
+            value: search,
+            onValueChange: setSearch,
+          }}
+          moreActions={[
+            ...(canImport
+              ? [
+                  {
+                    label: "Import CSV or Excel",
+                    onSelect: () => setImportOpen(true),
+                  },
+                ]
+              : []),
+            ...(canManageGroups && role === "customer"
+              ? [
+                  {
+                    label: "Customer groups",
+                    onSelect: () => setCustomerGroupsOpen(true),
+                  },
+                ]
+              : []),
+          ]}
+          primaryAction={
+            canAdd
+              ? { label: copy.add, shortLabel: "Add", onClick: openAdd }
+              : null
+          }
+        />
+      </Tabs>
       <QueryGate
         isPending={parties.isPending}
         error={parties.error}
@@ -1407,12 +1395,9 @@ export function PartyDetailView({
     <div className="flex min-w-0 flex-col gap-6">
       {!party.data ? (
         <>
-          <div className="hidden md:flex md:items-center">
-            <PartyBackLink to={backTo} />
-          </div>
-          <CenteredWorkspaceHeader
+          <WorkspaceToolbar
             title={backTo === "/suppliers" ? "Suppliers" : "Customers"}
-            leading={<PartyBackLink to={backTo} compact />}
+            leading={<PartyBackLink to={backTo} />}
           />
         </>
       ) : null}

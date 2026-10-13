@@ -626,6 +626,9 @@ describe("PurchaseOrdersWorkspace", () => {
     renderWorkspace()
 
     await screen.findByRole("button", { name: "Preview ORD-000001" })
+    await user.click(
+      screen.getByRole("button", { name: "Search purchase orders" })
+    )
     await user.type(
       screen.getByRole("textbox", { name: "Search purchase orders" }),
       "missing"
@@ -701,7 +704,10 @@ describe("PurchaseOrdersWorkspace", () => {
     renderWorkspace()
 
     await user.click(
-      await screen.findByRole("button", { name: "Reorder planning" })
+      await screen.findByRole("button", { name: "More purchase order actions" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Reorder planning" })
     )
     expect(
       screen.getByRole("heading", { level: 1, name: "Reorder planning" })
@@ -767,7 +773,10 @@ describe("PurchaseOrdersWorkspace", () => {
     renderWorkspace()
 
     await user.click(
-      await screen.findByRole("button", { name: "Reorder planning" })
+      await screen.findByRole("button", { name: "More purchase order actions" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Reorder planning" })
     )
     expect(await screen.findAllByText("5")).not.toHaveLength(0)
     await user.click(screen.getAllByRole("button", { name: "Configure" })[0])

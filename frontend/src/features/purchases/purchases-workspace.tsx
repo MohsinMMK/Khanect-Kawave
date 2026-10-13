@@ -10,18 +10,14 @@ import {
 } from "@/components/posting-date-fields"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import { RecordPanel } from "@/components/ui/record-panel"
-import {
-  CenteredWorkspaceHeader,
-  SectionTitle,
-} from "@/components/workspace-heading"
+import { SectionTitle } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { StepFlow, StepPanel } from "@/components/step-flow"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Add01Icon,
   CircleQuestionMarkIcon,
-  Download04Icon,
-  MoreVerticalIcon,
   Package01Icon,
 } from "@hugeicons/core-free-icons"
 import {
@@ -40,25 +36,12 @@ import {
 } from "@/components/device-identifier-input"
 import { errorMessage } from "@/components/form-utils"
 import { MoneyText } from "@/components/money-text"
-import { PageHeader } from "@/components/page-header"
 import { PeriodField } from "@/components/period-field"
 import { PostingReview } from "@/components/posting-review"
 import { ErrorAlert } from "@/components/query-state"
 import { SettlementFields } from "@/components/settlement-fields"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import { Checkbox } from "@/components/ui/checkbox"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -281,7 +264,7 @@ export function PurchasesWorkspace({
   if (!canWrite) {
     return (
       <div className="flex flex-col gap-6">
-        <PageHeader title="Purchases" />
+        <WorkspaceToolbar title="Purchases" />
         <Empty kind="read-only">
           <EmptyHeader>
             <EmptyTitle>Purchases are restricted</EmptyTitle>
@@ -322,106 +305,55 @@ export function PurchasesWorkspace({
       <div hidden={workspaceMode !== "reader"}>
         <PurchaseBillBrowser
           renderHeader={({
+            toolbar,
             visibleCount,
             sortDirection,
             onSortDirectionChange,
             onExportCsv,
           }) => (
-            <CenteredWorkspaceHeader
+            <WorkspaceToolbar
               title="Purchases"
-              leading={
-                <SidebarTrigger className="relative z-10 size-11 shrink-0" />
-              }
-              trailing={
-                <div className="relative z-10 ms-auto flex shrink-0 items-center gap-2">
-                  {canRecord ? (
-                    <Button
-                      type="button"
-                      aria-label="New purchase"
-                      size="header-action"
-                      className="hidden md:inline-flex"
-                      onClick={() => {
+              {...toolbar}
+              moreLabel="More purchase actions"
+              moreActions={[
+                {
+                  label: `${visibleCount} ${visibleCount === 1 ? "bill" : "bills"}`,
+                  disabled: true,
+                },
+                {
+                  label: "Newest first",
+                  disabled: sortDirection === "newest",
+                  onSelect: () => onSortDirectionChange("newest"),
+                },
+                {
+                  label: "Oldest first",
+                  disabled: sortDirection === "oldest",
+                  onSelect: () => onSortDirectionChange("oldest"),
+                },
+                {
+                  label: "Download CSV",
+                  disabled: visibleCount === 0,
+                  onSelect: onExportCsv,
+                },
+                {
+                  label: "Purchase orders",
+                  render: <Link to="/purchase-orders" />,
+                },
+              ]}
+              primaryAction={
+                canRecord
+                  ? {
+                      label: "New purchase",
+                      shortLabel: "New",
+                      onClick: () => {
                         setOpenedForms((current) => ({
                           ...current,
                           newPurchase: true,
                         }))
                         setWorkspaceMode("new")
-                      }}
-                    >
-                      <HugeiconsIcon
-                        icon={Add01Icon}
-                        className="hidden md:block"
-                        aria-hidden="true"
-                      />
-                      <span className="md:hidden">New</span>
-                      <span className="hidden md:inline">New purchase</span>
-                    </Button>
-                  ) : null}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant="outline"
-                          aria-label="More purchase actions"
-                          className="size-11 md:size-9"
-                        />
-                      }
-                    >
-                      <HugeiconsIcon
-                        icon={MoreVerticalIcon}
-                        className="size-5"
-                        aria-hidden="true"
-                      />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-56">
-                      <DropdownMenuGroup>
-                        <DropdownMenuLabel>
-                          {visibleCount} {visibleCount === 1 ? "bill" : "bills"}
-                        </DropdownMenuLabel>
-                      </DropdownMenuGroup>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuGroup>
-                        <DropdownMenuLabel>Sort purchases</DropdownMenuLabel>
-                        <DropdownMenuRadioGroup
-                          value={sortDirection}
-                          onValueChange={(value) => {
-                            if (value === "newest" || value === "oldest") {
-                              onSortDirectionChange(value)
-                            }
-                          }}
-                        >
-                          <DropdownMenuRadioItem value="newest">
-                            Newest first
-                          </DropdownMenuRadioItem>
-                          <DropdownMenuRadioItem value="oldest">
-                            Oldest first
-                          </DropdownMenuRadioItem>
-                        </DropdownMenuRadioGroup>
-                      </DropdownMenuGroup>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuGroup>
-                        <DropdownMenuItem
-                          disabled={visibleCount === 0}
-                          onClick={onExportCsv}
-                        >
-                          <HugeiconsIcon
-                            icon={Download04Icon}
-                            aria-hidden="true"
-                          />
-                          Download CSV
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() =>
-                            void navigate({ to: "/purchase-orders" })
-                          }
-                        >
-                          Purchase orders
-                        </DropdownMenuItem>
-                      </DropdownMenuGroup>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
+                      },
+                    }
+                  : null
               }
             />
           )}

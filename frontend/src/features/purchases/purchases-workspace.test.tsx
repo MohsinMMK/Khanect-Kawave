@@ -934,19 +934,19 @@ describe("PurchasesWorkspace", () => {
     expect(
       screen.getByRole("menuitem", { name: "Purchase orders" })
     ).toBeEnabled()
+    // The active order is the disabled choice.
     expect(
-      screen.getByRole("menuitemradio", { name: "Newest first" })
-    ).toHaveAttribute("aria-checked", "true")
+      screen.getByRole("menuitem", { name: "Newest first" })
+    ).toHaveAttribute("aria-disabled", "true")
 
-    await user.click(
-      screen.getByRole("menuitemradio", { name: "Oldest first" })
+    await user.click(screen.getByRole("menuitem", { name: "Oldest first" }))
+    await waitFor(() =>
+      expect(actions).toHaveAttribute("aria-expanded", "false")
     )
-    if (actions.getAttribute("aria-expanded") === "false") {
-      await user.click(actions)
-    }
+    await user.click(actions)
     expect(
-      screen.getByRole("menuitemradio", { name: "Oldest first" })
-    ).toHaveAttribute("aria-checked", "true")
+      await screen.findByRole("menuitem", { name: "Oldest first" })
+    ).toHaveAttribute("aria-disabled", "true")
     await user.keyboard("{Escape}")
 
     await user.type(
