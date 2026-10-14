@@ -9,6 +9,7 @@ Production topology, releases, backups, managed-business upgrades, hardware and 
 | Source of truth | `main` in the private repository <https://github.com/MohsinMMK/khanect-kawave> |
 | Production URL | <https://kawave.khanect.com> (login at `/login`) |
 | Build artifacts | GitHub Actions → "Verify and package main" → `kawave-linux-<sha>` |
+| CI runners | Two self-hosted runners, `khanect-vps-kawave` and `khanect-vps-kawave-2` (label `kawave-vps`), on the same VPS; see [CI runner](#ci-runner) |
 | Host | Existing Ubuntu VPS (SSH alias `khanect-vps`), shared with unrelated containers that release work must not touch |
 | DNS | `kawave` A record in the Hostinger-managed `khanect.com` zone; the main website stays on Hostinger shared hosting |
 | Web server | Native Caddy: automatic HTTPS, HTTP→HTTPS redirect (308), serves the release frontend, forwards `/api/*` to the API |
@@ -78,6 +79,23 @@ Optional settings live in `/etc/khanect/kawave-autodeploy.env` (read by the serv
 The installer asks for the token without echoing it, runs a dry run and enables the timer only after confirmation. Failure visibility is local, like backups: the journal and `last.json`; a failing command's last stderr line is included in the log. Without `KAWAVE_DEPLOY_WINDOW`, automatic deploys restart the API whenever a new release lands, including during shop hours.
 
 Every automatic deploy takes a pre-release backup, and `khanect-kawave-backup` keeps the newest 14 snapshots by count, so each deploy pushes out one older daily snapshot. Batch changes into one push per release (see AGENTS.md "Before pushing or deploying").
+
+### CI runner
+
+Every CI job runs on one of two self-hosted runners on the VPS, `khanect-vps-kawave` (`/home/kawave-runner/actions-runner`) and `khanect-vps-kawave-2` (`/home/kawave-runner/actions-runner-2`), both labelled `self-hosted`, `kawave-vps`. Each takes one job at a time. GitHub-hosted runners are not used. Two is the useful limit on 2 CPUs: compiles and frontend tests use both CPUs, while integration shards mostly wait on their databases and can run beside them. A third runner would only split the same CPUs and risk memory pressure next to production.
+
+- Both run as system user `kawave-runner`: no sudo, not in the `docker` group, no access to production secrets, releases or data. Services: `actions.runner.MohsinMMK-khanect-kawave.<runner name>.service`. They share the user's Rust, Cargo, pnpm and `cargo-audit` installs.
+- Integration tests from both runners use the user's one rootless Docker (`systemctl --user` unit `docker.service`, socket `/run/user/<uid>/docker.sock`, started at boot through linger). It cannot see the system Docker containers, and its containers cannot reach host loopback services.
+- Chrome for renderer tests is the `google-chrome-stable` package at `/opt/google/chrome/chrome`.
+- No CPU or memory cap (owner choice): a full run competes with production for the 2 CPUs while it runs.
+- CI still uploads artifacts to GitHub, and the autodeployer still downloads them from there.
+
+| Task | Command (on the VPS) |
+| --- | --- |
+| Runner status | `sudo systemctl status 'actions.runner.MohsinMMK-khanect-kawave.*'` |
+| Rootless Docker status | `sudo -u kawave-runner XDG_RUNTIME_DIR=/run/user/$(id -u kawave-runner) systemctl --user status docker` |
+| Update `cargo-audit` (CI installs it only when missing) | `cd /tmp && sudo -u kawave-runner -H env PATH=/home/kawave-runner/.cargo/bin:/usr/bin:/bin /home/kawave-runner/.cargo/bin/cargo install cargo-audit --locked --force` |
+| Free CI disk space | `sudo -u kawave-runner DOCKER_HOST=unix:///run/user/$(id -u kawave-runner)/docker.sock docker system prune -af` |
 
 ### Manual release
 

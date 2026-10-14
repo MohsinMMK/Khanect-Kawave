@@ -238,6 +238,8 @@ Backend integration tests:
 
 Jobs: `plan` → `backend`, `frontend`, `python`, `security` (independent) → `integration` (matrix, after `backend`) → `verify` (always runs) → `release`.
 
+All jobs run on the two self-hosted VPS runners (`runs-on: [self-hosted, kawave-vps]`, see [operations](operations.md#ci-runner)). At most two jobs run at once; the rest queue.
+
 Gate policy (`scripts/ci-gate.py`):
 
 - `verify` is the required check. It needs classifier success, Python and security success, success for every selected lane, and `skipped` for every unselected lane. Failures, cancellations, missing jobs and unexpected skips fail it.
@@ -262,9 +264,9 @@ Any full-fallback path overrides narrow selection; combined narrow changes selec
 ### Integration shards
 
 - `scripts/ci-integration-shards.json` assigns every ignored library test to exactly one shard (currently 4 shards, 284 tests). Balancing uses approximate per-test seconds from a serial Linux run; they are estimates, not measured speedups.
-- `ci-shards.py prepare` compiles locked test executables once, lists ignored tests without running them, and rejects missing, obsolete or duplicate assignments. It also rejects ignored tests in bin/integration targets and ignored doctests until explicit shard support exists. Its artifact records source commit, binary SHA-256 and inventory.
-- Each shard runs on its own runner, validates the artifact and matrix coverage, and runs each test with `--ignored --exact <name> --test-threads=1`. Each invocation must report exactly one pass.
-- CI shards set `KHANECT_DOCUMENT_RENDERER_EXECUTABLE=/opt/google/chrome/chrome` and upload renderer evidence per shard.
+- `ci-shards.py prepare` compiles locked test executables once, lists ignored tests without running them, and rejects missing, obsolete or duplicate assignments. It also rejects ignored tests in bin/integration targets and ignored doctests until explicit shard support exists. It writes the executable and its metadata (source commit, binary SHA-256, inventory) to `~/kawave-ci-handoff/<run id>` on the VPS runner instead of a GitHub artifact, because downloads from GitHub to the VPS are slower than compiling; directories older than two days are removed by the next backend job.
+- Each shard is a separate job, validates the handed-over executable and matrix coverage, and runs each test with `--ignored --exact <name> --test-threads=1`. Each invocation must report exactly one pass.
+- CI shards set `KHANECT_DOCUMENT_RENDERER_EXECUTABLE=/opt/google/chrome/chrome`, write renderer evidence to a per-job `runner.temp` directory and upload it per shard.
 - **Adding or renaming an ignored test requires a manifest update, or CI fails closed.** CI sharding does not authorize local concurrency.
 
 ### Release job
