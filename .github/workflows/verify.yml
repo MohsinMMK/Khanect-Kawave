@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   plan:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, kawave-vps]
     timeout-minutes: 5
     outputs:
       plan: ${{ steps.select.outputs.plan }}
@@ -39,7 +39,7 @@ jobs:
   backend:
     needs: plan
     if: needs.plan.outputs.backend == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, kawave-vps]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +67,7 @@ jobs:
   frontend:
     needs: plan
     if: needs.plan.outputs.frontend == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, kawave-vps]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -89,7 +89,7 @@ jobs:
           if-no-files-found: error
 
   python:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, kawave-vps]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -97,7 +97,7 @@ jobs:
         run: bash scripts/ci-checks.sh python
 
   security:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, kawave-vps]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -120,14 +120,13 @@ jobs:
   integration:
     needs: [plan, backend]
     if: needs.plan.outputs.integration == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, kawave-vps]
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       KHANECT_DOCUMENT_RENDERER_EXECUTABLE: /opt/google/chrome/chrome
-      KHANECT_DOCUMENT_PDF_EVIDENCE_DIR: /tmp/kawave-pdf-evidence
       CI_PLAN_JSON: ${{ needs.plan.outputs.plan }}
       CI_SHARD: ${{ matrix.shard }}
     steps:
@@ -137,13 +136,16 @@ jobs:
           name: integration-executable-${{ github.sha }}
           path: ${{ runner.temp }}/kawave-integration/
       - name: Run assigned exact integration tests serially
+        # Per-job evidence directory: shards share one persistent runner, so /tmp would leak files between them.
+        env:
+          KHANECT_DOCUMENT_PDF_EVIDENCE_DIR: ${{ runner.temp }}/kawave-pdf-evidence
         run: python3 scripts/ci-shards.py run --artifact-dir "${{ runner.temp }}/kawave-integration" --shard "$CI_SHARD"
       - name: Preserve owned renderer evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: renderer-evidence-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.shard }}
-          path: /tmp/kawave-pdf-evidence/
+          path: ${{ runner.temp }}/kawave-pdf-evidence/
           retention-days: 14
           if-no-files-found: ignore
 
@@ -151,7 +153,7 @@ jobs:
   verify:
     if: always()
     needs: [plan, backend, frontend, python, security, integration]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, kawave-vps]
     timeout-minutes: 5
     env:
       CI_PLAN_JSON: ${{ needs.plan.outputs.plan }}
@@ -165,7 +167,7 @@ jobs:
   release:
     needs: [plan, verify, frontend]
     if: needs.verify.result == 'success' && needs.plan.outputs.release == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, kawave-vps]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
