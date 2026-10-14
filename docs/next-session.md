@@ -14,7 +14,7 @@ This file is temporary. The project rule is one backlog in [status](status.md#op
 
 ## 1. Release blockers (do first)
 
-- **GitHub Actions did not run.** Run 38349005030 for `4849c28` was refused: "recent account payments have failed or your spending limit needs to be increased". The owner must fix billing (GitHub › Settings › Billing & plans). Then run `gh run rerun 38349005030` and watch it until it is green.
+- **CI now runs on the VPS.** GitHub-hosted runners were blocked by a billing failure, so every job runs on the two self-hosted VPS runners (see [CI runner](operations.md#ci-runner)). Pushing `main` builds the release artifact there; watch the run until it is green.
 - **Manual release for migration 0083.** The release adds `0083` (per-person permissions), so the automatic deployer holds it. After CI is green, follow [Manual release](operations.md#manual-release):
   - Download the artifact with `gh run download <run> -n kawave-linux-<sha>` and verify the manifest locally with `verify_manifest` from `scripts/vps/kawave-autodeploy.py`.
   - Stage it with an install script in `/tmp/kawave-release` on the VPS. The owner runs it with one `! ssh -t khanect-vps 'sudo bash /tmp/kawave-release/install-release.sh <sha> <artifact> <sha256>'` command; agents cannot run sudo on the VPS.
@@ -52,7 +52,7 @@ These are code-only and follow existing rules. Status backlog IDs are in bracket
 - **Leftover role wording** [SET-3]: the shared permission alert ("Your role can't …"), the parties cashier note, and the `FormSheet` close/discard and password show/hide labels. They should be per-person and translated.
 - **Empty states and retry labels** [FU-07]; **`useRetainedPostingGuard` re-registers every render** [FU-08]; **stock count Base UI warning and aborted document requests** [FU-10].
 - **Leftover shop wording** [COPY-2] and **sample accessories without a unit** [DEMO-1].
-- **Flaky tests under load** [TEST-1, TEST-2, TEST-3]: make them deterministic rather than raising timeouts.
+- **Flaky tests under load** [TEST-1, TEST-2]: make them deterministic rather than raising timeouts.
 - **Arabic for the remaining screens** [I18N-1]: a large job. Do it screen by screen with the `useT()` catalogs, Sell and invoices first.
 
 ## 3. Needs the owner first (ask, do not build)
