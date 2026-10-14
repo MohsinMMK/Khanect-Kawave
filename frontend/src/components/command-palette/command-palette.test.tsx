@@ -340,7 +340,9 @@ describe("opening", () => {
       stubMatchMedia(width === 1024)
       const { container } = await renderPalette()
       requestPaletteOpen()
-      expect(await screen.findByPlaceholderText("Search…")).toHaveFocus()
+      const search = await screen.findByPlaceholderText("Search…")
+      // The dialog moves focus after the input mounts; wait for it under load.
+      await waitFor(() => expect(search).toHaveFocus())
       expect(document.querySelector("kbd")).toBeNull()
       expect(screen.queryByText("to move")).toBeNull()
       expect(screen.queryByText("to open")).toBeNull()

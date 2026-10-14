@@ -1378,7 +1378,23 @@ describe("PurchasesWorkspace", () => {
       "Search purchase, supplier, IMEI or serial"
     )
     await user.type(search, "222222222222222")
-    expect(screen.getByRole("button", { name: "View SP-000010" })).toBeVisible()
+    // The search reaches the server after a debounce. Wait for that request and
+    // its results first: a refresh landing after the tab click below can
+    // re-render the reader and drop the click when CI is under load.
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(fetch)
+          .mock.calls.some(
+            ([input]) =>
+              typeof input === "string" &&
+              input.includes("search=222222222222222")
+          )
+      ).toBe(true)
+    )
+    expect(
+      await screen.findByRole("button", { name: "View SP-000010" })
+    ).toBeVisible()
     expect(
       screen.queryByRole("button", { name: "View CP-000011" })
     ).not.toBeInTheDocument()

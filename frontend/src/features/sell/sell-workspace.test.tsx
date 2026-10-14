@@ -2183,7 +2183,8 @@ describe("sequential sale", () => {
         }
         if (input.includes("/api/devices?")) {
           deviceRequests += 1
-          return deviceLookup.promise
+          // Preview and add each read their own copy of the one held response.
+          return deviceLookup.promise.then((response) => response.clone())
         }
         if (input.includes("/api/pricing/resolve")) {
           return json({
@@ -2202,10 +2203,13 @@ describe("sequential sale", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     await user.type(await screen.findByLabelText("IMEI or serial"), "123456")
+    // The read-only device preview looks the typed code up 300 ms after typing.
+    // Let it go first so only the add's lookup is counted after it.
+    await waitFor(() => expect(deviceRequests).toBe(1), { timeout: 5000 })
     const add = screen.getByRole("button", { name: "Add device" })
     await user.dblClick(add)
     await waitFor(() => expect(add).toBeDisabled())
-    expect(deviceRequests).toBe(1)
+    expect(deviceRequests).toBe(2)
     await act(async () => {
       deviceLookup.resolve(
         json([
@@ -2222,7 +2226,7 @@ describe("sequential sale", () => {
     expect(
       screen.getByRole("button", { name: "Open cart, 1 item" })
     ).toBeInTheDocument()
-    expect(deviceRequests).toBe(1)
+    expect(deviceRequests).toBe(2)
   })
 
   it("adds a scanned device only once with repeated Enter while lookup is pending", async () => {
@@ -2248,7 +2252,7 @@ describe("sequential sale", () => {
         }
         if (input.includes("/api/devices?")) {
           deviceRequests += 1
-          return deviceLookup.promise
+          return deviceLookup.promise.then((response) => response.clone())
         }
         if (input.includes("/api/pricing/resolve")) {
           return json({
@@ -2267,6 +2271,9 @@ describe("sequential sale", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     await user.type(await screen.findByLabelText("IMEI or serial"), "123456")
+    // The read-only device preview looks the typed code up 300 ms after typing.
+    // Let it go first so only the add's lookup is counted after it.
+    await waitFor(() => expect(deviceRequests).toBe(1), { timeout: 5000 })
     const add = screen.getByRole("button", { name: "Add device" })
     const identifier = screen.getByLabelText("IMEI or serial")
     act(() => {
@@ -2275,7 +2282,7 @@ describe("sequential sale", () => {
       fireEvent.click(add)
     })
     await waitFor(() => expect(add).toBeDisabled())
-    expect(deviceRequests).toBe(1)
+    expect(deviceRequests).toBe(2)
     await act(async () => {
       deviceLookup.resolve(
         json([
@@ -2292,7 +2299,7 @@ describe("sequential sale", () => {
     expect(
       screen.getByRole("button", { name: "Open cart, 1 item" })
     ).toBeInTheDocument()
-    expect(deviceRequests).toBe(1)
+    expect(deviceRequests).toBe(2)
   })
 })
 
