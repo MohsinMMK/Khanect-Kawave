@@ -101,6 +101,9 @@ as_runner chmod 755 "$runner_dir/job-started.sh"
 printf '%s\n' "LANG=en_US.UTF-8" "TZ=UTC" "ACTIONS_RUNNER_HOOK_JOB_STARTED=$runner_dir/job-started.sh" |
   as_runner tee "$runner_dir/.env" >/dev/null
 printf '%s\n' "$runner_path" | as_runner tee "$runner_dir/.path" >/dev/null
+# Homebrew git saves logins in the Keychain, which this account lacks: every checkout would show
+# the owner a "Keychain Not Found" dialog. Jobs authenticate with their own token instead.
+as_runner git config --global credential.helper ""
 
 cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

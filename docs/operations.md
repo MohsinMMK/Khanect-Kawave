@@ -109,7 +109,7 @@ Optional runner `khanect-mac-kawave` (labels `self-hosted`, `macOS`, `ARM64`, `k
 - The `plan` job reads `tailscale status` on the VPS. If the node named in the repository variable `KAWAVE_MAC_RUNNER_HOST` is online, `frontend` runs on `kawave-mac`, otherwise on `kawave-vps`. An empty or deleted variable keeps everything on the VPS.
 - It runs as a hidden, non-admin macOS account `kawave-runner` with its own group and no password, so jobs cannot read the owner's home folder, keys or `gh` login. A LaunchDaemon (`com.khanect.kawave-runner`) starts it at boot. It runs with `TZ=UTC`, like the VPS. A job-started hook keeps the Mac from idle-sleeping during a job.
 - `plan` sees only the Mac's tailnet status, not the runner itself. If the Mac goes to sleep after `plan` picked it, `frontend` (and so the release) waits until it wakes; the next push cancels the old run anyway. If the Mac is online but its runner is stopped, the job also waits: restart the runner, or delete the variable and rerun to use the VPS. Install sets the variable only after the runner is online.
-- Root never writes inside the runner's folder, which jobs can change; the runner account writes its own settings.
+- Root never writes inside the runner's folder, which jobs can change; the runner account writes its own settings. Its git does not use the Keychain (the account has none, and macOS would show a "Keychain Not Found" dialog); jobs use their own GitHub token.
 
 | Task | Command (on the Mac, from the repository root) |
 | --- | --- |
