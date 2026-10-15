@@ -1,6 +1,6 @@
 # Next session: open problems to fix
 
-Written 13 October 2026 after the Settings refinement and shared page header work (`main` at `4849c28`, pushed but not deployed). Start a session with: "Read docs/next-session.md and fix the problems in it."
+Written 13 October 2026 after the Settings refinement and shared page header work; that work reached production on 15 October 2026 (`aee1972`, migration 0083). Start a session with: "Read docs/next-session.md and fix the problems in it."
 
 This file is temporary. The project rule is one backlog in [status](status.md#open-backlog), so as each item here is fixed, remove it from this file and from the status backlog. Delete this file when it is empty.
 
@@ -12,25 +12,9 @@ This file is temporary. The project rule is one backlog in [status](status.md#op
 4. Browser checks: Playwright is installed globally (`require("/opt/homebrew/lib/node_modules/playwright")`). Check changed screens at 390, 900, 1100, 1240 and 1440px, and in Arabic for translated screens.
 5. Pushing `main` deploys. Follow "Before pushing or deploying" in AGENTS.md exactly.
 
-## 1. Release blockers (do first)
+## 1. CI (read first)
 
-- **CI runs on self-hosted runners.** GitHub-hosted runners were blocked by a billing failure. The two VPS runners keep a Rust build cache, and the frontend lane runs on the owner's Mac while it is online (see [CI runner](operations.md#ci-runner) and [Mac runner](operations.md#mac-runner)). A full run takes about 22 minutes with the Mac, about 35 without; docs-only pushes to `main` skip it. Pushing `main` builds the release artifact; watch the run until it is green.
-- **Manual release for migration 0083.** The release adds `0083` (per-person permissions), so the automatic deployer holds it. After CI is green, follow [Manual release](operations.md#manual-release):
-  - Download the artifact with `gh run download <run> -n kawave-linux-<sha>` and verify the manifest locally with `verify_manifest` from `scripts/vps/kawave-autodeploy.py`.
-  - Stage it with an install script in `/tmp/kawave-release` on the VPS. The owner runs it with one `! ssh -t khanect-vps 'sudo bash /tmp/kawave-release/install-release.sh <sha> <artifact> <sha256>'` command; agents cannot run sudo on the VPS.
-  - The script must do these steps, in this order:
-    1. Pause the autodeployer (touch `paused`, flock the lock).
-    2. Verify the artifact SHA-256 and the manifest.
-    3. Take an encrypted pre-release backup (`/usr/local/sbin/khanect-kawave-backup`).
-    4. Install into `/opt/khanect-kawave/releases/<date>-main-<short>` and switch `current`.
-    5. Restart only `khanect-kawave-api.service`. Startup applies the migration.
-    6. Check that `/api/ready` passes and that the running binary hash matches the manifest.
-    7. Take a post-release backup.
-    8. Resume the autodeployer.
-  - **Do not switch back to the old binary on failure**: it cannot start on the migrated ledger. Stop instead, and report the pre-release backup.
-  - Production has no ready managed businesses (see OPS-1), so no `khanect-migrate-business` step is needed.
-  - Then update [status](status.md): the current production release (latest migration `0083`), a release-history row, and remove SET-2.
-- Clean up the VPS staging directory afterwards.
+- **CI runs on self-hosted runners.** GitHub-hosted runners were blocked by a billing failure. The two VPS runners keep a Rust build cache, and the frontend lane runs on the owner's Mac while it is online (see [CI runner](operations.md#ci-runner) and [Mac runner](operations.md#mac-runner)). A full run takes about 22 minutes with the Mac, about 35 without; docs-only pushes to `main` skip it. Pushing `main` builds the release artifact; watch the run until it is green. A local `verify-local.sh` run during a CI run competes with the Mac runner for CPU and can time out frontend tests there; rerun the failed job if so.
 
 ## 2. Fix without owner approval
 
@@ -52,7 +36,7 @@ These are code-only and follow existing rules. Status backlog IDs are in bracket
 - **Leftover role wording** [SET-3]: the shared permission alert ("Your role can't …"), the parties cashier note, and the `FormSheet` close/discard and password show/hide labels. They should be per-person and translated.
 - **Empty states and retry labels** [FU-07]; **`useRetainedPostingGuard` re-registers every render** [FU-08]; **stock count Base UI warning and aborted document requests** [FU-10].
 - **Leftover shop wording** [COPY-2] and **sample accessories without a unit** [DEMO-1].
-- **Flaky tests under load** [TEST-1, TEST-2]: make them deterministic rather than raising timeouts.
+- **Flaky tests under load** [TEST-1, TEST-2, TEST-3]: make them deterministic rather than raising timeouts.
 - **Arabic for the remaining screens** [I18N-1]: a large job. Do it screen by screen with the `useT()` catalogs, Sell and invoices first.
 
 ## 3. Needs the owner first (ask, do not build)

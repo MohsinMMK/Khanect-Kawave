@@ -6,10 +6,10 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | `main` at `6a5261a` (12 October 2026) plus the docs commit that records it, built by GitHub Actions "Verify and package main" |
+| Source | `main` at `aee1972` (15 October 2026), built by GitHub Actions "Verify and package main" on the self-hosted runners and installed by the [manual release](operations.md#manual-release) |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within about 5 minutes |
 | URL | <https://kawave.khanect.com> |
-| Latest business migration | `0082_pos_held_carts` (control plane at `0006_business_access`) |
+| Latest business migration | `0083_staff_permissions` (control plane at `0006_business_access`) |
 | Registration, email, outbound document delivery | Closed in production |
 | Production data | No real shop data yet; authenticated production workflows not exercised |
 
@@ -94,6 +94,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | REV-7 | `kawave_control.request_cooldowns` rows are never swept (expired rows are only reused on the next request from the same address); add them to the minute sweep beside `login_throttle` |
 | TEST-1 | `invoice-editor-page.test.tsx` terms/date case can time out under heavy parallel CPU load |
 | TEST-2 | `provider_transport::live_tests::required_pdf_shared_quota_and_provider_timeout_boundaries` loopback stub read can time out (3 s) under heavy parallel load; passes alone |
+| TEST-3 | `live_tests_tenancy::live::measured_connection_footprint_within_budget` can count one extra database connection (18 instead of 17) on a busy CI runner; passes on rerun |
 | FU-10 | Stock count page logs a Base UI warning (an uncontrolled `FieldControl` changes its default value); document pages cancel and resend their balances, activity, credit-notes and deliveries requests (`net::ERR_ABORTED`, data still loads) |
 | REV-8 | The card refund guard on returns is business-wide: it refuses only when card clearing would go negative (`commerce.rs`), so a refund against a receipt already paid out still passes while other card sales await payout. Cancellation already checks the receipt's own payout (`reversal.rs`); give returns the same per-payment check (see REV-1) |
 | REV-9 | Every database statement timeout answers "The report took too long. Choose a shorter date range.", including non-report actions; word it per route |
@@ -104,7 +105,6 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | I18N-1 | Arabic covers the shell, Settings and Home only: translate the remaining screens (Sell, invoices, quotes, purchasing, inventory, Money, accounting, reports, onboarding, login), server-sent text (errors, checklist steps, alerts) and the remaining English messages in `settings-model.ts`; dates and numbers still use English formatting |
 | I18N-2 | Native-speaker review of the Arabic wording, then decide Arabic or bilingual printed receipts and invoices (statutory wording needs review; papers stay English today) |
 | SET-1 | Shop profile has no Commercial Registration (CR) or tax number fields, so documents cannot print them. Adding them needs a migration, the printed snapshot fields and owner approval, then a manual release |
-| SET-2 | Per-person permissions (migration 0083) need the manual release path and `khanect-migrate-business` for managed businesses before they reach production |
 | SET-3 | Leftover role wording after per-person permissions: the shared permission alert (“Your role can't …”), the parties cashier note, and the shared `FormSheet` close/discard and password show/hide labels are still English-only or role-based |
 | SET-4 | The login page cannot show a notice, so “Password changed, sign in again” after a Profile password change is a toast only |
 | SET-5 | Revising a quote is offered only to owners and accountants, while the server allows anyone with `sales_document_issue` (cashiers included); decide which is intended and align the UI or the server |
@@ -118,6 +118,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-10-15 | `aee1972` | 0083 | Row-based Settings with Profile, per-person staff permissions and a real document preview; shared page header on every workspace; DESIGN.md on the Luma preset; dependency and rustls security updates; CI on self-hosted VPS runners and the owner's Mac. Manual release with encrypted pre- and post-release backups, both restore-checked |
 | 2026-10-12 | `6a5261a` | none | Release review fixes: deadlock-safe money lock order and plain "try again" answers, saved reorder rule race, throttle sweep, safer automatic deployer (rollback re-check, permanent errors, install-time pruning), browser-check fixes (New sale "More details" fold, stock count review, period preselect, Cancel invoice wording, plain setup checklist, location names, invoice activity and QAR in the payment review) |
 | 2026-10-11 | `9deac7b` | none | Review fixes (money, stock, login limits, client IP behind Caddy, shutdown drain, autodeploy safety), plain shop wording on every staff screen and in error messages; automatic deploys enabled |
 | 2026-10-10 | `c7709e9` | 0082 | UX simplification: setup wizard and Home checklist, inline Settings, held sales, guided till, command palette, plain wording, review fixes, cashier till attribution |
