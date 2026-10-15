@@ -75,7 +75,8 @@ install -d -o "$account" -g "$account" -m 700 "$home_dir"
 as_runner() { (cd "$runner_dir" && sudo -u "$account" -H "$@"); }
 
 if [[ ! -f $runner_dir/.runner ]]; then
-  download=$(mktemp -d)
+  # Inside the runner's home: root's own temporary folder is closed to the runner account.
+  download=$(mktemp -d "$home_dir/.download.XXXXXX")
   trap 'rm -rf "$download"' EXIT
   tarball="$download/runner.tar.gz"
   curl -fsSL -o "$tarball" \
