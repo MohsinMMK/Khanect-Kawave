@@ -7,11 +7,14 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import urllib.error
+import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "scripts/ci-integration-shards.json"
 MEDIA_ISOLATION_TEST = "live_tests_tenancy::live::two_business_isolation_guessed_ids_media_import_report_readiness_parallel"
-DOCS = {"README.md", "docs/status.md"}
+# Prose that no check reads. DESIGN.md is not here: the frontend lane lints it.
+DOCS = {"README.md", "AGENTS.md"}
 FRONTEND_LEAF_FEATURES = {
     "catalog", "devices", "home", "inventory", "parties", "purchases",
     "reports", "sales", "sell", "trade-in", "warranty",
@@ -28,6 +31,10 @@ MEDIA_FILES = {
 
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def is_docs(path):
+    return path in DOCS or (path.startswith("docs/") and path.endswith(".md"))
 
 
 def parse_diff(data):
@@ -74,6 +81,8 @@ def classify(entries, trusted=False, fallback=None):
     if trusted:
         reasons.append("trusted full merge/release gate")
     for entry in entries:
+        if all(is_docs(path) for path in entry["paths"]):
+            continue
         if entry["status"] != "M":
             full = True
             reasons.append("new/renamed/deleted/ambiguous path status: " + entry["status"])
@@ -91,7 +100,7 @@ def classify(entries, trusted=False, fallback=None):
                 frontend = True
             elif path.startswith("frontend/src/routes/_app/"):
                 frontend = True
-            elif path in DOCS:
+            elif is_docs(path):
                 pass
             else:
                 full = True
@@ -108,14 +117,65 @@ def classify(entries, trusted=False, fallback=None):
     if not matrix["include"]:
         matrix["include"] = [{"shard": 0}]
     return {
-        "version": 1, "full": full, "frontend": frontend, "backend": backend,
+        "version": 1, "full": full, "docs_only": False, "frontend": frontend, "backend": backend,
         "python": True, "security": True, "integration": bool(selected), "release": False,
         "integration_scope": scope, "integration_tests": selected,
         "matrix": matrix, "reasons": sorted(set(reasons)), "changes": entries,
     }
 
 
-def plan_for_event(event, payload):
+def last_validated_main(head, environ=os.environ):
+    """Newest main commit whose push run succeeded and that is an ancestor of head.
+
+    A successful main run means full validation, or a docs-only run whose own base was
+    validated, so its code is release-checked. None (full gate) when anything is unclear.
+    """
+    workflow = re.fullmatch(r"[^/]+/[^/]+/\.github/workflows/([A-Za-z0-9_.-]+\.ya?ml)@.+",
+                            environ.get("GITHUB_WORKFLOW_REF", ""))
+    token, repository = environ.get("GITHUB_TOKEN"), environ.get("GITHUB_REPOSITORY", "")
+    if not workflow or not token or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+        return None
+    request = urllib.request.Request(
+        f"{environ.get('GITHUB_API_URL', 'https://api.github.com')}/repos/{repository}/actions/workflows/"
+        f"{workflow.group(1)}/runs?branch=main&event=push&status=success&per_page=50",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            runs = json.load(response)["workflow_runs"]
+    except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError):
+        return None
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        sha = run.get("head_sha")
+        if run.get("conclusion") != "success" or not isinstance(sha, str) or sha == head \
+                or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            continue
+        try:
+            git("merge-base", "--is-ancestor", sha, head)
+        except subprocess.CalledProcessError:
+            continue
+        return sha
+    return None
+
+
+def docs_only_push(head, validated_main):
+    """Plan without lanes when everything since the last validated main commit is prose."""
+    base = validated_main(head) if validated_main else None
+    if base is None:
+        return None
+    entries = parse_diff(git("diff", "--name-status", "-z", "--find-renames", base, head, "--"))
+    if not entries or not all(is_docs(path) for item in entries for path in item["paths"]):
+        return None
+    plan = classify(entries)
+    plan["docs_only"] = True
+    plan["reasons"] = [f"docs-only since validated main {base}"]
+    return plan
+
+
+def plan_for_event(event, payload, validated_main=None):
     trusted = event in {"push", "workflow_dispatch", "merge_group"}
     if event == "pull_request":
         base = payload["pull_request"]["base"]["sha"]
@@ -137,6 +197,12 @@ def plan_for_event(event, payload):
             if len(bases) != 1 or not re.fullmatch(r"[0-9a-f]{40}", bases[0]):
                 return classify([], fallback="comparison has ambiguous or invalid merge bases")
             base = bases[0]
+        elif event == "push" and payload.get("ref") == "refs/heads/main":
+            # Compared with the last validated main run, not `before`: a cancelled code run must
+            # not be skipped by the docs-only push that cancelled it.
+            plan = docs_only_push(head, validated_main)
+            if plan is not None:
+                return plan
         entries = parse_diff(git("diff", "--name-status", "-z", "--find-renames", base, head, "--"))
     except (subprocess.CalledProcessError, UnicodeError, ValueError):
         return classify([], trusted=trusted, fallback="comparison history unavailable or ambiguous")
@@ -174,8 +240,8 @@ def main():
     if args.base:
         plan = local_plan(args.base)
     elif args.event and args.event_path:
-        plan = plan_for_event(args.event, json.loads(Path(args.event_path).read_text()))
-        plan["release"] = release_allowed(args.event, args.ref)
+        plan = plan_for_event(args.event, json.loads(Path(args.event_path).read_text()), last_validated_main)
+        plan["release"] = release_allowed(args.event, args.ref) and plan["full"]
     else:
         parser.error("provide --base or a workflow event and payload")
     encoded = json.dumps(plan, separators=(",", ":"), sort_keys=True)

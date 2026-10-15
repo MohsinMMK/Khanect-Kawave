@@ -21,6 +21,9 @@ jobs:
   plan:
     runs-on: [self-hosted, kawave-vps]
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read  # Docs-only pushes compare against the last successful main run.
     outputs:
       plan: ${{ steps.select.outputs.plan }}
       backend: ${{ steps.select.outputs.backend }}
@@ -28,13 +31,23 @@ jobs:
       integration: ${{ steps.select.outputs.integration }}
       matrix: ${{ steps.select.outputs.matrix }}
       release: ${{ steps.select.outputs.release }}
+      frontend_runs_on: ${{ steps.runner.outputs.frontend_runs_on }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Select checks from complete Git history
         id: select
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/ci-plan.py
+      - name: Choose the frontend runner
+        id: runner
+        # The Mac runner takes the frontend lane while its tailnet node is online; otherwise the VPS.
+        # Leave the repository variable empty to keep every job on the VPS.
+        env:
+          KAWAVE_MAC_RUNNER_HOST: ${{ vars.KAWAVE_MAC_RUNNER_HOST }}
+        run: python3 scripts/ci-runner.py frontend-runner
 
   backend:
     needs: plan
@@ -48,6 +61,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.98.1
         with:
           components: rustfmt, clippy
+      - name: Use this runner's Rust build cache
+        run: python3 scripts/ci-runner.py rust-target
       - name: Backend formatting, lint and unit tests
         run: bash scripts/ci-checks.sh backend
       - name: Compile and validate exhaustive integration inventory
@@ -64,18 +79,17 @@ jobs:
   frontend:
     needs: plan
     if: needs.plan.outputs.frontend == 'true'
-    runs-on: [self-hosted, kawave-vps]
+    runs-on: ${{ fromJSON(needs.plan.outputs.frontend_runs_on) }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
           version: 12.6.0
+      # No GitHub cache for the pnpm store: it already stays on each persistent runner.
       - uses: actions/setup-node@v4
         with:
           node-version-file: frontend/.node-version
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
       - name: Frontend formatting, lint, types, tests and build
         run: bash scripts/ci-checks.sh frontend
       - uses: actions/upload-artifact@v4
@@ -84,6 +98,10 @@ jobs:
           path: frontend/dist/
           retention-days: 1
           if-no-files-found: error
+      - name: Clean up this runner
+        if: always()
+        continue-on-error: true
+        run: python3 scripts/ci-runner.py sweep
 
   python:
     runs-on: [self-hosted, kawave-vps]
@@ -153,6 +171,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Reject failed classifiers, failed checks and unexpected skips
         run: python3 scripts/ci-gate.py
+      - name: Clean up this runner
+        # Integration and compile jobs are finished here, so machine-wide pruning is safe.
+        if: always()
+        continue-on-error: true
+        run: python3 scripts/ci-runner.py sweep
 
   release:
     needs: [plan, verify, frontend]
@@ -171,6 +194,8 @@ jobs:
         with:
           name: frontend-dist-${{ github.sha }}
           path: frontend/dist/
+      - name: Use this runner's Rust build cache
+        run: python3 scripts/ci-runner.py rust-target
       - name: Compile locked optimized Linux release
         run: cargo build --locked --release --manifest-path backend/Cargo.toml --bins
       - name: Package application files only

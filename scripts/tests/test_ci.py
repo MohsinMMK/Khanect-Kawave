@@ -56,13 +56,24 @@ class RoutingTests(unittest.TestCase):
             "backend/src/domain/ledger.rs", "backend/src/domain/transaction_date.rs",
             "backend/migrations/9999_new.sql", "backend/Cargo.lock", "backend/Cargo.toml",
             "frontend/pnpm-lock.yaml", "frontend/package.json", "frontend/vite.config.ts",
-            "scripts/ci-plan.py", ".github/workflows/verify.yml", "AGENTS.md",
-            "DESIGN.md", "docs/document-contract.md", "docs/policies.md", "docs/new-unknown.md", "new-unknown-file",
+            "scripts/ci-plan.py", "scripts/ci-runner.py", ".github/workflows/verify.yml",
+            "DESIGN.md", "docs/fixture.json", "backend/build.rs", "new-unknown-file",
         ):
             with self.subTest(path=path):
                 plan = planner.classify([entry(path)])
                 self.assertTrue(plan["full"])
                 self.assertTrue(all(plan[key] for key in ("frontend", "backend", "integration", "security", "python")))
+
+    def test_prose_never_selects_checks_but_design_rules_do(self):
+        for paths in (["docs/next-session.md"], ["docs/policies.md", "docs/specs/quotes.md"], ["AGENTS.md"],
+                      ["README.md"]):
+            for status in ("M", "A", "D"):
+                with self.subTest(paths=paths, status=status):
+                    plan = planner.classify([entry(path, status) for path in paths])
+                    self.assertFalse(any(plan[key] for key in ("full", "frontend", "backend", "integration")))
+        self.assertFalse(planner.classify([{"status": "R100", "paths": ["docs/a.md", "docs/b.md"]}])["full"])
+        self.assertTrue(planner.classify([entry("DESIGN.md")])["full"])
+        self.assertTrue(planner.classify([{"status": "R100", "paths": ["docs/a.md", "scripts/a.py"]}])["full"])
 
     def test_renames_deletions_and_combined_routes(self):
         parsed = planner.parse_diff(b"R100\0docs/old name.md\0frontend/src/features/catalog/new.tsx\0D\0docs/gone.md\0")
@@ -175,8 +186,93 @@ class GitHistoryTests(unittest.TestCase):
                 self.assertTrue(planner.local_plan(base)["full"])
 
 
+class DocsOnlyPushTests(unittest.TestCase):
+    """Main pushes compare with the last successful main run, never just `before`."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.env = dict(os.environ, GIT_AUTHOR_NAME="CI test", GIT_COMMITTER_NAME="CI test",
+                        GIT_AUTHOR_EMAIL="ci@example.test", GIT_COMMITTER_EMAIL="ci@example.test")
+        self.git("init", "-b", "main")
+        self.commits = {}
+        for name, path in (("validated", "backend/src/lib.rs"), ("code", "backend/src/lib.rs"),
+                           ("docs", "docs/next-session.md"), ("more_docs", "AGENTS.md")):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(name + "\n")
+            self.git("add", ".")
+            self.git("commit", "-m", name)
+            self.commits[name] = self.git("rev-parse", "HEAD")
+        patcher = patch.object(planner, "ROOT", self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.root, env=self.env,
+                                       stderr=subprocess.DEVNULL).decode().strip()
+
+    def push(self, before, after, validated, ref="refs/heads/main"):
+        payload = {"before": self.commits[before], "after": self.commits[after], "ref": ref}
+        return planner.plan_for_event("push", payload, lambda head: validated and self.commits[validated])
+
+    def test_docs_since_validated_main_skip_code_lanes_and_pass_the_gate(self):
+        plan = self.push("code", "more_docs", "code")
+        self.assertTrue(plan["docs_only"])
+        self.assertFalse(any(plan[key] for key in ("full", "frontend", "backend", "integration", "release")))
+        self.assertEqual(plan["reasons"], ["docs-only since validated main " + self.commits["code"]])
+        gate.validate(plan, GateTests.needs(plan), "push")
+        for event in ("workflow_dispatch", "merge_group", "pull_request"):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                gate.validate(plan, GateTests.needs(plan), event)
+
+    def test_cancelled_code_run_unknown_history_and_tags_stay_full(self):
+        # `code`'s own run was cancelled by the docs push, so the last success is `validated`.
+        self.assertTrue(self.push("code", "docs", "validated")["full"])
+        self.assertTrue(self.push("docs", "more_docs", None)["full"])
+        self.assertTrue(self.push("docs", "more_docs", "code", ref="refs/tags/v1.0.0")["full"])
+        self.assertTrue(self.push("docs", "more_docs", "code", ref="refs/heads/feature")["full"])
+        plan = planner.plan_for_event("push", {"before": self.commits["docs"], "after": self.commits["more_docs"],
+                                               "ref": "refs/heads/main"}, lambda head: head)
+        self.assertTrue(plan["full"])  # An empty comparison is never treated as prose.
+
+    def test_last_validated_main_reads_successful_ancestor_runs_only(self):
+        runs = [{"head_sha": self.commits["more_docs"], "conclusion": "success"},  # head itself
+                {"head_sha": "f" * 40, "conclusion": "success"},  # not in this history
+                {"head_sha": self.commits["docs"], "conclusion": "failure"},
+                {"head_sha": self.commits["code"], "conclusion": "success"}]
+        environ = {"GITHUB_TOKEN": "token", "GITHUB_REPOSITORY": "owner/repo",
+                   "GITHUB_WORKFLOW_REF": "owner/repo/.github/workflows/verify.yml@refs/heads/main"}
+
+        class Response:
+            def __init__(self, body):
+                self.body = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, *args):
+                return self.body
+
+        with patch.object(planner.urllib.request, "urlopen",
+                          return_value=Response(json.dumps({"workflow_runs": runs}).encode())) as fetch:
+            self.assertEqual(planner.last_validated_main(self.commits["more_docs"], environ), self.commits["code"])
+            self.assertIn("/actions/workflows/verify.yml/runs?branch=main&event=push&status=success",
+                          fetch.call_args.args[0].full_url)
+        with patch.object(planner.urllib.request, "urlopen", side_effect=OSError("offline")):
+            self.assertIsNone(planner.last_validated_main(self.commits["more_docs"], environ))
+        for missing in ("GITHUB_TOKEN", "GITHUB_WORKFLOW_REF"):
+            with self.subTest(missing=missing):
+                self.assertIsNone(planner.last_validated_main(
+                    self.commits["more_docs"], {k: v for k, v in environ.items() if k != missing}))
+
+
 class GateTests(unittest.TestCase):
-    def needs(self, plan):
+    @staticmethod
+    def needs(plan):
         return {"plan": {"result": "success"}, **{
             key: {"result": "success" if plan[key] else "skipped"}
             for key in ("backend", "frontend", "python", "security", "integration")
@@ -214,6 +310,11 @@ class GateTests(unittest.TestCase):
         needs["backend"]["result"] = "success"
         with self.assertRaises(ValueError):
             gate.validate(docs, needs)
+        for key, value in (("backend", True), ("release", True), ("full", True), ("docs_only", "yes")):
+            forged = dict(docs, docs_only=True)
+            forged[key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                gate.validate(forged, self.needs(dict(forged, backend=False, full=False)), "push")
 
 
 class ShardTests(unittest.TestCase):

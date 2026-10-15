@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -30,6 +31,12 @@ def migration_inventory(repository: Path) -> dict[str, list[dict[str, object]]]:
     return inventory
 
 
+def release_binaries(repository: Path) -> Path:
+    """Cargo's release folder; CI keeps its build cache outside the checkout."""
+    target = os.environ.get("CARGO_TARGET_DIR")
+    return (Path(target) if target else repository / "backend" / "target") / "release"
+
+
 def package_release(repository: Path, destination: Path) -> None:
     source_commit = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=repository, text=True
@@ -43,18 +50,18 @@ def package_release(repository: Path, destination: Path) -> None:
         raise ValueError("Frontend release assets must not be symlinks")
     migrations = migration_inventory(repository)
     binaries = ["khanect-api", "khanect-bootstrap", "khanect-migrate-business"]
+    compiled = release_binaries(repository)
     for binary in binaries:
-        if not (repository / "backend" / "target" / "release" / binary).is_file():
+        if not (compiled / binary).is_file():
             raise FileNotFoundError(f"Build the release binary first: {binary}")
-        if (repository / "backend" / "target" / "release" / binary).is_symlink():
+        if (compiled / binary).is_symlink():
             raise ValueError(f"Release binary must not be a symlink: {binary}")
     with tempfile.TemporaryDirectory(prefix="kawave-release-") as temporary:
         staging = Path(temporary)
         shutil.copytree(frontend, staging / "frontend")
         (staging / "bin").mkdir()
         for binary in binaries:
-            shutil.copy2(repository / "backend" / "target" / "release" / binary,
-                         staging / "bin" / binary)
+            shutil.copy2(compiled / binary, staging / "bin" / binary)
         files: dict[str, str] = {}
         for path in sorted(staging.rglob("*")):
             if path.is_symlink():

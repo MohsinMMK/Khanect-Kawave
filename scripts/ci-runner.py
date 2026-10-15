@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Self-hosted runner choice, persistent Rust build cache and automatic cleanup.
+
+The same commands run on the two VPS runners and on the optional Mac runner. Runner
+choice and cleanup never fail a job: anything unclear picks the VPS or skips cleanup.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+HOUR = 3_600
+DAY = 24 * HOUR
+MAC_LABELS = ["self-hosted", "kawave-mac"]
+VPS_LABELS = ["self-hosted", "kawave-vps"]
+# A Rust cache is rebuilt from scratch weekly, or sooner when it outgrows its share of disk.
+TARGET_MAX_AGE = 7 * DAY
+TARGET_MAX_BYTES = 15 * 2**30
+# Cache of a runner that stopped taking Rust jobs (renamed or removed runner).
+TARGET_UNUSED_AGE = 14 * DAY
+SWEEP_INTERVAL = 20 * HOUR
+DIAG_MAX_AGE = 14 * DAY
+DOCKER_UNUSED_FOR = "168h"
+
+
+def log(message):
+    print(f"ci-runner: {message}", flush=True)
+
+
+def cache_root(environ):
+    return Path(environ.get("KAWAVE_CI_CACHE") or Path.home() / ".cache" / "kawave-ci")
+
+
+def runner_slug(environ):
+    slug = re.sub(r"[^A-Za-z0-9_.-]", "-", environ.get("RUNNER_NAME", "")).strip("-.")
+    if not slug:
+        raise ValueError("RUNNER_NAME is required")
+    return slug
+
+
+def read_stamp(path):
+    try:
+        return float(path.read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def write_stamp(path, now):
+    path.write_text(f"{now:.0f}\n")
+
+
+def append_github_file(environ, key, line):
+    target = environ.get(key)
+    if target:
+        with open(target, "a", encoding="utf-8") as output:
+            output.write(line + "\n")
+
+
+# Frontend runner -------------------------------------------------------------------------
+
+def choose_frontend_runner(mac_host, status):
+    """Mac labels only when the Mac's tailnet node is online right now."""
+    if not mac_host:
+        return VPS_LABELS, "Mac runner is not configured"
+    wanted = mac_host.strip().lower()
+    for peer in (status.get("Peer") or {}).values():
+        names = {str(peer.get("HostName", "")).lower(), str(peer.get("DNSName", "")).split(".")[0].lower()}
+        if wanted in names:
+            if peer.get("Online") is True:
+                return MAC_LABELS, f"{mac_host} is online"
+            return VPS_LABELS, f"{mac_host} is offline"
+    return VPS_LABELS, f"{mac_host} is not on the tailnet"
+
+
+def tailscale_status():
+    try:
+        result = subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True,
+                                timeout=15, check=True)
+        status = json.loads(result.stdout)
+        return status if isinstance(status, dict) else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {}
+
+
+def frontend_runner(environ):
+    mac_host = environ.get("KAWAVE_MAC_RUNNER_HOST", "")
+    labels, reason = choose_frontend_runner(mac_host, tailscale_status() if mac_host else {})
+    log(f"frontend runs on {labels} ({reason})")
+    append_github_file(environ, "GITHUB_OUTPUT", "frontend_runs_on=" + json.dumps(labels, separators=(",", ":")))
+    return labels
+
+
+# Rust build cache ------------------------------------------------------------------------
+
+def directory_bytes(path):
+    total = 0
+    for directory, _, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(directory, name)).st_blocks * 512
+            except OSError:
+                pass
+    return total
+
+
+def remove_tree(path, root):
+    # Rename first so an interrupted delete never leaves a half cache that cargo would reuse.
+    trash = root / f".trash-{path.name}-{time.time_ns()}"
+    path.rename(trash)
+    shutil.rmtree(trash, ignore_errors=True)
+
+
+def prepare_rust_target(environ, now=None):
+    """Per-runner CARGO_TARGET_DIR outside the checkout, which actions/checkout cleans."""
+    now = time.time() if now is None else now
+    root = cache_root(environ)
+    root.mkdir(parents=True, exist_ok=True)
+    target = root / f"cargo-target-{runner_slug(environ)}"
+    created = target / ".kawave-created"
+    reason = None
+    if target.exists():
+        age = None if read_stamp(created) is None else now - read_stamp(created)
+        if age is None:
+            reason = "it has no creation stamp"
+        elif age > TARGET_MAX_AGE:
+            reason = "it is over 7 days old"
+        else:
+            size = directory_bytes(target)
+            if size > TARGET_MAX_BYTES:
+                reason = f"it holds {size / 2**30:.1f} GiB"
+        if reason:
+            remove_tree(target, root)
+    target.mkdir(parents=True, exist_ok=True)
+    if read_stamp(created) is None:
+        write_stamp(created, now)
+    write_stamp(target / ".kawave-last-used", now)
+    log(f"Rust build cache {target}" + (f" (started fresh: {reason})" if reason else ""))
+    append_github_file(environ, "GITHUB_ENV", f"CARGO_TARGET_DIR={target}")
+    return target, reason
+
+
+# Cleanup ---------------------------------------------------------------------------------
+
+def running_jobs():
+    """Runner.Worker processes of this user: one per job running on this machine."""
+    try:
+        output = subprocess.run(["ps", "-A", "-o", "uid=,command="], capture_output=True, text=True,
+                                timeout=15, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    uid = str(os.getuid())
+    return sum(1 for line in output.splitlines()
+               if line.split(None, 1)[0:1] == [uid] and "Runner.Worker" in line)
+
+
+def remove_old_files(directory, max_age, now):
+    removed = 0
+    if directory.is_dir():
+        for path in directory.iterdir():
+            try:
+                if path.is_file() and now - path.stat().st_mtime > max_age:
+                    path.unlink()
+                    removed += 1
+            except OSError:
+                pass
+    return removed
+
+
+def prune_node_versions(tool_cache, keep):
+    removed = []
+    node = tool_cache / "node"
+    if keep and node.is_dir():
+        for version in node.iterdir():
+            if version.is_dir() and re.fullmatch(r"\d+\.\d+\.\d+", version.name) and version.name != keep:
+                shutil.rmtree(version, ignore_errors=True)
+                removed.append(version.name)
+    return removed
+
+
+def remove_unused_targets(root, current, now):
+    removed = []
+    if root.is_dir():
+        for path in root.iterdir():
+            if path.name.startswith(".trash-"):
+                shutil.rmtree(path, ignore_errors=True)
+                removed.append(path.name)
+            elif path.name.startswith("cargo-target-") and path != current:
+                last_used = read_stamp(path / ".kawave-last-used")
+                if last_used is None or now - last_used > TARGET_UNUSED_AGE:
+                    remove_tree(path, root)
+                    removed.append(path.name)
+    return removed
+
+
+def run_quietly(command, timeout=600):
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        lines = (result.stdout + result.stderr).strip().splitlines()
+        return f"exit {result.returncode}" + (f", {lines[-1]}" if lines else "")
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"skipped ({error.__class__.__name__})"
+
+
+def sweep(environ, now=None):
+    """At most once per runner per SWEEP_INTERVAL. Machine-wide items only when no other job runs."""
+    now = time.time() if now is None else now
+    root = cache_root(environ)
+    root.mkdir(parents=True, exist_ok=True)
+    slug = runner_slug(environ)
+    stamp = root / f"sweep-{slug}"
+    last = read_stamp(stamp)
+    if last is not None and now - last < SWEEP_INTERVAL:
+        log("cleanup ran within the last 20 hours")
+        return False
+    # Runner-owned items: only this runner uses them.
+    temp = environ.get("RUNNER_TEMP")
+    if temp:
+        removed = remove_old_files(Path(temp).parents[1] / "_diag", DIAG_MAX_AGE, now)
+        log(f"removed {removed} runner diagnostic logs older than 14 days")
+    tool_cache = environ.get("RUNNER_TOOL_CACHE")
+    if tool_cache:
+        try:
+            keep = (ROOT / "frontend/.node-version").read_text().strip()
+        except OSError:
+            keep = ""
+        log(f"removed Node versions other than {keep or 'none'}: {prune_node_versions(Path(tool_cache), keep) or 'none'}")
+    jobs = running_jobs()
+    if jobs != 1:
+        log(f"machine-wide cleanup postponed: {jobs if jobs is not None else 'unknown'} jobs running here")
+        return False
+    current = root / f"cargo-target-{slug}"
+    log(f"removed Rust caches unused for 14 days: {remove_unused_targets(root, current, now) or 'none'}")
+    if shutil.which("pnpm"):
+        log(f"pnpm store prune: {run_quietly(['pnpm', 'store', 'prune'])}")
+    if environ.get("DOCKER_HOST") and shutil.which("docker"):
+        for command in (["docker", "container", "prune", "-f", "--filter", "until=24h"],
+                        ["docker", "image", "prune", "-af", "--filter", f"until={DOCKER_UNUSED_FOR}"],
+                        ["docker", "volume", "prune", "-f"],
+                        ["docker", "builder", "prune", "-af", "--filter", f"until={DOCKER_UNUSED_FOR}"]):
+            log(f"{' '.join(command[:3])}: {run_quietly(command)}")
+    write_stamp(stamp, now)
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["frontend-runner", "rust-target", "sweep"])
+    args = parser.parse_args()
+    environ = dict(os.environ)
+    if args.command == "frontend-runner":
+        try:
+            frontend_runner(environ)
+        except Exception as error:  # An unclear Mac state always falls back to the VPS.
+            log(f"frontend stays on the VPS after {error.__class__.__name__}: {error}")
+            append_github_file(environ, "GITHUB_OUTPUT", "frontend_runs_on=" + json.dumps(VPS_LABELS, separators=(",", ":")))
+    elif args.command == "rust-target":
+        try:
+            prepare_rust_target(environ)
+        except (OSError, ValueError) as error:  # Without the cache cargo builds in the checkout.
+            log(f"Rust build cache unavailable ({error.__class__.__name__}: {error}); building from scratch")
+    else:
+        try:
+            sweep(environ)
+        except Exception as error:  # Cleanup must never fail a job.
+            log(f"cleanup skipped after {error.__class__.__name__}: {error}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

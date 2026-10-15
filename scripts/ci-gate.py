@@ -15,11 +15,19 @@ def validate(plan, needs, event=None):
     for key in ("full", "backend", "frontend", "python", "security", "integration", "release"):
         if type(plan.get(key)) is not bool:
             raise ValueError("plan flags must be booleans")
+    docs_only = plan.get("docs_only", False)
+    if type(docs_only) is not bool:
+        raise ValueError("plan flags must be booleans")
+    if docs_only and event != "push":
+        raise ValueError("only main pushes can be docs-only")
+    if docs_only and any(plan[key] for key in ("full", "backend", "frontend", "integration", "release")):
+        raise ValueError("docs-only plan selected code checks or a release")
     if not plan["python"] or not plan["security"]:
         raise ValueError("mandatory validation/security jobs deselected")
     if plan["full"] and not all(plan[key] for key in ("backend", "frontend", "integration")):
         raise ValueError("incomplete full gate")
-    if event in {"push", "workflow_dispatch", "merge_group"} and not plan["full"]:
+    if event in {"push", "workflow_dispatch", "merge_group"} and not plan["full"] \
+            and not (event == "push" and docs_only):
         raise ValueError("trusted merge/release event requires full validation")
     if plan["release"] and (event not in {"push", "workflow_dispatch"} or not plan["full"]):
         raise ValueError("release requires an allowed event and full validation")

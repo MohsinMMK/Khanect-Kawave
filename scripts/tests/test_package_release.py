@@ -40,6 +40,14 @@ class PackageReleaseTests(unittest.TestCase):
         with patch.object(PACKAGE.subprocess, "check_output", return_value="a" * 40):
             PACKAGE.package_release(self.root, self.destination)
 
+    def test_binaries_come_from_the_ci_build_cache_when_set(self) -> None:
+        cache = self.root / "ci-cache"
+        (self.root / "backend" / "target").rename(cache)
+        with patch.dict(PACKAGE.os.environ, {"CARGO_TARGET_DIR": str(cache)}):
+            self.package()
+        with tarfile.open(self.destination) as archive:
+            self.assertIn("bin/khanect-api", archive.getnames())
+
     def test_archive_contains_only_build_outputs_with_correct_hashes(self) -> None:
         self.package()
         with tarfile.open(self.destination) as archive:

@@ -164,6 +164,8 @@ Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `
 | `scripts/ci-checks.sh backend\|frontend\|python\|security` | Independent check lanes shared by local and CI runs. No runtime, dotenv or business DB. |
 | `scripts/ci-plan.py` | Conservative lane selection from Git history (`--base` locally, event payload in CI). |
 | `scripts/ci-gate.py` | Aggregate `verify` gate: rejects failed classifiers, failed checks and unexpected skips. |
+| `scripts/ci-runner.py frontend-runner\|rust-target\|sweep` | Picks the Mac or VPS for the frontend lane, points cargo at the runner's persistent build cache, and runs the automatic runner cleanup. |
+| `scripts/ci-mac-runner/` | Installs or removes the optional Mac CI runner (`install.sh`, `uninstall.sh`); see [operations](operations.md#ci-runner). |
 | `scripts/ci-shards.py prepare\|run` | Compiles the library test executable once, validates the shard manifest, runs one shard's exact ignored tests serially. |
 | `scripts/ci-integration-shards.json` | Manifest assigning every ignored library test to exactly one shard, with timing estimates. |
 | `scripts/package-release.py <dest.tar.gz>` | Packages `frontend/dist` and the three release binaries with a manifest: source commit, per-file SHA-256 and the embedded migration inventory (version, sqlx SHA-384) used by automatic deploys. |
@@ -238,26 +240,29 @@ Backend integration tests:
 
 Jobs: `plan` → `backend`, `frontend`, `python`, `security` (independent) → `integration` (matrix, after `backend`) → `verify` (always runs) → `release`.
 
-All jobs run on the two self-hosted VPS runners (`runs-on: [self-hosted, kawave-vps]`, see [operations](operations.md#ci-runner)). At most two jobs run at once; the rest queue.
+Jobs run on the two self-hosted VPS runners (`runs-on: [self-hosted, kawave-vps]`), except `frontend`, which `plan` sends to the owner's Mac runner (`kawave-mac`) while that Mac is online on the tailnet. See [operations](operations.md#ci-runner). At most two VPS jobs run at once; the rest queue.
+
+- `backend` and `release` build in a per-runner cargo folder outside the checkout (`~/.cache/kawave-ci/cargo-target-<runner>`), so unchanged dependencies are not recompiled. It starts from scratch weekly or above 15 GiB. `backend/build.rs` makes cargo rebuild when a migration file is added or removed, because `sqlx::migrate!` embeds both folders.
+- `verify` and `frontend` end with `ci-runner.py sweep`, at most once per runner per 20 hours: old runner logs, other Node versions and unused Rust caches; pnpm store, Docker images, containers, volumes and build cache when no other job runs on that machine. Cleanup never fails a job.
 
 Gate policy (`scripts/ci-gate.py`):
 
 - `verify` is the required check. It needs classifier success, Python and security success, success for every selected lane, and `skipped` for every unselected lane. Failures, cancellations, missing jobs and unexpected skips fail it.
-- Push, manual and merge-group events must be full plans. A full plan must select backend, frontend and integration.
-- Python and both lockfile audits run on every event, including docs-only PRs.
+- Push, manual and merge-group events must be full plans, except a docs-only `main` push. A full plan must select backend, frontend and integration. A docs-only plan selects no code lane and no release.
+- Python and both lockfile audits run on every event, including docs-only PRs and pushes.
 - A successful `verify` does not mean a release was packaged.
 
 ### Routing (`scripts/ci-plan.py`)
 
-PRs compare against the single merge base; pushes compare before/after. Push, manual dispatch and merge groups always select the full suite. Missing history, multiple or invalid merge bases, new/deleted refs, and malformed paths select full. Any path status other than modified (added, renamed, deleted, copied, type change) selects full. Paths are read NUL-delimited and never reach a shell.
+PRs compare against the single merge base; pushes compare before/after. Push, manual dispatch and merge groups select the full suite, with one exception: a push to `main` whose every change since the newest successful `main` push run (an ancestor of the pushed commit, read from the Actions API) is prose. It runs only Python and the audits, builds no release and so deploys nothing. Comparing with the last successful run, not `before`, keeps code from a run that a later docs push cancelled in the full suite. Anything unclear (API error, no such run, empty comparison, tags, other branches) selects full. Missing history, multiple or invalid merge bases, new/deleted refs, and malformed paths select full. Any path status other than modified (added, renamed, deleted, copied, type change) selects full, unless every path in that change is prose. Paths are read NUL-delimited and never reach a shell.
 
 | Modified path | Selected lanes (plus Python and both audits) |
 | --- | --- |
-| `README.md`, `docs/status.md` | None |
+| Prose: `README.md`, `AGENTS.md`, `docs/**/*.md` (not `DESIGN.md`, which the frontend lane lints) | None |
 | `frontend/src/features/{catalog,devices,home,inventory,parties,purchases,reports,sales,sell,trade-in,warranty}/…` | Whole frontend lane |
 | `frontend/src/routes/_app/…` except `settings.tsx`, `money.tsx`, `accounting.tsx` and `documents/` | Whole frontend lane |
 | `backend/src/domain/catalog_media.rs`, `backend/src/http/catalog_media.rs`, `backend/src/live_tests_catalog_media.rs` | Backend lane + `live_tests_catalog_media::*` + the two-business media isolation test |
-| Frontend `documents`, `money`, `accounting`, `auth`, `settings`, `identity`, `business`, `onboarding` features; critical routes; any other path (other docs, AGENTS/DESIGN, unknown feature families, shared components/libraries, generated routes, frontend config/lockfile, other backend, migrations, Cargo files, scripts, CI) | Full |
+| Frontend `documents`, `money`, `accounting`, `auth`, `settings`, `identity`, `business`, `onboarding` features; critical routes; any other path (`DESIGN.md`, non-Markdown files under `docs/`, unknown feature families, shared components/libraries, generated routes, frontend config/lockfile, other backend, migrations, Cargo files, scripts, CI) | Full |
 
 Any full-fallback path overrides narrow selection; combined narrow changes select both lanes. New mappings need routing regressions in `scripts/tests/test_ci.py` and cross-layer review.
 
