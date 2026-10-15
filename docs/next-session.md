@@ -14,7 +14,7 @@ This file is temporary. The project rule is one backlog in [status](status.md#op
 
 ## 1. Release blockers (do first)
 
-- **CI now runs on the VPS.** GitHub-hosted runners were blocked by a billing failure, so every job runs on the two self-hosted VPS runners (see [CI runner](operations.md#ci-runner)). Pushing `main` builds the release artifact there; watch the run until it is green.
+- **CI runs on self-hosted runners.** GitHub-hosted runners were blocked by a billing failure. The two VPS runners keep a Rust build cache, and the frontend lane runs on the owner's Mac while it is online (see [CI runner](operations.md#ci-runner) and [Mac runner](operations.md#mac-runner)). A full run takes about 22 minutes with the Mac, about 35 without; docs-only pushes to `main` skip it. Pushing `main` builds the release artifact; watch the run until it is green.
 - **Manual release for migration 0083.** The release adds `0083` (per-person permissions), so the automatic deployer holds it. After CI is green, follow [Manual release](operations.md#manual-release):
   - Download the artifact with `gh run download <run> -n kawave-linux-<sha>` and verify the manifest locally with `verify_manifest` from `scripts/vps/kawave-autodeploy.py`.
   - Stage it with an install script in `/tmp/kawave-release` on the VPS. The owner runs it with one `! ssh -t khanect-vps 'sudo bash /tmp/kawave-release/install-release.sh <sha> <artifact> <sha256>'` command; agents cannot run sudo on the VPS.

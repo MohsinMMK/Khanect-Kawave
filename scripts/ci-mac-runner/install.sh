@@ -29,11 +29,12 @@ print(match.group(1) if match else "")' <<<"$release")
   echo "Installing GitHub Actions runner $tag for hidden user $account. Your password is needed once."
   sudo /usr/bin/env KAWAVE_RUNNER_TAG="$tag" KAWAVE_RUNNER_SHA="$sha" KAWAVE_RUNNER_TOKEN="$token" \
     /bin/bash "$script_dir/install.sh" --privileged
-  gh variable set KAWAVE_MAC_RUNNER_HOST --repo "$repository" --body "$mac_host"
+  # CI routes jobs here only once the runner is online, so a failed install never strands a job.
   for _ in $(seq 1 24); do
     status=$(gh api "repos/$repository/actions/runners" \
       --jq ".runners[] | select(.name == \"$runner_name\") | .status")
     if [[ $status == online ]]; then
+      gh variable set KAWAVE_MAC_RUNNER_HOST --repo "$repository" --body "$mac_host"
       echo "Runner $runner_name is online. CI sends the frontend lane here while $mac_host is on the tailnet."
       exit 0
     fi
@@ -91,12 +92,15 @@ if [[ ! -f $runner_dir/.runner ]]; then
     --name "$runner_name" --labels "$runner_label" --work _work --replace
 fi
 
+# Jobs can write in the runner folder, so root never writes there: a planted symlink would
+# otherwise let a job overwrite a system file. The runner account writes its own settings.
+launchctl bootout "system/$service" 2>/dev/null || true
+as_runner tee "$runner_dir/job-started.sh" < "$script_dir/job-started.sh" >/dev/null
+as_runner chmod 755 "$runner_dir/job-started.sh"
 # Same timezone and language as the VPS runners, so date tests behave the same.
-install -o "$account" -g "$account" -m 755 "$script_dir/job-started.sh" "$runner_dir/job-started.sh"
-printf '%s\n' "LANG=en_US.UTF-8" "TZ=UTC" "ACTIONS_RUNNER_HOOK_JOB_STARTED=$runner_dir/job-started.sh" \
-  > "$runner_dir/.env"
-printf '%s\n' "$runner_path" > "$runner_dir/.path"
-chown "$account:$account" "$runner_dir/.env" "$runner_dir/.path"
+printf '%s\n' "LANG=en_US.UTF-8" "TZ=UTC" "ACTIONS_RUNNER_HOOK_JOB_STARTED=$runner_dir/job-started.sh" |
+  as_runner tee "$runner_dir/.env" >/dev/null
+printf '%s\n' "$runner_path" | as_runner tee "$runner_dir/.path" >/dev/null
 
 cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -128,6 +132,5 @@ PLIST
 chown root:wheel "$plist"
 chmod 644 "$plist"
 plutil -lint "$plist" >/dev/null
-launchctl bootout "system/$service" 2>/dev/null || true
 launchctl enable "system/$service"
 launchctl bootstrap system "$plist"

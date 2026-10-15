@@ -91,7 +91,7 @@ The frontend lane (types, lint, about 2,000 tests, build) takes about 2.5 minute
 - Chrome for renderer tests is the `google-chrome-stable` package at `/opt/google/chrome/chrome`.
 - No CPU or memory cap (owner choice): a full run competes with production for the 2 CPUs while it runs.
 - Each runner keeps its Rust build in `~/.cache/kawave-ci/cargo-target-<runner>`, outside the checkout that `actions/checkout` cleans. It is rebuilt from scratch weekly or above 15 GiB. See [CI workflow](development.md#ci-workflow).
-- Cleanup is automatic (`scripts/ci-runner.py sweep`, from the `verify` and `frontend` jobs): runner logs older than 14 days, Node versions other than `frontend/.node-version`, Rust caches unused for 14 days, the pnpm store, and in the rootless Docker stopped containers older than a day, unused volumes, and images and build cache unused for a week. Integration handoff folders older than two days are removed by the backend job. Cargo prunes its own download cache.
+- Cleanup is automatic (`scripts/ci-runner.py sweep`, from the `verify` and `frontend` jobs): runner logs older than 14 days, Node versions other than `frontend/.node-version`, Rust caches unused for 14 days, the pnpm store, and in the rootless Docker stopped containers older than a day, unused volumes, untagged images and build cache older than a week. Integration handoff folders older than two days are removed by the backend job. Cargo prunes its own download cache.
 - CI still uploads artifacts to GitHub, and the autodeployer still downloads them from there.
 
 | Task | Command (on the VPS) |
@@ -108,7 +108,8 @@ Optional runner `khanect-mac-kawave` (labels `self-hosted`, `macOS`, `ARM64`, `k
 
 - The `plan` job reads `tailscale status` on the VPS. If the node named in the repository variable `KAWAVE_MAC_RUNNER_HOST` is online, `frontend` runs on `kawave-mac`, otherwise on `kawave-vps`. An empty or deleted variable keeps everything on the VPS.
 - It runs as a hidden, non-admin macOS account `kawave-runner` with its own group and no password, so jobs cannot read the owner's home folder, keys or `gh` login. A LaunchDaemon (`com.khanect.kawave-runner`) starts it at boot. It runs with `TZ=UTC`, like the VPS. A job-started hook keeps the Mac from idle-sleeping during a job.
-- If the Mac goes to sleep after `plan` picked it, `frontend` waits until it wakes; the next push cancels the old run anyway. If the Mac is online but its runner is stopped, the job also waits: restart the runner, or delete the variable to fall back to the VPS.
+- `plan` sees only the Mac's tailnet status, not the runner itself. If the Mac goes to sleep after `plan` picked it, `frontend` (and so the release) waits until it wakes; the next push cancels the old run anyway. If the Mac is online but its runner is stopped, the job also waits: restart the runner, or delete the variable and rerun to use the VPS. Install sets the variable only after the runner is online.
+- Root never writes inside the runner's folder, which jobs can change; the runner account writes its own settings.
 
 | Task | Command (on the Mac, from the repository root) |
 | --- | --- |

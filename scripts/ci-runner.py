@@ -241,7 +241,7 @@ def sweep(environ, now=None):
         log(f"pnpm store prune: {run_quietly(['pnpm', 'store', 'prune'])}")
     if environ.get("DOCKER_HOST") and shutil.which("docker"):
         for command in (["docker", "container", "prune", "-f", "--filter", "until=24h"],
-                        ["docker", "image", "prune", "-af", "--filter", f"until={DOCKER_UNUSED_FOR}"],
+                        ["docker", "image", "prune", "-f"],  # untagged only; tagged images stay pulled
                         ["docker", "volume", "prune", "-f"],
                         ["docker", "builder", "prune", "-af", "--filter", f"until={DOCKER_UNUSED_FOR}"]):
             log(f"{' '.join(command[:3])}: {run_quietly(command)}")
