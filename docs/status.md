@@ -6,7 +6,7 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | `main` at `aee1972` (15 October 2026), built by GitHub Actions "Verify and package main" on the self-hosted runners and installed by the [manual release](operations.md#manual-release) |
+| Source | `main` at `8266593` (16 October 2026), built by GitHub Actions "Verify and package main" on the self-hosted runners and installed by the [automatic deployer](operations.md#automatic-deploys) |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within about 5 minutes |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0083_staff_permissions` (control plane at `0006_business_access`) |
@@ -120,6 +120,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-10-16 | `8266593` | none | Public landing page at `/` for signed-out visitors (features, FAQ, example invoices screen) and the sign-in pages restyled to match, with the Kawave mark; khanect.com's Khanect Kawave menu item and Request access button open it. Invoice test fixtures no longer fall due |
 | 2026-10-15 | `aee1972` | 0083 | Row-based Settings with Profile, per-person staff permissions and a real document preview; shared page header on every workspace; DESIGN.md on the Luma preset; dependency and rustls security updates; CI on self-hosted VPS runners and the owner's Mac. Manual release with encrypted pre- and post-release backups, both restore-checked |
 | 2026-10-12 | `6a5261a` | none | Release review fixes: deadlock-safe money lock order and plain "try again" answers, saved reorder rule race, throttle sweep, safer automatic deployer (rollback re-check, permanent errors, install-time pruning), browser-check fixes (New sale "More details" fold, stock count review, period preselect, Cancel invoice wording, plain setup checklist, location names, invoice activity and QAR in the payment review) |
 | 2026-10-11 | `9deac7b` | none | Review fixes (money, stock, login limits, client IP behind Caddy, shutdown drain, autodeploy safety), plain shop wording on every staff screen and in error messages; automatic deploys enabled |
