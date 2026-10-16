@@ -8,7 +8,7 @@ function Collapsible({
   variant = "default",
   ...props
 }: CollapsiblePrimitive.Root.Props & {
-  variant?: "default" | "register-row" | "guide-stage"
+  variant?: "default" | "register-row" | "guide-stage" | "faq"
 }) {
   return (
     <CollapsiblePrimitive.Root
@@ -17,6 +17,8 @@ function Collapsible({
       className={cn(
         variant === "register-row" && "border-b last:border-b-0",
         variant === "guide-stage" && "rounded-xl bg-muted/40 p-4",
+        // Public landing FAQ: one question per divided row.
+        variant === "faq" && "border-b",
         className
       )}
       {...props}
@@ -29,7 +31,7 @@ function CollapsibleTrigger({
   variant = "default",
   ...props
 }: CollapsiblePrimitive.Trigger.Props & {
-  variant?: "default" | "register-row" | "guide-stage"
+  variant?: "default" | "register-row" | "guide-stage" | "faq"
 }) {
   return (
     <CollapsiblePrimitive.Trigger
@@ -40,6 +42,8 @@ function CollapsibleTrigger({
           "group flex min-h-12 w-full items-center gap-3 bg-muted/60 px-4 text-start transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
         variant === "guide-stage" &&
           "flex w-full items-center gap-3 text-start text-sm font-medium",
+        variant === "faq" &&
+          "group flex min-h-14 w-full items-center justify-between gap-4 py-4 text-start font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className
       )}
       {...props}
@@ -52,7 +56,7 @@ function CollapsibleContent({
   variant = "default",
   ...props
 }: CollapsiblePrimitive.Panel.Props & {
-  variant?: "default" | "supporting-text" | "guide-stage"
+  variant?: "default" | "supporting-text" | "guide-stage" | "faq"
 }) {
   return (
     <CollapsiblePrimitive.Panel
@@ -61,6 +65,7 @@ function CollapsibleContent({
       className={cn(
         variant === "supporting-text" && "pt-2 text-sm text-muted-foreground",
         variant === "guide-stage" && "pt-4",
+        variant === "faq" && "pb-4 text-sm text-muted-foreground",
         className
       )}
       {...props}

@@ -7,7 +7,7 @@ Production topology, releases, backups, managed-business upgrades, hardware and 
 | Item | Value |
 | --- | --- |
 | Source of truth | `main` in the private repository <https://github.com/MohsinMMK/khanect-kawave> |
-| Production URL | <https://kawave.khanect.com> (login at `/login`) |
+| Production URL | <https://kawave.khanect.com> (landing page at `/`, sign in at `/login`) |
 | Build artifacts | GitHub Actions → "Verify and package main" → `kawave-linux-<sha>` |
 | CI runners | Two self-hosted runners, `khanect-vps-kawave` and `khanect-vps-kawave-2` (label `kawave-vps`), on the same VPS, plus the optional `khanect-mac-kawave` (label `kawave-mac`) on the owner's Mac for the frontend lane; see [CI runner](#ci-runner) |
 | Host | Existing Ubuntu VPS (SSH alias `khanect-vps`), shared with unrelated containers that release work must not touch |

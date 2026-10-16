@@ -27,8 +27,8 @@ export const Route = createFileRoute("/login")({
 function LoginPage() {
   return (
     <AuthLayout
-      title="Welcome back"
-      description="Sign in to your workspace. New owners finish a short setup after signing in."
+      variant="sign-in"
+      title="Sign in to Kawave"
       navigation={
         <Button
           role="link"

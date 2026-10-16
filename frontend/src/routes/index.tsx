@@ -1,0 +1,43 @@
+import { createFileRoute, redirect } from "@tanstack/react-router"
+
+import { RoutePending } from "@/components/route-pending"
+import { HomePage } from "@/features/home/home-page"
+import { LandingPage } from "@/features/landing/landing-page"
+import { shellOnboardingRedirect } from "@/features/onboarding/onboarding-access"
+import { useAuth } from "@/lib/auth"
+import { prefetchPosWorkspace } from "@/lib/prefetch"
+import { readCurrentSession } from "@/lib/session-api"
+import { keys } from "@/lib/query-keys"
+import { STALE } from "@/lib/query-policy"
+
+/**
+ * `/` is the public landing page for signed-out visitors and Home for staff.
+ * It sits outside `_app` so a signed-out visit renders the landing page
+ * instead of redirecting to /login; the staff guard below mirrors `_app`.
+ */
+export const Route = createFileRoute("/")({
+  staleTime: STALE.session,
+  pendingComponent: RoutePending,
+  beforeLoad: async ({ context }) => {
+    const user = await (
+      context.authQueryClient ?? context.queryClient
+    ).fetchQuery({
+      queryKey: keys.me,
+      queryFn: readCurrentSession,
+      staleTime: 0,
+    })
+    if (user && shellOnboardingRedirect(user)) {
+      throw redirect({ to: "/onboarding" })
+    }
+    return { user }
+  },
+  loader: ({ context }) =>
+    context.user ? prefetchPosWorkspace(context.queryClient) : undefined,
+  component: StartPage,
+})
+
+function StartPage() {
+  const { user, isLoading } = useAuth()
+  if (user) return <HomePage />
+  return isLoading ? <RoutePending /> : <LandingPage />
+}

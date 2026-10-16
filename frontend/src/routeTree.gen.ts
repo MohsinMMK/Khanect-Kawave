@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as InviteRouteImport } from './routes/invite'
@@ -17,7 +18,6 @@ import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as ResetRouteImport } from './routes/reset'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignupRouteImport } from './routes/signup'
-import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountingRouteImport } from './routes/_app/accounting'
 import { Route as AppAdjustmentsRouteImport } from './routes/_app/adjustments'
 import { Route as AppCatalogRouteImport } from './routes/_app/catalog'
@@ -53,6 +53,11 @@ import { Route as IBusinessIdInvoiceIdRouteImport } from './routes/i.$businessId
 import { Route as QuotesBusinessIdQuoteIdRouteImport } from './routes/quotes.$businessId.$quoteId'
 import { Route as AppInvoicesDraftsDraftIdRouteImport } from './routes/_app/invoices/drafts/$draftId'
 
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppRoute = AppRouteImport.update({
   id: '/_app',
   getParentRoute: () => rootRouteImport,
@@ -91,11 +96,6 @@ const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
   getParentRoute: () => rootRouteImport,
-} as any)
-const AppIndexRoute = AppIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => AppRoute,
 } as any)
 const AppAccountingRoute = AppAccountingRouteImport.update({
   id: '/accounting',
@@ -270,7 +270,7 @@ const AppInvoicesDraftsDraftIdRoute =
   } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof AppIndexRoute
+  '/': typeof IndexRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
@@ -314,6 +314,7 @@ export interface FileRoutesByFullPath {
   '/invoices/drafts/$draftId': typeof AppInvoicesDraftsDraftIdRoute
 }
 export interface FileRoutesByTo {
+  '/': typeof IndexRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
@@ -340,7 +341,6 @@ export interface FileRoutesByTo {
   '/trade-ins': typeof AppTradeInsRoute
   '/transfers': typeof AppTransfersRoute
   '/warranties': typeof AppWarrantiesRoute
-  '/': typeof AppIndexRoute
   '/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/invoices/new': typeof AppInvoicesNewRoute
@@ -359,6 +359,7 @@ export interface FileRoutesByTo {
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
@@ -386,7 +387,6 @@ export interface FileRoutesById {
   '/_app/trade-ins': typeof AppTradeInsRoute
   '/_app/transfers': typeof AppTransfersRoute
   '/_app/warranties': typeof AppWarrantiesRoute
-  '/_app/': typeof AppIndexRoute
   '/_app/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/_app/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/_app/invoices/new': typeof AppInvoicesNewRoute
@@ -450,6 +450,7 @@ export interface FileRouteTypes {
     | '/invoices/drafts/$draftId'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/'
     | '/forgot-password'
     | '/invite'
     | '/login'
@@ -476,7 +477,6 @@ export interface FileRouteTypes {
     | '/trade-ins'
     | '/transfers'
     | '/warranties'
-    | '/'
     | '/devices/$deviceId'
     | '/documents/$documentId'
     | '/invoices/new'
@@ -494,6 +494,7 @@ export interface FileRouteTypes {
     | '/invoices/drafts/$draftId'
   id:
     | '__root__'
+    | '/'
     | '/_app'
     | '/forgot-password'
     | '/invite'
@@ -521,7 +522,6 @@ export interface FileRouteTypes {
     | '/_app/trade-ins'
     | '/_app/transfers'
     | '/_app/warranties'
-    | '/_app/'
     | '/_app/devices/$deviceId'
     | '/_app/documents/$documentId'
     | '/_app/invoices/new'
@@ -540,6 +540,7 @@ export interface FileRouteTypes {
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   InviteRoute: typeof InviteRoute
@@ -554,6 +555,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app': {
       id: '/_app'
       path: ''
@@ -609,13 +617,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/signup'
       preLoaderRoute: typeof SignupRouteImport
       parentRoute: typeof rootRouteImport
-    }
-    '/_app/': {
-      id: '/_app/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof AppIndexRouteImport
-      parentRoute: typeof AppRoute
     }
     '/_app/accounting': {
       id: '/_app/accounting'
@@ -878,7 +879,6 @@ interface AppRouteChildren {
   AppTradeInsRoute: typeof AppTradeInsRoute
   AppTransfersRoute: typeof AppTransfersRoute
   AppWarrantiesRoute: typeof AppWarrantiesRoute
-  AppIndexRoute: typeof AppIndexRoute
   AppDevicesDeviceIdRoute: typeof AppDevicesDeviceIdRoute
   AppDocumentsDocumentIdRoute: typeof AppDocumentsDocumentIdRoute
   AppInvoicesNewRoute: typeof AppInvoicesNewRoute
@@ -914,7 +914,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppTradeInsRoute: AppTradeInsRoute,
   AppTransfersRoute: AppTransfersRoute,
   AppWarrantiesRoute: AppWarrantiesRoute,
-  AppIndexRoute: AppIndexRoute,
   AppDevicesDeviceIdRoute: AppDevicesDeviceIdRoute,
   AppDocumentsDocumentIdRoute: AppDocumentsDocumentIdRoute,
   AppInvoicesNewRoute: AppInvoicesNewRoute,
@@ -933,6 +932,7 @@ const AppRouteChildren: AppRouteChildren = {
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
+  IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   ForgotPasswordRoute: ForgotPasswordRoute,
   InviteRoute: InviteRoute,

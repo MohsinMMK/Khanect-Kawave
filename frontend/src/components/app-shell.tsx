@@ -1953,8 +1953,16 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <TooltipProvider>
-      {isPublicEntry(pathname) ||
-      (pathname === "/onboarding" && Boolean(user)) ? (
+      {pathname === "/" && !user && !sessionLoading ? (
+        // Signed-out `/` is the public landing page. It brings its own header
+        // and `<main id="main">`; waiting for the session check keeps it from
+        // flashing over Home while a signed-in session is confirmed.
+        <div className="min-h-svh bg-background text-foreground">
+          <SkipLink />
+          {children}
+        </div>
+      ) : isPublicEntry(pathname) ||
+        (pathname === "/onboarding" && Boolean(user)) ? (
         <div className="min-h-svh bg-background text-foreground">
           <SkipLink />
           <main id="main" tabIndex={-1}>

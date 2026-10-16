@@ -21,6 +21,7 @@ Implemented and covered by automated tests (backend unit + disposable-PostgreSQL
 
 | Area | Behavior |
 | --- | --- |
+| Public entry | Landing page at `/` for signed-out visitors (features, FAQ, example invoices screen); account pages share its header and the Kawave mark |
 | Accounts and access | Managed identities, business memberships, emailed setup/invite/reset links, sessions list/revoke, business switching, owner/accountant/cashier roles, capabilities, CSRF. Legacy username login still works. [Platform spec](specs/platform.md) |
 | First run | Owner setup wizard (shop name → what you sell → contact → documents look → done) and a server-driven "Get ready to sell" card on Home |
 | Catalog | Brand → model/accessory → optional edition → item (unique product code, optional barcode); services; managed brand logos; preview-first CSV/XLSX import; base units and packs |
@@ -69,6 +70,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | O13 | Role-shaped Settings default for staff (partly done) |
 | O14 | Remove duplicate Home tiles |
 | O15 | Alt shortcuts from the Sell scan field |
+| O16 | Landing page pricing and customer quotes: add them once the owner has real prices and real, consented quotes (left out of the 16 Oct page) |
 | M1 | Whether a validation rejection of an exact uncertain Money retry may release the Money lock (kept locked today by design) |
 
 ### Follow-ups

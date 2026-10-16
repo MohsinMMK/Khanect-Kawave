@@ -153,12 +153,12 @@ it("re-reads retired Me through real logout, auth query and login guard without 
     expect(observedAuthority).not.toContain(staff.id)
     expect(sessionRuntime.getSnapshot().user).toBeNull()
     expect(
-      screen.queryByRole("heading", { name: "Welcome back" })
+      screen.queryByRole("heading", { name: "Sign in to Kawave" })
     ).not.toBeInTheDocument()
     await act(async () => retiredReads[1].resolve(json({}, 401)))
     expect(
-      await screen.findByRole("heading", { name: "Welcome back" })
-    ).toBeVisible()
+      await screen.findByRole("heading", { name: "Sign in to Kawave" })
+    ).toBeInTheDocument()
     expect(await screen.findByLabelText("Email or username")).toBeVisible()
     expect(screen.queryByText("Something went wrong!")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Private sidebar")).not.toBeInTheDocument()
@@ -169,4 +169,115 @@ it("re-reads retired Me through real logout, auth query and login guard without 
   } finally {
     unsubscribe()
   }
+})
+
+/** Renders the real route tree at `path` with `/api/auth/me` answering `me`. */
+function renderStartRoute(path: string, me: Response) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((request: string): Promise<Response> => {
+      if (request === "/api/auth/me") return Promise.resolve(me.clone())
+      if (request === "/api/settings") return Promise.resolve(json({}))
+      if (request === "/api/pos/bootstrap")
+        return Promise.resolve(
+          json({
+            settings: {},
+            open_periods: [],
+            parties: [],
+            variants: [],
+            services: [],
+            cash_sessions: [],
+            warranty_policies: [],
+            products: [],
+          })
+        )
+      return Promise.resolve(
+        json({ error: { code: "not_found", message: "Fixture" } }, 404)
+      )
+    })
+  )
+  vi.stubGlobal("scrollTo", vi.fn())
+  const authClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  clients.push(authClient)
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [path] }),
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
+    context: {
+      queryClient: authClient,
+      authQueryClient: authClient,
+      authUser: null,
+    },
+  })
+  render(
+    <QueryClientProvider client={authClient}>
+      <ThemeProvider>
+        <AppDirectionProvider>
+          <AuthProvider>
+            <SessionWorkspaceBoundary>
+              {(client) => (
+                <WorkspaceRouter
+                  client={client}
+                  authClient={authClient}
+                  router={router}
+                />
+              )}
+            </SessionWorkspaceBoundary>
+          </AuthProvider>
+        </AppDirectionProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
+  )
+  return router
+}
+
+it("shows signed-out visitors the landing page at / inside one main landmark", async () => {
+  renderStartRoute("/", json({}, 401))
+  expect(
+    await screen.findByRole("heading", {
+      level: 1,
+      name: "Run your phone shop from one screen.",
+    })
+  ).toBeInTheDocument()
+  expect(screen.getAllByRole("main")).toHaveLength(1)
+  expect(screen.getByRole("main")).toHaveAttribute("id", "main")
+  expect(screen.getAllByRole("link", { name: "Sign in" })[0]).toHaveAttribute(
+    "href",
+    "/login"
+  )
+  expect(screen.queryByLabelText("Private sidebar")).not.toBeInTheDocument()
+})
+
+it("keeps signed-in staff on Home at / with the staff shell", async () => {
+  renderStartRoute("/", json(staff))
+  expect(
+    await screen.findByRole("button", { name: "Account menu for gate_staff" })
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByRole("heading", {
+      name: "Run your phone shop from one screen.",
+    })
+  ).not.toBeInTheDocument()
+})
+
+it("sends an unfinished managed owner from / to onboarding", async () => {
+  const router = renderStartRoute(
+    "/",
+    json({
+      ...staff,
+      role: "owner",
+      onboarding: { complete: false, managed: true },
+    })
+  )
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/onboarding")
+  )
+  expect(
+    screen.queryByRole("heading", {
+      name: "Run your phone shop from one screen.",
+    })
+  ).not.toBeInTheDocument()
 })

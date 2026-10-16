@@ -129,6 +129,7 @@ export function LoginForm() {
                   </span>
                 </div>
                 <Input
+                  fieldSize="lg"
                   id={field.name}
                   name={field.name}
                   autoComplete="username"
@@ -162,6 +163,7 @@ export function LoginForm() {
                   <FieldLabel htmlFor={field.name}>Password</FieldLabel>
                 </div>
                 <AccountPasswordInput
+                  fieldSize="lg"
                   id={field.name}
                   name={field.name}
                   visible={showPassword}
@@ -183,7 +185,7 @@ export function LoginForm() {
         </form.Field>
         <form.Subscribe selector={(state) => state.isSubmitting}>
           {(pending) => (
-            <Button type="submit" size="lg" disabled={pending}>
+            <Button type="submit" size="account-submit" disabled={pending}>
               {pending ? "Signing in…" : "Sign in"}
             </Button>
           )}
