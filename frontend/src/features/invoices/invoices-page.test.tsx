@@ -84,7 +84,7 @@ const unpaid = summary({
   transaction_date: "2026-10-04",
   total: "150.00",
   outstanding_amount: "150.00",
-  due_on: "2026-10-18",
+  due_on: "2099-10-18",
   payment_state: "unpaid",
 })
 const overdue = summary({
@@ -401,7 +401,7 @@ describe("InvoicesPage", () => {
     const unpaidRow = rowFor("SI-4")
     expect(unpaidRow.getByText("Unpaid")).toBeInTheDocument()
     expect(unpaidRow.getByText("Saved")).toBeInTheDocument()
-    expect(unpaidRow.getByText("18 Oct 2026")).toBeInTheDocument()
+    expect(unpaidRow.getByText("18 Oct 2099")).toBeInTheDocument()
     expect(unpaidRow.getAllByText("QAR 150.00")).toHaveLength(2)
     expect(screen.getByRole("link", { name: "SI-4" })).toHaveAttribute(
       "href",

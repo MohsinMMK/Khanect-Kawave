@@ -84,7 +84,7 @@ function snapshot(overrides: Partial<RenderDocument> = {}): RenderDocument {
     original_on_account: "100.00",
     terms: {
       payment_terms_days: 14,
-      due_on: "2026-10-15",
+      due_on: "2099-10-15",
       provenance: "recorded",
     },
     references: { originating_document_id: null, linked_document_id: null },
@@ -299,7 +299,7 @@ describe("InvoiceDetail", () => {
     // Due date and terms are facts; the paper shows the items.
     expect(
       screen.getByRole("region", { name: "Invoice facts" })
-    ).toHaveTextContent("Due 15 Oct 2026 · 14-day terms")
+    ).toHaveTextContent("Due 15 Oct 2099 · 14-day terms")
     expect(
       screen.queryByRole("heading", { name: "Items", level: 2 })
     ).not.toBeInTheDocument()
