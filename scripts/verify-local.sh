@@ -71,6 +71,10 @@ fi
 if [[ "$verification_mode" == full ]]; then
   require_renderer
   bash "$repository_root/scripts/ci-checks.sh" backend
+  # Fail closed like CI when an ignored test is missing from the shard manifest.
+  manifest_dir="$(mktemp -d "${TMPDIR:-/tmp}/kawave-full-manifest.XXXXXX")"
+  python3 "$repository_root/scripts/ci-shards.py" prepare --artifact-dir "$manifest_dir/compiled"
+  rm -rf "$manifest_dir"
   (cd "$repository_root/backend" && cargo audit && cargo test --locked -- --ignored --test-threads=1)
   bash "$repository_root/scripts/ci-checks.sh" frontend
   (cd "$repository_root/frontend" && pnpm audit --json)

@@ -206,7 +206,7 @@ From the repository root:
 | Mode | What runs | Order |
 | --- | --- | --- |
 | quick (default) | `ci-checks.sh` backend, frontend and python lanes | Concurrent. Frontend streams; backend and Python output is buffered and printed at the end with a per-lane status line. Each lane stops at its own first failure; any failed lane fails the run. |
-| `full` | Renderer check, backend lane, `cargo audit`, `cargo test --locked -- --ignored --test-threads=1`, frontend lane, `pnpm audit --json`, python lane | Sequential; stops at the first failure. Requires Docker, `cargo-audit` and `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` (absolute regular non-symlink executable, checked before anything runs). Creates and reports a PDF evidence directory if `KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` is unset. |
+| `full` | Renderer check, backend lane, shard manifest check (`ci-shards.py prepare`), `cargo audit`, `cargo test --locked -- --ignored --test-threads=1`, frontend lane, `pnpm audit --json`, python lane | Sequential; stops at the first failure. Requires Docker, `cargo-audit` and `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` (absolute regular non-symlink executable, checked before anything runs). Creates and reports a PDF evidence directory if `KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` is unset. |
 | `focused BASE` | `ci-plan.py --base BASE`, then selected backend/frontend lanes, the python lane, and selected integration shards (serial) | Compares BASE with staged/unstaged tracked work and non-ignored untracked files. A full plan runs `full` instead. |
 
 Rules:
@@ -273,7 +273,7 @@ Any full-fallback path overrides narrow selection; combined narrow changes selec
 
 ### Integration shards
 
-- `scripts/ci-integration-shards.json` assigns every ignored library test to exactly one shard (currently 4 shards, 284 tests). Balancing uses approximate per-test seconds from a serial Linux run; they are estimates, not measured speedups.
+- `scripts/ci-integration-shards.json` assigns every ignored library test to exactly one shard (currently 4 shards, 297 tests). Balancing uses approximate per-test seconds from a serial Linux run; they are estimates, not measured speedups.
 - `ci-shards.py prepare` compiles locked test executables once, lists ignored tests without running them, and rejects missing, obsolete or duplicate assignments. It also rejects ignored tests in bin/integration targets and ignored doctests until explicit shard support exists. It writes the executable and its metadata (source commit, binary SHA-256, inventory) to `~/kawave-ci-handoff/<run id>` on the VPS runner instead of a GitHub artifact, because downloads from GitHub to the VPS are slower than compiling; directories older than two days are removed by the next backend job.
 - Each shard is a separate job, validates the handed-over executable and matrix coverage, and runs each test with `--ignored --exact <name> --test-threads=1`. Each invocation must report exactly one pass.
 - CI shards set `KHANECT_DOCUMENT_RENDERER_EXECUTABLE=/opt/google/chrome/chrome`, write renderer evidence to a per-job `runner.temp` directory and upload it per shard.

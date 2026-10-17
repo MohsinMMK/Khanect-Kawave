@@ -326,7 +326,7 @@ class ShardTests(unittest.TestCase):
         shards.validate_manifest(self.manifest, self.names)
         totals = [sum(test["estimated_seconds"] for test in shard["tests"]) for shard in self.manifest["shards"]]
         self.assertLess(max(totals) - min(totals), 3)
-        self.assertEqual(len(self.names), 287)
+        self.assertEqual(len(self.names), 297)
         shards.validate_selection(planner.classify([], trusted=True), self.manifest, self.names)
         shards.validate_selection(planner.classify([entry("backend/src/domain/catalog_media.rs")]), self.manifest, self.names)
 
@@ -417,7 +417,8 @@ class LocalCommandTests(unittest.TestCase):
             full = subprocess.run(["bash", str(script), "full"], env=env, capture_output=True)
             self.assertEqual(full.returncode, 0)
             full_commands = log.read_text().splitlines()
-            self.assertEqual(full_commands[3:5], ["cargo audit", "cargo test --locked -- --ignored --test-threads=1"])
+            self.assertRegex(full_commands[3], r"^python3 \S+/scripts/ci-shards\.py prepare --artifact-dir \S+/compiled$")
+            self.assertEqual(full_commands[4:6], ["cargo audit", "cargo test --locked -- --ignored --test-threads=1"])
             self.assertIn("pnpm audit --json", full_commands)
             self.assertEqual(sum("--ignored" in command for command in full_commands), 1)
             log.unlink()

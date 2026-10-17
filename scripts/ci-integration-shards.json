@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 275.962,
+      "estimated_seconds": 286.462,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -286,12 +286,24 @@
         {
           "name": "live_tests_staff_permissions::legacy_owner_grants_and_restricts_staff_permissions",
           "estimated_seconds": 5.6
+        },
+        {
+          "name": "live_tests_google::email_authority_and_duplicate_business_rules",
+          "estimated_seconds": 3.5
+        },
+        {
+          "name": "live_tests_google::invite_with_google_signs_in_and_cannot_be_used_for_takeover",
+          "estimated_seconds": 3.5
+        },
+        {
+          "name": "live_tests_lifecycle::live::shop_waiting_without_an_approver_is_mailed_once_one_is_set",
+          "estimated_seconds": 3.5
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 276.372,
+      "estimated_seconds": 285.842,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -580,12 +592,24 @@
         {
           "name": "email::live_tests::tampered_envelope_deadletters_without_send",
           "estimated_seconds": 1.745
+        },
+        {
+          "name": "live_tests_google::google_only_admin_counts_for_last_admin_and_confirms_team_changes",
+          "estimated_seconds": 3.5
+        },
+        {
+          "name": "live_tests_google::signup_provisions_once_and_flows_cannot_be_replayed",
+          "estimated_seconds": 3.5
+        },
+        {
+          "name": "domain::ledger::document_snapshot::tests::number_series_concurrent_collision_rollback_and_schema_scope",
+          "estimated_seconds": 2.47
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 275.774,
+      "estimated_seconds": 284.274,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -874,12 +898,20 @@
         {
           "name": "live_tests_staff_permissions::managed_admin_adjusts_member_permissions_role_change_clears_and_profile_renames",
           "estimated_seconds": 5.1
+        },
+        {
+          "name": "live_tests_google::concurrent_google_signups_for_one_account_make_one_business",
+          "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_lifecycle::live::approve_link_and_command_let_shops_in_and_existing_shops_stay_open",
+          "estimated_seconds": 3.5
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 276.314,
+      "estimated_seconds": 284.344,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -896,10 +928,6 @@
         {
           "name": "domain::ledger::document_snapshot::tests::issue_replay_history_return_rollback_and_ordinary_role_guards",
           "estimated_seconds": 3.874
-        },
-        {
-          "name": "domain::ledger::document_snapshot::tests::number_series_concurrent_collision_rollback_and_schema_scope",
-          "estimated_seconds": 2.47
         },
         {
           "name": "domain::party::profile_tests::party_contact_details_roundtrip_preservation_clear_audit_and_no_backfill",
@@ -1176,6 +1204,18 @@
         {
           "name": "email::live_tests::rolling_window_never_resets_recent_attempts",
           "estimated_seconds": 1.757
+        },
+        {
+          "name": "live_tests_google::first_password_right_after_google_sign_in_keeps_this_browser_signed_in",
+          "estimated_seconds": 3.5
+        },
+        {
+          "name": "live_tests_google::link_confirm_unlink_and_first_password",
+          "estimated_seconds": 3.5
+        },
+        {
+          "name": "live_tests_lifecycle::live::signup_shop_waits_after_setup_until_the_access_code",
+          "estimated_seconds": 3.5
         }
       ]
     }
