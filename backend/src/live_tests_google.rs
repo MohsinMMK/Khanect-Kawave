@@ -7,7 +7,8 @@
 //! email authority rule, the duplicate-business and invite-takeover
 //! regressions, invite acceptance with Google, link/confirm/unlink,
 //! first password (fresh sign-in or confirmation) and the server gate before
-//! it, concurrent signups, the last-admin rule and business switch.
+//! it, concurrent signups, the last-admin rule, business switch and a
+//! Console approval stepped up with a Google confirmation.
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
@@ -67,6 +68,8 @@ fn google_state(pool: &sqlx::PgPool, url: &str, mock: &MockGoogle) -> (AppState,
         google_error: None,
         access_approver: None,
         access_approver_error: None,
+        console_owner: None,
+        console_owner_error: None,
     };
     (state, SpoolGuard(spool))
 }
@@ -1234,6 +1237,122 @@ async fn google_only_admin_counts_for_last_admin_and_confirms_team_changes() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_google -- --ignored --test-threads=1"]
+async fn console_owner_approves_a_waiting_shop_with_a_google_confirmation() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let pool = db.migrated_pool().await;
+    let mock = MockGoogle::start();
+    let (mut state, _spool) = google_state(&pool, &db.url, &mock);
+    state.lifecycle.console_owner = Some("owner9@gmail.com".into());
+    let router = app(state.clone());
+
+    // The Console owner signs up with Google and creates a password; their
+    // own shop is still in setup, which the Console does not mind.
+    let flow = start(
+        &router,
+        serde_json::json!({"purpose": "sign_up", "business_name": "Console Owner"}),
+    )
+    .await;
+    let (_, owner) = finish(&router, &mock, &flow, "9001", "owner9@gmail.com").await;
+    let (status, body, owner) = post_with_cookies(
+        &router,
+        "/api/auth/password-set",
+        serde_json::json!({"new_password": NEW_PASSWORD}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(me(&router, &owner).await["identity"]["console"], true);
+
+    // Two other shops finished setup and wait.
+    let mut waiting = Vec::new();
+    for name in ["Waiting One", "Waiting Two"] {
+        let shop = business(&state, name).await;
+        sqlx::query(
+            "UPDATE kawave_control.businesses
+             SET access_status = 'pending', access_requested_at = clock_timestamp()
+             WHERE business_id = $1",
+        )
+        .bind(&shop)
+        .execute(&pool)
+        .await
+        .unwrap();
+        waiting.push(shop);
+    }
+
+    // A Google confirmation instead of the password lets one in.
+    let (_, body, flow) = begin(
+        &router,
+        "/api/auth/google/confirm",
+        serde_json::json!({}),
+        Some(&owner),
+    )
+    .await;
+    let confirmation = body["confirmation"].as_str().unwrap().to_string();
+    let (location, _) = finish(&router, &mock, &flow.unwrap(), "9001", "owner9@gmail.com").await;
+    assert_eq!(
+        location,
+        format!(
+            "/auth/google/done?result=confirmed&window={}",
+            body["window"].as_str().unwrap()
+        )
+    );
+    // An unknown shop is 404 and rolls back, so the confirmation is not spent.
+    let (status, body) = post(
+        &router,
+        &format!("/api/console/shops/{}/approve", uuid::Uuid::new_v4()),
+        serde_json::json!({"google_confirmation": confirmation}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], "not_found");
+    let (status, body) = post(
+        &router,
+        &format!("/api/console/shops/{}/approve", waiting[0]),
+        serde_json::json!({"google_confirmation": confirmation}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, serde_json::json!({"approved": true}));
+    let access: (String, Option<String>) = sqlx::query_as(
+        "SELECT access_status, access_approved_via FROM kawave_control.businesses
+         WHERE business_id = $1",
+    )
+    .bind(&waiting[0])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        access,
+        ("approved".to_string(), Some("command".to_string()))
+    );
+
+    // The confirmation is single use: the second shop keeps waiting.
+    let (status, body) = post(
+        &router,
+        &format!("/api/console/shops/{}/approve", waiting[1]),
+        serde_json::json!({"google_confirmation": confirmation}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["error"]["code"], "unauthenticated");
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM kawave_control.businesses
+             WHERE business_id = $1 AND access_status = 'pending'",
+            &waiting[1],
+        )
+        .await,
+        1
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

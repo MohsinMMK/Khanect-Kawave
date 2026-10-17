@@ -69,6 +69,8 @@ mod live {
             google_error: None,
             access_approver: None,
             access_approver_error: None,
+            console_owner: None,
+            console_owner_error: None,
         };
         (state, SpoolGuard(spool))
     }

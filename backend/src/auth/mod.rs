@@ -1,5 +1,6 @@
 pub mod business_context;
 pub mod capabilities;
+pub mod console;
 pub mod credentials;
 pub mod extract;
 pub mod google;

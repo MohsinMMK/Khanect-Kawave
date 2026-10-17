@@ -27,6 +27,8 @@ mod live_tests_catalog_media;
 #[cfg(test)]
 mod live_tests_catalog_units;
 #[cfg(test)]
+mod live_tests_console;
+#[cfg(test)]
 mod live_tests_conversion_posting;
 #[cfg(test)]
 mod live_tests_credentials;

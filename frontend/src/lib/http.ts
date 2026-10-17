@@ -3,6 +3,7 @@ import {
   CHANGED_ELSEWHERE_MESSAGE,
   GENERIC_FAILURE_MESSAGE,
 } from "./plain-messages"
+import { isConsolePage } from "./public-routes"
 import { isBusinessRequest, sessionRuntime } from "./session-runtime"
 
 export class ApiRequestError extends Error {
@@ -228,15 +229,22 @@ const SHOP_ACCESS_OPEN_PATHS = new Set([
  * stay. The server refuses a Google-only session everywhere until its first
  * password exists. A new shop stays closed until the product owner lets it
  * in; setup stays open while it waits, and the waiting page sends an
- * unfinished setup back there, so neither page redirects.
+ * unfinished setup back there, so neither page redirects. The product
+ * owner's Console stays open while their own shop waits; anyone else on a
+ * `/console` address is sent to the waiting page like everywhere else.
  */
 export function requiredStepPath(
   code: string,
-  pathname: string
+  pathname: string,
+  consoleOwner = false
 ): string | null {
   if (code === "password_required" && pathname !== FIRST_PASSWORD_PATH)
     return FIRST_PASSWORD_PATH
-  if (code === "access_pending" && !SHOP_ACCESS_OPEN_PATHS.has(pathname))
+  if (
+    code === "access_pending" &&
+    !SHOP_ACCESS_OPEN_PATHS.has(pathname) &&
+    !(consoleOwner && isConsolePage(pathname))
+  )
     return SHOP_ACCESS_PATH
   return null
 }
@@ -250,7 +258,11 @@ function notifyInvalidAuthority(
   const required =
     typeof window === "undefined"
       ? null
-      : requiredStepPath(error.code, window.location.pathname)
+      : requiredStepPath(
+          error.code,
+          window.location.pathname,
+          sessionRuntime.getSnapshot().user?.identity?.console === true
+        )
   if (required) {
     window.location.assign(required)
     return error

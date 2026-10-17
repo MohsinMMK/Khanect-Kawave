@@ -18,6 +18,7 @@ mod business_access;
 mod business_setup;
 mod catalog;
 mod catalog_media;
+mod console;
 mod credit_notes;
 pub(crate) mod document_delivery;
 mod fulfillment;
@@ -75,6 +76,13 @@ pub(crate) fn router_with_document_dependencies(
         .route(
             "/api/business/onboarding/complete",
             post(business_setup::complete),
+        )
+        .route("/api/console/summary", get(console::summary))
+        .route("/api/console/shops", get(console::shops))
+        .route("/api/console/shops/{business_id}", get(console::shop))
+        .route(
+            "/api/console/shops/{business_id}/approve",
+            post(console::approve),
         )
         .route("/api/business/access", post(shop_access::enter_code))
         .route("/api/access/inspect", post(shop_access::inspect_link))

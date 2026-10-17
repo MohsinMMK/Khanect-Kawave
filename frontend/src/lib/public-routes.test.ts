@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test"
-import { isPublicEntry, isStandalonePublicPage } from "./public-routes"
+import {
+  isConsolePage,
+  isPublicEntry,
+  isStandalonePublicPage,
+} from "./public-routes"
 
 describe("isPublicEntry", () => {
   it("admits the explicit pre-auth entry paths", () => {
@@ -79,5 +83,27 @@ describe("isStandalonePublicPage", () => {
     expect(isStandalonePublicPage("/terms")).toBe(true)
     for (const path of ["/", "/login", "/privacy/", "/terms-old", "/settings"])
       expect(isStandalonePublicPage(path)).toBe(false)
+  })
+})
+
+describe("isConsolePage", () => {
+  it("admits the Console and one shop under it", () => {
+    for (const path of [
+      "/console",
+      "/console/",
+      "/console/b-1",
+      "/console/b-1/",
+    ])
+      expect(isConsolePage(path)).toBe(true)
+  })
+
+  it("leaves every other path to the staff shell", () => {
+    for (const path of [
+      "/",
+      "/consoles",
+      "/console/b-1/extra",
+      "/settings/console",
+    ])
+      expect(isConsolePage(path)).toBe(false)
   })
 })

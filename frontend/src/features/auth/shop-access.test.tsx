@@ -21,6 +21,8 @@ import type { AuthUser } from "@/lib/types"
 import { AccessCodeForm } from "./access-code-form"
 import { ApproveShopForm } from "./approve-shop-form"
 import { waitingForAccess } from "./shop-access"
+import { ConsoleAccessLink } from "@/features/console/console-access-link"
+
 import { WaitingOtherShops } from "./waiting-other-shops"
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -102,6 +104,11 @@ function renderAt(path: string, page: () => React.ReactNode) {
         getParentRoute: () => rootRoute,
         path: "/login",
         component: () => <p>Sign-in page</p>,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/console",
+        component: () => <p>Console page</p>,
       }),
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -343,6 +350,52 @@ describe("other shops while waiting", () => {
     )
     await waitFor(() => expect(calls).toHaveLength(1))
     expect(container).toBeEmptyDOMElement()
+  })
+})
+
+describe("the Console while waiting", () => {
+  function productOwner(): AuthUser {
+    const user = owner(true)
+    return { ...user, identity: { ...user.identity!, console: true } }
+  }
+
+  it("links the product owner to the Console", async () => {
+    signedIn.user = productOwner()
+    const router = renderAt("/access", () => <ConsoleAccessLink />)
+    const link = await screen.findByRole("link", { name: "Open Console" })
+    await userEvent.setup().click(link)
+    await waitFor(() => expect(router.state.location.pathname).toBe("/console"))
+  })
+
+  it("shows nothing for anyone else", async () => {
+    signedIn.user = owner(true)
+    renderAt("/access", () => (
+      <>
+        <p>Waiting page</p>
+        <ConsoleAccessLink />
+      </>
+    ))
+    await screen.findByText("Waiting page")
+    expect(screen.queryByRole("link", { name: "Open Console" })).toBeNull()
+  })
+
+  it("shows nothing before the first password is set", async () => {
+    const user = productOwner()
+    signedIn.user = {
+      ...user,
+      identity: {
+        ...user.identity!,
+        sign_in: { password: false, google: false },
+      },
+    }
+    renderAt("/access", () => (
+      <>
+        <p>Waiting page</p>
+        <ConsoleAccessLink />
+      </>
+    ))
+    await screen.findByText("Waiting page")
+    expect(screen.queryByRole("link", { name: "Open Console" })).toBeNull()
   })
 })
 

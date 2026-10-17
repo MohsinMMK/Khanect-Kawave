@@ -33,9 +33,9 @@ Paths are relative to `backend/src/`.
 | `tenancy.rs` | Control plane, business provisioning, pinned schemas, session directory |
 | `seed.rs` | Built-in chart of accounts and default settings |
 | `local_business_upgrade.rs`, `bin/khanect-migrate-business.rs` | Operator upgrade of existing business schemas ([runbook](operations.md#managed-business-upgrade-runbook)) |
-| `auth/` | Sessions, CSRF/origin, password hashing, rate limiting, capabilities, business context, account lifecycle, managed identities, Sign in with Google (`google.rs` OIDC flow and ID token checks, `google_account.rs` link, unlink and first password), new-shop approval (`shop_access.rs` code, approve link, approver email; `bin/khanect-shop-access.rs` operator command) |
+| `auth/` | Sessions, CSRF/origin, password hashing, rate limiting, capabilities, business context, account lifecycle, managed identities, Sign in with Google (`google.rs` OIDC flow and ID token checks, `google_account.rs` link, unlink and first password), new-shop approval (`shop_access.rs` code, approve link, approver email; `bin/khanect-shop-access.rs` operator command), the product owner's Console (`console.rs` owner check, shop list and detail, approval) |
 | `outbound.rs` | Shared bounded HTTP client for third-party calls (mail delivery, Google) |
-| `http/` | Axum handlers; routes are mounted in `http/mod.rs` (plus `quote_approval.rs`, `invoice_followup.rs`, `google_auth.rs`, `shop_access.rs`) |
+| `http/` | Axum handlers; routes are mounted in `http/mod.rs` (plus `quote_approval.rs`, `invoice_followup.rs`, `google_auth.rs`, `shop_access.rs`, `console.rs`) |
 | `email/` | Encrypted outbox, Resend or spool transport, quote notifications, sanitizing |
 | `document_delivery/`, `document_runtime.rs`, `document_dispatch_guard.rs` | PDF artifacts, Chrome renderer, delivery queue and transport, reminders ([spec](specs/document-delivery.md)) |
 | `domain/posting.rs`, `ledger.rs`, `subledger.rs`, `reversal.rs`, `opening.rs`, `accounts.rs` | Posting, balanced journals, AR/AP, reversals, opening balances, chart |
@@ -91,7 +91,7 @@ Signed-in sidebar (role and capability restrictions apply):
 
 Other signed-in pages: `/documents/$documentId` (shared document detail, opened from Sales, Purchasing, Money and Reports) and `/check` (Technical checks).
 
-Public pages: `/` (landing page when signed out; Home when signed in), `/login`, `/signup`, `/setup`, `/invite`, `/reset`, `/forgot-password`, `/onboarding` (owner setup wizard), `/auth/google/done` (closes the Google window after connect or confirm), `/access` (a new shop waits for approval), `/approve-shop` (the product owner's emailed approve link), `/privacy` and `/terms` (Kawave's privacy policy and terms, public to everyone and linked from the Google consent screen), `/i/$businessId/$invoiceId` (public invoice link), `/quotes/$businessId/$quoteId` (public quote approve/decline).
+Public pages: `/` (landing page when signed out; Home when signed in), `/login`, `/signup`, `/setup`, `/invite`, `/reset`, `/forgot-password`, `/onboarding` (owner setup wizard), `/auth/google/done` (closes the Google window after connect or confirm), `/access` (a new shop waits for approval), `/console` and `/console/$businessId` (the product owner's Console; not found for everyone else), `/approve-shop` (the product owner's emailed approve link), `/privacy` and `/terms` (Kawave's privacy policy and terms, public to everyone and linked from the Google consent screen), `/i/$businessId/$invoiceId` (public invoice link), `/quotes/$businessId/$quoteId` (public quote approve/decline).
 
 ## Posting model
 

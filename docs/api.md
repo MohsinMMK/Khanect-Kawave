@@ -190,7 +190,7 @@ Rules for lifecycle, invitations, capabilities and password policy: [platform sp
 | POST | `/api/auth/google/unlink` | `{current_password}` or `{google_confirmation}` (exactly one) → 200 `{signed_out: true}`. Needs a password to remain (`409 conflict` "Set a password before you disconnect Google."); revokes every own session and outstanding lifecycle links and clears cookies |
 | POST | `/api/auth/password-set` | `{new_password, google_confirmation?}` → 200 `{signed_out: false}` with new session cookies, or `{signed_out: true}` with cookies cleared when no new session could be issued. First password for a Google-only account (managed password policy); an account that already has one gets `409 conflict`. Without `google_confirmation` the proof is this session's own Google sign-in within the last 10 minutes, spent once; otherwise `403 google_confirmation_required`. Revokes every own session, then signs this browser in again to the same business, and queues a security notice when lifecycle mail is configured |
 
-`MeResponse`: `{id, username, role, capabilities: string[] (effective, see [staff permissions](#staff-permissions)), business_context, identity: {kind: "legacy"|"managed", email, email_verified, display_name, sign_in: {password, google}}, current_business: {business_id, display_name, access_pending}, onboarding: {complete, managed}}`. `onboarding.complete` reports saved business configuration only (always false for legacy sessions). `identity.sign_in` says how the person signs in today (legacy sessions: `{password: true, google: false}`). A managed `sign_in.password: false` holds the app on the required create-password step until `password-set` succeeds; the server enforces the same hold, answering every other authenticated route with `403 password_required`. `current_business.access_pending: true` means the shop waits for approval ([shop access](#shop-access)); the app holds it on `/access`.
+`MeResponse`: `{id, username, role, capabilities: string[] (effective, see [staff permissions](#staff-permissions)), business_context, identity: {kind: "legacy"|"managed", email, email_verified, display_name, sign_in: {password, google}, console}, current_business: {business_id, display_name, access_pending}, onboarding: {complete, managed}}`. `onboarding.complete` reports saved business configuration only (always false for legacy sessions). `identity.console` is true only for the product owner whose identity is `KHANECT_CONSOLE_OWNER_EMAIL` while the [Console](#console) is on (legacy sessions: false). `identity.sign_in` says how the person signs in today (legacy sessions: `{password: true, google: false}`). A managed `sign_in.password: false` holds the app on the required create-password step until `password-set` succeeds; the server enforces the same hold, answering every other authenticated route with `403 password_required`. `current_business.access_pending: true` means the shop waits for approval ([shop access](#shop-access)); the app holds it on `/access`.
 
 Google link, confirm, unlink and password-set are managed-only (legacy sessions `403`) and need CSRF; link and confirm return `503 google_unavailable` when Google is not configured. Google sign-in, sign-up and invite acceptance start from the [pre-auth routes](#account-lifecycle-pre-auth).
 
@@ -234,6 +234,19 @@ A shop started by signup waits for the product owner after setup ([platform spec
 | POST | `/api/access/approve` | Anonymous, same throttle; `{token}` → `{shop_name, owner_email}`; approves the shop and spends the link |
 
 Both link routes return `404 access_link_invalid` for an unknown, used or already approved link.
+
+### Console
+
+The product owner's page ([platform spec](specs/platform.md#console)). Every route needs a managed session whose identity is `KHANECT_CONSOLE_OWNER_EMAIL` (allowed while the owner's shop waits); any other signed-in person gets `404 not_found` (a session on the required create-password step gets `403 password_required` first, as on every authenticated route). Signed out is the usual `401 unauthenticated`, and the approve POST without the CSRF token the usual `403 csrf_rejected`. `GET /api/auth/me` reports `identity.console: true` for the owner only.
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/console/summary` | `{waiting}`: shops that finished setup and wait for approval |
+| GET | `/api/console/shops` | `{shops: [ShopRow]}`: waiting shops first (oldest request first), then shops still in setup, then the rest, newest first; at most 500 shops |
+| GET | `/api/console/shops/{business_id}` | `{shop: ShopRow, setup, members}`. `setup` is `{business_profile, base_currency, tax_status, business_address, business_phone, business_email, onboarding_completed_at}` or `null` when the shop is not ready; `members` are `{identity_id, email, display_name, role, status, joined_at, last_seen_at}`. Unknown shop `404` |
+| POST | `/api/console/shops/{business_id}/approve` | CSRF; `{current_password}` or `{google_confirmation}` → `{approved}` (`false` when the shop was not waiting: still in setup or already approved; the shop is unchanged but the step-up, including a Google confirmation, is spent). The proof is checked first: missing or wrong proof, or a session revoked meanwhile, `401 unauthenticated`, even for an unknown shop id. Unknown shop `404` without spending a Google confirmation; malformed id `404` |
+
+`ShopRow` is `{business_id, shop_name, status, access_status, setup_finished, owner_email, owner_name, members_active, members_total, created_at, requested_at, approved_at, approved_via, last_seen_at}`.
 
 ### Staff permissions
 

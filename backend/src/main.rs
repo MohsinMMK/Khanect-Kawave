@@ -86,6 +86,11 @@ async fn run() {
     } else if state.lifecycle.approver_mail().is_none() {
         tracing::info!("new-shop emails are off; approve waiting shops with khanect-shop-access");
     }
+    if let Some(error) = &state.lifecycle.console_owner_error {
+        tracing::warn!("the Console is off: {error}");
+    } else if state.lifecycle.console_owner.is_some() {
+        tracing::info!("the Console is on");
+    }
     // Validate once, before starting background jobs. Absent delivery flags
     // leave external transport disabled; renderer-only local exports still
     // receive the explicitly configured dependency.

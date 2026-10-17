@@ -4,6 +4,7 @@ import { useCallback } from "react"
 import type { AppearanceLanguage } from "@/lib/appearance"
 import { useOptionalAppearance } from "@/lib/appearance-context"
 
+import { consoleAr, consoleEn } from "./messages/console"
 import { homeAr, homeEn } from "./messages/home"
 import { permissionsAr, permissionsEn } from "./messages/permissions"
 import { settingsAr, settingsEn } from "./messages/settings"
@@ -36,6 +37,7 @@ const MESSAGES = {
     ...settingsProfileEn,
     ...permissionsEn,
     ...homeEn,
+    ...consoleEn,
   },
   ar: {
     ...shellAr,
@@ -47,6 +49,7 @@ const MESSAGES = {
     ...settingsProfileAr,
     ...permissionsAr,
     ...homeAr,
+    ...consoleAr,
   },
 } satisfies Record<AppearanceLanguage, Record<string, string>>
 

@@ -1,5 +1,16 @@
 import { flushSync } from "react-dom"
-import { isPublicEntry, isStandalonePublicPage } from "@/lib/public-routes"
+import {
+  isConsolePage,
+  isPublicEntry,
+  isStandalonePublicPage,
+} from "@/lib/public-routes"
+import {
+  hasConsole as sessionHasConsole,
+  useConsoleSummaryPolling,
+  useConsoleWaiting,
+  useHasConsole,
+} from "@/features/console/console-api"
+import { ConsoleMenuRow } from "@/features/console/console-menu-row"
 import { BusinessSwitcher } from "@/components/business-switcher"
 import { CommandPaletteMount } from "@/components/command-palette/command-palette-mount"
 import { SessionAccessGate } from "@/components/session-access"
@@ -54,7 +65,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { useTheme } from "@/components/theme-provider"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Avatar, AvatarBadge, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import {
   Collapsible,
@@ -62,6 +73,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -577,6 +589,9 @@ function AccountMenu({
   const [helpOpen, setHelpOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [signOutError, setSignOutError] = useState<string | null>(null)
+  const hasConsole = useHasConsole()
+  // Shops waiting for the product owner; AppShell keeps the count fresh.
+  const consoleWaiting = useConsoleWaiting(hasConsole)
   const initials = username.trim().slice(0, 2).toUpperCase() || "?"
 
   function closeMenu() {
@@ -609,7 +624,14 @@ function AccountMenu({
         render={
           <button
             type="button"
-            aria-label={t("shell.accountMenu", { username })}
+            aria-label={
+              consoleWaiting > 0
+                ? t("shell.accountMenuConsoleWaiting", {
+                    username,
+                    count: consoleWaiting,
+                  })
+                : t("shell.accountMenu", { username })
+            }
             // oxlint-disable-next-line shadcn/no-restyle -- Sidebar avatar button: a one-off icon-button treatment that no shared trigger variant provides.
             className="flex size-9 shrink-0 items-center justify-center rounded-xl outline-hidden transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring max-md:size-11"
           />
@@ -617,6 +639,9 @@ function AccountMenu({
       >
         <Avatar size="sm" aria-hidden="true" className="shrink-0">
           <AvatarFallback variant="brand">{initials}</AvatarFallback>
+          {/* A calm dot when shops wait for the product owner; the trigger's
+              name says how many, and the Console row shows the number. */}
+          {consoleWaiting > 0 ? <AvatarBadge /> : null}
         </Avatar>
       </PopoverTrigger>
       <PopoverContent
@@ -641,6 +666,12 @@ function AccountMenu({
           </div>
         </div>
         <div className="mx-2 my-1 border-t border-border" />
+        {hasConsole ? (
+          <>
+            <ConsoleMenuRow onNavigate={closeMenu} />
+            <div className="mx-2 my-1 border-t border-border" />
+          </>
+        ) : null}
         <div>
           <Button
             type="button"
@@ -1781,7 +1812,12 @@ function MobileSectionDock({
                 ) : null}
                 {canManageStock ? (
                   <DropdownMenuItem
-                    onClick={() => void navigate({ to: "/transfers" })}
+                    onClick={() =>
+                      void navigate({
+                        to: "/transfers",
+                        search: { create: true },
+                      })
+                    }
                   >
                     <HugeiconsIcon
                       icon={DeliveryReturn01Icon}
@@ -1884,6 +1920,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     enabled:
       Boolean(user) && !waitingForAccess(user) && !needsFirstPassword(user),
   })
+  // The product owner's waiting count, polled here so it stays fresh on every
+  // page while they are signed in, not only while the account menu is open.
+  useConsoleSummaryPolling(sessionHasConsole(user))
   const navigate = useNavigate()
   const pathname = useRouterState({
     // The destination URL can change before its loader replaces the Outlet.
@@ -1959,14 +1998,31 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <TooltipProvider>
       {(pathname === "/" && !user && !sessionLoading) ||
-      isStandalonePublicPage(pathname) ? (
+      isStandalonePublicPage(pathname) ||
+      (isConsolePage(pathname) && sessionHasConsole(user)) ? (
         // Signed-out `/` is the public landing page. It brings its own header
         // and `<main id="main">`; waiting for the session check keeps it from
         // flashing over Home while a signed-in session is confirmed. The
-        // privacy and terms pages do the same for everyone.
+        // privacy and terms pages do the same for everyone, and the Console
+        // does for the product owner.
         <div className="min-h-svh bg-background text-foreground">
           <SkipLink />
           {children}
+        </div>
+      ) : isConsolePage(pathname) && !user && sessionLoading ? (
+        // A hard load of the Console waits for the session on a plain page,
+        // so neither the signed-out header nor the shop shell flashes before
+        // the owner's standalone Console frame. `/console` itself has no
+        // pending component, so this is the only loading state shown.
+        <div className="min-h-svh bg-background text-foreground">
+          <SkipLink />
+          <main
+            id="main"
+            tabIndex={-1}
+            className="flex min-h-svh items-center justify-center outline-none"
+          >
+            <Spinner className="size-6" aria-label={t("console.opening")} />
+          </main>
         </div>
       ) : isPublicEntry(pathname) ||
         (pathname === "/onboarding" && Boolean(user)) ? (

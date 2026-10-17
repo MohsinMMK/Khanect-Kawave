@@ -51,6 +51,16 @@ describe("http client", () => {
     expect(requiredStepPath("access_pending", "/access")).toBe(null)
     // The first-password page sends a waiting shop on to /access itself.
     expect(requiredStepPath("access_pending", "/create-password")).toBe(null)
+    // The product owner's Console works while their own shop waits.
+    expect(requiredStepPath("access_pending", "/console", true)).toBe(null)
+    expect(requiredStepPath("access_pending", "/console/b-1", true)).toBe(null)
+    // Everyone else on a Console address goes to the waiting page.
+    expect(requiredStepPath("access_pending", "/console")).toBe("/access")
+    expect(requiredStepPath("access_pending", "/console/b-1", false)).toBe(
+      "/access"
+    )
+    // Being the product owner does not open other pages while a shop waits.
+    expect(requiredStepPath("access_pending", "/sales", true)).toBe("/access")
     expect(requiredStepPath("forbidden", "/")).toBe(null)
   })
 

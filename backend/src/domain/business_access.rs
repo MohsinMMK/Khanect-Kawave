@@ -248,23 +248,41 @@ pub(crate) async fn lock_actor(
     let Some(proof) = proof else {
         return Ok(());
     };
+    check_step_up_tx(
+        tx,
+        proof,
+        &actor.meta.identity_id,
+        &actor.meta.session_id,
+        credential_version,
+        &hash,
+    )
+    .await
+}
+
+/// Check a prepared step-up against the live credential, inside the
+/// command transaction and under the identity's credential lock: the proof
+/// version must still be current, a password proof must still match the live
+/// hash, and a Google confirmation is consumed (single use, this session).
+pub(crate) async fn check_step_up_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    proof: &StepUp,
+    identity_id: &str,
+    session_id: &str,
+    credential_version: i32,
+    live_password_hash: &str,
+) -> Result<(), AppError> {
     if proof.version != credential_version {
         return Err(AppError::unauthenticated());
     }
     match &proof.proof {
         StepUpProof::Password { hash: proven } => {
-            if proven != &hash {
+            if proven != live_password_hash {
                 return Err(AppError::unauthenticated());
             }
         }
         StepUpProof::Google { confirmation } => {
-            crate::auth::google::consume_confirmation_tx(
-                tx,
-                confirmation,
-                &actor.meta.identity_id,
-                &actor.meta.session_id,
-            )
-            .await?;
+            crate::auth::google::consume_confirmation_tx(tx, confirmation, identity_id, session_id)
+                .await?;
         }
     }
     Ok(())

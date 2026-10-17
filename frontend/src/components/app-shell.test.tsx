@@ -5,6 +5,7 @@ import {
   createRoute,
   createRouter,
   Link,
+  notFound,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
@@ -33,6 +34,8 @@ const authMock = vi.hoisted(() => {
       username: "till",
       role: "cashier",
     } as AuthUser | null,
+    /** True while the session is first being read. */
+    loading: false,
     logout: vi.fn().mockResolvedValue(undefined),
     subscribe: (listener: () => void) => {
       listeners.add(listener)
@@ -47,7 +50,7 @@ const authMock = vi.hoisted(() => {
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
     user: useSyncExternalStore(authMock.subscribe, () => authMock.user),
-    isLoading: false,
+    isLoading: useSyncExternalStore(authMock.subscribe, () => authMock.loading),
     isError: false,
     login: vi.fn(),
     logout: authMock.logout,
@@ -81,6 +84,14 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   fetchSettings: () =>
     Promise.resolve({ capabilities: capabilitiesMock.value }),
 }))
+
+const consoleIdentity: NonNullable<AuthUser["identity"]> = {
+  kind: "managed",
+  email: "owner@example.test",
+  email_verified: true,
+  display_name: "Owner",
+  console: true,
+}
 
 const cashier: AuthUser = {
   id: "1",
@@ -130,6 +141,7 @@ function renderShell({
   path = "/",
   user = true,
   username,
+  productOwner = false,
   moneySidebar = false,
   loginBeforeLoad,
   moneyBeforeLoad,
@@ -138,6 +150,8 @@ function renderShell({
   path?: string
   user?: boolean
   username?: string
+  /** Signs in as the product owner, who has the Console. */
+  productOwner?: boolean
   moneySidebar?: boolean
   loginBeforeLoad?: () => Promise<void>
   moneyBeforeLoad?: () => Promise<void>
@@ -147,6 +161,7 @@ function renderShell({
         ...cashier,
         role,
         username: username ?? (role === "cashier" ? "till" : role),
+        ...(productOwner ? { identity: consoleIdentity } : {}),
       }
     : null
   const queryClient = new QueryClient({
@@ -164,8 +179,18 @@ function renderShell({
         </ThemeProvider>
       </QueryClientProvider>
     ),
+    notFoundComponent: () => <p>Page not found body</p>,
   })
   const page = (label: string) => () => <p>{label}</p>
+  // Like `routes/console.tsx`: only the product owner finds the Console.
+  const consoleRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/console",
+    beforeLoad: () => {
+      if (authMock.user?.identity?.console !== true) throw notFound()
+    },
+    component: page("Console body"),
+  })
   const indexRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
@@ -398,6 +423,7 @@ function renderShell({
       loginRoute,
       settingsRoute,
       settingsSectionRoute,
+      consoleRoute,
     ]),
     history,
   })
@@ -407,6 +433,7 @@ function renderShell({
 afterEach(() => {
   vi.unstubAllGlobals()
   authMock.user = cashier
+  authMock.loading = false
   authMock.logout.mockClear()
   capabilitiesMock.value = {
     device_identity: true,
@@ -998,6 +1025,172 @@ describe("AppShell desktop collapse", () => {
       expect(authMock.logout).toHaveBeenCalledOnce()
       expect(history.location.pathname).toBe("/login")
     })
+  })
+
+  it("shows the product owner a Console row with the number of shops waiting", async () => {
+    setViewport(1024)
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ waiting: 2 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    const user = userEvent.setup()
+    renderShell({ role: "owner", username: "testowner" })
+    const account = await screen.findByRole("button", {
+      name: "Account menu for testowner",
+    })
+    // Nobody else's session reaches the Console endpoints.
+    await user.click(account)
+    expect(screen.queryByRole("link", { name: /^Console/ })).toBeNull()
+    const consoleCalls = () =>
+      fetchMock.mock.calls.filter(
+        ([url]) => typeof url === "string" && url.includes("/api/console")
+      )
+    expect(consoleCalls()).toHaveLength(0)
+    await user.click(account)
+
+    act(() => {
+      authMock.user = {
+        ...(authMock.user as AuthUser),
+        identity: consoleIdentity,
+      }
+      authMock.notify()
+    })
+    // The shell reads the count without the menu being opened, and the
+    // closed trigger carries a calm cue.
+    const cued = await screen.findByRole("button", {
+      name: "Account menu for testowner, 2 waiting for approval",
+    })
+    expect(consoleCalls()).toHaveLength(1)
+    expect(cued.querySelector('[data-slot="avatar-badge"]')).toBeInTheDocument()
+
+    await user.click(cued)
+    const row = await screen.findByRole("link", {
+      name: "Console, 2 waiting",
+    })
+    expect(row).toHaveAttribute("href", "/console")
+    expect(within(row).getByText("2")).toBeInTheDocument()
+    // Opening the menu reads the shell's count; it sends nothing new.
+    expect(consoleCalls()).toHaveLength(1)
+  })
+
+  it("shows no cue on the account menu when nobody is waiting", async () => {
+    setViewport(1024)
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ waiting: 0 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    renderShell({ role: "owner", username: "testowner", productOwner: true })
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url]) => typeof url === "string" && url.includes("/api/console")
+        )
+      ).toBe(true)
+    )
+    const account = screen.getByRole("button", {
+      name: "Account menu for testowner",
+    })
+    expect(
+      account.querySelector('[data-slot="avatar-badge"]')
+    ).not.toBeInTheDocument()
+  })
+
+  it("opens the Console on its own page for the product owner", async () => {
+    setViewport(1024)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ waiting: 0 }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })
+      )
+    )
+    renderShell({
+      role: "owner",
+      username: "testowner",
+      productOwner: true,
+      path: "/console",
+    })
+    expect(await screen.findByText("Console body")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /^Account menu for testowner/ })
+    ).toBeNull()
+    expect(screen.queryByRole("navigation")).toBeNull()
+  })
+
+  it("waits for the session on a plain page before opening the Console", async () => {
+    setViewport(1024)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ waiting: 0 }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })
+      )
+    )
+    authMock.loading = true
+    const { router } = renderShell({ user: false, path: "/console" })
+    const main = await screen.findByRole("main")
+    expect(
+      within(main).getByRole("status", { name: "Opening the Console" })
+    ).toBeInTheDocument()
+    // Neither the signed-out header nor the shop shell shows meanwhile.
+    expect(screen.queryByText("Khanect Kawave")).toBeNull()
+    expect(screen.queryByText("Checking access")).toBeNull()
+    expect(screen.queryByRole("navigation")).toBeNull()
+
+    await act(async () => {
+      authMock.user = {
+        ...cashier,
+        role: "owner",
+        username: "testowner",
+        identity: consoleIdentity,
+      }
+      authMock.loading = false
+      authMock.notify()
+      await router.invalidate()
+    })
+    expect(await screen.findByText("Console body")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("status", { name: "Opening the Console" })
+    ).toBeNull()
+    expect(screen.queryByText("Khanect Kawave")).toBeNull()
+    expect(screen.queryByRole("navigation")).toBeNull()
+  })
+
+  it("keeps the normal shell and says not found on /console for anyone else", async () => {
+    setViewport(1024)
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ waiting: 0 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    renderShell({ role: "owner", username: "testowner", path: "/console" })
+    expect(await screen.findByText("Page not found body")).toBeInTheDocument()
+    expect(screen.queryByText("Console body")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Account menu for testowner" })
+    ).toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.some(
+        ([url]) => typeof url === "string" && url.includes("/api/console")
+      )
+    ).toBe(false)
   })
 
   it("opens the Appearance section from the help menu", async () => {

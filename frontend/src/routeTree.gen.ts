@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AccessRouteImport } from './routes/access'
 import { Route as ApproveShopRouteImport } from './routes/approve-shop'
+import { Route as ConsoleRouteImport } from './routes/console'
 import { Route as CreatePasswordRouteImport } from './routes/create-password'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as InviteRouteImport } from './routes/invite'
@@ -42,6 +43,8 @@ import { Route as AppSuppliersRouteImport } from './routes/_app/suppliers'
 import { Route as AppTradeInsRouteImport } from './routes/_app/trade-ins'
 import { Route as AppTransfersRouteImport } from './routes/_app/transfers'
 import { Route as AppWarrantiesRouteImport } from './routes/_app/warranties'
+import { Route as ConsoleIndexRouteImport } from './routes/console.index'
+import { Route as ConsoleBusinessIdRouteImport } from './routes/console.$businessId'
 import { Route as AppDevicesIndexRouteImport } from './routes/_app/devices/index'
 import { Route as AppDevicesDeviceIdRouteImport } from './routes/_app/devices/$deviceId'
 import { Route as AppDocumentsDocumentIdRouteImport } from './routes/_app/documents/$documentId'
@@ -76,6 +79,11 @@ const AccessRoute = AccessRouteImport.update({
 const ApproveShopRoute = ApproveShopRouteImport.update({
   id: '/approve-shop',
   path: '/approve-shop',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConsoleRoute = ConsoleRouteImport.update({
+  id: '/console',
+  path: '/console',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CreatePasswordRoute = CreatePasswordRouteImport.update({
@@ -223,6 +231,16 @@ const AppWarrantiesRoute = AppWarrantiesRouteImport.update({
   path: '/warranties',
   getParentRoute: () => AppRoute,
 } as any)
+const ConsoleIndexRoute = ConsoleIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ConsoleRoute,
+} as any)
+const ConsoleBusinessIdRoute = ConsoleBusinessIdRouteImport.update({
+  id: '/$businessId',
+  path: '/$businessId',
+  getParentRoute: () => ConsoleRoute,
+} as any)
 const AppDevicesIndexRoute = AppDevicesIndexRouteImport.update({
   id: '/devices/',
   path: '/devices/',
@@ -309,6 +327,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/access': typeof AccessRoute
   '/approve-shop': typeof ApproveShopRoute
+  '/console': typeof ConsoleRouteWithChildren
   '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
@@ -338,6 +357,8 @@ export interface FileRoutesByFullPath {
   '/trade-ins': typeof AppTradeInsRoute
   '/transfers': typeof AppTransfersRoute
   '/warranties': typeof AppWarrantiesRoute
+  '/console/$businessId': typeof ConsoleBusinessIdRoute
+  '/console/': typeof ConsoleIndexRoute
   '/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/invoices/new': typeof AppInvoicesNewRoute
@@ -388,6 +409,8 @@ export interface FileRoutesByTo {
   '/trade-ins': typeof AppTradeInsRoute
   '/transfers': typeof AppTransfersRoute
   '/warranties': typeof AppWarrantiesRoute
+  '/console/$businessId': typeof ConsoleBusinessIdRoute
+  '/console': typeof ConsoleIndexRoute
   '/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/invoices/new': typeof AppInvoicesNewRoute
@@ -411,6 +434,7 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/access': typeof AccessRoute
   '/approve-shop': typeof ApproveShopRoute
+  '/console': typeof ConsoleRouteWithChildren
   '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
@@ -440,6 +464,8 @@ export interface FileRoutesById {
   '/_app/trade-ins': typeof AppTradeInsRoute
   '/_app/transfers': typeof AppTransfersRoute
   '/_app/warranties': typeof AppWarrantiesRoute
+  '/console/$businessId': typeof ConsoleBusinessIdRoute
+  '/console/': typeof ConsoleIndexRoute
   '/_app/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/_app/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/_app/invoices/new': typeof AppInvoicesNewRoute
@@ -463,6 +489,7 @@ export interface FileRouteTypes {
     | '/'
     | '/access'
     | '/approve-shop'
+    | '/console'
     | '/create-password'
     | '/forgot-password'
     | '/invite'
@@ -492,6 +519,8 @@ export interface FileRouteTypes {
     | '/trade-ins'
     | '/transfers'
     | '/warranties'
+    | '/console/$businessId'
+    | '/console/'
     | '/devices/$deviceId'
     | '/documents/$documentId'
     | '/invoices/new'
@@ -542,6 +571,8 @@ export interface FileRouteTypes {
     | '/trade-ins'
     | '/transfers'
     | '/warranties'
+    | '/console/$businessId'
+    | '/console'
     | '/devices/$deviceId'
     | '/documents/$documentId'
     | '/invoices/new'
@@ -564,6 +595,7 @@ export interface FileRouteTypes {
     | '/_app'
     | '/access'
     | '/approve-shop'
+    | '/console'
     | '/create-password'
     | '/forgot-password'
     | '/invite'
@@ -593,6 +625,8 @@ export interface FileRouteTypes {
     | '/_app/trade-ins'
     | '/_app/transfers'
     | '/_app/warranties'
+    | '/console/$businessId'
+    | '/console/'
     | '/_app/devices/$deviceId'
     | '/_app/documents/$documentId'
     | '/_app/invoices/new'
@@ -616,6 +650,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AccessRoute: typeof AccessRoute
   ApproveShopRoute: typeof ApproveShopRoute
+  ConsoleRoute: typeof ConsoleRouteWithChildren
   CreatePasswordRoute: typeof CreatePasswordRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   InviteRoute: typeof InviteRoute
@@ -659,6 +694,13 @@ declare module '@tanstack/react-router' {
       path: '/approve-shop'
       fullPath: '/approve-shop'
       preLoaderRoute: typeof ApproveShopRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/console': {
+      id: '/console'
+      path: '/console'
+      fullPath: '/console'
+      preLoaderRoute: typeof ConsoleRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/create-password': {
@@ -864,6 +906,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppWarrantiesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/console/': {
+      id: '/console/'
+      path: '/'
+      fullPath: '/console/'
+      preLoaderRoute: typeof ConsoleIndexRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
+    '/console/$businessId': {
+      id: '/console/$businessId'
+      path: '/$businessId'
+      fullPath: '/console/$businessId'
+      preLoaderRoute: typeof ConsoleBusinessIdRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/_app/devices/': {
       id: '/_app/devices/'
       path: '/devices'
@@ -1051,11 +1107,25 @@ const AppRouteChildren: AppRouteChildren = {
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
+interface ConsoleRouteChildren {
+  ConsoleBusinessIdRoute: typeof ConsoleBusinessIdRoute
+  ConsoleIndexRoute: typeof ConsoleIndexRoute
+}
+
+const ConsoleRouteChildren: ConsoleRouteChildren = {
+  ConsoleBusinessIdRoute: ConsoleBusinessIdRoute,
+  ConsoleIndexRoute: ConsoleIndexRoute,
+}
+
+const ConsoleRouteWithChildren =
+  ConsoleRoute._addFileChildren(ConsoleRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   AccessRoute: AccessRoute,
   ApproveShopRoute: ApproveShopRoute,
+  ConsoleRoute: ConsoleRouteWithChildren,
   CreatePasswordRoute: CreatePasswordRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   InviteRoute: InviteRoute,

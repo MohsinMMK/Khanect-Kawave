@@ -6,6 +6,7 @@ import { AccessCodeForm } from "@/features/auth/access-code-form"
 import { needsFirstPassword } from "@/features/auth/first-password"
 import { waitingForAccess } from "@/features/auth/shop-access"
 import { WaitingOtherShops } from "@/features/auth/waiting-other-shops"
+import { ConsoleAccessLink } from "@/features/console/console-access-link"
 import { shellOnboardingRedirect } from "@/features/onboarding/onboarding-access"
 import { useAuth } from "@/lib/auth"
 import { readCurrentSession } from "@/lib/session-api"
@@ -14,7 +15,8 @@ import { keys } from "@/lib/query-keys"
 /**
  * A shop started by signup waits here after its setup until the product
  * owner approves it (`docs/specs/platform.md`, Shop access). Shops that are
- * open go home; earlier required steps come first.
+ * open go home; earlier required steps come first. The product owner, whose
+ * Console stays open meanwhile, gets a link to it here.
  */
 export const Route = createFileRoute("/access")({
   beforeLoad: async ({ context }) => {
@@ -59,6 +61,7 @@ function AccessPage() {
       <div className="flex flex-col gap-6">
         <AccessCodeForm />
         <WaitingOtherShops />
+        <ConsoleAccessLink />
       </div>
     </AuthLayout>
   )

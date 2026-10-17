@@ -48,3 +48,15 @@ export function isPublicEntry(pathname: string): boolean {
     PUBLIC_INVOICE_PATH.test(pathname)
   )
 }
+
+/** `/console` and a shop under it, the product owner's Console. */
+const CONSOLE_PATH = /^\/console(\/[^/]+)?\/?$/
+
+/**
+ * The Console is an account-style page that brings its own header and
+ * `<main>`, like the other standalone pages, but only for the product owner:
+ * anyone else keeps the staff shell around the normal not-found page.
+ */
+export function isConsolePage(pathname: string): boolean {
+  return CONSOLE_PATH.test(pathname)
+}

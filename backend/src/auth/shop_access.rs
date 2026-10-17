@@ -69,7 +69,7 @@ pub fn approver_from_value(raw: Option<&str>) -> Result<Option<String>, String> 
     let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
-    let email = raw.to_ascii_lowercase();
+    let email = crate::auth::credentials::normalize_email(raw);
     crate::email::validate_email_address(&email)
         .map_err(|_| format!("{APPROVER_ENV} is not a valid email address"))?;
     Ok(Some(email))
@@ -315,7 +315,7 @@ pub async fn approve_tx(
     .execute(&mut **tx)
     .await?;
     if done.rows_affected() == 1 {
-        tracing::info!(via = via.as_str(), "shop access approved");
+        tracing::info!(via = via.as_str(), business_id, "shop access approved");
     }
     Ok(done.rows_affected() == 1)
 }
@@ -555,5 +555,10 @@ mod tests {
             Ok(Some("owner@example.com".to_string()))
         );
         assert!(approver_from_value(Some("not an email")).is_err());
+        // Same normaliser as stored identity emails, not ASCII-only folding.
+        assert_eq!(
+            approver_from_value(Some(" ÖWNER@Example.com ")),
+            Ok(Some("öwner@example.com".to_string()))
+        );
     }
 }
