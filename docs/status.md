@@ -6,12 +6,12 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | `main` at `f57e9fa` (17 October 2026), built by GitHub Actions "Verify and package main" on the self-hosted runners and installed by the [automatic deployer](operations.md#automatic-deploys) |
+| Source | `main` at `cd947b5` (18 October 2026; the commit on top only updates this page), built by GitHub Actions "Verify and package main" on the self-hosted runners and installed by the [automatic deployer](operations.md#automatic-deploys) |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within about 5 minutes |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0083_staff_permissions` (control plane at `0011_shop_access`) |
 | Registration, email, outbound document delivery | Email sign-up, email and outbound document delivery are closed in production; sign-up with Google is open (`KHANECT_REGISTRATION_ENABLED=true`) and new shops wait for approval |
-| Google sign-in, shop access approver | Google sign-in is on and the Google app is published (In production, basic sign-in scopes only). `KHANECT_ACCESS_APPROVER_EMAIL` is not set and email is off, so waiting shops are approved with `khanect-shop-access approve BUSINESS_ID` on the VPS ([operations](operations.md)) |
+| Google sign-in, shop access approver | Google sign-in is on and the Google app is published (In production, basic sign-in scopes only). `KHANECT_ACCESS_APPROVER_EMAIL` is not set and email is off. The Console is deployed but stays off until `KHANECT_CONSOLE_OWNER_EMAIL` is set in `/etc/khanect/kawave.env`; until then waiting shops are approved with `khanect-shop-access approve BUSINESS_ID` on the VPS ([operations](operations.md)) |
 | Production data | No real shop data yet; authenticated production workflows not exercised |
 
 Deployment layout, release procedure and rollback: [operations](operations.md).
@@ -129,6 +129,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-10-18 | `cd947b5` | none | The product owner's Console (every shop, its setup and users; approve a waiting shop with a password or Google confirmation; waiting count in the account menu); task sheets keep their desktop or phone presentation while open; Vite+ 1.3 with `vp staged` commit hooks and faster frontend tests; CI adds the owner's Mac runner for integration shards and the audit. Automatic deploy |
 | 2026-10-17 | `f57e9fa` | none | Kawave's own privacy policy (`/privacy`) and terms (`/terms`), linked from the landing footer and Google's consent screen; Google sign-in turned on in production with sign-up by Google open and new shops waiting for approval. Automatic deploy |
 | 2026-10-17 | `521c90a` | none (control 0010, 0011) | Sign in, sign up and accept invites with Google (Google-only accounts allowed; link, confirm and unlink in Profile); a required first password after Google sign-up; new shops wait after setup for the owner's approval by email button, 6-digit code or the `khanect-shop-access` command, with escalating code lockout; existing shops stay open. CI shard manifest now checked by the local full gate. Manual release with encrypted pre- and post-release backups, both restore-checked |
 | 2026-10-16 | `8266593` | none | Public landing page at `/` for signed-out visitors (features, FAQ, example invoices screen) and the sign-in pages restyled to match, with the Kawave mark; khanect.com's Khanect Kawave menu item and Request access button open it. Invoice test fixtures no longer fall due |
