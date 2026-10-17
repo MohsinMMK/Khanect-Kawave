@@ -11,7 +11,7 @@ Current state of the product, the one open backlog, and where each production re
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0083_staff_permissions` (control plane at `0011_shop_access`) |
 | Registration, email, outbound document delivery | Email sign-up, email and outbound document delivery are closed in production; sign-up with Google is open (`KHANECT_REGISTRATION_ENABLED=true`) and new shops wait for approval |
-| Google sign-in, shop access approver | Google sign-in is on (Google consent screen still in Testing until it is published). `KHANECT_ACCESS_APPROVER_EMAIL` is not set and email is off, so waiting shops are approved with `khanect-shop-access approve BUSINESS_ID` on the VPS ([operations](operations.md)) |
+| Google sign-in, shop access approver | Google sign-in is on and the Google app is published (In production, basic sign-in scopes only). `KHANECT_ACCESS_APPROVER_EMAIL` is not set and email is off, so waiting shops are approved with `khanect-shop-access approve BUSINESS_ID` on the VPS ([operations](operations.md)) |
 | Production data | No real shop data yet; authenticated production workflows not exercised |
 
 Deployment layout, release procedure and rollback: [operations](operations.md).
