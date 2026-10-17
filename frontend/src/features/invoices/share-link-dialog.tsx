@@ -184,7 +184,7 @@ export function ShareLinkDialog({
           else close()
         }}
       >
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle>Share invoice link</DialogTitle>
             <DialogDescription>

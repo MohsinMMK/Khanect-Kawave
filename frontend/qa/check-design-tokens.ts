@@ -63,11 +63,26 @@ if (
   failures.push("rounded.base: DESIGN.md differs from CSS --radius")
 }
 
+// Overlay size presets are spacing tokens mirrored as :root variables.
+const overlayPresets = [...design.designSystem.spacing].filter(([name]) =>
+  /^(sheet-width|drawer-height|dialog-width)-/.test(name)
+)
+for (const [name, token] of overlayPresets) {
+  const expected = `${token.value}${token.unit}`
+  const actual = light.get(name)
+  if (!actual)
+    failures.push(`spacing.${name}: CSS variable --${name} is missing`)
+  else if (actual !== expected)
+    failures.push(
+      `spacing.${name}: DESIGN.md ${expected} differs from CSS ${actual}`
+    )
+}
+
 if (failures.length) {
   console.error(failures.join("\n"))
   process.exitCode = 1
 } else {
   console.log(
-    `Design tokens match CSS: ${design.designSystem.colors.size} colors and base radius.`
+    `Design tokens match CSS: ${design.designSystem.colors.size} colors, base radius and ${overlayPresets.length} overlay presets.`
   )
 }

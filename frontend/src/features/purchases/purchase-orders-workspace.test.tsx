@@ -6,7 +6,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, within } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -188,7 +188,7 @@ async function buildValidOrder(user: ReturnType<typeof userEvent.setup>) {
     await screen.findByRole("button", { name: "New purchase order" })
   )
   expect(
-    screen.getByRole("heading", { level: 1, name: "New purchase order" })
+    await screen.findByRole("dialog", { name: "New purchase order" })
   ).toBeInTheDocument()
   await user.click(screen.getByRole("combobox", { name: "Supplier" }))
   await user.click(await screen.findByRole("option", { name: "Gulf Supplier" }))
@@ -813,6 +813,133 @@ describe("PurchaseOrdersWorkspace", () => {
         { variant_id: "quantity-1", quantity: "5.0000", unit_cost: "8.75" },
       ],
     })
+  })
+
+  it("guards an entered receipt and an in-flight receipt post", async () => {
+    let releasePost: (() => void) | null = null
+    const receiptOrder = order("confirmed", 2)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET"
+        if (input.endsWith("/api/purchase-orders") && method === "GET")
+          return json([receiptOrder])
+        if (input.endsWith(`/api/purchase-orders/${receiptOrder.id}`))
+          return json(receiptOrder)
+        if (input.endsWith("/api/periods/open"))
+          return json([
+            {
+              id: "period-1",
+              name: "September 2026",
+              starts_on: "2026-09-01",
+              ends_on: "2026-09-30",
+            },
+          ])
+        if (
+          input.endsWith(`/api/purchase-orders/${receiptOrder.id}/receipts`) &&
+          method === "POST"
+        ) {
+          await new Promise<void>((resolve) => {
+            releasePost = resolve
+          })
+          return json(
+            {
+              receipt_id: "receipt-1",
+              document: receiptDocument(1),
+              order: receivedOrder(1, receiptOrder.version + 1),
+            },
+            201
+          )
+        }
+        return (
+          choiceResponse(input, method) ??
+          json({ error: { code: "not_found", message: input } }, 404)
+        )
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole("button", { name: "Open order" }))
+    await user.click(screen.getByRole("button", { name: "Receive items" }))
+    await user.type(screen.getByLabelText("Receive now"), "1")
+    await user.keyboard("{Escape}")
+    await user.click(
+      await screen.findByRole("button", { name: "Keep editing" })
+    )
+    expect(screen.getByLabelText("Receive now")).toHaveValue("1")
+    await user.keyboard("{Escape}")
+    await user.click(await screen.findByRole("button", { name: "Discard" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: /^Receive / })
+      ).not.toBeInTheDocument()
+    )
+    await user.click(screen.getByRole("button", { name: "Receive items" }))
+    expect(screen.getByLabelText("Receive now")).toHaveValue("")
+
+    await user.type(screen.getByLabelText("Receive now"), "1")
+    await user.type(
+      screen.getAllByLabelText("IMEI", { exact: true })[0],
+      "001234567890123"
+    )
+    await reviewReceipt(user)
+    await user.click(screen.getByRole("button", { name: "Save receipt" }))
+    await waitFor(() => expect(releasePost).not.toBeNull())
+    // A post in flight neither closes nor offers to discard.
+    await user.keyboard("{Escape}")
+    expect(
+      screen.getByRole("dialog", { name: /^Receive / })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Discard unsaved changes?")).toBeNull()
+    releasePost!()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: /^Receive / })
+      ).not.toBeInTheDocument()
+    )
+  })
+
+  it("continues a closed new order and starts fresh after editing another", async () => {
+    mockReceiptOrder(order("draft", 2))
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(
+      await screen.findByRole("button", { name: "New purchase order" })
+    )
+    await user.click(screen.getByText("Reference and notes (optional)"))
+    await user.type(screen.getByLabelText("Memo"), "Half-written order")
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "New purchase order" })
+      ).not.toBeInTheDocument()
+    )
+    await user.click(screen.getByRole("button", { name: "New purchase order" }))
+    expect(await screen.findByLabelText("Memo")).toHaveValue(
+      "Half-written order"
+    )
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "New purchase order" })
+      ).not.toBeInTheDocument()
+    )
+
+    await user.click(screen.getByRole("button", { name: "Open order" }))
+    await user.click(screen.getByRole("button", { name: "Edit draft" }))
+    expect(await screen.findByLabelText("Memo")).toHaveValue("Keep this draft")
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Edit ORD-000001" })
+      ).not.toBeInTheDocument()
+    )
+    await user.click(screen.getByRole("button", { name: "Back to orders" }))
+    await user.click(
+      await screen.findByRole("button", { name: "New purchase order" })
+    )
+    await screen.findByRole("dialog", { name: "New purchase order" })
+    expect(screen.getByLabelText("Memo")).toHaveValue("")
   })
 
   it("retains edit values across review/back, recovers save, then confirms and cancels", async () => {

@@ -562,7 +562,7 @@ export function CatalogVariantDetails({
       }}
       showSwipeHandle
     >
-      <DrawerContent className="h-[90dvh] min-h-0 [--drawer-inset:0px]">
+      <DrawerContent size="tall" fill className="min-h-0">
         {content}
       </DrawerContent>
     </Drawer>
@@ -575,6 +575,7 @@ export function CatalogVariantDetails({
     >
       <SheetContent
         variant="catalog-profile"
+        size="profile"
         side={direction === "rtl" ? "left" : "right"}
       >
         {content}

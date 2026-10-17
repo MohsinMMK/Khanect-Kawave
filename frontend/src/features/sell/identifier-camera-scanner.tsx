@@ -264,7 +264,7 @@ export function IdentifierCameraScanner({
   if (isMobile) {
     return (
       <Drawer open onOpenChange={onOpenChange} showSwipeHandle>
-        <DrawerContent className="[--drawer-inset:0px] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-1rem)]">
+        <DrawerContent size="full">
           <DrawerHeader>
             <DrawerTitle>{title}</DrawerTitle>
             <DrawerDescription>{description}</DrawerDescription>
@@ -281,7 +281,7 @@ export function IdentifierCameraScanner({
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

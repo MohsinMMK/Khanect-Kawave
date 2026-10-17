@@ -2438,7 +2438,7 @@ export function SellWorkspace({
                           onOpenChange={changeAccessoryBarcodeOpen}
                           showSwipeHandle
                         >
-                          <DrawerContent className="[--drawer-inset:0px] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-1rem)]">
+                          <DrawerContent size="full">
                             <DrawerHeader>
                               <DrawerTitle>Scan accessory barcode</DrawerTitle>
                               <DrawerDescription>

@@ -157,6 +157,19 @@ spacing:
   sidebar-width: 19rem
   sidebar-rail-width: 3rem
   floating-panel-inset: 8px
+  sheet-width-md: 28rem
+  sheet-width-lg: 32rem
+  sheet-width-xl: 48rem
+  sheet-width-xl-wide: 64rem
+  sheet-width-half: 50vw
+  sheet-width-profile: 36rem
+  sheet-width-profile-wide: 42rem
+  drawer-height-short: 68dvh
+  drawer-height-medium: 76dvh
+  drawer-height-tall: 94dvh
+  drawer-height-full: 100dvh
+  dialog-width-default: 28rem
+  dialog-width-lg: 32rem
 components:
   page:
     backgroundColor: "{colors.background}"
@@ -527,7 +540,7 @@ A 4px grid ({spacing.unit}). Feature layout picks from five steps: {spacing.xs} 
 | Family | Reading order | Typical surfaces |
 | --- | --- | --- |
 | Browse/register | Page title and primary action → search and filters → result count or state → records → selected detail when applicable | Sales, Purchases, Catalog, Devices, Customers, Suppliers, Stock counts |
-| Guided task | Task title and Back/Close → prerequisite and current step → fields → review → one explicit post/save action → result with one next action | New sale checkout, receiving, returns, stock corrections, transfers |
+| Guided task | Task title and Close → prerequisite and current step → fields → review → one explicit post/save action → result with one next action | New sale, purchases, purchase orders, receiving, returns, stock corrections and transfers, each in a `FormSheet` over its register |
 | Record detail | Identity and Back → status and key facts → related records or timeline → role-allowed actions | Invoices, purchase orders, devices, warranty claims |
 | Document editor | Title, Back and save status → customer → lines → terms and notes beside a live paper preview → one primary action; posting happens in a reviewed sheet | Invoice and quote drafts |
 | Reports and settings | Workspace title → section or report choice → scoped controls → applied result or form → contextual action | Reports, Accounting, Settings |
@@ -537,7 +550,15 @@ A 4px grid ({spacing.unit}). Feature layout picks from five steps: {spacing.xs} 
 - One direct primary action per page, in its header or the phone dock. Secondary actions go in a contextual menu or beside the content they affect. Never repeat the primary action in the filter row or empty state.
 - Browse toolbars: search first, then direct filters (status, type, date) behind the header's Filters, then view or export controls. Applied scope stays visible as chips. On phones, search opens over the header title and the view switch and Filters share one compact row.
 - Empty, loading, error, permission and no-match states occupy the same region as the records, so header and navigation stay put. An empty table hides its header row.
-- Choose columns from the container's width (`@container`), not the viewport; narrow panes stack instead of clipping. Grid children get `min-w-0`. Tables scroll inside their own container; the page never scrolls sideways at 360px.
+- Choose columns from the container's width (`@container`), not the viewport; narrow panes stack instead of clipping. Grid children get `min-w-0`. Tables scroll inside their own container; the page never scrolls sideways at 360px. Inside a `FormSheet`, query its body (`@container/form-sheet`), not the page frame.
+
+**Create and edit surfaces.** Pick the surface by what the task needs (owner decision, 17 Oct 2026). New sale is the reference.
+
+1. **Page**, only when a panel cannot hold the task: a document editor with a live paper preview (New invoice, New quote), a record profile (the Catalog item profile), or a workspace with no register, where the task is the page (Trade-in, Accounting journal and opening balances).
+2. **`FormSheet`** for every other create or edit task, opened from the register's header action or the phone dock: a side Sheet from 768px, a bottom Drawer below it. The register stays underneath, so closing returns staff to where they were. It keeps the dirty-dismiss, pending and unknown-outcome guards; a draft that must survive closing stays mounted (`keepMounted`) or lives above the sheet.
+3. **`Dialog`** for a bounded decision with one or two fields and no steps, such as Start stock count.
+4. **`AlertDialog`** for a destructive or irreversible confirmation.
+5. **`ReadOnlyDetailDrawer`** for a record's detail below 1280px; from 1280px it shows in the adjacent pane.
 
 ## Elevation & Depth
 
@@ -588,6 +609,24 @@ Shared Base UI / shadcn primitives live in `frontend/src/components/ui/` and mat
 | Feedback and states | `Alert` (default, `warning`, `destructive`), `Empty` (`nothing-yet`, `no-results`, `read-only`), `Skeleton` in the final layout, `Spinner` in a pending button, `Progress` for real progress, `Sonner` toasts at top center. |
 | Overlays | `FormSheet` (desktop Sheet, phone Drawer) for editable tasks; `Dialog` for a bounded decision; `AlertDialog` for a destructive confirmation; `Popover` for small anchored content; `Tooltip` for icon names and for the explanation behind a Settings info button (`SettingsInfo`: hover, keyboard focus or a tap opens it, and the same text stays in hidden text linked by `aria-describedby`), never for required information, a consequence or an error; `HelpPopper` for field help. |
 
+**Overlay sizes.** Sheets, Drawers and Dialogs take a named `size`; feature code never sets an overlay's width or height. `FormSheet` passes its `size` through and picks the phone Drawer height itself.
+
+| Overlay | Size | Measure | Use for |
+| --- | --- | --- | --- |
+| Sheet, from 640px | `md` | {spacing.sheet-width-md} | A single record's fields |
+| | `lg` | {spacing.sheet-width-lg} | Fields plus choosing from an existing list (allocations, lines to return, a device picker) |
+| | `xl` | {spacing.sheet-width-xl}, {spacing.sheet-width-xl-wide} from 1024px | Building lines: adding items, scanning, quantities and costs |
+| | `half` | the larger of {spacing.sheet-width-half} and {spacing.sheet-width-lg} | Reading a document preview |
+| | `profile` | {spacing.sheet-width-profile}, {spacing.sheet-width-profile-wide} from 1024px | A record profile (Catalog item) |
+| Drawer, below 768px | `short` | {spacing.drawer-height-short} | The default form drawer; compact read-only detail |
+| | `medium` | {spacing.drawer-height-medium} | Standard read-only detail |
+| | `tall` | {spacing.drawer-height-tall} | `xl` and sale tasks, the Catalog profile, expanded detail, content-height reviews (as a cap) |
+| | `full` | {spacing.drawer-height-full} minus 1rem | The camera scanner |
+| Dialog | `default` | {spacing.dialog-width-default} | Decisions and short forms |
+| | `lg` | {spacing.dialog-width-lg} | A picker, share link or camera preview |
+
+A Drawer with `fill` fills its cap; without it the Drawer sizes to its content up to the cap. Every Dialog is capped at the viewport height minus 2rem; in the default variant the header, close button and footer stay visible while the body between them scrolls.
+
 **Approved project variants.** These are the only additions to the preset. Each exists because a stock variant could not express a repeated need; anything not listed here is a defect to fix, not a precedent to copy.
 
 | Component | Project variant or prop | Why |
@@ -600,8 +639,8 @@ Shared Base UI / shadcn primitives live in `frontend/src/components/ui/` and mat
 | Field | `density`, `layout="responsive-two-column"` and `layout="rows"` on `FieldGroup`/`FieldSet` | Repeated form densities; `rows` stacks Settings rows with spacing under one hairline that closes the group heading (owner decisions, 12 and 13 Oct 2026) |
 | Table | `density`, header `variant`, `numeric`, `columnWidth`, `hideBelowWide`, `hideOnMobile`, `printHidden`, tree props, `scrollHint` | Registers, catalog tree, amounts, print |
 | Tabs | `narrow`, `scroll-filter`, `status-filter`, `toolbar` (sliding `TabsIndicator`); `TabsContent motion="fade"` | Register status filters; page view switch with motion |
-| Dialog | `command` | Search & actions palette |
-| Sheet, Drawer, Popover | `variant`, `printHidden`, `showSwipeHandle`, `motion` | Overlay geometries and print |
+| Dialog | `command`; `size` (`default`, `lg`) | Search & actions palette; the named dialog widths |
+| Sheet, Drawer, Popover | `variant`, `printHidden`, `showSwipeHandle`, `motion`; `size` on Sheet (`md`, `lg`, `xl`, `half`, `profile`) and Drawer (`short`, `medium`, `tall`, `full`); Drawer `fill`; `keepMounted` on Sheet and Drawer | Overlay geometries, the named overlay sizes, drafts that survive closing, and print |
 | Item, Label, Collapsible, Select, Avatar, Switch, NativeSelect, ToggleGroup, Calendar, Combobox, Command | the named `variant`/`size`/`spacing` props in their files | Line-item, register-row and picker compositions |
 | `RecordPanel` (project primitive) | `variant`, `size`, `tone`, `padding`, `spacing`, `scroll`, `interactive` (`true`, `card`, `tile`, `selectable`), `divided` | Flat fact groups without Card anatomy |
 | `HelpPopper` (project primitive) | — | Inline field help |

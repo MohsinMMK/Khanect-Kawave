@@ -14,7 +14,7 @@ import {
   RouterProvider,
   Outlet,
 } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -85,7 +85,7 @@ function TestPostingBoundary() {
   return <Outlet />
 }
 
-function renderWorkspace() {
+function renderWorkspace(initialEntry = "/transfers") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -93,13 +93,23 @@ function renderWorkspace() {
   const pageRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/transfers",
-    component: () => (
-      <QueryClientProvider client={queryClient}>
-        <SidebarProvider>
-          <TransfersWorkspace />
-        </SidebarProvider>
-      </QueryClientProvider>
-    ),
+    // Mirrors routes/_app/transfers.tsx so ?create=true reaches the workspace.
+    validateSearch: (
+      search: Record<string, unknown>
+    ): { create?: boolean } => ({
+      create:
+        search.create === true || search.create === "true" ? true : undefined,
+    }),
+    component: function TransfersPage() {
+      const { create } = pageRoute.useSearch()
+      return (
+        <QueryClientProvider client={queryClient}>
+          <SidebarProvider>
+            <TransfersWorkspace createRequested={create} />
+          </SidebarProvider>
+        </QueryClientProvider>
+      )
+    },
   })
   const awayRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -108,7 +118,7 @@ function renderWorkspace() {
   })
   const router = createRouter({
     routeTree: rootRoute.addChildren([pageRoute, awayRoute]),
-    history: createMemoryHistory({ initialEntries: ["/transfers"] }),
+    history: createMemoryHistory({ initialEntries: [initialEntry] }),
   })
   return Object.assign(render(<RouterProvider router={router} />), {
     router,
@@ -185,6 +195,9 @@ describe("TransfersWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
+    await user.click(
+      await screen.findByRole("button", { name: "New transfer" })
+    )
     await user.click(await screen.findByRole("combobox", { name: /From/ }))
     expect(
       await screen.findByRole("option", { name: /User warehouse/ })
@@ -219,6 +232,58 @@ describe("TransfersWorkspace", () => {
       screen.getByRole("link", { name: "Settings › Locations" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("combobox", { name: /From/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: "New transfer" })).toBeNull()
+  })
+
+  it("opens New transfer from ?create=true and clears the parameter", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
+        if (input.endsWith("/api/devices")) return json([])
+        if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+        return json([])
+      })
+    )
+    const { router } = renderWorkspace("/transfers?create=true")
+    expect(
+      await screen.findByRole("dialog", { name: "New transfer" })
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(router.state.location.search).not.toHaveProperty("create")
+    )
+    expect(router.state.location.pathname).toBe("/transfers")
+  })
+
+  it("asks before discarding an entered draft and resets it on discard", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
+        if (input.endsWith("/api/devices")) return json([])
+        if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(
+      await screen.findByRole("button", { name: "New transfer" })
+    )
+    const sheet = await screen.findByRole("dialog", { name: "New transfer" })
+    await user.type(within(sheet).getByLabelText("Note (optional)"), "restock")
+    await user.keyboard("{Escape}")
+    const confirm = await screen.findByRole("alertdialog")
+    // The sheet stays open, inert, behind the confirmation.
+    expect(
+      screen.getByRole("dialog", { name: "New transfer", hidden: true })
+    ).toBeInTheDocument()
+    await user.click(within(confirm).getByRole("button", { name: /discard/i }))
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "New transfer" })).toBeNull()
+    )
+    await user.click(screen.getByRole("button", { name: "New transfer" }))
+    expect(await screen.findByLabelText("Note (optional)")).toHaveValue("")
   })
 
   it("creates a draft then dispatches the full draft", async () => {
@@ -443,6 +508,9 @@ describe("TransfersWorkspace", () => {
       )
       const user = userEvent.setup()
       const { router } = renderWorkspace()
+      await user.click(
+        await screen.findByRole("button", { name: "New transfer" })
+      )
       await user.click(await screen.findByRole("combobox", { name: "From" }))
       await user.click(
         await screen.findByRole("option", { name: /Current location/ })
@@ -462,7 +530,7 @@ describe("TransfersWorkspace", () => {
         screen.getByRole("button", { name: "Continue to review" })
       )
       await user.click(screen.getByRole("button", { name: "Save draft" }))
-      await screen.findByText("Transfer action failed")
+      await screen.findByText("Could not save the draft")
       if (outcome === "unknown") {
         expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
         expect(hasRetainedPosting()).toBe(true)
@@ -597,9 +665,14 @@ describe("TransfersWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    expect(await screen.findByText("New transfer")).toBeInTheDocument()
+    await user.click(
+      await screen.findByRole("button", { name: "New transfer" })
+    )
+    expect(
+      await screen.findByRole("dialog", { name: "New transfer" })
+    ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull()
-    await user.click(screen.getByRole("combobox", { name: "From" }))
+    await user.click(await screen.findByRole("combobox", { name: "From" }))
     await user.click(
       await screen.findByRole("option", { name: /Current location/ })
     )

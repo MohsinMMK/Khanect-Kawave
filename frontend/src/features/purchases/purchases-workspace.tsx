@@ -9,6 +9,7 @@ import {
   PostingDateNotice,
 } from "@/components/posting-date-fields"
 import { useTransactionDate } from "@/lib/use-transaction-date"
+import { FormSheet } from "@/components/form-sheet"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
@@ -134,7 +135,6 @@ import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { AddItemSheet } from "@/features/catalog/add-item-flow"
 import { ReceivedLabels } from "@/features/catalog/received-labels"
 import { PurchaseBillBrowser } from "./purchase-bill-browser"
-import { PurchaseWorkflowHeader } from "./purchase-workflow-header"
 import { buildPurchaseRequest } from "./purchase-request"
 
 export function PurchasesWorkspace({
@@ -148,9 +148,10 @@ export function PurchasesWorkspace({
   // returns follows the per-person permission.
   const canWrite = user ? isBooksRole(user.role) : false
   const canRecord = can(user, "purchase_record")
-  const [workspaceMode, setWorkspaceMode] = useState<
-    "reader" | "new" | "return"
-  >("reader")
+  const [activeTask, setActiveTask] = useState<"new" | "return" | null>(null)
+  // A post in flight locks its sheet; outcome checks stay with the forms.
+  const [newPurchasePending, setNewPurchasePending] = useState(false)
+  const [supplierReturnPending, setSupplierReturnPending] = useState(false)
   const [readerKind, setReaderKind] = useState<"purchases" | "returns">(
     "purchases"
   )
@@ -214,7 +215,7 @@ export function PurchasesWorkspace({
       lastPage.has_more
         ? pages.reduce((count, page) => count + page.rows.length, 0)
         : undefined,
-    enabled: canWrite && workspaceMode === "reader",
+    enabled: canWrite,
   })
   const readerDocuments =
     documentPages.data?.pages.flatMap((page) => page.rows) ?? []
@@ -223,15 +224,13 @@ export function PurchasesWorkspace({
     newPurchase: false,
     supplierReturn: false,
   })
-  const newPurchaseRef = useRef<HTMLDivElement>(null)
-  const supplierReturnRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!createRequested || !canRecord) return
     let active = true
     queueMicrotask(() => {
       if (!active) return
       setOpenedForms((current) => ({ ...current, newPurchase: true }))
-      setWorkspaceMode("new")
+      setActiveTask("new")
       void navigate({
         to: "/purchases",
         search: { create: undefined },
@@ -242,19 +241,12 @@ export function PurchasesWorkspace({
       active = false
     }
   }, [canRecord, createRequested, navigate])
-  useEffect(() => {
-    if (workspaceMode === "reader") return
-    const activeWrapper =
-      workspaceMode === "new"
-        ? newPurchaseRef.current
-        : supplierReturnRef.current
-    const focusTimer = window.setTimeout(() => {
-      activeWrapper
-        ?.querySelector<HTMLHeadingElement>("h2[tabindex='-1']")
-        ?.focus()
-    }, 0)
-    return () => window.clearTimeout(focusTimer)
-  }, [returnOriginId, workspaceMode])
+  // Closing keeps the draft; a save that is still pending or unconfirmed
+  // keeps its sheet open.
+  const closeTask = (task: "new" | "return") => (open: boolean) => {
+    if (open || blockRetainedPosting()) return
+    setActiveTask((current) => (current === task ? null : current))
+  }
   const parties = useQuery({
     queryKey: keys.parties,
     queryFn: fetchParties,
@@ -278,31 +270,8 @@ export function PurchasesWorkspace({
   }
 
   return (
-    <div
-      className="flex min-w-0 flex-col gap-6"
-      data-workflow-enter={
-        workspaceMode !== "reader" ? workspaceMode : undefined
-      }
-    >
-      {workspaceMode !== "reader" ? (
-        <PurchaseWorkflowHeader
-          title={workspaceMode === "new" ? "New purchase" : "Supplier return"}
-          description={
-            workspaceMode === "new"
-              ? "Record the stock you received, then check payment before saving."
-              : "Choose a saved purchase and record the items you are returning to the supplier."
-          }
-          compact={workspaceMode === "return"}
-          actions={
-            workspaceMode === "return" ? <PurchaseReturnHelp /> : undefined
-          }
-          backLabel="Back to purchases"
-          onBack={() => {
-            if (!blockRetainedPosting()) setWorkspaceMode("reader")
-          }}
-        />
-      ) : null}
-      <div hidden={workspaceMode !== "reader"}>
+    <div className="flex min-w-0 flex-col gap-6">
+      <div>
         <PurchaseBillBrowser
           renderHeader={({
             toolbar,
@@ -350,7 +319,7 @@ export function PurchasesWorkspace({
                           ...current,
                           newPurchase: true,
                         }))
-                        setWorkspaceMode("new")
+                        setActiveTask("new")
                       },
                     }
                   : null
@@ -370,7 +339,7 @@ export function PurchasesWorkspace({
                     ...current,
                     supplierReturn: true,
                   }))
-                  setWorkspaceMode("return")
+                  setActiveTask("return")
                 }
               : undefined
           }
@@ -400,28 +369,46 @@ export function PurchasesWorkspace({
           loadMoreError={documentPages.isFetchNextPageError}
         />
       </div>
-      {openedForms.newPurchase ? (
-        <div
-          ref={newPurchaseRef}
-          hidden={workspaceMode !== "new"}
-          className="flex flex-col gap-6"
-        >
+      {/* Drafts stay mounted after the first open, so closing a sheet
+          returns to the register without losing entered lines. */}
+      <FormSheet
+        open={activeTask === "new"}
+        onOpenChange={closeTask("new")}
+        title="New purchase"
+        description="Record the stock you received, then check payment before saving."
+        size="xl"
+        keepMounted={openedForms.newPurchase}
+        pending={newPurchasePending}
+        mobileClosePlacement="header"
+        footer={null}
+      >
+        <div className="flex flex-col gap-6">
           <PurchasePolicy kind="purchase" />
-          <PurchaseForm />
+          <PurchaseForm onPendingChange={setNewPurchasePending} />
         </div>
-      ) : null}
-      {openedForms.supplierReturn ? (
-        <div
-          ref={supplierReturnRef}
-          hidden={workspaceMode !== "return"}
-          className="flex flex-col gap-6"
-        >
+      </FormSheet>
+      <FormSheet
+        open={activeTask === "return"}
+        onOpenChange={closeTask("return")}
+        title="Supplier return"
+        description="Choose a saved purchase and record the items you are returning to the supplier."
+        size="xl"
+        keepMounted={openedForms.supplierReturn}
+        pending={supplierReturnPending}
+        mobileClosePlacement="header"
+        footer={null}
+      >
+        <div className="flex flex-col gap-6">
+          <div className="flex justify-end">
+            <PurchaseReturnHelp />
+          </div>
           <PurchaseReturnForm
             key={returnOriginId}
             initialOriginalId={returnOriginId}
+            onPendingChange={setSupplierReturnPending}
           />
         </div>
-      ) : null}
+      </FormSheet>
     </div>
   )
 }
@@ -491,7 +478,22 @@ function PurchasePolicy({ kind }: { kind: "purchase" | "return" }) {
   )
 }
 
-function PurchaseForm() {
+/** Reports whether a post is in flight, clearing it when the form unmounts. */
+function useReportPending(
+  pending: boolean,
+  onPendingChange: ((pending: boolean) => void) | undefined
+) {
+  useEffect(() => {
+    onPendingChange?.(pending)
+  }, [pending, onPendingChange])
+  useEffect(() => () => onPendingChange?.(false), [onPendingChange])
+}
+
+function PurchaseForm({
+  onPendingChange,
+}: {
+  onPendingChange?: (pending: boolean) => void
+}) {
   const { user } = useAuth()
   // Quick-add of a supplier or catalog item follows those permissions.
   const canAddParty = can(user, "party_write")
@@ -652,6 +654,7 @@ function PurchaseForm() {
   })
 
   const postingLocked = mutation.isPending || uncertain
+  useReportPending(mutation.isPending, onPendingChange)
   const { markTouched: markPeriodTouched } = useDefaultPeriod({
     periods: periods.data,
     effectiveDate: transactionDate.state.effectiveDate,
@@ -1025,7 +1028,7 @@ function PurchaseForm() {
               />
               <FieldGroup
                 density="compact"
-                className="grid @2xl/page-frame:grid-cols-2"
+                className="grid @2xl/form-sheet:grid-cols-2"
               >
                 <Field>
                   <FieldLabel htmlFor="po-period">Accounting period</FieldLabel>
@@ -1141,7 +1144,7 @@ function PurchaseForm() {
                   <div className="flex flex-col gap-4 pt-2">
                     <FieldGroup
                       density="compact"
-                      className="grid @2xl/page-frame:grid-cols-2"
+                      className="grid @2xl/form-sheet:grid-cols-2"
                     >
                       <Field data-invalid={deviceVariantUnavailable}>
                         <FieldLabel htmlFor="po-variant">Device</FieldLabel>
@@ -1303,7 +1306,7 @@ function PurchaseForm() {
                   <div className="flex flex-col gap-4 pt-2">
                     <FieldGroup
                       density="compact"
-                      className="grid @2xl/page-frame:grid-cols-2 @4xl/page-frame:grid-cols-4"
+                      className="grid @2xl/form-sheet:grid-cols-2 @4xl/form-sheet:grid-cols-4"
                     >
                       <Field>
                         <FieldLabel htmlFor="po-acc">Accessory</FieldLabel>
@@ -1714,8 +1717,10 @@ function PurchaseForm() {
 
 function PurchaseReturnForm({
   initialOriginalId = "",
+  onPendingChange,
 }: {
   initialOriginalId?: string
+  onPendingChange?: (pending: boolean) => void
 }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -1841,6 +1846,7 @@ function PurchaseReturnForm({
   })
 
   const postingLocked = mutation.isPending || uncertain
+  useReportPending(mutation.isPending, onPendingChange)
 
   function submitReturn() {
     if (mutation.isPending) return
@@ -2012,7 +2018,7 @@ function PurchaseReturnForm({
           <section className="flex flex-col gap-6">
             <FieldGroup
               density="compact"
-              className="grid @2xl/page-frame:grid-cols-2"
+              className="grid @2xl/form-sheet:grid-cols-2"
             >
               <PeriodField
                 id="pr-period"

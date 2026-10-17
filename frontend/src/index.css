@@ -56,6 +56,20 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  /* Overlay size presets (DESIGN.md spacing tokens; qa/check-design-tokens.ts). */
+  --sheet-width-md: 28rem;
+  --sheet-width-lg: 32rem;
+  --sheet-width-xl: 48rem;
+  --sheet-width-xl-wide: 64rem;
+  --sheet-width-half: 50vw;
+  --sheet-width-profile: 36rem;
+  --sheet-width-profile-wide: 42rem;
+  --drawer-height-short: 68dvh;
+  --drawer-height-medium: 76dvh;
+  --drawer-height-tall: 94dvh;
+  --drawer-height-full: 100dvh;
+  --dialog-width-default: 28rem;
+  --dialog-width-lg: 32rem;
 }
 
 .dark {
@@ -408,24 +422,6 @@ body {
   body:has(.purchase-browser) header[role="banner"],
   body:has(.purchase-browser) [data-slot="drawer-backdrop"] {
     display: none !important;
-  }
-}
-
-/* Full-page workflows match the layered sheet entrance without moving the dock. */
-@keyframes workflow-enter {
-  from {
-    opacity: 0;
-    transform: translateY(1rem);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  [data-workflow-enter] {
-    animation: workflow-enter 400ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 

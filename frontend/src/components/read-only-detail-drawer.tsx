@@ -14,6 +14,12 @@ import {
 /** Compact movement, standard session, and expanded device detail heights. */
 export type ReadOnlyDetailDrawerHeight = "compact" | "standard" | "expanded"
 
+const drawerSizeByHeight = {
+  compact: "short",
+  standard: "medium",
+  expanded: "tall",
+} as const satisfies Record<ReadOnlyDetailDrawerHeight, string>
+
 type ReadOnlyDetailDrawerProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -37,7 +43,8 @@ export function ReadOnlyDetailDrawer({
     <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
       <DrawerContent
         data-detail-height={height}
-        className="min-h-0 w-full [--drawer-inset:0px] data-[detail-height=compact]:max-h-[65dvh] data-[detail-height=expanded]:max-h-[88dvh] data-[detail-height=standard]:max-h-[76dvh]"
+        size={drawerSizeByHeight[height]}
+        className="min-h-0 w-full"
       >
         <DrawerHeader variant="read-only-detail">
           <div>

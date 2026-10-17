@@ -155,7 +155,7 @@ describe("MoneyWorkspace responsive task lifetime", () => {
       screen.getByRole("dialog", { name: "Take customer payment" })
     ).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText("Date"), {
+    fireEvent.change(await screen.findByLabelText("Date"), {
       target: { value: "2026-01-10" },
     })
     await user.type(

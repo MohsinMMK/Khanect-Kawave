@@ -523,7 +523,8 @@ describe("MoneyWorkspace session generation retirement", () => {
       () => missingPrerequisites
     )
     act(() => sessionRuntime.adopt(sessionOwnerA, true))
-    installViewport(1440)
+    // Opened on a phone: the task keeps its drawer through every resize.
+    installViewport(390)
     const user = userEvent.setup()
     const { generationClient } = renderBoundaryMoney()
     await fillHistoricalToReview(user, {
@@ -594,7 +595,7 @@ describe("MoneyWorkspace session generation retirement", () => {
       backdate_reason: "Exact historical bank record",
       idempotency_key: expect.stringMatching(/^mo-/),
     })
-    for (const width of [390, 1440]) {
+    for (const width of [1440, 390]) {
       await resizeViewport(width)
       expect(
         screen.getByRole("heading", { name: "Review payment" })
@@ -617,7 +618,10 @@ describe("MoneyWorkspace session generation retirement", () => {
       fireEvent.pointerDown(backdrop!)
       fireEvent.pointerUp(backdrop!)
       fireEvent.click(backdrop!)
-      if (width === 390) {
+      expect(
+        document.querySelector('[data-slot="sheet-content"]')
+      ).not.toBeInTheDocument()
+      {
         const handle = document.querySelector<HTMLElement>(
           '[data-slot="drawer-swipe-handle"]'
         )!

@@ -1,5 +1,6 @@
-import type { ReactNode } from "react"
+import { useContext, type ReactNode } from "react"
 
+import { TaskActionBarContainedContext } from "@/components/task-action-bar-context"
 import { cn } from "@/lib/utils"
 import "@/components/mobile-section-dock.css"
 
@@ -7,16 +8,19 @@ import "@/components/mobile-section-dock.css"
 export function TaskActionBar({
   children,
   layout = "single",
-  contained = false,
+  contained,
 }: {
   children: ReactNode
   layout?: "single" | "paired" | "trade-in"
+  /** Defaults to contained inside a `FormSheet`, the floating dock elsewhere. */
   contained?: boolean
 }) {
+  const insideOverlay = useContext(TaskActionBarContainedContext)
+  const isContained = contained ?? insideOverlay
   return (
     <footer
       data-slot="task-action-bar"
-      data-mobile-presentation={contained ? "contained" : "dock"}
+      data-mobile-presentation={isContained ? "contained" : "dock"}
       data-layout={layout}
       className={cn(
         "z-10 bg-background py-4 safe-area-footer",

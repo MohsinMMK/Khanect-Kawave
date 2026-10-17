@@ -1,9 +1,11 @@
 import { useRef, useState } from "react"
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vite-plus/test"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { FormSheet } from "./form-sheet"
+import { StepFlow, StepPanel } from "./step-flow"
+import { TaskActionBar } from "./task-action-bar"
 import { DirectionProvider } from "@/components/ui/direction"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -237,5 +239,151 @@ describe("mobile task drawer", () => {
         value: originalWidth,
       })
     }
+  })
+})
+
+describe("task actions inside a sheet", () => {
+  it("keeps a StepFlow action bar contained without stepFooter", async () => {
+    render(
+      <>
+        <TaskActionBar>
+          <Button type="button">Page action</Button>
+        </TaskActionBar>
+        <FormSheet
+          open
+          onOpenChange={() => {}}
+          title="Move stock"
+          footer={null}
+        >
+          <StepFlow
+            steps={[
+              { title: "Items", description: "" },
+              { title: "Review", description: "" },
+            ]}
+          >
+            <StepPanel step={0}>
+              <Input aria-label="Quantity" />
+            </StepPanel>
+          </StepFlow>
+        </FormSheet>
+      </>
+    )
+    const sheet = await screen.findByRole("dialog", { name: "Move stock" })
+    expect(
+      sheet.querySelector('[data-slot="task-action-bar"]')
+    ).toHaveAttribute("data-mobile-presentation", "contained")
+    expect(
+      screen
+        .getByRole("button", { name: "Page action", hidden: true })
+        .closest('[data-slot="task-action-bar"]')
+    ).toHaveAttribute("data-mobile-presentation", "dock")
+  })
+})
+
+describe("presentation across the phone breakpoint", () => {
+  function ResizeHarness({ keepMounted = true }: { keepMounted?: boolean }) {
+    const [open, setOpen] = useState(false)
+    return (
+      <>
+        <Button type="button" onClick={() => setOpen(true)}>
+          Open draft
+        </Button>
+        <FormSheet
+          open={open}
+          onOpenChange={setOpen}
+          title="Draft"
+          keepMounted={keepMounted}
+          footer={null}
+        >
+          <Input aria-label="Draft note" />
+        </FormSheet>
+      </>
+    )
+  }
+
+  const originalWidth = window.innerWidth
+  const originalMatchMedia = window.matchMedia
+  const listeners = new Set<() => void>()
+  const resize = (width: number) =>
+    act(() => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: width,
+      })
+      for (const listener of listeners) listener()
+    })
+
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: window.innerWidth < 768,
+      media: query,
+      onchange: null,
+      addEventListener: (_type: string, listener: () => void) =>
+        listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) =>
+        listeners.delete(listener),
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    }))
+  })
+
+  afterEach(() => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: originalWidth,
+    })
+    vi.stubGlobal("matchMedia", originalMatchMedia)
+    vi.unstubAllGlobals()
+    listeners.clear()
+  })
+
+  it("holds a kept-mounted draft's presentation so a resize keeps entered values", async () => {
+    resize(1024)
+    const user = userEvent.setup()
+    render(<ResizeHarness />)
+    await user.click(screen.getByRole("button", { name: "Open draft" }))
+    await user.type(await screen.findByLabelText("Draft note"), "Keep me")
+    resize(390)
+    expect(
+      document.querySelector('[data-slot="sheet-content"]')
+    ).toBeInTheDocument()
+    expect(
+      document.querySelector('[data-slot="drawer-popup"]')
+    ).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Draft note")).toHaveValue("Keep me")
+    // A kept-mounted draft stays in its presentation after closing too.
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Draft" })).toBeNull()
+    )
+    await user.click(screen.getByRole("button", { name: "Open draft" }))
+    expect(await screen.findByLabelText("Draft note")).toHaveValue("Keep me")
+  })
+
+  it("holds any open task's presentation and takes the new one when reopened", async () => {
+    resize(390)
+    const user = userEvent.setup()
+    render(<ResizeHarness keepMounted={false} />)
+    await user.click(screen.getByRole("button", { name: "Open draft" }))
+    await user.type(await screen.findByLabelText("Draft note"), "Keep me")
+    // Rotating a phone to landscape keeps the open drawer and its values.
+    resize(1024)
+    expect(
+      document.querySelector('[data-slot="drawer-popup"]')
+    ).toBeInTheDocument()
+    expect(
+      document.querySelector('[data-slot="sheet-content"]')
+    ).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Draft note")).toHaveValue("Keep me")
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Draft" })).toBeNull()
+    )
+    await user.click(screen.getByRole("button", { name: "Open draft" }))
+    await screen.findByLabelText("Draft note")
+    expect(
+      document.querySelector('[data-slot="sheet-content"]')
+    ).toBeInTheDocument()
   })
 })

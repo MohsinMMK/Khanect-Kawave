@@ -274,10 +274,8 @@ export function StepFlow({
       ) : null}
       {!current.inlineNavigation &&
       (closeAction || activeStep < steps.length - 1 || finalAction) ? (
-        <TaskActionBar
-          layout={closeAction ? "paired" : "single"}
-          contained={Boolean(sheetClose)}
-        >
+        // Inside a FormSheet the bar stays contained through its context.
+        <TaskActionBar layout={closeAction ? "paired" : "single"}>
           {closeAction ? (
             <Button
               type="button"

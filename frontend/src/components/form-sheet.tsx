@@ -1,4 +1,5 @@
 import { StepSheetCloseContext } from "@/hooks/use-step-sheet-close"
+import { TaskActionBarContainedContext } from "@/components/task-action-bar-context"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -61,12 +62,14 @@ type FormSheetProps = {
   dirty?: boolean
   pending?: boolean
   onDiscard?: () => void
-  size?: "md" | "lg" | "xl" | "half"
+  size?: "md" | "lg" | "xl" | "half" | "profile"
   motion?: "default" | "layered"
   presentation?: "default" | "sale"
   contentSizing?: "fill" | "content"
   desktopContentSizing?: "fill" | "content"
   printHidden?: boolean
+  /** Keep the closed task mounted so its draft survives closing and reopening. */
+  keepMounted?: boolean
   initialFocusRef?: RefObject<HTMLElement | null>
   returnFocusRef?: RefObject<HTMLElement | null>
   form?: {
@@ -99,11 +102,25 @@ export function FormSheet({
   contentSizing = "fill",
   desktopContentSizing = contentSizing,
   printHidden = false,
+  keepMounted = false,
   initialFocusRef,
   returnFocusRef,
   form,
 }: FormSheetProps) {
-  const isMobile = useIsMobile()
+  const viewportIsMobile = useIsMobile()
+  // Drawer and Sheet are separate trees, so switching between them remounts
+  // the children. An open task holds the presentation chosen when it opened,
+  // so a rotate or resize across 768px never drops values or the step held
+  // inside the sheet. A kept-mounted draft holds it for as long as it stays
+  // mounted; any other task takes the current presentation when next opened.
+  const [heldIsMobile, setHeldIsMobile] = useState<boolean | null>(null)
+  const holdPresentation = open || (keepMounted && heldIsMobile !== null)
+  if (holdPresentation && heldIsMobile === null)
+    setHeldIsMobile(viewportIsMobile)
+  else if (!holdPresentation && heldIsMobile !== null) setHeldIsMobile(null)
+  const isMobile = holdPresentation
+    ? (heldIsMobile ?? viewportIsMobile)
+    : viewportIsMobile
   // Base UI skips its starting phase when a dialog first mounts already open.
   // Layered editors mount on demand, so give the desktop root a closed frame
   // before opening it through the primitive's normal transition lifecycle.
@@ -226,7 +243,7 @@ export function FormSheet({
       <div
         data-slot="form-sheet-body"
         className={cn(
-          "min-h-0 flex-1 overflow-y-auto py-4",
+          "@container/form-sheet min-h-0 flex-1 overflow-y-auto py-4",
           "px-4 sm:px-6",
           bodyClassName
         )}
@@ -234,7 +251,9 @@ export function FormSheet({
         <StepSheetCloseContext.Provider
           value={stepFooter ? requestClose : undefined}
         >
-          {children}
+          <TaskActionBarContainedContext.Provider value>
+            {children}
+          </TaskActionBarContainedContext.Provider>
         </StepSheetCloseContext.Provider>
       </div>
       {footer ||
@@ -319,7 +338,9 @@ export function FormSheet({
         <div
           className={cn(
             "flex min-h-0 flex-col",
-            activeContentSizing === "content" ? "max-h-[94dvh]" : "h-full"
+            activeContentSizing === "content"
+              ? "max-h-(--drawer-height-tall)"
+              : "h-full"
           )}
         >
           {body}
@@ -334,18 +355,18 @@ export function FormSheet({
         <Drawer open={open} onOpenChange={handleOpenChange} showSwipeHandle>
           <DrawerContent
             printHidden={printHidden}
+            keepMounted={keepMounted}
             finalFocus={finalFocus}
-            className={cn(
-              "[--drawer-inset:0px]",
-              presentation === "sale"
-                ? cn(
-                    "data-[swipe-axis=y]:[--drawer-content-max-height:94dvh]",
-                    contentSizing === "content" ? "h-auto" : "h-[94dvh]"
-                  )
-                : contentSizing === "content"
-                  ? "h-auto data-[swipe-axis=y]:[--drawer-content-max-height:94dvh]"
-                  : "h-[68dvh] data-[swipe-axis=y]:[--drawer-content-max-height:68dvh]"
-            )}
+            size={
+              presentation === "sale" ||
+              size === "xl" ||
+              contentSizing === "content"
+                ? "tall"
+                : "short"
+            }
+            fill={contentSizing === "fill"}
+            // A content-sized task fits its contents up to the tall cap.
+            className={cn(contentSizing === "content" && "h-auto")}
           >
             {content}
           </DrawerContent>
@@ -355,6 +376,7 @@ export function FormSheet({
           <SheetContent
             motion={motion}
             printHidden={printHidden}
+            keepMounted={keepMounted}
             variant={
               desktopContentSizing === "content"
                 ? "content-height"
@@ -365,17 +387,8 @@ export function FormSheet({
             side={side}
             finalFocus={finalFocus}
             showCloseButton={!pending && !stepFooter}
-            className={cn(
-              "w-full",
-              desktopContentSizing === "fill" && "h-full",
-              size === "half"
-                ? "data-[side=left]:w-[max(50vw,32rem)] data-[side=right]:w-[max(50vw,32rem)] data-[side=left]:sm:max-w-[calc(100vw-1rem)] data-[side=right]:sm:max-w-[calc(100vw-1rem)]"
-                : size === "xl"
-                  ? "data-[side=left]:sm:max-w-3xl data-[side=right]:sm:max-w-3xl data-[side=left]:lg:max-w-5xl data-[side=right]:lg:max-w-5xl"
-                  : size === "lg"
-                    ? "data-[side=left]:sm:max-w-lg data-[side=right]:sm:max-w-lg"
-                    : "sm:max-w-md"
-            )}
+            size={size}
+            className={cn(desktopContentSizing === "fill" && "h-full")}
           >
             {content}
           </SheetContent>

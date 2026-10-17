@@ -1587,6 +1587,7 @@ function ClaimNoteSheet({
       }}
       title="Record claim note"
       description="Save a note against the warranty of a sold device."
+      size="lg"
       dirty={dirty}
       pending={pending}
       onDiscard={reset}

@@ -13,7 +13,14 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
 import { toast } from "sonner"
@@ -607,9 +614,7 @@ describe("PurchasesWorkspace", () => {
           name: "Try again",
         })
         expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-        await user.click(
-          screen.getByRole("button", { name: "Back to purchases" })
-        )
+        await user.click(screen.getByRole("button", { name: "Close" }))
         expect(retry).toBeVisible()
         expect(blockRetainedPosting()).toBe(true)
         // Current prerequisites cannot rewrite or disable the retained request.
@@ -1455,11 +1460,12 @@ describe("PurchasesWorkspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "New purchase" })
     )
-    expect(
-      screen.getByRole("heading", { level: 1, name: "New purchase" })
-    ).toBeInTheDocument()
+    const sheet = await screen.findByRole("dialog", { name: "New purchase" })
+    // The sheet focuses its first field, the accounting period.
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Source" })).toHaveFocus()
+      expect(
+        within(sheet).getByRole("combobox", { name: /period/i })
+      ).toHaveFocus()
     )
     expect(
       screen.queryByRole("textbox", { name: "Unit cost" })
@@ -1473,7 +1479,12 @@ describe("PurchasesWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
     const unitCosts = screen.getAllByRole("textbox", { name: "Unit cost" })
     await user.type(unitCosts[0], "123.45")
-    await user.click(screen.getByRole("button", { name: "Back to purchases" }))
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "New purchase" })
+      ).not.toBeInTheDocument()
+    )
     await user.click(screen.getByRole("button", { name: "New purchase" }))
 
     expect(
@@ -1871,9 +1882,7 @@ describe("PurchasesWorkspace", () => {
         expect(router.state.location.pathname).toBe("/purchases")
         expect(blockRetainedPosting()).toBe(true)
         expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-        await user.click(
-          screen.getByRole("button", { name: "Back to purchases" })
-        )
+        await user.click(screen.getByRole("button", { name: "Close" }))
         expect(retry).toBeVisible()
         queryClient.setQueryData(keys.openPeriods, [])
         queryClient.setQueryData(keys.document("po1"), {
@@ -1943,13 +1952,19 @@ describe("PurchasesWorkspace", () => {
         screen.getByRole("button", { name: "Return to supplier" })
       )
 
-      await waitFor(() =>
-        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-      )
-      const heading = screen.getByRole("heading", {
-        name: "Return items",
+      const sheet = await screen.findByRole("dialog", {
+        name: "Supplier return",
       })
-      await waitFor(() => expect(heading).toHaveFocus())
+      await waitFor(() =>
+        expect(screen.getAllByRole("dialog")).toEqual([sheet])
+      )
+      // A contextual return preselects the purchase and focuses the first
+      // field, the accounting period.
+      await waitFor(() =>
+        expect(
+          within(sheet).getByRole("combobox", { name: /period/i })
+        ).toHaveFocus()
+      )
       expect(
         screen.queryByRole("textbox", {
           name: "Search purchase, supplier, IMEI or serial",

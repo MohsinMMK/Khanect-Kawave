@@ -30,13 +30,7 @@ import {
   File01Icon,
   MinusSignIcon,
 } from "@hugeicons/core-free-icons"
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from "@/components/ui/sheet"
+import { FormSheet } from "@/components/form-sheet"
 import { Textarea } from "@/components/ui/textarea"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { addQuantity, isQuantityString } from "@/lib/money"
@@ -393,563 +387,542 @@ export function AdjustmentsWorkspace({
           </AlertDescription>
         </Alert>
       )}
-      <Sheet
+      <FormSheet
         open={open}
-        onOpenChange={(next) => {
-          if (!create.isPending && !uncertain) setOpen(next)
-        }}
+        onOpenChange={setOpen}
+        title={step === 2 ? "Review stock correction" : "New stock correction"}
+        size="xl"
+        // An unconfirmed outcome holds the sheet open for the identical retry.
+        pending={create.isPending || uncertain}
+        showMobileClose={!create.isPending && !uncertain}
+        mobileClosePlacement="header"
+        footer={null}
       >
-        <SheetContent
-          side={mobile ? "bottom" : "right"}
-          variant={mobile ? "compact-fields" : "default"}
-          showCloseButton={!create.isPending && !uncertain}
-          className={mobile ? "max-h-[85dvh]" : "sm:max-w-[400px]"}
-        >
-          <SheetHeader variant="task">
-            <SheetTitle variant="task">
-              {step === 2 ? "Review stock correction" : "New stock correction"}
-            </SheetTitle>
-            <SheetDescription className="sr-only">
-              Enter stock changes, review, then confirm. This cannot be undone.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-            {formError ? (
-              <Alert variant="destructive">
-                <AlertTitle>Stock correction failed</AlertTitle>
-                <AlertDescription>
-                  {formError}
-                  {uncertain && ` ${UNCERTAIN_OUTCOME_MESSAGE}`}
-                </AlertDescription>
-              </Alert>
-            ) : null}
+        <div className="flex flex-col gap-4">
+          {formError ? (
+            <Alert variant="destructive">
+              <AlertTitle>Stock correction failed</AlertTitle>
+              <AlertDescription>
+                {formError}
+                {uncertain && ` ${UNCERTAIN_OUTCOME_MESSAGE}`}
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
-            <StepFlow
-              step={step}
-              onStepChange={(next) => {
-                // Leaving review for editing (never while an outcome is
-                // unknown) releases the key, so a corrected adjustment posts
-                // under a new one, as "Back to edit" already does.
-                if (next < step && !uncertain) setAdjKey(null)
-                setStep(next)
-              }}
-              pending={create.isPending || uncertain}
-              steps={[
-                {
-                  title: "Location and reason",
-                  description: "Choose where and why stock changes.",
-                  valid: create.isPending || uncertain || detailsValid,
-                  hint: detailsHint,
-                  inlineNavigation: true,
-                },
-                {
-                  title: "Items",
-                  description: "Enter the stock going in or out.",
-                  valid: create.isPending || uncertain || linesValid,
-                  hint: "Enter at least one valid item and quantity change.",
-                  inlineNavigation: true,
-                },
-                {
-                  title: "Review",
-                  description: "Check the stock correction before saving.",
-                },
-              ]}
-              finalAction={
+          <StepFlow
+            step={step}
+            onStepChange={(next) => {
+              // Leaving review for editing (never while an outcome is
+              // unknown) releases the key, so a corrected adjustment posts
+              // under a new one, as "Back to edit" already does.
+              if (next < step && !uncertain) setAdjKey(null)
+              setStep(next)
+            }}
+            pending={create.isPending || uncertain}
+            steps={[
+              {
+                title: "Location and reason",
+                description: "Choose where and why stock changes.",
+                valid: create.isPending || uncertain || detailsValid,
+                hint: detailsHint,
+                inlineNavigation: true,
+              },
+              {
+                title: "Items",
+                description: "Enter the stock going in or out.",
+                valid: create.isPending || uncertain || linesValid,
+                hint: "Enter at least one valid item and quantity change.",
+                inlineNavigation: true,
+              },
+              {
+                title: "Review",
+                description: "Check the stock correction before saving.",
+              },
+            ]}
+            finalAction={
+              <Button
+                disabled={create.isPending}
+                onClick={() => create.mutate()}
+              >
+                {create.isPending ? "Saving…" : "Save stock correction"}
+              </Button>
+            }
+          >
+            <StepPanel step={2}>
+              <div className="grid gap-4">
                 <Button
-                  disabled={create.isPending}
-                  onClick={() => create.mutate()}
+                  type="button"
+                  variant="outline"
+                  className="justify-self-start"
+                  disabled={create.isPending || uncertain}
+                  onClick={() => {
+                    setStep(1)
+                    setFormError(null)
+                    setAdjKey(null)
+                  }}
                 >
-                  {create.isPending ? "Saving…" : "Save stock correction"}
+                  Back to edit
                 </Button>
-              }
-            >
-              <StepPanel step={2}>
-                <div className="grid gap-4">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="justify-self-start"
-                    disabled={create.isPending || uncertain}
-                    onClick={() => {
-                      setStep(1)
-                      setFormError(null)
-                      setAdjKey(null)
-                    }}
-                  >
-                    Back to edit
-                  </Button>
-                  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 text-sm">
-                    <dt className="text-muted-foreground">Accounting period</dt>
-                    <dd>
-                      {periods.data?.find((period) => period.id === periodId)
-                        ?.name ?? periodId}
-                    </dd>
-                    <dt className="text-muted-foreground">Location</dt>
-                    <dd>
-                      {locationId
-                        ? locationName(locationId)
-                        : currentLocationName}
-                    </dd>
-                    <dt className="text-muted-foreground">Reason</dt>
-                    <dd>{reasonName(reason)}</dd>
-                    <dt className="text-muted-foreground">Note</dt>
-                    <dd className="break-words">{note || "No note"}</dd>
-                  </dl>
-                  <div className="divide-y border-y">
-                    {reviewedPayload?.lines.map((line, index) => (
-                      <div key={index} className="py-4 text-sm">
-                        <div className="flex justify-between gap-3">
-                          <strong>
-                            {variants.data?.find(
-                              (item) => item.id === line.variant_id
-                            )?.name ?? "Unknown item"}
-                          </strong>
-                          <span className="tabular-nums">
-                            {line.quantity_change}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-muted-foreground">
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 text-sm">
+                  <dt className="text-muted-foreground">Accounting period</dt>
+                  <dd>
+                    {periods.data?.find((period) => period.id === periodId)
+                      ?.name ?? periodId}
+                  </dd>
+                  <dt className="text-muted-foreground">Location</dt>
+                  <dd>
+                    {locationId
+                      ? locationName(locationId)
+                      : currentLocationName}
+                  </dd>
+                  <dt className="text-muted-foreground">Reason</dt>
+                  <dd>{reasonName(reason)}</dd>
+                  <dt className="text-muted-foreground">Note</dt>
+                  <dd className="break-words">{note || "No note"}</dd>
+                </dl>
+                <div className="divide-y border-y">
+                  {reviewedPayload?.lines.map((line, index) => (
+                    <div key={index} className="py-4 text-sm">
+                      <div className="flex justify-between gap-3">
+                        <strong>
                           {variants.data?.find(
                             (item) => item.id === line.variant_id
-                          )?.sku ?? "Item code unavailable"}
-                        </p>
-                        {line.device_id && (
-                          <p>Device: {deviceLabel(line.device_id)}</p>
-                        )}
-                        {line.unit_cost && <p>Unit cost: {line.unit_cost}</p>}
-                        {line.supplier_lot_code && (
-                          <p>Batch: {line.supplier_lot_code}</p>
-                        )}
-                        {line.expiry_date && <p>Expiry: {line.expiry_date}</p>}
-                        {line.supplier_id && (
-                          <p>Supplier: {supplierName(line.supplier_id)}</p>
-                        )}
-                        {line.shortage_lots?.map((lot, lotIndex) => (
-                          <p key={lotIndex}>
-                            Batch {lot.lot_id || "Batch not recorded"}:{" "}
-                            {lot.quantity}
-                          </p>
-                        ))}
+                          )?.name ?? "Unknown item"}
+                        </strong>
+                        <span className="tabular-nums">
+                          {line.quantity_change}
+                        </span>
                       </div>
-                    ))}
-                  </div>
-                  <Alert>
-                    <AlertTitle>Saving is permanent</AlertTitle>
-                    <AlertDescription>
-                      Availability and the open accounting period are checked,
-                      then stock and accounts are updated together. The final
-                      value is confirmed after saving. There is no undo.
-                    </AlertDescription>
-                  </Alert>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {variants.data?.find(
+                          (item) => item.id === line.variant_id
+                        )?.sku ?? "Item code unavailable"}
+                      </p>
+                      {line.device_id && (
+                        <p>Device: {deviceLabel(line.device_id)}</p>
+                      )}
+                      {line.unit_cost && <p>Unit cost: {line.unit_cost}</p>}
+                      {line.supplier_lot_code && (
+                        <p>Batch: {line.supplier_lot_code}</p>
+                      )}
+                      {line.expiry_date && <p>Expiry: {line.expiry_date}</p>}
+                      {line.supplier_id && (
+                        <p>Supplier: {supplierName(line.supplier_id)}</p>
+                      )}
+                      {line.shortage_lots?.map((lot, lotIndex) => (
+                        <p key={lotIndex}>
+                          Batch {lot.lot_id || "Batch not recorded"}:{" "}
+                          {lot.quantity}
+                        </p>
+                      ))}
+                    </div>
+                  ))}
                 </div>
-              </StepPanel>
-              <StepPanel step={0}>
-                <section className="flex flex-col gap-6">
-                  <FieldGroup>
-                    <PeriodField
-                      id="adjust-period"
-                      value={periodId}
+                <Alert>
+                  <AlertTitle>Saving is permanent</AlertTitle>
+                  <AlertDescription>
+                    Availability and the open accounting period are checked,
+                    then stock and accounts are updated together. The final
+                    value is confirmed after saving. There is no undo.
+                  </AlertDescription>
+                </Alert>
+              </div>
+            </StepPanel>
+            <StepPanel step={0}>
+              <section className="flex flex-col gap-6">
+                <FieldGroup>
+                  <PeriodField
+                    id="adjust-period"
+                    value={periodId}
+                    onChange={(value) => {
+                      markPeriodTouched()
+                      setPeriodId(value)
+                    }}
+                  />
+                  {periods.isSuccess && periods.data.length === 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      No open accounting period. Open one in Accounting before
+                      reviewing a stock correction.
+                    </p>
+                  )}
+                  {locations.isError && (
+                    <p className="text-xs text-destructive">
+                      Locations unavailable.{" "}
+                      <button
+                        className="underline"
+                        onClick={() => void locations.refetch()}
+                      >
+                        Retry
+                      </button>
+                    </p>
+                  )}
+                  <Field>
+                    <FieldLabel htmlFor="adjust-location">Location</FieldLabel>
+                    <AppSelect
+                      id="adjust-location"
+                      value={locationId}
                       onChange={(value) => {
-                        markPeriodTouched()
-                        setPeriodId(value)
+                        setLocationId(value)
+                        setLines((current) =>
+                          current.map((line) => ({
+                            ...line,
+                            shortage_lots: [],
+                          }))
+                        )
                       }}
+                      clearLabel={currentLocationName}
+                      placeholder={currentLocationName}
+                      options={locationOptions}
                     />
-                    {periods.isSuccess && periods.data.length === 0 && (
-                      <p className="text-xs text-muted-foreground">
-                        No open accounting period. Open one in Accounting before
-                        reviewing a stock correction.
-                      </p>
-                    )}
-                    {locations.isError && (
-                      <p className="text-xs text-destructive">
-                        Locations unavailable.{" "}
-                        <button
-                          className="underline"
-                          onClick={() => void locations.refetch()}
-                        >
-                          Retry
-                        </button>
-                      </p>
-                    )}
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="adjust-reason">Reason</FieldLabel>
+                    <AppSelect
+                      id="adjust-reason"
+                      value={reason}
+                      onChange={setReason}
+                      placeholder="Select reason"
+                      options={REASONS}
+                    />
+                  </Field>
+                </FieldGroup>
+                <Collapsible open={noteExpanded} onOpenChange={setNoteOpen}>
+                  <CollapsibleTrigger
+                    render={<Button type="button" variant="ghost" size="sm" />}
+                  >
+                    More details
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
                     <Field>
-                      <FieldLabel htmlFor="adjust-location">
-                        Location
+                      <FieldLabel htmlFor="adjust-note">
+                        Note
+                        {reason === "other" ? " (required)" : " (optional)"}
                       </FieldLabel>
-                      <AppSelect
-                        id="adjust-location"
-                        value={locationId}
-                        onChange={(value) => {
-                          setLocationId(value)
-                          setLines((current) =>
-                            current.map((line) => ({
-                              ...line,
-                              shortage_lots: [],
-                            }))
-                          )
-                        }}
-                        clearLabel={currentLocationName}
-                        placeholder={currentLocationName}
-                        options={locationOptions}
+                      <Textarea
+                        placeholder="Add a note…"
+                        className="min-h-14 md:min-h-20"
+                        id="adjust-note"
+                        value={note}
+                        onChange={(event) => setNote(event.target.value)}
+                        maxLength={500}
                       />
+                    </Field>
+                  </CollapsibleContent>
+                </Collapsible>
+                <StepContinue />
+              </section>
+            </StepPanel>
+            <StepPanel step={1}>
+              <section className="flex flex-col gap-6">
+                {lines.map((line, index) => (
+                  <div
+                    key={index}
+                    className="grid gap-3 border-t pt-4 md:gap-4"
+                  >
+                    {lines.length > 1 ? (
+                      <h2 className="font-medium">Item {index + 1}</h2>
+                    ) : null}
+                    <Field>
+                      <FieldLabel htmlFor={`variant-${index}`}>Item</FieldLabel>
+                      <AppSelect
+                        id={`variant-${index}`}
+                        value={line.variant_id}
+                        onChange={(value) =>
+                          setLines((current) =>
+                            current.map((row, rowIndex) =>
+                              rowIndex === index
+                                ? { ...emptyLine(), variant_id: value }
+                                : row
+                            )
+                          )
+                        }
+                        placeholder={
+                          variants.isPending ? "Loading items…" : "Choose item"
+                        }
+                        options={(variants.data ?? [])
+                          .filter((item) => item.is_active)
+                          .map((item) => ({
+                            value: item.id,
+                            label: `${item.name} · ${item.sku}`,
+                          }))}
+                      />
+                      {variants.isError && (
+                        <p className="text-xs text-destructive">
+                          Items unavailable.{" "}
+                          <button
+                            className="underline"
+                            onClick={() => void variants.refetch()}
+                          >
+                            Retry
+                          </button>
+                        </p>
+                      )}
                     </Field>
                     <Field>
-                      <FieldLabel htmlFor="adjust-reason">Reason</FieldLabel>
-                      <AppSelect
-                        id="adjust-reason"
-                        value={reason}
-                        onChange={setReason}
-                        placeholder="Select reason"
-                        options={REASONS}
-                      />
-                    </Field>
-                  </FieldGroup>
-                  <Collapsible open={noteExpanded} onOpenChange={setNoteOpen}>
-                    <CollapsibleTrigger
-                      render={
-                        <Button type="button" variant="ghost" size="sm" />
-                      }
-                    >
-                      More details
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                      <Field>
-                        <FieldLabel htmlFor="adjust-note">
-                          Note
-                          {reason === "other" ? " (required)" : " (optional)"}
-                        </FieldLabel>
-                        <Textarea
-                          placeholder="Add a note…"
-                          className="min-h-14 md:min-h-20"
-                          id="adjust-note"
-                          value={note}
-                          onChange={(event) => setNote(event.target.value)}
-                          maxLength={500}
-                        />
-                      </Field>
-                    </CollapsibleContent>
-                  </Collapsible>
-                  <StepContinue />
-                </section>
-              </StepPanel>
-              <StepPanel step={1}>
-                <section className="flex flex-col gap-6">
-                  {lines.map((line, index) => (
-                    <div
-                      key={index}
-                      className="grid gap-3 border-t pt-4 md:gap-4"
-                    >
-                      {lines.length > 1 ? (
-                        <h2 className="font-medium">Item {index + 1}</h2>
-                      ) : null}
-                      <Field>
-                        <FieldLabel htmlFor={`variant-${index}`}>
-                          Item
-                        </FieldLabel>
-                        <AppSelect
-                          id={`variant-${index}`}
-                          value={line.variant_id}
-                          onChange={(value) =>
+                      <FieldLabel htmlFor={`quantity-${index}`}>
+                        Quantity change
+                      </FieldLabel>{" "}
+                      <ButtonGroup
+                        className="w-full"
+                        aria-label={`Quantity controls row ${index + 1}`}
+                      >
+                        <Button
+                          variant="outline"
+                          size="icon"
+                          aria-label={`Decrease quantity row ${index + 1}`}
+                          disabled={
+                            !!line.quantity_change &&
+                            !isQuantityString(line.quantity_change)
+                          }
+                          onClick={() =>
                             setLines((current) =>
                               current.map((row, rowIndex) =>
                                 rowIndex === index
-                                  ? { ...emptyLine(), variant_id: value }
+                                  ? {
+                                      ...row,
+                                      quantity_change: addQuantity(
+                                        row.quantity_change || "0",
+                                        "-1"
+                                      ),
+                                      shortage_lots: [],
+                                      unit_cost: "",
+                                      supplier_lot_code: "",
+                                      supplier_id: "",
+                                      expiry_date: "",
+                                    }
                                   : row
                               )
                             )
                           }
-                          placeholder={
-                            variants.isPending
-                              ? "Loading items…"
-                              : "Choose item"
-                          }
-                          options={(variants.data ?? [])
-                            .filter((item) => item.is_active)
-                            .map((item) => ({
-                              value: item.id,
-                              label: `${item.name} · ${item.sku}`,
-                            }))}
-                        />
-                        {variants.isError && (
-                          <p className="text-xs text-destructive">
-                            Items unavailable.{" "}
-                            <button
-                              className="underline"
-                              onClick={() => void variants.refetch()}
-                            >
-                              Retry
-                            </button>
-                          </p>
-                        )}
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor={`quantity-${index}`}>
-                          Quantity change
-                        </FieldLabel>{" "}
-                        <ButtonGroup
-                          className="w-full"
-                          aria-label={`Quantity controls row ${index + 1}`}
                         >
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            aria-label={`Decrease quantity row ${index + 1}`}
-                            disabled={
-                              !!line.quantity_change &&
-                              !isQuantityString(line.quantity_change)
-                            }
-                            onClick={() =>
-                              setLines((current) =>
-                                current.map((row, rowIndex) =>
-                                  rowIndex === index
-                                    ? {
-                                        ...row,
-                                        quantity_change: addQuantity(
-                                          row.quantity_change || "0",
-                                          "-1"
-                                        ),
-                                        shortage_lots: [],
-                                        unit_cost: "",
-                                        supplier_lot_code: "",
-                                        supplier_id: "",
-                                        expiry_date: "",
-                                      }
-                                    : row
-                                )
-                              )
-                            }
-                          >
-                            <HugeiconsIcon icon={MinusSignIcon} size={16} />
-                          </Button>
-                          <Input
-                            id={`quantity-${index}`}
-                            className="text-center"
-                            aria-label={`Quantity change row ${index + 1}`}
-                            placeholder="0"
-                            inputMode="decimal"
-                            value={line.quantity_change}
-                            onChange={(event) =>
-                              setLines((current) =>
-                                current.map((row, rowIndex) =>
-                                  rowIndex === index
-                                    ? {
-                                        ...row,
-                                        quantity_change: event.target.value,
-                                        shortage_lots: [],
-                                        unit_cost: "",
-                                        supplier_lot_code: "",
-                                        supplier_id: "",
-                                        expiry_date: "",
-                                      }
-                                    : row
-                                )
-                              )
-                            }
-                          />
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            aria-label={`Increase quantity row ${index + 1}`}
-                            disabled={
-                              !!line.quantity_change &&
-                              !isQuantityString(line.quantity_change)
-                            }
-                            onClick={() =>
-                              setLines((current) =>
-                                current.map((row, rowIndex) =>
-                                  rowIndex === index
-                                    ? {
-                                        ...row,
-                                        quantity_change: addQuantity(
-                                          row.quantity_change || "0",
-                                          "1"
-                                        ),
-                                        shortage_lots: [],
-                                        unit_cost: "",
-                                        supplier_lot_code: "",
-                                        supplier_id: "",
-                                        expiry_date: "",
-                                      }
-                                    : row
-                                )
-                              )
-                            }
-                          >
-                            <HugeiconsIcon icon={Add01Icon} size={16} />
-                          </Button>
-                        </ButtonGroup>
-                        <p className="text-xs text-muted-foreground">
-                          Negative removes stock; positive adds stock.
-                        </p>
-                      </Field>
-                      <details className="text-sm">
-                        <summary className="cursor-pointer py-1 font-medium">
-                          More stock details
-                        </summary>
-                        <div className="mt-4 grid gap-3">
-                          {variants.data?.find(
-                            (item) => item.id === line.variant_id
-                          )?.tracking_mode === "serialized" ? (
-                            <Field>
-                              <FieldLabel>Device</FieldLabel>
-                              <Input
-                                aria-label={`Device row ${index + 1}`}
-                                placeholder="Device (IMEI or serial)"
-                                value={line.device_id}
-                                onChange={(event) =>
-                                  setLines((current) =>
-                                    current.map((row, rowIndex) =>
-                                      rowIndex === index
-                                        ? {
-                                            ...row,
-                                            device_id: event.target.value,
-                                          }
-                                        : row
-                                    )
-                                  )
-                                }
-                              />
-                            </Field>
-                          ) : Number(line.quantity_change) > 0 ? (
-                            <>
-                              <Input
-                                aria-label={`Unit cost row ${index + 1}`}
-                                placeholder="Unit cost (added stock)"
-                                inputMode="decimal"
-                                value={line.unit_cost}
-                                onChange={(event) =>
-                                  setLines((current) =>
-                                    current.map((row, rowIndex) =>
-                                      rowIndex === index
-                                        ? {
-                                            ...row,
-                                            unit_cost: event.target.value,
-                                          }
-                                        : row
-                                    )
-                                  )
-                                }
-                              />
-                              <Input
-                                aria-label={`Supplier batch row ${index + 1}`}
-                                placeholder="Supplier batch (for extra stock)"
-                                value={line.supplier_lot_code}
-                                onChange={(event) =>
-                                  setLines((current) =>
-                                    current.map((row, rowIndex) =>
-                                      rowIndex === index
-                                        ? {
-                                            ...row,
-                                            supplier_lot_code:
-                                              event.target.value,
-                                          }
-                                        : row
-                                    )
-                                  )
-                                }
-                              />
-                              <Input
-                                aria-label={`Expiry row ${index + 1}`}
-                                placeholder="Expiry YYYY-MM-DD"
-                                value={line.expiry_date}
-                                onChange={(event) =>
-                                  setLines((current) =>
-                                    current.map((row, rowIndex) =>
-                                      rowIndex === index
-                                        ? {
-                                            ...row,
-                                            expiry_date: event.target.value,
-                                          }
-                                        : row
-                                    )
-                                  )
-                                }
-                              />
-                              <Input
-                                aria-label={`Batch supplier row ${index + 1}`}
-                                placeholder="Batch supplier"
-                                value={line.supplier_id}
-                                onChange={(event) =>
-                                  setLines((current) =>
-                                    current.map((row, rowIndex) =>
-                                      rowIndex === index
-                                        ? {
-                                            ...row,
-                                            supplier_id: event.target.value,
-                                          }
-                                        : row
-                                    )
-                                  )
-                                }
-                              />
-                            </>
-                          ) : null}
-                          {line.quantity_change.trim().startsWith("-") &&
-                          variants.data?.find(
-                            (item) => item.id === line.variant_id
-                          )?.tracking_mode !== "serialized" ? (
-                            <div className="sm:col-span-full">
-                              <ShortageLotEditor
-                                idPrefix={`Shortage row ${index + 1}`}
-                                variantId={line.variant_id}
-                                locationId={locationId}
-                                value={line.shortage_lots}
-                                onChange={(shortage_lots) =>
-                                  setLines((current) =>
-                                    current.map((row, rowIndex) =>
-                                      rowIndex === index
-                                        ? { ...row, shortage_lots }
-                                        : row
-                                    )
-                                  )
-                                }
-                              />
-                            </div>
-                          ) : null}
-                        </div>
-                      </details>
-                      {lines.length > 1 && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() =>
+                          <HugeiconsIcon icon={MinusSignIcon} size={16} />
+                        </Button>
+                        <Input
+                          id={`quantity-${index}`}
+                          className="text-center"
+                          aria-label={`Quantity change row ${index + 1}`}
+                          placeholder="0"
+                          inputMode="decimal"
+                          value={line.quantity_change}
+                          onChange={(event) =>
                             setLines((current) =>
-                              current.filter(
-                                (_, rowIndex) => rowIndex !== index
+                              current.map((row, rowIndex) =>
+                                rowIndex === index
+                                  ? {
+                                      ...row,
+                                      quantity_change: event.target.value,
+                                      shortage_lots: [],
+                                      unit_cost: "",
+                                      supplier_lot_code: "",
+                                      supplier_id: "",
+                                      expiry_date: "",
+                                    }
+                                  : row
                               )
                             )
                           }
-                          disabled={lines.length === 1}
+                        />
+                        <Button
+                          variant="outline"
+                          size="icon"
+                          aria-label={`Increase quantity row ${index + 1}`}
+                          disabled={
+                            !!line.quantity_change &&
+                            !isQuantityString(line.quantity_change)
+                          }
+                          onClick={() =>
+                            setLines((current) =>
+                              current.map((row, rowIndex) =>
+                                rowIndex === index
+                                  ? {
+                                      ...row,
+                                      quantity_change: addQuantity(
+                                        row.quantity_change || "0",
+                                        "1"
+                                      ),
+                                      shortage_lots: [],
+                                      unit_cost: "",
+                                      supplier_lot_code: "",
+                                      supplier_id: "",
+                                      expiry_date: "",
+                                    }
+                                  : row
+                              )
+                            )
+                          }
                         >
-                          Remove
+                          <HugeiconsIcon icon={Add01Icon} size={16} />
                         </Button>
-                      )}
-                    </div>
-                  ))}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() =>
-                        setLines((current) => [...current, emptyLine()])
-                      }
-                    >
-                      <HugeiconsIcon icon={Add01Icon} size={16} />
-                      Add another line
-                    </Button>
-                    <Button
-                      type="button"
-                      onClick={prepareReview}
-                      disabled={!linesValid}
-                    >
-                      Review stock correction
-                    </Button>
+                      </ButtonGroup>
+                      <p className="text-xs text-muted-foreground">
+                        Negative removes stock; positive adds stock.
+                      </p>
+                    </Field>
+                    <details className="text-sm">
+                      <summary className="cursor-pointer py-1 font-medium">
+                        More stock details
+                      </summary>
+                      <div className="mt-4 grid gap-3">
+                        {variants.data?.find(
+                          (item) => item.id === line.variant_id
+                        )?.tracking_mode === "serialized" ? (
+                          <Field>
+                            <FieldLabel>Device</FieldLabel>
+                            <Input
+                              aria-label={`Device row ${index + 1}`}
+                              placeholder="Device (IMEI or serial)"
+                              value={line.device_id}
+                              onChange={(event) =>
+                                setLines((current) =>
+                                  current.map((row, rowIndex) =>
+                                    rowIndex === index
+                                      ? {
+                                          ...row,
+                                          device_id: event.target.value,
+                                        }
+                                      : row
+                                  )
+                                )
+                              }
+                            />
+                          </Field>
+                        ) : Number(line.quantity_change) > 0 ? (
+                          <>
+                            <Input
+                              aria-label={`Unit cost row ${index + 1}`}
+                              placeholder="Unit cost (added stock)"
+                              inputMode="decimal"
+                              value={line.unit_cost}
+                              onChange={(event) =>
+                                setLines((current) =>
+                                  current.map((row, rowIndex) =>
+                                    rowIndex === index
+                                      ? {
+                                          ...row,
+                                          unit_cost: event.target.value,
+                                        }
+                                      : row
+                                  )
+                                )
+                              }
+                            />
+                            <Input
+                              aria-label={`Supplier batch row ${index + 1}`}
+                              placeholder="Supplier batch (for extra stock)"
+                              value={line.supplier_lot_code}
+                              onChange={(event) =>
+                                setLines((current) =>
+                                  current.map((row, rowIndex) =>
+                                    rowIndex === index
+                                      ? {
+                                          ...row,
+                                          supplier_lot_code: event.target.value,
+                                        }
+                                      : row
+                                  )
+                                )
+                              }
+                            />
+                            <Input
+                              aria-label={`Expiry row ${index + 1}`}
+                              placeholder="Expiry YYYY-MM-DD"
+                              value={line.expiry_date}
+                              onChange={(event) =>
+                                setLines((current) =>
+                                  current.map((row, rowIndex) =>
+                                    rowIndex === index
+                                      ? {
+                                          ...row,
+                                          expiry_date: event.target.value,
+                                        }
+                                      : row
+                                  )
+                                )
+                              }
+                            />
+                            <Input
+                              aria-label={`Batch supplier row ${index + 1}`}
+                              placeholder="Batch supplier"
+                              value={line.supplier_id}
+                              onChange={(event) =>
+                                setLines((current) =>
+                                  current.map((row, rowIndex) =>
+                                    rowIndex === index
+                                      ? {
+                                          ...row,
+                                          supplier_id: event.target.value,
+                                        }
+                                      : row
+                                  )
+                                )
+                              }
+                            />
+                          </>
+                        ) : null}
+                        {line.quantity_change.trim().startsWith("-") &&
+                        variants.data?.find(
+                          (item) => item.id === line.variant_id
+                        )?.tracking_mode !== "serialized" ? (
+                          <div className="sm:col-span-full">
+                            <ShortageLotEditor
+                              idPrefix={`Shortage row ${index + 1}`}
+                              variantId={line.variant_id}
+                              locationId={locationId}
+                              value={line.shortage_lots}
+                              onChange={(shortage_lots) =>
+                                setLines((current) =>
+                                  current.map((row, rowIndex) =>
+                                    rowIndex === index
+                                      ? { ...row, shortage_lots }
+                                      : row
+                                  )
+                                )
+                              }
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+                    </details>
+                    {lines.length > 1 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          setLines((current) =>
+                            current.filter((_, rowIndex) => rowIndex !== index)
+                          )
+                        }
+                        disabled={lines.length === 1}
+                      >
+                        Remove
+                      </Button>
+                    )}
                   </div>
-                </section>
-              </StepPanel>
-            </StepFlow>
-          </div>
-        </SheetContent>
-      </Sheet>
+                ))}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setLines((current) => [...current, emptyLine()])
+                    }
+                  >
+                    <HugeiconsIcon icon={Add01Icon} size={16} />
+                    Add another line
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={prepareReview}
+                    disabled={!linesValid}
+                  >
+                    Review stock correction
+                  </Button>
+                </div>
+              </section>
+            </StepPanel>
+          </StepFlow>
+        </div>
+      </FormSheet>
 
       <QueryGate
         isPending={list.isPending}

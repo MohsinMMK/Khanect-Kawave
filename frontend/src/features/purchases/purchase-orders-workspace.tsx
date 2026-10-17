@@ -1,7 +1,16 @@
 import { sessionRuntime } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
-import { useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
+import { blockRetainedPosting } from "@/components/command-palette/retained-posting-guard"
+import { FormSheet } from "@/components/form-sheet"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { Link, useNavigate } from "@tanstack/react-router"
@@ -195,9 +204,9 @@ export function PurchaseOrdersWorkspace({
   const [orderSearch, setOrderSearch] = useState("")
   const [orderStatus, setOrderStatus] = useState<StatusFilter>("all")
   const [orderSort, setOrderSort] = useState("updated")
-  const [mode, setMode] = useState<
-    "list" | "planning" | "edit" | "detail" | "receive"
-  >("list")
+  const [mode, setMode] = useState<"list" | "planning" | "detail">("list")
+  // Creating, editing and receiving open over the list or order detail.
+  const [task, setTask] = useState<"edit" | "receive" | null>(null)
   const [editing, setEditing] = useState<PurchaseOrder | null>(null)
   const [lastSavedOrder, setLastSavedOrder] = useState<PurchaseOrder | null>(
     null
@@ -214,6 +223,14 @@ export function PurchaseOrdersWorkspace({
   const [supplierReference, setSupplierReference] = useState("")
   const [memo, setMemo] = useState("")
   const [lines, setLines] = useState<DraftLine[]>([blankLine()])
+  // Whose draft the order form holds: "new" for an unsaved order, or the id
+  // of the order being edited. Closing keeps it; reopening the same task
+  // continues it, and anything else starts fresh.
+  const [draftOwner, setDraftOwner] = useState<string | null>(null)
+  const [receiptGuard, setReceiptGuard] = useState<ReceiptGuard>({
+    dirty: false,
+    pending: false,
+  })
 
   const orders = useQuery({
     queryKey: keys.purchaseOrders,
@@ -328,7 +345,9 @@ export function PurchaseOrdersWorkspace({
       setSelected(order)
       setEditing(null)
       setLastSavedOrder(null)
+      setDraftOwner(null)
       setMode("detail")
+      setTask(null)
     },
     onError: async (error) => {
       if (saveFailure(error).kind === "supplier") {
@@ -346,27 +365,41 @@ export function PurchaseOrdersWorkspace({
     },
   })
 
-  useEffect(() => {
-    if (!createRequested) {
-      createHandledRef.current = false
-      return
-    }
-    if (!canRecord || createHandledRef.current) return
-    createHandledRef.current = true
+  const resetSaveMutation = saveMutation.reset
+  const startNewOrderDraft = useCallback(() => {
     setEditing(null)
     setLastSavedOrder(null)
     setSupplierId("")
     setSupplierReference("")
     setMemo("")
     setLines([blankLine()])
-    saveMutation.reset()
-    setMode("edit")
-    void navigate({
-      to: "/purchase-orders",
-      search: { create: undefined },
-      replace: true,
+    setDraftOwner("new")
+    resetSaveMutation()
+  }, [resetSaveMutation])
+
+  useEffect(() => {
+    if (!createRequested) {
+      createHandledRef.current = false
+      return
+    }
+    if (!canRecord || createHandledRef.current) return
+    let active = true
+    queueMicrotask(() => {
+      if (!active || createHandledRef.current) return
+      createHandledRef.current = true
+      // A closed new order continues where it was left.
+      if (draftOwner !== "new") startNewOrderDraft()
+      setTask("edit")
+      void navigate({
+        to: "/purchase-orders",
+        search: { create: undefined },
+        replace: true,
+      })
     })
-  }, [canRecord, createRequested, navigate, saveMutation])
+    return () => {
+      active = false
+    }
+  }, [canRecord, createRequested, draftOwner, navigate, startNewOrderDraft])
 
   if (!canWrite) {
     return (
@@ -385,16 +418,16 @@ export function PurchaseOrdersWorkspace({
   }
 
   const beginNew = () => {
-    setEditing(null)
-    setLastSavedOrder(null)
-    setSupplierId("")
-    setSupplierReference("")
-    setMemo("")
-    setLines([blankLine()])
-    saveMutation.reset()
-    setMode("edit")
+    // A closed new order continues where it was left.
+    if (draftOwner !== "new") startNewOrderDraft()
+    setTask("edit")
   }
   const beginEdit = (order: PurchaseOrder) => {
+    // Reopening the same order version continues its unsaved edits.
+    if (draftOwner === order.id && editing?.version === order.version) {
+      setTask("edit")
+      return
+    }
     setEditing(order)
     setLastSavedOrder(null)
     setSupplierId(order.supplier_id)
@@ -416,8 +449,9 @@ export function PurchaseOrdersWorkspace({
           : {}),
       }))
     )
+    setDraftOwner(order.id)
     saveMutation.reset()
-    setMode("edit")
+    setTask("edit")
   }
   const beginPlannedDraft = (suggestion: ReorderSuggestion) => {
     setEditing(null)
@@ -429,6 +463,7 @@ export function PurchaseOrdersWorkspace({
     )
     setSupplierReference("")
     setMemo(`Reorder plan · ${suggestion.sku}`)
+    setDraftOwner("new")
     setLines([
       {
         local_id: crypto.randomUUID(),
@@ -444,7 +479,7 @@ export function PurchaseOrdersWorkspace({
       },
     ])
     saveMutation.reset()
-    setMode("edit")
+    setTask("edit")
   }
   const refreshEditingVersion = async () => {
     const orderToRefresh = editing ?? lastSavedOrder
@@ -459,40 +494,6 @@ export function PurchaseOrdersWorkspace({
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <PartyCreateSheet
-        open={quickSupplierOpen}
-        onOpenChange={setQuickSupplierOpen}
-        origin="purchase"
-        kind="supplier"
-        existingParties={parties.data ?? []}
-        onSelected={setSupplierId}
-      />
-      {/* Mounted on first use; each New item starts a fresh sheet. */}
-      {newItemKey > 0 ? (
-        <AddItemSheet
-          key={newItemKey}
-          purpose="purchase"
-          open={newItemOpen}
-          onOpenChange={setNewItemOpen}
-          onSaved={({ variant }) =>
-            // Fill the first empty line, or add one for the new item.
-            setLines((current) => {
-              const empty = current.find((line) => !line.variant_id)
-              return empty
-                ? current.map((line) =>
-                    line.local_id === empty.local_id
-                      ? {
-                          ...line,
-                          variant_id: variant.id,
-                          pack_version_id: undefined,
-                        }
-                      : line
-                  )
-                : [...current, { ...blankLine(), variant_id: variant.id }]
-            })
-          }
-        />
-      ) : null}
       {mode === "list" ? (
         <WorkspaceToolbar
           title="Purchase orders"
@@ -569,27 +570,17 @@ export function PurchaseOrdersWorkspace({
           title={
             mode === "planning"
               ? "Reorder planning"
-              : mode === "edit"
-                ? editing
-                  ? `Edit ${editing.order_number}`
-                  : "New purchase order"
-                : mode === "receive"
-                  ? `Receive ${selected?.order_number ?? "order"}`
-                  : selected
-                    ? `Order ${selected.order_number}`
-                    : "Order details"
+              : selected
+                ? `Order ${selected.order_number}`
+                : "Order details"
           }
           description={
             mode === "planning"
               ? "Set stock thresholds and turn suggestions into draft supplier orders."
-              : mode === "edit"
-                ? "Choose a supplier and quantities, then save a draft or confirm the order."
-                : mode === "receive"
-                  ? "Record the quantities physically received against this order."
-                  : "Review the order, quantities still to receive, and saved receipts."
+              : "Review the order, quantities still to receive, and saved receipts."
           }
-          backLabel={mode === "receive" ? "Back to order" : "Back to orders"}
-          onBack={() => setMode(mode === "receive" ? "detail" : "list")}
+          backLabel="Back to orders"
+          onBack={() => setMode("list")}
         />
       )}
       {mode === "list" ? (
@@ -602,18 +593,6 @@ export function PurchaseOrdersWorkspace({
         >
           Confirming an order does not change stock. Receiving adds the stock
           and creates a linked purchase.{" "}
-          <Link
-            to="/purchases"
-            className="font-medium text-primary underline underline-offset-4"
-          >
-            View purchases
-          </Link>
-        </RecordPanel>
-      ) : mode === "edit" || mode === "receive" ? (
-        <RecordPanel render={<p />} variant="muted" padding="row" tone="soft">
-          {mode === "edit"
-            ? "An order is a plan. Saving or confirming it does not add stock or money owed."
-            : "Saving this receipt adds the stock and creates a linked purchase."}{" "}
           <Link
             to="/purchases"
             className="font-medium text-primary underline underline-offset-4"
@@ -646,7 +625,8 @@ export function PurchaseOrdersWorkspace({
               canRecord
                 ? (order) => {
                     setSelected(order)
-                    setMode("receive")
+                    setMode("detail")
+                    setTask("receive")
                   }
                 : undefined
             }
@@ -676,7 +656,7 @@ export function PurchaseOrdersWorkspace({
           onCancel={
             canRecord ? () => cancelMutation.mutate(selected) : undefined
           }
-          onReceive={canRecord ? () => setMode("receive") : undefined}
+          onReceive={canRecord ? () => setTask("receive") : undefined}
         />
       ) : null}
       {mode === "detail" &&
@@ -690,353 +670,442 @@ export function PurchaseOrdersWorkspace({
         />
       ) : null}
 
-      {mode === "receive" && selected ? (
-        <ReceiptFlow
-          key={`${selected.id}-${selected.version}`}
-          order={selected}
-          onPosted={(order, received) => {
-            setReceiptLabels({ orderId: order.id, counts: received })
-            setSelected(order)
-            setEditing(null)
-            setMode("detail")
-          }}
-        />
-      ) : null}
+      <FormSheet
+        open={task === "receive" && Boolean(selected)}
+        onOpenChange={(open) => {
+          if (!open && !blockRetainedPosting()) setTask(null)
+        }}
+        dirty={receiptGuard.dirty}
+        pending={receiptGuard.pending}
+        title={`Receive ${selected?.order_number ?? "order"}`}
+        description="Record the quantities physically received against this order."
+        size="xl"
+        mobileClosePlacement="header"
+        footer={null}
+      >
+        {selected ? (
+          <div className="flex flex-col gap-6">
+            <PurchaseOrderNote>
+              Saving this receipt adds the stock and creates a linked purchase.
+            </PurchaseOrderNote>
+            <ReceiptFlow
+              key={`${selected.id}-${selected.version}`}
+              order={selected}
+              onGuardChange={setReceiptGuard}
+              onPosted={(order, received) => {
+                setReceiptLabels({ orderId: order.id, counts: received })
+                setSelected(order)
+                setEditing(null)
+                setMode("detail")
+                setTask(null)
+              }}
+            />
+          </div>
+        ) : null}
+      </FormSheet>
 
-      {mode === "edit" ? (
-        <StepFlow
-          key={editing?.id ?? createKey.key}
-          pending={saveMutation.isPending}
-          steps={[
-            {
-              title: "Supplier and order lines",
-              description:
-                "Choose an active supplier and the quantities to order. IMEI or serial numbers are entered when you receive.",
-              valid: draftValid,
-              hint: "Choose a supplier and add unique items with positive quantities and costs.",
-            },
-            {
-              title: "Review purchase order",
-              description:
-                "Confirm the order or save it as a draft. Neither adds stock.",
-            },
-          ]}
-        >
-          <StepPanel step={0}>
-            {parties.error || variants.error ? (
-              <ErrorAlert
-                error={parties.error ?? variants.error}
-                title="Could not load order choices"
-                onRetry={() => {
-                  void parties.refetch()
-                  void variants.refetch()
-                }}
-                isRetrying={parties.isFetching || variants.isFetching}
-              />
-            ) : null}
-            <Field className="max-w-xl">
-              <FieldLabel htmlFor="order-supplier">Supplier</FieldLabel>
-              <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <AppSelect
-                    id="order-supplier"
-                    value={supplierId}
-                    onChange={setSupplierId}
-                    placeholder="Select supplier"
-                    options={suppliers.map((party) => ({
-                      value: party.id,
-                      label: party.display_name,
-                    }))}
-                    disabled={parties.isPending || parties.isError}
-                  />
+      <FormSheet
+        open={task === "edit"}
+        onOpenChange={(open) => {
+          if (!open) setTask(null)
+        }}
+        title={editing ? `Edit ${editing.order_number}` : "New purchase order"}
+        description="Choose a supplier and quantities, then save a draft or confirm the order."
+        size="xl"
+        pending={saveMutation.isPending}
+        mobileClosePlacement="header"
+        footer={null}
+      >
+        {/* Nested here so the quick-add sheets layer over this task. */}
+        <PartyCreateSheet
+          open={quickSupplierOpen}
+          onOpenChange={setQuickSupplierOpen}
+          origin="purchase"
+          kind="supplier"
+          existingParties={parties.data ?? []}
+          onSelected={setSupplierId}
+        />
+        {/* Mounted on first use; each New item starts a fresh sheet. */}
+        {newItemKey > 0 ? (
+          <AddItemSheet
+            key={newItemKey}
+            purpose="purchase"
+            open={newItemOpen}
+            onOpenChange={setNewItemOpen}
+            onSaved={({ variant }) =>
+              // Fill the first empty line, or add one for the new item.
+              setLines((current) => {
+                const empty = current.find((line) => !line.variant_id)
+                return empty
+                  ? current.map((line) =>
+                      line.local_id === empty.local_id
+                        ? {
+                            ...line,
+                            variant_id: variant.id,
+                            pack_version_id: undefined,
+                          }
+                        : line
+                    )
+                  : [...current, { ...blankLine(), variant_id: variant.id }]
+              })
+            }
+          />
+        ) : null}
+        <div className="flex flex-col gap-6">
+          <PurchaseOrderNote>
+            An order is a plan. Saving or confirming it does not add stock or
+            money owed.
+          </PurchaseOrderNote>
+          <StepFlow
+            key={editing?.id ?? createKey.key}
+            pending={saveMutation.isPending}
+            steps={[
+              {
+                title: "Supplier and order lines",
+                description:
+                  "Choose an active supplier and the quantities to order. IMEI or serial numbers are entered when you receive.",
+                valid: draftValid,
+                hint: "Choose a supplier and add unique items with positive quantities and costs.",
+              },
+              {
+                title: "Review purchase order",
+                description:
+                  "Confirm the order or save it as a draft. Neither adds stock.",
+              },
+            ]}
+          >
+            <StepPanel step={0}>
+              {parties.error || variants.error ? (
+                <ErrorAlert
+                  error={parties.error ?? variants.error}
+                  title="Could not load order choices"
+                  onRetry={() => {
+                    void parties.refetch()
+                    void variants.refetch()
+                  }}
+                  isRetrying={parties.isFetching || variants.isFetching}
+                />
+              ) : null}
+              <Field className="max-w-xl">
+                <FieldLabel htmlFor="order-supplier">Supplier</FieldLabel>
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <AppSelect
+                      id="order-supplier"
+                      value={supplierId}
+                      onChange={setSupplierId}
+                      placeholder="Select supplier"
+                      options={suppliers.map((party) => ({
+                        value: party.id,
+                        label: party.display_name,
+                      }))}
+                      disabled={parties.isPending || parties.isError}
+                    />
+                  </div>
+                  {canAddParty ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setQuickSupplierOpen(true)}
+                    >
+                      Add supplier
+                    </Button>
+                  ) : null}
                 </div>
-                {canAddParty ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setQuickSupplierOpen(true)}
-                  >
-                    Add supplier
-                  </Button>
-                ) : null}
-              </div>
-            </Field>
-            <div className="flex flex-col gap-3">
-              {lines.map((line, index) => {
-                const variant = variantById.get(line.variant_id)
-                return (
-                  <RecordPanel
-                    key={line.local_id}
-                    padding="default"
-                    className="grid lg:grid-cols-[minmax(0,2fr)_minmax(8rem,1fr)_minmax(8rem,1fr)_auto]"
-                    spacing="compact"
-                  >
-                    <Field>
-                      <FieldLabel htmlFor={`order-variant-${line.local_id}`}>
-                        Item {index + 1}
-                      </FieldLabel>
-                      <AppSelect
-                        id={`order-variant-${line.local_id}`}
-                        value={line.variant_id}
-                        onChange={(value) =>
-                          setLines((current) =>
-                            current.map((item) =>
-                              item.local_id === line.local_id
-                                ? {
-                                    ...item,
-                                    variant_id: value,
-                                    pack_version_id: undefined,
-                                  }
-                                : item
-                            )
-                          )
-                        }
-                        placeholder="Select item"
-                        options={activeVariants.map((item) => ({
-                          value: item.id,
-                          label: `${item.sku} · ${item.name}`,
-                        }))}
-                        disabled={variants.isPending || variants.isError}
-                      />
-                      {variant?.tracking_mode === "serialized" ? (
-                        <FieldDescription>
-                          Order whole devices. IMEI or serial numbers are
-                          entered when received.
-                        </FieldDescription>
-                      ) : variant ? (
-                        <FieldDescription>
-                          Up to four decimals
-                          {variant.base_unit_symbol
-                            ? ` · ${variant.base_unit_symbol}`
-                            : ""}
-                          .
-                        </FieldDescription>
-                      ) : null}
-                    </Field>
-                    {variant?.tracking_mode === "quantity" ? (
+              </Field>
+              <div className="flex flex-col gap-3">
+                {lines.map((line, index) => {
+                  const variant = variantById.get(line.variant_id)
+                  return (
+                    <RecordPanel
+                      key={line.local_id}
+                      padding="default"
+                      className="grid @2xl/form-sheet:grid-cols-[minmax(0,2fr)_minmax(8rem,1fr)_minmax(8rem,1fr)_auto]"
+                      spacing="compact"
+                    >
                       <Field>
-                        <FieldLabel htmlFor={`order-unit-${line.local_id}`}>
-                          Unit
+                        <FieldLabel htmlFor={`order-variant-${line.local_id}`}>
+                          Item {index + 1}
                         </FieldLabel>
                         <AppSelect
-                          id={`order-unit-${line.local_id}`}
-                          value={line.pack_version_id ?? ""}
-                          placeholder="Unit"
-                          onChange={(pack_version_id) =>
+                          id={`order-variant-${line.local_id}`}
+                          value={line.variant_id}
+                          onChange={(value) =>
                             setLines((current) =>
                               current.map((item) =>
                                 item.local_id === line.local_id
                                   ? {
                                       ...item,
-                                      ...(pack_version_id
-                                        ? { pack_version_id }
-                                        : { pack_version_id: undefined }),
+                                      variant_id: value,
+                                      pack_version_id: undefined,
                                     }
                                   : item
                               )
                             )
                           }
-                          options={[
-                            {
-                              value: "",
-                              label: variant.base_unit_symbol
-                                ? `Unit (${variant.base_unit_symbol})`
-                                : "Unit",
-                            },
-                            ...(profileByVariantId.get(variant.id)?.packs ?? [])
-                              .filter(
-                                (pack) =>
-                                  pack.is_active ||
-                                  pack.id === line.pack_version_id
+                          placeholder="Select item"
+                          options={activeVariants.map((item) => ({
+                            value: item.id,
+                            label: `${item.sku} · ${item.name}`,
+                          }))}
+                          disabled={variants.isPending || variants.isError}
+                        />
+                        {variant?.tracking_mode === "serialized" ? (
+                          <FieldDescription>
+                            Order whole devices. IMEI or serial numbers are
+                            entered when received.
+                          </FieldDescription>
+                        ) : variant ? (
+                          <FieldDescription>
+                            Up to four decimals
+                            {variant.base_unit_symbol
+                              ? ` · ${variant.base_unit_symbol}`
+                              : ""}
+                            .
+                          </FieldDescription>
+                        ) : null}
+                      </Field>
+                      {variant?.tracking_mode === "quantity" ? (
+                        <Field>
+                          <FieldLabel htmlFor={`order-unit-${line.local_id}`}>
+                            Unit
+                          </FieldLabel>
+                          <AppSelect
+                            id={`order-unit-${line.local_id}`}
+                            value={line.pack_version_id ?? ""}
+                            placeholder="Unit"
+                            onChange={(pack_version_id) =>
+                              setLines((current) =>
+                                current.map((item) =>
+                                  item.local_id === line.local_id
+                                    ? {
+                                        ...item,
+                                        ...(pack_version_id
+                                          ? { pack_version_id }
+                                          : { pack_version_id: undefined }),
+                                      }
+                                    : item
+                                )
                               )
-                              .map((pack) => ({
-                                value: pack.id,
-                                label: `${pack.name} (${pack.symbol}) · ${pack.stock_numerator}/${pack.stock_denominator}`,
-                              })),
-                          ]}
+                            }
+                            options={[
+                              {
+                                value: "",
+                                label: variant.base_unit_symbol
+                                  ? `Unit (${variant.base_unit_symbol})`
+                                  : "Unit",
+                              },
+                              ...(
+                                profileByVariantId.get(variant.id)?.packs ?? []
+                              )
+                                .filter(
+                                  (pack) =>
+                                    pack.is_active ||
+                                    pack.id === line.pack_version_id
+                                )
+                                .map((pack) => ({
+                                  value: pack.id,
+                                  label: `${pack.name} (${pack.symbol}) · ${pack.stock_numerator}/${pack.stock_denominator}`,
+                                })),
+                            ]}
+                          />
+                        </Field>
+                      ) : null}
+                      <Field>
+                        <FieldLabel htmlFor={`order-qty-${line.local_id}`}>
+                          Quantity
+                          {line.pack_version_id
+                            ? ` (${
+                                profileByVariantId
+                                  .get(variant?.id ?? "")
+                                  ?.packs.find(
+                                    (pack) => pack.id === line.pack_version_id
+                                  )?.symbol ?? "pack"
+                              })`
+                            : ""}
+                        </FieldLabel>
+                        <Input
+                          id={`order-qty-${line.local_id}`}
+                          inputMode="decimal"
+                          value={line.quantity}
+                          onChange={(event) =>
+                            setLines((current) =>
+                              current.map((item) =>
+                                item.local_id === line.local_id
+                                  ? { ...item, quantity: event.target.value }
+                                  : item
+                              )
+                            )
+                          }
                         />
                       </Field>
-                    ) : null}
-                    <Field>
-                      <FieldLabel htmlFor={`order-qty-${line.local_id}`}>
-                        Quantity
-                        {line.pack_version_id
-                          ? ` (${
-                              profileByVariantId
-                                .get(variant?.id ?? "")
-                                ?.packs.find(
-                                  (pack) => pack.id === line.pack_version_id
-                                )?.symbol ?? "pack"
-                            })`
-                          : ""}
-                      </FieldLabel>
-                      <Input
-                        id={`order-qty-${line.local_id}`}
-                        inputMode="decimal"
-                        value={line.quantity}
-                        onChange={(event) =>
-                          setLines((current) =>
-                            current.map((item) =>
-                              item.local_id === line.local_id
-                                ? { ...item, quantity: event.target.value }
-                                : item
+                      <Field>
+                        <FieldLabel htmlFor={`order-cost-${line.local_id}`}>
+                          Unit cost
+                        </FieldLabel>
+                        <Input
+                          id={`order-cost-${line.local_id}`}
+                          inputMode="decimal"
+                          value={line.unit_cost}
+                          onChange={(event) =>
+                            setLines((current) =>
+                              current.map((item) =>
+                                item.local_id === line.local_id
+                                  ? { ...item, unit_cost: event.target.value }
+                                  : item
+                              )
                             )
-                          )
-                        }
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor={`order-cost-${line.local_id}`}>
-                        Unit cost
-                      </FieldLabel>
-                      <Input
-                        id={`order-cost-${line.local_id}`}
-                        inputMode="decimal"
-                        value={line.unit_cost}
-                        onChange={(event) =>
-                          setLines((current) =>
-                            current.map((item) =>
-                              item.local_id === line.local_id
-                                ? { ...item, unit_cost: event.target.value }
-                                : item
+                          }
+                          placeholder="0.00"
+                        />
+                      </Field>
+                      {lines.length > 1 ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Remove item ${index + 1}`}
+                          onClick={() =>
+                            setLines((current) =>
+                              current.filter(
+                                (item) => item.local_id !== line.local_id
+                              )
                             )
-                          )
-                        }
-                        placeholder="0.00"
-                      />
-                    </Field>
-                    {lines.length > 1 ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Remove item ${index + 1}`}
-                        onClick={() =>
-                          setLines((current) =>
-                            current.filter(
-                              (item) => item.local_id !== line.local_id
-                            )
-                          )
-                        }
-                      >
-                        <HugeiconsIcon icon={Delete02Icon} />
-                      </Button>
-                    ) : null}
-                  </RecordPanel>
-                )
-              })}
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() =>
-                    setLines((current) => [...current, blankLine()])
-                  }
-                >
-                  Add line
-                </Button>
-                {canAddItem ? (
+                          }
+                        >
+                          <HugeiconsIcon icon={Delete02Icon} />
+                        </Button>
+                      ) : null}
+                    </RecordPanel>
+                  )
+                })}
+                <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => {
-                      setNewItemKey((value) => value + 1)
-                      setNewItemOpen(true)
-                    }}
-                  >
-                    <HugeiconsIcon
-                      icon={Add01Icon}
-                      data-icon="inline-start"
-                      aria-hidden="true"
-                    />
-                    New item
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-            <RecordPanel
-              key={editing?.id ?? "new"}
-              render={<details open={Boolean(supplierReference || memo)} />}
-              padding="row"
-              className="max-w-xl"
-            >
-              <summary className="cursor-pointer text-sm font-medium">
-                Reference and notes (optional)
-              </summary>
-              <div className="mt-4 flex flex-col gap-4">
-                <Field>
-                  <FieldLabel htmlFor="order-supplier-reference">
-                    Supplier reference
-                  </FieldLabel>
-                  <Input
-                    id="order-supplier-reference"
-                    value={supplierReference}
-                    maxLength={200}
-                    onChange={(event) =>
-                      setSupplierReference(event.target.value)
+                    onClick={() =>
+                      setLines((current) => [...current, blankLine()])
                     }
-                    placeholder="Supplier quote or order reference"
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="order-memo">Memo</FieldLabel>
-                  <Textarea
-                    id="order-memo"
-                    value={memo}
-                    maxLength={2000}
-                    onChange={(event) => setMemo(event.target.value)}
-                    placeholder="Internal purchasing note"
-                  />
-                </Field>
+                  >
+                    Add line
+                  </Button>
+                  {canAddItem ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setNewItemKey((value) => value + 1)
+                        setNewItemOpen(true)
+                      }}
+                    >
+                      <HugeiconsIcon
+                        icon={Add01Icon}
+                        data-icon="inline-start"
+                        aria-hidden="true"
+                      />
+                      New item
+                    </Button>
+                  ) : null}
+                </div>
               </div>
-            </RecordPanel>
-          </StepPanel>
-          <StepPanel step={1}>
-            <OrderReview
-              supplier={
-                suppliers.find((party) => party.id === supplierId)
-                  ?.display_name ?? "Supplier"
-              }
-              supplierReference={supplierReference}
-              memo={memo}
-              lines={lines}
-              variants={variantById}
-              total={draftTotal}
-            />
-            {saveMutation.error && currentSaveFailure ? (
-              <ErrorAlert
-                error={saveMutation.error}
-                title={currentSaveFailure.title}
-                recovery={currentSaveFailure.recovery}
-                onRetry={
-                  currentSaveFailure.kind === "version"
-                    ? () => void refreshEditingVersion()
-                    : undefined
+              <RecordPanel
+                key={editing?.id ?? "new"}
+                render={<details open={Boolean(supplierReference || memo)} />}
+                padding="row"
+                className="max-w-xl"
+              >
+                <summary className="cursor-pointer text-sm font-medium">
+                  Reference and notes (optional)
+                </summary>
+                <div className="mt-4 flex flex-col gap-4">
+                  <Field>
+                    <FieldLabel htmlFor="order-supplier-reference">
+                      Supplier reference
+                    </FieldLabel>
+                    <Input
+                      id="order-supplier-reference"
+                      value={supplierReference}
+                      maxLength={200}
+                      onChange={(event) =>
+                        setSupplierReference(event.target.value)
+                      }
+                      placeholder="Supplier quote or order reference"
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="order-memo">Memo</FieldLabel>
+                    <Textarea
+                      id="order-memo"
+                      value={memo}
+                      maxLength={2000}
+                      onChange={(event) => setMemo(event.target.value)}
+                      placeholder="Internal purchasing note"
+                    />
+                  </Field>
+                </div>
+              </RecordPanel>
+            </StepPanel>
+            <StepPanel step={1}>
+              <OrderReview
+                supplier={
+                  suppliers.find((party) => party.id === supplierId)
+                    ?.display_name ?? "Supplier"
                 }
-                retryLabel="Reload order"
+                supplierReference={supplierReference}
+                memo={memo}
+                lines={lines}
+                variants={variantById}
+                total={draftTotal}
               />
-            ) : null}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => saveMutation.mutate({ confirm: false })}
-                disabled={!draftValid || saveMutation.isPending}
-              >
-                Save draft
-              </Button>
-              <Button
-                type="button"
-                onClick={() => saveMutation.mutate({ confirm: true })}
-                disabled={!draftValid || saveMutation.isPending}
-              >
-                Confirm order
-              </Button>
-            </div>
-          </StepPanel>
-        </StepFlow>
-      ) : null}
+              {saveMutation.error && currentSaveFailure ? (
+                <ErrorAlert
+                  error={saveMutation.error}
+                  title={currentSaveFailure.title}
+                  recovery={currentSaveFailure.recovery}
+                  onRetry={
+                    currentSaveFailure.kind === "version"
+                      ? () => void refreshEditingVersion()
+                      : undefined
+                  }
+                  retryLabel="Reload order"
+                />
+              ) : null}
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => saveMutation.mutate({ confirm: false })}
+                  disabled={!draftValid || saveMutation.isPending}
+                >
+                  Save draft
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => saveMutation.mutate({ confirm: true })}
+                  disabled={!draftValid || saveMutation.isPending}
+                >
+                  Confirm order
+                </Button>
+              </div>
+            </StepPanel>
+          </StepFlow>
+        </div>
+      </FormSheet>
     </div>
+  )
+}
+
+function PurchaseOrderNote({ children }: { children: ReactNode }) {
+  return (
+    <RecordPanel render={<p />} variant="muted" padding="row" tone="soft">
+      {children}{" "}
+      <Link
+        to="/purchases"
+        className="font-medium text-primary underline underline-offset-4"
+      >
+        View purchases
+      </Link>
+    </RecordPanel>
   )
 }
 
@@ -1759,12 +1828,17 @@ function receiptDeviceCount(value: string): number {
   return Number(value)
 }
 
+type ReceiptGuard = { dirty: boolean; pending: boolean }
+
 function ReceiptFlow({
   order,
   onPosted,
+  onGuardChange,
 }: {
   order: PurchaseOrder
   onPosted: (order: PurchaseOrder, received: ReceivedCount[]) => void
+  /** Reports unsaved entries and an in-flight post so the sheet can guard closing. */
+  onGuardChange?: (guard: ReceiptGuard) => void
 }) {
   const queryClient = useQueryClient()
   const receiptKey = useIdempotencyKey("purchase-order-receipt")
@@ -1856,6 +1930,28 @@ function ReceiptFlow({
     }
   }, "0.00")
   const settlementTotal = settlementsDraftTotal(settlement, true)
+  // The cash session fills itself once cash is entered, so it never counts alone.
+  const dirty =
+    Object.values(quantities).some((value) => value.trim()) ||
+    Object.values(lotCodes).some((value) => value.trim()) ||
+    Object.values(lotExpiries).some((value) => value.trim()) ||
+    Object.values(devices).some((lineDevices) =>
+      lineDevices.some(
+        (device) =>
+          device.identifier.trim() ||
+          device.second_imei.trim() ||
+          device.manufacturer_scope.trim()
+      )
+    ) ||
+    Boolean(periodId) ||
+    Boolean(memo.trim()) ||
+    Boolean(
+      settlement.cash.trim() ||
+      settlement.card.trim() ||
+      settlement.terminal_reference.trim() ||
+      settlement.bank.trim() ||
+      settlement.on_account.trim()
+    )
   const settlementValid =
     Boolean(periodId) &&
     hasValidSettlements(settlement, true) &&
@@ -1951,6 +2047,15 @@ function ReceiptFlow({
       )
     },
   })
+
+  const posting = mutation.isPending
+  useEffect(() => {
+    onGuardChange?.({ dirty, pending: posting })
+  }, [dirty, posting, onGuardChange])
+  useEffect(
+    () => () => onGuardChange?.({ dirty: false, pending: false }),
+    [onGuardChange]
+  )
 
   return (
     <StepFlow

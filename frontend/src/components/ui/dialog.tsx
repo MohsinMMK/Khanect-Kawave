@@ -48,12 +48,55 @@ function DialogOverlay({
   )
 }
 
+/**
+ * The default variant keeps leading `DialogHeader`s and trailing
+ * `DialogFooter`s fixed and scrolls only what sits between them, so the title,
+ * actions and close button stay in view on short screens. Content that wraps
+ * its own header (for example a `<form>`) scrolls as one body.
+ */
+function DialogSections({ children }: { children: React.ReactNode }) {
+  const items = React.Children.toArray(children)
+  let bodyStart = 0
+  while (
+    bodyStart < items.length &&
+    isDialogSlot(items[bodyStart], DialogHeader)
+  )
+    bodyStart += 1
+  let bodyEnd = items.length
+  while (bodyEnd > bodyStart && isDialogSlot(items[bodyEnd - 1], DialogFooter))
+    bodyEnd -= 1
+  const body = items.slice(bodyStart, bodyEnd)
+  return (
+    <>
+      {items.slice(0, bodyStart)}
+      {body.length > 0 ? (
+        // Negative margins give focus rings room inside the scroll clip.
+        <div
+          data-slot="dialog-body"
+          className="-mx-6 -my-1 grid min-h-0 gap-6 overflow-y-auto overscroll-contain px-6 py-1"
+        >
+          {body}
+        </div>
+      ) : null}
+      {items.slice(bodyEnd)}
+    </>
+  )
+}
+
+function isDialogSlot(
+  node: React.ReactNode,
+  slot: typeof DialogHeader | typeof DialogFooter
+) {
+  return React.isValidElement(node) && node.type === slot
+}
+
 function DialogContent({
   className,
   children,
   showCloseButton = true,
   closeButtonProps,
   variant = "default",
+  size = "default",
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
@@ -68,6 +111,8 @@ function DialogContent({
     | "print-preview"
     | "label-print"
     | "command"
+  /** Width preset from DESIGN.md for the default variant. */
+  size?: "default" | "lg"
 }) {
   return (
     <DialogPortal>
@@ -75,8 +120,12 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         data-variant={variant}
+        data-size={size}
         className={cn(
-          "fixed start-1/2 top-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 rounded-4xl bg-popover p-6 text-sm text-popover-foreground shadow-xl ring-1 ring-foreground/5 duration-100 outline-none sm:max-w-md rtl:translate-x-1/2 dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "fixed start-1/2 top-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 rounded-4xl bg-popover p-6 text-sm text-popover-foreground shadow-xl ring-1 ring-foreground/5 duration-100 outline-none sm:max-w-(--dialog-width-default) rtl:translate-x-1/2 dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          variant === "default" &&
+            "flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden",
+          size === "lg" && "sm:max-w-(--dialog-width-lg)",
           variant === "workspace" &&
             "flex h-[min(44rem,calc(100dvh-2rem))] w-[calc(100vw-2rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(60rem,calc(100vw-3rem))]",
           variant === "print-preview" && "invoice-print-dialog",
@@ -86,7 +135,11 @@ function DialogContent({
         )}
         {...props}
       >
-        {children}
+        {variant === "default" ? (
+          <DialogSections>{children}</DialogSections>
+        ) : (
+          children
+        )}
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
