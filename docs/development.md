@@ -144,6 +144,7 @@ Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `
 | `KHANECT_GOOGLE_CLIENT_ID` | API (`auth/google.rs`) | unset | Google OAuth web client ID; must end in `.apps.googleusercontent.com`. Set it together with the secret and a valid `KHANECT_PUBLIC_APP_URL` to turn on Sign in with Google. Neither set: Google stays off silently. Only one set, an invalid value or a missing public URL: startup logs a warning ("Google sign-in is off: …") and Google stays off; the API still starts. A valid setup logs "Google sign-in is on". |
 | `KHANECT_GOOGLE_CLIENT_SECRET` | API (`auth/google.rs`) | unset | **Secret.** The client secret for that ID; at most 200 printable ASCII characters (as is the ID). |
 | `KHANECT_ACCESS_APPROVER_EMAIL` | API (`auth/shop_access.rs`) | unset | Where the new-shop email goes (approve link and access code, [platform spec](specs/platform.md#shop-access)). Needs working lifecycle mail. Unset or mail off: no email, startup logs "new-shop emails are off" and waiting shops are approved with `khanect-shop-access`. An invalid address is logged as a warning and treated as unset. |
+| `KHANECT_CONSOLE_OWNER_EMAIL` | API (`auth/console.rs`) | unset | The one person who may open the Console ([platform spec](specs/platform.md#console)). Unset: the Console is off for everyone. An invalid address is logged as a warning ("the Console is off: …") and treated as unset; a valid one logs "the Console is on". The address is never logged. |
 | `KHANECT_EMAIL_FROM` | API email | empty | From header; required when enabled. |
 | `KHANECT_EMAIL_OUTBOX_KEY` | API email and document delivery | unset | **Secret.** Base64 of exactly 32 bytes; seals the outbox. Required when enabled. |
 | `KHANECT_EMAIL_SPOOL_DIR` | API, `local` mode | unset | Capture directory; document emails go to `<dir>/documents`. Required for `local`. |
@@ -180,6 +181,7 @@ Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `
 | `scripts/fixtures/` | `reference-catalog.json`, `sample-catalog.csv`, `sample-parties.csv`. |
 | `scripts/tests/` | Python `unittest` regressions for CI, packaging, loaders and rehearsal guards; `rehearsal-db-integration.sh` (needs an owned server). |
 | `scripts/agents/run-worker.sh` | Runs one headless Codex/Muse/Grok worker; output under git-ignored `tmp/agent-runs/`. Workers never stage, commit or push. |
+| `.githooks/pre-commit` | Runs `vp staged` (the `staged` block in `frontend/vite.config.ts`: `vp check --fix` on staged frontend files). |
 | `.githooks/pre-push` | Runs `scripts/verify-local.sh` before each push. |
 
 | Binary (`backend/src`) | Purpose |
@@ -214,22 +216,35 @@ Rules:
 - A focused pass omits dependency audits and is not full validation. An empty comparison runs only Python checks; it is not evidence that the application passes.
 - Report the base, selected lanes, omitted checks, failures and source identity honestly. Never describe a local result as a GitHub run.
 - No mode starts the manual runtime or reads `backend/.env`.
-- Pre-push hook: enable once per clone with `git config core.hooksPath .githooks`. Skip in an emergency with `git push --no-verify`. Commits are not checked.
+- Git hooks: enable once per clone with `git config core.hooksPath .githooks`. The pre-commit hook formats, lints and type-checks staged frontend files; the pre-push hook runs normal verification. Skip with `--no-verify` or `VP_GIT_HOOKS=0`.
+- The pre-commit hook runs `vp staged --no-stash --fail-on-changes` because every worktree shares one git stash. When a fix rewrites a staged file the commit stops: review the change, stage it and commit again. The repository keeps its own `core.hooksPath`, so the Vite+ hook dispatcher (`vp hooks enable`) is not used.
+- Task cache: quick and focused runs set `KAWAVE_TASK_CACHE=1`, so the frontend lint and test steps run as the `cached:lint` and `cached:test` Vite Task tasks in `frontend/vite.config.ts`. A passing step whose tracked files, arguments and environment are unchanged replays its output instead of running. `full` and CI never use the cache. Run everything with `KAWAVE_TASK_CACHE=0 ./scripts/verify-local.sh`, inspect a replay with `pnpm exec vp run --last-details`, and clear the cache with `pnpm exec vp cache clean` in `frontend/`.
+
+Faster frontend loops while editing (in `frontend/`):
+
+```sh
+pnpm exec vp check --fix                  # format, lint and type check in one pass
+pnpm exec vp test related src/lib/api.ts  # only the tests that import a file
+pnpm exec vp test --changed               # tests touched by uncommitted changes
+```
+
+`vp check` passes when there are only warnings, so it does not replace `pnpm run lint` (`--max-warnings=0`) before finishing.
 
 ### Lane contents
 
 | Lane | Commands |
 | --- | --- |
 | backend (`backend/`) | `cargo fmt --all -- --check`; `cargo clippy --locked --all-targets -- -D warnings`; `cargo test --locked` |
-| frontend (`frontend/`) | `pnpm install --frozen-lockfile`; `pnpm run typecheck`; `pnpm run lint`; `pnpm run design:lint`; `pnpm exec vp fmt --check`; tests; `pnpm run build` |
+| frontend (`frontend/`) | `pnpm install --frozen-lockfile`; `pnpm run typecheck`; `pnpm run lint` (or `vp run cached:lint`); `pnpm run design:lint`; `pnpm exec vp fmt --check`; tests (or `vp run cached:test`); `pnpm run build` |
 | python | `python3 -m unittest discover -s scripts/tests -v` |
 | security | `cargo audit`; `pnpm audit --json` |
 
 Frontend details:
 
-- Tests run in parallel: `src/features/sell/sell-workspace.test.tsx` runs in its own process beside `vp test --run --maxWorkers=60% --exclude=<sell suite>`. Both must pass.
+- `vp test --run` runs every test file in one parallel pool. Large workflows are split into separate files (the Sell suite is `src/features/sell/sell-workspace.*.test.tsx` with shared mocks in `sell-workspace.test-mocks.tsx` and helpers in `sell-workspace.test-support.tsx`), so no file holds the run back.
+- `src/test/setup.ts` turns off user-event's typing delay (`delay: null`). Tests must wait for the state they act on: wait for a control to be enabled before clicking it (user-event silently skips disabled controls), use `findBy` for content that loads, and render signed-in screens with the role they need.
 - Parallel files share one Node process, so `src/test/setup.ts` keeps `BroadcastChannel` delivery within each test file. Async queries wait up to 10 s and tests up to 30 s.
-- `typecheck` runs `tsc --noEmit` on the app and node configs; `build` runs `tsc -b && vp build`. Keep both; neither substitutes for the other. `build` writes `frontend/dist/` and does not deploy.
+- `typecheck` runs `tsc --noEmit` on the app and node configs; `build` runs `tsc -b && vp build`. Keep both; neither substitutes for the other. `build` writes `frontend/dist/` and does not deploy. Both always run: TypeScript 7's native `tsc` reads files the task cache cannot see, so a cached `tsc` result could hide a new type error.
 - `lint` runs Vite+ Oxlint with the official `@shadcn/lint` rules and `--max-warnings=0`. Installed `src/components/ui/` primitives own their styling, so restyle/arbitrary-value/dynamic-class rules are off there. The unknown-class allowlist in `vite.config.ts` lists exact selectors only. Catalog label and invoice print keep one-line exceptions for dynamic `@page` rules.
 - `design:lint` validates root `DESIGN.md` with Google's `@google/design.md` linter (errors fail, warnings report), then `qa/check-design-tokens.ts` compares documented light/dark colours and base radius with `src/index.css`. Keep them aligned and check the UI in a browser; linters do not prove layout, keyboard use, dark mode or RTL.
 
@@ -245,9 +260,9 @@ Backend integration tests:
 
 Jobs: `plan` → `backend`, `frontend`, `python`, `security` (independent) → `integration` (matrix, after `backend`) → `verify` (always runs) → `release`.
 
-Jobs run on the two self-hosted VPS runners (`runs-on: [self-hosted, kawave-vps]`), except `frontend`, which `plan` sends to the owner's Mac runner (`kawave-mac`) while that Mac is online on the tailnet. See [operations](operations.md#ci-runner). At most two VPS jobs run at once; the rest queue.
+`plan`, `backend`, `verify` and the Linux `release` build run on the two VPS runners (`runs-on: [self-hosted, kawave-vps]`). `frontend` goes to a Mac runner (`kawave-mac`) while the Mac is online on the tailnet, otherwise to the VPS. `integration` shards and `security` take any free runner with Rust, Docker and Chrome (`kawave-docker`: both VPS runners and the owner's Mac runner), and `python` takes any free runner (`self-hosted`). See [operations](operations.md#ci-runner). At most two VPS jobs run at once; the rest queue.
 
-- `backend` and `release` build in a per-runner cargo folder outside the checkout (`~/.cache/kawave-ci/cargo-target-<runner>`), so unchanged dependencies are not recompiled. It starts from scratch weekly or above 15 GiB. `backend/build.rs` makes cargo rebuild when a migration file is added or removed, because `sqlx::migrate!` embeds both folders.
+- `backend`, `release` and a shard that compiles its own tests build in a per-runner cargo folder outside the checkout (`~/.cache/kawave-ci/cargo-target-<runner>`), so unchanged dependencies are not recompiled. It starts from scratch weekly or above 15 GiB. `backend/build.rs` makes cargo rebuild when a migration file is added or removed, because `sqlx::migrate!` embeds both folders.
 - `verify` and `frontend` end with `ci-runner.py sweep`, at most once per runner per 20 hours: old runner logs, other Node versions and unused Rust caches; pnpm store, Docker images, containers, volumes and build cache when no other job runs on that machine. Cleanup never fails a job.
 
 Gate policy (`scripts/ci-gate.py`):
@@ -273,10 +288,10 @@ Any full-fallback path overrides narrow selection; combined narrow changes selec
 
 ### Integration shards
 
-- `scripts/ci-integration-shards.json` assigns every ignored library test to exactly one shard (currently 4 shards, 297 tests). Balancing uses approximate per-test seconds from a serial Linux run; they are estimates, not measured speedups.
-- `ci-shards.py prepare` compiles locked test executables once, lists ignored tests without running them, and rejects missing, obsolete or duplicate assignments. It also rejects ignored tests in bin/integration targets and ignored doctests until explicit shard support exists. It writes the executable and its metadata (source commit, binary SHA-256, inventory) to `~/kawave-ci-handoff/<run id>` on the VPS runner instead of a GitHub artifact, because downloads from GitHub to the VPS are slower than compiling; directories older than two days are removed by the next backend job.
+- `scripts/ci-integration-shards.json` assigns every ignored library test to exactly one shard (currently 4 shards, 302 tests). Balancing uses approximate per-test seconds from a serial Linux run; they are estimates, not measured speedups.
+- `ci-shards.py prepare` compiles locked test executables once, lists ignored tests without running them, and rejects missing, obsolete or duplicate assignments. It also rejects ignored tests in bin/integration targets and ignored doctests until explicit shard support exists. It writes the executable and its metadata (source commit, binary SHA-256, inventory) to `~/kawave-ci-handoff/<run id>` on the VPS runner instead of a GitHub artifact, because downloads from GitHub to the VPS are slower than compiling; directories older than two days are removed by the next backend job. A shard on another machine (the owner's Mac runner) finds no handoff there, so it runs the same `prepare` into its own `~/kawave-ci-handoff/<run id>` once per run; later shards on that machine reuse it.
 - Each shard is a separate job, validates the handed-over executable and matrix coverage, and runs each test with `--ignored --exact <name> --test-threads=1`. Each invocation must report exactly one pass.
-- CI shards set `KHANECT_DOCUMENT_RENDERER_EXECUTABLE=/opt/google/chrome/chrome`, write renderer evidence to a per-job `runner.temp` directory and upload it per shard.
+- CI shards set `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` to `/opt/google/chrome/chrome` on Linux and to Google Chrome in `/Applications` on macOS, write renderer evidence to a per-job `runner.temp` directory and upload it per shard.
 - **Adding or renaming an ignored test requires a manifest update, or CI fails closed.** CI sharding does not authorize local concurrency.
 
 ### Release job
@@ -289,8 +304,8 @@ Any full-fallback path overrides narrow selection; combined narrow changes selec
 ## Dependency maintenance
 
 - Lockfiles and manifests are authoritative for versions.
-- Vite+ upgrade: run the [Vite+ migration procedure](https://viteplus.dev/guide/upgrade-project) (`vp migrate`) before `pnpm up --latest` so the catalog and bundled Vitest stay aligned. Remove the `minimumReleaseAgeExclude` entries in `frontend/pnpm-workspace.yaml` once pnpm's release-age policy no longer needs them.
-- Check: `pnpm exec vp toolchain vitest`, `pnpm outdated --json`, `pnpm audit --json`, `cargo update --verbose --dry-run`, `cargo audit`. Then run the verification above.
+- Vite+ upgrade: `vp upgrade` updates the global CLI; then run the [Vite+ migration procedure](https://viteplus.dev/guide/upgrade-project) (`vp migrate` in `frontend/`) before `vp update --latest` so the catalog and bundled Vitest stay aligned. Afterwards confirm the `vitest@*` override in `frontend/pnpm-workspace.yaml` equals `vp toolchain vitest` (migrate to 1.3.0 removed it instead of re-pinning) and that `node_modules/.pnpm` holds one `vitest@` version. If pnpm's release-age policy blocks a just-published Vite+ release, add temporary `minimumReleaseAgeExclude` entries and remove them once it no longer does.
+- Check: `vp toolchain`, `vp outdated`, `pnpm audit --json`, `cargo update --verbose --dry-run`, `cargo audit`. Then run the verification above.
 - The `shadcn` generator CLI is not an application dependency (its dependency chain carried an unpatched advisory). Installed components are source files; `@shadcn/lint` stays enabled. Run generator commands only on demand, after reviewing current advisories.
 - `frontend/src/styles/shadcn.css` is copied from `shadcn@4.21.0/dist/tailwind.css` (upstream SHA-256 `bc7d83425702955b4cb67cb14ede9d603f9d912376d57a2d81d661094d2a782a`), formatted with the repository formatter; `shadcn.LICENSE.md` keeps the MIT licence. Compare built CSS and review affected screens when updating it.
 - PostgreSQL development and tests stay on stable 18.6.

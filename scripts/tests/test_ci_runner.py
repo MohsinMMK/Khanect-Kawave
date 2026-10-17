@@ -147,6 +147,18 @@ class SweepTests(unittest.TestCase):
             runner.sweep(dict(self.environ, RUNNER_NAME="mac"), NOW)
         self.assertEqual(commands, [["pnpm", "store", "prune"]])
 
+    def test_personal_account_leaves_pnpm_and_docker_alone(self):
+        commands = []
+        (self.cache / "cargo-target-gone").mkdir()
+        with patch.object(runner, "running_jobs", return_value=1), \
+                patch.object(runner.shutil, "which", side_effect=lambda name: "/bin/" + name), \
+                patch.object(runner, "run_quietly", side_effect=lambda command, timeout=600: commands.append(command) or "exit 0"):
+            self.assertTrue(runner.sweep(dict(self.environ, KAWAVE_CI_PERSONAL_ACCOUNT="1",
+                                              DOCKER_HOST="unix:///var/run/docker.sock"), NOW))
+        self.assertEqual(commands, [])
+        # CI's own Rust caches are still cleaned up.
+        self.assertFalse((self.cache / "cargo-target-gone").exists())
+
     def test_cli_sweep_never_fails_a_job(self):
         env = dict(os.environ, RUNNER_NAME="", KAWAVE_CI_CACHE=str(self.cache))
         result = subprocess.run([runner.sys.executable, str(ROOT / "scripts/ci-runner.py"), "sweep"],
@@ -158,7 +170,7 @@ class SweepTests(unittest.TestCase):
 class WorkflowContractTests(unittest.TestCase):
     def test_rust_jobs_use_the_cache_and_frontend_uses_the_chosen_runner(self):
         workflow = (ROOT / ".github/workflows/verify.yml").read_text()
-        self.assertEqual(workflow.count("python3 scripts/ci-runner.py rust-target"), 2)
+        self.assertEqual(workflow.count("python3 scripts/ci-runner.py rust-target"), 3)
         self.assertIn("runs-on: ${{ fromJSON(needs.plan.outputs.frontend_runs_on) }}", workflow)
         self.assertIn("frontend_runs_on: ${{ steps.runner.outputs.frontend_runs_on }}", workflow)
         self.assertEqual(workflow.count("python3 scripts/ci-runner.py sweep"), 2)
@@ -166,6 +178,17 @@ class WorkflowContractTests(unittest.TestCase):
         # Only the plan job may read the Actions API; every other job keeps contents: read.
         self.assertEqual(workflow.count("actions: read"), 1)
         self.assertEqual(runner.MAC_LABELS, ["self-hosted", "kawave-mac"])
+
+    def test_integration_shards_run_on_any_docker_runner(self):
+        workflow = (ROOT / ".github/workflows/verify.yml").read_text()
+        integration = workflow[workflow.index("\n  integration:"):workflow.index("\n  verify:")]
+        self.assertIn("runs-on: [self-hosted, kawave-docker]", integration)
+        # A shard away from the VPS compiles the tests itself only when the handoff is missing.
+        self.assertIn('if [[ -f "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID/metadata.json" ]]', integration)
+        self.assertEqual(integration.count("if: steps.handoff.outputs.compile == 'true'"), 3)
+        self.assertIn("runner.os == 'macOS'", integration)
+        # Plan, backend, verify and the Linux release build stay on the VPS.
+        self.assertEqual(workflow.count("runs-on: [self-hosted, kawave-vps]"), 4)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ This file is temporary. The project rule is one backlog in [status](status.md#op
 
 ## 1. CI (read first)
 
-- **CI runs on self-hosted runners.** GitHub-hosted runners were blocked by a billing failure. The two VPS runners keep a Rust build cache, and the frontend lane runs on the owner's Mac while it is online (see [CI runner](operations.md#ci-runner) and [Mac runner](operations.md#mac-runner)). A full run takes about 22 minutes with the Mac, about 35 without; docs-only pushes to `main` skip it. Pushing `main` builds the release artifact; watch the run until it is green. A local `verify-local.sh` run during a CI run competes with the Mac runner for CPU and can time out frontend tests there; rerun the failed job if so.
+- **CI runs on self-hosted runners.** GitHub-hosted runners were blocked by a billing failure. The two VPS runners keep a Rust build cache, and the frontend lane runs on the owner's Mac while it is online (see [CI runner](operations.md#ci-runner) and [Mac runners](operations.md#mac-runners)). A full run takes about 22 minutes with the Mac, about 35 without; docs-only pushes to `main` skip it. Pushing `main` builds the release artifact; watch the run until it is green. A local `verify-local.sh` run during a CI run competes with the Mac runner for CPU and can time out frontend tests there; rerun the failed job if so.
 
 ## 2. Fix without owner approval
 

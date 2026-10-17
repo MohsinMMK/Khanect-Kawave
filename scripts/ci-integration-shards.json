@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 286.462,
+      "estimated_seconds": 292.462,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -298,12 +298,16 @@
         {
           "name": "live_tests_lifecycle::live::shop_waiting_without_an_approver_is_mailed_once_one_is_set",
           "estimated_seconds": 3.5
+        },
+        {
+          "name": "live_tests_console::approval_rechecks_the_owner_and_credential_inside_the_transaction",
+          "estimated_seconds": 6.0
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 285.842,
+      "estimated_seconds": 292.042,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -604,12 +608,16 @@
         {
           "name": "domain::ledger::document_snapshot::tests::number_series_concurrent_collision_rollback_and_schema_scope",
           "estimated_seconds": 2.47
+        },
+        {
+          "name": "live_tests_console::owner_reads_summary_list_and_detail_while_their_own_shop_waits",
+          "estimated_seconds": 6.2
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 284.274,
+      "estimated_seconds": 294.074,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -906,12 +914,20 @@
         {
           "name": "live_tests_lifecycle::live::approve_link_and_command_let_shops_in_and_existing_shops_stay_open",
           "estimated_seconds": 3.5
+        },
+        {
+          "name": "live_tests_console::approving_needs_step_up_and_is_recorded_once_as_command",
+          "estimated_seconds": 6.1
+        },
+        {
+          "name": "live_tests_google::console_owner_approves_a_waiting_shop_with_a_google_confirmation",
+          "estimated_seconds": 3.7
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 284.344,
+      "estimated_seconds": 292.744,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1216,6 +1232,10 @@
         {
           "name": "live_tests_lifecycle::live::signup_shop_waits_after_setup_until_the_access_code",
           "estimated_seconds": 3.5
+        },
+        {
+          "name": "live_tests_console::non_owners_and_a_switched_off_console_see_not_found_everywhere",
+          "estimated_seconds": 8.4
         }
       ]
     }

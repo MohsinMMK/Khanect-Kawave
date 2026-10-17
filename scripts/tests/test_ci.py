@@ -326,7 +326,7 @@ class ShardTests(unittest.TestCase):
         shards.validate_manifest(self.manifest, self.names)
         totals = [sum(test["estimated_seconds"] for test in shard["tests"]) for shard in self.manifest["shards"]]
         self.assertLess(max(totals) - min(totals), 3)
-        self.assertEqual(len(self.names), 297)
+        self.assertEqual(len(self.names), 302)
         shards.validate_selection(planner.classify([], trusted=True), self.manifest, self.names)
         shards.validate_selection(planner.classify([entry("backend/src/domain/catalog_media.rs")]), self.manifest, self.names)
 
@@ -403,6 +403,7 @@ class LocalCommandTests(unittest.TestCase):
             env = dict(os.environ, PATH=str(root / "bin") + os.pathsep + os.environ["PATH"],
                        CI_COMMAND_LOG=str(log), KHANECT_DOCUMENT_RENDERER_EXECUTABLE=str(renderer),
                        KHANECT_DOCUMENT_PDF_EVIDENCE_DIR=str(root / "pdf"))
+            env.pop("KAWAVE_TASK_CACHE", None)  # The caller's cache choice must not leak in.
             script = root / "scripts/verify-local.sh"
             quick = subprocess.run(["bash", str(script)], env=env, capture_output=True)
             self.assertEqual(quick.returncode, 0)
@@ -410,6 +411,12 @@ class LocalCommandTests(unittest.TestCase):
             # Quick lanes run concurrently; each lane keeps its own order.
             self.assertEqual([command for command in quick_commands if command.startswith("cargo")],
                              ["cargo fmt --all -- --check", "cargo clippy --locked --all-targets -- -D warnings", "cargo test --locked"])
+            # Quick mode lets Vite+ replay unchanged frontend scripts; full mode never does.
+            self.assertIn("pnpm exec vp run cached:lint", quick_commands)
+            self.assertIn("pnpm exec vp run cached:test", quick_commands)
+            self.assertNotIn("pnpm run lint", quick_commands)
+            self.assertNotIn("pnpm run test", quick_commands)
+            # Native tsc reads are invisible to the task cache, so these always run.
             self.assertIn("pnpm run typecheck", quick_commands)
             self.assertIn("pnpm run build", quick_commands)
             self.assertFalse(any("audit" in command or "--ignored" in command for command in quick_commands))
@@ -420,6 +427,9 @@ class LocalCommandTests(unittest.TestCase):
             self.assertRegex(full_commands[3], r"^python3 \S+/scripts/ci-shards\.py prepare --artifact-dir \S+/compiled$")
             self.assertEqual(full_commands[4:6], ["cargo audit", "cargo test --locked -- --ignored --test-threads=1"])
             self.assertIn("pnpm audit --json", full_commands)
+            self.assertIn("pnpm run lint", full_commands)
+            self.assertIn("pnpm run test", full_commands)
+            self.assertFalse(any("cached:" in command for command in full_commands))
             self.assertEqual(sum("--ignored" in command for command in full_commands), 1)
             log.unlink()
             env["CI_FAIL_COMMAND"] = "clippy --locked --all-targets -- -D warnings"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Self-hosted runner choice, persistent Rust build cache and automatic cleanup.
 
-The same commands run on the two VPS runners and on the optional Mac runner. Runner
+The same commands run on the two VPS runners and on the optional Mac runners. Runner
 choice and cleanup never fail a job: anything unclear picks the VPS or skips cleanup.
 """
 
@@ -237,6 +237,11 @@ def sweep(environ, now=None):
         return False
     current = root / f"cargo-target-{slug}"
     log(f"removed Rust caches unused for 14 days: {remove_unused_targets(root, current, now) or 'none'}")
+    if environ.get("KAWAVE_CI_PERSONAL_ACCOUNT") == "1":
+        # A runner under the owner's own account shares their pnpm store and Docker Desktop.
+        log("pnpm store and Docker left alone on a personal account")
+        write_stamp(stamp, now)
+        return True
     if shutil.which("pnpm"):
         log(f"pnpm store prune: {run_quietly(['pnpm', 'store', 'prune'])}")
     if environ.get("DOCKER_HOST") and shutil.which("docker"):

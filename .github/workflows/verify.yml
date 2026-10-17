@@ -103,8 +103,10 @@ jobs:
         continue-on-error: true
         run: python3 scripts/ci-runner.py sweep
 
+  # Jobs that need no Linux take any free runner; kawave-docker runners also have Rust, Docker
+  # and Chrome (the VPS runners and the owner's Mac runner).
   python:
-    runs-on: [self-hosted, kawave-vps]
+    runs-on: [self-hosted]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -112,7 +114,7 @@ jobs:
         run: bash scripts/ci-checks.sh python
 
   security:
-    runs-on: [self-hosted, kawave-vps]
+    runs-on: [self-hosted, kawave-docker]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -124,7 +126,7 @@ jobs:
         with:
           node-version-file: frontend/.node-version
       - name: Install dependency auditor
-        # The persistent runner keeps it in ~/.cargo/bin; compiling it takes longer than this job's limit there.
+        # Persistent runners keep it on their path; compiling it takes longer than this job's limit on the VPS.
         run: command -v cargo-audit >/dev/null || cargo install cargo-audit --locked
       - name: Audit both dependency lockfiles
         run: bash scripts/ci-checks.sh security
@@ -132,20 +134,43 @@ jobs:
   integration:
     needs: [plan, backend]
     if: needs.plan.outputs.integration == 'true'
-    runs-on: [self-hosted, kawave-vps]
+    runs-on: [self-hosted, kawave-docker]
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
-      KHANECT_DOCUMENT_RENDERER_EXECUTABLE: /opt/google/chrome/chrome
       CI_PLAN_JSON: ${{ needs.plan.outputs.plan }}
       CI_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
+      - name: Find the tests the backend job compiled
+        id: handoff
+        # The backend job hands its compiled tests over on the VPS disk. A shard on another machine
+        # compiles them there once per run, and later shards on that machine reuse them.
+        run: |
+          if [[ -f "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID/metadata.json" ]]; then
+            echo "compile=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "compile=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@1.98.1
+        if: steps.handoff.outputs.compile == 'true'
+      - name: Use this runner's Rust build cache
+        if: steps.handoff.outputs.compile == 'true'
+        run: python3 scripts/ci-runner.py rust-target
+      - name: Compile and validate the integration tests on this machine
+        if: steps.handoff.outputs.compile == 'true'
+        run: |
+          handoff="$HOME/kawave-ci-handoff"
+          mkdir -p "$handoff"
+          find "$handoff" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf {} +
+          rm -rf "$handoff/$GITHUB_RUN_ID"
+          python3 scripts/ci-shards.py prepare --artifact-dir "$handoff/$GITHUB_RUN_ID"
       - name: Run assigned exact integration tests serially
         # Per-job evidence directory: shards share one persistent runner, so /tmp would leak files between them.
         env:
+          KHANECT_DOCUMENT_RENDERER_EXECUTABLE: ${{ runner.os == 'macOS' && '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' || '/opt/google/chrome/chrome' }}
           KHANECT_DOCUMENT_PDF_EVIDENCE_DIR: ${{ runner.temp }}/kawave-pdf-evidence
         run: python3 scripts/ci-shards.py run --artifact-dir "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID" --shard "$CI_SHARD"
       - name: Preserve owned renderer evidence
