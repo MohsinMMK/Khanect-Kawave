@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test"
-import { isPublicEntry } from "./public-routes"
+import { isPublicEntry, isStandalonePublicPage } from "./public-routes"
 
 describe("isPublicEntry", () => {
   it("admits the explicit pre-auth entry paths", () => {
@@ -70,5 +70,14 @@ describe("isPublicEntry", () => {
       "/signup-other",
     ])
       expect(isPublicEntry(path)).toBe(false)
+  })
+})
+
+describe("isStandalonePublicPage", () => {
+  it("admits only the privacy and terms pages", () => {
+    expect(isStandalonePublicPage("/privacy")).toBe(true)
+    expect(isStandalonePublicPage("/terms")).toBe(true)
+    for (const path of ["/", "/login", "/privacy/", "/terms-old", "/settings"])
+      expect(isStandalonePublicPage(path)).toBe(false)
   })
 })

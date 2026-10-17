@@ -18,9 +18,11 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as InviteRouteImport } from './routes/invite'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetRouteImport } from './routes/reset'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignupRouteImport } from './routes/signup'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AppAccountingRouteImport } from './routes/_app/accounting'
 import { Route as AppAdjustmentsRouteImport } from './routes/_app/adjustments'
 import { Route as AppCatalogRouteImport } from './routes/_app/catalog'
@@ -101,6 +103,11 @@ const OnboardingRoute = OnboardingRouteImport.update({
   path: '/onboarding',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetRoute = ResetRouteImport.update({
   id: '/reset',
   path: '/reset',
@@ -114,6 +121,11 @@ const SetupRoute = SetupRouteImport.update({
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppAccountingRoute = AppAccountingRouteImport.update({
@@ -302,9 +314,11 @@ export interface FileRoutesByFullPath {
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
+  '/privacy': typeof PrivacyRoute
   '/reset': typeof ResetRoute
   '/setup': typeof SetupRoute
   '/signup': typeof SignupRoute
+  '/terms': typeof TermsRoute
   '/accounting': typeof AppAccountingRoute
   '/adjustments': typeof AppAdjustmentsRoute
   '/catalog': typeof AppCatalogRoute
@@ -350,9 +364,11 @@ export interface FileRoutesByTo {
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
+  '/privacy': typeof PrivacyRoute
   '/reset': typeof ResetRoute
   '/setup': typeof SetupRoute
   '/signup': typeof SignupRoute
+  '/terms': typeof TermsRoute
   '/accounting': typeof AppAccountingRoute
   '/adjustments': typeof AppAdjustmentsRoute
   '/catalog': typeof AppCatalogRoute
@@ -400,9 +416,11 @@ export interface FileRoutesById {
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
+  '/privacy': typeof PrivacyRoute
   '/reset': typeof ResetRoute
   '/setup': typeof SetupRoute
   '/signup': typeof SignupRoute
+  '/terms': typeof TermsRoute
   '/_app/accounting': typeof AppAccountingRoute
   '/_app/adjustments': typeof AppAdjustmentsRoute
   '/_app/catalog': typeof AppCatalogRoute
@@ -450,9 +468,11 @@ export interface FileRouteTypes {
     | '/invite'
     | '/login'
     | '/onboarding'
+    | '/privacy'
     | '/reset'
     | '/setup'
     | '/signup'
+    | '/terms'
     | '/accounting'
     | '/adjustments'
     | '/catalog'
@@ -498,9 +518,11 @@ export interface FileRouteTypes {
     | '/invite'
     | '/login'
     | '/onboarding'
+    | '/privacy'
     | '/reset'
     | '/setup'
     | '/signup'
+    | '/terms'
     | '/accounting'
     | '/adjustments'
     | '/catalog'
@@ -547,9 +569,11 @@ export interface FileRouteTypes {
     | '/invite'
     | '/login'
     | '/onboarding'
+    | '/privacy'
     | '/reset'
     | '/setup'
     | '/signup'
+    | '/terms'
     | '/_app/accounting'
     | '/_app/adjustments'
     | '/_app/catalog'
@@ -597,9 +621,11 @@ export interface RootRouteChildren {
   InviteRoute: typeof InviteRoute
   LoginRoute: typeof LoginRoute
   OnboardingRoute: typeof OnboardingRoute
+  PrivacyRoute: typeof PrivacyRoute
   ResetRoute: typeof ResetRoute
   SetupRoute: typeof SetupRoute
   SignupRoute: typeof SignupRoute
+  TermsRoute: typeof TermsRoute
   AuthGoogleDoneRoute: typeof AuthGoogleDoneRoute
   IBusinessIdInvoiceIdRoute: typeof IBusinessIdInvoiceIdRoute
   QuotesBusinessIdQuoteIdRoute: typeof QuotesBusinessIdQuoteIdRoute
@@ -670,6 +696,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OnboardingRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset': {
       id: '/reset'
       path: '/reset'
@@ -689,6 +722,13 @@ declare module '@tanstack/react-router' {
       path: '/signup'
       fullPath: '/signup'
       preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/accounting': {
@@ -1021,9 +1061,11 @@ const rootRouteChildren: RootRouteChildren = {
   InviteRoute: InviteRoute,
   LoginRoute: LoginRoute,
   OnboardingRoute: OnboardingRoute,
+  PrivacyRoute: PrivacyRoute,
   ResetRoute: ResetRoute,
   SetupRoute: SetupRoute,
   SignupRoute: SignupRoute,
+  TermsRoute: TermsRoute,
   AuthGoogleDoneRoute: AuthGoogleDoneRoute,
   IBusinessIdInvoiceIdRoute: IBusinessIdInvoiceIdRoute,
   QuotesBusinessIdQuoteIdRoute: QuotesBusinessIdQuoteIdRoute,

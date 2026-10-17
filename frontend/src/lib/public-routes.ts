@@ -27,6 +27,20 @@ const CUSTOMER_QUOTE_PATH = /^\/quotes\/[^/]+\/[^/]+\/?$/
  */
 const PUBLIC_INVOICE_PATH = /^\/i\/[^/]+\/[^/]+\/?$/
 
+/**
+ * Public reading pages that, like the signed-out landing page, bring their
+ * own header and `<main>`, so the shell adds only the skip link. They stay
+ * public when signed in.
+ */
+const STANDALONE_PUBLIC_PATHS: ReadonlySet<string> = new Set([
+  "/privacy",
+  "/terms",
+])
+
+export function isStandalonePublicPage(pathname: string): boolean {
+  return STANDALONE_PUBLIC_PATHS.has(pathname)
+}
+
 export function isPublicEntry(pathname: string): boolean {
   return (
     PUBLIC_ENTRY_PATHS.has(pathname) ||

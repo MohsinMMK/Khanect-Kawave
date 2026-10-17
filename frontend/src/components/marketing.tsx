@@ -9,6 +9,7 @@ import {
   Home01Icon,
   Invoice01Icon,
   Money01Icon,
+  Moon02Icon,
   MoreVerticalIcon,
   Package01Icon,
   Search01Icon,
@@ -18,11 +19,14 @@ import {
   ShoppingBag01Icon,
   ShoppingCart01Icon,
   SidebarLeftIcon,
+  Sun01Icon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons"
 
 import { KawaveMark } from "@/components/kawave-mark"
+import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 
 /**
  * Shared composition for the public landing page (`/` when signed out).
@@ -72,6 +76,23 @@ export function MarketingBrand() {
       <KawaveMark className="h-6 sm:h-7" />
       <span className="truncate">Khanect Kawave</span>
     </span>
+  )
+}
+
+/** Icon-only light/dark switch for the public and account headers. */
+export function MarketingThemeToggle() {
+  const { resolvedTheme, setTheme } = useTheme()
+  const dark = resolvedTheme === "dark"
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={dark ? "Light mode" : "Dark mode"}
+      onClick={() => setTheme(dark ? "light" : "dark")}
+    >
+      <HugeiconsIcon icon={dark ? Sun01Icon : Moon02Icon} aria-hidden="true" />
+    </Button>
   )
 }
 
@@ -503,6 +524,85 @@ export function MarketingCallout({
         </div>
       </div>
     </section>
+  )
+}
+
+/**
+ * Long-form reading page (privacy policy, terms): a reading-width article
+ * with its own heading block. Feature code passes sections built from
+ * `MarketingArticleSection` and plain paragraphs or `MarketingArticleList`.
+ */
+export function MarketingArticle({
+  title,
+  summary,
+  meta,
+  children,
+  footnote,
+}: {
+  title: string
+  summary: string
+  /** Quiet line under the summary, such as the last-updated date. */
+  meta: string
+  children: ReactNode
+  footnote?: ReactNode
+}) {
+  return (
+    <article
+      aria-labelledby="article-title"
+      className="mx-auto flex w-full max-w-3xl flex-col gap-10 px-4 pt-10 pb-16 sm:px-6 md:pt-16 md:pb-24"
+    >
+      <header className="flex flex-col gap-3 border-b border-border pb-8">
+        <h1
+          id="article-title"
+          className="font-heading text-3xl font-medium tracking-tight text-balance sm:text-4xl"
+        >
+          {title}
+        </h1>
+        <p className="text-base text-muted-foreground">{summary}</p>
+        <p className="text-sm text-muted-foreground">{meta}</p>
+      </header>
+      {children}
+      {footnote ? (
+        <p className="border-t border-border pt-8 text-sm text-muted-foreground [&_a]:font-medium [&_a]:text-foreground [&_a]:underline-offset-4 [&_a]:hover:underline">
+          {footnote}
+        </p>
+      ) : null}
+    </article>
+  )
+}
+
+export function MarketingArticleSection({
+  id,
+  heading,
+  children,
+}: {
+  id: string
+  heading: string
+  children: ReactNode
+}) {
+  return (
+    <section
+      aria-labelledby={`${id}-title`}
+      className="flex flex-col gap-3 text-base leading-7"
+    >
+      <h2
+        id={`${id}-title`}
+        className="font-heading text-xl font-medium tracking-tight"
+      >
+        {heading}
+      </h2>
+      {children}
+    </section>
+  )
+}
+
+export function MarketingArticleList({ items }: { items: readonly string[] }) {
+  return (
+    <ul className="flex list-disc flex-col gap-2 ps-6 marker:text-muted-foreground">
+      {items.map((item) => (
+        <li key={item}>{item}</li>
+      ))}
+    </ul>
   )
 }
 

@@ -1,16 +1,13 @@
 import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { Moon02Icon, Sun01Icon } from "@hugeicons/core-free-icons"
 
 import {
   MarketingAppPreview,
   MarketingBrand,
   MarketingHeader,
+  MarketingThemeToggle,
 } from "@/components/marketing"
-import { Button } from "@/components/ui/button"
-import { useTheme } from "@/components/theme-provider"
 import { WorkspaceTitle } from "@/components/workspace-heading"
 import {
   LANDING_PREVIEW_INVOICES,
@@ -42,8 +39,6 @@ export function AuthLayout({
 }) {
   const signIn = variant === "sign-in"
 
-  const { resolvedTheme, setTheme } = useTheme()
-
   return (
     <div className="flex min-h-svh flex-col bg-background text-foreground">
       <MarketingHeader
@@ -55,20 +50,7 @@ export function AuthLayout({
         actions={
           <>
             {navigation}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={resolvedTheme === "dark" ? "Light mode" : "Dark mode"}
-              onClick={() =>
-                setTheme(resolvedTheme === "dark" ? "light" : "dark")
-              }
-            >
-              <HugeiconsIcon
-                icon={resolvedTheme === "dark" ? Sun01Icon : Moon02Icon}
-                aria-hidden="true"
-              />
-            </Button>
+            <MarketingThemeToggle />
           </>
         }
       />

@@ -6,9 +6,7 @@ import {
   BarCode01Icon,
   CreditCardIcon,
   Globe02Icon,
-  Moon02Icon,
   PrinterIcon,
-  Sun01Icon,
 } from "@hugeicons/core-free-icons"
 
 import {
@@ -26,8 +24,8 @@ import {
   MarketingLead,
   MarketingSection,
   MarketingStrip,
+  MarketingThemeToggle,
 } from "@/components/marketing"
-import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
   Collapsible,
@@ -89,6 +87,16 @@ export function LandingPage() {
               </li>
             ))}
             <li>
+              <Link to="/privacy" className="hover:text-foreground">
+                Privacy
+              </Link>
+            </li>
+            <li>
+              <Link to="/terms" className="hover:text-foreground">
+                Terms
+              </Link>
+            </li>
+            <li>
               <Link to="/login" className="hover:text-foreground">
                 Sign in
               </Link>
@@ -101,7 +109,6 @@ export function LandingPage() {
 }
 
 function LandingHeader() {
-  const { resolvedTheme, setTheme } = useTheme()
   return (
     <MarketingHeader
       brand={
@@ -130,20 +137,7 @@ function LandingHeader() {
       }
       actions={
         <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={resolvedTheme === "dark" ? "Light mode" : "Dark mode"}
-            onClick={() =>
-              setTheme(resolvedTheme === "dark" ? "light" : "dark")
-            }
-          >
-            <HugeiconsIcon
-              icon={resolvedTheme === "dark" ? Sun01Icon : Moon02Icon}
-              aria-hidden="true"
-            />
-          </Button>
+          <MarketingThemeToggle />
           <Button
             role="link"
             nativeButton={false}

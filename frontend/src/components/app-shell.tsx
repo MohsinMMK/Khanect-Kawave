@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom"
-import { isPublicEntry } from "@/lib/public-routes"
+import { isPublicEntry, isStandalonePublicPage } from "@/lib/public-routes"
 import { BusinessSwitcher } from "@/components/business-switcher"
 import { CommandPaletteMount } from "@/components/command-palette/command-palette-mount"
 import { SessionAccessGate } from "@/components/session-access"
@@ -1958,10 +1958,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <TooltipProvider>
-      {pathname === "/" && !user && !sessionLoading ? (
+      {(pathname === "/" && !user && !sessionLoading) ||
+      isStandalonePublicPage(pathname) ? (
         // Signed-out `/` is the public landing page. It brings its own header
         // and `<main id="main">`; waiting for the session check keeps it from
-        // flashing over Home while a signed-in session is confirmed.
+        // flashing over Home while a signed-in session is confirmed. The
+        // privacy and terms pages do the same for everyone.
         <div className="min-h-svh bg-background text-foreground">
           <SkipLink />
           {children}

@@ -91,7 +91,7 @@ Signed-in sidebar (role and capability restrictions apply):
 
 Other signed-in pages: `/documents/$documentId` (shared document detail, opened from Sales, Purchasing, Money and Reports) and `/check` (Technical checks).
 
-Public pages: `/` (landing page when signed out; Home when signed in), `/login`, `/signup`, `/setup`, `/invite`, `/reset`, `/forgot-password`, `/onboarding` (owner setup wizard), `/auth/google/done` (closes the Google window after connect or confirm), `/access` (a new shop waits for approval), `/approve-shop` (the product owner's emailed approve link), `/i/$businessId/$invoiceId` (public invoice link), `/quotes/$businessId/$quoteId` (public quote approve/decline).
+Public pages: `/` (landing page when signed out; Home when signed in), `/login`, `/signup`, `/setup`, `/invite`, `/reset`, `/forgot-password`, `/onboarding` (owner setup wizard), `/auth/google/done` (closes the Google window after connect or confirm), `/access` (a new shop waits for approval), `/approve-shop` (the product owner's emailed approve link), `/privacy` and `/terms` (Kawave's privacy policy and terms, public to everyone and linked from the Google consent screen), `/i/$businessId/$invoiceId` (public invoice link), `/quotes/$businessId/$quoteId` (public quote approve/decline).
 
 ## Posting model
 

@@ -37,7 +37,7 @@ It prompts for a username and a hidden, confirmed password, runs `khanect-bootst
 
 Sign in with Google needs a Google OAuth client ([platform spec](specs/platform.md#sign-in-with-google)). One-time setup in the Google Cloud console:
 
-1. **Google Auth Platform › Branding:** app name Khanect Kawave, a support email, the logo, home page <https://kawave.khanect.com>, privacy and terms page links, authorized domain `khanect.com`.
+1. **Google Auth Platform › Branding:** app name Khanect Kawave, a support email (Google offers only the signed-in Google account or a Google Group it manages), home page <https://kawave.khanect.com>, privacy policy <https://kawave.khanect.com/privacy>, terms <https://kawave.khanect.com/terms>, authorized domain `khanect.com`, developer contacts including `connect@khanect.com`. Uploading a logo makes Google review the brand (it needs `khanect.com` verified in Google Search Console) before the logo shows.
 2. **Audience:** External.
 3. **Clients › Create client › Web application:** authorized redirect URIs `https://kawave.khanect.com/api/auth/google/callback` and, for local testing, `http://127.0.0.1:15200/api/auth/google/callback`. No JavaScript origins are needed (the browser never calls Google's scripts).
 4. Put `KHANECT_GOOGLE_CLIENT_ID` and `KHANECT_GOOGLE_CLIENT_SECRET` in the API's environment file on the VPS (root-only, mode 0600), never in Git or chat, and restart the API. `KHANECT_PUBLIC_APP_URL` is already set to the production origin, which makes the redirect URI above. Check the journal for "Google sign-in is on"; "Google sign-in is off: …" names the bad setting, and the API keeps running without Google.
