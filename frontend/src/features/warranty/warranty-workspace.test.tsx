@@ -1434,6 +1434,11 @@ describe("WarrantyWorkspace", () => {
     await screen.findByRole("button", { name: /111111111111111.*Open/ })
     await user.click(screen.getByRole("button", { name: "Record claim note" }))
     await user.click(screen.getByLabelText("Device warranty"))
+    // Search only once the picker has opened; while it is still opening the
+    // rest of the sheet ignores pointer input.
+    expect(
+      await screen.findByRole("option", { name: /BULK-IMEI-0/ })
+    ).toBeInTheDocument()
     await user.type(
       screen.getByLabelText("Search active warranties"),
       "PAGE2-TARGET-555"
@@ -1444,6 +1449,11 @@ describe("WarrantyWorkspace", () => {
           url.includes(`search=${encodeURIComponent("PAGE2-TARGET-555")}`)
         )
       ).toBe(true)
+    )
+    // Typing closed the picker. Reopen it only once it has finished closing:
+    // a closing popup ignores pointer input, which a busy run can still hit.
+    await waitFor(() =>
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
     )
     await user.click(screen.getByLabelText("Device warranty"))
     await user.click(
