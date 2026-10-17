@@ -547,7 +547,9 @@ export function TransfersWorkspace({
         </Empty>
       ) : (
         <FormSheet
-          open={draftOpen}
+          // A ?create=true open waits for locations, so a one-location shop
+          // never sees the sheet flash open and vanish.
+          open={draftOpen && locations.isSuccess}
           onOpenChange={setDraftOpen}
           title="New transfer"
           size="xl"

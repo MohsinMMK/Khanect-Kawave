@@ -376,9 +376,14 @@ describe("presentation across the phone breakpoint", () => {
       document.querySelector('[data-slot="sheet-content"]')
     ).not.toBeInTheDocument()
     expect(screen.getByLabelText("Draft note")).toHaveValue("Keep me")
+    // Closing after the resize still closes the drawer it opened in, so
+    // focus goes back to the button that opened it.
     await user.keyboard("{Escape}")
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Draft" })).toBeNull()
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Open draft" })).toHaveFocus()
     )
     await user.click(screen.getByRole("button", { name: "Open draft" }))
     await screen.findByLabelText("Draft note")

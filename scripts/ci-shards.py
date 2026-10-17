@@ -2,6 +2,7 @@
 """Validate exhaustive ignored-test partitions and run exact tests serially."""
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -103,6 +104,18 @@ def prepare(destination):
     print(f"Validated {len(names)} ignored tests, assigned exactly once across {len(manifest['shards'])} shards.")
 
 
+def prepare_once(destination):
+    """Prepare under a lock: shards on one machine compile once, never into each other's folder."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with open(destination.parent / f"{destination.name}.lock", "w", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if (destination / "metadata.json").is_file():
+            print("Another shard on this machine already compiled the tests; reusing them.")
+            return
+        shutil.rmtree(destination, ignore_errors=True)
+        prepare(destination)
+
+
 def load_artifact(directory):
     metadata = json.loads((directory / "metadata.json").read_text())
     binary = directory / "khanect-api-tests"
@@ -146,6 +159,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     build = commands.add_parser("prepare")
     build.add_argument("--artifact-dir", type=Path, required=True)
+    build_once = commands.add_parser("prepare-once")
+    build_once.add_argument("--artifact-dir", type=Path, required=True)
     run = commands.add_parser("run")
     run.add_argument("--artifact-dir", type=Path, required=True)
     run.add_argument("--shard", type=int, required=True)
@@ -154,6 +169,8 @@ def main():
     try:
         if args.command == "prepare":
             prepare(args.artifact_dir)
+        elif args.command == "prepare-once":
+            prepare_once(args.artifact_dir)
         else:
             run_shard(args.artifact_dir, args.shard, json.loads(args.plan_json))
     except (ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:

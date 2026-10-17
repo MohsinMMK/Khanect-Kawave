@@ -1,9 +1,11 @@
-import { queryOptions, useQuery } from "@tanstack/react-query"
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect } from "react"
 
 import { needsFirstPassword } from "@/features/auth/first-password"
 import { useAuth } from "@/lib/auth"
 import { stepUpBody, type StepUpProof } from "@/lib/google-sign-in"
 import { ApiRequestError, apiRequest } from "@/lib/http"
+import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
 import type { AuthUser } from "@/lib/types"
 
@@ -143,16 +145,23 @@ function summaryQuery(enabled: boolean) {
  * Keeps the waiting count fresh. `AppShell` mounts this once, so the count
  * is reread every minute and on window focus on every page, the Console
  * included, while the owner is signed in, whether or not the account menu
- * is open. It stays off, and never calls the server, for anyone else.
+ * is open. It stays off, and never calls the server, for anyone else. A 404
+ * stops the poll and rereads the session, so `identity.console` follows.
  */
 export function useConsoleSummaryPolling(enabled: boolean) {
-  useQuery({
+  const queryClient = useQueryClient()
+  const summary = useQuery({
     ...summaryQuery(enabled),
-    refetchInterval: CONSOLE_SUMMARY_REFRESH_MS,
+    refetchInterval: (query) =>
+      consoleGone(query.state.error) ? false : CONSOLE_SUMMARY_REFRESH_MS,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: (query) => !consoleGone(query.state.error),
     staleTime: 0,
   })
+  const gone = enabled && consoleGone(summary.error)
+  useEffect(() => {
+    if (gone) void queryClient.invalidateQueries({ queryKey: keys.me })
+  }, [gone, queryClient])
 }
 
 /**
@@ -165,5 +174,7 @@ export function useConsoleWaiting(enabled: boolean): number {
     staleTime: CONSOLE_SUMMARY_REFRESH_MS,
     refetchOnWindowFocus: false,
   })
-  return enabled ? (summary.data?.waiting ?? 0) : 0
+  // After a 404 the last count is stale: the Console is gone.
+  if (!enabled || consoleGone(summary.error)) return 0
+  return summary.data?.waiting ?? 0
 }

@@ -182,7 +182,7 @@ pub async fn list_shops(state: &AppState) -> Result<Vec<ShopRow>, AppError> {
 }
 
 /// A business id as stored: the canonical lowercase UUID text.
-fn canonical_business_id(raw: &str) -> Result<String, AppError> {
+pub fn canonical_business_id(raw: &str) -> Result<String, AppError> {
     match uuid::Uuid::parse_str(raw) {
         Ok(id) if id.to_string() == raw => Ok(raw.to_string()),
         _ => Err(AppError::not_found("Shop not found.")),

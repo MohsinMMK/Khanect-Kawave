@@ -485,14 +485,25 @@ async fn approving_needs_step_up_and_is_recorded_once_as_command() {
     )
     .await;
     assert!(is_not_found(status, &response), "{status} {response}");
-    let (status, _) = post(
+    let (status, response) = post(
         &router,
-        "/api/console/shops/not-a-uuid/approve",
-        serde_json::json!({"current_password": PASSWORD}),
+        &unknown,
+        serde_json::json!({"current_password": "not the password at all"}),
         &owner_cookies,
     )
     .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{response}");
+    // A malformed id is 404 before the proof is checked, wrong proof or not.
+    for password in [PASSWORD, "not the password at all"] {
+        let (status, _) = post(
+            &router,
+            "/api/console/shops/not-a-uuid/approve",
+            serde_json::json!({"current_password": password}),
+            &owner_cookies,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{password}");
+    }
 }
 
 /// A fresh password step-up for the Console owner, prepared before any lock

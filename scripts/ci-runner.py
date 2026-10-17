@@ -20,6 +20,10 @@ HOUR = 3_600
 DAY = 24 * HOUR
 MAC_LABELS = ["self-hosted", "kawave-mac"]
 VPS_LABELS = ["self-hosted", "kawave-vps"]
+# While the Mac is awake, jobs that need no Linux take any free runner, and integration shards
+# and the audit any runner with Docker and Rust (the VPS runners and the owner's Mac runner).
+ANY_LABELS = ["self-hosted"]
+DOCKER_LABELS = ["self-hosted", "kawave-docker"]
 # A Rust cache is rebuilt from scratch weekly, or sooner when it outgrows its share of disk.
 TARGET_MAX_AGE = 7 * DAY
 TARGET_MAX_BYTES = 15 * 2**30
@@ -89,11 +93,26 @@ def tailscale_status():
         return {}
 
 
+def runner_outputs(frontend_labels):
+    """A sleeping Mac can still look online to GitHub, so shared jobs reach it only while awake."""
+    awake = frontend_labels == MAC_LABELS
+    return {
+        "frontend_runs_on": frontend_labels,
+        "any_runs_on": ANY_LABELS if awake else VPS_LABELS,
+        "docker_runs_on": DOCKER_LABELS if awake else VPS_LABELS,
+    }
+
+
+def write_runner_outputs(environ, frontend_labels):
+    for key, labels in runner_outputs(frontend_labels).items():
+        append_github_file(environ, "GITHUB_OUTPUT", f"{key}=" + json.dumps(labels, separators=(",", ":")))
+
+
 def frontend_runner(environ):
     mac_host = environ.get("KAWAVE_MAC_RUNNER_HOST", "")
     labels, reason = choose_frontend_runner(mac_host, tailscale_status() if mac_host else {})
     log(f"frontend runs on {labels} ({reason})")
-    append_github_file(environ, "GITHUB_OUTPUT", "frontend_runs_on=" + json.dumps(labels, separators=(",", ":")))
+    write_runner_outputs(environ, labels)
     return labels
 
 
@@ -264,7 +283,7 @@ def main():
             frontend_runner(environ)
         except Exception as error:  # An unclear Mac state always falls back to the VPS.
             log(f"frontend stays on the VPS after {error.__class__.__name__}: {error}")
-            append_github_file(environ, "GITHUB_OUTPUT", "frontend_runs_on=" + json.dumps(VPS_LABELS, separators=(",", ":")))
+            write_runner_outputs(environ, VPS_LABELS)
     elif args.command == "rust-target":
         try:
             prepare_rust_target(environ)

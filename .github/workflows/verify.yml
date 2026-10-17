@@ -32,6 +32,8 @@ jobs:
       matrix: ${{ steps.select.outputs.matrix }}
       release: ${{ steps.select.outputs.release }}
       frontend_runs_on: ${{ steps.runner.outputs.frontend_runs_on }}
+      any_runs_on: ${{ steps.runner.outputs.any_runs_on }}
+      docker_runs_on: ${{ steps.runner.outputs.docker_runs_on }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,10 +43,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/ci-plan.py
-      - name: Choose the frontend runner
+      - name: Choose the runners
         id: runner
-        # The Mac runner takes the frontend lane while its tailnet node is online; otherwise the VPS.
-        # Leave the repository variable empty to keep every job on the VPS.
+        # While the Mac's tailnet node is online the Mac runner takes the frontend lane and shared
+        # jobs may use any free runner; otherwise everything stays on the VPS. A sleeping Mac can
+        # still look online to GitHub, so this check, not GitHub, decides. Leave the repository
+        # variable empty to keep every job on the VPS.
         env:
           KAWAVE_MAC_RUNNER_HOST: ${{ vars.KAWAVE_MAC_RUNNER_HOST }}
         run: python3 scripts/ci-runner.py frontend-runner
@@ -103,10 +107,11 @@ jobs:
         continue-on-error: true
         run: python3 scripts/ci-runner.py sweep
 
-  # Jobs that need no Linux take any free runner; kawave-docker runners also have Rust, Docker
-  # and Chrome (the VPS runners and the owner's Mac runner).
+  # Jobs that need no Linux take any free runner while the Mac is awake; kawave-docker runners
+  # also have Rust, Docker and Chrome (the VPS runners and the owner's Mac runner).
   python:
-    runs-on: [self-hosted]
+    needs: plan
+    runs-on: ${{ fromJSON(needs.plan.outputs.any_runs_on) }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -114,7 +119,8 @@ jobs:
         run: bash scripts/ci-checks.sh python
 
   security:
-    runs-on: [self-hosted, kawave-docker]
+    needs: plan
+    runs-on: ${{ fromJSON(needs.plan.outputs.docker_runs_on) }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -134,7 +140,7 @@ jobs:
   integration:
     needs: [plan, backend]
     if: needs.plan.outputs.integration == 'true'
-    runs-on: [self-hosted, kawave-docker]
+    runs-on: ${{ fromJSON(needs.plan.outputs.docker_runs_on) }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -161,12 +167,12 @@ jobs:
         run: python3 scripts/ci-runner.py rust-target
       - name: Compile and validate the integration tests on this machine
         if: steps.handoff.outputs.compile == 'true'
+        # Under a lock: two shards on one machine compile once and never into each other's folder.
         run: |
           handoff="$HOME/kawave-ci-handoff"
           mkdir -p "$handoff"
-          find "$handoff" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf {} +
-          rm -rf "$handoff/$GITHUB_RUN_ID"
-          python3 scripts/ci-shards.py prepare --artifact-dir "$handoff/$GITHUB_RUN_ID"
+          find "$handoff" -mindepth 1 -maxdepth 1 -mtime +2 ! -name "$GITHUB_RUN_ID*" -exec rm -rf {} +
+          python3 scripts/ci-shards.py prepare-once --artifact-dir "$handoff/$GITHUB_RUN_ID"
       - name: Run assigned exact integration tests serially
         # Per-job evidence directory: shards share one persistent runner, so /tmp would leak files between them.
         env:

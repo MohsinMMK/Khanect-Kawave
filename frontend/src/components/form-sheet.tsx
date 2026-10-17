@@ -111,16 +111,21 @@ export function FormSheet({
   // Drawer and Sheet are separate trees, so switching between them remounts
   // the children. An open task holds the presentation chosen when it opened,
   // so a rotate or resize across 768px never drops values or the step held
-  // inside the sheet. A kept-mounted draft holds it for as long as it stays
-  // mounted; any other task takes the current presentation when next opened.
+  // inside the sheet, and keeps it until its close transition ends, so it
+  // still animates out and returns focus. A kept-mounted draft holds it for
+  // as long as it stays mounted; any other task takes the current
+  // presentation when next opened.
   const [heldIsMobile, setHeldIsMobile] = useState<boolean | null>(null)
-  const holdPresentation = open || (keepMounted && heldIsMobile !== null)
-  if (holdPresentation && heldIsMobile === null)
-    setHeldIsMobile(viewportIsMobile)
-  else if (!holdPresentation && heldIsMobile !== null) setHeldIsMobile(null)
-  const isMobile = holdPresentation
-    ? (heldIsMobile ?? viewportIsMobile)
-    : viewportIsMobile
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open && !keepMounted) setHeldIsMobile(viewportIsMobile)
+  }
+  if (open && heldIsMobile === null) setHeldIsMobile(viewportIsMobile)
+  const isMobile = heldIsMobile ?? viewportIsMobile
+  const releasePresentation = (nextOpen: boolean) => {
+    if (!nextOpen && !keepMounted) setHeldIsMobile(null)
+  }
   // Base UI skips its starting phase when a dialog first mounts already open.
   // Layered editors mount on demand, so give the desktop root a closed frame
   // before opening it through the primitive's normal transition lifecycle.
@@ -352,7 +357,12 @@ export function FormSheet({
   return (
     <>
       {isMobile ? (
-        <Drawer open={open} onOpenChange={handleOpenChange} showSwipeHandle>
+        <Drawer
+          open={open}
+          onOpenChange={handleOpenChange}
+          onOpenChangeComplete={releasePresentation}
+          showSwipeHandle
+        >
           <DrawerContent
             printHidden={printHidden}
             keepMounted={keepMounted}
@@ -372,7 +382,11 @@ export function FormSheet({
           </DrawerContent>
         </Drawer>
       ) : (
-        <Sheet open={presentationOpen} onOpenChange={handleOpenChange}>
+        <Sheet
+          open={presentationOpen}
+          onOpenChange={handleOpenChange}
+          onOpenChangeComplete={releasePresentation}
+        >
           <SheetContent
             motion={motion}
             printHidden={printHidden}

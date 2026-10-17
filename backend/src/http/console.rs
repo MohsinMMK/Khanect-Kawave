@@ -78,6 +78,8 @@ pub async fn approve(
     body: Bytes,
 ) -> Result<Json<ApproveResponse>, AppError> {
     let owner = console::require_owner(&state, &user).await?;
+    // A malformed id is 404 before any password work.
+    console::canonical_business_id(&business_id)?;
     // Parsed after the owner check, so a signed-in stranger gets the same
     // 404 for a broken body as for a good one.
     let body: ApproveRequest = serde_json::from_slice(&body)

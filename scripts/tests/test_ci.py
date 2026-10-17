@@ -368,6 +368,22 @@ class ShardTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     shards.run_shard(Path("/unused"), 0, plan)
 
+    def test_prepare_once_reuses_a_finished_compile_and_replaces_a_half_one(self):
+        def compiled(destination):
+            destination.mkdir(parents=True)
+            (destination / "metadata.json").write_text("{}")
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "run-1"
+            target.mkdir()
+            (target / "partial").write_text("left by a failed compile")
+            with patch.object(shards, "prepare", side_effect=compiled) as preparing:
+                shards.prepare_once(target)
+                shards.prepare_once(target)
+            self.assertEqual(preparing.call_count, 1)
+            self.assertFalse((target / "partial").exists())
+            self.assertTrue((Path(directory) / "run-1.lock").exists())
+
 
 class LocalCommandTests(unittest.TestCase):
     def test_malformed_focused_plan_stops_before_any_lane(self):

@@ -35,7 +35,16 @@ class FrontendRunnerTests(unittest.TestCase):
                        PATH=directory)  # no tailscale binary on PATH
             subprocess.run([runner.sys.executable, str(ROOT / "scripts/ci-runner.py"), "frontend-runner"],
                            env=env, check=True, capture_output=True)
-            self.assertEqual(output.read_text(), 'frontend_runs_on=["self-hosted","kawave-vps"]\n')
+            self.assertEqual(output.read_text(), 'frontend_runs_on=["self-hosted","kawave-vps"]\n'
+                                                 'any_runs_on=["self-hosted","kawave-vps"]\n'
+                                                 'docker_runs_on=["self-hosted","kawave-vps"]\n')
+
+    def test_shared_jobs_reach_the_mac_only_while_it_is_awake(self):
+        awake = runner.runner_outputs(runner.MAC_LABELS)
+        self.assertEqual(awake["any_runs_on"], ["self-hosted"])
+        self.assertEqual(awake["docker_runs_on"], ["self-hosted", "kawave-docker"])
+        asleep = runner.runner_outputs(runner.VPS_LABELS)
+        self.assertEqual(asleep, {key: runner.VPS_LABELS for key in asleep})
 
 
 class RustTargetTests(unittest.TestCase):
@@ -182,7 +191,10 @@ class WorkflowContractTests(unittest.TestCase):
     def test_integration_shards_run_on_any_docker_runner(self):
         workflow = (ROOT / ".github/workflows/verify.yml").read_text()
         integration = workflow[workflow.index("\n  integration:"):workflow.index("\n  verify:")]
-        self.assertIn("runs-on: [self-hosted, kawave-docker]", integration)
+        self.assertIn("runs-on: ${{ fromJSON(needs.plan.outputs.docker_runs_on) }}", integration)
+        for job in ("python", "security"):
+            section = workflow[workflow.index(f"\n  {job}:"):]
+            self.assertIn("needs: plan", section[:200])
         # A shard away from the VPS compiles the tests itself only when the handoff is missing.
         self.assertIn('if [[ -f "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID/metadata.json" ]]', integration)
         self.assertEqual(integration.count("if: steps.handoff.outputs.compile == 'true'"), 3)

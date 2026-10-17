@@ -1353,6 +1353,35 @@ async fn console_owner_approves_a_waiting_shop_with_a_google_confirmation() {
         .await,
         1
     );
+
+    // A shop that is no longer waiting answers `approved: false` and still
+    // spends the confirmation.
+    let (_, body, flow) = begin(
+        &router,
+        "/api/auth/google/confirm",
+        serde_json::json!({}),
+        Some(&owner),
+    )
+    .await;
+    let confirmation = body["confirmation"].as_str().unwrap().to_string();
+    finish(&router, &mock, &flow.unwrap(), "9001", "owner9@gmail.com").await;
+    let (status, body) = post(
+        &router,
+        &format!("/api/console/shops/{}/approve", waiting[0]),
+        serde_json::json!({"google_confirmation": confirmation}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, serde_json::json!({"approved": false}));
+    let (status, body) = post(
+        &router,
+        &format!("/api/console/shops/{}/approve", waiting[1]),
+        serde_json::json!({"google_confirmation": confirmation}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

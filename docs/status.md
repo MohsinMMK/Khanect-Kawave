@@ -84,6 +84,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | FU-07 | More registers on `Empty` kinds; extra success next-actions; bare "Retry" labels in brand manager, Home figures and onboarding |
 | FU-08 | `useRetainedPostingGuard` callers pass inline predicates, so the guard re-registers every render |
 | CON-2 | Console phase 2: manage a shop's users (suspend, change role, resend invite) and suspend a shop from the Console (today an approved shop can be closed again only by SQL); needs an owner decision on what each action may do |
+| FU-10 | Transfers draft: while a save is unconfirmed (`draftUncertain`) the sheet is held open with only "Try again", so a retry that keeps failing leaves no way out of the sheet; compare with the other uncertain-post flows |
 | FU-09 | Plain-copy guard (`frontend/src/qa/plain-copy.test.ts`) uses `typescript/unstable/ast`; may move on a TypeScript upgrade |
 | INV-1 | Invoices/quotes deferred: full vs partial return state, draft retention/purge, staff alerts for declined quotes, customer reference in register search, recurring invoices |
 | POS-1 | Multiple eligible tills: one open till per business is enforced by `cash_sessions_one_open`; decide whether multi-till is in scope |

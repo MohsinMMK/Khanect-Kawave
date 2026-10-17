@@ -9,7 +9,7 @@ Production topology, releases, backups, managed-business upgrades, hardware and 
 | Source of truth | `main` in the private repository <https://github.com/MohsinMMK/khanect-kawave> |
 | Production URL | <https://kawave.khanect.com> (landing page at `/`, sign in at `/login`) |
 | Build artifacts | GitHub Actions → "Verify and package main" → `kawave-linux-<sha>` |
-| CI runners | Two self-hosted runners, `khanect-vps-kawave` and `khanect-vps-kawave-2` (labels `kawave-vps`, `kawave-docker`), on the same VPS, plus two optional runners on the owner's Mac: `khanect-mac-kawave` (`kawave-mac`, frontend lane) and `khanect-mac-kawave-2` (`kawave-mac`, `kawave-docker`); see [CI runner](#ci-runner) |
+| CI runners | Two self-hosted runners, `khanect-vps-kawave` and `khanect-vps-kawave-2` (labels `kawave-vps`, `kawave-docker`), on the same VPS, plus two optional runners on the owner's Mac: `khanect-mac-kawave` (`kawave-mac`, frontend lane and Python checks) and `khanect-mac-kawave-2` (`kawave-mac`, `kawave-docker`); see [CI runner](#ci-runner) |
 | Host | Existing Ubuntu VPS (SSH alias `khanect-vps`), shared with unrelated containers that release work must not touch |
 | DNS | `kawave` A record in the Hostinger-managed `khanect.com` zone; the main website stays on Hostinger shared hosting |
 | Web server | Native Caddy: automatic HTTPS, HTTP→HTTPS redirect (308), serves the release frontend, forwards `/api/*` to the API |
@@ -105,7 +105,7 @@ Every automatic deploy takes a pre-release backup, and `khanect-kawave-backup` k
 
 CI jobs run on two self-hosted runners on the VPS, `khanect-vps-kawave` (`/home/kawave-runner/actions-runner`) and `khanect-vps-kawave-2` (`/home/kawave-runner/actions-runner-2`), both labelled `self-hosted`, `kawave-vps`, `kawave-docker`. Each takes one job at a time. GitHub-hosted runners are not used. Two is the useful limit on 2 CPUs: compiles use both CPUs, while integration shards mostly wait on their databases and can run beside them. A third VPS runner would only split the same CPUs and risk memory pressure next to production.
 
-The frontend lane (types, lint, about 2,000 tests, build) takes about 2.5 minutes on the owner's Mac and about 30 on the VPS, so it runs on the Mac whenever it can (see [Mac runners](#mac-runners)). Integration shards, the audit and the Python checks also take a free Mac runner that can run them, which leaves the two VPS CPUs to the backend compile and release.
+The frontend lane (types, lint, about 2,000 tests, build) takes about 2.5 minutes on the owner's Mac and about 30 on the VPS, so it runs on the Mac whenever it can (see [Mac runners](#mac-runners)). While the Mac is online on the tailnet, integration shards, the audit and the Python checks also take a free Mac runner that can run them, which leaves the two VPS CPUs to the backend compile and release. While it is offline they stay on the VPS, because a sleeping Mac can still look online to GitHub and would hold the job.
 
 - Both run as system user `kawave-runner`: no sudo, not in the `docker` group, no access to production secrets, releases or data. Services: `actions.runner.MohsinMMK-khanect-kawave.<runner name>.service`. They share the user's Rust, Cargo, pnpm and `cargo-audit` installs.
 - Integration tests from both runners use the user's one rootless Docker (`systemctl --user` unit `docker.service`, socket `/run/user/<uid>/docker.sock`, started at boot through linger). It cannot see the system Docker containers, and its containers cannot reach host loopback services.
@@ -152,12 +152,14 @@ Two optional runners on the owner's Apple silicon Mac, each taking one job at a 
 - Rust and Cargo use their own folders inside `~/actions-runner-kawave` (`RUSTUP_HOME`, `CARGO_HOME`), so the CI toolchain step never changes the owner's default toolchain. `cargo-audit` and the Docker CLI come from the owner's path.
 - Its job-started hook keeps the Mac awake and starts Docker Desktop if needed, and fails the job if Docker is not up within two minutes. Integration tests create and remove only their own named containers.
 - `KAWAVE_CI_PERSONAL_ACCOUNT=1` makes cleanup skip the pnpm store and Docker pruning; only CI's own Rust caches, runner logs and Node versions are removed.
-- A shard here compiles the test executable once per run (the VPS handoff is not on this disk) with Chrome from `/Applications`.
+- A shard here compiles the test executable once per run (`ci-shards.py prepare-once`; the VPS handoff is not on this disk), and later shards of the same run on this Mac reuse it. Renderer tests use Chrome from `/Applications`.
+- Cargo also reads `.cargo/config.toml` from the folders above the checkout, so a `~/.cargo/config.toml` in the owner's home would apply to CI builds here; keep CI-relevant settings out of it.
 - If the Mac sleeps with a job assigned, that job waits until it wakes or GitHub gives up on the runner; rerun the failed jobs.
 
 | Task | Command (on the Mac, from the repository root) |
 | --- | --- |
 | Install or repair | `bash scripts/ci-mac-runner/install-owner.sh` (no password) |
+| Give a VPS runner the `kawave-docker` label (once per runner id) | `gh api -X POST repos/MohsinMMK/khanect-kawave/actions/runners/<id>/labels -f 'labels[]=kawave-docker'` |
 | Remove | `bash scripts/ci-mac-runner/uninstall-owner.sh` |
 | Status | `launchctl print gui/$(id -u)/com.khanect.kawave-runner-2` |
 | Restart | `launchctl kickstart -k gui/$(id -u)/com.khanect.kawave-runner-2` |

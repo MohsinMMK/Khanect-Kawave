@@ -840,6 +840,40 @@ describe("ConsoleShopDetailPage", () => {
     expect(toast.success).not.toHaveBeenCalled()
   })
 
+  it("closes and says the Console is gone when approving answers 404", async () => {
+    const user = userEvent.setup()
+    let gone = false
+    mockApi({
+      "GET /api/console/shops/b-1": () =>
+        gone
+          ? json({ error: { code: "not_found", message: "Not found." } }, 404)
+          : json(detail()),
+      "POST /api/console/shops/b-1/approve": () => {
+        gone = true
+        return json(
+          { error: { code: "not_found", message: "Not found." } },
+          404
+        )
+      },
+    })
+    renderConsole("/console/b-1")
+    await user.click(
+      await screen.findByRole("button", { name: "Approve shop" })
+    )
+    const dialog = await screen.findByRole("dialog")
+    await user.type(
+      within(dialog).getByLabelText("Your current password"),
+      "pw"
+    )
+    await user.click(
+      within(dialog).getByRole("button", { name: "Approve shop" })
+    )
+    expect(
+      await screen.findByText("The Console isn’t available")
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
   it("says so when the shop does not exist", async () => {
     mockApi({})
     renderConsole("/console/missing")

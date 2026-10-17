@@ -31,7 +31,7 @@ import {
   useConfirmsWithGoogle,
 } from "@/features/settings/step-up"
 
-import type { ConsoleShop } from "./console-api"
+import { consoleGone, consoleKeys, type ConsoleShop } from "./console-api"
 import { ownerWithEmail } from "./console-format"
 
 /**
@@ -103,6 +103,15 @@ export function ApproveShopDialog({
       await approve(proof)
       reset()
     } catch (error) {
+      if (consoleGone(error)) {
+        // A shop is never deleted, so a 404 here means the Console itself is
+        // gone. Close and reread: the page then shows it is unavailable.
+        reset()
+        onOpenChange(false)
+        void queryClient.invalidateQueries({ queryKey: consoleKeys.shops })
+        void queryClient.invalidateQueries({ queryKey: keys.me })
+        return
+      }
       if (
         error instanceof ApiRequestError &&
         error.status === 401 &&
