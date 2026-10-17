@@ -14,12 +14,19 @@ export type AuthUser = {
     context_key: string
   }
   capabilities?: string[]
-  current_business?: { business_id: string; display_name: string | null }
+  current_business?: {
+    business_id: string
+    display_name: string | null
+    /** The shop waits for the product owner's approval (`docs/specs/platform.md`, Shop access). */
+    access_pending?: boolean
+  }
   identity?: {
     kind: "managed" | "legacy"
     email: string | null
     email_verified: boolean
     display_name: string | null
+    /** How this person signs in. Older servers omit it (password only). */
+    sign_in?: { password: boolean; google: boolean }
   }
   onboarding?: { complete: boolean; managed: boolean }
 }

@@ -42,6 +42,43 @@ export const settingsProfileEn = {
   "settings.profile.passwordHelp":
     "Changing it signs you out on every device, including this one.",
   "settings.profile.changePassword": "Change password",
+  "settings.profile.setPassword": "Set a password",
+  "settings.profile.passwordNoneHelp":
+    "You sign in with Google. Set a password to sign in with your email too.",
+
+  // Google
+  "settings.profile.google": "Google",
+  "settings.profile.googleConnected": "Connected",
+  "settings.profile.googleConnectedHelp":
+    "You can sign in with Google. Disconnecting signs you out on every device.",
+  "settings.profile.googleOnlyHelp":
+    "You sign in with Google. Set a password before you disconnect it.",
+  "settings.profile.googleNotConnectedHelp":
+    "Connect Google to sign in without typing your password.",
+  "settings.profile.googleConnect": "Connect Google",
+  "settings.profile.googleDisconnect": "Disconnect",
+  "settings.profile.googleConnectDescription":
+    "Enter your password. Then choose your Google account in the small window that opens. It must use a verified email.",
+  "settings.profile.googleConnectSubmit": "Continue with Google",
+  "settings.profile.googleWaiting": "Waiting for Google…",
+  "settings.profile.googleConnectedToast": "Google connected",
+  "settings.profile.googleNotConnected": "Google not connected",
+  "settings.profile.googleDisconnectTitle": "Disconnect Google?",
+  "settings.profile.googleDisconnectDescription":
+    "You will sign in with your password only. This signs you out on every device, including this one.",
+  "settings.profile.googleDisconnecting": "Disconnecting…",
+  "settings.profile.googleDisconnectedToast":
+    "Google disconnected. Sign in with your password.",
+  "settings.profile.googleNotDisconnected": "Google not disconnected",
+  "settings.profile.googleCancel": "Cancel",
+
+  // Confirm with Google, for people with no password
+  "settings.profile.stepUp.title": "Confirm with Google",
+  "settings.profile.stepUp.description":
+    "When you continue, a small Google window opens to check it’s you.",
+  "settings.profile.stepUp.googleRefused":
+    "The Google check didn’t go through. Try again.",
+  "settings.profile.stepUp.googleCancelled": "The Google check was cancelled.",
 
   // Change password dialog
   "settings.profile.passwordDialog.description":
@@ -168,6 +205,41 @@ export const settingsProfileAr: Record<keyof typeof settingsProfileEn, string> =
     "settings.profile.passwordHelp":
       "تغييرها يسجّل خروجك من كل الأجهزة، ومنها هذا الجهاز.",
     "settings.profile.changePassword": "تغيير كلمة المرور",
+    "settings.profile.setPassword": "تعيين كلمة مرور",
+    "settings.profile.passwordNoneHelp":
+      "تسجّل الدخول عبر Google. عيّن كلمة مرور لتسجّل الدخول ببريدك الإلكتروني أيضًا.",
+
+    "settings.profile.google": "Google",
+    "settings.profile.googleConnected": "مربوط",
+    "settings.profile.googleConnectedHelp":
+      "يمكنك تسجيل الدخول عبر Google. إلغاء الربط يسجّل خروجك من كل الأجهزة.",
+    "settings.profile.googleOnlyHelp":
+      "تسجّل الدخول عبر Google. عيّن كلمة مرور قبل إلغاء الربط.",
+    "settings.profile.googleNotConnectedHelp":
+      "اربط Google لتسجّل الدخول دون كتابة كلمة المرور.",
+    "settings.profile.googleConnect": "ربط Google",
+    "settings.profile.googleDisconnect": "إلغاء الربط",
+    "settings.profile.googleConnectDescription":
+      "أدخل كلمة المرور. ثم اختر حساب Google في النافذة الصغيرة التي تفتح. يجب أن يكون بريده الإلكتروني موثّقًا.",
+    "settings.profile.googleConnectSubmit": "المتابعة عبر Google",
+    "settings.profile.googleWaiting": "بانتظار Google…",
+    "settings.profile.googleConnectedToast": "تم ربط Google",
+    "settings.profile.googleNotConnected": "لم يتم ربط Google",
+    "settings.profile.googleDisconnectTitle": "إلغاء ربط Google؟",
+    "settings.profile.googleDisconnectDescription":
+      "ستسجّل الدخول بكلمة المرور فقط. سيُسجَّل خروجك من كل الأجهزة، ومنها هذا الجهاز.",
+    "settings.profile.googleDisconnecting": "جارٍ إلغاء الربط…",
+    "settings.profile.googleDisconnectedToast":
+      "تم إلغاء ربط Google. سجّل الدخول بكلمة المرور.",
+    "settings.profile.googleNotDisconnected": "لم يتم إلغاء ربط Google",
+    "settings.profile.googleCancel": "إلغاء",
+
+    "settings.profile.stepUp.title": "التأكيد عبر Google",
+    "settings.profile.stepUp.description":
+      "عند المتابعة، تفتح نافذة Google صغيرة للتحقق من هويتك.",
+    "settings.profile.stepUp.googleRefused":
+      "لم ينجح التحقق عبر Google. حاول مرة أخرى.",
+    "settings.profile.stepUp.googleCancelled": "تم إلغاء التحقق عبر Google.",
 
     "settings.profile.passwordDialog.description":
       "سيُسجَّل خروجك من كل الأجهزة، ومنها هذا الجهاز. ثم سجّل الدخول مجددًا بكلمة المرور الجديدة.",

@@ -204,7 +204,7 @@ describe("AccountingWorkspace", () => {
       await screen.findByRole("heading", { name: "Accounting periods" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("heading", { name: "New period" })
+      screen.getByRole("heading", { name: "Open books" })
     ).toBeInTheDocument()
     expect(screen.getByLabelText("Name")).toBeInTheDocument()
   })
@@ -221,14 +221,17 @@ describe("AccountingWorkspace", () => {
     )
     const user = userEvent.setup()
     renderAccounting(true)
-    await user.type(await screen.findByLabelText("Name"), "February")
+    const nameInput = await screen.findByLabelText("Name")
+    await waitFor(() => expect(nameInput).not.toHaveValue(""))
+    await user.clear(nameInput)
+    await user.type(nameInput, "February")
     fireEvent.change(screen.getByLabelText("Starts"), {
       target: { value: "2026-02-01" },
     })
     fireEvent.change(screen.getByLabelText("Ends"), {
       target: { value: "2026-02-28" },
     })
-    await user.click(screen.getByRole("button", { name: "Open period" }))
+    await user.click(screen.getByRole("button", { name: "Open the books" }))
     const back = screen.getByRole("button", {
       name: "Back to accounting actions",
     })
@@ -236,7 +239,7 @@ describe("AccountingWorkspace", () => {
     expect(screen.getByLabelText("Name")).toBeDisabled()
     await user.click(back)
     expect(
-      screen.getByRole("heading", { name: "New period" })
+      screen.getByRole("heading", { name: "Open books" })
     ).toBeInTheDocument()
     if (!resolveCreate) throw new Error("Period response resolver missing")
     resolveCreate(

@@ -98,7 +98,7 @@ impl AppError {
         Self::new(
             StatusCode::CONFLICT,
             "period_closed",
-            "There is no open accounting period for this date. Ask the owner or accountant to open one.",
+            "The books are not open for this date. Ask the owner or accountant to open them.",
         )
     }
 

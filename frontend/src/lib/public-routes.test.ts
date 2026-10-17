@@ -10,6 +10,8 @@ describe("isPublicEntry", () => {
       "/invite",
       "/reset",
       "/forgot-password",
+      "/access",
+      "/approve-shop",
     ])
       expect(isPublicEntry(path)).toBe(true)
   })

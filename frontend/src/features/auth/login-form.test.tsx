@@ -21,6 +21,7 @@ import {
   shellOnboardingRedirect,
 } from "@/features/onboarding/onboarding-access"
 import { AuthProvider } from "@/lib/auth"
+import { googleNavigation, type GoogleResultCode } from "@/lib/google-sign-in"
 import { keys } from "@/lib/query-keys"
 import { readCurrentSession } from "@/lib/session-api"
 import { sessionRuntime } from "@/lib/session-runtime"
@@ -31,11 +32,12 @@ import { LoginForm } from "./login-form"
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   resetOnboardingCompletionForTests()
   sessionRuntime.adopt(null, true)
 })
 
-function renderLogin() {
+function renderLogin(googleResult?: GoogleResultCode) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -51,7 +53,7 @@ function renderLogin() {
   const loginRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/login",
-    component: LoginForm,
+    component: () => <LoginForm googleResult={googleResult} />,
   })
   const homeRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -328,6 +330,91 @@ describe("LoginForm", () => {
       screen.getByRole("button", { name: "About email or username" })
     ).toBeInTheDocument()
     expect(screen.queryByLabelText("Username")).not.toBeInTheDocument()
+  })
+})
+
+describe("LoginForm with Google", () => {
+  function stubLoginApi(googleSignIn: boolean) {
+    const fetch = vi.fn(async (input: string, _init?: RequestInit) => {
+      if (input.includes("/api/auth/lifecycle-status"))
+        return new Response(
+          JSON.stringify({
+            registration_enabled: true,
+            email_configured: true,
+            signup_open: true,
+            google_sign_in: googleSignIn,
+            google_signup_open: googleSignIn,
+          }),
+          { status: 200 }
+        )
+      if (input.includes("/api/auth/google/start"))
+        return new Response(
+          JSON.stringify({
+            authorization_url: "https://accounts.google.test/o/oauth2/auth",
+          }),
+          { status: 200 }
+        )
+      return new Response("", { status: 401 })
+    })
+    vi.stubGlobal("fetch", fetch)
+    return fetch
+  }
+
+  it("offers Continue with Google when the server has Google sign-in on", async () => {
+    const assign = vi
+      .spyOn(googleNavigation, "assign")
+      .mockImplementation(() => undefined)
+    const fetch = stubLoginApi(true)
+    const user = userEvent.setup()
+    renderLogin()
+    await user.click(
+      await screen.findByRole("button", { name: "Continue with Google" })
+    )
+    await waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(
+        "https://accounts.google.test/o/oauth2/auth"
+      )
+    )
+    const start = fetch.mock.calls.filter(([path]) =>
+      path.includes("/api/auth/google/start")
+    )
+    expect(start).toHaveLength(1)
+    expect(start[0][1]).toMatchObject({ method: "POST" })
+    expect(JSON.parse(start[0][1]?.body as string)).toEqual({
+      purpose: "sign_in",
+    })
+  })
+
+  it("has no Google button when Google sign-in is off", async () => {
+    const fetch = stubLoginApi(false)
+    renderLogin()
+    await screen.findByLabelText("Email or username")
+    await waitFor(() =>
+      expect(
+        fetch.mock.calls.some(([path]) =>
+          path.includes("/api/auth/lifecycle-status")
+        )
+      ).toBe(true)
+    )
+    expect(
+      screen.queryByRole("button", { name: "Continue with Google" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows the Google result the sign-in page came back with", async () => {
+    stubLoginApi(true)
+    renderLogin("link_required")
+    expect(
+      await screen.findByText("Sign in with your password first")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "This email already has an account or a sign-up waiting. Finish it with your password or email link, then connect Google in Profile."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Try again" })
+    ).not.toBeInTheDocument()
   })
 })
 

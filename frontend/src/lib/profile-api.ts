@@ -1,5 +1,6 @@
 import type { AppearanceLanguage } from "./appearance"
 import type { BusinessRole } from "./business-access"
+import { stepUpBody, type StepUpProof } from "./google-sign-in"
 import { apiRequest } from "./http"
 import type { Translate } from "./i18n/i18n"
 import { QATAR_ZONE } from "./qatar"
@@ -31,6 +32,8 @@ export type MyBusiness = {
   business_id: string
   display_name: string | null
   role: BusinessRole
+  /** Waiting for approval (Shop access). Older servers omit it. */
+  access_pending?: boolean
 }
 
 export type MyBusinessList = { businesses: MyBusiness[] }
@@ -151,13 +154,13 @@ export type LeaveShopResult = {
   membership_version: number
 }
 
-/** Leaves the current shop (`POST /api/business/leave`) with a password check. */
+/** Leaves the current shop (`POST /api/business/leave`) behind a step-up. */
 export function leaveCurrentShop(
   command: LeaveShopCommand,
-  currentPassword: string
+  proof: StepUpProof
 ): Promise<LeaveShopResult> {
   return apiRequest<LeaveShopResult>("POST", "/api/business/leave", {
-    body: { ...command, current_password: currentPassword },
+    body: { ...command, ...stepUpBody(proof) },
   })
 }
 

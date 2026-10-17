@@ -5,6 +5,8 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router"
 import { AuthLayout } from "@/components/auth-layout"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { needsFirstPassword } from "@/features/auth/first-password"
+import { waitingForAccess } from "@/features/auth/shop-access"
 import {
   clearOnboardingCompletionHandoff,
   onboardingGate,
@@ -32,7 +34,10 @@ export const Route = createFileRoute("/onboarding")({
       queryFn: readCurrentSession,
       staleTime: 0,
     })
+    if (needsFirstPassword(user)) throw redirect({ to: "/create-password" })
     const destination = onboardingGate(user, search)
+    if (destination === "/" && waitingForAccess(user))
+      throw redirect({ to: "/access" })
     if (destination) throw redirect({ to: destination })
   },
   component: OnboardingPage,

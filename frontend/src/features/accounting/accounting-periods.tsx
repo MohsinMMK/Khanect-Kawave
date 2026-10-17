@@ -30,6 +30,8 @@ import {
 } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 
+import { suggestedPeriod } from "./suggested-period"
+
 export function PeriodsPanel({
   initialCreating = false,
   onBusyChange,
@@ -42,9 +44,14 @@ export function PeriodsPanel({
   const queryClient = useQueryClient()
   const periods = useQuery({ queryKey: keys.periods, queryFn: fetchPeriods })
   const [creating, setCreating] = useState(initialCreating)
-  const [name, setName] = useState("")
-  const [start, setStart] = useState("")
-  const [end, setEnd] = useState("")
+  // Untouched fields show the suggested year; typing replaces it.
+  const [nameInput, setName] = useState<string | null>(null)
+  const [startInput, setStart] = useState<string | null>(null)
+  const [endInput, setEnd] = useState<string | null>(null)
+  const suggestion = suggestedPeriod(periods.data)
+  const name = nameInput ?? suggestion.name
+  const start = startInput ?? suggestion.start
+  const end = endInput ?? suggestion.end
   const [createPending, setCreatePending] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const [closeTarget, setCloseTarget] = useState<{
@@ -84,14 +91,13 @@ export function PeriodsPanel({
       await businessAction(() =>
         createPeriod({ name: trimmedName, starts_on: start, ends_on: end })
       )
-      toast.success("Period opened")
-      setName("")
-      setStart("")
-      setEnd("")
+      toast.success(`Books opened for ${trimmedName}`)
+      // Refresh before closing so the next suggestion skips the new period.
+      await queryClient.invalidateQueries({ queryKey: keys.periods })
+      setName(null)
+      setStart(null)
+      setEnd(null)
       setCreating(false)
-      void queryClient.invalidateQueries({
-        queryKey: keys.periods,
-      })
     } catch (cause) {
       setCreateError(errorMessage(cause))
     } finally {
@@ -99,13 +105,13 @@ export function PeriodsPanel({
     }
   }
 
-  async function submitClose(id: string) {
+  async function submitClose(id: string, periodName: string) {
     if (closePending) return
     setCloseError(null)
     setClosePending(true)
     try {
       await businessAction(() => closePeriod(id))
-      toast.success("Period closed")
+      toast.success(`Books closed for ${periodName}`)
       setCloseTarget(null)
       void queryClient.invalidateQueries({
         queryKey: keys.periods,
@@ -117,14 +123,14 @@ export function PeriodsPanel({
     }
   }
 
-  async function submitReopen(id: string) {
+  async function submitReopen(id: string, periodName: string) {
     if (busy) return
     setReopenError(null)
     setReopenErrorId(null)
     setReopenId(id)
     try {
       await businessAction(() => reopenPeriod(id))
-      toast.success("Period reopened")
+      toast.success(`Books reopened for ${periodName}`)
       void queryClient.invalidateQueries({
         queryKey: keys.periods,
       })
@@ -138,6 +144,12 @@ export function PeriodsPanel({
 
   return (
     <div className="flex flex-col gap-4">
+      <p className="max-w-prose text-sm text-muted-foreground">
+        An accounting period is the dates your books are open for. Sales,
+        purchases and payments can only be saved on dates inside open books.
+        Close a period once its records are checked, so nothing in it changes.
+        You can reopen it later.
+      </p>
       {!creating ? (
         <div className="flex justify-end">
           <Button
@@ -145,17 +157,18 @@ export function PeriodsPanel({
             disabled={busy}
             onClick={() => setCreating(true)}
           >
-            New period
+            Open books
           </Button>
         </div>
       ) : null}
 
       {creating ? (
-        <section aria-label="New period" className="grid gap-3 sm:grid-cols-3">
+        <section aria-label="Open books" className="grid gap-3 sm:grid-cols-3">
           <header className="flex flex-col gap-1 sm:col-span-full">
-            <SectionTitle>New period</SectionTitle>
+            <SectionTitle>Open books</SectionTitle>
             <p className="text-sm text-muted-foreground">
-              Choose a date range that does not overlap an existing period.
+              Most shops open one calendar year at a time. The dates can't
+              overlap books you already opened.
             </p>
           </header>
           <Field>
@@ -213,7 +226,7 @@ export function PeriodsPanel({
               disabled={busy}
               onClick={() => void submitCreate()}
             >
-              {createPending ? "Opening…" : "Open period"}
+              {createPending ? "Opening…" : "Open the books"}
             </Button>
             <Button
               type="button"
@@ -234,8 +247,8 @@ export function PeriodsPanel({
         <QueryGate isPending={periods.isPending} error={periods.error}>
           <RecordsTable
             rows={periods.data ?? []}
-            emptyTitle="No periods"
-            emptyDescription="Open a period before posting."
+            emptyTitle="No books open yet"
+            emptyDescription="Open the books before saving sales."
             columns={[
               { id: "name", header: "Name", cell: (row) => row.name },
               {
@@ -279,11 +292,12 @@ export function PeriodsPanel({
                           <AlertDialogContent>
                             <AlertDialogHeader>
                               <AlertDialogTitle>
-                                Close {row.name}?
+                                Close the books for {row.name}?
                               </AlertDialogTitle>
                               <AlertDialogDescription>
-                                Closed periods block posting. You can reopen
-                                later from this list.
+                                Nothing dated inside {row.name} can be saved or
+                                changed while its books are closed. You can
+                                reopen them later from this list.
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             {closeError && closeTarget?.id === row.id ? (
@@ -300,11 +314,13 @@ export function PeriodsPanel({
                               </AlertDialogCancel>
                               <AlertDialogAction
                                 disabled={closePending}
-                                onClick={() => void submitClose(row.id)}
+                                onClick={() =>
+                                  void submitClose(row.id, row.name)
+                                }
                               >
                                 {closePending && closeTarget?.id === row.id
                                   ? "Closing…"
-                                  : "Close period"}
+                                  : "Close the books"}
                               </AlertDialogAction>
                             </AlertDialogFooter>
                           </AlertDialogContent>
@@ -314,7 +330,7 @@ export function PeriodsPanel({
                           size="sm"
                           variant="outline"
                           disabled={busy}
-                          onClick={() => void submitReopen(row.id)}
+                          onClick={() => void submitReopen(row.id, row.name)}
                         >
                           {reopenId === row.id ? "Reopening…" : "Reopen"}
                         </Button>

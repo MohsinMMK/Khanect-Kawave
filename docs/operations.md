@@ -14,7 +14,7 @@ Production topology, releases, backups, managed-business upgrades, hardware and 
 | DNS | `kawave` A record in the Hostinger-managed `khanect.com` zone; the main website stays on Hostinger shared hosting |
 | Web server | Native Caddy: automatic HTTPS, HTTP→HTTPS redirect (308), serves the release frontend, forwards `/api/*` to the API |
 | API | `khanect-kawave-api.service` (systemd) on `127.0.0.1:18110`, running as system user `kawave` (no login shell, no sudo, not in the Docker group). Limits: 1 CPU, 768 MB. |
-| API settings | `COOKIE_SECURE=true`; `ALLOWED_ORIGINS=https://kawave.khanect.com`; `KHANECT_PUBLIC_APP_URL` set; registration, email and document delivery closed |
+| API settings | `COOKIE_SECURE=true`; `ALLOWED_ORIGINS=https://kawave.khanect.com`; `KHANECT_PUBLIC_APP_URL` set; registration, email and document delivery closed; Google sign-in on only once its client ID and secret are set ([Google sign-in](#google-sign-in)) |
 | Client IP | Caddy proxies from `127.0.0.1`, so the API sees only loopback. Set `KHANECT_TRUST_LOOPBACK_PROXY=true` in the API environment so the login throttle, pre-auth cooldowns and public-route throttle key on the real visitor (the right-most `X-Forwarded-For` entry, which Caddy sets itself and never copies from the client unless `trusted_proxies` is configured; do not configure it). Add it once on the VPS, then restart the API. Off by default. |
 | Shutdown | The API handles SIGTERM (what systemd sends on stop and restart) and Ctrl-C: it stops accepting requests, lets in-flight requests finish, then waits up to 90 s for the document worker. Check that the unit's `TimeoutStopSec` allows that drain. |
 | Database | PostgreSQL 18.6 in its own Docker Compose project and bridge network, published on `127.0.0.1:55432`, data bind-mounted under `/srv/khanect/data/khanect-kawave/postgres`. Limits: 0.5 CPU, 1 GB. The app role owns only its database: no superuser, database/role creation, replication or RLS bypass. |
@@ -32,6 +32,27 @@ ssh -t khanect-vps 'sudo /usr/local/sbin/khanect-kawave-owner-setup'
 ```
 
 It prompts for a username and a hidden, confirmed password, runs `khanect-bootstrap` as `kawave`, then takes an encrypted backup.
+
+### Google sign-in
+
+Sign in with Google needs a Google OAuth client ([platform spec](specs/platform.md#sign-in-with-google)). One-time setup in the Google Cloud console:
+
+1. **Google Auth Platform › Branding:** app name Khanect Kawave, a support email, the logo, home page <https://kawave.khanect.com>, privacy and terms page links, authorized domain `khanect.com`.
+2. **Audience:** External.
+3. **Clients › Create client › Web application:** authorized redirect URIs `https://kawave.khanect.com/api/auth/google/callback` and, for local testing, `http://127.0.0.1:15200/api/auth/google/callback`. No JavaScript origins are needed (the browser never calls Google's scripts).
+4. Put `KHANECT_GOOGLE_CLIENT_ID` and `KHANECT_GOOGLE_CLIENT_SECRET` in the API's environment file on the VPS (root-only, mode 0600), never in Git or chat, and restart the API. `KHANECT_PUBLIC_APP_URL` is already set to the production origin, which makes the redirect URI above. Check the journal for "Google sign-in is on"; "Google sign-in is off: …" names the bad setting, and the API keeps running without Google.
+
+Google signup also needs registration open; email delivery does not. Google sign-in adds control migration `0010_external_sign_in`, so the release that first carries it is held by the automatic deployer and goes out with the [manual release](#manual-release). Caddy already serves the app for every path outside `/api/*`, including the `/auth/google/done` page that closes the Google window.
+
+### Shop access
+
+New shops wait for approval after setup ([platform spec](specs/platform.md#shop-access)). With `KHANECT_ACCESS_APPROVER_EMAIL` set in the API's environment file (and lifecycle mail working), each new shop sends one email with an Approve button and the 6-digit code to hand to the shop. The backup is the operator command, run as `kawave` with the API's environment:
+
+```sh
+ssh -t khanect-vps 'sudo systemd-run --quiet --pipe --wait --collect --uid=kawave --gid=kawave -p EnvironmentFile=/etc/khanect/kawave.env -p WorkingDirectory=/var/lib/khanect-kawave /opt/khanect-kawave/current/bin/khanect-shop-access list'
+```
+
+`list` prints one tab-separated line per waiting shop (business id, requested time, whether the approval email was queued (`emailed`: a code exists; delivery shows in the email queue), owner email, shop name). A shop that finished setup before the approver address was set shows `no`; once `KHANECT_ACCESS_APPROVER_EMAIL` is set and the API restarted, the recovery worker emails it within a minute. Replace `list` with `approve BUSINESS_ID` to let one in; it prints whether the shop was waiting. The shop's waiting page opens by itself within 10 seconds. Shop access adds control migration `0011_shop_access`, so its release goes out with the [manual release](#manual-release); every shop that exists when it runs stays open, including one still in setup, while a signup whose shop is created after it (even one confirmed just before the release) waits like any new shop.
 
 ### Production backups
 
@@ -124,7 +145,7 @@ Optional runner `khanect-mac-kawave` (labels `self-hosted`, `macOS`, `ARM64`, `k
 Pause the autodeployer first and wait for any run already in progress: `sudo touch /var/lib/khanect-kawave-autodeploy/paused && sudo flock /var/lib/khanect-kawave-autodeploy/lock true`. Remove the `paused` file after recording the release below, so the timer cannot switch `current` while you work.
 
 1. **Verify source.** Merge reviewed work to `main`. Run `./scripts/verify-local.sh`, and `./scripts/verify-local.sh full` for business, auth, migration or posting changes. Push `main` (or a `v*` tag on `main` history).
-2. **Wait for the release job.** The workflow must pass `verify` and `release`. The artifact `kawave-linux-<sha>.tar.gz` contains `frontend/`, `bin/khanect-api`, `bin/khanect-bootstrap`, `bin/khanect-migrate-business` and `manifest.json` (`source_commit` plus SHA-256 of every file). It never contains environment files, dumps, uploads or review captures. `package-release.py` refuses symlinks, missing builds and existing destinations.
+2. **Wait for the release job.** The workflow must pass `verify` and `release`. The artifact `kawave-linux-<sha>.tar.gz` contains `frontend/`, `bin/khanect-api`, `bin/khanect-bootstrap`, `bin/khanect-migrate-business`, `bin/khanect-shop-access` and `manifest.json` (`source_commit` plus SHA-256 of every file). It never contains environment files, dumps, uploads or review captures. `package-release.py` refuses symlinks, missing builds and existing destinations.
 3. **Inspect production.** Record users, businesses and documents, both migration ledgers (business `_sqlx_migrations`, control `kawave_control.control_schema_migrations`) and the current release. Take an encrypted pre-release backup.
 4. **Install.** Download the exact successful artifact and record its SHA-256. Verify every manifest hash, with no extra files, locally and again on the VPS. Install as a new immutable release directory, switch `current`, and restart only `khanect-kawave-api.service`. Do not touch Caddy, other services or persistent data. API startup applies control and legacy business migrations.
 5. **Upgrade managed businesses.** API startup does not migrate already-ready managed businesses. If the release adds business migrations and production has ready managed businesses, each needs the [managed-business upgrade](#managed-business-upgrade-runbook) (see its production gap).

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Link } from "@tanstack/react-router"
+import { useQuery } from "@tanstack/react-query"
 import { AccountPasswordInput } from "@/components/account-fields"
+import { GoogleButton, SignInDivider } from "@/components/google-sign-in"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -16,12 +18,19 @@ import { Input } from "@/components/ui/input"
 import {
   captureFragmentToken,
   clearFragmentToken,
+  fetchLifecycleStatus,
   inspectCredential,
   newPasswordError,
   redeemCredential,
   type CapabilityInspection,
   type CredentialPurpose,
 } from "@/lib/account-lifecycle"
+import {
+  continueWithGoogle,
+  googleResultMessage,
+  type GoogleResultCode,
+  googleStartError,
+} from "@/lib/google-sign-in"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { notifySessionChanged } from "@/lib/session-notice"
 
@@ -36,12 +45,37 @@ function isUnavailableLink(failure: unknown) {
   )
 }
 
+/** The invited email already has an account: a password, Google or both. */
+function hasExistingAccount(inspection: CapabilityInspection) {
+  return (
+    inspection.password_ready === true ||
+    inspection.sign_in_methods?.password === true ||
+    inspection.sign_in_methods?.google === true
+  )
+}
+
+/** An existing account that can only sign in with Google. */
+function isGoogleOnly(inspection: CapabilityInspection) {
+  return (
+    inspection.sign_in_methods?.google === true &&
+    inspection.sign_in_methods.password !== true &&
+    inspection.password_ready !== true
+  )
+}
+
 async function linkStillValid(purpose: CredentialPurpose, token: string) {
   const result = await inspectCredential(purpose, token)
   return result.purpose === purpose && result.status === "valid"
 }
 
-export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
+export function CredentialForm({
+  purpose,
+  googleResult,
+}: {
+  purpose: CredentialPurpose
+  /** `?google=` from a failed Google invite acceptance. */
+  googleResult?: GoogleResultCode
+}) {
   const [token, setToken] = useState(() => captureFragmentToken(purpose))
   const [inspection, setInspection] = useState<CapabilityInspection | null>(
     null
@@ -59,6 +93,18 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
   const [passwordValidation, setPasswordValidation] = useState<string | null>(
     null
   )
+  const [googleError, setGoogleError] = useState<{
+    title: string
+    message: string
+  } | null>(null)
+  const lifecycle = useQuery({
+    queryKey: ["public", "lifecycle-status"],
+    queryFn: ({ signal }) => fetchLifecycleStatus(signal),
+    enabled: purpose === "invite",
+    retry: false,
+  })
+  const googleOffered =
+    purpose === "invite" && lifecycle.data?.google_sign_in === true
   const lock = useRef(false)
   const nameInput = useRef<HTMLInputElement>(null)
   const passwordInput = useRef<HTMLInputElement>(null)
@@ -95,7 +141,7 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (lock.current || !token || !inspection) return
-    const existing = purpose === "invite" && inspection.password_ready === true
+    const existing = purpose === "invite" && hasExistingAccount(inspection)
     const invalidName =
       purpose === "invite" && !existing && !name.trim()
         ? "Enter your full name."
@@ -164,6 +210,21 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
       setPending(false)
     }
   }
+  /** The token travels in the request body only, never in the Google URL. */
+  async function acceptWithGoogle() {
+    if (lock.current || !token) return
+    lock.current = true
+    setPending(true)
+    setError(null)
+    setGoogleError(null)
+    try {
+      await continueWithGoogle("invite", { invite_token: token })
+    } catch (failure) {
+      lock.current = false
+      setPending(false)
+      setGoogleError(googleStartError(failure))
+    }
+  }
   if (completed)
     return (
       <div className="flex flex-col gap-4">
@@ -179,6 +240,16 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
         </p>
         <Button render={<Link to="/login" />}>Sign in</Button>
       </div>
+    )
+  if (unavailable && googleResult)
+    return (
+      <Alert>
+        <AlertTitle>{googleResultMessage(googleResult).title}</AlertTitle>
+        <AlertDescription>
+          {googleResultMessage(googleResult).message} To try again, open the
+          invitation link from your email.
+        </AlertDescription>
+      </Alert>
     )
   if (unavailable)
     return (
@@ -212,7 +283,46 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
         }}
       />
     )
-  const existing = purpose === "invite" && inspection.password_ready === true
+  const existing = purpose === "invite" && hasExistingAccount(inspection)
+  const googleOnly = purpose === "invite" && isGoogleOnly(inspection)
+  const googleAccept = googleOffered ? (
+    <GoogleButton
+      size="lg"
+      disabled={pending}
+      onClick={() => void acceptWithGoogle()}
+    >
+      Accept with Google
+    </GoogleButton>
+  ) : null
+  if (googleOnly)
+    return (
+      <FieldGroup density="form-compact">
+        <Alert>
+          <AlertTitle>
+            {inspection.business_name ?? "Confirm account access"}
+          </AlertTitle>
+          <AlertDescription>
+            {inspection.email_masked} · {inspection.role ?? "Assigned access"}.
+            This account signs in with Google. Use the same Google account to
+            join this shop.
+          </AlertDescription>
+        </Alert>
+        {googleError ? (
+          <Alert variant="destructive">
+            <AlertTitle>{googleError.title}</AlertTitle>
+            <AlertDescription>{googleError.message}</AlertDescription>
+          </Alert>
+        ) : null}
+        {googleAccept ?? (
+          <Alert>
+            <AlertTitle>Google sign-in unavailable</AlertTitle>
+            <AlertDescription>
+              Try again later, or ask your shop owner for help.
+            </AlertDescription>
+          </Alert>
+        )}
+      </FieldGroup>
+    )
   return (
     <form noValidate onSubmit={(event) => void submit(event)}>
       <FieldGroup density="form-compact">
@@ -236,6 +346,12 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
             error={error}
             recovery="The link may already be used. Open it again to check before asking for a new one."
           />
+        ) : null}
+        {googleError ? (
+          <Alert variant="destructive">
+            <AlertTitle>{googleError.title}</AlertTitle>
+            <AlertDescription>{googleError.message}</AlertDescription>
+          </Alert>
         ) : null}
         {purpose === "invite" && !existing ? (
           <Field data-invalid={Boolean(nameValidation) || undefined}>
@@ -307,6 +423,12 @@ export function CredentialForm({ purpose }: { purpose: CredentialPurpose }) {
                 ? "Update password"
                 : "Confirm shop setup"}
         </Button>
+        {googleAccept ? (
+          <>
+            <SignInDivider />
+            {googleAccept}
+          </>
+        ) : null}
       </FieldGroup>
     </form>
   )

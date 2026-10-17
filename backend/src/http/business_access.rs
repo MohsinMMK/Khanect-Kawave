@@ -50,6 +50,7 @@ pub async fn leave(
         expected_membership_version: body.expected_membership_version,
         idempotency_key: body.idempotency_key,
         current_password: body.current_password,
+        google_confirmation: body.google_confirmation,
     };
     Ok(Json(
         business_access::patch_member(&actor, &user.id, patch, true).await?,

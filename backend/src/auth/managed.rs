@@ -34,6 +34,15 @@ pub struct ManagedLoginTarget {
     pub canonical_role: CanonicalRole,
 }
 
+/// What proved the person at the door. Issuance rechecks the same proof
+/// inside the credential lock: the live password hash, or the live Google
+/// link for that subject.
+#[derive(Clone, Copy)]
+pub enum LoginProof<'a> {
+    Password { hash: &'a str },
+    Google { subject: &'a str },
+}
+
 /// Resolve the managed login target for a normalized email and an optional
 /// explicitly requested business. Returns `None` (generic failure, no
 /// reason) for unknown/ineligible identities or unauthorized businesses.
@@ -43,13 +52,13 @@ pub async fn find_managed_login_target(
     email_normalized: &str,
     business_id: Option<&str>,
 ) -> Result<Option<ManagedLoginTarget>, AppError> {
-    let ident: Option<(String, String, String, bool, i32, bool)> = sqlx::query_as(
-        "SELECT identity_id, display_name, password_hash, is_active,
-                credential_version,
-                (password_hash <> '' AND password_hash <> '!') AS password_ready
+    let ident: Option<(String, String, String, bool, i32, bool)> = sqlx::query_as(concat!(
+        "SELECT identity_id, display_name, password_hash, is_active, credential_version, ",
+        crate::password_ready_sql!("kawave_control.identities."),
+        " AND email_verified_at IS NOT NULL
          FROM kawave_control.identities
-         WHERE email_normalized = $1",
-    )
+         WHERE email_normalized = $1"
+    ))
     .bind(email_normalized)
     .fetch_optional(control)
     .await?;
@@ -58,17 +67,68 @@ pub async fn find_managed_login_target(
         return Ok(None);
     };
     // Verified + password-ready + active, else generic miss (no oracle).
-    let verified: Option<bool> = sqlx::query_scalar(
-        "SELECT (email_verified_at IS NOT NULL AND password_set_at IS NOT NULL)
-         FROM kawave_control.identities WHERE identity_id = $1",
-    )
-    .bind(&identity_id)
-    .fetch_optional(control)
-    .await?
-    .flatten();
-    if !active || !pwd_ready || verified != Some(true) {
+    if !active || !pwd_ready {
         return Ok(None);
     }
+    choose_login_membership(
+        control,
+        identity_id,
+        display_name,
+        email_normalized.to_string(),
+        password_hash,
+        cred_ver,
+        business_id,
+    )
+    .await
+}
+
+/// Resolve the login target for a verified Google subject. The link row is
+/// the only lookup key (never the email). `None` means no linked, active,
+/// credential-ready identity with a ready membership.
+pub async fn find_google_login_target(
+    control: &PgPool,
+    subject: &str,
+    business_id: Option<&str>,
+) -> Result<Option<ManagedLoginTarget>, AppError> {
+    let ident: Option<(String, String, String, String, bool, i32, bool)> = sqlx::query_as(concat!(
+        "SELECT i.identity_id, i.display_name, i.email_normalized, i.password_hash, i.is_active,
+                i.credential_version, ",
+        crate::credential_ready_sql!("i."),
+        " FROM kawave_control.identity_links l
+         JOIN kawave_control.identities i ON i.identity_id = l.identity_id
+         WHERE l.provider = 'google' AND l.subject = $1"
+    ))
+    .bind(subject)
+    .fetch_optional(control)
+    .await?;
+    let Some((identity_id, display_name, email, password_hash, active, cred_ver, ready)) = ident
+    else {
+        return Ok(None);
+    };
+    if !active || !ready {
+        return Ok(None);
+    }
+    choose_login_membership(
+        control,
+        identity_id,
+        display_name,
+        email,
+        password_hash,
+        cred_ver,
+        business_id,
+    )
+    .await
+}
+
+async fn choose_login_membership(
+    control: &PgPool,
+    identity_id: String,
+    display_name: String,
+    email_normalized: String,
+    password_hash: String,
+    cred_ver: i32,
+    business_id: Option<&str>,
+) -> Result<Option<ManagedLoginTarget>, AppError> {
     // Candidate active memberships in ready businesses only.
     let mut members: Vec<(String, String, i32, String, String, String)> = sqlx::query_as(
         "SELECT m.business_id, m.canonical_role, m.membership_version, m.actor_user_id,
@@ -110,12 +170,69 @@ pub async fn find_managed_login_target(
         business_id: chosen.0,
         actor_user_id: chosen.3,
         display_name,
-        email_normalized: email_normalized.to_string(),
+        email_normalized,
         password_hash,
         credential_version: cred_ver,
         membership_version: chosen.2,
         canonical_role: role,
     }))
+}
+
+/// Read-only projection recheck on the lease-pinned tenant pool: the local
+/// actor must exist, be active, and carry the mapped domain role. A
+/// B-business lease for an A-business session fails here by binding.
+async fn projection_matches(
+    control: &PgPool,
+    tenant_registry: &std::sync::Arc<crate::tenancy::TenantRegistry>,
+    base: &sqlx::postgres::PgConnectOptions,
+    target: &ManagedLoginTarget,
+) -> Result<bool, AppError> {
+    let lease = tenant_registry
+        .acquire(control, base, &target.business_id)
+        .await
+        .map_err(|error| {
+            if error.is_auth_failure() {
+                AppError::unauthenticated()
+            } else {
+                error
+            }
+        })?;
+    let actor: Option<(String, bool)> =
+        sqlx::query_as("SELECT role, is_active FROM users WHERE id = $1")
+            .bind(&target.actor_user_id)
+            .fetch_optional(lease.pool())
+            .await?;
+    Ok(matches!(actor, Some((role, true)) if role == target.canonical_role.domain_alias()))
+}
+
+/// Google login for a subject whose ID token the caller already verified.
+/// No password work and no login-failure bookkeeping: the callback route is
+/// throttled and the provider proved the person. `Ok(None)` means no linked
+/// account can sign in (the caller decides between signup and a notice).
+pub async fn google_login(
+    control: &PgPool,
+    tenant_registry: &std::sync::Arc<crate::tenancy::TenantRegistry>,
+    base: &sqlx::postgres::PgConnectOptions,
+    subject: &str,
+    business_id: Option<&str>,
+    ttl: std::time::Duration,
+) -> Result<Option<(NewSession, ManagedLoginTarget)>, AppError> {
+    let Some(target) = find_google_login_target(control, subject, business_id).await? else {
+        return Ok(None);
+    };
+    if !projection_matches(control, tenant_registry, base, &target).await? {
+        return Err(AppError::unauthenticated());
+    }
+    let issued = issue_managed_session(control, &target, LoginProof::Google { subject }, ttl)
+        .await
+        .map_err(|error| {
+            if error.is_auth_failure() {
+                AppError::unauthenticated()
+            } else {
+                error
+            }
+        })?;
+    Ok(Some((issued.session, target)))
 }
 
 /// Managed login: throttle + dummy-verification cover, eligibility,
@@ -158,32 +275,14 @@ pub async fn managed_login(
     {
         return Err(AppError::unauthenticated());
     }
-    // Projection recheck on the lease-pinned tenant pool (read-only): the
-    // local actor must exist, be active, and carry the mapped domain role.
-    // A B-business lease for an A-business session fails here by binding.
-    let lease = tenant_registry
-        .acquire(control, base, &target.business_id)
-        .await
-        .map_err(|error| {
-            if error.is_auth_failure() {
-                AppError::unauthenticated()
-            } else {
-                error
-            }
-        })?;
-    let actor: Option<(String, bool)> =
-        sqlx::query_as("SELECT role, is_active FROM users WHERE id = $1")
-            .bind(&target.actor_user_id)
-            .fetch_optional(lease.pool())
-            .await?;
-    match actor {
-        Some((role, true)) if role == target.canonical_role.domain_alias() => {}
-        _ => {
-            verify_managed_or_dummy_async(password.to_string(), None).await;
-            return Err(AppError::unauthenticated());
-        }
+    if !projection_matches(control, tenant_registry, base, &target).await? {
+        verify_managed_or_dummy_async(password.to_string(), None).await;
+        return Err(AppError::unauthenticated());
     }
-    let issued = issue_managed_session(control, &target, &target.password_hash, ttl)
+    let proof = LoginProof::Password {
+        hash: &target.password_hash,
+    };
+    let issued = issue_managed_session(control, &target, proof, ttl)
         .await
         .map_err(|error| {
             // Issuance recheck failure (concurrent change/reset) is generic;
@@ -212,30 +311,52 @@ type OwnSessionRow = (
 );
 
 /// Version-bound issuance: under the canonical credential lock, recheck the
-/// live hash + both versions, then insert the directory session in the same
-/// transaction. A concurrent change/reset that bumped the version or revoked
-/// sessions fails here instead of minting a post-revocation session.
+/// live proof (password hash or Google link) + both versions, then insert
+/// the directory session in the same transaction. A concurrent
+/// change/reset/unlink that bumped the version or revoked sessions fails
+/// here instead of minting a post-revocation session.
 pub async fn issue_managed_session(
     control: &PgPool,
     target: &ManagedLoginTarget,
-    expected_password_hash: &str,
+    proof: LoginProof<'_>,
     ttl: std::time::Duration,
 ) -> Result<IssuedManaged, AppError> {
     let mut tx = control.begin().await?;
     acquire_credential_lock_tx(&mut tx, &target.identity_id).await?;
-    let live: Option<(String, i32, bool)> = sqlx::query_as(
-        "SELECT password_hash, credential_version, is_active
+    let live: Option<(String, i32, bool, bool)> = sqlx::query_as(
+        "SELECT password_hash, credential_version, is_active, email_verified_at IS NOT NULL
          FROM kawave_control.identities WHERE identity_id = $1",
     )
     .bind(&target.identity_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((live_hash, live_cred, live_active)) = live else {
+    let Some((live_hash, live_cred, live_active, live_verified)) = live else {
         return Err(AppError::unauthenticated());
     };
-    if !live_active || live_hash != expected_password_hash || live_cred != target.credential_version
-    {
+    if !live_active || !live_verified || live_cred != target.credential_version {
         return Err(AppError::unauthenticated());
+    }
+    match proof {
+        LoginProof::Password { hash } => {
+            if live_hash != hash || !crate::auth::credentials::has_usable_password_hash(&live_hash)
+            {
+                return Err(AppError::unauthenticated());
+            }
+        }
+        LoginProof::Google { subject } => {
+            let linked = sqlx::query(
+                "UPDATE kawave_control.identity_links SET last_used_at = clock_timestamp()
+                 WHERE provider = 'google' AND subject = $1 AND identity_id = $2",
+            )
+            .bind(subject)
+            .bind(&target.identity_id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if linked != 1 {
+                return Err(AppError::unauthenticated());
+            }
+        }
     }
     let member: Option<(String, i32)> = sqlx::query_as(
         "SELECT canonical_role, membership_version
@@ -250,9 +371,6 @@ pub async fn issue_managed_session(
         return Err(AppError::unauthenticated());
     };
     if live_role != target.canonical_role.as_str() || live_mem != target.membership_version {
-        return Err(AppError::unauthenticated());
-    }
-    if live_hash.is_empty() || live_hash == "!" {
         return Err(AppError::unauthenticated());
     }
     let session_id = new_id();
@@ -355,14 +473,16 @@ pub struct AuthorizedBusinessView {
     pub business_id: String,
     pub display_name: String,
     pub role: String,
+    /// Waiting for the product owner's approval (Shop access).
+    pub access_pending: bool,
 }
 
 pub async fn list_authorized_businesses(
     control: &PgPool,
     identity_id: &str,
 ) -> Result<Vec<AuthorizedBusinessView>, AppError> {
-    let rows: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT m.business_id, b.display_name, m.canonical_role
+    let rows: Vec<(String, String, String, bool)> = sqlx::query_as(
+        "SELECT m.business_id, b.display_name, m.canonical_role, b.access_status = 'pending'
          FROM kawave_control.memberships m
          JOIN kawave_control.businesses b ON b.business_id = m.business_id
          WHERE m.identity_id = $1 AND m.status = 'active' AND b.status = 'ready'
@@ -373,11 +493,14 @@ pub async fn list_authorized_businesses(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(business_id, display_name, role)| AuthorizedBusinessView {
-            business_id,
-            display_name,
-            role,
-        })
+        .map(
+            |(business_id, display_name, role, access_pending)| AuthorizedBusinessView {
+                business_id,
+                display_name,
+                role,
+                access_pending,
+            },
+        )
         .collect())
 }
 
@@ -430,17 +553,18 @@ pub async fn switch_business(
         return Err(AppError::forbidden());
     }
     let role = CanonicalRole::parse(&role_str).map_err(|_| AppError::forbidden())?;
-    let ident: Option<(String, i32, bool)> = sqlx::query_as(
-        "SELECT password_hash, credential_version, is_active
-         FROM kawave_control.identities WHERE identity_id = $1",
-    )
+    let ident: Option<(i32, bool, bool)> = sqlx::query_as(concat!(
+        "SELECT credential_version, is_active, ",
+        crate::credential_ready_sql!("kawave_control.identities."),
+        " FROM kawave_control.identities WHERE identity_id = $1"
+    ))
     .bind(identity_id)
     .fetch_optional(control)
     .await?;
-    let Some((stored_hash, cred_ver, active)) = ident else {
+    let Some((cred_ver, active, credential_ready)) = ident else {
         return Err(AppError::forbidden());
     };
-    if !active || stored_hash.is_empty() || stored_hash == "!" {
+    if !active || !credential_ready {
         return Err(AppError::forbidden());
     }
     // Projection recheck on the TARGET lease (never the presenting pool).

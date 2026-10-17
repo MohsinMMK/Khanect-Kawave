@@ -1,5 +1,6 @@
 import { apiRequest } from "./http"
 import type { BusinessScopeController } from "./business-scope"
+import { stepUpBody, type StepUpBody, type StepUpProof } from "./google-sign-in"
 
 export type BusinessRole = "admin" | "accountant" | "cashier"
 export type MemberStatus = "active" | "suspended" | "revoked"
@@ -29,8 +30,7 @@ export type StaffPermission = {
 export type StaffPermissionsUpdate = {
   overrides: Record<string, boolean>
   expected_permissions_version: number
-  current_password: string
-}
+} & StepUpBody
 export type StaffPermissionsResult = {
   user_id: string
   permissions: StaffPermission[]
@@ -96,7 +96,7 @@ export function businessAccessClient(
         `/api/business/staff/${encodeURIComponent(userId)}/permissions`,
         { ...options, body }
       ),
-    change: (command: TeamCommand, currentPassword: string) => {
+    change: (command: TeamCommand, proof: StepUpProof) => {
       const kind = command.kind
       let body: Record<string, unknown> = {
         idempotency_key: command.idempotency_key,
@@ -127,7 +127,7 @@ export function businessAccessClient(
         BusinessMember | BusinessInvitation | { left: boolean }
       >(method, path, {
         ...options,
-        body: { ...body, current_password: currentPassword },
+        body: { ...body, ...stepUpBody(proof) },
       })
     },
   }

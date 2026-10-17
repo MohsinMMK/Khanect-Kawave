@@ -23,7 +23,7 @@ Owner decision of 12 October 2026:
 - Roles keep their defaults. The owner may narrow the listed permissions for one accountant or cashier (price changes, earlier-date posting, sale returns, customer payments and deposit refunds, sending documents, corrections, reversals, purchases and trade-ins, supplier payments and expenses, catalog and pricing writes, stock transfers and counts, customer/supplier edits) as set out in the [platform spec](specs/platform.md#roles-and-capabilities).
 - A cashier may change an item's price on a sale or post on an earlier date only when the owner grants it to that cashier. Nothing else can be granted above a role's default.
 - Per-person permissions never widen what a person can see: cost, profit, statements and document-kind visibility follow the role. Owners/admins always have every permission.
-- Every change is owner-only, needs the owner's current password, is audited and takes effect on the person's next request. A role change clears the person's adjustments.
+- Every change is owner-only, needs the owner's current password (or a Google confirmation, see the [platform spec](specs/platform.md#sign-in-with-google)), is audited and takes effect on the person's next request. A role change clears the person's adjustments.
 - Everything else (credit override, stock adjustments and losses, stocktake approval, party archive, configuration, team management) is unchanged and stays with the roles that hold it today.
 
 ## Invoice drafts, presentation and quote decline

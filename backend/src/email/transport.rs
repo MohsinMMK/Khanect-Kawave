@@ -11,7 +11,6 @@
 //! over plaintext. Validation is never disabled.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use super::config::SecretString;
 #[cfg(test)]
@@ -317,11 +316,7 @@ impl ResendTransport {
 }
 
 fn bounded_client(https_only: bool) -> Result<reqwest::Client, SendError> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::none())
-        .https_only(https_only)
-        .build()
+    crate::outbound::bounded_client(https_only)
         .map_err(|_| SendError::Transport("http client failed"))
 }
 

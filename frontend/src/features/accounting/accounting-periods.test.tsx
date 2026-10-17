@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { PeriodsPanel } from "./accounting-periods"
+import { suggestedPeriod } from "./suggested-period"
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -127,18 +128,132 @@ function postCalls(calls: { method: string; url: string }[], suffix: string) {
 }
 
 async function openCreateForm(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: "New period" }))
-  expect(screen.getByRole("region", { name: "New period" })).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Open books" }))
+  expect(screen.getByRole("region", { name: "Open books" })).toBeInTheDocument()
 }
 
 async function fillCreateForm(
   user: ReturnType<typeof userEvent.setup>,
   values: { name: string; start: string; end: string }
 ) {
-  await user.type(screen.getByLabelText("Name"), values.name)
-  await user.type(screen.getByLabelText("Starts"), values.start)
-  await user.type(screen.getByLabelText("Ends"), values.end)
+  // The form starts with a suggested year; replace it.
+  await waitFor(() => expect(screen.getByLabelText("Name")).not.toHaveValue(""))
+  for (const [label, value] of [
+    ["Name", values.name],
+    ["Starts", values.start],
+    ["Ends", values.end],
+  ] as const) {
+    await user.clear(screen.getByLabelText(label))
+    if (value) await user.type(screen.getByLabelText(label), value)
+  }
 }
+
+describe("suggestedPeriod", () => {
+  const october = new Date("2026-10-17T09:00:00Z")
+  const year = (name: string, start: string, end: string): PeriodRow => ({
+    id: name,
+    name,
+    starts_on: start,
+    ends_on: end,
+    status: "open",
+  })
+
+  it("suggests this Qatar year when nothing covers it", () => {
+    expect(suggestedPeriod([], october)).toEqual({
+      name: "2026",
+      start: "2026-01-01",
+      end: "2026-12-31",
+    })
+  })
+
+  it("uses the Qatar year on New Year's Eve in UTC", () => {
+    expect(suggestedPeriod([], new Date("2026-12-31T22:00:00Z")).name).toBe(
+      "2027"
+    )
+  })
+
+  it("skips years an existing period overlaps", () => {
+    expect(
+      suggestedPeriod(
+        [
+          year("2026", "2026-01-01", "2026-12-31"),
+          year("Jan 2027", "2027-01-01", "2027-01-31"),
+        ],
+        october
+      )
+    ).toEqual({ name: "2028", start: "2028-01-01", end: "2028-12-31" })
+  })
+
+  it("fills the free part of this year so the books cover today", () => {
+    expect(
+      suggestedPeriod(
+        [
+          year("H1 2026", "2025-12-01", "2026-06-30"),
+          year("Dec 2026", "2026-12-01", "2026-12-31"),
+        ],
+        october
+      )
+    ).toEqual({ name: "2026", start: "2026-07-01", end: "2026-11-30" })
+  })
+
+  it("counts closed periods as taken", () => {
+    expect(
+      suggestedPeriod(
+        [{ ...year("2026", "2026-01-01", "2026-12-31"), status: "closed" }],
+        october
+      ).name
+    ).toBe("2027")
+  })
+
+  it("suggests nothing when every year ahead is taken", () => {
+    expect(
+      suggestedPeriod([year("All", "2026-01-01", "2099-12-31")], october)
+    ).toEqual({ name: "", start: "", end: "" })
+  })
+
+  it("waits for the list before suggesting", () => {
+    expect(suggestedPeriod(undefined, october)).toEqual({
+      name: "",
+      start: "",
+      end: "",
+    })
+  })
+})
+
+describe("PeriodsPanel", () => {
+  it("explains the books and prefills the next free year", async () => {
+    setupApi({
+      periods: [
+        {
+          id: "per-year",
+          name: "2026",
+          starts_on: "2026-01-01",
+          ends_on: "2026-12-31",
+          status: "open",
+        },
+      ],
+    })
+    const user = userEvent.setup()
+    renderPeriods()
+    expect(
+      screen.getByText(/dates your books are open for/)
+    ).toBeInTheDocument()
+    await screen.findByText("2026")
+    await openCreateForm(user)
+    const expected = suggestedPeriod([
+      {
+        id: "per-year",
+        name: "2026",
+        starts_on: "2026-01-01",
+        ends_on: "2026-12-31",
+        status: "open",
+      },
+    ])
+    expect(screen.getByLabelText("Name")).toHaveValue(expected.name)
+    expect(screen.getByLabelText("Starts")).toHaveValue(expected.start)
+    expect(screen.getByLabelText("Ends")).toHaveValue(expected.end)
+  })
+})
 
 describe("PeriodsPanel guards", () => {
   it("rejects a blank period name before any request and keeps the draft", async () => {
@@ -152,14 +267,14 @@ describe("PeriodsPanel guards", () => {
       start: "2026-02-01",
       end: "2026-02-28",
     })
-    await user.click(screen.getByRole("button", { name: "Open period" }))
+    await user.click(screen.getByRole("button", { name: "Open the books" }))
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Period name is required"
     )
     expect(postCalls(calls, "/api/periods")).toHaveLength(0)
     expect(screen.getByLabelText("Starts")).toHaveValue("2026-02-01")
     expect(
-      screen.getByRole("region", { name: "New period" })
+      screen.getByRole("region", { name: "Open books" })
     ).toBeInTheDocument()
   })
 
@@ -174,7 +289,7 @@ describe("PeriodsPanel guards", () => {
       start: "2026-02-28",
       end: "2026-02-01",
     })
-    await user.click(screen.getByRole("button", { name: "Open period" }))
+    await user.click(screen.getByRole("button", { name: "Open the books" }))
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "End date must be on or after the start date"
     )
@@ -204,14 +319,14 @@ describe("PeriodsPanel guards", () => {
       start: "2026-01-15",
       end: "2026-02-15",
     })
-    await user.click(screen.getByRole("button", { name: "Open period" }))
+    await user.click(screen.getByRole("button", { name: "Open the books" }))
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Overlaps January"
     )
     expect(postCalls(calls, "/api/periods")).toHaveLength(1)
     expect(screen.getByLabelText("Name")).toHaveValue("Overlap")
     expect(
-      screen.getByRole("region", { name: "New period" })
+      screen.getByRole("region", { name: "Open books" })
     ).toBeInTheDocument()
   })
 
@@ -232,7 +347,7 @@ describe("PeriodsPanel guards", () => {
       start: "2026-02-01",
       end: "2026-02-28",
     })
-    const openButton = screen.getByRole("button", { name: "Open period" })
+    const openButton = screen.getByRole("button", { name: "Open the books" })
     await user.click(openButton)
     await user.click(openButton)
     await waitFor(() =>
@@ -250,7 +365,7 @@ describe("PeriodsPanel guards", () => {
     )
     await waitFor(() =>
       expect(
-        screen.queryByRole("region", { name: "New period" })
+        screen.queryByRole("region", { name: "Open books" })
       ).not.toBeInTheDocument()
     )
     expect(postCalls(calls, "/api/periods")).toHaveLength(1)
@@ -281,7 +396,7 @@ describe("PeriodsPanel guards", () => {
     await user.click(screen.getByRole("button", { name: "Close" }))
     const dialog = await screen.findByRole("alertdialog")
     await user.click(
-      within(dialog).getByRole("button", { name: "Close period" })
+      within(dialog).getByRole("button", { name: "Close the books" })
     )
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Period has drafts"
@@ -304,7 +419,7 @@ describe("PeriodsPanel guards", () => {
     await user.click(screen.getByRole("button", { name: "Close" }))
     const dialog = await screen.findByRole("alertdialog")
     const confirm = within(dialog).getByRole("button", {
-      name: "Close period",
+      name: "Close the books",
     })
     await user.click(confirm)
     await user.click(confirm)
@@ -332,7 +447,7 @@ describe("PeriodsPanel guards", () => {
     await user.click(screen.getByRole("button", { name: "Close" }))
     const dialog = await screen.findByRole("alertdialog")
     await user.click(
-      within(dialog).getByRole("button", { name: "Close period" })
+      within(dialog).getByRole("button", { name: "Close the books" })
     )
     await waitFor(() =>
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
@@ -425,7 +540,7 @@ describe("PeriodsPanel guards", () => {
       start: "2026-02-01",
       end: "2026-02-28",
     })
-    await user.click(screen.getByRole("button", { name: "Open period" }))
+    await user.click(screen.getByRole("button", { name: "Open the books" }))
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Opening…" })).toBeDisabled()
     )
@@ -443,7 +558,7 @@ describe("PeriodsPanel guards", () => {
     )
     await waitFor(() =>
       expect(
-        screen.queryByRole("region", { name: "New period" })
+        screen.queryByRole("region", { name: "Open books" })
       ).not.toBeInTheDocument()
     )
   })
@@ -462,7 +577,7 @@ describe("PeriodsPanel guards", () => {
     await user.click(screen.getByRole("button", { name: "Close" }))
     const dialog = await screen.findByRole("alertdialog")
     await user.click(
-      within(dialog).getByRole("button", { name: "Close period" })
+      within(dialog).getByRole("button", { name: "Close the books" })
     )
     await waitFor(() =>
       expect(
@@ -495,7 +610,7 @@ describe("PeriodsPanel guards", () => {
     await user.click(screen.getByRole("button", { name: "Close" }))
     const dialog = await screen.findByRole("alertdialog")
     await user.click(
-      within(dialog).getByRole("button", { name: "Close period" })
+      within(dialog).getByRole("button", { name: "Close the books" })
     )
     await within(dialog).findByRole("alert")
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
@@ -568,7 +683,7 @@ describe("PeriodsPanel guards", () => {
       start: "2026-02-01",
       end: "2026-02-28",
     })
-    await user.click(screen.getByRole("button", { name: "Open period" }))
+    await user.click(screen.getByRole("button", { name: "Open the books" }))
     await waitFor(() => expect(busyLog).toContain(true))
     gate.resolve(
       json({
@@ -603,7 +718,7 @@ describe("PeriodsPanel guards", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Reopening…" })).toBeDisabled()
     )
-    const submit = screen.getByRole("button", { name: "Open period" })
+    const submit = screen.getByRole("button", { name: "Open the books" })
     expect(submit).toBeDisabled()
     expect(screen.getByLabelText("Name")).toBeDisabled()
     await user.click(submit)
@@ -613,7 +728,9 @@ describe("PeriodsPanel guards", () => {
     expect(screen.getByLabelText("Ends")).toHaveValue("2026-02-28")
     gate.resolve(json({ ...state.periods[1], status: "open" }))
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Open period" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Open the books" })
+      ).toBeEnabled()
     )
     expect(postCalls(calls, "/api/periods")).toHaveLength(0)
     expect(screen.getByLabelText("Name")).toHaveValue("February")

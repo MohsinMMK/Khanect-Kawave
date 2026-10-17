@@ -103,6 +103,43 @@ pub async fn create_period(
     get_period(pool, &id).await
 }
 
+/// Opens the current Qatar calendar year when the business has no accounting
+/// period yet, so a new shop can sell as soon as setup finishes. Runs inside the
+/// caller's transaction; returns the period it opened, if any.
+pub async fn open_first_year_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+) -> Result<Option<Period>, AppError> {
+    // Same key as `create_period`, so a manual create cannot overlap this one.
+    super::business_lock::lock_business_key(tx, "accounting_period_create").await?;
+    let row = sqlx::query(
+        "INSERT INTO accounting_periods (id, name, starts_on, ends_on, status, created_by_user_id)
+         SELECT $1, year::text, make_date(year, 1, 1), make_date(year, 12, 31), 'open', $2
+         FROM (SELECT EXTRACT(YEAR FROM clock_timestamp() AT TIME ZONE 'Asia/Qatar')::int AS year) today
+         WHERE NOT EXISTS (SELECT 1 FROM accounting_periods)
+         RETURNING id, name, starts_on, ends_on, status",
+    )
+    .bind(new_id())
+    .bind(actor_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    let period = map_period(row)?;
+    audit_period_change(
+        tx,
+        actor_id,
+        "period.open_first_year",
+        &period.id,
+        serde_json::json!({
+            "name": period.name,
+            "starts_on": period.starts_on,
+            "ends_on": period.ends_on,
+        }),
+    )
+    .await?;
+    Ok(Some(period))
+}
+
 pub async fn get_period(pool: &PgPool, id: &str) -> Result<Period, AppError> {
     let row = sqlx::query(
         "SELECT id, name, starts_on, ends_on, status FROM accounting_periods WHERE id = $1",

@@ -61,6 +61,38 @@ async fn configuration_persists_profile_completion_replay_and_me_without_posting
         .await
         .unwrap();
     assert_eq!(saved, again);
+    // Finishing setup opens the current Qatar year once, and only when no period exists.
+    let periods: Vec<(String, chrono::NaiveDate, chrono::NaiveDate, String)> = sqlx::query_as(
+        "SELECT name, starts_on, ends_on, status FROM accounting_periods ORDER BY starts_on",
+    )
+    .fetch_all(&owner.actor.pool)
+    .await
+    .unwrap();
+    // Qatar is UTC+3 all year; computed here, not with the SQL under test.
+    let year = chrono::Datelike::year(&(chrono::Utc::now() + chrono::Duration::hours(3)));
+    assert_eq!(periods.len(), 1);
+    assert_eq!(periods[0].0, year.to_string());
+    assert_eq!(
+        periods[0].1,
+        chrono::NaiveDate::from_ymd_opt(year, 1, 1).unwrap()
+    );
+    assert_eq!(
+        periods[0].2,
+        chrono::NaiveDate::from_ymd_opt(year, 12, 31).unwrap()
+    );
+    assert_eq!(periods[0].3, "open");
+    let opened: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action='period.open_first_year'",
+    )
+    .fetch_one(&owner.actor.pool)
+    .await
+    .unwrap();
+    assert_eq!(opened, 1);
+    let foreign_periods: i64 = sqlx::query_scalar("SELECT count(*) FROM accounting_periods")
+        .fetch_one(&other.actor.pool)
+        .await
+        .unwrap();
+    assert_eq!(foreign_periods, 0);
     let changed = business_setup::save(
         &owner.actor,
         command(
@@ -122,6 +154,19 @@ async fn configuration_persists_profile_completion_replay_and_me_without_posting
     )
     .await;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    // A later completion never opens a second year.
+    business_setup::save(
+        &owner.actor,
+        command(3, "complete-again", serde_json::json!({})),
+        true,
+    )
+    .await
+    .unwrap();
+    let period_count: i64 = sqlx::query_scalar("SELECT count(*) FROM accounting_periods")
+        .fetch_one(&owner.actor.pool)
+        .await
+        .unwrap();
+    assert_eq!(period_count, 1);
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "owned disposable DB; coordinator slot required"]
@@ -216,6 +261,11 @@ async fn configuration_audit_failure_rolls_back_completion_name_version_and_rece
     assert_eq!(directory, "Atomic configuration");
     let effects:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM audit_events)+(SELECT count(*) FROM kawave_control.membership_commands WHERE business_id=$1)").bind(&biz).fetch_one(&owner.actor.pool).await.unwrap();
     assert_eq!(effects, 0);
+    let periods: i64 = sqlx::query_scalar("SELECT count(*) FROM accounting_periods")
+        .fetch_one(&owner.actor.pool)
+        .await
+        .unwrap();
+    assert_eq!(periods, 0);
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "owned disposable DB; coordinator slot required"]

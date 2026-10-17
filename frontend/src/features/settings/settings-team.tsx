@@ -59,6 +59,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { SectionTitle } from "@/components/workspace-heading"
 import { createUser, patchUser } from "@/lib/api"
 import type { StaffPermissionsResult } from "@/lib/business-access"
+import type { StepUpBody } from "@/lib/google-sign-in"
 import { apiRequest } from "@/lib/http"
 import { useT } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
@@ -120,7 +121,7 @@ function staffTarget(row: StaffRecord): PermissionTarget {
 /** `PUT /api/business/staff/{user_id}/permissions` for a legacy shop (owner). */
 function saveStaffPermissions(
   userId: string,
-  body: PermissionsCommand & { current_password: string }
+  body: PermissionsCommand & StepUpBody
 ) {
   return apiRequest<StaffPermissionsResult>(
     "PUT",

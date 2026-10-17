@@ -38,6 +38,17 @@ pub async fn save(
     request: ConfigurationCommand,
     complete: bool,
 ) -> Result<Value, AppError> {
+    save_with_access(actor, request, complete, None).await
+}
+/// `save`, plus the shop-access request on completion: a shop waiting for
+/// approval gets its access code and approve link in the same transaction,
+/// and the approver email is queued when `approver` is set.
+pub async fn save_with_access(
+    actor: &ManagedActor,
+    request: ConfigurationCommand,
+    complete: bool,
+    approver: Option<&crate::auth::shop_access::ApproverMail>,
+) -> Result<Value, AppError> {
     let operation = if complete {
         "configuration.complete"
     } else {
@@ -66,6 +77,14 @@ pub async fn save(
         // First completion instant is stable across later configuration saves.
         sqlx::query("UPDATE shop_settings SET onboarding_completed_at=COALESCE(onboarding_completed_at,clock_timestamp()) WHERE id=1")
             .execute(&mut *tx).await?;
+        crate::domain::period::open_first_year_tx(&mut tx, &actor.meta.actor_user_id).await?;
+        crate::auth::shop_access::request_access_tx(
+            &mut tx,
+            &actor.meta.business_id,
+            &actor.meta.identity_id,
+            approver,
+        )
+        .await?;
     }
     let settings = get_settings_tx(&mut tx, false).await?;
     let body = serde_json::json!({"business_id":actor.meta.business_id,"settings":settings});

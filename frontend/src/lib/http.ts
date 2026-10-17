@@ -48,8 +48,11 @@ export function isDefiniteRejection(
       return error.status === 400
     case "unauthenticated":
       return error.status === 401
+    // Unfinished account steps (password, access) refuse before anything is written.
     case "forbidden":
     case "csrf_rejected":
+    case "password_required":
+    case "access_pending":
       return error.status === 403
     case "not_found":
       return error.status === 404
@@ -211,12 +214,47 @@ export type RequestOptions = {
 }
 
 export const SESSION_INVALIDATED_EVENT = "kawave-session-invalidated"
+const FIRST_PASSWORD_PATH = "/create-password"
+const SHOP_ACCESS_PATH = "/access"
+// The first-password page leads the waiting shop on to /access itself.
+const SHOP_ACCESS_OPEN_PATHS = new Set([
+  SHOP_ACCESS_PATH,
+  "/onboarding",
+  FIRST_PASSWORD_PATH,
+])
+
+/**
+ * Where a refusal for an unfinished account step sends the tab, or null to
+ * stay. The server refuses a Google-only session everywhere until its first
+ * password exists. A new shop stays closed until the product owner lets it
+ * in; setup stays open while it waits, and the waiting page sends an
+ * unfinished setup back there, so neither page redirects.
+ */
+export function requiredStepPath(
+  code: string,
+  pathname: string
+): string | null {
+  if (code === "password_required" && pathname !== FIRST_PASSWORD_PATH)
+    return FIRST_PASSWORD_PATH
+  if (code === "access_pending" && !SHOP_ACCESS_OPEN_PATHS.has(pathname))
+    return SHOP_ACCESS_PATH
+  return null
+}
+
 function notifyInvalidAuthority(
   error: ApiRequestError,
   path: string,
   method: string,
   options: RequestOptions
 ) {
+  const required =
+    typeof window === "undefined"
+      ? null
+      : requiredStepPath(error.code, window.location.pathname)
+  if (required) {
+    window.location.assign(required)
+    return error
+  }
   if (
     !options.anonymous &&
     (error.code === "business_context_changed" ||
@@ -258,7 +296,8 @@ function requestHeaders(
     ...options.headers,
     ...(capture?.contextKey &&
     path !== "/api/auth/me" &&
-    path !== "/api/auth/login"
+    path !== "/api/auth/login" &&
+    path !== "/api/auth/google/start"
       ? { "X-Kawave-Business-Context": capture.contextKey }
       : {}),
     ...(capture?.businessId && isBusinessRequest(path)

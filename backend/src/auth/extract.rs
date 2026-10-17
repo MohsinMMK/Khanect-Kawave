@@ -60,6 +60,16 @@ pub struct AuthUser {
     /// Per-person permission adjustments loaded with the session read
     /// (migration 0083). Owners ignore them; see `Capability::effective`.
     pub permission_overrides: Vec<crate::auth::capabilities::PermissionOverride>,
+    /// A managed account that signed up with Google and has not created its
+    /// first password yet. `AuthUser` refuses it (`password_required`); only
+    /// the routes that let the person finish take `AllowPasswordPending`.
+    pub password_pending: bool,
+    /// The current business was started by signup and is waiting for the
+    /// product owner's approval (control migration 0011). `AuthUser`
+    /// refuses it (`access_pending`); only setup, the access-code routes,
+    /// switching and the person's own account security take
+    /// `AllowAccessPending`.
+    pub access_pending: bool,
 }
 
 impl AuthUser {
@@ -191,6 +201,8 @@ pub async fn load_user_from_cookie(pool: &PgPool, jar: &CookieJar) -> Result<Aut
         business_id: None,
         tenant: crate::tenancy::TenantSelection::Legacy,
         permission_overrides,
+        password_pending: false,
+        access_pending: false,
     })
 }
 
@@ -259,6 +271,16 @@ impl FromRequestParts<AppState> for ClientIp {
     }
 }
 
+/// The first password is required on the server, not only by the app's
+/// route guards (`docs/specs/platform.md`, Google-only accounts).
+fn password_required() -> AppError {
+    AppError::new(
+        axum::http::StatusCode::FORBIDDEN,
+        "password_required",
+        "Create a password to continue.",
+    )
+}
+
 impl FromRequestParts<AppState> for AuthUser {
     type Rejection = AppError;
 
@@ -266,28 +288,86 @@ impl FromRequestParts<AppState> for AuthUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let pool = require_pool(&state.database)?;
-        let jar = CookieJar::from_headers(&parts.headers);
-        // Legacy policy stays separately authorized: pre-tenancy sessions
-        // resolve against the legacy pool first and keep legacy semantics.
-        // Only an authentication miss (unknown token) falls through to the
-        // managed directory; legacy infra errors (DB outage, saturation)
-        // propagate with their own status instead of masking as 401.
-        let user = match load_user_from_cookie(pool, &jar).await {
-            Ok(user) => user,
-            Err(error) if error.is_auth_failure() => load_managed_user(state, &jar).await?,
-            Err(error) => return Err(error),
-        };
-        crate::auth::business_context::BusinessContext::from_user(&user)?
-            .require_expected(&parts.headers)?;
-        if !matches!(
-            parts.method,
-            axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
-        ) {
-            require_csrf(&jar, &parts.headers, &user)?;
+        let user = authenticate(parts, state).await?;
+        if user.password_pending {
+            return Err(password_required());
+        }
+        if user.access_pending {
+            return Err(access_pending());
         }
         Ok(user)
     }
+}
+
+/// A shop waiting for approval is held on the server too
+/// (`docs/specs/platform.md`, Shop access).
+fn access_pending() -> AppError {
+    AppError::new(
+        axum::http::StatusCode::FORBIDDEN,
+        "access_pending",
+        "Your shop is waiting for access.",
+    )
+}
+
+/// A signed-in person whose shop may still be waiting for approval. Taken
+/// by shop setup, the access-code route, business switching and the
+/// person's own account security (sessions, password, Google link); the
+/// first password is still required.
+pub struct AllowAccessPending(pub AuthUser);
+
+impl FromRequestParts<AppState> for AllowAccessPending {
+    type Rejection = AppError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let user = authenticate(parts, state).await?;
+        if user.password_pending {
+            return Err(password_required());
+        }
+        Ok(Self(user))
+    }
+}
+
+/// A signed-in person who may still owe their first password (and whose
+/// shop may still be waiting). Only the routes that let them finish take
+/// it: `/me`, sign-out, Google confirm and password-set.
+pub struct AllowPasswordPending(pub AuthUser);
+
+impl FromRequestParts<AppState> for AllowPasswordPending {
+    type Rejection = AppError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(Self(authenticate(parts, state).await?))
+    }
+}
+
+async fn authenticate(parts: &Parts, state: &AppState) -> Result<AuthUser, AppError> {
+    let pool = require_pool(&state.database)?;
+    let jar = CookieJar::from_headers(&parts.headers);
+    // Legacy policy stays separately authorized: pre-tenancy sessions
+    // resolve against the legacy pool first and keep legacy semantics.
+    // Only an authentication miss (unknown token) falls through to the
+    // managed directory; legacy infra errors (DB outage, saturation)
+    // propagate with their own status instead of masking as 401.
+    let user = match load_user_from_cookie(pool, &jar).await {
+        Ok(user) => user,
+        Err(error) if error.is_auth_failure() => load_managed_user(state, &jar).await?,
+        Err(error) => return Err(error),
+    };
+    crate::auth::business_context::BusinessContext::from_user(&user)?
+        .require_expected(&parts.headers)?;
+    if !matches!(
+        parts.method,
+        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+    ) {
+        require_csrf(&jar, &parts.headers, &user)?;
+    }
+    Ok(user)
 }
 
 /// Resolve a managed (control-plane directory) session into an `AuthUser`
@@ -348,12 +428,22 @@ async fn load_managed_user(state: &AppState, jar: &CookieJar) -> Result<AuthUser
     let permission_overrides =
         crate::auth::capabilities::parse_overrides(override_keys, override_allowed);
     // CSRF token authority is the directory row (already rechecked inside
-    // load_managed_session); reload it for the response binding.
-    let csrf: Option<String> =
-        sqlx::query_scalar("SELECT csrf_token FROM kawave_control.sessions WHERE token_hash = $1")
-            .bind(&token_hash)
-            .fetch_optional(control)
-            .await?;
+    // load_managed_session); reload it for the response binding, with
+    // whether the identity still owes its first password and whether the
+    // business is still waiting for access.
+    let binding: Option<(String, bool, bool)> = sqlx::query_as(concat!(
+        "SELECT s.csrf_token, NOT ",
+        crate::password_ready_sql!("i."),
+        ", b.access_status = 'pending'
+         FROM kawave_control.sessions s
+         JOIN kawave_control.identities i ON i.identity_id = s.identity_id
+         JOIN kawave_control.businesses b ON b.business_id = s.business_id
+         WHERE s.token_hash = $1"
+    ))
+    .bind(&token_hash)
+    .fetch_optional(control)
+    .await?;
+    let (csrf, password_pending, access_pending) = binding.ok_or_else(AppError::unauthenticated)?;
     let session_id = meta.session_id.clone();
     let managed_identity = meta.identity_id.clone();
     let managed_business = meta.business_id.clone();
@@ -363,11 +453,13 @@ async fn load_managed_user(state: &AppState, jar: &CookieJar) -> Result<AuthUser
         username,
         role: Role::parse(domain_role.domain_alias())?,
         session_id,
-        csrf_token: csrf.ok_or_else(AppError::unauthenticated)?,
+        csrf_token: csrf,
         identity_id: Some(managed_identity),
         business_id: Some(managed_business),
         tenant: crate::tenancy::TenantSelection::Managed(Box::new(context)),
         permission_overrides,
+        password_pending,
+        access_pending,
     })
 }
 

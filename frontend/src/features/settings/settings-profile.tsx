@@ -4,7 +4,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { useId, useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
@@ -61,9 +61,12 @@ import {
 } from "@/lib/profile-api"
 import type { AuthUser } from "@/lib/types"
 
+import { ProfileGoogleRow } from "./profile-google"
 import { ProfilePasswordDialog } from "./profile-password-dialog"
 import { ProfileSessions } from "./profile-sessions"
 import { SectionHeader } from "./settings-chrome"
+import { confirmsWithGoogle, stepUpFailure, stepUpProof } from "./step-up"
+import { GoogleStepUpNote } from "./google-step-up-note"
 import { useReportSettingsDirty } from "./settings-dirty"
 import { errorMessage } from "./settings-model"
 import { ROLE_LABELS, businessRoleToRole, personInitials } from "./team-access"
@@ -98,6 +101,7 @@ export function ProfileSection() {
   const [permissionsOpen, setPermissionsOpen] = useState(false)
   const [passwordOpen, setPasswordOpen] = useState(false)
   if (!user) return null
+  const googleOnly = confirmsWithGoogle(user)
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -168,18 +172,29 @@ export function ProfileSection() {
       <SettingsGroup title={t("settings.profile.signIn")}>
         <SettingsRow
           label={t("settings.profile.password")}
-          note={t("settings.profile.passwordHelp")}
+          note={
+            googleOnly
+              ? t("settings.profile.passwordNoneHelp")
+              : t("settings.profile.passwordHelp")
+          }
         >
           <div>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setPasswordOpen(true)}
-            >
-              {t("settings.profile.changePassword")}
-            </Button>
+            {googleOnly ? (
+              <Button variant="outline" render={<Link to="/create-password" />}>
+                {t("settings.profile.setPassword")}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPasswordOpen(true)}
+              >
+                {t("settings.profile.changePassword")}
+              </Button>
+            )}
           </div>
         </SettingsRow>
+        {managed ? <ProfileGoogleRow user={user} /> : null}
       </SettingsGroup>
 
       <ProfileSessions businesses={businesses.data?.businesses} />
@@ -655,8 +670,9 @@ function LeaveShopDialog({
       ? admins.data <= 1
       : false
   const membershipVersion = user.business_context?.membership_version ?? null
+  const withGoogle = confirmsWithGoogle(user)
   const passwordError =
-    attempted && !password
+    attempted && !withGoogle && !password
       ? t("settings.profile.leavePasswordRequired")
       : undefined
 
@@ -674,7 +690,7 @@ function LeaveShopDialog({
     event.preventDefault()
     if (lock.current || lastOwner || membershipVersion === null) return
     setAttempted(true)
-    if (!password) return
+    if (!withGoogle && !password) return
     lock.current = true
     setPending(true)
     setFailure(null)
@@ -683,7 +699,9 @@ function LeaveShopDialog({
       idempotency_key: newIdempotencyKey("leave"),
     })
     try {
-      const result = await leaveCurrentShop(attempt, password)
+      // Opens the Google window inside this submit when there is no password.
+      const proof = await stepUpProof(withGoogle, password)
+      const result = await leaveCurrentShop(attempt, proof)
       if (!confirmedLeave(result, user, attempt))
         throw new Error(t("settings.profile.leaveUnconfirmed"))
       command.current = null
@@ -696,11 +714,7 @@ function LeaveShopDialog({
       // retry is the identical command.
       if (isDefiniteRejection(error, { 409: ["last_active_admin"] }))
         command.current = null
-      setFailure(
-        error instanceof ApiRequestError && error.status === 401
-          ? new Error(t("settings.profile.passwordDialog.wrongCurrent"))
-          : error
-      )
+      setFailure(stepUpFailure(error, withGoogle, t))
     } finally {
       lock.current = false
       setPending(false)
@@ -736,6 +750,8 @@ function LeaveShopDialog({
                 {t("settings.profile.leaveLastOwner")}
               </AlertDescription>
             </Alert>
+          ) : withGoogle ? (
+            <GoogleStepUpNote />
           ) : (
             <Field data-invalid={Boolean(passwordError)}>
               <FieldLabel htmlFor={`${id}-password`}>

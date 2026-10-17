@@ -22,7 +22,7 @@ Implemented and covered by automated tests (backend unit + disposable-PostgreSQL
 | Area | Behavior |
 | --- | --- |
 | Public entry | Landing page at `/` for signed-out visitors (features, FAQ, example invoices screen); account pages share its header and the Kawave mark |
-| Accounts and access | Managed identities, business memberships, emailed setup/invite/reset links, sessions list/revoke, business switching, owner/accountant/cashier roles, capabilities, CSRF. Legacy username login still works. [Platform spec](specs/platform.md) |
+| Accounts and access | Managed identities, business memberships, emailed setup/invite/reset links, Sign in with Google (sign in, shop signup, invitation acceptance, Profile connect/disconnect, Google-confirmed step-up; not yet released), new shops wait for the product owner's approval after setup (emailed approve link or access code, operator command; not yet released), sessions list/revoke, business switching, owner/accountant/cashier roles, capabilities, CSRF. Legacy username login still works. [Platform spec](specs/platform.md) |
 | First run | Owner setup wizard (shop name → what you sell → contact → documents look → done) and a server-driven "Get ready to sell" card on Home |
 | Catalog | Brand → model/accessory → optional edition → item (unique product code, optional barcode); services; managed brand logos; preview-first CSV/XLSX import; base units and packs |
 | Pricing | Price groups, customer terms and credit limits, deterministic promotions, discount entitlements, per-line discounts on invoices |
@@ -113,6 +113,10 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | SET-6 | Warranty terms count characters on screen, but the server limits them to 4,000 bytes, so long Arabic text can pass the counter and still be rejected |
 | UI-1 | Page header (`WorkspaceToolbar`) gaps: `moreActions` has no radio items or label rows; `description` is hidden on phones; a route (`render`) primary action ignores `pending`, so Home's Checking states show no spinner; Batches & expiry keeps its own Load form although the primary action can now be disabled |
 | PERF-1 | The main JS chunk is 756 kB (221 kB gzip): `lib/i18n/i18n.ts` imports every English and Arabic catalog eagerly (Settings, Team, Profile, permissions, Home, shell), and the router update added about 80 kB. Load the Settings catalogs with the Settings route (the synchronous `t()` needs a loaded-catalog gate) and consider Rolldown `codeSplitting` groups for Base UI |
+| AUTH-1 | Microsoft sign-in (next provider after Google, owner decision 17 Oct 2026) |
+| AUTH-2 | Password reset when email is off: a person who loses their Google account before creating the required first password, or who forgets the password later, has no way back in, because reset needs email |
+| AUTH-3 | Google sign-in review follow-ups: Settings still carries Google-only branches the required first password made unreachable; the JWKS cache holds its lock across the network fetch; `password-set` hashes before its cheap checks and copies the password-change notice code; a callback refused by its throttle or a missing configuration lands on `/login` before the flow (and the page that started it) is known; the password checks in Google link and unlink are not throttled; the callback does not revoke the browser's earlier session; an account can open any number of link or confirm flows (each expires in 10 minutes); a `409` “already has a password” on `/create-password` offers no way on |
+| AUTH-4 | Shop access: the product owner has no in-app list of waiting shops (email and the operator command only), and a lost approver email can only be replaced by the command; an approved shop cannot be closed again except by SQL |
 
 ## Release history
 

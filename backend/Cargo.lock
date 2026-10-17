@@ -1122,6 +1122,7 @@ dependencies = [
  "quick-xml",
  "rand 0.10.3",
  "reqwest",
+ "ring",
  "rust_decimal",
  "serde",
  "serde_json",

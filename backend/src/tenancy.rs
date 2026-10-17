@@ -1252,14 +1252,8 @@ type SessionProbe = (
     String,
     String,
 );
-/// Identity authority row: (active, verified, password-set, cred-version, ready).
-type IdentityGate = (
-    bool,
-    Option<chrono::DateTime<chrono::Utc>>,
-    Option<chrono::DateTime<chrono::Utc>>,
-    i32,
-    bool,
-);
+/// Identity authority row: (active, cred-version, credential-ready).
+type IdentityGate = (bool, i32, bool);
 
 /// Canonical managed session lookup: verified + password-ready active
 /// identity, ready business, active membership, matching credential and
@@ -1313,18 +1307,18 @@ pub async fn load_managed_session(
     }
     let tenant_pool = lease.pool();
 
-    let ident: Option<IdentityGate> = sqlx::query_as(
-        "SELECT is_active, email_verified_at, password_set_at, credential_version,
-                    (password_hash <> '' AND password_hash <> '!') AS password_ready
-             FROM kawave_control.identities WHERE identity_id = $1",
-    )
+    let ident: Option<IdentityGate> = sqlx::query_as(concat!(
+        "SELECT is_active, credential_version, ",
+        crate::credential_ready_sql!("kawave_control.identities."),
+        " AS credential_ready FROM kawave_control.identities WHERE identity_id = $1"
+    ))
     .bind(&identity_id)
     .fetch_optional(control)
     .await?;
-    let Some((active, verified, pwd_set, cred_ver, pwd_ready)) = ident else {
+    let Some((active, cred_ver, credential_ready)) = ident else {
         return Err(AppError::unauthenticated());
     };
-    if !active || verified.is_none() || pwd_set.is_none() || !pwd_ready || cred_ver != sess_cred {
+    if !active || !credential_ready || cred_ver != sess_cred {
         return Err(AppError::unauthenticated());
     }
 

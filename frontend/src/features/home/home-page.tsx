@@ -42,6 +42,7 @@ import {
   fetchOperationalAlerts,
   fetchParties,
   fetchOpenPeriods,
+  fetchPeriods,
   fetchProducts,
   fetchSettings,
 } from "@/lib/api"
@@ -51,6 +52,7 @@ import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import { formatQar } from "@/lib/money"
+import { utcToQatarWall } from "@/lib/qatar"
 
 function TaskLink({
   title,
@@ -148,7 +150,6 @@ export function HomePage() {
     queryFn: fetchHomeSummary,
     enabled: Boolean(user),
   })
-  const openPeriod = periods.data?.[0]
   const openTill = cash.data?.find((session) => session.status === "open")
   const books = user ? isBooksRole(user.role) : false
   // Task links that start a recording follow the per-person permissions.
@@ -166,14 +167,35 @@ export function HomePage() {
     year: "numeric",
     timeZone: "Asia/Qatar",
   }).format(today)
+  // Books matter on Home only when no open period covers today in Qatar.
+  const todayDate = utcToQatarWall(today).slice(0, 10)
+  const todayPeriod = periods.data?.find(
+    (period) => period.starts_on <= todayDate && todayDate <= period.ends_on
+  )
+  const booksNeedAttention =
+    periods.isError || (periods.isSuccess && !todayPeriod)
+  // A closed period over today needs reopening, not a new one; the new-period
+  // suggestion skips years an existing period already covers.
+  const allPeriods = useQuery({
+    queryKey: keys.periods,
+    queryFn: fetchPeriods,
+    enabled: books && periods.isSuccess && !todayPeriod,
+  })
+  const closedTodayPeriod = todayPeriod
+    ? undefined
+    : allPeriods.data?.find(
+        (period) => period.starts_on <= todayDate && todayDate <= period.ends_on
+      )
 
   const periodLabel = periods.isPending
     ? t("home.period.checking")
     : periods.isError
       ? t("home.period.statusUnavailable")
-      : openPeriod
-        ? t("home.period.openNamed", { name: openPeriod.name })
-        : t("home.period.notOpen")
+      : todayPeriod
+        ? t("home.period.openNamed", { name: todayPeriod.name })
+        : closedTodayPeriod
+          ? t("home.period.closedNamed", { name: closedTodayPeriod.name })
+          : t("home.period.notOpen")
   const tillLabel = cash.isPending
     ? t("home.till.checking")
     : cash.isError
@@ -181,27 +203,17 @@ export function HomePage() {
       : openTill
         ? t("home.till.open")
         : t("home.till.closed")
-  const periodDotClass = periods.isError
-    ? "bg-destructive"
-    : periods.isPending
-      ? "bg-muted-foreground"
-      : openPeriod
-        ? "bg-success"
-        : "bg-warning"
+  const periodDotClass = periods.isError ? "bg-destructive" : "bg-warning"
   const tillDotClass = cash.isError
     ? "bg-destructive"
-    : cash.isPending || !openPeriod
+    : cash.isPending || !todayPeriod
       ? "bg-muted-foreground"
       : openTill
         ? "bg-success"
         : "bg-warning"
-  const compactPeriodLabel = periods.isPending
-    ? t("home.period.checking")
-    : periods.isError
-      ? t("home.period.unavailableShort")
-      : openPeriod
-        ? t("home.period.openShort")
-        : t("home.period.notOpenShort")
+  const compactPeriodLabel = periods.isError
+    ? t("home.period.unavailableShort")
+    : t("home.period.notOpenShort")
   const compactTillLabel = cash.isPending
     ? t("home.till.checking")
     : cash.isError
@@ -214,7 +226,7 @@ export function HomePage() {
       ? "bg-destructive"
       : periods.isPending || cash.isPending
         ? "bg-muted-foreground"
-        : openPeriod && openTill
+        : todayPeriod && openTill
           ? "bg-success"
           : "bg-warning"
   const taxStatus = settings.data?.tax_status
@@ -263,47 +275,57 @@ export function HomePage() {
             />
           ),
         }
-      : !openPeriod && books
+      : !todayPeriod && books && closedTodayPeriod
         ? {
-            label: t("home.action.openPeriod"),
+            label: t("home.action.reopenPeriod", {
+              name: closedTodayPeriod.name,
+            }),
             shortLabel: t("home.action.openPeriodShort"),
-            render: <Link to="/accounting" search={{ task: "new-period" }} />,
+            render: <Link to="/accounting" search={{ task: undefined }} />,
           }
-        : !openPeriod
-          ? null
-          : cash.isPending
-            ? {
-                label: t("home.till.checking"),
-                shortLabel: t("home.action.wait"),
-                render: <button type="button" disabled />,
-              }
-            : cash.isError
+        : !todayPeriod && books
+          ? {
+              label: t("home.action.openPeriod", {
+                year: todayDate.slice(0, 4),
+              }),
+              shortLabel: t("home.action.openPeriodShort"),
+              render: <Link to="/accounting" search={{ task: "new-period" }} />,
+            }
+          : !todayPeriod
+            ? null
+            : cash.isPending
               ? {
-                  label: t("home.action.retryTill"),
-                  shortLabel: t("home.action.retry"),
-                  render: (
-                    <button
-                      type="button"
-                      disabled={cash.isFetching}
-                      onClick={() => void cash.refetch()}
-                    />
-                  ),
+                  label: t("home.till.checking"),
+                  shortLabel: t("home.action.wait"),
+                  render: <button type="button" disabled />,
                 }
-              : openTill
+              : cash.isError
                 ? {
-                    label: t("shell.newSale"),
-                    onClick: () => openSale(),
-                  }
-                : {
-                    label: t("home.action.openTill"),
-                    shortLabel: t("home.till"),
+                    label: t("home.action.retryTill"),
+                    shortLabel: t("home.action.retry"),
                     render: (
-                      <Link
-                        to="/money"
-                        search={{ task: "cash", party: undefined }}
+                      <button
+                        type="button"
+                        disabled={cash.isFetching}
+                        onClick={() => void cash.refetch()}
                       />
                     ),
                   }
+                : openTill
+                  ? {
+                      label: t("shell.newSale"),
+                      onClick: () => openSale(),
+                    }
+                  : {
+                      label: t("home.action.openTill"),
+                      shortLabel: t("home.till"),
+                      render: (
+                        <Link
+                          to="/money"
+                          search={{ task: "cash", party: undefined }}
+                        />
+                      ),
+                    }
 
   return (
     <div className="flex min-w-0 flex-col gap-0">
@@ -324,10 +346,14 @@ export function HomePage() {
                   <Button
                     variant="outline"
                     size="header-status"
-                    aria-label={t("home.status.trigger", {
-                      period: periodLabel,
-                      till: tillLabel,
-                    })}
+                    aria-label={
+                      booksNeedAttention
+                        ? t("home.status.triggerWithBooks", {
+                            books: compactPeriodLabel,
+                            till: tillLabel,
+                          })
+                        : t("home.status.trigger", { till: tillLabel })
+                    }
                   />
                 }
               >
@@ -342,7 +368,9 @@ export function HomePage() {
                   className={`hidden size-2.5 shrink-0 rounded-full md:inline ${statusDotClass}`}
                 />
                 <span className="hidden min-w-0 truncate text-sm md:inline">
-                  {compactPeriodLabel} · {compactTillLabel}
+                  {booksNeedAttention
+                    ? `${compactPeriodLabel} · ${compactTillLabel}`
+                    : compactTillLabel}
                 </span>
                 <HugeiconsIcon
                   icon={ArrowDown01Icon}
@@ -361,18 +389,20 @@ export function HomePage() {
                   {t("home.status.title")}
                 </PopoverTitle>
                 <dl className="mt-3 flex flex-col gap-3 text-sm">
-                  <div className="flex items-start justify-between gap-3">
-                    <dt className="text-muted-foreground">
-                      {t("home.accountingPeriod")}
-                    </dt>
-                    <dd className="flex max-w-40 items-start gap-2 text-end font-medium">
-                      <span
-                        aria-hidden="true"
-                        className={`mt-1 size-2 shrink-0 rounded-full ${periodDotClass}`}
-                      />
-                      <span>{periodLabel}</span>
-                    </dd>
-                  </div>
+                  {booksNeedAttention ? (
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="text-muted-foreground">
+                        {t("home.accountingPeriod")}
+                      </dt>
+                      <dd className="flex max-w-40 items-start gap-2 text-end font-medium">
+                        <span
+                          aria-hidden="true"
+                          className={`mt-1 size-2 shrink-0 rounded-full ${periodDotClass}`}
+                        />
+                        <span>{periodLabel}</span>
+                      </dd>
+                    </div>
+                  ) : null}
                   <div className="flex items-start justify-between gap-3">
                     <dt className="text-muted-foreground">{t("home.till")}</dt>
                     <dd className="flex max-w-40 items-start gap-2 text-end font-medium">
@@ -384,9 +414,17 @@ export function HomePage() {
                     </dd>
                   </div>
                 </dl>
-                {periods.isSuccess && !openPeriod && !books ? (
-                  <p className="mt-3 text-sm text-muted-foreground md:hidden">
-                    {t("home.status.askToOpenPeriod")}
+                {periods.isSuccess && !todayPeriod ? (
+                  <p className="mt-3 text-sm text-muted-foreground">
+                    {t("home.period.explain")}
+                    {books ? null : (
+                      <>
+                        {" "}
+                        <span className="md:hidden">
+                          {t("home.status.askToOpenPeriod")}
+                        </span>
+                      </>
+                    )}
                   </p>
                 ) : null}
                 <Button
@@ -403,7 +441,7 @@ export function HomePage() {
                 </Button>
               </PopoverContent>
             </Popover>
-            {!periods.isPending && !periods.isError && !openPeriod && !books ? (
+            {periods.isSuccess && !todayPeriod && !books ? (
               <span className="hidden max-w-40 text-sm text-foreground/70 md:inline">
                 {t("home.action.askOwner")}
               </span>

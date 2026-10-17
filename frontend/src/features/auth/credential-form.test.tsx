@@ -1,4 +1,5 @@
 import { StrictMode } from "react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   createMemoryHistory,
   createRootRoute,
@@ -14,12 +15,46 @@ import {
   captureFragmentToken,
   clearFragmentToken,
   type CredentialPurpose,
+  type LifecycleStatus,
 } from "@/lib/account-lifecycle"
+import { googleNavigation, type GoogleResultCode } from "@/lib/google-sign-in"
 import { CredentialForm } from "./credential-form"
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status })
-function setup(purpose: CredentialPurpose) {
-  window.history.replaceState(null, "", `/${purpose}#t=fixture-${purpose}`)
+const googleOff: LifecycleStatus = {
+  registration_enabled: true,
+  email_configured: true,
+  signup_open: true,
+  google_sign_in: false,
+  google_signup_open: false,
+}
+/**
+ * `lifecycle` seeds the public lifecycle status the invite form reads, so
+ * fetch mocks see only credential calls; `"fetch"` leaves it to the mock.
+ */
+function setup(
+  purpose: CredentialPurpose,
+  {
+    lifecycle = googleOff,
+    fragment = true,
+    googleResult,
+  }: {
+    lifecycle?: LifecycleStatus | "fetch"
+    /** False: the page opened without the emailed `#t=` link token. */
+    fragment?: boolean
+    googleResult?: GoogleResultCode
+  } = {}
+) {
+  window.history.replaceState(
+    null,
+    "",
+    fragment ? `/${purpose}#t=fixture-${purpose}` : `/${purpose}`
+  )
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  if (lifecycle !== "fetch")
+    queryClient.setQueryData(["public", "lifecycle-status"], lifecycle)
   const rootRoute = createRootRoute({ component: () => <Outlet /> })
   const router = createRouter({
     routeTree: rootRoute.addChildren([
@@ -31,7 +66,9 @@ function setup(purpose: CredentialPurpose) {
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/invite",
-        component: () => <CredentialForm purpose="invite" />,
+        component: () => (
+          <CredentialForm purpose="invite" googleResult={googleResult} />
+        ),
       }),
       createRoute({
         getParentRoute: () => rootRoute,
@@ -58,7 +95,9 @@ function setup(purpose: CredentialPurpose) {
   })
   render(
     <StrictMode>
-      <RouterProvider router={router} />
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
     </StrictMode>
   )
   return router
@@ -70,6 +109,7 @@ afterEach(() => {
   }
   window.history.replaceState(null, "", "/")
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 describe("email credential redemption", () => {
   it("captures and clears the fragment immediately and performs only one StrictMode inspection", async () => {
@@ -469,5 +509,147 @@ describe("email credential redemption", () => {
       resolve(json({ approved: true, ready: true }))
     })
     await screen.findByRole("heading", { name: "Shop account ready" })
+  })
+})
+
+describe("invitation acceptance with Google", () => {
+  const validInvite = (extra: Record<string, unknown> = {}) => ({
+    purpose: "invite",
+    status: "valid",
+    email_masked: "a***@example.test",
+    role: "cashier",
+    business_name: "Example",
+    expires_at: "2026-10-05T00:00:00Z",
+    password_ready: false,
+    ...extra,
+  })
+  function stubInviteApi(
+    lifecycle: Partial<LifecycleStatus>,
+    invite: Record<string, unknown> = validInvite()
+  ) {
+    const fetch = vi.fn(async (path: string, _init?: RequestInit) => {
+      if (path.endsWith("/api/auth/lifecycle-status"))
+        return json({ ...googleOff, ...lifecycle })
+      if (path.endsWith("inspect")) return json(invite)
+      if (path.endsWith("/api/auth/google/start"))
+        return json({
+          authorization_url: "https://accounts.google.test/o/oauth2/auth?x=1",
+        })
+      return json({ error: { code: "not_found", message: path } }, 404)
+    })
+    vi.stubGlobal("fetch", fetch)
+    return fetch
+  }
+
+  it("offers Accept with Google when Google sign-in is on and starts with the invite token in the body", async () => {
+    const assign = vi
+      .spyOn(googleNavigation, "assign")
+      .mockImplementation(() => undefined)
+    const fetch = stubInviteApi({ google_sign_in: true })
+    setup("invite", { lifecycle: "fetch" })
+    const user = userEvent.setup()
+    await screen.findByLabelText("Full name")
+    await user.click(
+      await screen.findByRole("button", { name: "Accept with Google" })
+    )
+    await waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(
+        "https://accounts.google.test/o/oauth2/auth?x=1"
+      )
+    )
+    const start = fetch.mock.calls.filter(([path]) =>
+      path.endsWith("/api/auth/google/start")
+    )
+    expect(start).toHaveLength(1)
+    expect(start[0][1]).toMatchObject({ method: "POST" })
+    expect(JSON.parse(start[0][1]?.body as string)).toEqual({
+      purpose: "invite",
+      invite_token: "fixture-invite",
+    })
+    expect(
+      fetch.mock.calls.some(([path]) =>
+        path.endsWith("/api/auth/invitations/accept")
+      )
+    ).toBe(false)
+  })
+
+  it("hides Accept with Google when Google sign-in is off", async () => {
+    const fetch = stubInviteApi({ google_sign_in: false })
+    setup("invite", { lifecycle: "fetch" })
+    await screen.findByLabelText("Full name")
+    await waitFor(() =>
+      expect(
+        fetch.mock.calls.some(([path]) =>
+          path.endsWith("/api/auth/lifecycle-status")
+        )
+      ).toBe(true)
+    )
+    expect(
+      screen.queryByRole("button", { name: "Accept with Google" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Accept invitation" })
+    ).toBeInTheDocument()
+  })
+
+  it("asks a Google-only account to accept with Google, without a password field", async () => {
+    stubInviteApi(
+      { google_sign_in: true },
+      validInvite({ sign_in_methods: { password: false, google: true } })
+    )
+    setup("invite", { lifecycle: "fetch" })
+    expect(
+      await screen.findByText(/This account signs in with Google/)
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: "Accept with Google" })
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
+  })
+
+  it("shows a failed Google start in plain words and keeps the form", async () => {
+    const assign = vi
+      .spyOn(googleNavigation, "assign")
+      .mockImplementation(() => undefined)
+    const fetch = stubInviteApi({ google_sign_in: true })
+    fetch.mockImplementation(async (path: string) =>
+      path.endsWith("/api/auth/lifecycle-status")
+        ? json({ ...googleOff, google_sign_in: true })
+        : path.endsWith("inspect")
+          ? json(validInvite())
+          : new Response("proxy error", { status: 503 })
+    )
+    setup("invite", { lifecycle: "fetch" })
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole("button", { name: "Accept with Google" })
+    )
+    expect(
+      await screen.findByText("Google sign-in unavailable")
+    ).toBeInTheDocument()
+    expect(assign).not.toHaveBeenCalled()
+    expect(screen.getByLabelText("Full name")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Accept with Google" })
+    ).toBeEnabled()
+  })
+
+  it("explains a Google result code when the invitation page comes back without its link", async () => {
+    const fetch = vi.fn(async (_path: string) => json({}))
+    vi.stubGlobal("fetch", fetch)
+    setup("invite", { fragment: false, googleResult: "email_mismatch" })
+    expect(
+      await screen.findByText("Different Google email")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /Use the Google account with the email that received the invitation\. To try again, open the invitation link from your email\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Link unavailable")).not.toBeInTheDocument()
+    expect(
+      fetch.mock.calls.some(([path]) => String(path).endsWith("inspect"))
+    ).toBe(false)
   })
 })

@@ -42,6 +42,10 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 | `unauthenticated` | 401 | No valid session |
 | `forbidden` | 403 | Role, capability or price-override refusal |
 | `csrf_rejected` | 403 | Missing/foreign Origin or CSRF mismatch |
+| `password_required` | 403 | Managed session whose account has no password yet; only `me`, `logout`, Google `confirm` and `password-set` answer until it creates one |
+| `access_pending` | 403 | The shop is set up and waits for the product owner's approval; only `me`, `logout`, the business list and switch, onboarding, `POST /api/business/access` and the person's own account security (sessions, `password-change`, Google link, unlink, confirm, password-set) answer |
+| `access_code_wrong` | 422 | Wrong shop access code |
+| `access_link_invalid` | 404 | Shop approve link unknown, used or already approved |
 | `not_found` | 404 | Missing or out-of-scope resource (foreign scoped IDs are 404) |
 | `invoice_link_unavailable`, `quote_link_unavailable` | 404 | Uniform public-link refusal |
 | `conflict` | 409 | Stock, state, allocation or uniqueness conflict |
@@ -53,27 +57,29 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 | `transaction_date_before_activity` | 409 | Date precedes existing financial/stock activity |
 | `invoice_draft_changed`, `invoice_draft_closed`, `pos_held_cart_changed`, `pos_held_cart_closed`, `quote_revision_conflict` | 409 | Working-state CAS/lifecycle |
 | `reminder_not_eligible`, `reminder_too_soon`, `share_link_not_eligible` | 409 | Invoice follow-up refusal |
-| `rate_limited` | 429 | Login or public-route throttle |
+| `rate_limited` | 429 | Login or public-route throttle, or the shop access code box locked after five wrong codes |
 | `internal` | 500 | Unexpected failure |
 | `database_unavailable` | 503 | Database not ready, or lifecycle mail not configured |
 | `pool_saturated` | 503 | Connection pool busy; retry |
 | `statement_timeout` | 503 | Report took too long; narrow the range |
 | `try_again` | 503 | A database deadlock or serialization conflict rolled the change back; nothing was saved, resend the same request |
 | `document_delivery_unavailable` | 503 | Renderer/storage/transport unavailable |
+| `google_unavailable` | 503 | Google sign-in is not configured on this server |
 
 ### Authentication, cookies and CSRF
 
 - Session cookie `khanect_session`: HttpOnly, SameSite=Lax, Path=/, Secure only if `COOKIE_SECURE=true`. The token is high-entropy; only its SHA-256 hash is stored.
 - CSRF cookie `khanect_csrf`: not HttpOnly, SameSite=Lax. Authenticated non-GET requests send header `X-CSRF-Token` equal to the cookie.
+- Google binding cookie `khanect_oauth`: HttpOnly, SameSite=Lax, Path=`/api/auth/google`, max-age 1 hour, Secure only if `COOKIE_SECURE=true`. A random value that ties a Google sign-in to the browser that started it; an existing value is reused so two tabs can both finish. Only its hash is stored ([platform spec](specs/platform.md#sign-in-with-google)).
 - Every non-GET request on staff and pre-auth routes needs an `Origin` (or `Referer` origin) listed in `ALLOWED_ORIGINS`. Public bearer routes (quote/invoice links) are mounted outside this check.
 - Passwords are Argon2id hashes; no default owner password. Legacy staff passwords are 12–200 characters; managed passwords (and every self-service password change) are 15–256 characters without control characters.
 - Login throttle: 8 attempts per 15 minutes per client IP + case-insensitive username in `login_throttle`, on the legacy and the managed path. Each attempt is counted atomically before the password is checked, so a parallel burst cannot exceed the cap. The 8th attempt in the window returns `429 rate_limited` without checking the password and blocks the key until 15 minutes after that attempt; a successful login clears the count. An attempt that cannot be recorded fails closed (`500 internal`). The client IP is the TCP peer; with `KHANECT_TRUST_LOOPBACK_PROXY` on and a loopback peer it is the right-most `X-Forwarded-For` entry (see [development](development.md#environment-variables)). Password checks run on the bounded KDF pool, so a login flood cannot stall other requests. The API's minute sweep deletes throttle rows whose window and block have both expired, in bounded batches.
-- Public route throttle: the public quote/invoice routes (`/api/public/businesses/…`), `POST /api/auth/setup/approve` and `POST /api/auth/password/reset` allow 120 requests per minute per client IP, then return `429 rate_limited` ("Too many requests. Try again in a minute."). A repeated invoice PDF download counts once per link per 60 seconds.
+- Public route throttle: the public quote/invoice routes (`/api/public/businesses/…`), `POST /api/auth/setup/approve`, `POST /api/auth/password/reset`, `POST /api/auth/google/start`, `GET /api/auth/google/callback`, `POST /api/access/inspect` and `POST /api/access/approve` allow 120 requests per minute per client IP, then return `429 rate_limited` ("Too many requests. Try again in a minute."). A repeated invoice PDF download counts once per link per 60 seconds.
 - Body limit 256 KiB (brand JSON 730,000 bytes, variant image JSON 1,400,000 bytes, settings logo JSON 360,000 bytes; public quote commands 16 KiB, public invoice requests 4 KiB).
 
 ### Idempotency and versions
 
-Mutating business posts take `idempotency_key` (trimmed, 1–80 characters), bound to actor + key + payload hash (managed commands also scope by business and operation). An exact replay returns the original result; the same key with a different body is `409 idempotency_mismatch`. Exact replays resolve before lifecycle, date and deadline validation. Password and token values are excluded from receipt hashes; current authority and password step-up are rechecked before a replay is returned.
+Mutating business posts take `idempotency_key` (trimmed, 1–80 characters), bound to actor + key + payload hash (managed commands also scope by business and operation). An exact replay returns the original result; the same key with a different body is `409 idempotency_mismatch`. Exact replays resolve before lifecycle, date and deadline validation. Password, Google confirmation and token values are excluded from receipt hashes; current authority and the step-up proof are rechecked before a replay is returned.
 
 ### Business context
 
@@ -105,6 +111,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | `GET /api/business/team`, member patch, invitations; `GET/PUT /api/business/onboarding`, `POST /api/business/onboarding/complete` (managed only) | Y | N | N |
 | `PUT /api/business/staff/{user_id}/permissions` (managed: `member_manage`; legacy: owner) | Y | N | N |
 | `PATCH /api/auth/profile` (managed identities only) | Y | Y | Y |
+| `POST /api/auth/google/link`, `/confirm`, `/unlink`, `POST /api/auth/password-set` (managed identities only) | Y | Y | Y |
 | `POST /api/business/leave` (managed only) | Y | Y | Y |
 | `GET /api/settings`, `GET /api/settings/logo`, `GET /api/business-logos/{id}` | Y | Y | Y |
 | `PATCH /api/settings` | Y | N | N |
@@ -174,12 +181,18 @@ Rules for lifecycle, invitations, capabilities and password policy: [platform sp
 | GET | `/api/auth/me` | `MeResponse` |
 | GET | `/api/auth/sessions` | `{sessions: [{session_id, business_id, created_at, expires_at, last_seen_at, current}]}` (own live sessions) |
 | DELETE | `/api/auth/sessions/{id}` | → 204; unknown or foreign session 404; revoking the current one clears cookies |
-| GET | `/api/auth/businesses` | `{businesses: [{business_id, display_name, role}]}`; legacy sessions see one `legacy-public` entry |
+| GET | `/api/auth/businesses` | `{businesses: [{business_id, display_name, role, access_pending}]}`; `access_pending` is true for a shop still waiting for approval; legacy sessions see one `legacy-public` entry |
 | POST | `/api/auth/switch` | `{business_id}` → 200 `MeResponse` with a rotated session and CSRF token; legacy sessions or unauthorized businesses 403 |
 | POST | `/api/auth/password-change` | `{current_password, new_password}` → 200 `{signed_out: true}`; revokes every own session and clears cookies; managed accounts get a security notice when lifecycle mail is configured |
 | PATCH | `/api/auth/profile` | `{display_name}` → 200 `MeResponse`. Managed identities only; trimmed, 1–80 characters, no control characters (`400 validation_failed`). The name belongs to the identity, so it shows in every business the person belongs to; audited as `identity.profile_update` in the current business (length only). Legacy sessions: `403 profile_not_editable`. No sign-out |
+| POST | `/api/auth/google/link` | `{current_password}` → 200 `{authorization_url, window}`; the page opens the URL in a small window and accepts only a result tagged with `window`. Connects Google to this account; any Google email may be linked because the password already proved the person. Already connected `409 conflict`. Sessions stay signed in |
+| POST | `/api/auth/google/confirm` | no body → 200 `{authorization_url, confirmation, window}`; the page opens the URL in a small window and, once a result tagged with `window` reports success, sends `confirmation` as `google_confirmation` in one step-up. Not connected `409 conflict` |
+| POST | `/api/auth/google/unlink` | `{current_password}` or `{google_confirmation}` (exactly one) → 200 `{signed_out: true}`. Needs a password to remain (`409 conflict` "Set a password before you disconnect Google."); revokes every own session and outstanding lifecycle links and clears cookies |
+| POST | `/api/auth/password-set` | `{new_password, google_confirmation?}` → 200 `{signed_out: false}` with new session cookies, or `{signed_out: true}` with cookies cleared when no new session could be issued. First password for a Google-only account (managed password policy); an account that already has one gets `409 conflict`. Without `google_confirmation` the proof is this session's own Google sign-in within the last 10 minutes, spent once; otherwise `403 google_confirmation_required`. Revokes every own session, then signs this browser in again to the same business, and queues a security notice when lifecycle mail is configured |
 
-`MeResponse`: `{id, username, role, capabilities: string[] (effective, see [staff permissions](#staff-permissions)), business_context, identity: {kind: "legacy"|"managed", email, email_verified, display_name}, current_business: {business_id, display_name}, onboarding: {complete, managed}}`. `onboarding.complete` reports saved business configuration only (always false for legacy sessions).
+`MeResponse`: `{id, username, role, capabilities: string[] (effective, see [staff permissions](#staff-permissions)), business_context, identity: {kind: "legacy"|"managed", email, email_verified, display_name, sign_in: {password, google}}, current_business: {business_id, display_name, access_pending}, onboarding: {complete, managed}}`. `onboarding.complete` reports saved business configuration only (always false for legacy sessions). `identity.sign_in` says how the person signs in today (legacy sessions: `{password: true, google: false}`). A managed `sign_in.password: false` holds the app on the required create-password step until `password-set` succeeds; the server enforces the same hold, answering every other authenticated route with `403 password_required`. `current_business.access_pending: true` means the shop waits for approval ([shop access](#shop-access)); the app holds it on `/access`.
+
+Google link, confirm, unlink and password-set are managed-only (legacy sessions `403`) and need CSRF; link and confirm return `503 google_unavailable` when Google is not configured. Google sign-in, sign-up and invite acceptance start from the [pre-auth routes](#account-lifecycle-pre-auth).
 
 Pre-auth lifecycle routes are listed under [Public routes](#public-unauthenticated-routes).
 
@@ -204,9 +217,23 @@ Managed sessions only. Roles are `admin`, `accountant`, `cashier`; membership st
 | POST | `/api/business/invitations/{id}/revoke` | `member_manage`; same body → token invalidated |
 | GET | `/api/business/onboarding` | `business_configure`; `{business_id, settings}` |
 | PUT | `/api/business/onboarding` | `business_configure`; `{expected_version, idempotency_key, settings}` → saved settings |
-| POST | `/api/business/onboarding/complete` | Same body; also sets `onboarding_completed_at` once |
+| POST | `/api/business/onboarding/complete` | Same body; also sets `onboarding_completed_at` once and, when the business has no accounting period, opens one for the current Qatar calendar year (audited `period.open_first_year`) in the same transaction |
+
+Step-up: every body above that takes `current_password` may send `google_confirmation` (from `POST /api/auth/google/confirm`) instead; sending both, or a confirmation that is unknown, used, older than 5 minutes, from another session or for a Google account no longer connected, is `401 unauthenticated`. The confirmation is spent only when the command commits.
 
 Member records carry identity ID, email, display name, role, status and membership version; invitation records carry ID, email, fixed role, status, version and expiry. They never contain raw tokens, hashes or envelopes. Errors: `409 version_conflict`, `409 last_active_admin`, `409 idempotency_mismatch`, foreign IDs `404`, KDF saturation `503`.
+
+### Shop access
+
+A shop started by signup waits for the product owner after setup ([platform spec](specs/platform.md#shop-access)).
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| POST | `/api/business/access` | Session + CSRF, allowed while waiting; `{code}` (6 digits, spaces and dashes ignored) → `{access_pending: false}`. Wrong `422 access_code_wrong`; every fifth wrong code locks it `429 rate_limited` (15 minutes, doubling each lock, up to a day); bad format, setup not finished or no code sent yet `400 validation_failed`. An approved shop gets 200 |
+| POST | `/api/access/inspect` | Anonymous, public per-IP throttle; `{token}` from the emailed link → `{shop_name, owner_email}`; changes nothing |
+| POST | `/api/access/approve` | Anonymous, same throttle; `{token}` → `{shop_name, owner_email}`; approves the shop and spends the link |
+
+Both link routes return `404 access_link_invalid` for an unknown, used or already approved link.
 
 ### Staff permissions
 
@@ -220,7 +247,7 @@ The owner adjusts what one person may do on top of their role (owner decision 12
 
 `allowed` is effective, `default` is the role default, `adjustable` says whether the owner may change it for this person (never for owners/admins).
 
-`PUT /api/business/staff/{user_id}/permissions` (managed: `member_manage` + current-password step-up, `{user_id}` is the member's identity ID; legacy: owner + current password):
+`PUT /api/business/staff/{user_id}/permissions` (managed: `member_manage` + step-up with `current_password` or `google_confirmation`, `{user_id}` is the member's identity ID; legacy: owner + current password):
 
 ```json
 {
@@ -842,17 +869,19 @@ No session and no CSRF, but `Origin` must be allowed. Responses are generic on a
 
 | Method | Route | Request → response |
 | --- | --- | --- |
-| GET | `/api/auth/lifecycle-status` | `{registration_enabled, email_configured, signup_open}` |
+| GET | `/api/auth/lifecycle-status` | `{registration_enabled, email_configured, signup_open, google_sign_in, google_signup_open}`. `google_sign_in`: Google is configured; `google_signup_open`: registration is on and Google is configured (email delivery not needed) |
 | POST | `/api/auth/signup` | `{name, email, business_name}` → 202 `{accepted: true}` (never claims creation or delivery). `name` 1–200 characters; `business_name` trimmed 1–120 UTF-8 bytes (same message as shop name) |
 | POST | `/api/auth/signup/resend` | `{email}` → 202 `{accepted: true}` |
 | POST | `/api/auth/setup/approve` | `{token, password}` → 200 `{approved, ready}`; consumes the setup capability, provisions the business and its first admin; no session is issued |
 | POST | `/api/auth/password/forgot` | `{email}` → 202 `{accepted: true}` |
 | POST | `/api/auth/password/reset` | `{token, new_password}` → 200 `{reset: true}`; revokes all sessions and outstanding capabilities; no auto-login |
 | POST | `/api/auth/caps/inspect` | `{token}` → `{purpose, status, expires_at, email_masked, business_name}` |
-| POST | `/api/auth/invitations/inspect` | `{token}` → purpose, status, masked email, business name, role, expiry, `password_ready` |
-| POST | `/api/auth/invitations/accept` | `{token, current_password?, new_password?, display_name?}` → `{accepted: true, signed_out: true}`; no automatic login |
+| POST | `/api/auth/invitations/inspect` | `{token}` → purpose, status, masked email, business name, role, expiry, `password_ready` (kept for older clients), `sign_in_methods: {password, google}` |
+| POST | `/api/auth/invitations/accept` | `{token, current_password?, new_password?, display_name?}` → `{accepted: true, signed_out: true}`; no automatic login. A Google-only recipient gets `409 conflict` (accept with Google instead) |
+| POST | `/api/auth/google/start` | `{purpose: "sign_in"\|"sign_up"\|"invite", business_name?, invite_token?}` → 200 `{authorization_url}` + `khanect_oauth` cookie; the page navigates there. `sign_up` needs `business_name` (shop-name rules) and open Google signup (`403 signup_closed` otherwise); `invite` needs a valid invitation token (`401` otherwise) and hints the invited email to Google. Not configured `503 google_unavailable` |
+| GET | `/api/auth/google/callback` | Google returns here with `code` and `state`. Always `303` with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, never an error body. Sign in, sign up and invite success set the session cookies and go to `/`. Failures return to `/login`, `/signup` or `/invite` (link and confirm: `/auth/google/done`) with `?google=` one of `cancelled`, `expired`, `no_account`, `signup_closed`, `email_mismatch`, `link_required`, `already_linked`, `unavailable`. Link and confirm success go to `/auth/google/done?result=linked` or `?result=confirmed`; link and confirm results also carry `&window=` from the start response |
 
-Tokens travel in POST bodies, never query strings; clients clear URL fragments after reading them. Invitation acceptance binds recipient identity, business, role and versions; existing password-ready recipients prove their current password; acceptance adds membership only.
+Tokens travel in POST bodies, never query strings; clients clear URL fragments after reading them. Invitation acceptance binds recipient identity, business, role and versions; existing password-ready recipients prove their current password; acceptance adds membership only. Accepting with Google needs the Google email to equal the invited email and signs the person in ([platform spec](specs/platform.md#sign-in-with-google)).
 
 ### Customer quote links
 

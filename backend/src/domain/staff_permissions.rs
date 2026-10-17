@@ -26,7 +26,11 @@ use crate::ids::new_id;
 pub struct PermissionsReplace {
     pub overrides: BTreeMap<String, bool>,
     pub expected_permissions_version: i32,
+    #[serde(default)]
     pub current_password: String,
+    /// Managed businesses only: Google step-up for people without a password.
+    #[serde(default)]
+    pub google_confirmation: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -294,6 +298,7 @@ pub async fn replace_managed(
         &actor.pool,
         &actor.meta.identity_id,
         &request.current_password,
+        request.google_confirmation.as_deref(),
     )
     .await?;
     let mut tx = actor.pool.begin().await?;

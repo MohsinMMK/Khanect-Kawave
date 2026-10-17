@@ -65,6 +65,10 @@ mod live {
             registration_enabled: true,
             email,
             email_error: None,
+            google: None,
+            google_error: None,
+            access_approver: None,
+            access_approver_error: None,
         };
         (state, SpoolGuard(spool))
     }
@@ -837,7 +841,10 @@ mod live {
         assert_eq!(status.status(), StatusCode::OK);
         let status_body = json_body(status).await;
         assert_eq!(status_body["signup_open"], true);
-        assert_eq!(status_body.as_object().unwrap().len(), 3);
+        // registration, email, signup and the two Google flags; nothing else.
+        assert_eq!(status_body.as_object().unwrap().len(), 5);
+        assert_eq!(status_body["google_sign_in"], false);
+        assert_eq!(status_body["google_signup_open"], false);
 
         signup(
             router.clone(),
@@ -907,7 +914,25 @@ mod live {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["ready"], true);
         assert!(!has_cookie, "no auto-login");
+        let_shop_in(state, email).await;
         (login_ok(router, email, password).await, tokens[0].clone())
+    }
+
+    /// New shops wait for the product owner; tests about other flows let
+    /// this owner's shop in the way the operator command does.
+    async fn let_shop_in(state: &AppState, email: &str) {
+        let control = crate::db::require_pool(&state.control).expect("control pool");
+        let email = email.to_lowercase();
+        for shop in crate::auth::shop_access::list_pending(control)
+            .await
+            .expect("pending shops")
+        {
+            if shop.owner_email == email {
+                crate::auth::shop_access::approve_by_command(control, &shop.business_id)
+                    .await
+                    .expect("approve shop");
+            }
+        }
     }
 
     async fn live_cap_count(pool: &sqlx::PgPool, identity: &str, purpose: &str) -> i64 {
@@ -2987,5 +3012,562 @@ mod live {
             "unauthenticated"
         );
         let _ = login_ok(router, "same.token@example.com", RESET_PASSWORD).await;
+    }
+
+    fn shop_access_state(pool: &sqlx::PgPool, url: &str) -> (AppState, SpoolGuard) {
+        let (mut state, spool) = lifecycle_state(pool, url);
+        state.lifecycle.access_approver = Some("approver@example.com".to_string());
+        assert!(
+            state.lifecycle.approver_mail().is_some(),
+            "approver mail ready"
+        );
+        (state, spool)
+    }
+
+    /// The approver email's link token and access code, from the spool.
+    fn shop_mail(spool: &PathBuf) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(spool).expect("spool dir") {
+            let path = entry.expect("dir entry").path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("eml") {
+                continue;
+            }
+            let body = std::fs::read_to_string(&path).expect("eml body");
+            let Some((_, after)) = body.split_once("approve-shop#t=") else {
+                continue;
+            };
+            let token: String = after
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+                .collect();
+            let code = body
+                .split("access code: ")
+                .skip(1)
+                .map(|part| part.chars().take(6).collect::<String>())
+                .find(|code| code.len() == 6 && code.chars().all(|ch| ch.is_ascii_digit()))
+                .expect("access code in mail");
+            out.push((token, code));
+        }
+        out
+    }
+
+    /// Empty the spool in place; the transport keeps its directory.
+    fn clear_spool(spool: &PathBuf) {
+        for entry in std::fs::read_dir(spool).expect("spool dir") {
+            let path = entry.expect("dir entry").path();
+            if path.is_file() {
+                std::fs::remove_file(path).expect("clear spool");
+            }
+        }
+    }
+
+    /// Email signup to a signed-in owner whose shop is not set up yet.
+    async fn signed_up_owner(
+        router: axum::Router,
+        state: &AppState,
+        spool: &PathBuf,
+        email: &str,
+        shop: &str,
+    ) -> SessionCookies {
+        let (status, _) = signup(router.clone(), "Fixture Owner", email, shop).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        drain_lifecycle_once(state).await.expect("drain setup mail");
+        let before = spool_tokens(spool);
+        let token = before.last().expect("setup token").clone();
+        let (status, _, _) = approve(router.clone(), &token, SETUP_PASSWORD).await;
+        assert_eq!(status, StatusCode::OK);
+        clear_spool(spool);
+        login_ok(router, email, SETUP_PASSWORD).await
+    }
+
+    async fn finish_setup(router: axum::Router, cookies: &SessionCookies, shop: &str) {
+        let response = send(
+            router,
+            json_request(
+                Method::POST,
+                "/api/business/onboarding/complete",
+                serde_json::json!({
+                    "expected_version": 1,
+                    "idempotency_key": format!("finish-{shop}"),
+                    "settings": {
+                        "shop_name": shop,
+                        "business_profile": "general_retail",
+                        "document_template_default": "detailed",
+                        "document_paper_default": "a5",
+                    },
+                }),
+                Some(cookies),
+                true,
+            ),
+        )
+        .await;
+        let status = response.status();
+        assert_eq!(status, StatusCode::OK, "{}", json_body(response).await);
+    }
+
+    async fn post(
+        router: axum::Router,
+        path: &str,
+        body: serde_json::Value,
+        cookies: Option<&SessionCookies>,
+    ) -> (StatusCode, serde_json::Value) {
+        let response = send(
+            router,
+            json_request(Method::POST, path, body, cookies, true),
+        )
+        .await;
+        let status = response.status();
+        (status, json_body(response).await)
+    }
+
+    async fn me(router: axum::Router, cookies: &SessionCookies) -> serde_json::Value {
+        let response = crate::test_support::get_authed(router, "/api/auth/me", cookies).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        json_body(response).await
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs Docker; cargo test live_tests_lifecycle -- --ignored --test-threads=1"]
+    async fn signup_shop_waits_after_setup_until_the_access_code() {
+        let _guard = LIVE_DB.lock().await;
+        let postgres = OwnedTestPostgres::spawn();
+        let pool = postgres.migrated_pool().await;
+        let (state, spool) = shop_access_state(&pool, &postgres.url);
+        let router = app(state.clone());
+        let cookies = signed_up_owner(
+            router.clone(),
+            &state,
+            &spool.0,
+            "waiting.owner@example.com",
+            "Waiting Shop",
+        )
+        .await;
+
+        // Signed in and waiting: setup opens, the shop does not.
+        let body = me(router.clone(), &cookies).await;
+        assert_eq!(body["current_business"]["access_pending"], true);
+        assert_eq!(body["onboarding"]["complete"], false);
+        let denied =
+            crate::test_support::get_authed(router.clone(), "/api/settings", &cookies).await;
+        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(json_body(denied).await["error"]["code"], "access_pending");
+        for path in [
+            "/api/accounts",
+            "/api/documents",
+            "/api/business/team",
+            "/api/products",
+        ] {
+            let denied = crate::test_support::get_authed(router.clone(), path, &cookies).await;
+            assert_eq!(denied.status(), StatusCode::FORBIDDEN, "{path}");
+            assert_eq!(
+                json_body(denied).await["error"]["code"],
+                "access_pending",
+                "{path}"
+            );
+        }
+        let onboarding =
+            crate::test_support::get_authed(router.clone(), "/api/business/onboarding", &cookies)
+                .await;
+        assert_eq!(onboarding.status(), StatusCode::OK);
+        // No code exists before setup is finished, so nothing can match.
+        let (status, _) = post(
+            router.clone(),
+            "/api/business/access",
+            serde_json::json!({"code": "123456"}),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // Finishing setup mints one code and one link and mails the approver once.
+        finish_setup(router.clone(), &cookies, "Waiting Shop").await;
+        let outcomes = drain_lifecycle_once(&state)
+            .await
+            .expect("drain approver mail");
+        assert_eq!(outcomes, vec![crate::email::SendOutcome::Sent]);
+        let mails = shop_mail(&spool.0);
+        assert_eq!(mails.len(), 1, "one approver email");
+        let (link, code) = mails[0].clone();
+        assert_eq!(link.len(), 43);
+        let recipient: String = sqlx::query_scalar(
+            "SELECT count(*)::text FROM kawave_control.email_outbox WHERE purpose = 'shop_access'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("outbox count");
+        assert_eq!(recipient, "1");
+        assert_eq!(
+            me(router.clone(), &cookies).await["current_business"]["access_pending"],
+            true
+        );
+        // Completing setup again while waiting mints and mails nothing new.
+        let (status, body) = post(
+            router.clone(),
+            "/api/business/onboarding/complete",
+            serde_json::json!({
+                "expected_version": 2,
+                "idempotency_key": "finish-again",
+                "settings": {"shop_name": "Waiting Shop"},
+            }),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(
+            drain_lifecycle_once(&state)
+                .await
+                .expect("drain")
+                .is_empty()
+        );
+        assert_eq!(shop_mail(&spool.0).len(), 1, "still one approver email");
+
+        // A malformed code is a format error; five wrong codes lock the box.
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+        let (status, _) = post(
+            router.clone(),
+            "/api/business/access",
+            serde_json::json!({"code": "12ab"}),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        for attempt in 1..=5 {
+            let (status, body) = post(
+                router.clone(),
+                "/api/business/access",
+                serde_json::json!({"code": wrong}),
+                Some(&cookies),
+            )
+            .await;
+            if attempt < 5 {
+                assert_eq!(
+                    status,
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "attempt {attempt}"
+                );
+                assert_eq!(body["error"]["code"], "access_code_wrong");
+            } else {
+                assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+                assert_eq!(body["error"]["code"], "rate_limited");
+            }
+        }
+        let (status, _) = post(
+            router.clone(),
+            "/api/business/access",
+            serde_json::json!({"code": code}),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::TOO_MANY_REQUESTS,
+            "locked even for the right code"
+        );
+        let end_lock = || async {
+            sqlx::query(
+                "UPDATE kawave_control.businesses SET access_locked_until = now() - interval '1 second'",
+            )
+            .execute(&pool)
+            .await
+            .expect("end lock");
+        };
+        end_lock().await;
+        // After the lock ends, five more wrong codes lock it again, for longer.
+        for attempt in 1..=5 {
+            let (status, _) = post(
+                router.clone(),
+                "/api/business/access",
+                serde_json::json!({"code": wrong}),
+                Some(&cookies),
+            )
+            .await;
+            let expected = if attempt < 5 {
+                StatusCode::UNPROCESSABLE_ENTITY
+            } else {
+                StatusCode::TOO_MANY_REQUESTS
+            };
+            assert_eq!(status, expected, "second round attempt {attempt}");
+        }
+        let lock_secs: f64 = sqlx::query_scalar(
+            "SELECT EXTRACT(EPOCH FROM access_locked_until - now())::float8
+             FROM kawave_control.businesses",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("lock length");
+        assert!(
+            (25.0 * 60.0..=30.0 * 60.0).contains(&lock_secs),
+            "second lock doubles: {lock_secs}s"
+        );
+        end_lock().await;
+
+        // The right code, typed with a space, opens the shop.
+        let spaced = format!("{} {}", &code[..3], &code[3..]);
+        let (status, body) = post(
+            router.clone(),
+            "/api/business/access",
+            serde_json::json!({"code": spaced}),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["access_pending"], false);
+        assert_eq!(
+            me(router.clone(), &cookies).await["current_business"]["access_pending"],
+            false
+        );
+        let open = crate::test_support::get_authed(router.clone(), "/api/settings", &cookies).await;
+        assert_eq!(open.status(), StatusCode::OK);
+        let row: (String, Option<String>, Option<String>, Option<String>, i32) = sqlx::query_as(
+            "SELECT access_status, access_code_hash, access_link_hash, access_approved_via, access_failures
+             FROM kawave_control.businesses",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("access row");
+        assert_eq!(row, ("approved".into(), None, None, Some("code".into()), 0));
+        // The link dies with the approval; entering the code again is harmless.
+        let (status, body) = post(
+            router.clone(),
+            "/api/access/inspect",
+            serde_json::json!({"token": link}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["error"]["code"], "access_link_invalid");
+        let (status, _) = post(
+            router.clone(),
+            "/api/business/access",
+            serde_json::json!({"code": code}),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        // A second setup save after approval mails nobody.
+        assert!(
+            drain_lifecycle_once(&state)
+                .await
+                .expect("drain")
+                .is_empty()
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs Docker; cargo test live_tests_lifecycle -- --ignored --test-threads=1"]
+    async fn approve_link_and_command_let_shops_in_and_existing_shops_stay_open() {
+        let _guard = LIVE_DB.lock().await;
+        let postgres = OwnedTestPostgres::spawn();
+        let pool = postgres.migrated_pool().await;
+        // Shops from before the migration count as approved.
+        let default: String = sqlx::query_scalar(
+            "SELECT column_default FROM information_schema.columns
+             WHERE table_schema = 'kawave_control' AND table_name = 'businesses'
+               AND column_name = 'access_status'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("column default");
+        assert!(default.starts_with("'approved'"), "{default}");
+
+        let (state, spool) = shop_access_state(&pool, &postgres.url);
+        let router = app(state.clone());
+        let linked = signed_up_owner(
+            router.clone(),
+            &state,
+            &spool.0,
+            "linked.owner@example.com",
+            "Linked Shop",
+        )
+        .await;
+        finish_setup(router.clone(), &linked, "Linked Shop").await;
+        drain_lifecycle_once(&state)
+            .await
+            .expect("drain approver mail");
+        let (link, _) = shop_mail(&spool.0).pop().expect("approver mail");
+
+        // Opening the link only shows the shop; the button approves it.
+        let (status, body) = post(
+            router.clone(),
+            "/api/access/inspect",
+            serde_json::json!({"token": link}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["shop_name"], "Linked Shop");
+        assert_eq!(body["owner_email"], "linked.owner@example.com");
+        assert_eq!(
+            me(router.clone(), &linked).await["current_business"]["access_pending"],
+            true
+        );
+        let (status, _) = post(
+            router.clone(),
+            "/api/access/inspect",
+            serde_json::json!({"token": "x".repeat(43)}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        // Two presses at once: exactly one approves.
+        let (first, second) = tokio::join!(
+            post(
+                router.clone(),
+                "/api/access/approve",
+                serde_json::json!({"token": link}),
+                None,
+            ),
+            post(
+                router.clone(),
+                "/api/access/approve",
+                serde_json::json!({"token": link}),
+                None,
+            ),
+        );
+        let mut statuses = vec![first.0, second.0];
+        statuses.sort();
+        assert_eq!(statuses, vec![StatusCode::OK, StatusCode::NOT_FOUND]);
+        let body = if first.0 == StatusCode::OK {
+            first.1
+        } else {
+            second.1
+        };
+        assert_eq!(body["shop_name"], "Linked Shop");
+        assert_eq!(
+            me(router.clone(), &linked).await["current_business"]["access_pending"],
+            false
+        );
+        let (status, _) = post(
+            router.clone(),
+            "/api/access/approve",
+            serde_json::json!({"token": link}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "single use");
+
+        // The operator command lists waiting shops and approves by id.
+        clear_spool(&spool.0);
+        clear_cooldowns(&pool).await;
+        let commanded = signed_up_owner(
+            router.clone(),
+            &state,
+            &spool.0,
+            "command.owner@example.com",
+            "Command Shop",
+        )
+        .await;
+        finish_setup(router.clone(), &commanded, "Command Shop").await;
+        let waiting = crate::shop_access::list_pending(&pool).await.expect("list");
+        assert_eq!(waiting.len(), 1);
+        assert!(waiting[0].emailed);
+        assert_eq!(waiting[0].shop_name, "Command Shop");
+        assert_eq!(waiting[0].owner_email, "command.owner@example.com");
+        let id = waiting[0].business_id.clone();
+        assert!(
+            crate::shop_access::approve_by_command(&pool, &id)
+                .await
+                .expect("approve")
+        );
+        assert!(
+            !crate::shop_access::approve_by_command(&pool, &id)
+                .await
+                .expect("again")
+        );
+        assert!(
+            crate::shop_access::list_pending(&pool)
+                .await
+                .expect("list")
+                .is_empty()
+        );
+        assert_eq!(
+            me(router.clone(), &commanded).await["current_business"]["access_pending"],
+            false
+        );
+        let via: Vec<String> = sqlx::query_scalar(
+            "SELECT access_approved_via FROM kawave_control.businesses ORDER BY access_approved_via",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("approved via");
+        assert_eq!(via, vec!["command".to_string(), "link".to_string()]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs Docker; cargo test live_tests_lifecycle -- --ignored --test-threads=1"]
+    async fn shop_waiting_without_an_approver_is_mailed_once_one_is_set() {
+        let _guard = LIVE_DB.lock().await;
+        let postgres = OwnedTestPostgres::spawn();
+        let pool = postgres.migrated_pool().await;
+        let (state, spool) = lifecycle_state(&pool, &postgres.url);
+        assert!(state.lifecycle.approver_mail().is_none());
+        let router = app(state.clone());
+        let cookies = signed_up_owner(
+            router.clone(),
+            &state,
+            &spool.0,
+            "quiet.owner@example.com",
+            "Quiet Shop",
+        )
+        .await;
+        finish_setup(router.clone(), &cookies, "Quiet Shop").await;
+
+        // No approver: the request is recorded, no code exists and nothing is mailed.
+        let waiting = crate::shop_access::list_pending(&pool).await.expect("list");
+        assert_eq!(waiting.len(), 1);
+        assert!(waiting[0].requested_at.is_some());
+        assert!(!waiting[0].emailed);
+        assert!(
+            drain_lifecycle_once(&state)
+                .await
+                .expect("drain")
+                .is_empty()
+        );
+        let (status, body) = post(
+            router.clone(),
+            "/api/business/access",
+            serde_json::json!({"code": "123456"}),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("No access code has been sent"),
+            "{body}"
+        );
+
+        // Once an approver is set, the worker mints and mails exactly once.
+        let mut configured = state.clone();
+        configured.lifecycle.access_approver = Some("approver@example.com".to_string());
+        let mail = configured.lifecycle.approver_mail().expect("approver mail");
+        assert_eq!(
+            crate::shop_access::send_waiting_requests(&pool, &mail)
+                .await
+                .expect("catch up"),
+            1
+        );
+        assert_eq!(
+            crate::shop_access::send_waiting_requests(&pool, &mail)
+                .await
+                .expect("catch up again"),
+            0
+        );
+        drain_lifecycle_once(&configured).await.expect("drain");
+        let mails = shop_mail(&spool.0);
+        assert_eq!(mails.len(), 1, "one approver email");
+        assert!(crate::shop_access::list_pending(&pool).await.expect("list")[0].emailed);
+        let (_, code) = mails[0].clone();
+        let (status, body) = post(
+            router.clone(),
+            "/api/business/access",
+            serde_json::json!({"code": code}),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["access_pending"], false);
     }
 }

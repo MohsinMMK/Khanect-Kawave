@@ -37,6 +37,7 @@ use crate::auth::credentials::{
     PasswordNotice, acquire_credential_lock_tx, enqueue_password_notice_tx,
     hash_managed_password_async, is_email_identifier, normalize_email, validate_managed_password,
 };
+use crate::auth::google::{Failure as GoogleFailure, GoogleIdentity};
 use crate::auth::session::hash_token;
 use crate::email::{
     CredentialPage, EmailConfig, EmailTransport, LocalSpoolTransport, QuotaConfig, ResendTransport,
@@ -74,6 +75,13 @@ pub struct LifecycleConfig {
     pub registration_enabled: bool,
     pub email: EmailConfig,
     pub email_error: Option<String>,
+    /// Sign in with Google; `None` when unset or misconfigured.
+    pub google: Option<crate::auth::google::GoogleConfig>,
+    pub google_error: Option<String>,
+    /// Who receives new-shop emails (`KHANECT_ACCESS_APPROVER_EMAIL`);
+    /// `None` when unset or invalid. The operator command always works.
+    pub access_approver: Option<String>,
+    pub access_approver_error: Option<String>,
 }
 
 impl std::fmt::Debug for LifecycleConfig {
@@ -82,6 +90,13 @@ impl std::fmt::Debug for LifecycleConfig {
             .field("registration_enabled", &self.registration_enabled)
             .field("email", &self.email)
             .field("email_error", &self.email_error)
+            .field("google", &self.google)
+            .field("google_error", &self.google_error)
+            .field(
+                "access_approver",
+                &self.access_approver.as_ref().map(|_| "[set]"),
+            )
+            .field("access_approver_error", &self.access_approver_error)
             .finish()
     }
 }
@@ -92,6 +107,10 @@ impl LifecycleConfig {
             registration_enabled: false,
             email: EmailConfig::from_map(&|_| None, false).expect("empty map is disabled"),
             email_error: None,
+            google: None,
+            google_error: None,
+            access_approver: None,
+            access_approver_error: None,
         }
     }
 
@@ -101,16 +120,39 @@ impl LifecycleConfig {
                 .ok()
                 .as_deref(),
         );
+        // Google fails closed: a bad setting turns Google off and is
+        // reported once at startup; email sign-in is unaffected.
+        let (google, google_error) = match crate::auth::google::GoogleConfig::from_env() {
+            Ok(google) => (google, None),
+            Err(error) => (None, Some(error.to_string())),
+        };
+        let (access_approver, access_approver_error) =
+            match crate::auth::shop_access::approver_from_value(
+                std::env::var(crate::auth::shop_access::APPROVER_ENV)
+                    .ok()
+                    .as_deref(),
+            ) {
+                Ok(approver) => (approver, None),
+                Err(error) => (None, Some(error)),
+            };
         match EmailConfig::from_env() {
             Ok(email) => Self {
                 registration_enabled,
                 email,
                 email_error: None,
+                google,
+                google_error,
+                access_approver: access_approver.clone(),
+                access_approver_error: access_approver_error.clone(),
             },
             Err(error) => Self {
                 registration_enabled,
                 email: EmailConfig::from_map(&|_| None, false).expect("empty map is disabled"),
                 email_error: Some(error.to_string()),
+                google,
+                google_error,
+                access_approver: access_approver.clone(),
+                access_approver_error: access_approver_error.clone(),
             },
         }
     }
@@ -129,6 +171,21 @@ impl LifecycleConfig {
                 app_url: self.email.public_app_url.clone(),
             }),
             Err(_) => LifecycleMail::Misconfigured,
+        }
+    }
+
+    /// Mail context for the new-shop email, when an approver is set and
+    /// email can send. Otherwise the shop waits for the operator command.
+    pub fn approver_mail(&self) -> Option<crate::auth::shop_access::ApproverMail> {
+        let recipient = self.access_approver.clone()?;
+        match self.resolve_mail() {
+            LifecycleMail::Ready(mail) => Some(crate::auth::shop_access::ApproverMail {
+                key: mail.key,
+                from: mail.from,
+                app_url: mail.app_url,
+                recipient,
+            }),
+            LifecycleMail::Disabled | LifecycleMail::Misconfigured => None,
         }
     }
 }
@@ -166,14 +223,21 @@ pub struct LifecycleStatus {
     pub registration_enabled: bool,
     pub email_configured: bool,
     pub signup_open: bool,
+    /// Continue with Google is offered on sign-in and invite pages.
+    pub google_sign_in: bool,
+    /// A new shop can be started with Google (email delivery not needed).
+    pub google_signup_open: bool,
 }
 
 pub fn lifecycle_status(config: &LifecycleConfig) -> LifecycleStatus {
     let configured = config.email_error.is_none() && config.email.can_send();
+    let google = config.google.is_some();
     LifecycleStatus {
         registration_enabled: config.registration_enabled,
         email_configured: configured,
         signup_open: config.registration_enabled && configured,
+        google_sign_in: google,
+        google_signup_open: config.registration_enabled && google,
     }
 }
 
@@ -259,7 +323,7 @@ async fn lock_email_tx(tx: &mut Transaction<'_, Postgres>, email: &str) -> Resul
     Ok(())
 }
 
-fn valid_cap_token(raw: &str) -> bool {
+pub(crate) fn valid_cap_token(raw: &str) -> bool {
     !raw.is_empty()
         && raw.len() <= 256
         && raw
@@ -532,18 +596,16 @@ pub async fn request_signup(
     // intent — and no intent row is ever locked before this lock.
     acquire_credential_lock_tx(&mut tx, &identity_id).await?;
     // Existing account? Generic response, zero side effects (reread live).
-    let existing: Option<(bool, bool, bool)> = sqlx::query_as(
-        "SELECT is_active,
-                (email_verified_at IS NOT NULL AND password_set_at IS NOT NULL),
-                (password_hash <> '' AND password_hash <> '!')
-         FROM kawave_control.identities WHERE identity_id = $1",
-    )
+    let existing: Option<(bool, bool)> = sqlx::query_as(concat!(
+        "SELECT is_active, ",
+        crate::credential_ready_sql!("kawave_control.identities."),
+        " FROM kawave_control.identities WHERE identity_id = $1"
+    ))
     .bind(&identity_id)
     .fetch_optional(&mut *tx)
     .await?;
-    if let Some((active, verified, ready)) = existing
+    if let Some((active, ready)) = existing
         && active
-        && verified
         && ready
     {
         tx.rollback().await?;
@@ -636,17 +698,18 @@ pub async fn resend_setup(
         String,
         String,
         chrono::DateTime<chrono::Utc>,
-    )> = sqlx::query_as(
+    )> = sqlx::query_as(concat!(
         "SELECT i.identity_id, t.intent_id, t.business_id, t.business_name,
                     t.expires_at
              FROM kawave_control.identities i
              JOIN kawave_control.signup_intents t
                ON t.email_normalized = i.email_normalized AND t.status = 'pending'
              WHERE i.identity_id = $1
-               AND (i.email_verified_at IS NULL OR i.password_set_at IS NULL)
-               AND t.expires_at > clock_timestamp()
-             FOR UPDATE OF t",
-    )
+               AND NOT ",
+        crate::credential_ready_sql!("i."),
+        " AND t.expires_at > clock_timestamp()
+             FOR UPDATE OF t"
+    ))
     .bind(&identity_id)
     .fetch_optional(&mut *tx)
     .await?;
@@ -863,12 +926,12 @@ pub async fn approve_setup(
         return Err(AppError::unauthenticated());
     }
     // Identity must be pending-password and on the cap's version.
-    let ident: Option<(String, i32, bool, bool)> = sqlx::query_as(
+    let ident: Option<(String, i32, bool, bool)> = sqlx::query_as(concat!(
         "SELECT email_normalized, credential_version,
-                (password_hash <> '' AND password_hash <> '!'),
-                (email_verified_at IS NOT NULL AND password_set_at IS NOT NULL)
-         FROM kawave_control.identities WHERE identity_id = $1 FOR UPDATE",
-    )
+                (password_hash <> '' AND password_hash <> '!'), ",
+        crate::credential_ready_sql!("kawave_control.identities."),
+        " FROM kawave_control.identities WHERE identity_id = $1 FOR UPDATE"
+    ))
     .bind(&cap.identity_id)
     .fetch_optional(&mut *tx)
     .await?;
@@ -1031,6 +1094,9 @@ pub async fn finalize_first_admin(
         tx.rollback().await?;
         return Err(AppError::internal());
     }
+    // A shop started by signup waits for the product owner after its setup
+    // (`docs/specs/platform.md`, Shop access).
+    crate::auth::shop_access::hold_new_shop_tx(&mut tx, business_id).await?;
     tx.commit().await?;
     Ok(true)
 }
@@ -1097,6 +1163,328 @@ pub async fn recover_pending_intents(
     Ok(report)
 }
 
+/// Live state of an identity, read under its credential lock.
+struct GoogleTarget {
+    identity_id: String,
+    email: String,
+    active: bool,
+    credential_ready: bool,
+    google_subject: Option<String>,
+    credential_version: i32,
+}
+
+async fn lock_google_target_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    identity_id: &str,
+) -> Result<Option<GoogleTarget>, AppError> {
+    acquire_credential_lock_tx(tx, identity_id).await?;
+    let row: Option<(String, bool, bool, Option<String>, i32)> = sqlx::query_as(concat!(
+        "SELECT email_normalized, is_active, ",
+        crate::credential_ready_sql!("kawave_control.identities."),
+        ", (SELECT l.subject FROM kawave_control.identity_links l
+             WHERE l.identity_id = kawave_control.identities.identity_id AND l.provider = 'google'),
+         credential_version
+         FROM kawave_control.identities WHERE identity_id = $1 FOR UPDATE"
+    ))
+    .bind(identity_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row.map(
+        |(email, active, credential_ready, google_subject, credential_version)| GoogleTarget {
+            identity_id: identity_id.to_string(),
+            email,
+            active,
+            credential_ready,
+            google_subject,
+            credential_version,
+        },
+    ))
+}
+
+/// Attach the Google subject to a locked, credential-ready account. Only
+/// Google-authoritative emails attach on their own (owner decision 17 Oct
+/// 2026); everyone else links from Profile after a password sign-in.
+async fn attach_existing_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    target: &GoogleTarget,
+    google: &GoogleIdentity,
+) -> Result<Result<(), GoogleFailure>, AppError> {
+    match target.google_subject.as_deref() {
+        Some(subject) if subject == google.subject => return Ok(Ok(())),
+        Some(_) => return Ok(Err(GoogleFailure::AlreadyLinked)),
+        None => {}
+    }
+    if !google.email_is_authoritative() {
+        return Ok(Err(GoogleFailure::LinkRequired));
+    }
+    if !crate::auth::google::insert_link_tx(tx, &target.identity_id, google).await? {
+        return Ok(Err(GoogleFailure::AlreadyLinked));
+    }
+    Ok(Ok(()))
+}
+
+async fn touch_google_link(control: &PgPool, subject: &str) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE kawave_control.identity_links SET last_used_at = clock_timestamp()
+         WHERE provider = 'google' AND subject = $1",
+    )
+    .bind(subject)
+    .execute(control)
+    .await?;
+    Ok(())
+}
+
+/// Google sign-in: the identity for a verified Google subject. A first
+/// sign-in attaches to an existing account with the same email only under
+/// the email authority rule; Google never creates an account here.
+pub async fn google_sign_in_identity(
+    control: &PgPool,
+    google: &GoogleIdentity,
+) -> Result<Result<String, GoogleFailure>, AppError> {
+    if let Some(identity) = crate::auth::google::linked_identity(control, &google.subject).await? {
+        touch_google_link(control, &google.subject).await?;
+        return Ok(Ok(identity));
+    }
+    let mut tx = control.begin().await?;
+    lock_email_tx(&mut tx, &google.email).await?;
+    let identity: Option<String> = sqlx::query_scalar(
+        "SELECT identity_id FROM kawave_control.identities WHERE email_normalized = $1",
+    )
+    .bind(&google.email)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(identity) = identity else {
+        return Ok(Err(GoogleFailure::NoAccount));
+    };
+    let Some(target) = lock_google_target_tx(&mut tx, &identity).await? else {
+        return Ok(Err(GoogleFailure::NoAccount));
+    };
+    if !target.active || !target.credential_ready || target.email != google.email {
+        return Ok(Err(GoogleFailure::NoAccount));
+    }
+    if let Err(failure) = attach_existing_tx(&mut tx, &target, google).await? {
+        return Ok(Err(failure));
+    }
+    tx.commit().await?;
+    touch_google_link(control, &google.subject).await?;
+    Ok(Ok(identity))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GoogleSignup {
+    /// The Google account already belongs to a working account: sign in.
+    Existing { identity_id: String },
+    /// A new business with this person as its first admin.
+    Created {
+        identity_id: String,
+        business_id: String,
+    },
+}
+
+/// Google signup (owner decision 17 Oct 2026): Google proves the email, so
+/// there is no setup link. The approved intent plus an already-consumed
+/// setup capability (its token is never shown) keep provisioning on the
+/// same recoverable path as email signup.
+pub async fn google_signup(
+    control: &PgPool,
+    registry: &Arc<crate::tenancy::TenantRegistry>,
+    base: &sqlx::postgres::PgConnectOptions,
+    google: &GoogleIdentity,
+    business_raw: &str,
+) -> Result<Result<GoogleSignup, GoogleFailure>, AppError> {
+    let business = business_raw.trim();
+    let fallback_name = google.email.split('@').next().unwrap_or_default();
+    let display = google
+        .name
+        .as_deref()
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or(fallback_name)
+        .trim()
+        .to_string();
+    validate_signup_fields(&display, &google.email, business)?;
+    let linked = crate::auth::google::linked_identity(control, &google.subject).await?;
+    // The intent is filed under the account's own email; a linked account
+    // keeps its email even when the Google address changed since linking.
+    let email: String = match &linked {
+        Some(identity) => {
+            sqlx::query_scalar(
+                "SELECT email_normalized FROM kawave_control.identities WHERE identity_id = $1",
+            )
+            .bind(identity)
+            .fetch_one(control)
+            .await?
+        }
+        None => google.email.clone(),
+    };
+    let mut tx = control.begin().await?;
+    lock_email_tx(&mut tx, &email).await?;
+    let identity_id = match &linked {
+        Some(identity) => identity.clone(),
+        None => ensure_identity_tx(&mut tx, &email, &display).await?,
+    };
+    let Some(target) = lock_google_target_tx(&mut tx, &identity_id).await? else {
+        return Err(AppError::internal());
+    };
+    if !target.active || target.email != email {
+        return Ok(Err(GoogleFailure::NoAccount));
+    }
+    if linked.is_some() && target.google_subject.as_deref() != Some(google.subject.as_str()) {
+        // Unlinked between the lookup and the lock: start over.
+        return Ok(Err(GoogleFailure::Expired));
+    }
+    // A signup already approved for this account that is still provisioning
+    // (that runs after commit). The email lock serializes signups, so a
+    // double click or a second tab resumes it instead of opening a second
+    // business.
+    let mut resumed: Option<(String, String)> = None;
+    let mut credential_version = target.credential_version;
+    if target.credential_ready {
+        if let Err(failure) = attach_existing_tx(&mut tx, &target, google).await? {
+            return Ok(Err(failure));
+        }
+        let member: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM kawave_control.memberships m
+                              JOIN kawave_control.businesses b ON b.business_id = m.business_id
+                             WHERE m.identity_id = $1 AND m.status = 'active' AND b.status = 'ready')",
+        )
+        .bind(&identity_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if member {
+            tx.commit().await?;
+            touch_google_link(control, &google.subject).await?;
+            return Ok(Ok(GoogleSignup::Existing { identity_id }));
+        }
+        resumed = sqlx::query_as(
+            "SELECT t.intent_id, t.business_id FROM kawave_control.signup_intents t
+             JOIN kawave_control.lifecycle_caps c ON c.intent_id = t.intent_id
+             WHERE c.identity_id = $1 AND c.purpose = 'setup'
+               AND c.consumed_at IS NOT NULL AND t.status = 'approved'
+             ORDER BY t.created_at LIMIT 1",
+        )
+        .bind(&identity_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    } else {
+        if target.google_subject.is_some() {
+            return Ok(Err(GoogleFailure::AlreadyLinked));
+        }
+        // Same email authority rule as an existing account: a placeholder
+        // for a non-Google email is not taken over by a Google sign-up.
+        if !google.email_is_authoritative() {
+            return Ok(Err(GoogleFailure::LinkRequired));
+        }
+        // A placeholder (pending signup or invitation) becomes a verified
+        // Google-only account. Any password set before Google proved the
+        // email is dropped and the version bump voids every link already
+        // sent, so nobody who pre-registered keeps a way in.
+        credential_version = sqlx::query_scalar(
+            "UPDATE kawave_control.identities
+             SET password_hash = '!', password_set_at = NULL,
+                 credential_version = credential_version + 1,
+                 email_verified_at = clock_timestamp(),
+                 display_name = CASE WHEN display_name = '' THEN $2 ELSE display_name END
+             WHERE identity_id = $1
+             RETURNING credential_version",
+        )
+        .bind(&identity_id)
+        .bind(&display)
+        .fetch_one(&mut *tx)
+        .await?;
+        crate::auth::credentials::revoke_all_identity_sessions_tx(&mut tx, &identity_id).await?;
+        if !crate::auth::google::insert_link_tx(&mut tx, &identity_id, google).await? {
+            return Ok(Err(GoogleFailure::AlreadyLinked));
+        }
+    }
+    let (intent_id, business_id) = match resumed {
+        Some(in_flight) => in_flight,
+        None => {
+            insert_google_intent_tx(
+                &mut tx,
+                &email,
+                &display,
+                business,
+                &identity_id,
+                credential_version,
+            )
+            .await?
+        }
+    };
+    tx.commit().await?;
+    touch_google_link(control, &google.subject).await?;
+    // Same recoverable path as email signup: the recovery worker finishes
+    // an interrupted provision or finalization.
+    ensure_provisioned(control, registry, base, &business_id).await?;
+    finalize_first_admin(
+        control,
+        registry,
+        base,
+        &business_id,
+        &identity_id,
+        &intent_id,
+    )
+    .await?;
+    Ok(Ok(GoogleSignup::Created {
+        identity_id,
+        business_id,
+    }))
+}
+
+/// The approved intent plus an already-consumed setup capability for a new
+/// Google signup; any email signup still waiting for its link is
+/// superseded. Returns the intent and the business it will provision.
+async fn insert_google_intent_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    email: &str,
+    display: &str,
+    business: &str,
+    identity_id: &str,
+    credential_version: i32,
+) -> Result<(String, String), AppError> {
+    sqlx::query(
+        "UPDATE kawave_control.signup_intents
+         SET status = 'expired', updated_at = clock_timestamp()
+         WHERE email_normalized = $1 AND status = 'pending'",
+    )
+    .bind(email)
+    .execute(&mut **tx)
+    .await?;
+    revoke_live_caps_tx(tx, identity_id, PURPOSE_SETUP).await?;
+    let intent_id = new_id();
+    let business_id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO kawave_control.signup_intents
+         (intent_id, email_normalized, display_name, business_name, business_id,
+          status, expires_at, approved_at)
+         VALUES ($1, $2, $3, $4, $5, 'approved',
+                 now() + ($6 || ' seconds')::interval, clock_timestamp())",
+    )
+    .bind(&intent_id)
+    .bind(email)
+    .bind(display)
+    .bind(business)
+    .bind(&business_id)
+    .bind(INTENT_TTL_SECS.to_string())
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO kawave_control.lifecycle_caps
+         (cap_id, token_hash, purpose, email_normalized, identity_id,
+          intent_id, business_id, credential_version, expires_at, consumed_at)
+         VALUES ($1, $2, 'setup', $3, $4, $5, $6, $7, now(), clock_timestamp())",
+    )
+    .bind(new_id())
+    .bind(hash_token(&new_capability_token()))
+    .bind(email)
+    .bind(identity_id)
+    .bind(&intent_id)
+    .bind(&business_id)
+    .bind(credential_version)
+    .execute(&mut **tx)
+    .await?;
+    Ok((intent_id, business_id))
+}
+
 /// Generic forgot-password request: eligible canonical emails get a reset
 /// capability + sealed mail; everything else gets the identical generic
 /// response with zero side effects. Private legacy usernames stay
@@ -1146,19 +1534,18 @@ pub async fn request_reset(
     // and complete eligibility as one post-wait snapshot: the minted cap
     // binds live values only, never the pre-wait read.
     acquire_credential_lock_tx(&mut tx, &identity_id).await?;
-    let snapshot: Option<(String, i32)> = sqlx::query_as(
+    let snapshot: Option<(String, i32)> = sqlx::query_as(concat!(
         "SELECT i.email_normalized, i.credential_version
          FROM kawave_control.identities i
-         WHERE i.identity_id = $1 AND i.is_active
-           AND i.email_verified_at IS NOT NULL AND i.password_set_at IS NOT NULL
-           AND i.password_hash <> '' AND i.password_hash <> '!'
-           AND EXISTS (
+         WHERE i.identity_id = $1 AND i.is_active AND ",
+        crate::credential_ready_sql!("i."),
+        " AND EXISTS (
              SELECT 1 FROM kawave_control.memberships m
              JOIN kawave_control.businesses b ON b.business_id = m.business_id
              WHERE m.identity_id = i.identity_id AND m.status = 'active'
                AND b.status = 'ready'
-           )",
-    )
+           )"
+    ))
     .bind(&identity_id)
     .fetch_optional(&mut *tx)
     .await?;
@@ -1231,17 +1618,17 @@ pub async fn confirm_reset(
     // active verified password-ready identity WITH live membership in a
     // ready business — no weaker redemption than login, no implicit
     // business access granted by the reset itself.
-    let eligible: Option<bool> = sqlx::query_scalar(
-        "SELECT (i.email_verified_at IS NOT NULL AND i.password_set_at IS NOT NULL
-                 AND i.password_hash <> '' AND i.password_hash <> '!'
-                 AND EXISTS (
+    let eligible: Option<bool> = sqlx::query_scalar(concat!(
+        "SELECT (",
+        crate::credential_ready_sql!("i."),
+        " AND EXISTS (
                    SELECT 1 FROM kawave_control.memberships m
                    JOIN kawave_control.businesses b ON b.business_id = m.business_id
                    WHERE m.identity_id = i.identity_id AND m.status = 'active'
                      AND b.status = 'ready'
                  ))
-         FROM kawave_control.identities i WHERE i.identity_id = $1",
-    )
+         FROM kawave_control.identities i WHERE i.identity_id = $1"
+    ))
     .bind(&cap.identity_id)
     .fetch_optional(&mut *tx)
     .await?
@@ -1405,6 +1792,14 @@ pub async fn recover_once(
         .and_then(|url| url.parse().ok())
         .ok_or_else(AppError::unavailable)?;
     let report = recover_pending_intents(&control, &state.tenants, &base).await?;
+    if let Err(error) = crate::auth::google::purge_expired_flows(&control).await {
+        tracing::warn!(code = error.code, "google flow cleanup failed");
+    }
+    if let Some(mail) = state.lifecycle.approver_mail()
+        && let Err(error) = crate::auth::shop_access::send_waiting_requests(&control, &mail).await
+    {
+        tracing::warn!(code = error.code, "new-shop email catch-up failed");
+    }
     let outcomes = drain_lifecycle_once(state).await.unwrap_or_default();
     Ok((report, outcomes))
 }
@@ -1511,10 +1906,12 @@ mod tests {
     fn lifecycle_status_exposes_no_secrets() {
         let status = lifecycle_status(&LifecycleConfig::disabled());
         let rendered = serde_json::to_value(&status).unwrap();
-        assert_eq!(rendered.as_object().unwrap().len(), 3);
+        assert_eq!(rendered.as_object().unwrap().len(), 5);
         assert_eq!(rendered["registration_enabled"], false);
         assert_eq!(rendered["email_configured"], false);
         assert_eq!(rendered["signup_open"], false);
+        assert_eq!(rendered["google_sign_in"], false);
+        assert_eq!(rendered["google_signup_open"], false);
     }
 
     const _: () = {

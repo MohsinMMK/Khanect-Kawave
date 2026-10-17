@@ -3,12 +3,14 @@ use crate::domain::{
     business_access::ManagedActor,
     business_setup::{self, ConfigurationCommand},
 };
-use crate::{AppState, auth::extract::AuthUser, error::AppError};
+use crate::{AppState, auth::extract::AllowAccessPending, error::AppError};
 use axum::{Json, extract::State};
 
+/// Shop setup stays open while the shop waits for access
+/// (`docs/specs/platform.md`, Shop access).
 pub async fn get(
     State(state): State<AppState>,
-    user: AuthUser,
+    AllowAccessPending(user): AllowAccessPending,
 ) -> Result<Json<serde_json::Value>, AppError> {
     user.require_capability(Capability::BusinessConfigure)?;
     let _pool = user.tenant_pool(&state)?;
@@ -18,7 +20,7 @@ pub async fn get(
 }
 pub async fn save(
     State(state): State<AppState>,
-    user: AuthUser,
+    AllowAccessPending(user): AllowAccessPending,
     Json(body): Json<ConfigurationCommand>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     user.require_capability(Capability::BusinessConfigure)?;
@@ -29,12 +31,18 @@ pub async fn save(
 }
 pub async fn complete(
     State(state): State<AppState>,
-    user: AuthUser,
+    AllowAccessPending(user): AllowAccessPending,
     Json(body): Json<ConfigurationCommand>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     user.require_capability(Capability::BusinessConfigure)?;
     let _pool = user.tenant_pool(&state)?;
     Ok(Json(
-        business_setup::save(&ManagedActor::from_user(&user)?, body, true).await?,
+        business_setup::save_with_access(
+            &ManagedActor::from_user(&user)?,
+            body,
+            true,
+            state.lifecycle.approver_mail().as_ref(),
+        )
+        .await?,
     ))
 }

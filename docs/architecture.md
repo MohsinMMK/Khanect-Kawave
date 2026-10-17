@@ -18,9 +18,9 @@ Staff browser
 ```
 
 - Frontend and backend are sibling applications, not a JavaScript monorepo. Lockfiles pin exact dependencies.
-- Backend: Rust 2024 edition, Tokio, Axum, SQLx, PostgreSQL 18.x. One crate with three binaries: `khanect-api` (`src/main.rs`), `khanect-bootstrap` (`src/bin/bootstrap.rs`), `khanect-migrate-business` (`src/bin/khanect-migrate-business.rs`).
+- Backend: Rust 2024 edition, Tokio, Axum, SQLx, PostgreSQL 18.x. One crate with four binaries: `khanect-api` (`src/main.rs`), `khanect-bootstrap` (`src/bin/bootstrap.rs`), `khanect-migrate-business` (`src/bin/khanect-migrate-business.rs`), `khanect-shop-access` (`src/bin/khanect-shop-access.rs`).
 - Frontend: Vite+, React 19, TypeScript 7, pnpm. Keep Vite+ catalog pins aligned with its bundled Vitest.
-- Multi-business: the control plane (`backend/control_migrations/`, schema `kawave_control`) holds identities, memberships, sessions, email outbox and capabilities. Each business has a pinned schema with its own business migration ledger; the legacy `public` schema stays compatible. Client-sent business IDs never grant authority. See [platform spec](specs/platform.md).
+- Multi-business: the control plane (`backend/control_migrations/`, schema `kawave_control`) holds identities, external sign-in links, memberships, sessions, email outbox and capabilities. Each business has a pinned schema with its own business migration ledger; the legacy `public` schema stays compatible. Client-sent business IDs never grant authority. See [platform spec](specs/platform.md).
 
 ## Backend source map
 
@@ -33,8 +33,9 @@ Paths are relative to `backend/src/`.
 | `tenancy.rs` | Control plane, business provisioning, pinned schemas, session directory |
 | `seed.rs` | Built-in chart of accounts and default settings |
 | `local_business_upgrade.rs`, `bin/khanect-migrate-business.rs` | Operator upgrade of existing business schemas ([runbook](operations.md#managed-business-upgrade-runbook)) |
-| `auth/` | Sessions, CSRF/origin, password hashing, rate limiting, capabilities, business context, account lifecycle, managed identities |
-| `http/` | Axum handlers; routes are mounted in `http/mod.rs` (plus `quote_approval.rs`, `invoice_followup.rs`) |
+| `auth/` | Sessions, CSRF/origin, password hashing, rate limiting, capabilities, business context, account lifecycle, managed identities, Sign in with Google (`google.rs` OIDC flow and ID token checks, `google_account.rs` link, unlink and first password), new-shop approval (`shop_access.rs` code, approve link, approver email; `bin/khanect-shop-access.rs` operator command) |
+| `outbound.rs` | Shared bounded HTTP client for third-party calls (mail delivery, Google) |
+| `http/` | Axum handlers; routes are mounted in `http/mod.rs` (plus `quote_approval.rs`, `invoice_followup.rs`, `google_auth.rs`, `shop_access.rs`) |
 | `email/` | Encrypted outbox, Resend or spool transport, quote notifications, sanitizing |
 | `document_delivery/`, `document_runtime.rs`, `document_dispatch_guard.rs` | PDF artifacts, Chrome renderer, delivery queue and transport, reminders ([spec](specs/document-delivery.md)) |
 | `domain/posting.rs`, `ledger.rs`, `subledger.rs`, `reversal.rs`, `opening.rs`, `accounts.rs` | Posting, balanced journals, AR/AP, reversals, opening balances, chart |
@@ -64,7 +65,7 @@ Paths are relative to `frontend/src/`.
 | `routes/` | File routes; `routeTree.gen.ts` is generated, never edit it |
 | `components/app-shell.tsx` | Sidebar, navigation, RTL, help, palette mount |
 | `components/ui/` | Installed shadcn/Base UI primitives (add named variants here, see [DESIGN.md](../DESIGN.md)) |
-| `components/` | Shared composites: `form-sheet`, `step-flow`, `records-table`, `search-field`, `settlement-fields`, `command-palette/`, `business-switcher`, `auth-layout` |
+| `components/` | Shared composites: `form-sheet`, `step-flow`, `records-table`, `search-field`, `settlement-fields`, `command-palette/`, `business-switcher`, `auth-layout`, `google-sign-in` |
 | `features/` | accounting, auth, catalog, devices, documents, home, inventory, invoices, money, onboarding, parties, purchases, quotes, reports, sales, sales-documents (shared invoice/quote editor parts), sell, settings, trade-in, warranty |
 | `features/sell/sale-workspace-provider.tsx` | One lazy global sale workspace and in-memory draft across routes; `use-new-sale.ts` opens it |
 | `lib/` | Typed API client (`api.ts`), session and business-context fencing, transaction dates, money, documents |
@@ -90,7 +91,7 @@ Signed-in sidebar (role and capability restrictions apply):
 
 Other signed-in pages: `/documents/$documentId` (shared document detail, opened from Sales, Purchasing, Money and Reports) and `/check` (Technical checks).
 
-Public pages: `/` (landing page when signed out; Home when signed in), `/login`, `/signup`, `/setup`, `/invite`, `/reset`, `/forgot-password`, `/onboarding` (owner setup wizard), `/i/$businessId/$invoiceId` (public invoice link), `/quotes/$businessId/$quoteId` (public quote approve/decline).
+Public pages: `/` (landing page when signed out; Home when signed in), `/login`, `/signup`, `/setup`, `/invite`, `/reset`, `/forgot-password`, `/onboarding` (owner setup wizard), `/auth/google/done` (closes the Google window after connect or confirm), `/access` (a new shop waits for approval), `/approve-shop` (the product owner's emailed approve link), `/i/$businessId/$invoiceId` (public invoice link), `/quotes/$businessId/$quoteId` (public quote approve/decline).
 
 ## Posting model
 
@@ -118,8 +119,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (72 files, latest `0083_staff_permissions.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0006_business_access.sql`).
-- **Next free business number: 0084.** Next free control number: 0010.
+- `backend/migrations/` holds business migrations (72 files, latest `0083_staff_permissions.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0011_shop_access.sql`).
+- **Next free business number: 0084.** Next free control number: 0012.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
 - Reserve a number by adding it to the table below in the same change that adds the SQL. Check `backend/migrations/` first.
@@ -141,3 +142,5 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | 0081 | Invoice terms override, per-line discounts |
 | 0082 | POS held carts |
 | 0083 | Per-person staff permissions: `staff_permission_overrides`, `users.permissions_version` |
+| Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
+| Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |

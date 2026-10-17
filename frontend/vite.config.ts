@@ -115,6 +115,7 @@ export default defineConfig({
                 "Route",
                 "useDirectionSetting",
                 "useAuth",
+                "useOptionalAuthUser",
               ],
             },
           ],

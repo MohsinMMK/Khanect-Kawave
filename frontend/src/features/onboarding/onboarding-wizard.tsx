@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Textarea } from "@/components/ui/textarea"
 import { useStepSearchParam } from "@/hooks/use-step-search-param"
+import { waitingForAccess } from "@/features/auth/shop-access"
 import { useAuth } from "@/lib/auth"
 import {
   fetchBusinessConfiguration,
@@ -363,6 +364,9 @@ function WizardEditor({
             queryKey: businessQueryKey(["auth", "businesses"]),
           })
           if (operation.complete) {
+            // Completing setup may open this year's books on the server.
+            void client.invalidateQueries({ queryKey: keys.periods })
+            void client.invalidateQueries({ queryKey: keys.readiness })
             const actor = userRef.current
             if (actor) markOnboardingCompletedInTab(actor)
             setAwaitingSession(true)
@@ -578,9 +582,19 @@ function WizardEditor({
           { title: "Done", description: "Shop setup is saved." },
         ]}
         finalAction={
-          <Button role="link" nativeButton={false} render={<Link to="/" />}>
-            Go to Home
-          </Button>
+          waitingForAccess(user) ? (
+            <Button
+              role="link"
+              nativeButton={false}
+              render={<Link to="/access" />}
+            >
+              Continue
+            </Button>
+          ) : (
+            <Button role="link" nativeButton={false} render={<Link to="/" />}>
+              Go to Home
+            </Button>
+          )
         }
       >
         <StepPanel step={SHOP_STEP}>

@@ -13,14 +13,19 @@ use crate::{AppState, app};
 use axum::http::{Method, StatusCode};
 use std::time::Duration;
 
-const PASSWORD: &str = "correct horse battery staple member";
+pub(crate) const PASSWORD: &str = "correct horse battery staple member";
 const NEW_PASSWORD: &str = "recipient password chosen independently";
-struct Fixture {
-    actor: ManagedActor,
-    user: AuthUser,
-    cookies: SessionCookies,
+pub(crate) struct Fixture {
+    pub(crate) actor: ManagedActor,
+    pub(crate) user: AuthUser,
+    pub(crate) cookies: SessionCookies,
 }
-async fn fixture(state: &AppState, business: &str, email: &str, role: CanonicalRole) -> Fixture {
+pub(crate) async fn fixture(
+    state: &AppState,
+    business: &str,
+    email: &str,
+    role: CanonicalRole,
+) -> Fixture {
     let control = crate::db::require_pool(&state.control).unwrap();
     let base = state.database_url.as_deref().unwrap().parse().unwrap();
     let lease = state
@@ -67,6 +72,8 @@ async fn fixture(state: &AppState, business: &str, email: &str, role: CanonicalR
             TenantContext::from_lease(lease).with_session(meta),
         )),
         permission_overrides: Vec::new(),
+        password_pending: false,
+        access_pending: false,
     };
     Fixture {
         actor: ManagedActor::from_user(&user).unwrap(),
@@ -77,7 +84,7 @@ async fn fixture(state: &AppState, business: &str, email: &str, role: CanonicalR
         },
     }
 }
-async fn business(state: &AppState, name: &str) -> String {
+pub(crate) async fn business(state: &AppState, name: &str) -> String {
     let id = uuid::Uuid::new_v4().to_string();
     let control = crate::db::require_pool(&state.control).unwrap();
     let base = state.database_url.as_deref().unwrap().parse().unwrap();
@@ -93,16 +100,17 @@ fn patch(role: Option<&str>, status: Option<&str>, key: &str) -> MemberPatch {
         expected_membership_version: 1,
         idempotency_key: key.into(),
         current_password: PASSWORD.into(),
+        google_confirmation: None,
     }
 }
-fn mail() -> crate::auth::lifecycle::MailCtx {
+pub(crate) fn mail() -> crate::auth::lifecycle::MailCtx {
     crate::auth::lifecycle::MailCtx {
         key: [7; 32],
         from: "Kawave <notify@example.com>".into(),
         app_url: "http://127.0.0.1:5173".into(),
     }
 }
-async fn token(pool: &sqlx::PgPool, id: &str) -> String {
+pub(crate) async fn token(pool: &sqlx::PgPool, id: &str) -> String {
     let envelope: String =
         sqlx::query_scalar("SELECT envelope FROM kawave_control.email_outbox WHERE dedupe_key=$1")
             .bind(format!("invite-{id}-1"))
@@ -431,6 +439,7 @@ async fn invite_fixed_role_email_business_replay_revocation_expiry_and_issuer_bi
         role: "cashier".into(),
         idempotency_key: key.into(),
         current_password: PASSWORD.into(),
+        google_confirmation: None,
     };
     let body = business_access::create_invitation(
         &owner.actor,
@@ -514,6 +523,7 @@ async fn invite_fixed_role_email_business_replay_revocation_expiry_and_issuer_bi
                         expected_version: 1,
                         idempotency_key: "revoke-command".into(),
                         current_password: PASSWORD.into(),
+                        google_confirmation: None,
                     },
                     false,
                 )
@@ -579,6 +589,7 @@ async fn invitation_expiry_after_unchanged_row_wait_mints_no_membership() {
             role: "accountant".into(),
             idempotency_key: "row-wait".into(),
             current_password: PASSWORD.into(),
+            google_confirmation: None,
         },
     )
     .await
@@ -664,6 +675,7 @@ async fn resend_invalidates_old_invite_and_existing_identity_password_cannot_be_
             role: "admin".into(),
             idempotency_key: "existing".into(),
             current_password: PASSWORD.into(),
+            google_confirmation: None,
         },
     )
     .await
@@ -679,6 +691,7 @@ async fn resend_invalidates_old_invite_and_existing_identity_password_cannot_be_
             expected_version: 1,
             idempotency_key: "resend".into(),
             current_password: PASSWORD.into(),
+            google_confirmation: None,
         },
         true,
     )

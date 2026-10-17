@@ -32,7 +32,7 @@ use crate::AppState;
 use crate::auth::credentials::{
     is_email_identifier, normalize_email, validate_managed_password, verify_managed_or_dummy_async,
 };
-use crate::auth::extract::{AuthUser, ClientIp, Role};
+use crate::auth::extract::{AllowAccessPending, AllowPasswordPending, AuthUser, ClientIp, Role};
 use crate::auth::managed::{
     list_authorized_businesses, list_own_sessions, managed_login, managed_session_cookies,
     managed_throttle_key, revoke_own_session,
@@ -59,12 +59,40 @@ pub struct IdentityMeta {
     pub email: Option<String>,
     pub email_verified: bool,
     pub display_name: Option<String>,
+    /// How this person signs in: password, Google, or both.
+    pub sign_in: crate::auth::google_account::SignInMethods,
 }
 
 #[derive(Debug, Serialize)]
 pub struct CurrentBusinessMeta {
     pub business_id: String,
     pub display_name: Option<String>,
+    /// The shop is waiting for the product owner's approval
+    /// (`docs/specs/platform.md`, Shop access).
+    pub access_pending: bool,
+}
+
+/// Current business name and access state from the control plane.
+async fn current_business_meta(
+    control: &sqlx::PgPool,
+    business_id: &str,
+) -> Result<CurrentBusinessMeta, AppError> {
+    let row: Option<(String, bool)> = sqlx::query_as(
+        "SELECT display_name, access_status = 'pending'
+         FROM kawave_control.businesses WHERE business_id = $1",
+    )
+    .bind(business_id)
+    .fetch_optional(control)
+    .await?;
+    let (display_name, access_pending) = match row {
+        Some((name, pending)) => (Some(name), pending),
+        None => (None, false),
+    };
+    Ok(CurrentBusinessMeta {
+        business_id: business_id.to_string(),
+        display_name,
+        access_pending,
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -163,10 +191,15 @@ async fn legacy_login_response(
             email: None,
             email_verified: false,
             display_name: None,
+            sign_in: crate::auth::google_account::SignInMethods {
+                password: true,
+                google: false,
+            },
         },
         current_business: CurrentBusinessMeta {
             business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
             display_name: None,
+            access_pending: false,
         },
         onboarding: OnboardingMeta {
             complete: false,
@@ -217,12 +250,7 @@ async fn managed_login_response(
     } else {
         Some(target.display_name.clone())
     };
-    let business_display: Option<String> = sqlx::query_scalar(
-        "SELECT display_name FROM kawave_control.businesses WHERE business_id = $1",
-    )
-    .bind(&target.business_id)
-    .fetch_optional(&control)
-    .await?;
+    let current_business = current_business_meta(&control, &target.business_id).await?;
     let lease = crate::tenancy::resolve_registered_business(&state, &target.business_id).await?;
     let setup_complete = crate::domain::settings::get_settings(lease.pool())
         .await?
@@ -253,11 +281,10 @@ async fn managed_login_response(
             email: Some(target.email_normalized.clone()),
             email_verified: true,
             display_name,
+            sign_in: crate::auth::google_account::sign_in_methods(&control, &target.identity_id)
+                .await?,
         },
-        current_business: CurrentBusinessMeta {
-            business_id: target.business_id.clone(),
-            display_name: business_display,
-        },
+        current_business,
         onboarding: OnboardingMeta {
             complete: setup_complete,
             managed: true,
@@ -268,7 +295,7 @@ async fn managed_login_response(
 
 pub async fn logout(
     State(state): State<AppState>,
-    user: AuthUser,
+    AllowPasswordPending(user): AllowPasswordPending,
     jar: CookieJar,
 ) -> Result<Response, AppError> {
     // Legacy and managed sessions are separate authorities, split on the
@@ -293,7 +320,7 @@ pub async fn logout(
 
 pub async fn me(
     State(state): State<AppState>,
-    user: AuthUser,
+    AllowPasswordPending(user): AllowPasswordPending,
 ) -> Result<Json<MeResponse>, AppError> {
     Ok(Json(me_response(&state, user).await?))
 }
@@ -316,10 +343,15 @@ async fn me_response(state: &AppState, user: AuthUser) -> Result<MeResponse, App
                 email: None,
                 email_verified: false,
                 display_name: None,
+                sign_in: crate::auth::google_account::SignInMethods {
+                    password: true,
+                    google: false,
+                },
             },
             current_business: CurrentBusinessMeta {
                 business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
                 display_name: None,
+                access_pending: false,
             },
             onboarding: OnboardingMeta {
                 complete: false,
@@ -344,12 +376,7 @@ async fn me_response(state: &AppState, user: AuthUser) -> Result<MeResponse, App
             .fetch_optional(control)
             .await?;
             let (email, display_name) = row.ok_or_else(AppError::unauthenticated)?;
-            let business_display: Option<String> = sqlx::query_scalar(
-                "SELECT display_name FROM kawave_control.businesses WHERE business_id = $1",
-            )
-            .bind(&business_id)
-            .fetch_optional(control)
-            .await?;
+            let current_business = current_business_meta(control, &business_id).await?;
             let settings_pool = user.tenant_pool(state)?;
             let setup_complete = crate::domain::settings::get_settings(&settings_pool)
                 .await?
@@ -370,11 +397,10 @@ async fn me_response(state: &AppState, user: AuthUser) -> Result<MeResponse, App
                     } else {
                         Some(display_name)
                     },
+                    sign_in: crate::auth::google_account::sign_in_methods(control, &identity_id)
+                        .await?,
                 },
-                current_business: CurrentBusinessMeta {
-                    business_id,
-                    display_name: business_display,
-                },
+                current_business,
                 onboarding: OnboardingMeta {
                     complete: setup_complete,
                     managed: true,
@@ -479,7 +505,7 @@ type LegacySessionRow = (
 /// `business_id = "legacy-public"`.
 pub async fn list_sessions(
     State(state): State<AppState>,
-    user: AuthUser,
+    AllowAccessPending(user): AllowAccessPending,
 ) -> Result<Json<SessionListResponse>, AppError> {
     match &user.tenant {
         crate::tenancy::TenantSelection::Legacy => {
@@ -527,7 +553,7 @@ pub async fn list_sessions(
 /// clears cookies so the caller signs in again.
 pub async fn revoke_session_route(
     State(state): State<AppState>,
-    user: AuthUser,
+    AllowAccessPending(user): AllowAccessPending,
     jar: CookieJar,
     Path(session_id): Path<String>,
 ) -> Result<Response, AppError> {
@@ -584,12 +610,14 @@ pub struct BusinessView {
     pub business_id: String,
     pub display_name: Option<String>,
     pub role: String,
+    /// The shop is waiting for approval (`docs/specs/platform.md`, Shop access).
+    pub access_pending: bool,
 }
 
 /// Authorized business list. Legacy callers see the single legacy business.
 pub async fn list_businesses(
     State(state): State<AppState>,
-    user: AuthUser,
+    AllowAccessPending(user): AllowAccessPending,
 ) -> Result<Json<BusinessListResponse>, AppError> {
     match &user.tenant {
         crate::tenancy::TenantSelection::Legacy => Ok(Json(BusinessListResponse {
@@ -597,6 +625,7 @@ pub async fn list_businesses(
                 business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
                 display_name: None,
                 role: user.role.as_str().to_string(),
+                access_pending: false,
             }],
         })),
         crate::tenancy::TenantSelection::Managed(_) => {
@@ -613,6 +642,7 @@ pub async fn list_businesses(
                         business_id: row.business_id,
                         display_name: Some(row.display_name),
                         role: row.role,
+                        access_pending: row.access_pending,
                     })
                     .collect(),
             }))
@@ -631,7 +661,7 @@ pub struct SwitchRequest {
 /// `AuthUser` extractor before this handler runs.
 pub async fn switch_business_route(
     State(state): State<AppState>,
-    user: AuthUser,
+    AllowAccessPending(user): AllowAccessPending,
     jar: CookieJar,
     Json(body): Json<SwitchRequest>,
 ) -> Result<Response, AppError> {
@@ -669,12 +699,7 @@ pub async fn switch_business_route(
     ) {
         jar = jar.add(cookie);
     }
-    let business_display: Option<String> = sqlx::query_scalar(
-        "SELECT display_name FROM kawave_control.businesses WHERE business_id = $1",
-    )
-    .bind(&switched.meta.business_id)
-    .fetch_optional(&control)
-    .await?;
+    let current_business = current_business_meta(&control, &switched.meta.business_id).await?;
     // Display email comes from the control-plane identity row, never from
     // the local projection username (`managed-{id}`) carried by AuthUser.
     let email: String = sqlx::query_scalar(
@@ -708,11 +733,13 @@ pub async fn switch_business_route(
             email: Some(email),
             email_verified: true,
             display_name: None,
+            sign_in: crate::auth::google_account::sign_in_methods(
+                &control,
+                &switched.meta.identity_id,
+            )
+            .await?,
         },
-        current_business: CurrentBusinessMeta {
-            business_id: switched.meta.business_id.clone(),
-            display_name: business_display,
-        },
+        current_business,
         onboarding: OnboardingMeta {
             complete: setup_complete,
             managed: true,
@@ -739,7 +766,7 @@ pub struct PasswordChangeResponse {
 /// session, and clears cookies. Origin + CSRF enforced before this handler.
 pub async fn password_change(
     State(state): State<AppState>,
-    user: AuthUser,
+    AllowAccessPending(user): AllowAccessPending,
     jar: CookieJar,
     Json(body): Json<PasswordChangeRequest>,
 ) -> Result<Response, AppError> {

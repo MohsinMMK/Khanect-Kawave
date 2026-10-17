@@ -76,26 +76,46 @@ pub struct MemberPatch {
     pub status: Option<String>,
     pub expected_membership_version: i32,
     pub idempotency_key: String,
+    #[serde(default)]
     pub current_password: String,
+    /// Single-use Google confirmation (a verified `confirm` flow id), the
+    /// step-up for people without a password.
+    #[serde(default)]
+    pub google_confirmation: Option<String>,
 }
 #[derive(Deserialize)]
 pub struct LeaveRequest {
     pub expected_membership_version: i32,
     pub idempotency_key: String,
+    #[serde(default)]
     pub current_password: String,
+    /// Single-use Google confirmation (a verified `confirm` flow id), the
+    /// step-up for people without a password.
+    #[serde(default)]
+    pub google_confirmation: Option<String>,
 }
 #[derive(Deserialize)]
 pub struct InviteRequest {
     pub email: String,
     pub role: String,
     pub idempotency_key: String,
+    #[serde(default)]
     pub current_password: String,
+    /// Single-use Google confirmation (a verified `confirm` flow id), the
+    /// step-up for people without a password.
+    #[serde(default)]
+    pub google_confirmation: Option<String>,
 }
 #[derive(Deserialize)]
 pub struct InviteMutation {
     pub expected_version: i32,
     pub idempotency_key: String,
+    #[serde(default)]
     pub current_password: String,
+    /// Single-use Google confirmation (a verified `confirm` flow id), the
+    /// step-up for people without a password.
+    #[serde(default)]
+    pub google_confirmation: Option<String>,
 }
 #[derive(Deserialize)]
 pub struct InviteAcceptance {
@@ -105,15 +125,47 @@ pub struct InviteAcceptance {
     pub display_name: Option<String>,
 }
 
+/// Step-up proof checked again at the command's linearization point.
+pub(crate) enum StepUpProof {
+    /// The live hash must still equal the verified one.
+    Password { hash: String },
+    /// A verified Google `confirm` flow, consumed inside the command
+    /// transaction (single use, this session only, short window).
+    Google { confirmation: String },
+}
 pub(crate) struct StepUp {
     version: i32,
-    hash: String,
+    proof: StepUpProof,
 }
+/// Prepare a step-up from either the current password or a Google
+/// confirmation. Password work happens here, before any lock; the Google
+/// confirmation is only shape-checked here and consumed in `lock_actor`.
 pub(crate) async fn step_up(
     pool: &PgPool,
     identity: &str,
     password: &str,
+    google_confirmation: Option<&str>,
 ) -> Result<StepUp, AppError> {
+    if let Some(confirmation) = google_confirmation.filter(|value| !value.is_empty()) {
+        if !password.is_empty() || !crate::auth::google::is_flow_id(confirmation) {
+            return Err(AppError::unauthenticated());
+        }
+        let row: Option<(i32, bool)> = sqlx::query_as(
+            "SELECT credential_version,is_active FROM kawave_control.identities WHERE identity_id=$1",
+        )
+        .bind(identity)
+        .fetch_optional(pool)
+        .await?;
+        let Some((version, true)) = row else {
+            return Err(AppError::unauthenticated());
+        };
+        return Ok(StepUp {
+            version,
+            proof: StepUpProof::Google {
+                confirmation: confirmation.to_string(),
+            },
+        });
+    }
     if password.is_empty() || password.len() > 2048 {
         return Err(AppError::unauthenticated());
     }
@@ -122,13 +174,15 @@ pub(crate) async fn step_up(
     let Some((hash, version, true)) = row else {
         return Err(AppError::unauthenticated());
     };
-    if hash.is_empty()
-        || hash == "!"
+    if !crate::auth::credentials::has_usable_password_hash(&hash)
         || !verify_managed_bounded(password.into(), Some(hash.clone())).await?
     {
         return Err(AppError::unauthenticated());
     }
-    Ok(StepUp { version, hash })
+    Ok(StepUp {
+        version,
+        proof: StepUpProof::Password { hash },
+    })
 }
 
 async fn lock_ids(tx: &mut Transaction<'_, Postgres>, identities: &[&str]) -> Result<(), AppError> {
@@ -168,7 +222,7 @@ pub(crate) async fn lock_actor(
     if schema != actor.schema {
         return Err(AppError::unauthenticated());
     }
-    let live: Option<(String,i32,i32,String)> = sqlx::query_as(
+    let live: Option<(String,i32,i32,String)> = sqlx::query_as(concat!(
         "SELECT m.canonical_role,m.membership_version,i.credential_version,i.password_hash
          FROM kawave_control.sessions s JOIN kawave_control.identities i ON i.identity_id=s.identity_id
          JOIN kawave_control.memberships m ON m.business_id=s.business_id AND m.identity_id=s.identity_id
@@ -176,10 +230,9 @@ pub(crate) async fn lock_actor(
          WHERE s.session_id=$1 AND s.identity_id=$2 AND s.business_id=$3 AND s.actor_user_id=$2
            AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
            AND s.credential_version=i.credential_version AND s.membership_version=m.membership_version
-           AND i.is_active AND i.email_verified_at IS NOT NULL AND i.password_set_at IS NOT NULL
-           AND i.password_hash<>'' AND i.password_hash<>'!' AND m.status='active'
+           AND i.is_active AND ", crate::credential_ready_sql!("i."), " AND m.status='active'
            AND m.actor_user_id=$2 AND u.is_active
-           AND u.role=CASE m.canonical_role WHEN 'admin' THEN 'owner' ELSE m.canonical_role END")
+           AND u.role=CASE m.canonical_role WHEN 'admin' THEN 'owner' ELSE m.canonical_role END"))
         .bind(&actor.meta.session_id).bind(&actor.meta.identity_id).bind(&actor.meta.business_id).fetch_optional(&mut **tx).await?;
     let Some((role, member_version, credential_version, hash)) = live else {
         return Err(AppError::unauthenticated());
@@ -192,8 +245,27 @@ pub(crate) async fn lock_actor(
     if admin && role != "admin" {
         return Err(AppError::forbidden());
     }
-    if proof.is_some_and(|proof| proof.version != credential_version || proof.hash != hash) {
+    let Some(proof) = proof else {
+        return Ok(());
+    };
+    if proof.version != credential_version {
         return Err(AppError::unauthenticated());
+    }
+    match &proof.proof {
+        StepUpProof::Password { hash: proven } => {
+            if proven != &hash {
+                return Err(AppError::unauthenticated());
+            }
+        }
+        StepUpProof::Google { confirmation } => {
+            crate::auth::google::consume_confirmation_tx(
+                tx,
+                confirmation,
+                &actor.meta.identity_id,
+                &actor.meta.session_id,
+            )
+            .await?;
+        }
     }
     Ok(())
 }
@@ -345,6 +417,7 @@ pub async fn patch_member(
         &actor.pool,
         &actor.meta.identity_id,
         &request.current_password,
+        request.google_confirmation.as_deref(),
     )
     .await?;
     let mut tx = actor.pool.begin().await?;
@@ -370,7 +443,7 @@ pub async fn patch_member(
     let role = request.role.as_deref().unwrap_or(&old.role);
     let status = request.status.as_deref().unwrap_or(&old.status);
     if old.role == "admin" && old.status == "active" && (role != "admin" || status != "active") {
-        let remaining:i64=sqlx::query_scalar("SELECT count(*) FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id JOIN users u ON u.id=m.actor_user_id WHERE m.business_id=$1 AND m.identity_id<>$2 AND m.actor_user_id=m.identity_id AND m.canonical_role='admin' AND m.status='active' AND i.is_active AND i.email_verified_at IS NOT NULL AND i.password_set_at IS NOT NULL AND i.password_hash<>'' AND i.password_hash<>'!' AND u.is_active AND u.role='owner'")
+        let remaining:i64=sqlx::query_scalar(concat!("SELECT count(*) FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id JOIN users u ON u.id=m.actor_user_id WHERE m.business_id=$1 AND m.identity_id<>$2 AND m.actor_user_id=m.identity_id AND m.canonical_role='admin' AND m.status='active' AND i.is_active AND ", crate::credential_ready_sql!("i."), " AND u.is_active AND u.role='owner'"))
             .bind(&actor.meta.business_id).bind(target).fetch_one(&mut *tx).await?;
         if remaining == 0 {
             return Err(AppError::last_active_admin());
@@ -450,6 +523,7 @@ pub async fn create_invitation(
         &actor.pool,
         &actor.meta.identity_id,
         &request.current_password,
+        request.google_confirmation.as_deref(),
     )
     .await?;
     let mut tx = actor.pool.begin().await?;
@@ -523,6 +597,7 @@ pub async fn mutate_invitation(
         &actor.pool,
         &actor.meta.identity_id,
         &request.current_password,
+        request.google_confirmation.as_deref(),
     )
     .await?;
     // Recipient comes from a business-scoped probe, never an arbitrary schema.
@@ -604,25 +679,101 @@ struct InvitationAdmission {
     credential_version: i32,
     email_normalized: String,
     version: i32,
+    credential_ready: bool,
+    google_subject: Option<String>,
+}
+
+/// How the recipient proves themselves when accepting an invitation.
+enum AcceptMethod<'a> {
+    /// An existing password, or a new one for a fresh account.
+    Password {
+        current: Option<String>,
+        new: Option<String>,
+        display: Option<String>,
+    },
+    /// A verified Google ID token whose email is the invited email.
+    Google(&'a crate::auth::google::GoogleIdentity),
+}
+
+/// Refusal from the shared acceptance core. Google refusals carry a fixed
+/// callback code; everything else is an ordinary API error.
+enum AcceptRefusal {
+    Error(AppError),
+    Google(crate::auth::google::Failure),
+}
+impl From<AppError> for AcceptRefusal {
+    fn from(error: AppError) -> Self {
+        Self::Error(error)
+    }
+}
+impl From<sqlx::Error> for AcceptRefusal {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Error(error.into())
+    }
+}
+
+pub(crate) fn is_invite_token(raw: &str) -> bool {
+    raw.len() == 43
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 pub async fn accept_invitation(
     state: &crate::AppState,
     request: InviteAcceptance,
 ) -> Result<serde_json::Value, AppError> {
-    if request.token.len() != 43
-        || !request
-            .token
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
+    if !is_invite_token(&request.token) {
         return Err(AppError::unauthenticated());
     }
+    let method = AcceptMethod::Password {
+        current: request.current_password,
+        new: request.new_password,
+        display: request.display_name,
+    };
+    match accept_invitation_core(state, &hash_token(&request.token), method).await {
+        Ok(_) => Ok(serde_json::json!({"accepted":true,"signed_out":true})),
+        Err(AcceptRefusal::Error(error)) => Err(error),
+        Err(AcceptRefusal::Google(_)) => Err(AppError::unauthenticated()),
+    }
+}
+
+/// Accept with Google (owner decision 17 Oct 2026). The Google email must be
+/// the invited email. Returns the business to sign in to, or the fixed
+/// failure for the callback redirect.
+pub async fn accept_invitation_with_google(
+    state: &crate::AppState,
+    invitation_token_hash: &str,
+    google: &crate::auth::google::GoogleIdentity,
+) -> Result<Result<String, crate::auth::google::Failure>, AppError> {
+    match accept_invitation_core(state, invitation_token_hash, AcceptMethod::Google(google)).await {
+        Ok(business) => Ok(Ok(business)),
+        Err(AcceptRefusal::Google(failure)) => Ok(Err(failure)),
+        // Stale or consumed invitations read as expired, not as an outage.
+        Err(AcceptRefusal::Error(error)) if error.is_auth_failure() => {
+            Ok(Err(crate::auth::google::Failure::Expired))
+        }
+        Err(AcceptRefusal::Error(error)) => Err(error),
+    }
+}
+
+/// Shared acceptance: probe, prove, then one locked transaction that
+/// rechecks everything, consumes the invitation and grants the membership.
+async fn accept_invitation_core(
+    state: &crate::AppState,
+    token_hash: &str,
+    method: AcceptMethod<'_>,
+) -> Result<String, AcceptRefusal> {
+    use crate::auth::google::Failure;
     let control = crate::db::require_pool(&state.control)?;
-    let token_hash = hash_token(&request.token);
-    let probe:Option<InvitationAdmission>=sqlx::query_as(
-        "SELECT n.invitation_id,n.business_id,n.recipient_identity_id,n.issued_by_identity_id,i.password_hash,i.credential_version,n.email_normalized,n.version FROM kawave_control.invitations n JOIN kawave_control.identities i ON i.identity_id=n.recipient_identity_id WHERE n.token_hash=$1 AND n.status='pending' AND n.expires_at>clock_timestamp() AND i.is_active")
-        .bind(&token_hash).fetch_optional(control).await?;
+    let probe: Option<InvitationAdmission> = sqlx::query_as(concat!(
+        "SELECT n.invitation_id,n.business_id,n.recipient_identity_id,n.issued_by_identity_id,i.password_hash,i.credential_version,n.email_normalized,n.version,",
+        crate::credential_ready_sql!("i."),
+        " AS credential_ready,
+         (SELECT l.subject FROM kawave_control.identity_links l WHERE l.identity_id=i.identity_id AND l.provider='google') AS google_subject
+         FROM kawave_control.invitations n JOIN kawave_control.identities i ON i.identity_id=n.recipient_identity_id
+         WHERE n.token_hash=$1 AND n.status='pending' AND n.expires_at>clock_timestamp() AND i.is_active"))
+        .bind(token_hash).fetch_optional(control).await?;
     let InvitationAdmission {
         invitation_id: id,
         business_id: business,
@@ -632,30 +783,81 @@ pub async fn accept_invitation(
         credential_version,
         email_normalized: email,
         version: invitation_version,
+        credential_ready,
+        google_subject,
     } = probe.ok_or_else(AppError::unauthenticated)?;
-    let password_ready = hash != "!" && !hash.is_empty();
-    let new_hash = if password_ready {
-        if request.new_password.is_some()
-            || !verify_managed_bounded(
-                request.current_password.clone().unwrap_or_default(),
-                Some(hash.clone()),
-            )
-            .await?
-        {
-            return Err(AppError::unauthenticated());
+    let password_ready = crate::auth::credentials::has_usable_password_hash(&hash);
+    // What the transaction will do to the recipient identity.
+    let mut new_hash: Option<String> = None;
+    let mut display_name: Option<String> = None;
+    let mut google_link: Option<&crate::auth::google::GoogleIdentity> = None;
+    let mut google_fresh = false;
+    match &method {
+        AcceptMethod::Password {
+            current,
+            new,
+            display,
+        } => {
+            if password_ready {
+                if new.is_some()
+                    || !verify_managed_bounded(
+                        current.clone().unwrap_or_default(),
+                        Some(hash.clone()),
+                    )
+                    .await?
+                {
+                    return Err(AppError::unauthenticated().into());
+                }
+            } else if credential_ready {
+                // A Google-only account: an invitation link alone must never
+                // set its password.
+                return Err(AppError::conflict(
+                    "This account signs in with Google. Accept with Google instead.",
+                )
+                .into());
+            } else {
+                let display = display.as_deref().unwrap_or("").trim();
+                if display.chars().count() > 200 || display.chars().any(char::is_control) {
+                    return Err(AppError::validation("Enter a valid name.").into());
+                }
+                display_name = Some(display.to_string());
+                new_hash = Some(
+                    crate::auth::credentials::hash_managed_password_async(
+                        new.clone()
+                            .ok_or_else(|| AppError::validation("Enter a new password."))?,
+                    )
+                    .await?,
+                );
+            }
         }
-        None
-    } else {
-        Some(
-            crate::auth::credentials::hash_managed_password_async(
-                request
-                    .new_password
-                    .clone()
-                    .ok_or_else(|| AppError::validation("Enter a new password."))?,
-            )
-            .await?,
-        )
-    };
+        AcceptMethod::Google(google) => {
+            if google.email != email {
+                return Err(AcceptRefusal::Google(Failure::EmailMismatch));
+            }
+            if let Some(owner) =
+                crate::auth::google::linked_identity(control, &google.subject).await?
+                && owner != recipient
+            {
+                return Err(AcceptRefusal::Google(Failure::AlreadyLinked));
+            }
+            match google_subject.as_deref() {
+                Some(subject) if subject != google.subject => {
+                    return Err(AcceptRefusal::Google(Failure::AlreadyLinked));
+                }
+                Some(_) => {}
+                None => {
+                    // Only Google-authoritative emails attach to an account
+                    // someone already uses; others link from Profile first.
+                    if credential_ready && !google.email_is_authoritative() {
+                        return Err(AcceptRefusal::Google(Failure::LinkRequired));
+                    }
+                    google_link = Some(google);
+                }
+            }
+            google_fresh = !credential_ready;
+            display_name = google.name.clone();
+        }
+    }
     let lease = crate::tenancy::resolve_registered_business(state, &business).await?;
     let mut tx = lease.pool().begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
@@ -673,56 +875,103 @@ pub async fn accept_invitation(
         .as_ref()
         .is_none_or(|(status, schema)| status != "ready" || schema != lease.schema())
     {
-        return Err(AppError::unauthenticated());
+        return Err(AppError::unauthenticated().into());
     }
-    let current:Option<(String,i32,bool,String,bool)>=sqlx::query_as("SELECT password_hash,credential_version,is_active,email_normalized,(email_verified_at IS NOT NULL AND password_set_at IS NOT NULL) FROM kawave_control.identities WHERE identity_id=$1 FOR UPDATE").bind(&recipient).fetch_optional(&mut *tx).await?;
-    let Some((current_hash, current_version, true, current_email, verified)) = current else {
-        return Err(AppError::unauthenticated());
+    type RecipientRow = (String, i32, bool, String, bool, Option<String>);
+    let current: Option<RecipientRow> = sqlx::query_as(concat!(
+        "SELECT password_hash,credential_version,is_active,email_normalized,",
+        crate::credential_ready_sql!("kawave_control.identities."),
+        ",(SELECT l.subject FROM kawave_control.identity_links l WHERE l.identity_id=kawave_control.identities.identity_id AND l.provider='google')
+         FROM kawave_control.identities WHERE identity_id=$1 FOR UPDATE"))
+        .bind(&recipient).fetch_optional(&mut *tx).await?;
+    let Some((current_hash, current_version, true, current_email, ready_now, subject_now)) =
+        current
+    else {
+        return Err(AppError::unauthenticated().into());
     };
-    if current_hash != hash
-        || current_version != credential_version
-        || current_email != email
-        || (password_ready && !verified)
-    {
-        return Err(AppError::unauthenticated());
+    if current_hash != hash || current_version != credential_version || current_email != email {
+        return Err(AppError::unauthenticated().into());
+    }
+    match &method {
+        AcceptMethod::Password { .. } => {
+            if password_ready && !ready_now {
+                return Err(AppError::unauthenticated().into());
+            }
+            if !password_ready && ready_now {
+                return Err(AppError::conflict(
+                    "This account signs in with Google. Accept with Google instead.",
+                )
+                .into());
+            }
+        }
+        AcceptMethod::Google(google) => {
+            // Another Google account was connected meanwhile (a second tab,
+            // or Profile racing this invite): say so, not "try again".
+            if subject_now
+                .as_deref()
+                .is_some_and(|subject| subject != google.subject)
+            {
+                return Err(AcceptRefusal::Google(Failure::AlreadyLinked));
+            }
+            if ready_now != credential_ready || subject_now != google_subject {
+                return Err(AppError::unauthenticated().into());
+            }
+        }
     }
     // Lock and then consume using the live clock; predicates alone before a
     // row wait are not evidence that expiry still holds after the wait.
     let live:Option<(String,String,i32,i32,String)>=sqlx::query_as("SELECT canonical_role,issued_by_identity_id,issued_by_membership_version,recipient_credential_version,status FROM kawave_control.invitations WHERE invitation_id=$1 AND business_id=$2 AND token_hash=$3 AND version=$4 FOR UPDATE")
-        .bind(&id).bind(&business).bind(&token_hash).bind(invitation_version).fetch_optional(&mut *tx).await?;
+        .bind(&id).bind(&business).bind(token_hash).bind(invitation_version).fetch_optional(&mut *tx).await?;
     let Some((role, live_issuer, issuer_version, recipient_version, status)) = live else {
-        return Err(AppError::unauthenticated());
+        return Err(AppError::unauthenticated().into());
     };
     if live_issuer != issuer || recipient_version != current_version || status != "pending" {
-        return Err(AppError::unauthenticated());
+        return Err(AppError::unauthenticated().into());
     }
-    let issuer_valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id JOIN users u ON u.id=m.actor_user_id WHERE m.business_id=$1 AND m.identity_id=$2 AND m.canonical_role='admin' AND m.status='active' AND m.membership_version=$3 AND m.actor_user_id=$2 AND i.is_active AND i.email_verified_at IS NOT NULL AND i.password_set_at IS NOT NULL AND i.password_hash<>'' AND i.password_hash<>'!' AND u.role='owner' AND u.is_active)")
+    let issuer_valid:bool=sqlx::query_scalar(concat!("SELECT EXISTS(SELECT 1 FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id JOIN users u ON u.id=m.actor_user_id WHERE m.business_id=$1 AND m.identity_id=$2 AND m.canonical_role='admin' AND m.status='active' AND m.membership_version=$3 AND m.actor_user_id=$2 AND i.is_active AND ", crate::credential_ready_sql!("i."), " AND u.role='owner' AND u.is_active)"))
         .bind(&business).bind(&issuer).bind(issuer_version).fetch_one(&mut *tx).await?;
     if !issuer_valid {
-        return Err(AppError::unauthenticated());
+        return Err(AppError::unauthenticated().into());
     }
     let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM kawave_control.memberships WHERE business_id=$1 AND identity_id=$2 AND status='active')").bind(&business).bind(&recipient).fetch_one(&mut *tx).await?;
     if exists {
-        return Err(AppError::conflict(
-            "This person is already an active staff member.",
-        ));
+        if let AcceptMethod::Google(google) = &method {
+            // Already on the team: a connected Google account just signs in
+            // (the old invitation stays as it is); otherwise the password
+            // comes first, then Google from Profile.
+            return if subject_now.as_deref() == Some(google.subject.as_str()) {
+                Ok(business)
+            } else {
+                Err(AcceptRefusal::Google(Failure::LinkRequired))
+            };
+        }
+        return Err(AppError::conflict("This person is already an active staff member.").into());
     }
     let consumed=sqlx::query("UPDATE kawave_control.invitations SET status='accepted',accepted_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp() WHERE invitation_id=$1 AND token_hash=$2 AND status='pending' AND version=$3 AND expires_at>clock_timestamp()")
-        .bind(&id).bind(&token_hash).bind(invitation_version).execute(&mut *tx).await?.rows_affected();
+        .bind(&id).bind(token_hash).bind(invitation_version).execute(&mut *tx).await?.rows_affected();
     if consumed != 1 {
-        return Err(AppError::unauthenticated());
+        return Err(AppError::unauthenticated().into());
     }
+    let fresh_credential = new_hash.is_some() || google_fresh;
     if let Some(new_hash) = new_hash {
-        let display = request.display_name.as_deref().unwrap_or("").trim();
-        if display.chars().count() > 200 || display.chars().any(char::is_control) {
-            return Err(AppError::validation("Enter a valid name."));
-        }
         sqlx::query("UPDATE kawave_control.identities SET password_hash=$2,email_verified_at=clock_timestamp(),password_set_at=clock_timestamp(),credential_version=credential_version+1,display_name=$3 WHERE identity_id=$1")
-            .bind(&recipient).bind(new_hash).bind(display).execute(&mut *tx).await?;
+            .bind(&recipient).bind(new_hash).bind(display_name.as_deref().unwrap_or("")).execute(&mut *tx).await?;
+    } else if google_fresh {
+        // Google proved the email. Any password set before that proof is
+        // dropped, so nobody who pre-registered the address keeps a way in.
+        sqlx::query("UPDATE kawave_control.identities SET password_hash='!',password_set_at=NULL,email_verified_at=clock_timestamp(),credential_version=credential_version+1,display_name=CASE WHEN display_name='' THEN $2 ELSE display_name END WHERE identity_id=$1")
+            .bind(&recipient).bind(display_name.as_deref().unwrap_or("")).execute(&mut *tx).await?;
+    }
+    if fresh_credential {
         sqlx::query("UPDATE kawave_control.lifecycle_caps SET revoked_at=clock_timestamp() WHERE identity_id=$1 AND consumed_at IS NULL AND revoked_at IS NULL").bind(&recipient).execute(&mut *tx).await?;
         crate::auth::credentials::revoke_all_identity_sessions_tx(&mut tx, &recipient).await?;
         sqlx::query("UPDATE kawave_control.signup_intents SET status='expired',updated_at=clock_timestamp() WHERE email_normalized=$1 AND status='pending'")
             .bind(&email).execute(&mut *tx).await?;
+    }
+    if let Some(google) = google_link
+        && !crate::auth::google::insert_link_tx(&mut tx, &recipient, google).await?
+    {
+        return Err(AcceptRefusal::Google(Failure::AlreadyLinked));
     }
     let actor_id =
         crate::tenancy::project_actor_tx(&mut tx, &recipient, CanonicalRole::parse(&role)?).await?;
@@ -732,9 +981,13 @@ pub async fn accept_invitation(
     sqlx::query("INSERT INTO kawave_control.memberships(business_id,identity_id,canonical_role,status,actor_user_id) VALUES($1,$2,$3,'active',$2) ON CONFLICT(business_id,identity_id) DO UPDATE SET canonical_role=$3,status='active',membership_version=kawave_control.memberships.membership_version+1,updated_at=clock_timestamp()")
         .bind(&business).bind(&recipient).bind(&role).execute(&mut *tx).await?;
     crate::tenancy::revoke_managed_sessions_for_member_tx(&mut tx, &business, &recipient).await?;
-    audit(&mut tx,None,"invite.accept","invitation",&id,serde_json::json!({"actor_kind":"external_recipient","business_id":business,"recipient_identity_id":recipient,"issuer_identity_id":issuer,"role":role,"invitation_version":invitation_version})).await?;
+    let method_name = match method {
+        AcceptMethod::Password { .. } => "password",
+        AcceptMethod::Google(_) => "google",
+    };
+    audit(&mut tx,None,"invite.accept","invitation",&id,serde_json::json!({"actor_kind":"external_recipient","business_id":business,"recipient_identity_id":recipient,"issuer_identity_id":issuer,"role":role,"invitation_version":invitation_version,"method":method_name,"google_linked":google_link.is_some()})).await?;
     tx.commit().await?;
-    Ok(serde_json::json!({"accepted":true,"signed_out":true}))
+    Ok(business)
 }
 
 /// Recipient preview is token-bound and reveals only the facts needed to
@@ -743,16 +996,13 @@ pub async fn inspect_invitation(
     state: &crate::AppState,
     raw: &str,
 ) -> Result<serde_json::Value, AppError> {
-    if raw.len() != 43
-        || !raw
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
+    if !is_invite_token(raw) {
         return Err(AppError::unauthenticated());
     }
     let control = crate::db::require_pool(&state.control)?;
-    let row:Option<(String,String,String,chrono::DateTime<chrono::Utc>,bool)>=sqlx::query_as(
-        "SELECT n.email_normalized,n.canonical_role,b.display_name,n.expires_at,(r.password_hash<>'' AND r.password_hash<>'!')
+    let row:Option<(String,String,String,chrono::DateTime<chrono::Utc>,bool,bool)>=sqlx::query_as(concat!(
+        "SELECT n.email_normalized,n.canonical_role,b.display_name,n.expires_at,", crate::password_ready_sql!("r."), ",
+                EXISTS(SELECT 1 FROM kawave_control.identity_links gl WHERE gl.identity_id=r.identity_id AND gl.provider='google')
          FROM kawave_control.invitations n
          JOIN kawave_control.businesses b ON b.business_id=n.business_id
          JOIN kawave_control.identities r ON r.identity_id=n.recipient_identity_id
@@ -761,11 +1011,13 @@ pub async fn inspect_invitation(
          WHERE n.token_hash=$1 AND n.status='pending' AND n.expires_at>clock_timestamp() AND b.status='ready'
           AND r.is_active AND r.email_normalized=n.email_normalized AND r.credential_version=n.recipient_credential_version
           AND m.canonical_role='admin' AND m.status='active' AND m.membership_version=n.issued_by_membership_version
-          AND i.is_active AND i.email_verified_at IS NOT NULL AND i.password_set_at IS NOT NULL")
+          AND i.is_active AND ", crate::credential_ready_sql!("i.")))
         .bind(hash_token(raw)).fetch_optional(control).await?;
-    let (email, role, business_name, expires_at, password_ready) =
+    let (email, role, business_name, expires_at, password_ready, google_linked) =
         row.ok_or_else(AppError::unauthenticated)?;
+    // `password_ready` stays for older clients; `sign_in_methods` says how
+    // an existing account proves itself (a Google-only account is existing).
     Ok(
-        serde_json::json!({"purpose":"invite","status":"valid","email_masked":crate::auth::lifecycle::mask_email(&email),"role":role,"business_name":business_name,"expires_at":expires_at,"password_ready":password_ready}),
+        serde_json::json!({"purpose":"invite","status":"valid","email_masked":crate::auth::lifecycle::mask_email(&email),"role":role,"business_name":business_name,"expires_at":expires_at,"password_ready":password_ready,"sign_in_methods":{"password":password_ready,"google":google_linked}}),
     )
 }

@@ -12,6 +12,7 @@ mod http;
 mod ids;
 pub mod local_business_upgrade;
 mod money;
+mod outbound;
 mod seed;
 pub mod tenancy;
 
@@ -39,6 +40,8 @@ mod live_tests_document_paging;
 mod live_tests_document_settings;
 #[cfg(test)]
 mod live_tests_fulfillment;
+#[cfg(test)]
+mod live_tests_google;
 #[cfg(test)]
 mod live_tests_invoice_drafts;
 #[cfg(test)]
@@ -100,6 +103,7 @@ use axum::Router;
 
 pub use auth::lifecycle;
 pub use auth::rate_limit::sweep_expired_login_throttle;
+pub use auth::shop_access;
 pub use domain::cost::{device_specific_cost, moving_weighted_average};
 pub use domain::posting::journal_is_immutable;
 pub use domain::reservations;

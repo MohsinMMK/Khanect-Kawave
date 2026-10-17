@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { apiRequest, apiText, isDefiniteRejection, readCsrfToken } from "./http"
+import {
+  apiRequest,
+  apiText,
+  isDefiniteRejection,
+  readCsrfToken,
+  requiredStepPath,
+} from "./http"
 import { BusinessScopeController } from "./business-scope"
 import { ApiRequestError } from "./http"
 
@@ -32,6 +38,31 @@ describe("http client", () => {
     const headers = call[1].headers as Record<string, string>
     expect(headers["X-CSRF-Token"]).toBe("token-1")
     expect(call[1].credentials).toBe("include")
+  })
+
+  it("sends an unfinished account step to its page without a loop", () => {
+    expect(requiredStepPath("password_required", "/sales")).toBe(
+      "/create-password"
+    )
+    expect(requiredStepPath("password_required", "/create-password")).toBe(null)
+    expect(requiredStepPath("access_pending", "/")).toBe("/access")
+    // Setup stays open while the shop waits; the waiting page is the target.
+    expect(requiredStepPath("access_pending", "/onboarding")).toBe(null)
+    expect(requiredStepPath("access_pending", "/access")).toBe(null)
+    // The first-password page sends a waiting shop on to /access itself.
+    expect(requiredStepPath("access_pending", "/create-password")).toBe(null)
+    expect(requiredStepPath("forbidden", "/")).toBe(null)
+  })
+
+  it("treats unfinished account steps as definite rejections", () => {
+    for (const code of ["password_required", "access_pending"]) {
+      expect(isDefiniteRejection(new ApiRequestError("held", 403, code))).toBe(
+        true
+      )
+      expect(isDefiniteRejection(new ApiRequestError("held", 409, code))).toBe(
+        false
+      )
+    }
   })
 
   it("skips CSRF on login", async () => {

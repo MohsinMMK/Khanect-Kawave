@@ -1,6 +1,12 @@
 import type { ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { HomePage } from "./home-page"
@@ -213,12 +219,12 @@ describe("HomePage", () => {
         screen.getByRole("region", { name: "Next action" })
       )
       const status = await nextAction.findByRole("button", {
-        name: "Shop status: Accounting period not open; Till is closed",
+        name: "Shop status: Books not open; Till is closed",
       })
       expect(nextAction.getAllByRole("button")).toHaveLength(1)
       expect(nextAction.getAllByRole("link")).toHaveLength(1)
       expect(
-        nextAction.getByRole("link", { name: "Open a period" })
+        nextAction.getByRole("link", { name: /^Open the books for \d{4}$/ })
       ).toHaveAttribute("href", "/accounting")
       expect(
         screen.queryByRole("button", { name: "Shop details" })
@@ -227,16 +233,17 @@ describe("HomePage", () => {
       const readiness = within(
         await screen.findByRole("dialog", { name: "Shop status" })
       )
-      expect(readiness.getByText("Accounting period")).toBeInTheDocument()
+      expect(readiness.getByText("Books")).toBeInTheDocument()
+      expect(readiness.getByText("Not open for today")).toBeInTheDocument()
       expect(
-        readiness.getByText("Accounting period not open")
+        readiness.getByText(/can't be saved until the books are open/)
       ).toBeInTheDocument()
       expect(readiness.getByText("Till")).toBeInTheDocument()
       expect(readiness.getByText("Till is closed")).toBeInTheDocument()
       fireEvent.click(readiness.getByRole("button", { name: "Shop details" }))
       expect(
         within(screen.getByRole("dialog", { name: "Shop details" })).getByText(
-          "Accounting period not open"
+          "Not open for today"
         )
       ).toBeInTheDocument()
       fireEvent.click(
@@ -262,7 +269,7 @@ describe("HomePage", () => {
     }
   )
 
-  it("keeps the period action unavailable while status is loading", async () => {
+  it("keeps the books action unavailable while status is loading", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -293,24 +300,23 @@ describe("HomePage", () => {
       screen.getByRole("region", { name: "Next action" })
     )
     const status = await nextAction.findByRole("button", {
-      name: "Shop status: Checking period; Till is closed",
+      name: "Shop status: Till is closed",
     })
     expect(nextAction.getAllByRole("button")).toHaveLength(2)
     expect(
-      nextAction.getByRole("button", { name: "Checking period" })
+      nextAction.getByRole("button", { name: "Checking the books" })
     ).toBeDisabled()
     expect(nextAction.queryByRole("link")).not.toBeInTheDocument()
     fireEvent.click(status)
     const readiness = within(
       screen.getByRole("dialog", { name: "Shop status" })
     )
-    expect(readiness.getByText("Checking period")).toBeInTheDocument()
-    expect(
-      readiness.queryByText("Accounting period not open")
-    ).not.toBeInTheDocument()
+    // No false "not open" while the books are still loading.
+    expect(readiness.queryByText("Books")).not.toBeInTheDocument()
+    expect(readiness.queryByText("Not open for today")).not.toBeInTheDocument()
   })
 
-  it("shows unavailable period status with retry, never false absence", async () => {
+  it("shows unavailable books status with retry, never false absence", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -344,17 +350,17 @@ describe("HomePage", () => {
       screen.getByRole("region", { name: "Next action" })
     )
     const status = await nextAction.findByRole("button", {
-      name: "Shop status: Accounting period status unavailable; Till is closed",
+      name: "Shop status: Books unavailable; Till is closed",
     })
     expect(nextAction.getAllByRole("button")).toHaveLength(2)
     expect(screen.queryByText(/Open period: None/)).not.toBeInTheDocument()
     expect(
-      nextAction.getByRole("button", { name: "Retry period" })
+      nextAction.getByRole("button", { name: "Retry books" })
     ).toBeEnabled()
     fireEvent.click(status)
     expect(
       within(screen.getByRole("dialog", { name: "Shop status" })).getByText(
-        "Accounting period status unavailable"
+        "Books status unavailable"
       )
     ).toBeInTheDocument()
   })
@@ -379,7 +385,14 @@ describe("HomePage", () => {
         vi.fn(async (input: string) => {
           const url = String(input)
           if (url.includes("/api/periods/open"))
-            return json([{ id: "p1", name: "September 2026" }])
+            return json([
+              {
+                id: "p1",
+                name: "Every year",
+                starts_on: "2000-01-01",
+                ends_on: "2999-12-31",
+              },
+            ])
           if (url.includes("/api/settings"))
             return json({
               shop_name: "Khanect Shop",
@@ -426,8 +439,13 @@ describe("HomePage", () => {
         screen.getByRole("region", { name: "Next action" })
       )
       const status = await nextAction.findByRole("button", {
-        name: `Shop status: Accounting period open · September 2026; ${tillStatus}`,
+        name: `Shop status: ${tillStatus}`,
       })
+      await waitFor(() =>
+        expect(
+          nextAction.queryByRole("button", { name: "Checking the books" })
+        ).not.toBeInTheDocument()
+      )
       if (state === "pending" || state === "error") {
         expect(
           nextAction.getByRole("button", { name: action })
@@ -449,12 +467,111 @@ describe("HomePage", () => {
       const readiness = within(
         screen.getByRole("dialog", { name: "Shop status" })
       )
-      expect(
-        readiness.getByText("Accounting period open · September 2026")
-      ).toBeInTheDocument()
+      // Books open for today stay out of the way.
+      expect(readiness.queryByText("Books")).not.toBeInTheDocument()
       expect(readiness.getByText(tillStatus)).toBeInTheDocument()
     }
   )
+
+  it("asks to open the books when the open period does not cover today", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        if (url.includes("/api/periods/open"))
+          return json([
+            {
+              id: "p-old",
+              name: "2020",
+              starts_on: "2020-01-01",
+              ends_on: "2020-12-31",
+            },
+          ])
+        if (url.includes("/api/settings"))
+          return json({ shop_name: "Khanect Shop" })
+        if (url.includes("/api/home-summary"))
+          return json({
+            sales_total: "0.00",
+            transactions: 0,
+            available_devices: 0,
+          })
+        return json([])
+      })
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <HomePage />
+      </QueryClientProvider>
+    )
+    const nextAction = within(
+      screen.getByRole("region", { name: "Next action" })
+    )
+    const status = await nextAction.findByRole("button", {
+      name: "Shop status: Books not open; Till is closed",
+    })
+    expect(
+      nextAction.getByRole("link", { name: /^Open the books for \d{4}$/ })
+    ).toBeInTheDocument()
+    expect(nextAction.queryByRole("link", { name: "Open till" })).toBeNull()
+    fireEvent.click(status)
+    expect(
+      within(screen.getByRole("dialog", { name: "Shop status" })).getByText(
+        "Not open for today"
+      )
+    ).toBeInTheDocument()
+  })
+
+  it("asks to reopen the books when a closed period covers today", async () => {
+    const year = new Date().getUTCFullYear()
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        if (url.includes("/api/periods/open")) return json([])
+        if (url.includes("/api/periods"))
+          return json([
+            {
+              id: "p-closed",
+              name: "Closed year",
+              starts_on: `${year - 1}-01-01`,
+              ends_on: `${year + 1}-12-31`,
+              status: "closed",
+            },
+          ])
+        if (url.includes("/api/settings"))
+          return json({ shop_name: "Khanect Shop" })
+        if (url.includes("/api/home-summary"))
+          return json({
+            sales_total: "0.00",
+            transactions: 0,
+            available_devices: 0,
+          })
+        return json([])
+      })
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <HomePage />
+      </QueryClientProvider>
+    )
+    const nextAction = within(
+      screen.getByRole("region", { name: "Next action" })
+    )
+    expect(
+      await nextAction.findByRole("link", {
+        name: "Reopen the books for Closed year",
+      })
+    ).toHaveAttribute("href", "/accounting")
+    expect(
+      nextAction.queryByRole("link", { name: /^Open the books for/ })
+    ).toBeNull()
+  })
 
   it("keeps accounting and supplier shortcuts out of the cashier home", async () => {
     authState.role = "cashier"
@@ -487,11 +604,11 @@ describe("HomePage", () => {
       screen.getByRole("region", { name: "Next action" })
     )
     const status = await nextAction.findByRole("button", {
-      name: "Shop status: Accounting period not open; Till is closed",
+      name: "Shop status: Books not open; Till is closed",
     })
     expect(screen.getByText("Ask an owner or accountant")).toBeInTheDocument()
     expect(
-      screen.queryByRole("link", { name: "Open a period" })
+      screen.queryByRole("link", { name: /Open the books/ })
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("link", { name: /Record a purchase/ })

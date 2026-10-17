@@ -3,8 +3,14 @@ export type LifecycleStatus = {
   registration_enabled: boolean
   email_configured: boolean
   signup_open: boolean
+  /** Google sign-in is configured on this server. */
+  google_sign_in?: boolean
+  /** A new shop can start with Google (registration on and Google configured). */
+  google_signup_open?: boolean
 }
 export type CredentialPurpose = "setup" | "invite" | "reset"
+/** Emailed links whose token lives in the URL fragment. */
+export type FragmentPurpose = CredentialPurpose | "shop-access"
 export type CapabilityInspection = {
   purpose: string
   status: string
@@ -13,6 +19,8 @@ export type CapabilityInspection = {
   expires_at: string
   role?: "admin" | "accountant" | "cashier"
   password_ready?: boolean
+  /** How the invited person signs in today; either one means an existing account. */
+  sign_in_methods?: { password: boolean; google: boolean }
 }
 export const fetchLifecycleStatus = (signal?: AbortSignal) =>
   apiRequest<LifecycleStatus>("GET", "/api/auth/lifecycle-status", {
@@ -40,7 +48,7 @@ export const forgotPassword = (email: string) =>
   })
 const fragments = new Map<string, string>()
 /** StrictMode-safe capture. Never place a credential in URL queries, query keys or browser storage. */
-export function captureFragmentToken(purpose: CredentialPurpose) {
+export function captureFragmentToken(purpose: FragmentPurpose) {
   const key = `${window.location.pathname}:${purpose}`
   if (window.location.hash) {
     const raw = new URLSearchParams(window.location.hash.slice(1)).get("t")
@@ -55,7 +63,7 @@ export function captureFragmentToken(purpose: CredentialPurpose) {
   }
   return fragments.get(key) ?? null
 }
-export function clearFragmentToken(purpose: CredentialPurpose) {
+export function clearFragmentToken(purpose: FragmentPurpose) {
   fragments.delete(`${window.location.pathname}:${purpose}`)
 }
 const inspections = new Map<string, Promise<CapabilityInspection>>()

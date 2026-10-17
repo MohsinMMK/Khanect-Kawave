@@ -40,6 +40,48 @@ pub const MANAGED_PASSWORD_MIN_CHARS: usize = 15;
 /// Generous maximum new-password length in Unicode scalar values.
 pub const MANAGED_PASSWORD_MAX_CHARS: usize = 256;
 
+/// The one "credential ready" predicate for a `kawave_control.identities`
+/// row: a verified email plus at least one usable sign-in method (a set
+/// password, or a linked external identity such as Google). Expands to a
+/// SQL string literal for `concat!`. The argument is the row qualifier
+/// including the trailing dot (`"i."`, or `"kawave_control.identities."`
+/// when the table has no alias) so the link subquery never resolves
+/// `identity_id` against its own table.
+#[macro_export]
+macro_rules! credential_ready_sql {
+    ($row:literal) => {
+        concat!(
+            "(", $row, "email_verified_at IS NOT NULL AND ((",
+            $row, "password_hash <> '' AND ", $row, "password_hash <> '!' AND ",
+            $row, "password_set_at IS NOT NULL) OR EXISTS (SELECT 1 FROM kawave_control.identity_links cr_link WHERE cr_link.identity_id = ",
+            $row, "identity_id)))"
+        )
+    };
+}
+
+/// True when the identity row has a usable password (not merely a verified
+/// email). Same qualifier rule as `credential_ready_sql!`.
+#[macro_export]
+macro_rules! password_ready_sql {
+    ($row:literal) => {
+        concat!(
+            "(",
+            $row,
+            "password_hash <> '' AND ",
+            $row,
+            "password_hash <> '!' AND ",
+            $row,
+            "password_set_at IS NOT NULL)"
+        )
+    };
+}
+
+/// True when a stored hash is a real Argon2id credential rather than the
+/// empty or locked (`!`) "no password" markers.
+pub fn has_usable_password_hash(hash: &str) -> bool {
+    !hash.is_empty() && hash != "!"
+}
+
 /// Advisory-lock key serializing credential mutation vs session issuance
 /// for one canonical identity. Shared by C1 login/change and C2 reset/setup.
 pub fn credential_lock_key(identity_id: &str) -> String {

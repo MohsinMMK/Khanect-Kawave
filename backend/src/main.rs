@@ -76,6 +76,16 @@ async fn run() {
             "TCP peer"
         }
     );
+    if let Some(error) = &state.lifecycle.google_error {
+        tracing::warn!("Google sign-in is off: {error}");
+    } else if state.lifecycle.google.is_some() {
+        tracing::info!("Google sign-in is on");
+    }
+    if let Some(error) = &state.lifecycle.access_approver_error {
+        tracing::warn!("new-shop emails are off: {error}");
+    } else if state.lifecycle.approver_mail().is_none() {
+        tracing::info!("new-shop emails are off; approve waiting shops with khanect-shop-access");
+    }
     // Validate once, before starting background jobs. Absent delivery flags
     // leave external transport disabled; renderer-only local exports still
     // receive the explicitly configured dependency.

@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { GoogleButton, SignInDivider } from "@/components/google-sign-in"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -16,6 +17,12 @@ import {
   resendSetup,
   signupAccount,
 } from "@/lib/account-lifecycle"
+import {
+  continueWithGoogle,
+  googleResultMessage,
+  type GoogleResultCode,
+  googleStartError,
+} from "@/lib/google-sign-in"
 import { ApiRequestError } from "@/lib/http"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { SectionTitle } from "@/components/workspace-heading"
@@ -24,7 +31,9 @@ import {
   shopNameByteLength,
 } from "@/features/settings/settings-model"
 
-export function SignupForm() {
+export function SignupForm({
+  googleResult,
+}: { googleResult?: GoogleResultCode } = {}) {
   const status = useQuery({
     queryKey: ["public", "lifecycle-status"],
     queryFn: ({ signal }) => fetchLifecycleStatus(signal),
@@ -32,6 +41,14 @@ export function SignupForm() {
   })
   return (
     <Tabs defaultValue="owner">
+      {googleResult ? (
+        <Alert variant="destructive">
+          <AlertTitle>{googleResultMessage(googleResult).title}</AlertTitle>
+          <AlertDescription>
+            {googleResultMessage(googleResult).message}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <TabsList className="w-full" aria-label="Account path">
         <TabsTrigger value="owner">Start a shop</TabsTrigger>
         <TabsTrigger value="staff">Join a team</TabsTrigger>
@@ -44,8 +61,11 @@ export function SignupForm() {
             error={status.error}
             onRetry={() => void status.refetch()}
           />
-        ) : status.data.signup_open ? (
-          <RegistrationForm />
+        ) : status.data.signup_open || status.data.google_signup_open ? (
+          <RegistrationForm
+            email={status.data.signup_open}
+            google={status.data.google_signup_open === true}
+          />
         ) : (
           <Alert>
             <AlertTitle>Registration unavailable</AlertTitle>
@@ -68,16 +88,59 @@ export function SignupForm() {
     </Tabs>
   )
 }
-function RegistrationForm() {
+/**
+ * Email signup (name, email, shop name) and, when the server offers it,
+ * Google signup, which needs only the shop name: Google proves the email.
+ */
+function RegistrationForm({
+  email,
+  google,
+}: {
+  email: boolean
+  google: boolean
+}) {
   const [draft, setDraft] = useState({ name: "", email: "", business_name: "" })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState<unknown>(null)
   const [accepted, setAccepted] = useState(false)
   const [resent, setResent] = useState(false)
   const [pending, setPending] = useState(false)
+  const [googleError, setGoogleError] = useState<{
+    title: string
+    message: string
+  } | null>(null)
   const lock = useRef(false)
   const form = useRef<HTMLFormElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  function validShopName() {
+    const businessName = draft.business_name.trim()
+    if (!businessName) return "Enter your shop name."
+    if (shopNameByteLength(businessName) > 120) return SHOP_NAME_LIMIT_MESSAGE
+    return null
+  }
+  async function signUpWithGoogle() {
+    if (lock.current) return
+    const invalid = validShopName()
+    setErrors(invalid ? { business_name: invalid } : {})
+    setGoogleError(null)
+    if (invalid) {
+      form.current
+        ?.querySelector<HTMLInputElement>('[name="business_name"]')
+        ?.focus()
+      return
+    }
+    lock.current = true
+    setPending(true)
+    try {
+      await continueWithGoogle("sign_up", {
+        business_name: draft.business_name.trim(),
+      })
+    } catch (failure) {
+      lock.current = false
+      setPending(false)
+      setGoogleError(googleStartError(failure))
+    }
+  }
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (lock.current) return
@@ -85,10 +148,8 @@ function RegistrationForm() {
     if (!draft.name.trim()) next.name = "Enter your full name."
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email.trim()))
       next.email = "Enter a valid email address."
-    const businessName = draft.business_name.trim()
-    if (!businessName) next.business_name = "Enter your shop name."
-    else if (shopNameByteLength(businessName) > 120)
-      next.business_name = SHOP_NAME_LIMIT_MESSAGE
+    const shopNameError = validShopName()
+    if (shopNameError) next.business_name = shopNameError
     setErrors(next)
     const invalid = Object.keys(next)[0]
     if (invalid) {
@@ -163,9 +224,25 @@ function RegistrationForm() {
       </div>
     )
   return (
-    <form ref={form} noValidate onSubmit={(event) => void submit(event)}>
+    <form
+      ref={form}
+      noValidate
+      onSubmit={(event) => {
+        if (email) void submit(event)
+        else {
+          event.preventDefault()
+          void signUpWithGoogle()
+        }
+      }}
+    >
       {error ? <ErrorAlert error={error} /> : null}
       <FieldGroup density="form-compact">
+        {googleError ? (
+          <Alert variant="destructive">
+            <AlertTitle>{googleError.title}</AlertTitle>
+            <AlertDescription>{googleError.message}</AlertDescription>
+          </Alert>
+        ) : null}
         {(
           [
             {
@@ -189,46 +266,67 @@ function RegistrationForm() {
               autoComplete: "organization",
             },
           ] as const
-        ).map((field) => (
-          <Field
-            key={field.key}
-            data-invalid={Boolean(errors[field.key]) || undefined}
-          >
-            <FieldLabel htmlFor={`signup-${field.key}`}>
-              {field.label}
-            </FieldLabel>
-            <Input
-              id={`signup-${field.key}`}
-              name={field.key}
-              type={field.type}
-              autoComplete={field.autoComplete}
-              maxLength={"max" in field ? field.max : undefined}
-              required
+        )
+          .filter((field) => email || field.key === "business_name")
+          .map((field) => (
+            <Field
+              key={field.key}
+              data-invalid={Boolean(errors[field.key]) || undefined}
+            >
+              <FieldLabel htmlFor={`signup-${field.key}`}>
+                {field.label}
+              </FieldLabel>
+              <Input
+                id={`signup-${field.key}`}
+                name={field.key}
+                type={field.type}
+                autoComplete={field.autoComplete}
+                maxLength={"max" in field ? field.max : undefined}
+                required
+                disabled={pending}
+                value={draft[field.key]}
+                aria-invalid={Boolean(errors[field.key])}
+                aria-describedby={
+                  errors[field.key] ? `signup-${field.key}-error` : undefined
+                }
+                onChange={(event) => {
+                  setDraft({ ...draft, [field.key]: event.target.value })
+                  setErrors({ ...errors, [field.key]: "" })
+                }}
+              />
+              {errors[field.key] ? (
+                <FieldError id={`signup-${field.key}-error`}>
+                  {errors[field.key]}
+                </FieldError>
+              ) : null}
+            </Field>
+          ))}
+        {email ? (
+          <>
+            <Button type="submit" size="lg" disabled={pending}>
+              {pending ? "Requesting setup…" : "Request shop setup"}
+            </Button>
+            <FieldDescription>
+              Your email must be verified before shop setup. No password is
+              needed yet.
+            </FieldDescription>
+          </>
+        ) : null}
+        {google ? (
+          <>
+            {email ? <SignInDivider /> : null}
+            <GoogleButton
+              size="lg"
               disabled={pending}
-              value={draft[field.key]}
-              aria-invalid={Boolean(errors[field.key])}
-              aria-describedby={
-                errors[field.key] ? `signup-${field.key}-error` : undefined
-              }
-              onChange={(event) => {
-                setDraft({ ...draft, [field.key]: event.target.value })
-                setErrors({ ...errors, [field.key]: "" })
-              }}
-            />
-            {errors[field.key] ? (
-              <FieldError id={`signup-${field.key}-error`}>
-                {errors[field.key]}
-              </FieldError>
-            ) : null}
-          </Field>
-        ))}
-        <Button type="submit" size="lg" disabled={pending}>
-          {pending ? "Requesting setup…" : "Request shop setup"}
-        </Button>
-        <FieldDescription>
-          Your email must be verified before shop setup. No password is needed
-          yet.
-        </FieldDescription>
+              onClick={() => void signUpWithGoogle()}
+            >
+              {pending && !email ? "Opening Google…" : "Continue with Google"}
+            </GoogleButton>
+            <FieldDescription>
+              Google confirms your email, so you can start right away.
+            </FieldDescription>
+          </>
+        ) : null}
       </FieldGroup>
     </form>
   )

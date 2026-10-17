@@ -106,6 +106,7 @@ Open `http://127.0.0.1:15200/login` when both processes are ready.
 - `/setup`, `/reset` and `/invite` links are purpose-bound and validated by the server. Fragment tokens stay in memory only after being removed from browser history.
 - Managed owners with incomplete onboarding enter `/onboarding` (business contacts, print defaults). Completed and legacy accounts enter Home.
 - Keep disposable credentials private; never reuse them in production.
+- Google sign-in locally: in Terminal 2, also export `KHANECT_PUBLIC_APP_URL='http://127.0.0.1:15200'`, `KHANECT_GOOGLE_CLIENT_ID` and `KHANECT_GOOGLE_CLIENT_SECRET` before starting the API. Read the secret with `read -r -s` as for the bootstrap password; it stays in your own shell only, never in a file, the repository or chat. The Google client must list the redirect URI `http://127.0.0.1:15200/api/auth/google/callback` (the Vite proxy forwards it to the API). Google signup also needs `KHANECT_REGISTRATION_ENABLED=true`, but not email. Console setup: [operations](operations.md#google-sign-in).
 
 ## Sample and reference data
 
@@ -139,7 +140,10 @@ Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `
 | `KHANECT_BOOTSTRAP_USERNAME`, `KHANECT_BOOTSTRAP_PASSWORD` | `khanect-bootstrap` | required | First owner only. Secret password; unset it after bootstrap. |
 | `KHANECT_REGISTRATION_ENABLED` | API lifecycle (`auth/lifecycle.rs`) | false | Truthy opens public signup. Never inferred from email settings. |
 | `KHANECT_EMAIL_MODE` | API (`email/config.rs`) | `disabled` | `disabled`, `local` or `resend`. Enabled modes fail closed on missing/invalid settings; an invalid email config is recorded and email stays disabled. |
-| `KHANECT_PUBLIC_APP_URL` | API: email links, quote approval links, invoice share links | empty | Trusted public origin. Must be loopback `http` or `https`. `local` mode requires a loopback URL. |
+| `KHANECT_PUBLIC_APP_URL` | API: email links, quote approval links, invoice share links, Google redirect URI | empty | Trusted public origin. Must be loopback `http` or `https`. `local` mode requires a loopback URL. Google sign-in uses `{origin}/api/auth/google/callback` as its redirect URI. |
+| `KHANECT_GOOGLE_CLIENT_ID` | API (`auth/google.rs`) | unset | Google OAuth web client ID; must end in `.apps.googleusercontent.com`. Set it together with the secret and a valid `KHANECT_PUBLIC_APP_URL` to turn on Sign in with Google. Neither set: Google stays off silently. Only one set, an invalid value or a missing public URL: startup logs a warning ("Google sign-in is off: …") and Google stays off; the API still starts. A valid setup logs "Google sign-in is on". |
+| `KHANECT_GOOGLE_CLIENT_SECRET` | API (`auth/google.rs`) | unset | **Secret.** The client secret for that ID; at most 200 printable ASCII characters (as is the ID). |
+| `KHANECT_ACCESS_APPROVER_EMAIL` | API (`auth/shop_access.rs`) | unset | Where the new-shop email goes (approve link and access code, [platform spec](specs/platform.md#shop-access)). Needs working lifecycle mail. Unset or mail off: no email, startup logs "new-shop emails are off" and waiting shops are approved with `khanect-shop-access`. An invalid address is logged as a warning and treated as unset. |
 | `KHANECT_EMAIL_FROM` | API email | empty | From header; required when enabled. |
 | `KHANECT_EMAIL_OUTBOX_KEY` | API email and document delivery | unset | **Secret.** Base64 of exactly 32 bytes; seals the outbox. Required when enabled. |
 | `KHANECT_EMAIL_SPOOL_DIR` | API, `local` mode | unset | Capture directory; document emails go to `<dir>/documents`. Required for `local`. |
@@ -183,6 +187,7 @@ Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `
 | `khanect-api` (`main.rs`) | HTTP API. Applies control migrations, legacy `public` business migrations and seeds at startup; does **not** migrate already-ready managed businesses. |
 | `khanect-bootstrap` (`bin/bootstrap.rs`) | One-time first-owner CLI. Applies the same startup migrations. |
 | `khanect-migrate-business` (`bin/khanect-migrate-business.rs`) | Dry-run/apply pending migrations for one ready managed business. See [operations](operations.md#managed-business-upgrade-runbook). |
+| `khanect-shop-access` (`bin/khanect-shop-access.rs`) | `list` waiting shops, `approve BUSINESS_ID` one. Reads only `DATABASE_URL`; no dotenv, no migrations, prints no secrets. See [operations](operations.md#shop-access). |
 
 ## Verification and CI
 

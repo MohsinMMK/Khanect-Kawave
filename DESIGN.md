@@ -610,7 +610,7 @@ Adding to this table needs the owner's approval. `SectionTitle`, `AmountFigure` 
 
 **States.** Every interactive control has its default, hover, focus-visible, selected, disabled, pending and error state, all supplied by the primitive. Keyboard behavior comes from Base UI; never rebuild tab, select, menu or dialog roles from plain buttons. Visible focus, reduced motion, RTL order and safe-area padding are preserved everywhere.
 
-**Adding a component.** Run `pnpm dlx shadcn@latest add <name> --dry-run` first, reject Radix imports, never `--overwrite` an installed file, and keep Hugeicons as the only icon family. Reference products (Midday, Twenty, Meteroid) are studied for behavior only, never copied.
+**Adding a component.** Run `pnpm dlx shadcn@latest add <name> --dry-run` first, reject Radix imports, never `--overwrite` an installed file, and keep Hugeicons as the only icon family. The single exception is `GoogleMark`, the official multicolour Google “G” that Google's branding rules require on its sign-in button (owner decision 17 Oct 2026); it is used only through `GoogleButton` in `frontend/src/components/google-sign-in.tsx`, never on its own or recoloured. Reference products (Midday, Twenty, Meteroid) are studied for behavior only, never copied.
 
 ## Do's and Don'ts
 

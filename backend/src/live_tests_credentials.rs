@@ -559,7 +559,7 @@ mod live {
         let replay = crate::auth::managed::issue_managed_session(
             &pool,
             &target,
-            &stale_hash,
+            crate::auth::managed::LoginProof::Password { hash: &stale_hash },
             std::time::Duration::from_secs(3600),
         )
         .await;

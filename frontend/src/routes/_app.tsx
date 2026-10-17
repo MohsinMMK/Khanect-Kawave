@@ -1,6 +1,8 @@
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router"
 
 import { RoutePending } from "@/components/route-pending"
+import { needsFirstPassword } from "@/features/auth/first-password"
+import { waitingForAccess } from "@/features/auth/shop-access"
 import { shellOnboardingRedirect } from "@/features/onboarding/onboarding-access"
 import { readCurrentSession } from "@/lib/session-api"
 import { keys } from "@/lib/query-keys"
@@ -20,8 +22,14 @@ export const Route = createFileRoute("/_app")({
     if (!user) {
       throw redirect({ to: "/login" })
     }
+    if (needsFirstPassword(user)) {
+      throw redirect({ to: "/create-password" })
+    }
     if (shellOnboardingRedirect(user)) {
       throw redirect({ to: "/onboarding" })
+    }
+    if (waitingForAccess(user)) {
+      throw redirect({ to: "/access" })
     }
     return { user }
   },

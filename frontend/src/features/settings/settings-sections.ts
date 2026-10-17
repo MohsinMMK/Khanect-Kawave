@@ -13,6 +13,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 
+import { waitingForAccess } from "@/features/auth/shop-access"
 import { fetchLocalReadiness, fetchSettings } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import type { MessageKey } from "@/lib/i18n/i18n"
@@ -113,8 +114,9 @@ export function isSettingsSection(value: unknown): value is SettingsSection {
 
 /**
  * The Home "Get ready to sell" steps that put the Setup checklist first:
- * catalog, period, and opening stock or a purchase (OD8). Absent steps count
- * as not observed, so an incomplete catalog keeps it first.
+ * catalog, and opening stock or a purchase (OD8). Setup opens this year's
+ * books, so the period is not a checklist step. Absent steps count as not
+ * observed, so an incomplete catalog keeps it first.
  */
 function readinessNeedsAttention(data: LocalReadiness | undefined): boolean {
   if (!data || !Array.isArray(data.steps)) return false
@@ -122,7 +124,6 @@ function readinessNeedsAttention(data: LocalReadiness | undefined): boolean {
     data.steps.find((step) => step.id === id)?.status
   return (
     statusOf("catalog") !== "observed" ||
-    statusOf("period") !== "observed" ||
     (statusOf("opening_stock") !== "observed" &&
       statusOf("purchase") !== "observed")
   )
@@ -135,16 +136,18 @@ function readinessNeedsAttention(data: LocalReadiness | undefined): boolean {
 export function useSettingsSections() {
   const { user } = useAuth()
   const ownerUser = Boolean(user && isOwner(user.role))
+  // Like the shell: a shop waiting for approval reads nothing yet.
+  const open = Boolean(user) && !waitingForAccess(user)
   const settings = useQuery({
     queryKey: keys.settings,
     // Like the shell: only capabilities are read here.
     queryFn: fetchSettings,
-    enabled: Boolean(user),
+    enabled: open,
   })
   const readiness = useQuery({
     queryKey: keys.readiness,
     queryFn: fetchLocalReadiness,
-    enabled: ownerUser,
+    enabled: ownerUser && open,
   })
   // Other queries share this cache unchecked, so capabilities may be absent.
   const warrantiesEnabled = settings.data

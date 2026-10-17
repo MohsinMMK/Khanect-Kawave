@@ -27,7 +27,6 @@ type ReadinessDestination =
 
 const CATALOG_HREF = "/catalog"
 const PURCHASE_HREF = "/purchases"
-const PERIOD_HREF = "/accounting?task=new-period"
 
 function readinessDestination(href: string): ReadinessDestination | null {
   let url: URL
@@ -150,10 +149,10 @@ export function SetupChecklist() {
   const ready = isReadiness(query.data) ? query.data : null
   const steps = ready?.steps ?? []
   const catalog = steps.find((step) => step.id === "catalog")
-  const period = steps.find((step) => step.id === "period")
   const stock = stockChoice(steps)
-  const complete =
-    Boolean(ready) && isObserved(catalog) && isObserved(period) && stock.done
+  // Setup opens this year's books, so the books are not a checklist step;
+  // Home's status warns when no open books cover today.
+  const complete = Boolean(ready) && isObserved(catalog) && stock.done
   if (complete) return null
 
   const failed = query.isError || (query.isSuccess && !ready)
@@ -175,7 +174,6 @@ export function SetupChecklist() {
             <div className="flex flex-col gap-3">
               <Skeleton className="h-14 w-full" />
               <Skeleton className="h-14 w-full" />
-              <Skeleton className="h-14 w-full" />
             </div>
           ) : failed ? (
             <p className="flex flex-wrap items-center gap-3 text-sm">
@@ -194,11 +192,6 @@ export function SetupChecklist() {
                 title={t("home.addFirstProduct")}
                 done={isObserved(catalog)}
                 href={catalog?.action_href ?? CATALOG_HREF}
-              />
-              <SetupRow
-                title={t("home.setup.period")}
-                done={isObserved(period)}
-                href={period?.action_href ?? PERIOD_HREF}
               />
               <SetupRow
                 title={t("home.setup.stock")}

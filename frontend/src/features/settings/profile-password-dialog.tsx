@@ -66,6 +66,7 @@ function passwordErrors(
 /**
  * Change password: current, new and confirm. A confirmed change signs out
  * every session (this one too), so the page goes to sign-in with a notice.
+ * A Google-only account creates its first password on `/create-password`.
  */
 export function ProfilePasswordDialog({
   open,

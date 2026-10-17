@@ -47,9 +47,9 @@ import { SettingsIndexPage, SettingsPage } from "./settings-page"
 
 const authState = { role: "owner" as Role, managed: false, runtime: false }
 
-vi.mock("@/lib/auth", () => ({
-  useAuth: () => ({
-    user: authState.runtime
+vi.mock("@/lib/auth", () => {
+  const currentUser = () =>
+    authState.runtime
       ? sessionRuntime.getSnapshot().user
       : {
           id: "u-owner",
@@ -70,14 +70,19 @@ vi.mock("@/lib/auth", () => ({
                 capabilities: ["member_manage"],
               }
             : {}),
-        },
-    isLoading: false,
-    isError: false,
-    login: vi.fn(),
-    logout: vi.fn(),
-    refreshSession: vi.fn(async () => null),
-  }),
-}))
+        }
+  return {
+    useAuth: () => ({
+      user: currentUser(),
+      isLoading: false,
+      isError: false,
+      login: vi.fn(),
+      logout: vi.fn(),
+      refreshSession: vi.fn(async () => null),
+    }),
+    useOptionalAuthUser: () => currentUser(),
+  }
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -1373,7 +1378,7 @@ describe("Settings visibility and guards", () => {
     ).toBeNull()
   })
 
-  it("keeps Help last once catalog, period and stock steps are observed", async () => {
+  it("keeps Help last once catalog and stock steps are observed, whatever the books", async () => {
     const complete: LocalReadiness = {
       ...baseReadiness,
       steps: [
@@ -1388,8 +1393,8 @@ describe("Settings visibility and guards", () => {
         {
           id: "period",
           label: "Open an accounting period",
-          status: "observed",
-          description: "An open period covers today.",
+          status: "missing",
+          description: "No open period covers today.",
           action_label: "Open accounting",
           action_href: "/accounting?task=new-period",
         },

@@ -59,6 +59,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import {
+  stepUpBody,
+  type StepUpBody,
+  type StepUpProof,
+} from "@/lib/google-sign-in"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { useT, type Translate } from "@/lib/i18n/i18n"
 import {
@@ -86,6 +91,8 @@ import {
   type PermissionsCommand,
   type TeamTaskState,
 } from "./team-access"
+import { stepUpFailure, stepUpProof, useConfirmsWithGoogle } from "./step-up"
+import { GoogleStepUpNote } from "./google-step-up-note"
 
 /**
  * Team access pieces shared by legacy and managed Team (owner decision,
@@ -532,10 +539,8 @@ type ConflictReport = {
 export type StaffPermissionsSheetProps = {
   open: boolean
   target: PermissionTarget
-  /** Sends one PUT; the password is added per attempt. */
-  save: (
-    body: PermissionsCommand & { current_password: string }
-  ) => Promise<unknown>
+  /** Sends one PUT; the password or Google confirmation is added per attempt. */
+  save: (body: PermissionsCommand & StepUpBody) => Promise<unknown>
   /** Re-reads the team and returns this person, or null when they are gone. */
   reload: () => Promise<PermissionTarget | null>
   onSaved: (snapshot: PermissionSnapshot) => void
@@ -595,6 +600,7 @@ export function StaffPermissionsSheet({
       }
     )
   )
+  const withGoogle = useConfirmsWithGoogle()
   const [password, setPassword] = useState("")
   const [visible, setVisible] = useState(false)
   const [pending, setPending] = useState(false)
@@ -717,10 +723,26 @@ export function StaffPermissionsSheet({
       })
     }
     lock.current = true
-    attemptRef.current = command
-    setAttempt(command)
     setPending(true)
     setError(null)
+    // Opens the Google window inside this submit when there is no password.
+    let proof: StepUpProof
+    try {
+      proof = await stepUpProof(withGoogle, password)
+    } catch (failure) {
+      lock.current = false
+      if (isCurrent()) {
+        setPending(false)
+        setError(stepUpFailure(failure, withGoogle, t))
+      }
+      return
+    }
+    if (!isCurrent()) {
+      lock.current = false
+      return
+    }
+    attemptRef.current = command
+    setAttempt(command)
     setRowErrors({})
     setConflict(null)
     const sent = command
@@ -729,7 +751,7 @@ export function StaffPermissionsSheet({
       const result: unknown = await save({
         overrides: sent.overrides,
         expected_permissions_version: sent.expected_permissions_version,
-        current_password: password,
+        ...stepUpBody(proof),
       })
       if (!isCurrent()) return
       const confirmed = confirmedSnapshot(result, target, base.role, sent)
@@ -761,7 +783,9 @@ export function StaffPermissionsSheet({
         setRowErrors(fields.rows)
         setError(
           fields.other.length > 0 || Object.keys(fields.rows).length === 0
-            ? failure
+            ? withGoogle
+              ? stepUpFailure(failure, withGoogle, t)
+              : failure
             : null
         )
         if (failure instanceof ApiRequestError && failure.status === 404)
@@ -1032,30 +1056,34 @@ export function StaffPermissionsSheet({
                   {t("settings.team.permissions.reset")}
                 </Button>
               </div>
-              <Field>
-                <FieldLabel htmlFor={`${formId}-password`}>
-                  {t("settings.team.change.currentPassword")}
-                </FieldLabel>
-                <AccountPasswordInput
-                  id={`${formId}-password`}
-                  autoComplete="current-password"
-                  required
-                  maxLength={256}
-                  value={password}
-                  disabled={pending || refreshing || Boolean(blocked)}
-                  visible={visible}
-                  onVisibilityChange={(next) => {
-                    if (isCurrent() && !lock.current) setVisible(next)
-                  }}
-                  onChange={(event) => {
-                    if (!isCurrent() || lock.current) return
-                    setPassword(event.target.value)
-                  }}
-                />
-                <FieldDescription>
-                  {t("settings.team.permissions.passwordHelp")}
-                </FieldDescription>
-              </Field>
+              {withGoogle ? (
+                <GoogleStepUpNote />
+              ) : (
+                <Field>
+                  <FieldLabel htmlFor={`${formId}-password`}>
+                    {t("settings.team.change.currentPassword")}
+                  </FieldLabel>
+                  <AccountPasswordInput
+                    id={`${formId}-password`}
+                    autoComplete="current-password"
+                    required
+                    maxLength={256}
+                    value={password}
+                    disabled={pending || refreshing || Boolean(blocked)}
+                    visible={visible}
+                    onVisibilityChange={(next) => {
+                      if (isCurrent() && !lock.current) setVisible(next)
+                    }}
+                    onChange={(event) => {
+                      if (!isCurrent() || lock.current) return
+                      setPassword(event.target.value)
+                    }}
+                  />
+                  <FieldDescription>
+                    {t("settings.team.permissions.passwordHelp")}
+                  </FieldDescription>
+                </Field>
+              )}
             </FieldGroup>
           ) : null}
           {error ? (

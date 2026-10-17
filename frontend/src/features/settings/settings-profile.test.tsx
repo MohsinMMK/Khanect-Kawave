@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event"
 import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { GoogleWindowError } from "@/lib/google-sign-in"
 import type { Role } from "@/lib/types"
 
 import { ProfileSection } from "./settings-profile"
@@ -21,41 +22,53 @@ const authState: {
   role: Role
   managed: boolean
   capabilities?: string[]
+  signIn?: { password: boolean; google: boolean }
 } = { role: "cashier", managed: true }
 
-vi.mock("@/lib/auth", () => ({
-  useAuth: () => ({
-    user: {
-      id: "u-1",
-      username: "sara",
-      role: authState.role,
-      ...(authState.capabilities
-        ? { capabilities: authState.capabilities }
-        : {}),
-      ...(authState.managed
-        ? {
-            identity: {
-              kind: "managed",
-              email: "sara@example.test",
-              email_verified: true,
-              display_name: "Sara",
-            },
-            current_business: {
-              business_id: "b-1",
-              display_name: "Doha Phones",
-            },
-            business_context: { membership_version: 3 },
-          }
-        : {}),
-    },
-    isLoading: false,
-    isError: false,
-    refreshSession,
-    switchBusiness: vi.fn(async () => undefined),
-    switchError: null,
-    logout: vi.fn(),
-  }),
+const confirmWithGoogle = vi.hoisted(() =>
+  vi.fn(async (_signal?: AbortSignal) => "google-confirmation-1")
+)
+vi.mock("@/lib/google-sign-in", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/google-sign-in")>()),
+  confirmWithGoogle,
 }))
+
+vi.mock("@/lib/auth", () => {
+  const currentUser = () => ({
+    id: "u-1",
+    username: "sara",
+    role: authState.role,
+    ...(authState.capabilities ? { capabilities: authState.capabilities } : {}),
+    ...(authState.managed
+      ? {
+          identity: {
+            kind: "managed",
+            email: "sara@example.test",
+            email_verified: true,
+            display_name: "Sara",
+            ...(authState.signIn ? { sign_in: authState.signIn } : {}),
+          },
+          current_business: {
+            business_id: "b-1",
+            display_name: "Doha Phones",
+          },
+          business_context: { membership_version: 3 },
+        }
+      : {}),
+  })
+  return {
+    useAuth: () => ({
+      user: currentUser(),
+      isLoading: false,
+      isError: false,
+      refreshSession,
+      switchBusiness: vi.fn(async () => undefined),
+      switchError: null,
+      logout: vi.fn(),
+    }),
+    useOptionalAuthUser: () => currentUser(),
+  }
+})
 
 type Call = { method: string; url: string; body: unknown }
 
@@ -186,7 +199,9 @@ beforeEach(() => {
   authState.role = "cashier"
   authState.managed = true
   authState.capabilities = undefined
+  authState.signIn = undefined
   refreshSession.mockClear()
+  confirmWithGoogle.mockClear()
 })
 
 afterEach(() => {
@@ -398,5 +413,228 @@ describe("Settings › Profile", () => {
     const stock = sheet.querySelector('[data-permission="stock_manage"]')
     expect(stock).toHaveAttribute("data-allowed", "false")
     expect(stock).toHaveTextContent(/Not allowed/)
+  })
+})
+
+function lifecycleStatus(googleSignIn: boolean) {
+  return (call: Call) =>
+    call.url.endsWith("/api/auth/lifecycle-status")
+      ? json({
+          registration_enabled: true,
+          email_configured: true,
+          signup_open: true,
+          google_sign_in: googleSignIn,
+          google_signup_open: googleSignIn,
+        })
+      : null
+}
+
+describe("Settings › Profile › Google", () => {
+  it("hides the Google row when Google is not connected and not offered", async () => {
+    const calls = mockProfileApi(lifecycleStatus(false))
+    renderProfile()
+    await screen.findByRole("button", { name: "Change password" })
+    await waitFor(() =>
+      expect(
+        calls.some((call) => call.url.endsWith("/api/auth/lifecycle-status"))
+      ).toBe(true)
+    )
+    expect(
+      screen.queryByRole("button", { name: "Connect Google" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText("Google", { exact: true })).toBeNull()
+  })
+
+  it("offers Connect Google when the server has Google sign-in on", async () => {
+    mockProfileApi(lifecycleStatus(true))
+    renderProfile()
+    expect(
+      await screen.findByRole("button", { name: "Connect Google" })
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        "Connect Google to sign in without typing your password."
+      )
+    ).toBeVisible()
+    expect(screen.queryByText("Connected", { exact: true })).toBeNull()
+  })
+
+  it("disconnects Google behind the password and goes to sign-in", async () => {
+    authState.signIn = { password: true, google: true }
+    const calls = mockProfileApi((call) =>
+      call.url.endsWith("/api/auth/google/unlink") && call.method === "POST"
+        ? json({ signed_out: true })
+        : null
+    )
+    const success = vi.spyOn(toast, "success")
+    const user = userEvent.setup()
+    const { history } = renderProfile()
+
+    expect(await screen.findByText("Connected", { exact: true })).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Connect Google" })
+    ).not.toBeInTheDocument()
+    // Connected: the row does not need the lifecycle status.
+    expect(
+      calls.some((call) => call.url.endsWith("/api/auth/lifecycle-status"))
+    ).toBe(false)
+    await user.click(screen.getByRole("button", { name: "Disconnect" }))
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Disconnect Google?",
+    })
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
+    expect(
+      within(dialog).getByLabelText("Current password")
+    ).toHaveAccessibleDescription("Enter your current password.")
+    expect(calls.some((call) => call.url.endsWith("/google/unlink"))).toBe(
+      false
+    )
+
+    await user.type(
+      within(dialog).getByLabelText("Current password"),
+      "Current-password-2026!"
+    )
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
+
+    expect(await screen.findByText("Sign-in page")).toBeVisible()
+    expect(history.location.pathname).toBe("/login")
+    expect(
+      calls.find((call) => call.url.endsWith("/api/auth/google/unlink"))?.body
+    ).toEqual({ current_password: "Current-password-2026!" })
+    expect(success).toHaveBeenCalledWith(
+      "Google disconnected. Sign in with your password."
+    )
+    expect(refreshSession).toHaveBeenCalled()
+  })
+
+  it("keeps the disconnect dialog open when the password is wrong", async () => {
+    authState.signIn = { password: true, google: true }
+    mockProfileApi((call) =>
+      call.url.endsWith("/api/auth/google/unlink")
+        ? json(
+            { error: { code: "unauthorized", message: "Sign in again." } },
+            401
+          )
+        : null
+    )
+    const user = userEvent.setup()
+    const { history } = renderProfile()
+    await user.click(await screen.findByRole("button", { name: "Disconnect" }))
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Disconnect Google?",
+    })
+    await user.type(within(dialog).getByLabelText("Current password"), "nope")
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
+    expect(
+      await within(dialog).findByText("Google not disconnected")
+    ).toBeVisible()
+    expect(within(dialog).getByLabelText("Current password")).toHaveValue("")
+    expect(history.location.pathname).toBe("/settings/profile")
+  })
+
+  it("has no Disconnect for a Google-only account and offers Set a password", async () => {
+    authState.signIn = { password: false, google: true }
+    mockProfileApi()
+    renderProfile()
+    expect(await screen.findByText("Connected", { exact: true })).toBeVisible()
+    expect(
+      screen.getByText(
+        "You sign in with Google. Set a password before you disconnect it."
+      )
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Disconnect" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Set a password" })
+    ).toHaveAttribute("href", "/create-password")
+    expect(
+      screen.queryByRole("button", { name: "Change password" })
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe("Settings › Profile › Leave with Google confirmation", () => {
+  async function openLeaveDialog() {
+    const user = userEvent.setup()
+    const view = renderProfile()
+    await user.click(
+      await screen.findByRole("button", { name: "Leave this shop" })
+    )
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Leave Doha Phones?",
+    })
+    return { user, dialog, ...view }
+  }
+
+  it("confirms with Google instead of a password for a Google-only person", async () => {
+    authState.signIn = { password: false, google: true }
+    const calls = mockProfileApi((call) =>
+      call.url.endsWith("/api/business/leave") && call.method === "POST"
+        ? json({ status: "revoked", membership_version: 4 })
+        : null
+    )
+    const { user, dialog, history } = await openLeaveDialog()
+
+    expect(within(dialog).getByText("Confirm with Google")).toBeVisible()
+    expect(
+      within(dialog).queryByLabelText("Current password")
+    ).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "Leave shop" }))
+
+    expect(await screen.findByText("Home page")).toBeVisible()
+    expect(history.location.pathname).toBe("/")
+    expect(confirmWithGoogle).toHaveBeenCalledOnce()
+    const leave = calls.find((call) => call.url.endsWith("/api/business/leave"))
+    expect(leave?.body).toMatchObject({
+      expected_membership_version: 3,
+      google_confirmation: "google-confirmation-1",
+    })
+    expect(leave?.body).not.toHaveProperty("current_password")
+  })
+
+  it("says so when the Google window is closed, without leaving", async () => {
+    authState.signIn = { password: false, google: true }
+    confirmWithGoogle.mockRejectedValueOnce(
+      new GoogleWindowError("closed", "Google check cancelled.")
+    )
+    const calls = mockProfileApi()
+    const { user, dialog, history } = await openLeaveDialog()
+    await user.click(within(dialog).getByRole("button", { name: "Leave shop" }))
+    expect(
+      await within(dialog).findByText("The Google check was cancelled.")
+    ).toBeVisible()
+    expect(calls.some((call) => call.url.endsWith("/api/business/leave"))).toBe(
+      false
+    )
+    expect(history.location.pathname).toBe("/settings/profile")
+  })
+
+  it("names a refused Google confirmation", async () => {
+    authState.signIn = { password: false, google: true }
+    mockProfileApi((call) =>
+      call.url.endsWith("/api/business/leave")
+        ? json(
+            { error: { code: "unauthorized", message: "Sign in again." } },
+            401
+          )
+        : null
+    )
+    const { user, dialog } = await openLeaveDialog()
+    await user.click(within(dialog).getByRole("button", { name: "Leave shop" }))
+    expect(
+      await within(dialog).findByText(
+        "The Google check didn’t go through. Try again."
+      )
+    ).toBeVisible()
+  })
+
+  it("still asks a person with a password for it", async () => {
+    authState.signIn = { password: true, google: true }
+    mockProfileApi()
+    const { dialog } = await openLeaveDialog()
+    expect(within(dialog).getByLabelText("Current password")).toBeVisible()
+    expect(within(dialog).queryByText("Confirm with Google")).toBeNull()
+    expect(confirmWithGoogle).not.toHaveBeenCalled()
   })
 })

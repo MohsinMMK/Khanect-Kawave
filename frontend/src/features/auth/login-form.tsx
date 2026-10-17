@@ -1,8 +1,10 @@
 import { useState } from "react"
 import { useForm } from "@tanstack/react-form"
+import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 
 import { AccountHelp, AccountPasswordInput } from "@/components/account-fields"
+import { GoogleButton, SignInDivider } from "@/components/google-sign-in"
 import { toFieldErrors, requiredTrimmed } from "@/components/form-utils"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -13,18 +15,48 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { fetchLifecycleStatus } from "@/lib/account-lifecycle"
 import { useAuth } from "@/lib/auth"
+import {
+  continueWithGoogle,
+  googleResultMessage,
+  googleStartError,
+  type GoogleResultCode,
+} from "@/lib/google-sign-in"
 import { ApiRequestError } from "@/lib/http"
 
-export function LoginForm() {
+type ServerError = {
+  title: string
+  message: string
+  retryable: boolean
+}
+
+export function LoginForm({
+  googleResult,
+}: { googleResult?: GoogleResultCode } = {}) {
   const { login } = useAuth()
   const navigate = useNavigate()
   const [showPassword, setShowPassword] = useState(false)
-  const [serverError, setServerError] = useState<{
-    title: string
-    message: string
-    retryable: boolean
-  } | null>(null)
+  const [googlePending, setGooglePending] = useState(false)
+  const [serverError, setServerError] = useState<ServerError | null>(() =>
+    googleResult
+      ? { ...googleResultMessage(googleResult), retryable: false }
+      : null
+  )
+  const status = useQuery({
+    queryKey: ["public", "lifecycle-status"],
+    queryFn: ({ signal }) => fetchLifecycleStatus(signal),
+  })
+  async function signInWithGoogle() {
+    setServerError(null)
+    setGooglePending(true)
+    try {
+      await continueWithGoogle("sign_in")
+    } catch (error) {
+      setGooglePending(false)
+      setServerError(googleStartError(error))
+    }
+  }
 
   const form = useForm({
     defaultValues: {
@@ -190,6 +222,17 @@ export function LoginForm() {
             </Button>
           )}
         </form.Subscribe>
+        {status.data?.google_sign_in ? (
+          <>
+            <SignInDivider />
+            <GoogleButton
+              disabled={googlePending}
+              onClick={() => void signInWithGoogle()}
+            >
+              {googlePending ? "Opening Google…" : "Continue with Google"}
+            </GoogleButton>
+          </>
+        ) : null}
       </FieldGroup>
       <Button
         role="link"

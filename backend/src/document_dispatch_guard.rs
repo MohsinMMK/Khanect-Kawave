@@ -82,7 +82,7 @@ impl CanonicalDispatchGuard {
         };
         let role = Role::parse(&role).map_err(|_| DeliveryError::Forbidden)?;
         if !legacy {
-            let canonical: Option<String> = sqlx::query_scalar("SELECT m.canonical_role FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id WHERE m.business_id=$1 AND m.actor_user_id=$2 AND m.identity_id=$2 AND m.status='active' AND i.is_active AND i.email_verified_at IS NOT NULL AND i.password_set_at IS NOT NULL AND i.password_hash<>'' AND i.password_hash<>'!'")
+            let canonical: Option<String> = sqlx::query_scalar(concat!("SELECT m.canonical_role FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id WHERE m.business_id=$1 AND m.actor_user_id=$2 AND m.identity_id=$2 AND m.status='active' AND i.is_active AND ", crate::credential_ready_sql!("i.")))
                 .bind(&self.business_id).bind(&claim.actor_id).fetch_optional(&mut **tx).await?;
             let Some(canonical) = canonical else {
                 return Ok(GuardDecision::Suppress("sender_authority_lost"));

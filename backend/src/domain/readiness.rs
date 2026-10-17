@@ -39,7 +39,8 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
             WHERE v.is_active AND p.is_active AND v.tracking_mode='quantity') AS quantity,
           (SELECT COUNT(*) FROM users WHERE is_active AND role<>'owner') AS staff,
           (SELECT COUNT(*) FROM accounting_periods
-            WHERE status='open' AND CURRENT_DATE BETWEEN starts_on AND ends_on) AS current_open_periods,
+            WHERE status='open'
+              AND (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date BETWEEN starts_on AND ends_on) AS current_open_periods,
           (SELECT COUNT(*) FROM stock_cost_events e
             JOIN documents d ON d.id=e.document_id
             WHERE d.status='posted' AND d.reversed_by_document_id IS NULL) AS stock_events,
@@ -108,9 +109,9 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
     push_step(
         &mut steps,
         "period",
-        "Open an accounting period",
+        "Open the books for today",
         row.try_get::<i64, _>("current_open_periods")? > 0,
-        "Sales and purchases need an open accounting period that includes today.".into(),
+        "Sales and purchases need the books open for today.".into(),
         "Open accounting",
         PERIOD_ACTION_HREF,
     );
@@ -334,7 +335,7 @@ mod tests {
         push_step(
             &mut steps,
             "period",
-            "Open an accounting period",
+            "Open the books for today",
             false,
             String::new(),
             "Open accounting",

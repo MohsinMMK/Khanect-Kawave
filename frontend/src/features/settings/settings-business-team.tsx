@@ -52,9 +52,12 @@ import {
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import { formatQatar } from "@/lib/qatar"
 import { sessionRuntime } from "@/lib/session-runtime"
+import type { StepUpProof } from "@/lib/google-sign-in"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
+import { stepUpFailure, stepUpProof, useConfirmsWithGoogle } from "./step-up"
+import { GoogleStepUpNote } from "./google-step-up-note"
 import {
   PersonAvatar,
   PersonSummary,
@@ -806,6 +809,7 @@ function TeamChangeSheet({
   const [role, setRole] = useState<BusinessRole>(
     selection.kind === "member" ? selection.member.role : "cashier"
   )
+  const withGoogle = useConfirmsWithGoogle()
   const [password, setPassword] = useState("")
   const [visible, setVisible] = useState(false)
   const [pending, setPending] = useState(false)
@@ -1000,11 +1004,28 @@ function TeamChangeSheet({
     setPending(true)
     setError(null)
     setReviewMessage("")
+    // Opens the Google window inside this submit when there is no password.
+    let proof: StepUpProof
+    try {
+      proof = await stepUpProof(withGoogle, password)
+    } catch (failure) {
+      lock.current = false
+      if (isCurrent()) {
+        setPending(false)
+        setError(stepUpFailure(failure, withGoogle, t))
+        reportTask()
+      }
+      return
+    }
+    if (!isCurrent()) {
+      lock.current = false
+      return
+    }
     command = Object.freeze(command)
     attemptRef.current = command
     setAttempt(command)
     try {
-      const result: unknown = await change(command, password)
+      const result: unknown = await change(command, proof)
       if (!isCurrent()) return
       if (!confirmedOutcome(result, command, currentSelection))
         throw new Error(t("settings.team.uncertainOutcome"))
@@ -1013,7 +1034,7 @@ function TeamChangeSheet({
       await onSaved(command.kind)
     } catch (failure) {
       if (isCurrent()) {
-        setError(failure)
+        setError(withGoogle ? stepUpFailure(failure, withGoogle, t) : failure)
         if (
           !uncertain.current &&
           isDefiniteRejection(failure, { 409: ["last_active_admin"] })
@@ -1163,28 +1184,32 @@ function TeamChangeSheet({
                 }
               />
             ) : null}
-            <Field>
-              <FieldLabel htmlFor="team-current-password">
-                {t("settings.team.change.currentPassword")}
-              </FieldLabel>
-              <AccountPasswordInput
-                id="team-current-password"
-                autoComplete="current-password"
-                required
-                maxLength={256}
-                value={password}
-                disabled={pending || refreshing || reviewRequired}
-                visible={visible}
-                onVisibilityChange={(next) => {
-                  if (isCurrent() && !lock.current) setVisible(next)
-                }}
-                onChange={(event) => {
-                  if (!isCurrent() || lock.current) return
-                  markDirty()
-                  setPassword(event.target.value)
-                }}
-              />
-            </Field>
+            {withGoogle ? (
+              <GoogleStepUpNote />
+            ) : (
+              <Field>
+                <FieldLabel htmlFor="team-current-password">
+                  {t("settings.team.change.currentPassword")}
+                </FieldLabel>
+                <AccountPasswordInput
+                  id="team-current-password"
+                  autoComplete="current-password"
+                  required
+                  maxLength={256}
+                  value={password}
+                  disabled={pending || refreshing || reviewRequired}
+                  visible={visible}
+                  onVisibilityChange={(next) => {
+                    if (isCurrent() && !lock.current) setVisible(next)
+                  }}
+                  onChange={(event) => {
+                    if (!isCurrent() || lock.current) return
+                    markDirty()
+                    setPassword(event.target.value)
+                  }}
+                />
+              </Field>
+            )}
           </FieldGroup>
           {error ? (
             <ErrorAlert

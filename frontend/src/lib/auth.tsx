@@ -205,6 +205,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
+/** The signed-in person when an AuthProvider is above; null otherwise. */
+export function useOptionalAuthUser() {
+  return useContext(AuthContext)?.user ?? null
+}
+
 export function useAuth() {
   const context = useContext(AuthContext)
   if (!context) throw new Error("useAuth must be used within AuthProvider")

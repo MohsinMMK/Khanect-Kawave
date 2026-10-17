@@ -21,6 +21,7 @@ mod catalog_media;
 mod credit_notes;
 pub(crate) mod document_delivery;
 mod fulfillment;
+mod google_auth;
 mod health;
 mod inventory;
 mod invoice_drafts;
@@ -38,6 +39,7 @@ pub(crate) mod quote_approval;
 mod reorder;
 mod sales_work;
 mod settings;
+mod shop_access;
 mod staff_permissions;
 mod stocktakes;
 mod users;
@@ -74,6 +76,9 @@ pub(crate) fn router_with_document_dependencies(
             "/api/business/onboarding/complete",
             post(business_setup::complete),
         )
+        .route("/api/business/access", post(shop_access::enter_code))
+        .route("/api/access/inspect", post(shop_access::inspect_link))
+        .route("/api/access/approve", post(shop_access::approve_link))
         .route(
             "/api/auth/invitations/inspect",
             post(business_access::inspect),
@@ -116,6 +121,12 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/auth/password/reset", post(auth::reset_confirm))
         .route("/api/auth/caps/inspect", post(auth::inspect_capability))
         .route("/api/auth/lifecycle-status", get(auth::lifecycle_status))
+        .route("/api/auth/google/start", post(google_auth::start))
+        .route("/api/auth/google/callback", get(google_auth::callback))
+        .route("/api/auth/google/link", post(google_auth::link))
+        .route("/api/auth/google/confirm", post(google_auth::confirm))
+        .route("/api/auth/google/unlink", post(google_auth::unlink))
+        .route("/api/auth/password-set", post(google_auth::password_set))
         .route("/api/pos/bootstrap", get(pos::bootstrap))
         .route("/api/pos/sell-bootstrap", get(pos::sell_bootstrap))
         .route("/api/users", get(users::list).post(users::create))

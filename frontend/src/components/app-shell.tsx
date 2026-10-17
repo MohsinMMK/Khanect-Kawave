@@ -97,6 +97,8 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { errorMessage } from "@/components/form-utils"
+import { needsFirstPassword } from "@/features/auth/first-password"
+import { waitingForAccess } from "@/features/auth/shop-access"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
 import { MONEY_ACTIONS, type MoneyActionId } from "@/features/money/money-model"
 import { usesCommandKey } from "@/features/sales-documents/use-editor-shortcuts"
@@ -1874,10 +1876,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     isLoading: sessionLoading,
     isError: sessionError,
   } = useAuth()
+  // A shop waiting for approval, or a person who still has to create their
+  // first password, has no settings to read yet.
   const settings = useQuery({
     queryKey: keys.settings,
     queryFn: fetchSettings,
-    enabled: Boolean(user),
+    enabled:
+      Boolean(user) && !waitingForAccess(user) && !needsFirstPassword(user),
   })
   const navigate = useNavigate()
   const pathname = useRouterState({

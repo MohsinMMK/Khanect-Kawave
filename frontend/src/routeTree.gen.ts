@@ -11,6 +11,9 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as AccessRouteImport } from './routes/access'
+import { Route as ApproveShopRouteImport } from './routes/approve-shop'
+import { Route as CreatePasswordRouteImport } from './routes/create-password'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as InviteRouteImport } from './routes/invite'
 import { Route as LoginRouteImport } from './routes/login'
@@ -49,6 +52,7 @@ import { Route as AppQuotesWorkIdRouteImport } from './routes/_app/quotes/$workI
 import { Route as AppQuotesNewRouteImport } from './routes/_app/quotes/new'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
 import { Route as AppSettingsSectionRouteImport } from './routes/_app/settings/$section'
+import { Route as AuthGoogleDoneRouteImport } from './routes/auth.google.done'
 import { Route as IBusinessIdInvoiceIdRouteImport } from './routes/i.$businessId.$invoiceId'
 import { Route as QuotesBusinessIdQuoteIdRouteImport } from './routes/quotes.$businessId.$quoteId'
 import { Route as AppInvoicesDraftsDraftIdRouteImport } from './routes/_app/invoices/drafts/$draftId'
@@ -60,6 +64,21 @@ const IndexRoute = IndexRouteImport.update({
 } as any)
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessRoute = AccessRouteImport.update({
+  id: '/access',
+  path: '/access',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApproveShopRoute = ApproveShopRouteImport.update({
+  id: '/approve-shop',
+  path: '/approve-shop',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CreatePasswordRoute = CreatePasswordRouteImport.update({
+  id: '/create-password',
+  path: '/create-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
@@ -252,6 +271,11 @@ const AppSettingsSectionRoute = AppSettingsSectionRouteImport.update({
   path: '/settings/$section',
   getParentRoute: () => AppRoute,
 } as any)
+const AuthGoogleDoneRoute = AuthGoogleDoneRouteImport.update({
+  id: '/auth/google/done',
+  path: '/auth/google/done',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IBusinessIdInvoiceIdRoute = IBusinessIdInvoiceIdRouteImport.update({
   id: '/i/$businessId/$invoiceId',
   path: '/i/$businessId/$invoiceId',
@@ -271,6 +295,9 @@ const AppInvoicesDraftsDraftIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/access': typeof AccessRoute
+  '/approve-shop': typeof ApproveShopRoute
+  '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
@@ -304,6 +331,7 @@ export interface FileRoutesByFullPath {
   '/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/quotes/new': typeof AppQuotesNewRoute
   '/settings/$section': typeof AppSettingsSectionRoute
+  '/auth/google/done': typeof AuthGoogleDoneRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/devices/': typeof AppDevicesIndexRoute
@@ -315,6 +343,9 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/access': typeof AccessRoute
+  '/approve-shop': typeof ApproveShopRoute
+  '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
@@ -348,6 +379,7 @@ export interface FileRoutesByTo {
   '/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/quotes/new': typeof AppQuotesNewRoute
   '/settings/$section': typeof AppSettingsSectionRoute
+  '/auth/google/done': typeof AuthGoogleDoneRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/devices': typeof AppDevicesIndexRoute
@@ -361,6 +393,9 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
+  '/access': typeof AccessRoute
+  '/approve-shop': typeof ApproveShopRoute
+  '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
@@ -394,6 +429,7 @@ export interface FileRoutesById {
   '/_app/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/_app/quotes/new': typeof AppQuotesNewRoute
   '/_app/settings/$section': typeof AppSettingsSectionRoute
+  '/auth/google/done': typeof AuthGoogleDoneRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
   '/_app/devices/': typeof AppDevicesIndexRoute
@@ -407,6 +443,9 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/access'
+    | '/approve-shop'
+    | '/create-password'
     | '/forgot-password'
     | '/invite'
     | '/login'
@@ -440,6 +479,7 @@ export interface FileRouteTypes {
     | '/quotes/$workId'
     | '/quotes/new'
     | '/settings/$section'
+    | '/auth/google/done'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
     | '/devices/'
@@ -451,6 +491,9 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/access'
+    | '/approve-shop'
+    | '/create-password'
     | '/forgot-password'
     | '/invite'
     | '/login'
@@ -484,6 +527,7 @@ export interface FileRouteTypes {
     | '/quotes/$workId'
     | '/quotes/new'
     | '/settings/$section'
+    | '/auth/google/done'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
     | '/devices'
@@ -496,6 +540,9 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_app'
+    | '/access'
+    | '/approve-shop'
+    | '/create-password'
     | '/forgot-password'
     | '/invite'
     | '/login'
@@ -529,6 +576,7 @@ export interface FileRouteTypes {
     | '/_app/quotes/$workId'
     | '/_app/quotes/new'
     | '/_app/settings/$section'
+    | '/auth/google/done'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
     | '/_app/devices/'
@@ -542,6 +590,9 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
+  AccessRoute: typeof AccessRoute
+  ApproveShopRoute: typeof ApproveShopRoute
+  CreatePasswordRoute: typeof CreatePasswordRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   InviteRoute: typeof InviteRoute
   LoginRoute: typeof LoginRoute
@@ -549,6 +600,7 @@ export interface RootRouteChildren {
   ResetRoute: typeof ResetRoute
   SetupRoute: typeof SetupRoute
   SignupRoute: typeof SignupRoute
+  AuthGoogleDoneRoute: typeof AuthGoogleDoneRoute
   IBusinessIdInvoiceIdRoute: typeof IBusinessIdInvoiceIdRoute
   QuotesBusinessIdQuoteIdRoute: typeof QuotesBusinessIdQuoteIdRoute
 }
@@ -567,6 +619,27 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access': {
+      id: '/access'
+      path: '/access'
+      fullPath: '/access'
+      preLoaderRoute: typeof AccessRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/approve-shop': {
+      id: '/approve-shop'
+      path: '/approve-shop'
+      fullPath: '/approve-shop'
+      preLoaderRoute: typeof ApproveShopRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/create-password': {
+      id: '/create-password'
+      path: '/create-password'
+      fullPath: '/create-password'
+      preLoaderRoute: typeof CreatePasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/forgot-password': {
@@ -835,6 +908,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsSectionRouteImport
       parentRoute: typeof AppRoute
     }
+    '/auth/google/done': {
+      id: '/auth/google/done'
+      path: '/auth/google/done'
+      fullPath: '/auth/google/done'
+      preLoaderRoute: typeof AuthGoogleDoneRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/i/$businessId/$invoiceId': {
       id: '/i/$businessId/$invoiceId'
       path: '/i/$businessId/$invoiceId'
@@ -934,6 +1014,9 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
+  AccessRoute: AccessRoute,
+  ApproveShopRoute: ApproveShopRoute,
+  CreatePasswordRoute: CreatePasswordRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   InviteRoute: InviteRoute,
   LoginRoute: LoginRoute,
@@ -941,6 +1024,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetRoute: ResetRoute,
   SetupRoute: SetupRoute,
   SignupRoute: SignupRoute,
+  AuthGoogleDoneRoute: AuthGoogleDoneRoute,
   IBusinessIdInvoiceIdRoute: IBusinessIdInvoiceIdRoute,
   QuotesBusinessIdQuoteIdRoute: QuotesBusinessIdQuoteIdRoute,
 }

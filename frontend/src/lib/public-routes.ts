@@ -5,6 +5,10 @@ const PUBLIC_ENTRY_PATHS: ReadonlySet<string> = new Set([
   "/invite",
   "/reset",
   "/forgot-password",
+  "/auth/google/done",
+  "/create-password",
+  "/access",
+  "/approve-shop",
 ])
 
 /**

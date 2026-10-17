@@ -155,7 +155,7 @@ describe("SetupChecklist", () => {
     ).toBeInTheDocument()
   })
 
-  it("shows a skeleton while loading and hides the card when the three facts are observed", async () => {
+  it("shows a skeleton while loading and hides the card once products and stock are in", async () => {
     let resolve: (value: Response) => void = () => undefined
     vi.stubGlobal(
       "fetch",
@@ -171,13 +171,14 @@ describe("SetupChecklist", () => {
       name: "Get ready to sell",
     })
     expect(region).toHaveAttribute("aria-busy", "true")
-    expect(region.querySelectorAll("[data-slot=skeleton]")).toHaveLength(3)
+    expect(region.querySelectorAll("[data-slot=skeleton]")).toHaveLength(2)
     resolve(
       json(
         readiness(
           [
             step("catalog", "observed", "/catalog"),
-            step("period", "observed", "/accounting?task=new-period"),
+            // Setup opens the books; Home's status covers a missing period.
+            step("period", "missing", "/accounting?task=new-period"),
             step("opening_stock", "missing", "/accounting"),
             step(
               "purchase",
@@ -226,8 +227,8 @@ describe("SetupChecklist", () => {
       })
     ).toHaveTextContent("To do")
     expect(
-      screen.getByRole("link", { name: /Open an accounting period/ })
-    ).toHaveTextContent("Done")
+      screen.queryByRole("link", { name: /accounting period/ })
+    ).not.toBeInTheDocument()
     const stock = screen.getByRole("link", {
       name: /Add your starting stock or record a purchase/,
     })
@@ -240,7 +241,7 @@ describe("SetupChecklist", () => {
     expect(router.state.location.search).toEqual({})
   })
 
-  it("uses router links for catalog, period, and a purchase", async () => {
+  it("uses router links for catalog and a purchase", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => json(readiness(openSteps)))
@@ -253,20 +254,6 @@ describe("SetupChecklist", () => {
     expect(await screen.findByText("Catalog page")).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/catalog")
     expect(router.state.location.search).toEqual({})
-  })
-
-  it("follows the period link without a full reload", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => json(readiness(openSteps)))
-    )
-    const router = renderChecklist()
-    await userEvent
-      .setup()
-      .click(await screen.findByRole("link", { name: /Open accounting/ }))
-    expect(await screen.findByText("Accounting page")).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe("/accounting")
-    expect(router.state.location.search).toEqual({ task: "new-period" })
   })
 
   it("follows the purchase link without a full reload", async () => {
