@@ -30,7 +30,7 @@ local-backups/ Ignored safety copies; never seed data
 
 ```sh
 ./scripts/verify-local.sh          # normal local checks
-git config core.hooksPath .githooks # run normal checks before every push
+git config core.hooksPath .githooks # check staged files on commit, run normal checks before every push
 ```
 
 Never run the API or bootstrap against the protected database on port 5433, never load or edit `backend/.env`, and never disturb services on 5173/8080. Use the [isolated manual runtime](docs/development.md#isolated-manual-runtime).

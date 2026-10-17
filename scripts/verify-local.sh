@@ -10,8 +10,8 @@ case "$verification_mode" in
     if (( $# != 2 )); then printf 'Usage: %s focused BASE\n' "$0" >&2; exit 2; fi ;;
   -h|--help)
     printf 'Usage: %s [quick|full|focused BASE]\n' "$0"
-    printf 'quick: all normal format, lint, type, unit tests, and frontend build\n'
-    printf 'full: quick checks plus both audits and all owned integration tests\n'
+    printf 'quick: all normal format, lint, type, unit tests, and frontend build (unchanged frontend steps replay)\n'
+    printf 'full: quick checks uncached, plus both audits and all owned integration tests\n'
     printf 'focused BASE: conservative affected lanes, including uncommitted source; not full validation\n'
     exit 0 ;;
   *) printf 'Unknown verification mode: %s\n' "$verification_mode" >&2; exit 2 ;;
@@ -51,7 +51,9 @@ PYFLAGS
     exit 0
   fi
   if [[ "$backend_checks" == true ]]; then bash "$repository_root/scripts/ci-checks.sh" backend; fi
-  if [[ "$frontend_checks" == true ]]; then bash "$repository_root/scripts/ci-checks.sh" frontend; fi
+  if [[ "$frontend_checks" == true ]]; then
+    KAWAVE_TASK_CACHE="${KAWAVE_TASK_CACHE:-1}" bash "$repository_root/scripts/ci-checks.sh" frontend
+  fi
   bash "$repository_root/scripts/ci-checks.sh" python
   if [[ "$integration_checks" == true ]]; then
     # Currently the only selective backend lane is catalog media, without renderer tests.
@@ -76,7 +78,7 @@ if [[ "$verification_mode" == full ]]; then
   python3 "$repository_root/scripts/ci-shards.py" prepare --artifact-dir "$manifest_dir/compiled"
   rm -rf "$manifest_dir"
   (cd "$repository_root/backend" && cargo audit && cargo test --locked -- --ignored --test-threads=1)
-  bash "$repository_root/scripts/ci-checks.sh" frontend
+  KAWAVE_TASK_CACHE=0 bash "$repository_root/scripts/ci-checks.sh" frontend
   (cd "$repository_root/frontend" && pnpm audit --json)
   bash "$repository_root/scripts/ci-checks.sh" python
   exit 0
@@ -91,7 +93,9 @@ backend_pid=$!
 bash "$repository_root/scripts/ci-checks.sh" python > "$lane_logs/python" 2>&1 &
 python_pid=$!
 frontend_status=0
-bash "$repository_root/scripts/ci-checks.sh" frontend || frontend_status=$?
+# Unchanged passing frontend scripts replay from the Vite+ task cache;
+# KAWAVE_TASK_CACHE=0 runs them all.
+KAWAVE_TASK_CACHE="${KAWAVE_TASK_CACHE:-1}" bash "$repository_root/scripts/ci-checks.sh" frontend || frontend_status=$?
 backend_status=0
 wait "$backend_pid" || backend_status=$?
 python_status=0

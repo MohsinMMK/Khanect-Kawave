@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from "@testing-library/react"
+import type { QueryClient } from "@tanstack/react-query"
 import { RouterProvider } from "@tanstack/react-router"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vite-plus/test"
@@ -29,7 +30,15 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function stubQuoteFocus(delayCreate = false) {
+// A scan before the item catalog loads leaves the line without its unit, so
+// the first draft save waits. Scan once the new quote has loaded.
+async function loadedItemSearch(queryClient: QueryClient) {
+  const input = await screen.findByRole("combobox", { name: "Add item" })
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+  return input
+}
+
+function stubQuoteFocus(delayCreate = false, units?: Promise<Response>) {
   const work = {
     ...plannedSale(),
     status: "draft" as const,
@@ -45,9 +54,12 @@ function stubQuoteFocus(delayCreate = false) {
       if (url.endsWith("/api/variants")) return json([cableVariant()])
       if (url.includes("/api/catalog/barcodes/")) return json(cableVariant())
       if (url.endsWith("/api/catalog/base-units"))
-        return json([
-          { id: "unit-each", name: "Each", symbol: "pc", is_active: true },
-        ])
+        return (
+          units ??
+          json([
+            { id: "unit-each", name: "Each", symbol: "pc", is_active: true },
+          ])
+        )
       if (url.includes("/api/pricing/resolve"))
         return json({
           price: "12.00",
@@ -76,8 +88,8 @@ function stubQuoteFocus(delayCreate = false) {
 it("keeps consecutive quote scans focused across the first saved-draft remount", async () => {
   const api = stubQuoteFocus()
   const user = userEvent.setup()
-  const { router } = renderQuotes("/quotes/new")
-  const input = await screen.findByRole("combobox", { name: "Add item" })
+  const { router, queryClient } = renderQuotes("/quotes/new")
+  const input = await loadedItemSearch(queryClient)
   await user.type(input, "CABLE-1{Enter}")
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/quotes/work-1")
@@ -90,17 +102,39 @@ it("keeps consecutive quote scans focused across the first saved-draft remount",
   expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
 })
 
+it("keeps a quote line scanned before the unit catalog loads and saves it once the catalog arrives", async () => {
+  const units = deferredResponse()
+  const api = stubQuoteFocus(false, units.promise)
+  const user = userEvent.setup()
+  const { router } = renderQuotes("/quotes/new")
+  await user.type(
+    await screen.findByRole("combobox", { name: "Add item" }),
+    "CABLE-1{Enter}"
+  )
+  // The line stays in the new quote while its unit is unknown; nothing saves
+  // until the catalog can complete it.
+  expect((await screen.findAllByText(/cable/i)).length).toBeGreaterThan(0)
+  expect(api.writes()).toBe(0)
+  units.resolve(
+    json([{ id: "unit-each", name: "Each", symbol: "pc", is_active: true }])
+  )
+  // The header and the phone action bar both offer Save draft.
+  const [save] = screen.getAllByRole("button", { name: "Save draft" })
+  await waitFor(() => expect(save).toBeEnabled())
+  await user.click(save)
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/quotes/work-1")
+  )
+})
+
 it.each(["elsewhere", "tab"])(
   "does not arm a quote handoff after focus leaves search during first save (%s)",
   async (destination) => {
     const api = stubQuoteFocus(true)
     const user = userEvent.setup()
-    const { router } = renderQuotes("/quotes/new")
+    const { router, queryClient } = renderQuotes("/quotes/new")
     render(<input aria-label="Elsewhere" />)
-    await user.type(
-      await screen.findByRole("combobox", { name: "Add item" }),
-      "CABLE-1{Enter}"
-    )
+    await user.type(await loadedItemSearch(queryClient), "CABLE-1{Enter}")
     await waitFor(() => expect(api.writes()).toBe(1))
     if (destination === "tab") {
       await user.tab()
@@ -127,7 +161,7 @@ it.each([false, true])(
     const api = stubQuoteFocus(true)
     const user = userEvent.setup()
     const { router, queryClient, unmount } = renderQuotes("/quotes/new")
-    const input = await screen.findByRole("combobox", { name: "Add item" })
+    const input = await loadedItemSearch(queryClient)
     if (cached)
       queryClient.setQueryData(keys.salesWorkItem("work-2"), {
         ...api.work,
@@ -161,8 +195,8 @@ it.each([false, true])(
 it("consumes a quote focus handoff even when the mount cannot focus, without replay on revisit", async () => {
   const api = stubQuoteFocus(true)
   const user = userEvent.setup()
-  const { router } = renderQuotes("/quotes/new")
-  const sourceInput = await screen.findByRole("combobox", { name: "Add item" })
+  const { router, queryClient } = renderQuotes("/quotes/new")
+  const sourceInput = await loadedItemSearch(queryClient)
   await user.type(sourceInput, "CABLE-1{Enter}")
   await waitFor(() => expect(api.writes()).toBe(1))
   // Simulate a destination whose input cannot take focus. The handoff is
@@ -212,11 +246,8 @@ it("consumes a quote focus handoff even when the mount cannot focus, without rep
 it("cannot hand focus to a later editor after the new quote unmounts during save", async () => {
   const api = stubQuoteFocus(true)
   const user = userEvent.setup()
-  const { router, unmount } = renderQuotes("/quotes/new")
-  await user.type(
-    await screen.findByRole("combobox", { name: "Add item" }),
-    "CABLE-1{Enter}"
-  )
+  const { router, queryClient, unmount } = renderQuotes("/quotes/new")
+  await user.type(await loadedItemSearch(queryClient), "CABLE-1{Enter}")
   await waitFor(() => expect(api.writes()).toBe(1))
   unmount()
   await act(async () => {

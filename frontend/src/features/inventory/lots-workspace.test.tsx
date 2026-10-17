@@ -26,6 +26,16 @@ function client() {
   })
 }
 
+// The Item picker stays disabled until the item list loads; user-event
+// silently skips clicks on disabled controls.
+async function openItemPicker(user: {
+  click: (element: Element) => Promise<void>
+}) {
+  const item = await screen.findByRole("combobox", { name: "Item" })
+  await waitFor(() => expect(item).toBeEnabled())
+  await user.click(item)
+}
+
 describe("lots workspace", () => {
   it("hydrates settings controls and preserves flags on alert-only edits", async () => {
     const user = (await import("@testing-library/user-event")).default.setup()
@@ -81,7 +91,7 @@ describe("lots workspace", () => {
         </SidebarProvider>
       </QueryClientProvider>
     )
-    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await openItemPicker(user)
     await user.click(
       await screen.findByRole("option", { name: "Cable · CABLE" })
     )
@@ -185,7 +195,7 @@ describe("lots workspace", () => {
         </SidebarProvider>
       </QueryClientProvider>
     )
-    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await openItemPicker(user)
     await user.click(
       await screen.findByRole("option", { name: "Cable · CABLE" })
     )
@@ -257,7 +267,7 @@ describe("lots workspace", () => {
         </SidebarProvider>
       </QueryClientProvider>
     )
-    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await openItemPicker(user)
     await user.click(
       await screen.findByRole("option", { name: "Cable · CABLE" })
     )
@@ -317,7 +327,7 @@ describe("lots workspace", () => {
         </SidebarProvider>
       </QueryClientProvider>
     )
-    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await openItemPicker(user)
     await user.click(
       await screen.findByRole("option", { name: "Cable · CABLE" })
     )
@@ -347,7 +357,7 @@ describe("lots workspace", () => {
       </QueryClientProvider>
     )
     // Load A explicitly.
-    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await openItemPicker(user)
     await user.click(
       await screen.findByRole("option", { name: "Cable · CABLE" })
     )
@@ -417,7 +427,7 @@ describe("lots workspace", () => {
         </SidebarProvider>
       </QueryClientProvider>
     )
-    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await openItemPicker(user)
     await user.click(
       await screen.findByRole("option", { name: "Cable · CABLE" })
     )
@@ -517,7 +527,7 @@ describe("lots workspace", () => {
         </SidebarProvider>
       </QueryClientProvider>
     )
-    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await openItemPicker(user)
     await user.click(
       await screen.findByRole("option", { name: "Cable · CABLE" })
     )
@@ -554,7 +564,7 @@ describe("lots workspace", () => {
         </SidebarProvider>
       </QueryClientProvider>
     )
-    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await openItemPicker(user)
     await user.click(await screen.findByRole("option", { name: "·" }))
     await user.click(screen.getByRole("button", { name: "Load" }))
     expect(screen.getByText(/Loaded item:/)).toHaveTextContent(
@@ -635,7 +645,7 @@ describe("lots workspace", () => {
       "data-kind",
       "nothing-yet"
     )
-    await user.click(await screen.findByRole("combobox", { name: "Item" }))
+    await openItemPicker(user)
     await user.click(
       await screen.findByRole("option", { name: "Cable · CABLE" })
     )

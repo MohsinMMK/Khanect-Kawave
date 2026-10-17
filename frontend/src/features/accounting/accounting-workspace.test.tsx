@@ -284,7 +284,7 @@ describe("AccountingWorkspace", () => {
     await user.click(
       await screen.findByRole("option", { name: "Balance sheet" })
     )
-    expect(screen.getByText("Assets")).toBeInTheDocument()
+    expect(await screen.findByText("Assets")).toBeInTheDocument()
     expect(screen.getByText("1000")).toBeInTheDocument()
 
     await user.click(screen.getByLabelText("Report"))
@@ -589,6 +589,10 @@ describe("AccountingWorkspace", () => {
     await user.type(screen.getByLabelText(/Accessory quantity/), "2")
     await user.type(screen.getByLabelText(/Accessory unit cost/), "100")
     await user.click(screen.getByRole("button", { name: "Continue" }))
+    // The account picker stays disabled until the chart of accounts loads.
+    await waitFor(() =>
+      expect(screen.getByLabelText("Account 1")).toBeEnabled()
+    )
     await user.click(screen.getByLabelText("Account 1"))
     await user.click(
       await screen.findByRole("option", { name: /6100 Operating expense/ })
@@ -647,6 +651,10 @@ describe("AccountingWorkspace", () => {
     await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
+    // The account picker stays disabled until the chart of accounts loads.
+    await waitFor(() =>
+      expect(screen.getByLabelText("Account 1")).toBeEnabled()
+    )
     await user.click(screen.getByLabelText("Account 1"))
     await user.click(
       await screen.findByRole("option", { name: /6100 Operating expense/ })

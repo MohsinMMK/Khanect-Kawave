@@ -309,6 +309,38 @@ export default defineConfig({
     port: 4173,
     strictPort: true,
   },
+  // Pre-commit checks for staged files (.githooks/pre-commit runs `vp staged`).
+  staged: {
+    "*": "vp check --fix",
+  },
+  run: {
+    tasks: {
+      // Cached lint and test steps for local verification
+      // (scripts/ci-checks.sh with KAWAVE_TASK_CACHE=1). A passing run replays
+      // while the files it read, its arguments and its environment are
+      // unchanged. The native type checker's reads are invisible to the
+      // tracker, so lint also depends on the TypeScript inputs listed here;
+      // both name this config, whose rules and test settings they follow.
+      "cached:lint": {
+        command: "vp lint . --max-warnings=0",
+        cache: {
+          input: [
+            { auto: true },
+            "src/**",
+            "qa/**",
+            "vite.config.ts",
+            "tsconfig*.json",
+            "package.json",
+            "pnpm-lock.yaml",
+          ],
+        },
+      },
+      "cached:test": {
+        command: "vp test --run",
+        cache: { input: [{ auto: true }, "vite.config.ts"] },
+      },
+    },
+  },
   test: {
     environment: "jsdom",
     globals: false,

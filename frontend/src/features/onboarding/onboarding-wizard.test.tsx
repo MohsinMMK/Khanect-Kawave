@@ -461,12 +461,20 @@ describe("OnboardingWizard", () => {
     expect(screen.getByRole("radio", { name: "A4" })).toBeChecked()
     await user.click(screen.getByRole("radio", { name: "A5" }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
+    // Completing refreshes the session. This harness starts signed out, so the
+    // new session reloads the wizard once before the Done step settles.
+    await waitFor(() =>
+      expect(
+        api.calls.filter(
+          (call) =>
+            call.method === "GET" && call.path === "/api/business/onboarding"
+        )
+      ).toHaveLength(2)
+    )
     expect(
-      await screen.findByRole("heading", { name: "Done" })
+      await screen.findByText(/Home shows what is left before you can sell/)
     ).toBeInTheDocument()
-    expect(
-      screen.getByText(/Home shows what is left before you can sell/)
-    ).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Done" })).toBeInTheDocument()
     const writes = savedBodies(api.calls)
     expect(writes.map((call) => [call.method, call.path])).toEqual([
       ["PUT", "/api/business/onboarding"],

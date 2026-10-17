@@ -31,7 +31,7 @@ Khanect Kawave is a browser-based staff POS and accounting product for independe
 
 ## Runtime and navigation
 
-- `frontend/`: React + TypeScript, TanStack Router/Query, Vite+. Browser requests use `/api` through the development proxy.
+- `frontend/`: React + TypeScript, TanStack Router/Query, Vite+. Browser requests use `/api` through the development proxy. Vite+'s own agent guide and docs ship at `frontend/node_modules/vite-plus/AGENTS.md` and `frontend/node_modules/vite-plus/docs/`; `vp run <name>` runs a `package.json` script or `vite.config.ts` task.
 - `backend/`: Rust + Axum + SQLx with PostgreSQL. The API owns authorization, business validation and transactional posting.
 - Start development with the [isolated manual runtime](docs/development.md#isolated-manual-runtime): disposable PostgreSQL, owner bootstrap/API, then frontend, in separate terminals. Follow its ports, environment and cleanup steps exactly.
 - **Protected:** database port **5433**, services **5173/8080** and `backend/.env`. API/bootstrap startup applies migrations; never run them against the protected database. Stop processes by PID, never by name pattern.

@@ -16,20 +16,25 @@ case "$1" in
   frontend)
     cd "$repository_root/frontend"
     pnpm install --frozen-lockfile
+    # KAWAVE_TASK_CACHE=1 (local quick and focused runs) replays passing lint
+    # and test runs from the Vite Task cache (`cached:*` tasks in
+    # vite.config.ts) while their inputs are unchanged. CI and full mode run
+    # everything. TypeScript 7's native tsc reads files the cache cannot see,
+    # so typecheck and build always run.
+    frontend_task() {
+      local script_name=$1
+      shift
+      if [[ "${KAWAVE_TASK_CACHE:-0}" == 1 ]]; then
+        pnpm exec vp run "cached:$script_name" "$@"
+      else
+        pnpm run "$script_name" "$@"
+      fi
+    }
     pnpm run typecheck
-    pnpm run lint
+    frontend_task lint
     pnpm run design:lint
     pnpm exec vp fmt --check
-    # Parallel test files. The long Sell suite starts at once in its own
-    # process beside the rest, which finishes sooner than one shared pool.
-    sell_suite=src/features/sell/sell-workspace.test.tsx
-    pnpm exec vp test --run "$sell_suite" &
-    sell_pid=$!
-    rest_status=0
-    pnpm exec vp test --run --maxWorkers=60% --exclude="$sell_suite" || rest_status=$?
-    sell_status=0
-    wait "$sell_pid" || sell_status=$?
-    if (( rest_status != 0 || sell_status != 0 )); then exit 1; fi
+    frontend_task test
     pnpm run build
     ;;
   python)

@@ -1,0 +1,159 @@
+import { useState } from "react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { render, screen, waitFor } from "@testing-library/react"
+import type userEvent from "@testing-library/user-event"
+import { afterEach, beforeAll, expect, vi } from "vite-plus/test"
+import { AuthProvider, useAuth } from "@/lib/auth"
+import { fetchPosHeldCartPage, previewPromotions } from "@/lib/api"
+import { SellWorkspace } from "./sell-workspace"
+
+// Shared harness for the sell-workspace.*.test.tsx files. Those files mock
+// @/lib/api and the sidebar with ./sell-workspace.test-mocks.
+/* oxlint-disable react/only-export-components -- test-only module; its local harness components are never hot reloaded */
+
+type User = ReturnType<typeof userEvent.setup>
+
+export const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  })
+
+export function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}
+
+export function registerSellWorkspaceTestHooks() {
+  const originalInnerWidth = Object.getOwnPropertyDescriptor(
+    window,
+    "innerWidth"
+  )
+  beforeAll(() => {
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+  afterEach(() => {
+    vi.mocked(fetchPosHeldCartPage).mockReset()
+    vi.mocked(fetchPosHeldCartPage).mockResolvedValue({
+      items: [],
+      next_cursor: null,
+    })
+    vi.unstubAllGlobals()
+    vi.mocked(previewPromotions).mockReset()
+    window.localStorage.clear()
+    if (originalInnerWidth) {
+      Object.defineProperty(window, "innerWidth", originalInnerWidth)
+    } else {
+      Reflect.deleteProperty(window, "innerWidth")
+    }
+  })
+}
+
+function SaleTestHarness() {
+  const [open, setOpen] = useState(true)
+  const [generation, setGeneration] = useState(0)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Resume sale
+      </button>
+      <SellWorkspace
+        key={generation}
+        open={open}
+        onOpenChange={setOpen}
+        onCompleted={() => undefined}
+        onStartAnother={() => setGeneration((current) => current + 1)}
+      />
+    </>
+  )
+}
+
+function AuthenticatedSaleOutlet({ role }: { role: "cashier" | "owner" }) {
+  const { user, isLoading } = useAuth()
+  return !isLoading && user?.role === role ? <Outlet /> : null
+}
+
+export function renderSellWorkspace(requiredRole?: "cashier" | "owner") {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const root = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          {requiredRole ? (
+            <AuthenticatedSaleOutlet role={requiredRole} />
+          ) : (
+            <Outlet />
+          )}
+        </AuthProvider>
+      </QueryClientProvider>
+    ),
+  })
+  const sell = createRoute({
+    getParentRoute: () => root,
+    path: "/sell",
+    component: SaleTestHarness,
+  })
+  const doc = createRoute({
+    getParentRoute: () => root,
+    path: "/documents/$documentId",
+    component: () => <p>Posted sale</p>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([sell, doc]),
+    history: createMemoryHistory({ initialEntries: ["/sell"] }),
+  })
+  render(<RouterProvider router={router} />)
+  return queryClient
+}
+
+export async function openCart(user: User, itemCount: number) {
+  if (!screen.queryByRole("button", { name: /^Open cart,/ })) {
+    await user.click(screen.getByRole("button", { name: "Resume sale" }))
+  }
+  const itemLabel = itemCount === 1 ? "item" : "items"
+  await user.click(
+    await screen.findByRole("button", {
+      name: `Open cart, ${itemCount} ${itemLabel}`,
+    })
+  )
+}
+
+// The cart closes and the sale sheet takes focus on the next frame; wait for
+// it so the next interaction does not lose focus to that move.
+export async function continueToPayment(user: User) {
+  await user.click(screen.getByRole("button", { name: "Continue to payment" }))
+  await waitFor(() => expect(document.body).not.toHaveFocus())
+}
+
+export async function openMoreDetails(user: User) {
+  const trigger = screen.getByRole("button", { name: "More details" })
+  if (trigger.getAttribute("aria-expanded") !== "true")
+    await user.click(trigger)
+}
+
+export async function choosePaymentMethod(user: User, name: string) {
+  await user.click(screen.getByRole("combobox", { name: "Payment method" }))
+  await user.click(await screen.findByRole("option", { name }))
+}
+
+export async function removePaymentIfApplied(user: User, name: string) {
+  const remove = screen.queryByRole("button", {
+    name: new RegExp(`^Remove ${name} payment`),
+  })
+  if (remove) await user.click(remove)
+}

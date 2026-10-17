@@ -1497,7 +1497,7 @@ describe("CatalogWorkspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "Edit iPhone 15 product" })
     )
-    await user.clear(screen.getByLabelText("Value 1"))
+    await user.clear(await screen.findByLabelText("Value 1"))
     await user.type(screen.getByLabelText("Value 1"), "Blue")
     await user.click(screen.getByRole("button", { name: "Save changes" }))
 

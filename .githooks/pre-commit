@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Formats, lints and type-checks staged frontend files with `vp staged`
+# (rules in frontend/vite.config.ts). Enable once per clone:
+# git config core.hooksPath .githooks
+# Skip once: git commit --no-verify, or VP_GIT_HOOKS=0 git commit
+#
+# --no-stash keeps lint-staged away from the git stash, which every worktree
+# of this clone shares. Without its backup, --fail-on-changes stops the
+# commit when a fix rewrites a file: review the change, stage it, commit again.
+set -euo pipefail
+[[ "${VP_GIT_HOOKS:-1}" == 0 ]] && exit 0
+frontend_dir="$(git rev-parse --show-toplevel)/frontend"
+if git diff --cached --quiet -- "$frontend_dir"; then
+  exit 0
+fi
+if command -v vp >/dev/null 2>&1; then
+  vp_command=vp
+else
+  vp_command="$frontend_dir/node_modules/.bin/vp"
+fi
+cd "$frontend_dir"
+exec "$vp_command" staged --no-stash --fail-on-changes

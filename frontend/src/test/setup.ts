@@ -1,10 +1,21 @@
 import { cleanup, configure } from "@testing-library/react"
 import "@testing-library/jest-dom/vitest"
+import userEvent from "@testing-library/user-event"
 import { afterEach } from "vite-plus/test"
 
 // Files run in parallel; give async queries headroom under CPU contention
 // instead of the 1 s default. Assertions are unchanged.
 configure({ asyncUtilTimeout: 10_000 })
+
+// user-event pauses for a timer tick between every key and pointer action by
+// default. Each action is already wrapped in act(), so tests skip the pause;
+// a test can still pass its own `delay` to userEvent.setup().
+const setupUserEvent = userEvent.setup
+Object.defineProperty(userEvent, "setup", {
+  configurable: true,
+  value: (options?: Parameters<typeof setupUserEvent>[0]) =>
+    setupUserEvent({ delay: null, ...options }),
+})
 
 const storage = new Map<string, string>()
 if (
