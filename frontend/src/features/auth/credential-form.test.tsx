@@ -38,8 +38,10 @@ function setup(
     lifecycle = googleOff,
     fragment = true,
     googleResult,
+    onSignedIn,
   }: {
     lifecycle?: LifecycleStatus | "fetch"
+    onSignedIn?: () => Promise<void>
     /** False: the page opened without the emailed `#t=` link token. */
     fragment?: boolean
     googleResult?: GoogleResultCode
@@ -61,7 +63,9 @@ function setup(
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/setup",
-        component: () => <CredentialForm purpose="setup" />,
+        component: () => (
+          <CredentialForm purpose="setup" onSignedIn={onSignedIn} />
+        ),
       }),
       createRoute({
         getParentRoute: () => rootRoute,
@@ -508,7 +512,86 @@ describe("email credential redemption", () => {
     await act(async () => {
       resolve(json({ approved: true, ready: true }))
     })
-    await screen.findByRole("heading", { name: "Shop account ready" })
+    await screen.findByRole("heading", { name: "Email confirmed" })
+  })
+})
+
+describe("email confirmation after signup", () => {
+  const chosen = {
+    purpose: "setup",
+    status: "valid",
+    email_masked: "a***@example.test",
+    business_name: "Khanect shop",
+    expires_at: "2026-10-05T00:00:00Z",
+    password_chosen: true,
+  }
+
+  it("asks for the chosen password and keeps the link after a wrong one", async () => {
+    const fetch = vi.fn(async (path: string) =>
+      path.endsWith("inspect")
+        ? json(chosen)
+        : json(
+            {
+              error: {
+                code: "password_mismatch",
+                message:
+                  "That is not the password you chose when you signed up.",
+              },
+            },
+            400
+          )
+    )
+    vi.stubGlobal("fetch", fetch)
+    const onSignedIn = vi.fn(async () => undefined)
+    setup("setup", { onSignedIn })
+    const user = userEvent.setup()
+    expect(await screen.findByText("Confirm your email")).toBeInTheDocument()
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Confirm email" }))
+    expect(
+      screen.getByText("Enter the password you chose.")
+    ).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledOnce()
+
+    await user.type(screen.getByLabelText("Password"), "short")
+    await user.click(screen.getByRole("button", { name: "Confirm email" }))
+    expect(
+      await screen.findByText(
+        "That is not the password you chose when you signed up."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Password")).toHaveValue("")
+    expect(screen.queryByText("Link unavailable")).not.toBeInTheDocument()
+    expect(captureFragmentToken("setup")).not.toBeNull()
+    expect(onSignedIn).not.toHaveBeenCalled()
+  })
+
+  it("hands over to shop setup when the confirmation signs in", async () => {
+    const fetch = vi.fn(async (path: string, _init?: RequestInit) =>
+      path.endsWith("inspect")
+        ? json(chosen)
+        : json({ approved: true, ready: true, signed_in: true })
+    )
+    vi.stubGlobal("fetch", fetch)
+    const onSignedIn = vi.fn(async () => undefined)
+    setup("setup", { onSignedIn })
+    const user = userEvent.setup()
+    await user.type(
+      await screen.findByLabelText("Password"),
+      "correct horse battery staple"
+    )
+    await user.click(screen.getByRole("button", { name: "Confirm email" }))
+    await waitFor(() => expect(onSignedIn).toHaveBeenCalledOnce())
+    const approve = fetch.mock.calls.find(([path]) => path.endsWith("approve"))
+    // Without the cookies the session the server sets would be dropped.
+    expect(approve?.[1]?.credentials).toBe("include")
+    expect(JSON.parse(approve?.[1]?.body as string)).toEqual({
+      token: "fixture-setup",
+      password: "correct horse battery staple",
+    })
+    expect(
+      screen.queryByRole("heading", { name: "Email confirmed" })
+    ).not.toBeInTheDocument()
   })
 })
 

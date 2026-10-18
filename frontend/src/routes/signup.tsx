@@ -15,7 +15,7 @@ function SignupPage() {
   return (
     <AuthLayout
       title="Create your account"
-      description="Start a shop, or open the invitation link from the shop owner."
+      description="Start a shop. You name it and set it up next."
       navigation={
         <Button variant="ghost" render={<Link to="/login" />}>
           Sign in

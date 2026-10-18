@@ -411,6 +411,84 @@ async fn member_receipts_scope_versions_legacy_containment_and_projection_rollba
     assert_eq!(response.status(), StatusCode::CREATED);
 }
 
+/// A pending email signup stores an unconfirmed password; an invitation to
+/// the same address still chooses a new password instead of asking for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "owned disposable Docker DB; coordinator slot required"]
+async fn invite_to_pending_signup_sets_a_new_password() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let pool = db.migrated_pool().await;
+    let state =
+        AppState::for_tests_with_url(crate::DatabaseState::Configured(pool.clone()), &db.url);
+    let biz = business(&state, "Invite pending").await;
+    let owner = fixture(
+        &state,
+        &biz,
+        "pending.inviter@example.com",
+        CanonicalRole::Admin,
+    )
+    .await;
+    let body = business_access::create_invitation(
+        &owner.actor,
+        &mail(),
+        InviteRequest {
+            email: "half.signed@example.com".into(),
+            role: "cashier".into(),
+            idempotency_key: "pending-signup-invite".into(),
+            current_password: PASSWORD.into(),
+            google_confirmation: None,
+        },
+    )
+    .await
+    .unwrap();
+    let id = body["invitation_id"].as_str().unwrap();
+    let raw = token(&pool, id).await;
+    // What an unfinished signup leaves: a hash with no confirmation.
+    let pending_hash = crate::auth::credentials::hash_managed_password_async(
+        "an unconfirmed signup password".into(),
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE kawave_control.identities SET password_hash=$2
+         WHERE email_normalized=$1 AND password_set_at IS NULL",
+    )
+    .bind("half.signed@example.com")
+    .bind(&pending_hash)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let preview = business_access::inspect_invitation(&state, &raw)
+        .await
+        .unwrap();
+    assert_eq!(preview["password_ready"], false);
+    let accepted = business_access::accept_invitation(
+        &state,
+        InviteAcceptance {
+            token: raw.clone(),
+            current_password: None,
+            new_password: Some(NEW_PASSWORD.into()),
+            display_name: Some("Half Signed".into()),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(accepted["accepted"], true);
+    let live: (String, bool) = sqlx::query_as(
+        "SELECT password_hash, password_set_at IS NOT NULL FROM kawave_control.identities
+         WHERE email_normalized='half.signed@example.com'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_ne!(
+        live.0, pending_hash,
+        "the invitation's password replaces it"
+    );
+    assert!(live.1);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "owned disposable Docker DB; coordinator slot required"]
 async fn invite_fixed_role_email_business_replay_revocation_expiry_and_issuer_binding() {

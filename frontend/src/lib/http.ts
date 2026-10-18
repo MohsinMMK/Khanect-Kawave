@@ -210,6 +210,11 @@ export type RequestOptions = {
   signal?: AbortSignal
   /** Token-bound public flows send no staff cookies or CSRF token. */
   anonymous?: boolean
+  /**
+   * An anonymous request whose response may sign this browser in: it still
+   * sends no CSRF token, but keeps the session cookies the server sets.
+   */
+  receivesSession?: boolean
   /** Captures the authorized workspace generation at dispatch. */
   assertCurrent?: () => void
 }
@@ -347,7 +352,8 @@ export async function apiRequest<T>(
   try {
     response = await fetch(path, {
       method,
-      credentials: options.anonymous ? "omit" : "include",
+      credentials:
+        options.anonymous && !options.receivesSession ? "omit" : "include",
       cache: "no-store",
       signal: options.signal,
       headers,

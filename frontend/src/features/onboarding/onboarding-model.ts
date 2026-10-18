@@ -13,13 +13,76 @@ export const DONE_STEP = 4
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+/** The placeholder name a new shop starts with never prefills the field. */
 export function prefilledShopName(
   stored: string,
   displayName: string | null | undefined
 ) {
   if (stored !== DEFAULT_SHOP_NAME) return stored
   const signupName = displayName?.trim()
-  return signupName ? signupName : stored
+  return signupName && signupName !== DEFAULT_SHOP_NAME ? signupName : ""
+}
+
+/** The only currency the books support today (`docs/policies.md`). */
+export const BOOKS_CURRENCY = "QAR"
+export const DEFAULT_COUNTRY = "QA"
+
+/**
+ * Where the shop operates, with the currency that country uses. The choice
+ * shows which currency the books would keep; only Qatar can continue today.
+ */
+const COUNTRY_CURRENCIES: Readonly<Record<string, string>> = {
+  QA: "QAR",
+  AE: "AED",
+  BD: "BDT",
+  BH: "BHD",
+  EG: "EGP",
+  FR: "EUR",
+  DE: "EUR",
+  IN: "INR",
+  JO: "JOD",
+  KW: "KWD",
+  LB: "LBP",
+  NP: "NPR",
+  OM: "OMR",
+  PK: "PKR",
+  PH: "PHP",
+  SA: "SAR",
+  LK: "LKR",
+  TR: "TRY",
+  GB: "GBP",
+  US: "USD",
+}
+
+export function currencyForCountry(country: string): string | null {
+  return COUNTRY_CURRENCIES[country] ?? null
+}
+
+const regionNames = new Intl.DisplayNames(["en"], { type: "region" })
+const currencyNames = new Intl.DisplayNames(["en"], { type: "currency" })
+
+export function countryName(country: string) {
+  return regionNames.of(country) ?? country
+}
+
+/** "Qatari Riyal (QAR)" */
+export function currencyName(currency: string) {
+  return `${currencyNames.of(currency) ?? currency} (${currency})`
+}
+
+/** Qatar first, then the rest by English name. */
+export const COUNTRY_OPTIONS: readonly { value: string; label: string }[] = [
+  DEFAULT_COUNTRY,
+  ...Object.keys(COUNTRY_CURRENCIES)
+    .filter((code) => code !== DEFAULT_COUNTRY)
+    .sort((a, b) => countryName(a).localeCompare(countryName(b), "en")),
+].map((code) => ({ value: code, label: countryName(code) }))
+
+/** Why the books cannot start in this country yet; null when they can. */
+export function countryError(country: string): string | null {
+  return currencyForCountry(country) === BOOKS_CURRENCY
+    ? null
+    : `Khanect Kawave keeps books in Qatari riyal for now, so it is only available to shops in Qatar.`
 }
 
 /** Mirrors the server rule: trimmed UTF-8 byte length, not UTF-16 `maxLength`. */

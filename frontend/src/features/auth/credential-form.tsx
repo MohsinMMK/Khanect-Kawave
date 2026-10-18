@@ -68,13 +68,24 @@ async function linkStillValid(purpose: CredentialPurpose, token: string) {
   return result.purpose === purpose && result.status === "valid"
 }
 
+/** A setup link whose signup chose the password: the person re-enters it. */
+function confirmsChosenPassword(
+  purpose: CredentialPurpose,
+  inspection: CapabilityInspection
+) {
+  return purpose === "setup" && inspection.password_chosen === true
+}
+
 export function CredentialForm({
   purpose,
   googleResult,
+  onSignedIn,
 }: {
   purpose: CredentialPurpose
   /** `?google=` from a failed Google invite acceptance. */
   googleResult?: GoogleResultCode
+  /** Setup confirmation that also signed this browser in. */
+  onSignedIn?: () => Promise<void>
 }) {
   const [token, setToken] = useState(() => captureFragmentToken(purpose))
   const [inspection, setInspection] = useState<CapabilityInspection | null>(
@@ -142,6 +153,7 @@ export function CredentialForm({
     event.preventDefault()
     if (lock.current || !token || !inspection) return
     const existing = purpose === "invite" && hasExistingAccount(inspection)
+    const chosen = confirmsChosenPassword(purpose, inspection)
     const invalidName =
       purpose === "invite" && !existing && !name.trim()
         ? "Enter your full name."
@@ -150,7 +162,11 @@ export function CredentialForm({
       ? !password
         ? "Enter your current password."
         : null
-      : newPasswordError(password)
+      : chosen
+        ? !password
+          ? "Enter the password you chose."
+          : null
+        : newPasswordError(password)
     setNameValidation(invalidName)
     setPasswordValidation(invalidPassword)
     if (invalidName || invalidPassword) {
@@ -186,10 +202,23 @@ export function CredentialForm({
         )
       clearFragmentToken(purpose)
       setToken(null)
-      setCompleted(true)
       notifySessionChanged()
+      if (onSignedIn && "signed_in" in result && result.signed_in === true) {
+        await onSignedIn()
+        return
+      }
+      setCompleted(true)
       requestAnimationFrame(() => heading.current?.focus())
     } catch (failure) {
+      // A wrong chosen password keeps the setup link; say so at the field.
+      if (
+        failure instanceof ApiRequestError &&
+        failure.code === "password_mismatch"
+      ) {
+        setPasswordValidation(failure.message)
+        requestAnimationFrame(() => passwordInput.current?.focus())
+        return
+      }
       // The server answers a wrong current password (existing-member
       // invitation) and a dead link with the same 401, so re-inspect the
       // link before discarding it: a still-valid link means a password error.
@@ -233,7 +262,7 @@ export function CredentialForm({
             ? "Invitation accepted"
             : purpose === "reset"
               ? "Password updated"
-              : "Shop account ready"}
+              : "Email confirmed"}
         </SectionTitle>
         <p className="text-sm text-muted-foreground">
           Sign in with your email and password to continue.
@@ -284,6 +313,7 @@ export function CredentialForm({
       />
     )
   const existing = purpose === "invite" && hasExistingAccount(inspection)
+  const chosen = confirmsChosenPassword(purpose, inspection)
   const googleOnly = purpose === "invite" && isGoogleOnly(inspection)
   const googleAccept = googleOffered ? (
     <GoogleButton
@@ -328,7 +358,9 @@ export function CredentialForm({
       <FieldGroup density="form-compact">
         <Alert>
           <AlertTitle>
-            {inspection.business_name ?? "Confirm account access"}
+            {chosen
+              ? "Confirm your email"
+              : (inspection.business_name ?? "Confirm account access")}
           </AlertTitle>
           <AlertDescription>
             {inspection.email_masked}
@@ -338,7 +370,9 @@ export function CredentialForm({
             .{" "}
             {existing
               ? "Confirm the existing account password to join this shop."
-              : "Choose your password to continue."}
+              : chosen
+                ? "Enter the password you chose when you signed up."
+                : "Choose your password to continue."}
           </AlertDescription>
         </Alert>
         {error ? (
@@ -381,14 +415,20 @@ export function CredentialForm({
         ) : null}
         <Field data-invalid={Boolean(passwordValidation) || undefined}>
           <FieldLabel htmlFor="credential-password">
-            {existing ? "Current password" : "New password"}
+            {existing
+              ? "Current password"
+              : chosen
+                ? "Password"
+                : "New password"}
           </FieldLabel>
           <AccountPasswordInput
             ref={passwordInput}
             id="credential-password"
-            autoComplete={existing ? "current-password" : "new-password"}
+            autoComplete={
+              existing || chosen ? "current-password" : "new-password"
+            }
             value={password}
-            maxLength={existing ? 2048 : 512}
+            maxLength={existing || chosen ? 2048 : 512}
             disabled={pending}
             visible={visible}
             onVisibilityChange={setVisible}
@@ -411,7 +451,9 @@ export function CredentialForm({
           <FieldDescription id="credential-password-hint">
             {existing
               ? "Your invitation sets the shop and role."
-              : "Use 15–256 characters without control characters."}
+              : chosen
+                ? "Forgot it? Sign up again with the same email for a new link."
+                : "Use 15–256 characters without control characters."}
           </FieldDescription>
         </Field>
         <Button type="submit" size="lg" disabled={pending}>
@@ -421,7 +463,9 @@ export function CredentialForm({
               ? "Accept invitation"
               : purpose === "reset"
                 ? "Update password"
-                : "Confirm shop setup"}
+                : chosen
+                  ? "Confirm email"
+                  : "Confirm shop setup"}
         </Button>
         {googleAccept ? (
           <>

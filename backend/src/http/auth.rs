@@ -443,7 +443,7 @@ pub(crate) fn validate_profile_name(raw: &str) -> Result<String, AppError> {
 /// Origin + CSRF enforced before this handler; returns the `/me` shape.
 pub async fn profile_update(
     State(state): State<AppState>,
-    user: AuthUser,
+    AllowAccessPending(user): AllowAccessPending,
     Json(body): Json<ProfileUpdateRequest>,
 ) -> Result<Json<MeResponse>, AppError> {
     let pool = user.tenant_pool(&state)?;
@@ -853,9 +853,8 @@ pub async fn password_change(
 /// delivery is 503, cooldowns stay silent-generic.
 #[derive(Debug, Deserialize)]
 pub struct SignupRequest {
-    pub name: String,
     pub email: String,
-    pub business_name: String,
+    pub password: String,
 }
 
 pub async fn signup(
@@ -865,15 +864,9 @@ pub async fn signup(
 ) -> Result<Response, AppError> {
     let control = require_pool(&state.control)?;
     let mail = state.lifecycle.resolve_mail();
-    let out = crate::auth::lifecycle::request_signup(
-        control,
-        &mail,
-        ip,
-        &body.name,
-        &body.email,
-        &body.business_name,
-    )
-    .await?;
+    let out =
+        crate::auth::lifecycle::request_signup(control, &mail, ip, &body.email, &body.password)
+            .await?;
     Ok((StatusCode::ACCEPTED, Json(out)).into_response())
 }
 
@@ -899,9 +892,21 @@ pub struct SetupApproveRequest {
     pub password: String,
 }
 
+#[derive(Debug, Serialize)]
+pub struct SetupApproveResponse {
+    pub approved: bool,
+    pub ready: bool,
+    /// Session cookies were set; the client loads `/api/auth/me`.
+    pub signed_in: bool,
+}
+
+/// Confirms a signup and, once the business is ready, signs the first admin
+/// in (session + CSRF cookies). A business still provisioning answers
+/// `signed_in: false`; the person signs in when it is ready.
 pub async fn setup_approve(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
+    jar: CookieJar,
     Json(body): Json<SetupApproveRequest>,
 ) -> Result<Response, AppError> {
     crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
@@ -919,7 +924,36 @@ pub async fn setup_approve(
         body.token.trim(),
     )
     .await?;
-    Ok((StatusCode::OK, Json(out)).into_response())
+    let session = if out.ready {
+        crate::auth::managed::confirmed_signup_session(
+            &control,
+            &state.tenants,
+            &base,
+            &out.email,
+            &out.business_id,
+            state.session_ttl,
+        )
+        .await?
+    } else {
+        None
+    };
+    let mut jar = jar;
+    if let Some(session) = &session {
+        for cookie in managed_session_cookies(
+            &session.raw_token,
+            &session.csrf_token,
+            state.session_ttl.as_secs() as i64,
+            state.cookie_secure,
+        ) {
+            jar = jar.add(cookie);
+        }
+    }
+    let response = SetupApproveResponse {
+        approved: out.approved,
+        ready: out.ready,
+        signed_in: session.is_some(),
+    };
+    Ok((StatusCode::OK, jar, Json(response)).into_response())
 }
 
 #[derive(Debug, Deserialize)]

@@ -99,18 +99,21 @@ mod live {
         out
     }
 
-    async fn signup(
+    async fn signup(router: axum::Router, email: &str) -> (StatusCode, serde_json::Value) {
+        signup_with(router, email, SETUP_PASSWORD).await
+    }
+
+    async fn signup_with(
         router: axum::Router,
-        name: &str,
         email: &str,
-        business: &str,
+        password: &str,
     ) -> (StatusCode, serde_json::Value) {
         let response = send(
             router,
             json_request(
                 Method::POST,
                 "/api/auth/signup",
-                serde_json::json!({"name": name, "email": email, "business_name": business}),
+                serde_json::json!({"email": email, "password": password}),
                 None,
                 true,
             ),
@@ -180,13 +183,7 @@ mod live {
         let (state, _spool) = lifecycle_state(&pool, &postgres.url);
         let router = app(state);
 
-        let (status, body) = signup(
-            router.clone(),
-            "Fixture Owner",
-            "pending.owner@example.com",
-            "Fixture Shop",
-        )
-        .await;
+        let (status, body) = signup(router.clone(), "pending.owner@example.com").await;
         assert_eq!(status, StatusCode::ACCEPTED);
         assert_eq!(body["accepted"], true);
 
@@ -196,16 +193,25 @@ mod live {
             .await
             .expect("business count");
         assert_eq!(businesses, 0);
-        // Pending identity: unverified, no password.
-        let row: (String, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
-            "SELECT password_hash, email_verified_at FROM kawave_control.identities
+        // Pending identity: unverified, holding the chosen password as an
+        // unconfirmed hash (never a usable password until the link).
+        let row: (
+            String,
+            Option<chrono::DateTime<chrono::Utc>>,
+            Option<chrono::DateTime<chrono::Utc>>,
+            String,
+        ) = sqlx::query_as(
+            "SELECT password_hash, email_verified_at, password_set_at, display_name
+             FROM kawave_control.identities
              WHERE email_normalized = 'pending.owner@example.com'",
         )
         .fetch_one(&pool)
         .await
         .expect("pending identity");
-        assert_eq!(row.0, "");
+        assert!(row.0.starts_with("$argon2id$"), "pending hash stored");
         assert!(row.1.is_none());
+        assert!(row.2.is_none(), "password not confirmed yet");
+        assert_eq!(row.3, "", "name is asked during onboarding");
         let intent: (String,) = sqlx::query_as(
             "SELECT status FROM kawave_control.signup_intents
              WHERE email_normalized = 'pending.owner@example.com'",
@@ -246,13 +252,7 @@ mod live {
         let (state, spool) = lifecycle_state(&pool, &postgres.url);
         let router = app(state.clone());
 
-        let (status, _) = signup(
-            router.clone(),
-            "Fixture Owner",
-            "shop.owner@example.com",
-            "Fixture Shop",
-        )
-        .await;
+        let (status, _) = signup(router.clone(), "shop.owner@example.com").await;
         assert_eq!(status, StatusCode::ACCEPTED);
         // Local dispatcher delivers the approval mail to the private spool.
         let outcomes = drain_lifecycle_once(&state).await.expect("drain");
@@ -268,7 +268,8 @@ mod live {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["approved"], true);
         assert_eq!(body["ready"], true);
-        assert!(!has_cookie, "no auto-login after setup");
+        assert!(has_cookie, "confirming the email signs the owner in");
+        assert_eq!(body["signed_in"], true);
 
         // Exactly one first admin with full-UUID projection, nothing seeded.
         let members: Vec<(String, String)> =
@@ -312,6 +313,60 @@ mod live {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[ignore = "needs Docker; cargo test live_tests_lifecycle -- --ignored --test-threads=1"]
+    async fn confirmation_checks_the_signup_password() {
+        let _guard = LIVE_DB.lock().await;
+        let postgres = OwnedTestPostgres::spawn();
+        let pool = postgres.migrated_pool().await;
+        let (state, spool) = lifecycle_state(&pool, &postgres.url);
+        let router = app(state.clone());
+        let email = "typo.owner@example.com";
+        let first_password = "the first password I typed";
+
+        let (status, _) = signup_with(router.clone(), email, first_password).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        drain_lifecycle_once(&state).await.expect("drain");
+        let first = spool_tokens(&spool.0);
+        assert_eq!(first.len(), 1);
+
+        // A wrong password is refused and leaves the link usable.
+        let (status, body, has_cookie) = approve(router.clone(), &first[0], SETUP_PASSWORD).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["error"]["code"], "password_mismatch");
+        assert!(!has_cookie);
+        assert_eq!(live_cap_count(&pool, email, "setup").await, 1);
+
+        // Signing up again replaces the password and the link.
+        clear_cooldowns(&pool).await;
+        clear_spool(&spool.0);
+        let (status, _) = signup(router.clone(), email).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        drain_lifecycle_once(&state).await.expect("drain again");
+        let second = spool_tokens(&spool.0);
+        assert_eq!(second.len(), 1);
+        let (status, _, _) = approve(router.clone(), &first[0], first_password).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "old link stops working");
+        let (status, body, has_cookie) = approve(router.clone(), &second[0], first_password).await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "old password stops working: {body}"
+        );
+        assert!(!has_cookie);
+
+        let (status, body, has_cookie) = approve(router.clone(), &second[0], SETUP_PASSWORD).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["signed_in"], true);
+        assert!(has_cookie);
+        let businesses: i64 = sqlx::query_scalar("SELECT count(*) FROM kawave_control.businesses")
+            .fetch_one(&pool)
+            .await
+            .expect("business count");
+        assert_eq!(businesses, 1, "one business for repeated signups");
+        login_ok(router, email, SETUP_PASSWORD).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "needs Docker; cargo test live_tests_lifecycle -- --ignored --test-threads=1"]
     async fn duplicate_and_concurrent_approval_yields_one_admin() {
         let _guard = LIVE_DB.lock().await;
         let postgres = OwnedTestPostgres::spawn();
@@ -319,13 +374,7 @@ mod live {
         let (state, spool) = lifecycle_state(&pool, &postgres.url);
         let router = app(state.clone());
 
-        signup(
-            router.clone(),
-            "Dup Owner",
-            "dup.owner@example.com",
-            "Dup Shop",
-        )
-        .await;
+        signup(router.clone(), "dup.owner@example.com").await;
         drain_lifecycle_once(&state).await.expect("drain");
         let tokens = spool_tokens(&spool.0);
         assert_eq!(tokens.len(), 1);
@@ -377,13 +426,7 @@ mod live {
         let (state, spool) = lifecycle_state(&pool, &postgres.url);
         let router = app(state.clone());
 
-        signup(
-            router.clone(),
-            "Expiry Owner",
-            "expiry.owner@example.com",
-            "Expiry Shop",
-        )
-        .await;
+        signup(router.clone(), "expiry.owner@example.com").await;
         drain_lifecycle_once(&state).await.expect("drain");
         let first = spool_tokens(&spool.0);
         assert_eq!(first.len(), 1);
@@ -541,13 +584,7 @@ mod live {
 
         // Full lifecycle first: signup → drain → approve → sessions.
         let router = app(state.clone());
-        signup(
-            router.clone(),
-            "Reset Owner",
-            "reset.owner@example.com",
-            "Reset Shop",
-        )
-        .await;
+        signup(router.clone(), "reset.owner@example.com").await;
         drain_lifecycle_once(&state).await.expect("drain");
         let setup_tokens = spool_tokens(&spool.0);
         assert_eq!(setup_tokens.len(), 1);
@@ -663,13 +700,7 @@ mod live {
             DatabaseState::Configured(pool.clone()),
             &postgres.url,
         ));
-        let (status, body) = signup(
-            closed_router,
-            "Closed User",
-            "closed.user@example.com",
-            "Closed Shop",
-        )
-        .await;
+        let (status, body) = signup(closed_router, "closed.user@example.com").await;
         assert_eq!(status, StatusCode::ACCEPTED);
         assert_eq!(body["accepted"], true);
         let intents: i64 = sqlx::query_scalar("SELECT count(*) FROM kawave_control.signup_intents")
@@ -687,7 +718,7 @@ mod live {
             json_request(
                 Method::POST,
                 "/api/auth/signup",
-                serde_json::json!({"name": "X", "email": "x.mis@example.com", "business_name": "X Shop"}),
+                serde_json::json!({"email": "x.mis@example.com", "password": SETUP_PASSWORD}),
                 None,
                 true,
             ),
@@ -703,20 +734,15 @@ mod live {
             .uri("/api/auth/signup")
             .header("content-type", "application/json")
             .body(axum::body::Body::from(
-                serde_json::json!({"name": "N", "email": "n.origin@example.com", "business_name": "N Shop"}).to_string(),
+                serde_json::json!({"email": "n.origin@example.com", "password": SETUP_PASSWORD})
+                    .to_string(),
             ))
             .unwrap();
         let denied = router.clone().oneshot(no_origin).await.unwrap();
         assert_eq!(denied.status(), StatusCode::FORBIDDEN);
 
         // Unknown vs eligible forgot: identical generic statuses.
-        signup(
-            router.clone(),
-            "Parity Owner",
-            "parity.owner@example.com",
-            "Parity Shop",
-        )
-        .await;
+        signup(router.clone(), "parity.owner@example.com").await;
         for email in ["ghost.unknown@example.com", "parity.owner@example.com"] {
             let response = send(
                 router.clone(),
@@ -763,13 +789,7 @@ mod live {
         let (state, spool) = lifecycle_state(&pool, &postgres.url);
         let router = app(state.clone());
 
-        signup(
-            router.clone(),
-            "Sealed Owner",
-            "sealed.owner@example.com",
-            "Sealed Shop",
-        )
-        .await;
+        signup(router.clone(), "sealed.owner@example.com").await;
         // Envelope at rest holds no plaintext capability or PII-adjacent text.
         let envelope: (String,) = sqlx::query_as(
             "SELECT envelope FROM kawave_control.email_outbox WHERE purpose = 'setup'",
@@ -848,13 +868,7 @@ mod live {
         assert_eq!(status_body["google_sign_in"], false);
         assert_eq!(status_body["google_signup_open"], false);
 
-        signup(
-            router.clone(),
-            "Inspect Owner",
-            "inspect.owner@example.com",
-            "Inspect Shop",
-        )
-        .await;
+        signup(router.clone(), "inspect.owner@example.com").await;
         drain_lifecycle_once(&state).await.expect("drain");
         let tokens = spool_tokens(&spool.0);
         assert_eq!(tokens.len(), 1);
@@ -874,7 +888,8 @@ mod live {
         assert_eq!(inspected["purpose"], "setup");
         assert_eq!(inspected["status"], "valid");
         assert_eq!(inspected["email_masked"], "i***@example.com");
-        assert_eq!(inspected["business_name"], "Inspect Shop");
+        assert_eq!(inspected["business_name"], "Khanect shop");
+        assert_eq!(inspected["password_chosen"], true);
         assert!(inspected.get("token").is_none());
         assert!(inspected.get("token_hash").is_none());
         // Unknown token stays a generic miss.
@@ -901,7 +916,7 @@ mod live {
         email: &str,
         password: &str,
     ) -> (SessionCookies, String) {
-        let (status, _) = signup(router.clone(), "Flow Owner", email, "Flow Shop").await;
+        let (status, _) = signup_with(router.clone(), email, password).await;
         assert_eq!(status, StatusCode::ACCEPTED);
         let outcomes = drain_lifecycle_once(state).await.expect("drain setup");
         assert!(
@@ -915,7 +930,7 @@ mod live {
         let (status, body, has_cookie) = approve(router.clone(), &tokens[0], password).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["ready"], true);
-        assert!(!has_cookie, "no auto-login");
+        assert!(has_cookie, "confirming the email signs the owner in");
         let_shop_in(state, email).await;
         (login_ok(router, email, password).await, tokens[0].clone())
     }
@@ -1104,9 +1119,8 @@ mod live {
                     &pool,
                     &mail,
                     Some(ip.parse().expect("ip")),
-                    "Race Owner",
                     "race.owner@example.com",
-                    "Race Shop",
+                    SETUP_PASSWORD,
                 )
                 .await
             }));
@@ -1451,13 +1465,7 @@ mod live {
         assert_eq!(caps, 1, "no renewal of expired intent");
         // A fresh signup converges onto a new live intent instead.
         clear_cooldowns(&pool).await;
-        let (status, _) = signup(
-            router.clone(),
-            "Stale Owner",
-            "stale.owner@example.com",
-            "Stale Shop 2",
-        )
-        .await;
+        let (status, _) = signup(router.clone(), "stale.owner@example.com").await;
         assert_eq!(status, StatusCode::ACCEPTED);
         let pending: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM kawave_control.signup_intents
@@ -1614,13 +1622,7 @@ mod live {
         let (state, _) = lifecycle_state(&pool, &postgres.url);
         let router = app(state);
 
-        signup(
-            router.clone(),
-            "Horizon Owner",
-            "horizon.owner@example.com",
-            "Horizon Shop",
-        )
-        .await;
+        signup(router.clone(), "horizon.owner@example.com").await;
         // Compress the horizon to 150s, then resend: the fresh cap must be
         // ceilinged by the intent, not the 24h TTL.
         sqlx::query(
@@ -1939,7 +1941,8 @@ mod live {
         .fetch_one(&pool)
         .await
         .expect("sessions intact");
-        assert_eq!(live_sessions, 1, "refused reset revokes nothing");
+        // The email confirmation and the later sign-in each hold one.
+        assert_eq!(live_sessions, 2, "refused reset revokes nothing");
         // Membership loss also fails login (same issuance predicate), so
         // restore eligibility first: then the unchanged password works,
         // proving the refused reset mutated no credential.
@@ -2225,13 +2228,7 @@ mod live {
         )
         .await;
         // Pending account (setup never approved).
-        signup(
-            router.clone(),
-            "Pend Owner",
-            "pend.owner@example.com",
-            "Pend Shop",
-        )
-        .await;
+        signup(router.clone(), "pend.owner@example.com").await;
         clear_cooldowns(&pool).await;
         // Unknown, pending, and eligible addresses share one status.
         for email in [
@@ -2280,13 +2277,7 @@ mod live {
         let pool = postgres.migrated_pool().await;
         let (state, spool) = lifecycle_state(&pool, &postgres.url);
         let router = app(state.clone());
-        let (status, _) = signup(
-            router.clone(),
-            "Deadlock Owner",
-            "deadlock.owner@example.com",
-            "Deadlock Shop",
-        )
-        .await;
+        let (status, _) = signup(router.clone(), "deadlock.owner@example.com").await;
         assert_eq!(status, StatusCode::ACCEPTED);
         drain_lifecycle_once(&state).await.expect("drain");
         let setup_token = spool_tokens(&spool.0)[0].clone();
@@ -2403,13 +2394,7 @@ mod live {
         let pool = postgres.migrated_pool().await;
         let (state, spool) = lifecycle_state(&pool, &postgres.url);
         let router = app(state.clone());
-        let (status, _) = signup(
-            router.clone(),
-            "Stale Owner",
-            "stale2.owner@example.com",
-            "Stale Shop",
-        )
-        .await;
+        let (status, _) = signup(router.clone(), "stale2.owner@example.com").await;
         assert_eq!(status, StatusCode::ACCEPTED);
         drain_lifecycle_once(&state).await.expect("drain");
         let setup_token = spool_tokens(&spool.0)[0].clone();
@@ -2463,7 +2448,7 @@ mod live {
                 json_request(
                     Method::POST,
                     "/api/auth/signup",
-                    serde_json::json!({"name": "Stale Owner", "email": "stale2.owner@example.com", "business_name": "Stale Shop Again"}),
+                    serde_json::json!({"email": "stale2.owner@example.com", "password": SETUP_PASSWORD}),
                     None,
                     true,
                 ),
@@ -2703,13 +2688,7 @@ mod live {
         let pool = postgres.migrated_pool().await;
         let (state, _) = lifecycle_state(&pool, &postgres.url);
         let router = app(state);
-        let (status, _) = signup(
-            router.clone(),
-            "Horizon2 Owner",
-            "horizon2.owner@example.com",
-            "Horizon2 Shop",
-        )
-        .await;
+        let (status, _) = signup(router.clone(), "horizon2.owner@example.com").await;
         assert_eq!(status, StatusCode::ACCEPTED);
         let identity = identity_of(&pool, "horizon2.owner@example.com").await;
         // Compress the horizon to ~4s on the live clock.
@@ -2804,7 +2783,8 @@ mod live {
         .fetch_one(&pool)
         .await
         .expect("hash untouched");
-        assert_eq!(hash.0, "");
+        // Only the unconfirmed signup password is stored.
+        assert!(hash.0.starts_with("$argon2id$"), "{}", hash.0);
         let businesses: i64 = sqlx::query_scalar("SELECT count(*) FROM kawave_control.businesses")
             .fetch_one(&pool)
             .await
@@ -2828,13 +2808,7 @@ mod live {
         let pool = postgres.migrated_pool().await;
         let (state, _) = lifecycle_state(&pool, &postgres.url);
         let router = app(state);
-        let (status, _) = signup(
-            router.clone(),
-            "Rowwait Owner",
-            "rowwait.owner@example.com",
-            "Rowwait Shop",
-        )
-        .await;
+        let (status, _) = signup(router.clone(), "rowwait.owner@example.com").await;
         assert_eq!(status, StatusCode::ACCEPTED);
         let identity = identity_of(&pool, "rowwait.owner@example.com").await;
         // Compress the horizon to ~4s on the live clock.
@@ -2940,7 +2914,8 @@ mod live {
         .fetch_one(&pool)
         .await
         .expect("hash untouched");
-        assert_eq!(hash.0, "");
+        // Only the unconfirmed signup password is stored.
+        assert!(hash.0.starts_with("$argon2id$"), "{}", hash.0);
         let businesses: i64 = sqlx::query_scalar("SELECT count(*) FROM kawave_control.businesses")
             .fetch_one(&pool)
             .await
@@ -2992,7 +2967,8 @@ mod live {
         let unconsumed:bool=sqlx::query_scalar("SELECT consumed_at IS NULL AND revoked_at IS NULL FROM kawave_control.lifecycle_caps WHERE token_hash=$1").bind(crate::auth::session::hash_token(&raw)).fetch_one(&pool).await.unwrap();
         assert!(unconsumed);
         let sessions:i64=sqlx::query_scalar("SELECT count(*) FROM kawave_control.sessions WHERE identity_id=$1 AND revoked_at IS NULL").bind(&identity).fetch_one(&pool).await.unwrap();
-        assert_eq!(sessions, 1);
+        // The email confirmation and the later sign-in each hold one.
+        assert_eq!(sessions, 2);
         sqlx::query("UPDATE kawave_control.businesses SET status='ready' WHERE business_id IN(SELECT business_id FROM kawave_control.memberships WHERE identity_id=$1)").bind(&identity).execute(&pool).await.unwrap();
         assert!(
             crate::auth::lifecycle::confirm_reset(&pool, None, RESET_PASSWORD, &raw)
@@ -3069,9 +3045,8 @@ mod live {
         state: &AppState,
         spool: &PathBuf,
         email: &str,
-        shop: &str,
     ) -> SessionCookies {
-        let (status, _) = signup(router.clone(), "Fixture Owner", email, shop).await;
+        let (status, _) = signup(router.clone(), email).await;
         assert_eq!(status, StatusCode::ACCEPTED);
         drain_lifecycle_once(state).await.expect("drain setup mail");
         let before = spool_tokens(spool);
@@ -3141,7 +3116,6 @@ mod live {
             &state,
             &spool.0,
             "waiting.owner@example.com",
-            "Waiting Shop",
         )
         .await;
 
@@ -3374,14 +3348,8 @@ mod live {
 
         let (state, spool) = shop_access_state(&pool, &postgres.url);
         let router = app(state.clone());
-        let linked = signed_up_owner(
-            router.clone(),
-            &state,
-            &spool.0,
-            "linked.owner@example.com",
-            "Linked Shop",
-        )
-        .await;
+        let linked =
+            signed_up_owner(router.clone(), &state, &spool.0, "linked.owner@example.com").await;
         finish_setup(router.clone(), &linked, "Linked Shop").await;
         drain_lifecycle_once(&state)
             .await
@@ -3456,7 +3424,6 @@ mod live {
             &state,
             &spool.0,
             "command.owner@example.com",
-            "Command Shop",
         )
         .await;
         finish_setup(router.clone(), &commanded, "Command Shop").await;
@@ -3504,14 +3471,8 @@ mod live {
         let (state, spool) = lifecycle_state(&pool, &postgres.url);
         assert!(state.lifecycle.approver_mail().is_none());
         let router = app(state.clone());
-        let cookies = signed_up_owner(
-            router.clone(),
-            &state,
-            &spool.0,
-            "quiet.owner@example.com",
-            "Quiet Shop",
-        )
-        .await;
+        let cookies =
+            signed_up_owner(router.clone(), &state, &spool.0, "quiet.owner@example.com").await;
         finish_setup(router.clone(), &cookies, "Quiet Shop").await;
 
         // No approver: the request is recorded, no code exists and nothing is mailed.

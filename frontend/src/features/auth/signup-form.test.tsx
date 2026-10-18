@@ -5,7 +5,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { googleNavigation, type GoogleResultCode } from "@/lib/google-sign-in"
@@ -32,7 +32,8 @@ function renderSignup(googleResult?: GoogleResultCode) {
 }
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status })
-describe("verified business registration", () => {
+const PASSWORD = "correct horse battery staple"
+describe("email registration", () => {
   it("validates and focuses the first invalid field without requesting registration", async () => {
     const fetch = vi.fn(async () =>
       json({
@@ -45,12 +46,12 @@ describe("verified business registration", () => {
     renderSignup()
     await userEvent
       .setup()
-      .click(await screen.findByRole("button", { name: "Request shop setup" }))
-    expect(screen.getByText("Enter your full name.")).toBeInTheDocument()
-    expect(screen.getByLabelText("Full name")).toHaveFocus()
+      .click(await screen.findByRole("button", { name: "Create account" }))
+    expect(screen.getByText("Enter a valid email address.")).toBeInTheDocument()
+    expect(screen.getByLabelText("Email address")).toHaveFocus()
     expect(fetch).toHaveBeenCalledOnce()
   })
-  it("rejects an Arabic business name over 120 UTF-8 bytes before signup", async () => {
+  it("asks for 15 characters and for the same password twice", async () => {
     const fetch = vi.fn(async (path: string) =>
       String(path).endsWith("/api/auth/signup")
         ? json({ accepted: true }, 202)
@@ -59,37 +60,30 @@ describe("verified business registration", () => {
     vi.stubGlobal("fetch", fetch)
     renderSignup()
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText("Full name"), "Alex Owner")
-    await user.type(screen.getByLabelText("Email address"), "alex@example.test")
-    fireEvent.change(screen.getByLabelText("Shop name"), {
-      target: { value: "م".repeat(61) },
-    })
-    await user.click(screen.getByRole("button", { name: "Request shop setup" }))
+    await user.type(
+      await screen.findByLabelText("Email address"),
+      "alex@example.test"
+    )
+    await user.type(screen.getByLabelText("Password"), "too short")
+    await user.click(screen.getByRole("button", { name: "Create account" }))
     expect(
-      screen.getByText(
-        "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
-      )
+      screen.getByText("Use 15–256 characters without control characters.")
     ).toBeInTheDocument()
+    expect(screen.getByLabelText("Password")).toHaveFocus()
+
+    await user.clear(screen.getByLabelText("Password"))
+    await user.type(screen.getByLabelText("Password"), PASSWORD)
+    await user.type(screen.getByLabelText("Confirm password"), `${PASSWORD}!`)
+    await user.click(screen.getByRole("button", { name: "Create account" }))
+    expect(screen.getByText("Passwords don’t match.")).toBeInTheDocument()
+    expect(screen.getByLabelText("Confirm password")).toHaveFocus()
     expect(
       fetch.mock.calls.some(([path]) =>
         String(path).endsWith("/api/auth/signup")
       )
     ).toBe(false)
-
-    fireEvent.change(screen.getByLabelText("Shop name"), {
-      target: { value: "م".repeat(60) },
-    })
-    await user.click(screen.getByRole("button", { name: "Request shop setup" }))
-    expect(
-      await screen.findByRole("heading", { name: "Check your email" })
-    ).toBeInTheDocument()
-    expect(
-      fetch.mock.calls.some(([path]) =>
-        String(path).endsWith("/api/auth/signup")
-      )
-    ).toBe(true)
   })
-  it("submits only the S1 registration fields without a password or staff cookies", async () => {
+  it("sends the email and password once, then waits for the email link", async () => {
     const fetch = vi.fn(async (path: string) =>
       path.endsWith("lifecycle-status")
         ? json({ signup_open: true })
@@ -98,11 +92,14 @@ describe("verified business registration", () => {
     vi.stubGlobal("fetch", fetch)
     renderSignup()
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText("Full name"), "Alex Owner")
-    await user.type(screen.getByLabelText("Email address"), "alex@example.test")
-    await user.type(screen.getByLabelText("Shop name"), "Example Shop")
-    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Request shop setup" }))
+    await user.type(
+      await screen.findByLabelText("Email address"),
+      "alex@example.test"
+    )
+    await user.type(screen.getByLabelText("Password"), PASSWORD)
+    await user.type(screen.getByLabelText("Confirm password"), PASSWORD)
+    expect(screen.queryByLabelText("Shop name")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Create account" }))
     expect(
       await screen.findByRole("heading", { name: "Check your email" })
     ).toBeInTheDocument()
@@ -113,28 +110,25 @@ describe("verified business registration", () => {
           expect.objectContaining({
             credentials: "omit",
             body: JSON.stringify({
-              name: "Alex Owner",
               email: "alex@example.test",
-              business_name: "Example Shop",
+              password: PASSWORD,
             }),
           }),
         ],
       ])
     )
-    expect(screen.queryByText(/Account created/)).not.toBeInTheDocument()
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
     await user.click(
-      screen.getByRole("button", { name: "Request another setup email" })
+      screen.getByRole("button", { name: "Send the link again" })
     )
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "This request does not sign you in."
+      "The previous link no longer works."
     )
-    expect(screen.queryByText(/delivered/i)).not.toBeInTheDocument()
     expect(
       fetch.mock.calls.filter(([path]) => String(path).endsWith("/resend"))
     ).toHaveLength(1)
   })
-  it("keeps registration closed when the server reports unavailable and never offers staff role selection", async () => {
+  it("keeps registration closed when the server reports unavailable and points staff to their invitation", async () => {
     const fetch = vi.fn(async () =>
       json({
         signup_open: false,
@@ -147,9 +141,11 @@ describe("verified business registration", () => {
     expect(
       await screen.findByText("Registration unavailable")
     ).toBeInTheDocument()
-    const user = userEvent.setup()
-    await user.click(screen.getByRole("tab", { name: "Join a team" }))
-    expect(screen.getByText("Open your invitation email")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Joining a team? Open the invitation email from the shop owner."
+      )
+    ).toBeInTheDocument()
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Invitation code")).not.toBeInTheDocument()
     expect(fetch).toHaveBeenCalledOnce()
@@ -179,16 +175,15 @@ describe("Google business registration", () => {
     return fetch
   }
 
-  it("starts Google signup with only the shop name", async () => {
+  it("starts Google signup without asking anything first", async () => {
     const assign = vi
       .spyOn(googleNavigation, "assign")
       .mockImplementation(() => undefined)
     const fetch = stubSignupApi({ signup_open: true, google_signup_open: true })
     renderSignup()
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText("Shop name"), " Doha Phones ")
     await user.click(
-      screen.getByRole("button", { name: "Continue with Google" })
+      await screen.findByRole("button", { name: "Continue with Google" })
     )
     await waitFor(() =>
       expect(assign).toHaveBeenCalledWith(
@@ -201,28 +196,9 @@ describe("Google business registration", () => {
     expect(start).toHaveLength(1)
     expect(JSON.parse(start[0][1]?.body as string)).toEqual({
       purpose: "sign_up",
-      business_name: "Doha Phones",
     })
     expect(
       fetch.mock.calls.some(([path]) => path.endsWith("/api/auth/signup"))
-    ).toBe(false)
-  })
-
-  it("asks for the shop name before leaving for Google", async () => {
-    const assign = vi
-      .spyOn(googleNavigation, "assign")
-      .mockImplementation(() => undefined)
-    const fetch = stubSignupApi({ signup_open: true, google_signup_open: true })
-    renderSignup()
-    const user = userEvent.setup()
-    await user.click(
-      await screen.findByRole("button", { name: "Continue with Google" })
-    )
-    expect(screen.getByText("Enter your shop name.")).toBeInTheDocument()
-    expect(screen.getByLabelText("Shop name")).toHaveFocus()
-    expect(assign).not.toHaveBeenCalled()
-    expect(
-      fetch.mock.calls.some(([path]) => path.endsWith("/api/auth/google/start"))
     ).toBe(false)
   })
 
@@ -232,11 +208,10 @@ describe("Google business registration", () => {
     expect(
       await screen.findByRole("button", { name: "Continue with Google" })
     ).toBeInTheDocument()
-    expect(screen.getByLabelText("Shop name")).toBeInTheDocument()
-    expect(screen.queryByLabelText("Full name")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Email address")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Request shop setup" })
+      screen.queryByRole("button", { name: "Create account" })
     ).not.toBeInTheDocument()
     expect(screen.queryByText("Registration unavailable")).toBeNull()
   })
@@ -245,7 +220,7 @@ describe("Google business registration", () => {
     stubSignupApi({ signup_open: true, google_signup_open: false })
     renderSignup()
     expect(
-      await screen.findByRole("button", { name: "Request shop setup" })
+      await screen.findByRole("button", { name: "Create account" })
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Continue with Google" })

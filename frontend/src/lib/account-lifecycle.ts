@@ -19,6 +19,8 @@ export type CapabilityInspection = {
   expires_at: string
   role?: "admin" | "accountant" | "cashier"
   password_ready?: boolean
+  /** A setup link whose signup already chose a password; the person re-enters it. */
+  password_chosen?: boolean
   /** How the invited person signs in today; either one means an existing account. */
   sign_in_methods?: { password: boolean; google: boolean }
 }
@@ -27,11 +29,7 @@ export const fetchLifecycleStatus = (signal?: AbortSignal) =>
     anonymous: true,
     signal,
   })
-export const signupAccount = (body: {
-  name: string
-  email: string
-  business_name: string
-}) =>
+export const signupAccount = (body: { email: string; password: string }) =>
   apiRequest<{ accepted: boolean }>("POST", "/api/auth/signup", {
     anonymous: true,
     body,
@@ -87,11 +85,16 @@ export function redeemCredential(
   body: { token: string; password: string; name?: string; existing?: boolean }
 ) {
   if (purpose === "setup")
-    return apiRequest<{ approved: boolean; ready: boolean }>(
-      "POST",
-      "/api/auth/setup/approve",
-      { anonymous: true, body: { token: body.token, password: body.password } }
-    )
+    return apiRequest<{
+      approved: boolean
+      ready: boolean
+      /** The confirmation also signed this browser in. */
+      signed_in?: boolean
+    }>("POST", "/api/auth/setup/approve", {
+      anonymous: true,
+      receivesSession: true,
+      body: { token: body.token, password: body.password },
+    })
   if (purpose === "reset")
     return apiRequest<{ reset: boolean }>("POST", "/api/auth/password/reset", {
       anonymous: true,
