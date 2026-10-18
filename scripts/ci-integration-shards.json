@@ -625,7 +625,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 296.44,
+      "estimated_seconds": 298.296,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -934,12 +934,16 @@
         {
           "name": "live_tests::base_unit_snapshot_serializes_with_first_history_assignment",
           "estimated_seconds": 2.366
+        },
+        {
+          "name": "live_tests_validation::purchase_order_receiving_semantics_upgrade_preserves_immutable_lines",
+          "estimated_seconds": 1.856
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 296.378,
+      "estimated_seconds": 298.522,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1174,10 +1178,6 @@
           "estimated_seconds": 2.821
         },
         {
-          "name": "live_tests_validation::purchase_order_receiving_semantics_upgrade_preserves_immutable_lines",
-          "estimated_seconds": 1.856
-        },
-        {
           "name": "live_tests_validation::stock_location_upgrade_preserves_legacy_quantity_and_device_value",
           "estimated_seconds": 2.562
         },
@@ -1248,6 +1248,10 @@
         {
           "name": "live_tests_invoice_corrections::owner_moves_invoice_date_inside_its_window",
           "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_customer_register::customer_register_filters_sorts_and_pages_on_the_server",
+          "estimated_seconds": 4.0
         }
       ]
     }

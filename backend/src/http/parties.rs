@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
+use crate::domain::customer_register::{
+    CustomerBalance, CustomerRegisterFilter, CustomerRegisterPage, CustomerSort,
+    list_customer_register_page,
+};
 use crate::domain::ledger::{DocumentSummary, list_party_documents};
 use crate::domain::party::{
     ArchivePartyRequest, Party, PartyWrite, archive_party, create_party, get_party, list_parties,
@@ -38,6 +42,81 @@ pub async fn list(
             .map(|party| redact_credit_for_role(party, user.role))
             .collect(),
     ))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CustomerRegisterQuery {
+    /// `active` (default) or `archived`.
+    status: Option<String>,
+    search: Option<String>,
+    /// Comma-separated `overdue`, `owing`, `settled`.
+    balance: Option<String>,
+    entity_type: Option<String>,
+    customer_group_id: Option<String>,
+    /// One customer by id.
+    id: Option<String>,
+    /// `<name|owed|activity|added>_<asc|desc>`; default `name_asc`.
+    sort: Option<String>,
+    offset: Option<i64>,
+    limit: Option<i64>,
+}
+
+/// One page of the Customers register, filtered and ordered by the server.
+pub async fn customer_register(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<CustomerRegisterQuery>,
+) -> Result<Json<CustomerRegisterPage>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    let archived = match query.status.as_deref() {
+        None | Some("active") => false,
+        Some("archived") => true,
+        Some(_) => return Err(AppError::validation("Choose active or archived customers.")),
+    };
+    let balances = query
+        .balance
+        .as_deref()
+        .map(CustomerBalance::parse_list)
+        .transpose()?
+        .unwrap_or_default();
+    let sort = query
+        .sort
+        .as_deref()
+        .map(CustomerSort::parse)
+        .transpose()?
+        .unwrap_or_default();
+    let pool = &__tenant_pool;
+    let mut page = list_customer_register_page(
+        pool,
+        &CustomerRegisterFilter {
+            archived,
+            search: query.search.as_deref(),
+            balances: &balances,
+            entity_type: query
+                .entity_type
+                .as_deref()
+                .filter(|value| !value.is_empty()),
+            customer_group_id: query
+                .customer_group_id
+                .as_deref()
+                .filter(|value| !value.is_empty()),
+            party_id: query.id.as_deref().filter(|value| !value.is_empty()),
+            sort,
+            offset: query.offset.unwrap_or(0),
+            limit: query.limit.unwrap_or(50),
+        },
+    )
+    .await?;
+    page.rows = page
+        .rows
+        .into_iter()
+        .map(|mut row| {
+            row.party = redact_credit_for_role(row.party, user.role);
+            row
+        })
+        .collect();
+    Ok(Json(page))
 }
 
 pub async fn get(

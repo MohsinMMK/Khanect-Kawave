@@ -24,7 +24,10 @@ import type {
   CatalogImportPreview,
   CatalogImportRow,
   CatalogPackVersion,
+  CustomerBalance,
   CustomerGroup,
+  CustomerRegisterPage,
+  CustomerSort,
   CashSessionView,
   DailyReconciliation,
   DeviceView,
@@ -847,6 +850,35 @@ export function fetchParties() {
 
 export function fetchParty(id: string) {
   return apiRequest<Party>("GET", `/api/parties/${id}`)
+}
+
+/** One page of the Customers register, filtered and ordered by the server. */
+export function fetchCustomerRegister(
+  filters: {
+    status?: "active" | "archived"
+    search?: string
+    balance?: readonly CustomerBalance[]
+    entity_type?: PartyEntityType
+    customer_group_id?: string
+    /** One customer by id. */
+    id?: string
+    sort?: CustomerSort
+    offset?: number
+    limit?: number
+  },
+  signal?: AbortSignal
+) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value === undefined) continue
+    const text = Array.isArray(value) ? value.join(",") : String(value)
+    if (text !== "") params.set(key, text)
+  }
+  return apiRequest<CustomerRegisterPage>(
+    "GET",
+    `/api/parties/customers?${params}`,
+    { signal }
+  )
 }
 
 export function createParty(body: {

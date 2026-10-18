@@ -7,6 +7,7 @@ import {
   partyProfileErrors,
   partyProfileFields,
   partyProfilePatch,
+  partySourceLabel,
 } from "@/lib/party-profile"
 import {
   Table,
@@ -173,15 +174,7 @@ function partyListPath(
   return list === "supplier" ? "/suppliers" : "/customers"
 }
 
-function partySourceLabel(source: Party["source_context"]): string {
-  if (source === "sale") return "Sale"
-  if (source === "purchase") return "Purchase"
-  if (source === "trade_in") return "Trade-in"
-  if (source === "import") return "Import"
-  return "Directory"
-}
-
-function PartyRoleBadges({ party }: { party: Party }) {
+export function PartyRoleBadges({ party }: { party: Party }) {
   return (
     <span className="flex flex-wrap gap-2">
       {partyEntityType(party) !== "unknown" ? (
@@ -195,7 +188,7 @@ function PartyRoleBadges({ party }: { party: Party }) {
   )
 }
 
-function PartyStatus({ active }: { active: boolean }) {
+export function PartyStatus({ active }: { active: boolean }) {
   return (
     <span className="inline-flex items-center gap-2 text-sm text-foreground/70">
       <span
@@ -554,7 +547,7 @@ function PartyStatementSection({
  * statement gate so a failed refetch and Retry keeps the same-party queries.
  * Callers key by party id, so a different party resets both drafts.
  */
-function PartyStatementAccounts({
+export function PartyStatementAccounts({
   customerRows,
   supplierRows,
   showCustomerAccount,
@@ -1135,10 +1128,6 @@ const LIST_COPY: Record<
   },
 }
 
-export function CustomersPage() {
-  return <PartyListPage role="customer" />
-}
-
 export function SuppliersPage() {
   return <PartyListPage role="supplier" />
 }
@@ -1441,7 +1430,7 @@ export function PartyDetailView({
   )
 }
 
-function PartyEditSheet({
+export function PartyEditSheet({
   party,
   open,
   onOpenChange,
