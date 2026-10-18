@@ -83,6 +83,7 @@ export function InvoiceDetail({
   partyName,
   shopName,
   defaults,
+  settingsSettled,
   preferenceScope,
   user,
   fulfillment,
@@ -94,6 +95,11 @@ export function InvoiceDetail({
 > & {
   /** Back link to the invoice's register. */
   back: ReactNode
+  /**
+   * Whether business settings have answered. Print / PDF, Email and the paper
+   * style wait for it, so the shop defaults are read before a choice is made.
+   */
+  settingsSettled: boolean
   user: AuthUser | null
   fulfillment: InvoiceFulfillmentState
   /** Opens the reversal review; only called when the action is available. */
@@ -109,11 +115,6 @@ export function InvoiceDetail({
   const [emailOpen, setEmailOpen] = useState(false)
   const [reminderOpen, setReminderOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
-  const [paperTemplate] = useState(
-    () =>
-      initialPrintChoice({ document, defaults, preferenceScope, partyName })
-        .template
-  )
   const role = user?.role ?? null
   const capabilities = user?.capabilities
   const canExport = capabilities?.includes("document_export") ?? false
@@ -227,15 +228,17 @@ export function InvoiceDetail({
         description={phone ? undefined : statusBadges}
         actions={
           <>
-            <InvoicePrint
-              key={`${preferenceScope ?? "unscoped"}:${document.id}:${document.render_document_sha256 ?? "unavailable"}`}
-              document={document}
-              defaults={defaults}
-              partyName={partyName}
-              shopName={shopName}
-              preferenceScope={preferenceScope}
-              pdf={{ canExport, onReload }}
-            />
+            {settingsSettled ? (
+              <InvoicePrint
+                key={`${preferenceScope ?? "unscoped"}:${document.id}:${document.render_document_sha256 ?? "unavailable"}`}
+                document={document}
+                defaults={defaults}
+                partyName={partyName}
+                shopName={shopName}
+                preferenceScope={preferenceScope}
+                pdf={{ canExport, onReload }}
+              />
+            ) : null}
             <Separator orientation="vertical" className="my-2 max-sm:hidden" />
             <DocumentActionsMenu groups={actions} compactOnPhone />
           </>
@@ -283,17 +286,19 @@ export function InvoiceDetail({
         </div>
         {showPaper ? (
           <PaperPreview label="Customer invoice preview">
-            <CustomerInvoice
+            <InlinePaper
+              // The style is read once; settings answering is the one re-read.
+              key={settingsSettled ? "settled" : "waiting"}
               document={document}
               partyName={partyName}
               shopName={shopName}
-              template={paperTemplate}
-              headingLevel={2}
+              defaults={defaults}
+              preferenceScope={preferenceScope}
             />
           </PaperPreview>
         ) : null}
       </div>
-      {canSend ? (
+      {canSend && settingsSettled ? (
         <EmailDocumentDialog
           key={`${document.id}:${document.render_document_sha256 ?? "unavailable"}`}
           document={document}
@@ -321,5 +326,32 @@ export function InvoiceDetail({
         </>
       ) : null}
     </>
+  )
+}
+
+/** Customer paper beside the summary, in the style Print / PDF opens on. */
+function InlinePaper({
+  document,
+  partyName,
+  shopName,
+  defaults,
+  preferenceScope,
+}: Pick<
+  CustomerInvoiceProps,
+  "document" | "partyName" | "shopName" | "defaults" | "preferenceScope"
+>) {
+  const [template] = useState(
+    () =>
+      initialPrintChoice({ document, defaults, preferenceScope, partyName })
+        .template
+  )
+  return (
+    <CustomerInvoice
+      document={document}
+      partyName={partyName}
+      shopName={shopName}
+      template={template}
+      headingLevel={2}
+    />
   )
 }

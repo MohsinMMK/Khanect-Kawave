@@ -232,6 +232,7 @@ function show({
         back={<a href="/invoices">Back to Invoices</a>}
         partyName="Customer today"
         shopName="Shop today"
+        settingsSettled
         user={user}
         fulfillment={fulfillment}
         onReverse={onReverse}

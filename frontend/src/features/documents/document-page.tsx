@@ -308,6 +308,7 @@ export function DocumentPage() {
             partyName={partyName}
             shopName={settings.data?.shop_name}
             defaults={printDefaults}
+            settingsSettled={!settings.isPending}
             preferenceScope={
               user
                 ? `${user.current_business?.business_id ?? "legacy-public"}:${user.id}`
