@@ -293,6 +293,18 @@ describe("SalesInvoice", () => {
     expect(facts).toHaveTextContent("Customer notesDeliver to the back office.")
   })
 
+  it("lists the frozen customer details in the facts, or nothing when none were recorded", async () => {
+    const { unmount } = await renderScreen(frozenInvoice())
+    const facts = screen.getByRole("region", { name: "Invoice facts" })
+    expect(facts).toHaveTextContent("Customer details")
+    expect(facts).toHaveTextContent("Original customer address")
+    expect(facts).toHaveTextContent("+974 4000 0000")
+    expect(facts).toHaveTextContent("customer@original.test")
+    unmount()
+    await renderScreen(invoice())
+    expect(screen.queryByText("Customer details")).not.toBeInTheDocument()
+  })
+
   it("omits the items panel when the paper preview shows the items", async () => {
     await renderScreen(invoice(), false)
     expect(

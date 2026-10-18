@@ -56,6 +56,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { DocumentTotals } from "@/features/sales-documents/document-totals"
+import { partyContact } from "@/features/sales-documents/customer-contact"
 import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
 import { currentPaperPresentation } from "@/features/sales-documents/document-branding"
 import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
@@ -106,6 +107,7 @@ import { fetchTransactionDateReadiness } from "@/lib/transaction-date-api"
 import type { DocumentView } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { cn } from "@/lib/utils"
+import { InvoiceCustomerDetails } from "./invoice-customer-details"
 import { InvoiceDraftClosed } from "./invoice-draft-closed"
 import {
   createdInvoiceDraftHandoffs,
@@ -609,8 +611,8 @@ export function InvoiceEditorPage({
   /* oxlint-enable react/set-state-in-effect */
 
   // The paper stays a calm placeholder until the minimum worth previewing
-  // exists: at least one line, including walk-in invoices.
-  const previewReady = state.lines.length > 0
+  // exists: a chosen customer or at least one line (walk-in invoices too).
+  const previewReady = state.lines.length > 0 || Boolean(customer)
 
   async function openReview() {
     if (!draft || block || busy) return
@@ -930,6 +932,12 @@ export function InvoiceEditorPage({
           </p>
         ) : null}
         {customer ? (
+          <InvoiceCustomerDetails
+            party={customer}
+            canEdit={can(user, "party_write")}
+          />
+        ) : null}
+        {customer ? (
           <InvoiceTermsField
             customerTermsDays={customer.effective_customer_payment_terms_days}
             invoiceDate={businessDate}
@@ -1150,7 +1158,11 @@ export function InvoiceEditorPage({
       <DraftDocumentPaper
         kind="invoice"
         issuerName={settings.data?.shop_name || "Your shop"}
-        customer={customer ? { name: customer.display_name } : null}
+        customer={
+          customer
+            ? { name: customer.display_name, contact: partyContact(customer) }
+            : null
+        }
         lines={invoicePaperRows(state.lines)}
         totals={
           gross && net
@@ -1173,7 +1185,9 @@ export function InvoiceEditorPage({
       <Empty kind="nothing-yet">
         <EmptyHeader>
           <EmptyTitle>No preview yet</EmptyTitle>
-          <EmptyDescription>Add an item to see the invoice.</EmptyDescription>
+          <EmptyDescription>
+            Choose a customer or add an item to see the invoice.
+          </EmptyDescription>
         </EmptyHeader>
       </Empty>
     </div>

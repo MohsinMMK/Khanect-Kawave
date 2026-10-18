@@ -3,10 +3,15 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
+  Building03Icon,
   Calendar03Icon,
+  Call02Icon,
   Clock01Icon,
+  Contact01Icon,
   Copy01Icon,
   LinkSquare02Icon,
+  Location01Icon,
+  Mail01Icon,
   Money01Icon,
   Tag01Icon,
   UserIcon,
@@ -31,8 +36,18 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { documentBalancesQueryKey } from "@/features/documents/document-query-keys"
+import { InvoicePrint } from "@/features/documents/invoice-print"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
-import { fetchDocument, fetchInvoiceDateWindow, fetchParties } from "@/lib/api"
+import {
+  customerContactFacts,
+  type CustomerContactFactKey,
+} from "@/features/sales-documents/customer-contact"
+import {
+  fetchDocument,
+  fetchInvoiceDateWindow,
+  fetchParties,
+  fetchSettings,
+} from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import type { DocumentActionGroup } from "@/lib/document-actions"
 import { fetchDocumentBalances } from "@/lib/document-balances"
@@ -427,6 +442,22 @@ function PanelBody({
             <bdi dir="auto">{customer}</bdi>
           )}
         </Fact>
+        {editing.has("customer")
+          ? null
+          : customerContactFacts(render?.customer).map((fact) => (
+              <Fact
+                key={fact.key}
+                icon={contactIcons[fact.key]}
+                label={fact.label}
+              >
+                <span
+                  className="whitespace-pre-line"
+                  dir={fact.ltr ? "ltr" : "auto"}
+                >
+                  {fact.value}
+                </span>
+              </Fact>
+            ))}
         <Fact icon={Calendar03Icon} label="Date">
           {draft && editing.has("date") ? (
             <InvoiceDateEdit
@@ -635,6 +666,15 @@ function IconAction({
   )
 }
 
+/** The frozen customer contact printed on the invoice, under Customer. */
+const contactIcons: Record<CustomerContactFactKey, typeof UserIcon> = {
+  legal_name: Building03Icon,
+  contact: Contact01Icon,
+  address: Location01Icon,
+  phone: Call02Icon,
+  email: Mail01Icon,
+}
+
 function Fact({
   icon,
   label,
@@ -713,6 +753,7 @@ function PanelFooter({
   const { user } = useAuth()
   const document = usePanelDocument(documentId)
   const payment = usePanelPayment(documentId, row, document.data)
+  const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
   const [reminderOpen, setReminderOpen] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   if (correction.draft && document.data) {
@@ -751,8 +792,42 @@ function PanelFooter({
     owed &&
     can(user, "delivery_request") &&
     Boolean(document.data?.render_document)
+  const view = document.data
+  // As on the invoice page: business defaults and the staff member's saved
+  // print choice, offered once settings answer so a late answer never
+  // replaces a choice already made.
+  const printable =
+    view && Array.isArray(view.lines) && Array.isArray(view.settlements)
+      ? view
+      : null
+  const printDefaults =
+    settings.data?.document_template_default &&
+    settings.data.document_paper_default
+      ? {
+          template: settings.data.document_template_default,
+          paper: settings.data.document_paper_default,
+        }
+      : undefined
+  const preferenceScope = user
+    ? `${user.current_business?.business_id ?? "legacy-public"}:${user.id}`
+    : undefined
   return (
     <div className="flex w-full flex-wrap items-center justify-end gap-2">
+      {printable && !settings.isPending ? (
+        <InvoicePrint
+          key={printable.id}
+          trigger="footer"
+          document={printable}
+          partyName={row?.party_name ?? undefined}
+          shopName={settings.data?.shop_name || undefined}
+          defaults={printDefaults}
+          preferenceScope={preferenceScope}
+          pdf={{
+            canExport: user?.capabilities?.includes("document_export") ?? false,
+            onReload: () => document.refetch({ throwOnError: true }),
+          }}
+        />
+      ) : null}
       {canRemind && document.data ? (
         <>
           <Button
