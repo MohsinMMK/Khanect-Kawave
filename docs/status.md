@@ -72,6 +72,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | O14 | Remove duplicate Home tiles |
 | O15 | Alt shortcuts from the Sell scan field |
 | O16 | Landing page pricing and customer quotes: add them once the owner has real prices and real, consented quotes (left out of the 16 Oct page) |
+| O18 | Per-invoice customer details (Meteroid-style): edit the printed address, phone or email for one invoice without changing the customer profile; needs a draft field, posting and snapshot change |
 | M1 | Whether a validation rejection of an exact uncertain Money retry may release the Money lock (kept locked today by design) |
 
 ### Follow-ups

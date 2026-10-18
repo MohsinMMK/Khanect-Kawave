@@ -8,6 +8,8 @@ import { invoiceDueText } from "@/features/invoices/invoice-terms"
 import { moneyEqual, moneyPositive, sumMoney } from "@/lib/money"
 import { documentDateFacts } from "@/lib/render-document-dates"
 import { staffLabel } from "@/lib/staff-labels"
+import { customerContactFacts } from "@/features/sales-documents/customer-contact"
+import { PaperContactLines } from "@/features/sales-documents/paper-parts"
 import { InvoiceItems, type CustomerInvoiceProps } from "./customer-invoice"
 import {
   invoiceCustomerLabel,
@@ -66,6 +68,7 @@ export function SalesInvoice({
     document.journal_lines.length > 0 ||
     document.lines.some((line) => line.unit_cost !== null)
   const presentation = document.render_document?.presentation
+  const customerContact = document.render_document?.customer ?? null
   // Only draw a composition when these posted facts reconcile; never suggest a live balance.
   const showComposition =
     moneyPositive(totals.total) &&
@@ -88,6 +91,11 @@ export function SalesInvoice({
               {invoiceIdentityNote(document)}
             </span>
           </Fact>
+          {customerContactFacts(customerContact).length > 0 ? (
+            <Fact label="Customer details" wide>
+              <PaperContactLines contact={customerContact} />
+            </Fact>
+          ) : null}
           <Fact label="Due date and terms">
             {invoiceDueText(document.render_document?.terms)}
             {balanceSummary ? (

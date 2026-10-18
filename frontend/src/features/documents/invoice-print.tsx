@@ -28,6 +28,9 @@ import {
   useDocumentPdfDownload,
   type DocumentPdfDownload,
 } from "./use-document-pdf-download"
+// The dialog, paper and hidden print copy are styled here; pages such as the
+// invoice register open this dialog without rendering a SalesInvoice.
+import "./sales-invoice.css"
 
 const paperLabels: Record<InvoicePaper, string> = {
   a4: "A4 · 210 × 297 mm",
@@ -41,27 +44,41 @@ export type InvoicePrintPdf = {
   onReload: () => Promise<unknown>
 }
 
+/**
+ * Where the trigger sits: a page header (icon only on phones) or a sheet
+ * footer beside other default-size actions (always labelled).
+ */
+export type InvoicePrintTrigger = "header" | "footer"
+
 export type InvoicePrintProps = CustomerInvoiceProps & {
   /** Adds "Download PDF" using the same template and paper. */
   pdf?: InvoicePrintPdf
+  trigger?: InvoicePrintTrigger
 }
 
 /**
  * The single Print / PDF dialog: one template and paper choice drives the
  * preview, browser printing and (when permitted) the verified server PDF.
  */
-export function InvoicePrint({ pdf, ...props }: InvoicePrintProps) {
+export function InvoicePrint({
+  pdf,
+  trigger = "header",
+  ...props
+}: InvoicePrintProps) {
   return pdf ? (
-    <InvoicePrintWithPdf {...props} pdf={pdf} />
+    <InvoicePrintWithPdf {...props} pdf={pdf} trigger={trigger} />
   ) : (
-    <InvoicePrintDialog {...props} />
+    <InvoicePrintDialog {...props} trigger={trigger} />
   )
 }
 
 function InvoicePrintWithPdf({
   pdf,
   ...props
-}: CustomerInvoiceProps & { pdf: InvoicePrintPdf }) {
+}: CustomerInvoiceProps & {
+  pdf: InvoicePrintPdf
+  trigger: InvoicePrintTrigger
+}) {
   // Owned outside the dialog content so an uncertain request survives closing.
   const download = useDocumentPdfDownload(props.document, pdf.onReload)
   return (
@@ -80,10 +97,12 @@ function InvoicePrintWithPdf({
 function InvoicePrintDialog({
   pdfDownload,
   pdfUnavailableReason,
+  trigger,
   ...props
 }: CustomerInvoiceProps & {
   pdfDownload?: DocumentPdfDownload
   pdfUnavailableReason?: string
+  trigger: InvoicePrintTrigger
 }) {
   const [initial] = useState(() => initialPrintChoice(props))
   const [paper, setPaper] = useState<InvoicePaper>(initial.paper)
@@ -142,11 +161,21 @@ function InvoicePrintDialog({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger
           render={
-            <Button type="button" variant="outline" size="header-action" />
+            <Button
+              type="button"
+              variant="outline"
+              size={trigger === "header" ? "header-action" : "default"}
+            />
           }
         >
-          <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
-          <span className="max-sm:sr-only">Print / PDF</span>
+          <HugeiconsIcon
+            icon={PrinterIcon}
+            aria-hidden="true"
+            data-icon={trigger === "footer" ? "inline-start" : undefined}
+          />
+          <span className={trigger === "header" ? "max-sm:sr-only" : undefined}>
+            Print / PDF
+          </span>
         </DialogTrigger>
         <DialogContent variant="print-preview" showCloseButton={false}>
           <DialogHeader>

@@ -7,6 +7,7 @@
 import type { ReactNode } from "react"
 import { MoneyText } from "@/components/money-text"
 import { moneyEqual } from "@/lib/money"
+import type { CustomerContact } from "./customer-contact"
 
 /** Level of the issuer heading; section headings sit one level below it. */
 export type PaperHeadingLevel = 1 | 2 | 3
@@ -85,6 +86,38 @@ export function PaperMeta({
         <strong dir="auto">{customerName}</strong>
       </div>
       {children}
+    </div>
+  )
+}
+
+/**
+ * A party's printed contact lines (legal name, contact, address, phone,
+ * email), as frozen on a posted document or expected on a draft.
+ */
+export function PaperContactLines({
+  contact,
+}: {
+  contact: CustomerContact | null
+}) {
+  if (!contact) return null
+  return (
+    <div>
+      {contact.legal_name ? (
+        <p dir="auto">Legal name: {contact.legal_name}</p>
+      ) : null}
+      {contact.contact_name ? (
+        <p dir="auto">
+          {contact.entity_type === "company" ? "Contact person" : "Contact"}:{" "}
+          {contact.contact_name}
+        </p>
+      ) : null}
+      {contact.address ? (
+        <p dir="auto" className="whitespace-pre-line">
+          {contact.address}
+        </p>
+      ) : null}
+      {contact.phone ? <p dir="auto">{contact.phone}</p> : null}
+      {contact.email ? <p dir="auto">{contact.email}</p> : null}
     </div>
   )
 }

@@ -1,8 +1,10 @@
 import { displayQuantity } from "./display-quantity"
 
 import { formatDueDate } from "@/features/invoices/invoice-terms"
+import { customerContactFacts, type CustomerContact } from "./customer-contact"
 import type { PaperPresentation } from "./document-branding"
 import {
+  PaperContactLines,
   PaperHeader,
   PaperHeading,
   PaperItemsTable,
@@ -61,8 +63,11 @@ export function DraftDocumentPaper({
 }: {
   kind: DraftDocumentKind
   issuerName: string
-  /** Selected customer, or null for a walk-in sale. */
-  customer: { name: string } | null
+  /**
+   * Selected customer, or null for a walk-in sale. `contact` holds the
+   * profile facts that print under Customer contact, as posting freezes them.
+   */
+  customer: { name: string; contact?: CustomerContact | null } | null
   lines: readonly PaperItemRow[]
   /** Null while any line amount is incomplete. */
   totals: DraftDocumentTotals | null
@@ -106,6 +111,7 @@ export function DraftDocumentPaper({
   const hasDays = expectedTermsDays !== null && expectedTermsDays !== undefined
   const dueText = formatDueDate(expectedDueOn)
   const hasTerms = hasDays || Boolean(dueText)
+  const hasContact = customerContactFacts(customer?.contact).length > 0
   const frozenAt = kind === "invoice" ? "invoice is saved" : "quote is sent"
   return (
     <article
@@ -144,11 +150,17 @@ export function DraftDocumentPaper({
           <PaperMetaFact label={text.numberLabel} value={text.numberNote} />
         )}
       </PaperMeta>
-      {trimmedReference || hasTerms ? (
+      {hasContact || trimmedReference || hasTerms ? (
         <section
           className="invoice-paper-meta invoice-paper-details"
           aria-label="Draft details"
         >
+          {hasContact ? (
+            <div>
+              <strong>Customer contact</strong>
+              <PaperContactLines contact={customer?.contact ?? null} />
+            </div>
+          ) : null}
           {trimmedReference ? (
             <div>
               <strong>Customer order number</strong>

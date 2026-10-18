@@ -7,10 +7,11 @@ import {
   invoiceIdentityNote,
   invoiceRecordedAccount,
 } from "./invoice-labels"
-import type { DocumentTemplate, DocumentIdentity } from "@/lib/render-document"
+import type { DocumentTemplate } from "@/lib/render-document"
 
 import { MoneyText } from "@/components/money-text"
 import {
+  PaperContactLines,
   PaperDateFacts,
   PaperHeader,
   PaperHeading,
@@ -202,30 +203,6 @@ export function CustomerInvoice({
   )
 }
 
-function IdentityContact({ identity }: { identity: DocumentIdentity | null }) {
-  if (!identity) return null
-  return (
-    <div>
-      {identity.legal_name ? (
-        <p dir="auto">Legal name: {identity.legal_name}</p>
-      ) : null}
-      {identity.contact_name ? (
-        <p dir="auto">
-          {identity.entity_type === "company" ? "Contact person" : "Contact"}:{" "}
-          {identity.contact_name}
-        </p>
-      ) : null}
-      {identity.address ? (
-        <p dir="auto" className="whitespace-pre-line">
-          {identity.address}
-        </p>
-      ) : null}
-      {identity.phone ? <p dir="auto">{identity.phone}</p> : null}
-      {identity.email ? <p dir="auto">{identity.email}</p> : null}
-    </div>
-  )
-}
-
 /**
  * Simple receipt opt-in frozen with the sale: the customer's own reference
  * and notes only (never accepted-offer or terms facts), as on the PDF.
@@ -269,12 +246,12 @@ function InvoiceSnapshotDetails({ document }: { document: DocumentView }) {
     >
       <div>
         <strong>Shop contact</strong>
-        <IdentityContact identity={snapshot.issuer} />
+        <PaperContactLines contact={snapshot.issuer} />
       </div>
       {snapshot.customer ? (
         <div>
           <strong>Customer contact</strong>
-          <IdentityContact identity={snapshot.customer} />
+          <PaperContactLines contact={snapshot.customer} />
         </div>
       ) : null}
       {hasTerms ? (

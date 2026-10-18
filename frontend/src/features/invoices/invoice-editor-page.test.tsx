@@ -73,6 +73,11 @@ const customers = [
     is_supplier: false,
     is_active: true,
     effective_customer_payment_terms_days: 30,
+    entity_type: "company",
+    contact_name: "Maya Haddad",
+    address: "Shop 4, Salwa Road\nDoha",
+    phone: "+974 5555 1234",
+    email: null,
   },
 ]
 
@@ -1258,6 +1263,36 @@ describe("InvoiceEditorPage quick wins", () => {
     })
   })
 
+  it("shows the chosen customer's printed details and previews them before any item", async () => {
+    const store = draftStore()
+    const calls = stubApi((call) => store.handle(call))
+    const user = userEvent.setup()
+    renderInvoices("/invoices/new?customer=customer-1")
+    const details = await screen.findByRole("region", {
+      name: "Customer details",
+    })
+    expect(within(details).getByText("Contact person")).toBeInTheDocument()
+    expect(within(details).getByText("Maya Haddad")).toBeInTheDocument()
+    expect(within(details).getByText(/Shop 4, Salwa Road/)).toBeInTheDocument()
+    expect(within(details).getByText("+974 5555 1234")).toBeInTheDocument()
+    expect(within(details).queryByText("Email")).toBeNull()
+    expect(
+      within(details).getByRole("link", { name: /customer$/ })
+    ).toHaveAttribute("href", "/parties/customer-1?from=customer")
+
+    // A customer alone is worth previewing: the paper shows their contact.
+    await user.click(screen.getByRole("tab", { name: "Preview" }))
+    const paper = await screen.findByRole("article", {
+      name: "Draft invoice preview",
+    })
+    expect(within(paper).getByText("Maya Stores")).toBeInTheDocument()
+    expect(
+      within(paper).getByText("Contact person: Maya Haddad")
+    ).toBeInTheDocument()
+    expect(within(paper).getByText("+974 5555 1234")).toBeInTheDocument()
+    expect(draftWrites(calls, "POST")).toHaveLength(0)
+  })
+
   it("starts a new invoice with the default notes from settings, without saving or asking before leaving", async () => {
     const store = draftStore()
     const calls = stubApi((call) =>
@@ -1282,7 +1317,9 @@ describe("InvoiceEditorPage quick wins", () => {
     expect(notes).toHaveValue("Thank you for shopping with us.")
     await user.click(screen.getByRole("tab", { name: "Preview" }))
     expect(
-      await screen.findByText("Add an item to see the invoice.")
+      await screen.findByText(
+        "Choose a customer or add an item to see the invoice."
+      )
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("article", { name: "Draft invoice preview" })

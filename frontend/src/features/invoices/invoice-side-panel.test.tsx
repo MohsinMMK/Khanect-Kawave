@@ -433,3 +433,56 @@ describe("InvoiceSidePanel owner edit", () => {
     expect(toasts.success).not.toHaveBeenCalled()
   })
 })
+
+describe("InvoiceSidePanel customer and print", () => {
+  it("shows the printed customer details and offers Print / PDF", async () => {
+    const withContact: DocumentView = {
+      ...invoice,
+      render_document: {
+        ...render1,
+        customer: {
+          entity_type: "company",
+          name: "Maya Stores",
+          legal_name: "Maya Stores W.L.L.",
+          contact_name: "Maya Haddad",
+          address: "Shop 4, Salwa Road\nDoha",
+          phone: "+974 5555 1234",
+          email: "accounts@maya.qa",
+        },
+      },
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) =>
+        String(input).endsWith("/api/documents/sale-1")
+          ? json(withContact)
+          : json({ shop_name: "Kawave shop" })
+      )
+    )
+    showPanel(accountant)
+    const shown = await panel()
+    expect(
+      await within(shown).findByText("Maya Stores W.L.L.")
+    ).toBeInTheDocument()
+    expect(within(shown).getByText("Contact person")).toBeInTheDocument()
+    expect(within(shown).getByText("Maya Haddad")).toBeInTheDocument()
+    expect(within(shown).getByText(/Shop 4, Salwa Road/)).toBeInTheDocument()
+    expect(within(shown).getByText("+974 5555 1234")).toHaveAttribute(
+      "dir",
+      "ltr"
+    )
+    expect(within(shown).getByText("accounts@maya.qa")).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: "Print / PDF" })
+    ).toBeInTheDocument()
+  })
+
+  it("leaves out blank customer details", async () => {
+    stubApi()
+    showPanel(accountant)
+    const shown = await panel()
+    await within(shown).findByText("Thank you")
+    expect(within(shown).queryByText("Address")).toBeNull()
+    expect(within(shown).queryByText("Phone")).toBeNull()
+  })
+})
