@@ -116,6 +116,9 @@ export function useDuplicateQuote() {
       void queryClient.invalidateQueries({
         queryKey: businessQueryKey(["sales-work", "pages"]),
       })
+      void queryClient.invalidateQueries({
+        queryKey: businessQueryKey(["sales-work", "summary"]),
+      })
       const omitted = omittedDevicesMessage(current.omittedDevices)
       toast.success(`New draft ${created.work_number} from ${current.label}`, {
         description: omitted

@@ -369,6 +369,7 @@ pub(crate) fn router_with_document_dependencies(
             get(sales_work::list).post(sales_work::create),
         )
         .route("/api/sales-work/page", get(sales_work::page))
+        .route("/api/sales-work/summary", get(sales_work::totals))
         .route(
             "/api/sales-work/{id}",
             get(sales_work::get).put(sales_work::update),

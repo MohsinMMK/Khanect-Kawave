@@ -103,10 +103,14 @@ export function salesWorkStatusVariant(
  */
 export function quoteStatusPresentation(
   status: SalesWorkStatus,
-  revisionState?: QuoteRevisionState | null
+  revisionState?: QuoteRevisionState | null,
+  /** A sent quote whose validity ended while waiting on the customer. */
+  expired = false
 ): StatusPresentation {
   if (status === "issued" && revisionState === "declined")
     return { label: "Declined", variant: "warning" }
+  if (status === "issued" && expired)
+    return { label: "Expired", variant: "warning" }
   return {
     label: salesWorkStatusLabel(status),
     variant: salesWorkStatusVariant(status),

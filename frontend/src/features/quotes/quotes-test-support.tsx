@@ -31,7 +31,7 @@ export function json(data: unknown, status = 200) {
 }
 
 export function page(items: unknown[], nextCursor: string | null = null) {
-  return json({ items, next_cursor: nextCursor })
+  return json({ items, next_cursor: nextCursor, has_more: nextCursor !== null })
 }
 
 export function deferredResponse() {
@@ -110,7 +110,9 @@ export function summaryOf(item: SalesWorkItem): SalesWorkSummary {
     party_name: item.party_name,
     total: item.total,
     line_count: item.lines.length,
+    created_at: item.created_at,
     updated_at: item.updated_at,
+    expires_at: null,
   }
 }
 

@@ -1,54 +1,56 @@
-import type { SalesWorkKind, SalesWorkStatus } from "@/lib/types"
+import type {
+  SalesWorkKind,
+  SalesWorkStage,
+  SalesWorkSummary,
+} from "@/lib/types"
 
-export type PlanningView = "table" | "board"
-export type StageFilter =
-  | "all"
-  | "draft"
-  | "issued"
-  | "accepted"
-  | "partially_fulfilled"
-  | "closed"
-  | "cancelled"
+/**
+ * Stage filter values in the URL. `closed` keeps its value for saved links
+ * and now holds only invoiced records; `declined` and `expired` are sent
+ * quotes the customer turned down or let lapse.
+ */
+export const QUOTE_STAGE_VALUES = [
+  "draft",
+  "issued",
+  "declined",
+  "expired",
+  "accepted",
+  "partially_fulfilled",
+  "closed",
+  "cancelled",
+] as const
+export type QuoteStage = (typeof QUOTE_STAGE_VALUES)[number]
 
-/** Board columns in order; each stage's label and the statuses it holds. */
+/** Stage label and the server stage it asks for. */
 export const QUOTE_STAGES: readonly {
-  value: Exclude<StageFilter, "all">
+  value: QuoteStage
   label: string
-  statuses: SalesWorkStatus[]
+  server: SalesWorkStage
 }[] = [
-  { value: "draft", label: "Draft", statuses: ["draft"] },
-  { value: "issued", label: "Sent", statuses: ["issued"] },
-  {
-    value: "accepted",
-    label: "Accepted",
-    statuses: ["accepted"],
-  },
+  { value: "draft", label: "Draft", server: "draft" },
+  { value: "issued", label: "Sent", server: "issued" },
+  { value: "declined", label: "Declined", server: "declined" },
+  { value: "expired", label: "Expired", server: "expired" },
+  { value: "accepted", label: "Accepted", server: "accepted" },
   {
     value: "partially_fulfilled",
     label: "Partly invoiced",
-    statuses: ["partially_fulfilled"],
+    server: "partially_fulfilled",
   },
-  // "closed" keeps its URL value for saved links; it now holds only
-  // invoiced records, and cancelled records get their own stage.
-  {
-    value: "closed",
-    label: "Invoiced",
-    statuses: ["fulfilled"],
-  },
-  {
-    value: "cancelled",
-    label: "Cancelled",
-    statuses: ["cancelled"],
-  },
+  { value: "closed", label: "Invoiced", server: "fulfilled" },
+  { value: "cancelled", label: "Cancelled", server: "cancelled" },
 ]
 
-/** Stage choices for the page header's Filters; "all" is the cleared state. */
-export const STAGE_OPTIONS: readonly {
-  value: Exclude<StageFilter, "all">
-  label: string
-}[] = QUOTE_STAGES.map(({ value, label }) => ({ value, label }))
+/** Board columns in order: one per lifecycle state. */
+export const QUOTE_BOARD_STAGES = QUOTE_STAGES.filter(
+  (stage) => stage.value !== "declined" && stage.value !== "expired"
+)
 
-/** Type choices for the page header's Filters; "all" is the cleared state. */
+/** Stage choices for the page header's Filter; "all" is the cleared state. */
+export const STAGE_OPTIONS: readonly { value: QuoteStage; label: string }[] =
+  QUOTE_STAGES.map(({ value, label }) => ({ value, label }))
+
+/** Type choices for the page header's Filter; "all" is the cleared state. */
 export const TYPE_OPTIONS: readonly { value: SalesWorkKind; label: string }[] =
   [
     { value: "held_cart", label: "Held sales" },
@@ -56,11 +58,37 @@ export const TYPE_OPTIONS: readonly { value: SalesWorkKind; label: string }[] =
     { value: "sales_order", label: "Sales orders" },
   ]
 
-export function stageMatches(
-  status: SalesWorkStatus,
-  stage: StageFilter
+export function quoteStageDefinition(stage: QuoteStage) {
+  return QUOTE_STAGES.find((item) => item.value === stage) ?? QUOTE_STAGES[0]
+}
+
+export function salesWorkPartyName(row: Pick<SalesWorkSummary, "party_name">) {
+  return row.party_name ?? "Walk-in customer"
+}
+
+/**
+ * True when a sent quote is still waiting on the customer but its validity
+ * has ended. Accepting it needs a new revision first (docs/specs/quotes.md).
+ */
+export function quoteExpired(
+  row: Pick<SalesWorkSummary, "status" | "quote_state" | "expires_at">,
+  now: Date = new Date()
 ): boolean {
-  if (stage === "all") return true
-  if (stage === "closed") return status === "fulfilled"
-  return status === stage
+  return (
+    row.status === "issued" &&
+    row.quote_state === "pending" &&
+    row.expires_at !== null &&
+    new Date(row.expires_at).getTime() <= now.getTime()
+  )
+}
+
+/** Qatar calendar day of an instant, such as "18 Oct 2026"; "—" when absent. */
+export function formatQuoteDay(instant: string | null | undefined): string {
+  if (!instant || !Number.isFinite(Date.parse(instant))) return "—"
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Qatar",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(instant))
 }

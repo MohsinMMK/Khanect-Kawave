@@ -49,6 +49,9 @@ import type {
   PurchaseOrderSummary,
   SalesWorkSummary,
   SalesWorkPage,
+  SalesWorkSort,
+  SalesWorkStage,
+  SalesWorkTotals,
   TransferSummary,
   JournalView,
   LocalReadiness,
@@ -340,12 +343,19 @@ export function fetchSalesWork() {
   return apiRequest<SalesWorkSummary[]>("GET", "/api/sales-work")
 }
 
+/**
+ * One page of quotes, sales orders and held sales. Without `sort` or
+ * `offset` it pages by `cursor` (newest change first); with either it pages
+ * by `offset` in the chosen server order. The two cannot be mixed.
+ */
 export function fetchSalesWorkPage(
   params: {
     search?: string
     kind?: string
-    stage?: string
+    stage?: SalesWorkStage
     cursor?: string | null
+    sort?: SalesWorkSort
+    offset?: number
     limit?: number
   },
   signal?: AbortSignal
@@ -355,11 +365,29 @@ export function fetchSalesWorkPage(
   if (params.kind) search.set("kind", params.kind)
   if (params.stage) search.set("stage", params.stage)
   if (params.cursor) search.set("cursor", params.cursor)
+  if (params.sort) search.set("sort", params.sort)
+  if (params.offset !== undefined) search.set("offset", String(params.offset))
   if (params.limit) search.set("limit", String(params.limit))
   const query = search.toString()
   return apiRequest<SalesWorkPage>(
     "GET",
     `/api/sales-work/page${query ? `?${query}` : ""}`,
+    { signal }
+  )
+}
+
+/** Stage counts and totals for the Quotes register's search and type. */
+export function fetchSalesWorkSummary(
+  params: { search?: string; kind?: string },
+  signal?: AbortSignal
+) {
+  const search = new URLSearchParams()
+  if (params.search) search.set("search", params.search)
+  if (params.kind) search.set("kind", params.kind)
+  const query = search.toString()
+  return apiRequest<SalesWorkTotals>(
+    "GET",
+    `/api/sales-work/summary${query ? `?${query}` : ""}`,
     { signal }
   )
 }

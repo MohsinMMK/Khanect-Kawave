@@ -796,10 +796,14 @@ pub struct SalesWorkSummary {
     pub party_name: Option<String>,
     pub total: String,
     pub line_count: i64,
+    pub created_at: String,
     pub updated_at: String,
     /// State of the current frozen quotation revision (`pending`, `accepted`,
     /// `declined`, ...); `None` when no revision is current.
     pub quote_state: Option<String>,
+    /// Validity end of the current frozen quotation revision; `None` when no
+    /// revision is current.
+    pub expires_at: Option<String>,
 }
 
 pub async fn list_sales_work(pool: &PgPool) -> Result<Vec<SalesWorkSummary>, AppError> {
@@ -811,9 +815,170 @@ pub async fn list_sales_work(pool: &PgPool) -> Result<Vec<SalesWorkSummary>, App
 #[derive(Debug, Serialize)]
 pub struct SalesWorkPage {
     pub items: Vec<SalesWorkSummary>,
+    /// Set only for the default newest-change order paged by cursor.
     pub next_cursor: Option<String>,
+    pub has_more: bool,
 }
 
+/// Columns a sales-work page can be ordered by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SalesWorkSortKey {
+    /// Last change (`updated_at`), the default order.
+    Date,
+    /// Validity end of the current quote revision; rows without one last.
+    Expires,
+    Total,
+    /// Customer name, `Walk-in customer` when there is none.
+    Customer,
+    Number,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SalesWorkSort {
+    pub key: SalesWorkSortKey,
+    pub ascending: bool,
+}
+
+impl SalesWorkSort {
+    /// Parses `<key>_<asc|desc>`, for example `expires_asc` or `total_desc`.
+    pub fn parse(value: &str) -> Result<Self, AppError> {
+        let invalid = || AppError::validation("Choose a valid sort order.");
+        let (key, direction) = value.rsplit_once('_').ok_or_else(invalid)?;
+        let key = match key {
+            "date" => SalesWorkSortKey::Date,
+            "expires" => SalesWorkSortKey::Expires,
+            "total" => SalesWorkSortKey::Total,
+            "customer" => SalesWorkSortKey::Customer,
+            "number" => SalesWorkSortKey::Number,
+            _ => return Err(invalid()),
+        };
+        let ascending = match direction {
+            "asc" => true,
+            "desc" => false,
+            _ => return Err(invalid()),
+        };
+        Ok(Self { key, ascending })
+    }
+    fn sql_key(self) -> &'static str {
+        match self.key {
+            SalesWorkSortKey::Date => "date",
+            SalesWorkSortKey::Expires => "expires",
+            SalesWorkSortKey::Total => "total",
+            SalesWorkSortKey::Customer => "customer",
+            SalesWorkSortKey::Number => "number",
+        }
+    }
+}
+
+/// Filters shared by sales-work pages and totals.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SalesWorkFilter<'a> {
+    pub search: Option<&'a str>,
+    pub kind: Option<&'a str>,
+    /// `draft`, `issued`, `accepted`, `partially_fulfilled`, `fulfilled`,
+    /// `cancelled`, or `closed` (fulfilled or cancelled).
+    pub stage: Option<&'a str>,
+}
+
+impl<'a> SalesWorkFilter<'a> {
+    fn validated(self) -> Result<Self, AppError> {
+        if self
+            .kind
+            .is_some_and(|value| !matches!(value, "held_cart" | "quotation" | "sales_order"))
+        {
+            return Err(AppError::validation(
+                "This kind of sale or order is not recognised.",
+            ));
+        }
+        if self.stage.is_some_and(|value| {
+            !matches!(
+                value,
+                "draft"
+                    | "issued"
+                    | "accepted"
+                    | "partially_fulfilled"
+                    | "fulfilled"
+                    | "cancelled"
+                    | "closed"
+                    | "declined"
+                    | "expired"
+            )
+        }) {
+            return Err(AppError::validation("This stage is not recognised."));
+        }
+        let search = self.search.map(str::trim).filter(|value| !value.is_empty());
+        if search.is_some_and(|value| value.chars().count() > 200) {
+            return Err(AppError::validation("The search is too long."));
+        }
+        Ok(Self { search, ..self })
+    }
+}
+
+/// One row per work item with its total, as a SQL literal for `concat!`;
+/// binds `$1` kind, `$2` stage and `$3` search.
+macro_rules! sales_work_rows_sql {
+    () => {
+        "
+    SELECT swi.id, swi.work_number, swi.kind, swi.status, swi.version,
+           swi.party_id, p.display_name AS party_name, swi.created_at, swi.updated_at,
+           qr.state AS quote_state, qr.expires_at,
+           COUNT(swl.id) AS line_count,
+           COALESCE(SUM(COALESCE(swl.net_entitlement, swl.line_amount, ROUND(swl.quantity * swl.unit_price, 2))), 0) AS total
+    FROM sales_work_items swi
+    LEFT JOIN parties p ON p.id = swi.party_id
+    LEFT JOIN sales_work_lines swl ON swl.work_item_id = swi.id
+    LEFT JOIN quote_revisions qr ON qr.id = swi.quote_revision_id
+    WHERE ($1::text IS NULL OR swi.kind = $1)
+      AND ($2::text IS NULL OR
+           CASE $2
+               WHEN 'closed' THEN swi.status IN ('fulfilled', 'cancelled')
+               WHEN 'declined' THEN swi.status = 'issued' AND qr.state = 'declined'
+               WHEN 'expired' THEN swi.status = 'issued' AND qr.state = 'pending'
+                                   AND qr.expires_at <= now()
+               ELSE swi.status = $2 END)
+      AND ($3::text IS NULL OR
+           strpos(lower(swi.work_number || ' ' || COALESCE(p.display_name, 'Walk-in customer')),
+                  lower($3)) > 0)"
+    };
+}
+
+/// Closes `sales_work_rows_sql!` (after any extra `AND` conditions).
+macro_rules! sales_work_group_sql {
+    () => {
+        " GROUP BY swi.id, p.display_name, qr.state, qr.expires_at"
+    };
+}
+
+fn sales_work_summary_row(row: sqlx::postgres::PgRow) -> Result<SalesWorkSummary, AppError> {
+    Ok(SalesWorkSummary {
+        id: row.try_get("id")?,
+        work_number: row.try_get("work_number")?,
+        kind: row.try_get("kind")?,
+        status: row.try_get("status")?,
+        version: row.try_get("version")?,
+        party_id: row.try_get("party_id")?,
+        party_name: row.try_get("party_name")?,
+        total: money_string(row.try_get("total")?),
+        line_count: row.try_get("line_count")?,
+        created_at: row.try_get::<DateTime<Utc>, _>("created_at")?.to_rfc3339(),
+        updated_at: row.try_get::<DateTime<Utc>, _>("updated_at")?.to_rfc3339(),
+        quote_state: row.try_get("quote_state")?,
+        expires_at: row
+            .try_get::<Option<DateTime<Utc>>, _>("expires_at")?
+            .map(|value| value.to_rfc3339()),
+    })
+}
+
+fn validate_page_limit(limit: i64) -> Result<(), AppError> {
+    if !(1..=200).contains(&limit) {
+        return Err(AppError::validation(
+            "Choose between 1 and 200 rows per page.",
+        ));
+    }
+    Ok(())
+}
+
+/// Newest change first, paged by an opaque `(updated_at, id)` cursor.
 pub async fn list_sales_work_page(
     pool: &PgPool,
     search: Option<&str>,
@@ -822,56 +987,25 @@ pub async fn list_sales_work_page(
     cursor: Option<&str>,
     limit: i64,
 ) -> Result<SalesWorkPage, AppError> {
-    if !(1..=200).contains(&limit) {
-        return Err(AppError::validation(
-            "Choose between 1 and 200 rows per page.",
-        ));
+    validate_page_limit(limit)?;
+    let filter = SalesWorkFilter {
+        search,
+        kind,
+        stage,
     }
-    if kind.is_some_and(|value| !matches!(value, "held_cart" | "quotation" | "sales_order")) {
-        return Err(AppError::validation(
-            "This kind of sale or order is not recognised.",
-        ));
-    }
-    if stage.is_some_and(|value| {
-        !matches!(
-            value,
-            "draft" | "issued" | "accepted" | "partially_fulfilled" | "closed"
-        )
-    }) {
-        return Err(AppError::validation("This stage is not recognised."));
-    }
-    let search = search.map(str::trim).filter(|value| !value.is_empty());
-    if search.is_some_and(|value| value.len() > 200) {
-        return Err(AppError::validation("The search is too long."));
-    }
+    .validated()?;
     let parsed_cursor = cursor.map(parse_sales_work_cursor).transpose()?;
     let cursor_time = parsed_cursor.as_ref().map(|value| value.0);
     let cursor_id = parsed_cursor.as_ref().map(|value| value.1.as_str());
-    let rows = sqlx::query(
-        "SELECT swi.id, swi.work_number, swi.kind, swi.status, swi.version,
-                swi.party_id, p.display_name AS party_name, swi.updated_at,
-                qr.state AS quote_state,
-                COUNT(swl.id) AS line_count,
-                COALESCE(SUM(COALESCE(swl.net_entitlement, swl.line_amount, ROUND(swl.quantity * swl.unit_price, 2))), 0) AS total
-         FROM sales_work_items swi
-         LEFT JOIN parties p ON p.id = swi.party_id
-         LEFT JOIN sales_work_lines swl ON swl.work_item_id = swi.id
-         LEFT JOIN quote_revisions qr ON qr.id = swi.quote_revision_id
-         WHERE ($1::text IS NULL OR swi.kind = $1)
-           AND ($2::text IS NULL OR
-                CASE WHEN $2 = 'closed' THEN swi.status IN ('fulfilled', 'cancelled')
-                     ELSE swi.status = $2 END)
-           AND ($3::text IS NULL OR
-                strpos(lower(swi.work_number || ' ' || COALESCE(p.display_name, 'Walk-in customer')),
-                       lower($3)) > 0)
-           AND ($4::timestamptz IS NULL OR (swi.updated_at, swi.id) < ($4, $5))
-         GROUP BY swi.id, p.display_name, qr.state
-         ORDER BY swi.updated_at DESC, swi.id DESC
-         LIMIT $6",
-    )
-    .bind(kind)
-    .bind(stage)
-    .bind(search)
+    let rows = sqlx::query(concat!(
+        sales_work_rows_sql!(),
+        " AND ($4::timestamptz IS NULL OR (swi.updated_at, swi.id) < ($4, $5))",
+        sales_work_group_sql!(),
+        " ORDER BY swi.updated_at DESC, swi.id DESC LIMIT $6"
+    ))
+    .bind(filter.kind)
+    .bind(filter.stage)
+    .bind(filter.search)
     .bind(cursor_time)
     .bind(cursor_id)
     .bind(limit + 1)
@@ -881,23 +1015,7 @@ pub async fn list_sales_work_page(
     let items: Vec<SalesWorkSummary> = rows
         .into_iter()
         .take(limit as usize)
-        .map(|row| {
-            Ok(SalesWorkSummary {
-                id: row.try_get("id")?,
-                work_number: row.try_get("work_number")?,
-                kind: row.try_get("kind")?,
-                status: row.try_get("status")?,
-                version: row.try_get("version")?,
-                party_id: row.try_get("party_id")?,
-                party_name: row.try_get("party_name")?,
-                total: money_string(row.try_get("total")?),
-                line_count: row.try_get("line_count")?,
-                updated_at: row
-                    .try_get::<chrono::DateTime<chrono::Utc>, _>("updated_at")?
-                    .to_rfc3339(),
-                quote_state: row.try_get("quote_state")?,
-            })
-        })
+        .map(sales_work_summary_row)
         .collect::<Result<_, AppError>>()?;
     let next_cursor = if has_more {
         items
@@ -906,7 +1024,148 @@ pub async fn list_sales_work_page(
     } else {
         None
     };
-    Ok(SalesWorkPage { items, next_cursor })
+    Ok(SalesWorkPage {
+        items,
+        next_cursor,
+        has_more,
+    })
+}
+
+/// A chosen order paged by offset. Ties break by newest change, then id, so
+/// pages never overlap.
+pub async fn list_sales_work_sorted_page(
+    pool: &PgPool,
+    filter: SalesWorkFilter<'_>,
+    sort: SalesWorkSort,
+    offset: i64,
+    limit: i64,
+) -> Result<SalesWorkPage, AppError> {
+    validate_page_limit(limit)?;
+    if offset < 0 {
+        return Err(AppError::validation(
+            "The list could not be loaded further. Reload and try again.",
+        ));
+    }
+    let filter = filter.validated()?;
+    let rows = sqlx::query(concat!(
+        "SELECT * FROM (",
+        sales_work_rows_sql!(),
+        sales_work_group_sql!(),
+        ") work
+         ORDER BY
+           CASE WHEN $4::text = 'expires' AND $5::boolean THEN expires_at END ASC NULLS LAST,
+           CASE WHEN $4 = 'expires' AND NOT $5 THEN expires_at END DESC NULLS LAST,
+           CASE WHEN $4 = 'total' AND $5 THEN total END ASC,
+           CASE WHEN $4 = 'total' AND NOT $5 THEN total END DESC,
+           CASE WHEN $4 = 'customer' AND $5 THEN lower(COALESCE(party_name, 'Walk-in customer')) END ASC,
+           CASE WHEN $4 = 'customer' AND NOT $5 THEN lower(COALESCE(party_name, 'Walk-in customer')) END DESC,
+           -- Length first so QT-9 sorts before QT-10.
+           CASE WHEN $4 = 'number' AND $5 THEN length(work_number) END ASC,
+           CASE WHEN $4 = 'number' AND $5 THEN work_number END ASC,
+           CASE WHEN $4 = 'number' AND NOT $5 THEN length(work_number) END DESC,
+           CASE WHEN $4 = 'number' AND NOT $5 THEN work_number END DESC,
+           CASE WHEN $4 = 'date' AND $5 THEN updated_at END ASC,
+           CASE WHEN $4 = 'date' AND $5 THEN id END ASC,
+           updated_at DESC, id DESC
+         OFFSET $6 LIMIT $7"
+    ))
+        .bind(filter.kind)
+        .bind(filter.stage)
+        .bind(filter.search)
+        .bind(sort.sql_key())
+        .bind(sort.ascending)
+        .bind(offset)
+        .bind(limit + 1)
+        .fetch_all(pool)
+        .await?;
+    let has_more = rows.len() as i64 > limit;
+    let items = rows
+        .into_iter()
+        .take(limit as usize)
+        .map(sales_work_summary_row)
+        .collect::<Result<_, AppError>>()?;
+    Ok(SalesWorkPage {
+        items,
+        next_cursor: None,
+        has_more,
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct SalesWorkBucket {
+    pub count: i64,
+    pub total: String,
+}
+
+/// Counts and totals per stage for the Quotes register, with the sent quotes
+/// that need a follow-up. Declined, expiring and expired quotes are also
+/// counted in `issued`.
+#[derive(Debug, Serialize)]
+pub struct SalesWorkTotals {
+    pub draft: SalesWorkBucket,
+    pub issued: SalesWorkBucket,
+    pub accepted: SalesWorkBucket,
+    pub partially_fulfilled: SalesWorkBucket,
+    pub fulfilled: SalesWorkBucket,
+    pub cancelled: SalesWorkBucket,
+    /// Sent quotes whose customer declined the current version.
+    pub declined: SalesWorkBucket,
+    /// Sent quotes still waiting whose validity ends within seven days.
+    pub expiring_soon: SalesWorkBucket,
+    /// Sent quotes still waiting whose validity has ended.
+    pub expired: SalesWorkBucket,
+}
+
+pub async fn sales_work_totals(
+    pool: &PgPool,
+    search: Option<&str>,
+    kind: Option<&str>,
+) -> Result<SalesWorkTotals, AppError> {
+    let filter = SalesWorkFilter {
+        search,
+        kind,
+        stage: None,
+    }
+    .validated()?;
+    // Declined, expiring and expired are also counted in `issued`.
+    let row = sqlx::query(concat!(
+        "SELECT ",
+            "COUNT(*) FILTER (WHERE status = 'draft') AS draft_count, COALESCE(SUM(total) FILTER (WHERE status = 'draft'), 0) AS draft_total, ",
+            "COUNT(*) FILTER (WHERE status = 'issued') AS issued_count, COALESCE(SUM(total) FILTER (WHERE status = 'issued'), 0) AS issued_total, ",
+            "COUNT(*) FILTER (WHERE status = 'accepted') AS accepted_count, COALESCE(SUM(total) FILTER (WHERE status = 'accepted'), 0) AS accepted_total, ",
+            "COUNT(*) FILTER (WHERE status = 'partially_fulfilled') AS partially_fulfilled_count, COALESCE(SUM(total) FILTER (WHERE status = 'partially_fulfilled'), 0) AS partially_fulfilled_total, ",
+            "COUNT(*) FILTER (WHERE status = 'fulfilled') AS fulfilled_count, COALESCE(SUM(total) FILTER (WHERE status = 'fulfilled'), 0) AS fulfilled_total, ",
+            "COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled_count, COALESCE(SUM(total) FILTER (WHERE status = 'cancelled'), 0) AS cancelled_total, ",
+            "COUNT(*) FILTER (WHERE status = 'issued' AND quote_state = 'declined') AS declined_count, COALESCE(SUM(total) FILTER (WHERE status = 'issued' AND quote_state = 'declined'), 0) AS declined_total, ",
+            "COUNT(*) FILTER (WHERE status = 'issued' AND quote_state = 'pending' AND expires_at > now() AND expires_at <= now() + interval '7 days') AS expiring_soon_count, COALESCE(SUM(total) FILTER (WHERE status = 'issued' AND quote_state = 'pending' AND expires_at > now() AND expires_at <= now() + interval '7 days'), 0) AS expiring_soon_total, ",
+            "COUNT(*) FILTER (WHERE status = 'issued' AND quote_state = 'pending' AND expires_at <= now()) AS expired_count, COALESCE(SUM(total) FILTER (WHERE status = 'issued' AND quote_state = 'pending' AND expires_at <= now()), 0) AS expired_total ",
+        "FROM (",
+        sales_work_rows_sql!(),
+        sales_work_group_sql!(),
+        ") work"
+    ))
+    .bind(filter.kind)
+    .bind(filter.stage)
+    .bind(filter.search)
+    .fetch_one(pool)
+    .await?;
+    let bucket = |name: &str| -> Result<SalesWorkBucket, AppError> {
+        Ok(SalesWorkBucket {
+            count: row.try_get(format!("{name}_count").as_str())?,
+            total: money_string(row.try_get(format!("{name}_total").as_str())?),
+        })
+    };
+    Ok(SalesWorkTotals {
+        draft: bucket("draft")?,
+        issued: bucket("issued")?,
+        accepted: bucket("accepted")?,
+        partially_fulfilled: bucket("partially_fulfilled")?,
+        fulfilled: bucket("fulfilled")?,
+        cancelled: bucket("cancelled")?,
+        declined: bucket("declined")?,
+        expiring_soon: bucket("expiring_soon")?,
+        expired: bucket("expired")?,
+    })
 }
 
 fn parse_sales_work_cursor(value: &str) -> Result<(DateTime<Utc>, String), AppError> {

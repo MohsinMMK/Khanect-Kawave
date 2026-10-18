@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -118,7 +123,17 @@ const KIND_OPTIONS: { value: SalesWorkKind; label: string }[] = [
   { value: "sales_order", label: "Sales order" },
 ]
 
-const SALES_WORK_PAGES = () => businessQueryKey(["sales-work", "pages"])
+/** Refreshes the Quotes register: its pages and its stage totals. */
+function refreshSalesWorkRegister(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: businessQueryKey(["sales-work", "pages"]),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: businessQueryKey(["sales-work", "summary"]),
+    }),
+  ])
+}
 
 /**
  * One-shot scan focus and any edits made during the first save, handed to
@@ -226,7 +241,7 @@ export function QuoteEditorPage({
         expected_version: expectedVersion,
       })
       queryClient.setQueryData(keys.salesWorkItem(updated.id), updated)
-      void queryClient.invalidateQueries({ queryKey: SALES_WORK_PAGES() })
+      void refreshSalesWorkRegister(queryClient)
       return { version: updated.version }
     },
   })
@@ -244,7 +259,7 @@ export function QuoteEditorPage({
     onSuccess: (item, { body: sent, fromItemSearch }) => {
       createKey.rotate()
       queryClient.setQueryData(keys.salesWorkItem(item.id), item)
-      void queryClient.invalidateQueries({ queryKey: SALES_WORK_PAGES() })
+      void refreshSalesWorkRegister(queryClient)
       const current = latestDraft.current
       createdDraftHandoffs.set(item.id, {
         draft:
@@ -1069,9 +1084,7 @@ export function QuoteEditorPage({
             onChanged={async () => {
               const latest = await fetchSalesWorkItem(conflictWork.id)
               queryClient.setQueryData(keys.salesWorkItem(latest.id), latest)
-              await queryClient.invalidateQueries({
-                queryKey: SALES_WORK_PAGES(),
-              })
+              await refreshSalesWorkRegister(queryClient)
               if (work?.status === "draft" && latest.status !== "draft") {
                 setLeaving(true)
                 void navigate({

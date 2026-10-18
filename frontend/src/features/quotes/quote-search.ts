@@ -1,10 +1,15 @@
 /**
- * URL search contracts for the Quotes routes. Defaults (all types, all
- * stages, table view, quotation) stay out of the URL.
+ * URL search contracts for the Quotes routes. Defaults (List view, all
+ * types, all stages, last change first, no open panel, quotation) stay out
+ * of the URL.
  */
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
-import type { SalesWorkKind } from "@/lib/types"
-import type { StageFilter } from "./quotes-filters"
+import type {
+  SalesWorkKind,
+  SalesWorkSort,
+  SalesWorkSortKey,
+} from "@/lib/types"
+import { QUOTE_STAGE_VALUES, type QuoteStage } from "./quotes-filters"
 
 export const SALES_WORK_KINDS = [
   "quotation",
@@ -12,37 +17,72 @@ export const SALES_WORK_KINDS = [
   "held_cart",
 ] as const satisfies readonly SalesWorkKind[]
 
-const STAGES = [
-  "draft",
-  "issued",
-  "accepted",
-  "partially_fulfilled",
-  "closed",
-  "cancelled",
-] as const satisfies readonly Exclude<StageFilter, "all">[]
+/**
+ * Register views that appear in the URL. The default List view is omitted;
+ * a new view adds its value here, an entry in `QUOTE_VIEWS`
+ * (quote-views.ts) and a case in `QuoteViewContent` (quotes-page.tsx).
+ */
+export const QUOTE_URL_VIEWS = ["board", "cards", "overview"] as const
+export type QuoteUrlView = (typeof QUOTE_URL_VIEWS)[number]
+export type QuoteView = "list" | QuoteUrlView
+
+export const QUOTE_SORT_KEYS: readonly SalesWorkSortKey[] = [
+  "date",
+  "expires",
+  "total",
+  "customer",
+  "number",
+]
+/** Last change first: the server default, kept out of the URL. */
+export const DEFAULT_QUOTE_SORT: SalesWorkSort = "date_desc"
 
 export type QuotesSearch = {
+  view?: QuoteUrlView
   q?: string
   type?: SalesWorkKind
-  stage?: Exclude<StageFilter, "all">
-  view?: "board"
+  stage?: QuoteStage
+  sort?: SalesWorkSort
+  /** Shows this quote, sales order or held sale in the side panel. */
+  quote?: string
 }
 
-export type NewQuoteSearch = {
-  /** Omitted for the default quotation. */
-  type?: Exclude<SalesWorkKind, "quotation">
-  customer?: string
+function parseSort(value: unknown): SalesWorkSort | undefined {
+  if (typeof value !== "string") return undefined
+  const [key, direction] = value.split("_")
+  if (
+    !QUOTE_SORT_KEYS.includes(key as SalesWorkSortKey) ||
+    (direction !== "asc" && direction !== "desc")
+  )
+    return undefined
+  const sort = value as SalesWorkSort
+  return sort === DEFAULT_QUOTE_SORT ? undefined : sort
 }
 
 export function validateQuotesSearch(
   search: Record<string, unknown>
 ): QuotesSearch {
   return {
+    view: optionalSearchChoice(search.view, QUOTE_URL_VIEWS),
     q: optionalSearchText(search.q),
     type: optionalSearchChoice(search.type, SALES_WORK_KINDS),
-    stage: optionalSearchChoice(search.stage, STAGES),
-    view: search.view === "board" ? "board" : undefined,
+    stage: optionalSearchChoice(search.stage, QUOTE_STAGE_VALUES),
+    sort: parseSort(search.sort),
+    quote: optionalSearchText(search.quote),
   }
+}
+
+export function quoteView(search: QuotesSearch): QuoteView {
+  return search.view ?? "list"
+}
+
+export function quoteSort(search: Pick<QuotesSearch, "sort">): SalesWorkSort {
+  return search.sort ?? DEFAULT_QUOTE_SORT
+}
+
+export type NewQuoteSearch = {
+  /** Omitted for the default quotation. */
+  type?: Exclude<SalesWorkKind, "quotation">
+  customer?: string
 }
 
 export function validateNewQuoteSearch(
