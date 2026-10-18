@@ -625,7 +625,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 294.074,
+      "estimated_seconds": 296.44,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -930,12 +930,16 @@
         {
           "name": "live_tests_google::console_owner_approves_a_waiting_shop_with_a_google_confirmation",
           "estimated_seconds": 3.7
+        },
+        {
+          "name": "live_tests::base_unit_snapshot_serializes_with_first_history_assignment",
+          "estimated_seconds": 2.366
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 298.744,
+      "estimated_seconds": 296.378,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1180,10 +1184,6 @@
         {
           "name": "live_tests_validation::stock_movement_history_is_permissioned_filtered_and_stably_paginated",
           "estimated_seconds": 3.35
-        },
-        {
-          "name": "live_tests::base_unit_snapshot_serializes_with_first_history_assignment",
-          "estimated_seconds": 2.366
         },
         {
           "name": "live_tests::readiness_recovers_after_database_starts_without_api_restart",
