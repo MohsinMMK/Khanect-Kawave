@@ -462,16 +462,20 @@ fn parse_published_port(output: &str) -> u16 {
     port
 }
 
+/// Ports owned by other runtimes. The local business upgrade also refuses the
+/// 552xx/55432 ones, so a test database there fails `LocalTarget::new`.
+const RESERVED_TEST_PORTS: [u16; 6] = [5432, 5433, 55200, 55201, 55220, 55432];
+
 fn allocate_loopback_port() -> u16 {
     for _ in 0..32 {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
         let port = listener.local_addr().expect("local addr").port();
         drop(listener);
-        if port != 5432 && port != 5433 {
+        if !RESERVED_TEST_PORTS.contains(&port) {
             return port;
         }
     }
-    panic!("could not allocate loopback test port besides 5432/5433");
+    panic!("could not allocate a loopback test port outside {RESERVED_TEST_PORTS:?}");
 }
 
 /// Probe the host-mapped port with a Postgres SSLRequest.
