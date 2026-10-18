@@ -27,6 +27,11 @@ export type CorrectionAccess = {
   /** Any field; false hides every edit affordance. */
   any: boolean
   customer: boolean
+  /**
+   * Why the customer is shown but cannot change while other fields can;
+   * null when the customer is editable or nothing is.
+   */
+  customerLocked: string | null
   /** Offers the date; the server's window may still refuse the move. */
   date: boolean
   due: boolean
@@ -35,15 +40,24 @@ export type CorrectionAccess = {
 const NO_ACCESS: CorrectionAccess = {
   any: false,
   customer: false,
+  customerLocked: null,
   date: false,
   due: false,
 }
+
+/** Mirrors the server refusal for a sale paid when it was made. */
+export const PAID_CUSTOMER_LOCKED =
+  "Paid when sold, so the customer cannot change."
 
 /**
  * Only the owner edits a posted invoice, and only while nothing is paid
  * against it (`docs/policies.md`, owner invoice corrections). The server
  * still refuses an invoice something is built on (a return, a credit note,
  * an accepted quote); the panel shows that refusal in plain words.
+ *
+ * A sale paid at the till (cash, card or transfer, fully or partly) keeps its
+ * customer: the server refuses the move so the payment is not credited to
+ * someone else. Its recorded settlements are on the loaded document.
  */
 export function correctionAccess({
   user,
@@ -72,9 +86,12 @@ export function correctionAccess({
     (outstanding !== null &&
       moneyEqual(outstanding, document.original_on_account))
   if (!untouched) return NO_ACCESS
+  const hasCustomer = Boolean(render.party_id)
+  const paidWhenSold = document.settlements.length > 0
   return {
     any: true,
-    customer: Boolean(render.party_id),
+    customer: hasCustomer && !paidWhenSold,
+    customerLocked: hasCustomer && paidWhenSold ? PAID_CUSTOMER_LOCKED : null,
     date: Boolean(render.transaction_date),
     due: onAccount && Boolean(render.terms.due_on),
   }

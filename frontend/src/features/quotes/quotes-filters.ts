@@ -7,11 +7,15 @@ import type {
 /**
  * Stage filter values in the URL. `closed` keeps its value for saved links
  * and now holds only invoiced records; `declined` and `expired` are sent
- * quotes the customer turned down or let lapse.
+ * quotes the customer turned down or let lapse. `waiting` (still pending,
+ * not expired) and `expiring` (ending within 7 days) are the Overview's
+ * waiting list and follow-up, with the same server rules as their counts.
  */
 export const QUOTE_STAGE_VALUES = [
   "draft",
   "issued",
+  "waiting",
+  "expiring",
   "declined",
   "expired",
   "accepted",
@@ -29,6 +33,8 @@ export const QUOTE_STAGES: readonly {
 }[] = [
   { value: "draft", label: "Draft", server: "draft" },
   { value: "issued", label: "Sent", server: "issued" },
+  { value: "waiting", label: "Waiting on the customer", server: "waiting" },
+  { value: "expiring", label: "Expiring this week", server: "expiring" },
   { value: "declined", label: "Declined", server: "declined" },
   { value: "expired", label: "Expired", server: "expired" },
   { value: "accepted", label: "Accepted", server: "accepted" },
@@ -41,9 +47,17 @@ export const QUOTE_STAGES: readonly {
   { value: "cancelled", label: "Cancelled", server: "cancelled" },
 ]
 
+/** Follow-up views of sent quotes; they are not lifecycle states. */
+const FOLLOW_UP_STAGES: readonly QuoteStage[] = [
+  "waiting",
+  "expiring",
+  "declined",
+  "expired",
+]
+
 /** Board columns in order: one per lifecycle state. */
 export const QUOTE_BOARD_STAGES = QUOTE_STAGES.filter(
-  (stage) => stage.value !== "declined" && stage.value !== "expired"
+  (stage) => !FOLLOW_UP_STAGES.includes(stage.value)
 )
 
 /** Stage choices for the page header's Filter; "all" is the cleared state. */

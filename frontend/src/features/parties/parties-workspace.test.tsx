@@ -139,8 +139,11 @@ function customerRegisterPage(all: ListedParty[], url: string) {
   return { rows, has_more: false }
 }
 
-/** Puts the register in front of whatever fetch the test stubbed. */
-function serveCustomerRegister() {
+/**
+ * Puts the register in front of whatever fetch the test stubbed.
+ * `failRegister` answers a matching register request with a server error.
+ */
+function serveCustomerRegister(failRegister?: (url: string) => boolean) {
   const stubbed = globalThis.fetch
   vi.stubGlobal(
     "fetch",
@@ -149,6 +152,11 @@ function serveCustomerRegister() {
         typeof input === "string" &&
         input.includes("/api/parties/customers?")
       ) {
+        if (failRegister?.(input))
+          return json(
+            { error: { code: "internal", message: "Server unavailable" } },
+            500
+          )
         const listed = await stubbed("/api/parties")
         const all = listed.ok ? ((await listed.json()) as ListedParty[]) : []
         return json(customerRegisterPage(all, input))
@@ -160,9 +168,10 @@ function serveCustomerRegister() {
 
 function renderPartiesList(
   list: "customers" | "suppliers" = "customers",
-  search = ""
+  search = "",
+  failRegister?: (url: string) => boolean
 ) {
-  serveCustomerRegister()
+  serveCustomerRegister(failRegister)
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -720,6 +729,44 @@ describe("PartiesListPage", () => {
     expect(seen).toContain("/api/parties/fatima")
   })
 
+  it("shows a retry instead of empty figures when a customer's balance fails to load", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        if (input.endsWith("/api/parties")) return json(parties)
+        if (input.endsWith("/api/parties/fatima")) return json(parties[2])
+        return json([])
+      })
+    )
+    let failing = true
+    const user = userEvent.setup()
+
+    renderPartiesList(
+      "customers",
+      "?customer=fatima",
+      (url) =>
+        failing &&
+        new URL(url, "http://test").searchParams.get("id") === "fatima"
+    )
+
+    const sheet = await screen.findByRole("dialog", { name: "Fatima Al-Sabah" })
+    // A failed summary never reads as nothing owed.
+    expect(
+      await within(sheet).findByText("Balance not loaded")
+    ).toBeInTheDocument()
+    expect(within(sheet).queryByText("Still owed")).not.toBeInTheDocument()
+    expect(within(sheet).queryByText("Overdue")).not.toBeInTheDocument()
+    expect(within(sheet).queryByText("Last activity")).not.toBeInTheDocument()
+    expect(within(sheet).getByText("Payment terms")).toBeInTheDocument()
+
+    failing = false
+    await user.click(within(sheet).getByRole("button", { name: "Try again" }))
+    expect(await within(sheet).findByText("Still owed")).toBeInTheDocument()
+    expect(within(sheet).queryByText("Balance not loaded")).toBeNull()
+  })
+
   it("can clear a customer-group choice before creating a customer", async () => {
     vi.stubGlobal(
       "fetch",
@@ -759,6 +806,32 @@ describe("PartiesListPage", () => {
       await screen.findByRole("option", { name: "Default or base price" })
     )
     expect(customerGroup).toHaveTextContent("Default or base price")
+  })
+
+  it("loads the full contact list only once the add sheet opens", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        if (input.endsWith("/api/parties")) return json(parties)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPartiesList("customers")
+    expect(
+      await screen.findByRole("button", { name: "Show Gulf Devices W.L.L." })
+    ).toBeInTheDocument()
+    // The register pages its own rows; only duplicate checks need the list.
+    const contactListCalls = () =>
+      vi
+        .mocked(globalThis.fetch)
+        .mock.calls.map(([url]) => (typeof url === "string" ? url : ""))
+        .filter((url) => url === "/api/parties")
+    expect(contactListCalls()).toHaveLength(0)
+    await user.click(screen.getByRole("button", { name: "Add customer" }))
+    await waitFor(() => expect(contactListCalls().length).toBeGreaterThan(0))
   })
 
   it("keeps the explicit selection unavailable instead of swapping to another account after a same-filter refresh", async () => {

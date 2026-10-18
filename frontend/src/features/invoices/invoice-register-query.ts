@@ -38,17 +38,20 @@ export function useRegisterPages(query: RegisterQuery) {
       lastPage.has_more
         ? all.reduce((count, page) => count + page.rows.length, 0)
         : undefined,
-    queryFn: ({ pageParam }) =>
-      fetchDocumentPage({
-        scope: query.scope,
-        search: query.settledSearch || undefined,
-        date_from: query.today,
-        date_to: query.today,
-        payment_state: query.scope === "sale" ? query.payment : undefined,
-        sort: query.sort,
-        offset: pageParam,
-        limit: query.limit,
-      }),
+    queryFn: ({ pageParam, signal }) =>
+      fetchDocumentPage(
+        {
+          scope: query.scope,
+          search: query.settledSearch || undefined,
+          date_from: query.today,
+          date_to: query.today,
+          payment_state: query.scope === "sale" ? query.payment : undefined,
+          sort: query.sort,
+          offset: pageParam,
+          limit: query.limit,
+        },
+        signal
+      ),
   })
   const rows = useMemo(
     () => pages.data?.pages.flatMap((page) => page.rows) ?? [],

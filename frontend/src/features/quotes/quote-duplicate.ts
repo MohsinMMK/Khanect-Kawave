@@ -60,13 +60,34 @@ export function duplicateQuoteBody(
   }
 }
 
+/** Shown when every line is a device, so the copy would be empty. */
+export const QUOTE_DUPLICATE_ONLY_DEVICES =
+  "Only device lines — a device is sold once"
+
+/** Shown when the record has no lines at all. */
+export const QUOTE_DUPLICATE_NO_ITEMS = "No items to copy"
+
 /** Why a record cannot be duplicated, or undefined when it can. */
 export function quoteDuplicateReason(
   work: Pick<SalesWorkItem, "lines">
 ): string | undefined {
+  if (!work.lines.length) return QUOTE_DUPLICATE_NO_ITEMS
   return work.lines.some((line) => line.kind !== "device" && !line.device_id)
     ? undefined
-    : "Only device lines — a device is sold once"
+    : QUOTE_DUPLICATE_ONLY_DEVICES
+}
+
+/**
+ * Why a register row or panel subject cannot be duplicated: from its lines
+ * when they are loaded, otherwise only an empty record is known up front
+ * (a device-only record is refused when the copy reads it).
+ */
+export function quoteSubjectDuplicateReason(subject: {
+  lines?: SalesWorkItem["lines"]
+  line_count?: number
+}): string | undefined {
+  if (subject.lines) return quoteDuplicateReason({ lines: subject.lines })
+  return subject.line_count === 0 ? QUOTE_DUPLICATE_NO_ITEMS : undefined
 }
 
 /**

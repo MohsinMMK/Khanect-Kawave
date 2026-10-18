@@ -46,26 +46,31 @@ export type QuotesSearch = {
   quote?: string
 }
 
+/** Only an exact `<key>_<asc|desc>`; extra segments are dropped. */
+const QUOTE_SORTS: readonly SalesWorkSort[] = QUOTE_SORT_KEYS.flatMap(
+  (key) => [`${key}_asc`, `${key}_desc`] as const
+)
+
 function parseSort(value: unknown): SalesWorkSort | undefined {
   if (typeof value !== "string") return undefined
-  const [key, direction] = value.split("_")
-  if (
-    !QUOTE_SORT_KEYS.includes(key as SalesWorkSortKey) ||
-    (direction !== "asc" && direction !== "desc")
-  )
-    return undefined
-  const sort = value as SalesWorkSort
+  const sort = QUOTE_SORTS.find((known) => known === value)
   return sort === DEFAULT_QUOTE_SORT ? undefined : sort
 }
 
 export function validateQuotesSearch(
   search: Record<string, unknown>
 ): QuotesSearch {
+  const view = optionalSearchChoice(search.view, QUOTE_URL_VIEWS)
   return {
-    view: optionalSearchChoice(search.view, QUOTE_URL_VIEWS),
+    view,
     q: optionalSearchText(search.q),
     type: optionalSearchChoice(search.type, SALES_WORK_KINDS),
-    stage: optionalSearchChoice(search.stage, QUOTE_STAGE_VALUES),
+    // Overview shows every stage and has no Stage filter, so a stage never
+    // rides along hidden there and returns unseen on the next view.
+    stage:
+      view === "overview"
+        ? undefined
+        : optionalSearchChoice(search.stage, QUOTE_STAGE_VALUES),
     sort: parseSort(search.sort),
     quote: optionalSearchText(search.quote),
   }

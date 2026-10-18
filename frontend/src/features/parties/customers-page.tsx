@@ -99,11 +99,9 @@ const TYPE_OPTIONS = CUSTOMER_TYPES.map((type) => ({
   label: customerTypeLabel(type),
 }))
 
-const BALANCE_BADGE: Record<
-  CustomerBalance,
-  "destructive" | "warning" | "outline"
-> = {
-  overdue: "destructive",
+/** Overdue is recoverable, so it takes the warning tone as invoices do. */
+const BALANCE_BADGE: Record<CustomerBalance, "warning" | "outline"> = {
+  overdue: "warning",
   owing: "warning",
   settled: "outline",
 }
@@ -153,10 +151,12 @@ export function CustomersPage({
   const [importOpen, setImportOpen] = useState(false)
   const [formKey, setFormKey] = useState(0)
   // The add sheet offers an existing record before creating a duplicate.
+  // The register pages its own rows, so the full contact list loads only
+  // while the add sheet is open (and stays cached after it closes).
   const parties = useQuery({
     queryKey: keys.parties,
     queryFn: fetchParties,
-    enabled: canAdd,
+    enabled: canAdd && sheetOpen,
   })
   const groups = useQuery({
     queryKey: keys.customerGroups,
@@ -301,8 +301,6 @@ export function CustomersPage({
     <CustomersEmpty
       archived={view === "archived"}
       filtered={filtered}
-      canAdd={canAdd}
-      onAdd={openAdd}
       onClearFilters={clearFilters}
     />
   )
@@ -555,14 +553,10 @@ function CustomerList({
 function CustomersEmpty({
   archived,
   filtered,
-  canAdd,
-  onAdd,
   onClearFilters,
 }: {
   archived: boolean
   filtered: boolean
-  canAdd: boolean
-  onAdd: () => void
   onClearFilters: () => void
 }) {
   const title = filtered
@@ -577,13 +571,10 @@ function CustomersEmpty({
     : archived
       ? "Customers the owner archives leave the lists and appear here. Restore one to use it again."
       : "Add the people and businesses you sell to. Start a sale from a customer or add them during the sale."
+  // Add customer stays the header's one primary action (DESIGN layout).
   const action = filtered ? (
     <Button type="button" variant="outline" onClick={onClearFilters}>
       Clear filters
-    </Button>
-  ) : !archived && canAdd ? (
-    <Button type="button" onClick={onAdd}>
-      Add customer
     </Button>
   ) : null
   return (
@@ -666,17 +657,20 @@ function customerColumns(
       id: "name",
       header: "Customer",
       sortKey: "name",
+      // A long name truncates within the cell, so phones keep Balance and
+      // Still owed in view; the full name stays in the title and the sheet.
       cell: (row) => (
-        <span className="flex items-center gap-2">
+        <span className="flex max-w-32 min-w-0 items-center gap-2 sm:max-w-60 xl:max-w-96">
           <Button
             type="button"
             variant="link"
             size="text-link"
-            className="whitespace-nowrap"
+            className="max-w-full min-w-0 shrink whitespace-nowrap"
             aria-label={`Show ${row.display_name}`}
+            title={row.display_name}
             onClick={() => onOpen(row)}
           >
-            <bdi>{row.display_name}</bdi>
+            <bdi className="min-w-0 truncate">{row.display_name}</bdi>
           </Button>
           {row.is_supplier ? (
             <Badge variant="outline" className="max-xl:hidden">

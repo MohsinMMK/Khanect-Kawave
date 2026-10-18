@@ -112,14 +112,38 @@ export function InvoiceSidePanel({
   onClose: () => void
 }) {
   const open = Boolean(documentId)
+  // The closing sheet keeps the last invoice on screen, so it never flashes
+  // empty. Each opening, and each other invoice, is a new visit, so an edit
+  // left unsaved when the panel closed never comes back.
+  const [last, setLast] = useState({ documentId, row, open, visit: 0 })
+  if (
+    open !== last.open ||
+    (documentId && (documentId !== last.documentId || row !== last.row))
+  ) {
+    const newVisit =
+      Boolean(documentId) && (!last.open || documentId !== last.documentId)
+    setLast({
+      documentId: documentId ?? last.documentId,
+      row: documentId ? row : last.row,
+      open,
+      visit: newVisit ? last.visit + 1 : last.visit,
+    })
+  }
+  const shownId = documentId ?? last.documentId
+  const shownRow = documentId ? row : last.row
   // An opened link shows the number once the document loads.
   const document = useQuery({
-    queryKey: keys.document(documentId ?? ""),
-    queryFn: () => fetchDocument(documentId ?? ""),
+    queryKey: keys.document(shownId ?? ""),
+    queryFn: () => fetchDocument(shownId ?? ""),
     enabled: open && !row,
   })
-  const number = row?.doc_number ?? document.data?.doc_number
-  const correction = useCorrection(documentId)
+  const number = shownRow?.doc_number ?? document.data?.doc_number
+  const correction = useCorrection(shownId, last.visit)
+  // A saved correction can change the customer, so the loaded document's
+  // name wins over the register row's.
+  const customerName =
+    document.data?.render_document?.customer?.name ??
+    (shownRow ? registerPartyName(shownRow) : undefined)
   return (
     <FormSheet
       open={open}
@@ -127,29 +151,25 @@ export function InvoiceSidePanel({
         if (!next) onClose()
       }}
       title={number ?? "Invoice"}
-      description={
-        row
-          ? registerPartyName(row)
-          : (document.data?.render_document?.customer?.name ?? undefined)
-      }
+      description={customerName}
       size="lg"
       contentSizing="content"
       desktopContentSizing="fill"
       footerDensity="compact"
       footer={
-        documentId ? (
+        shownId ? (
           <PanelFooter
-            documentId={documentId}
-            row={row}
+            documentId={shownId}
+            row={shownRow}
             correction={correction}
           />
         ) : null
       }
     >
-      {documentId ? (
+      {shownId ? (
         <PanelBody
-          documentId={documentId}
-          row={row}
+          documentId={shownId}
+          row={shownRow}
           actionsFor={actionsFor}
           correction={correction}
         />
@@ -218,22 +238,36 @@ type Correction = {
   cancel: () => void
 }
 
-/** The owner's unsaved edit of the open invoice; another invoice starts clean. */
-function useCorrection(documentId: string | undefined): Correction {
+/**
+ * The owner's unsaved edit of the open invoice. It belongs to one visit of
+ * the panel: another invoice, or the same one opened again, starts clean.
+ */
+function useCorrection(
+  documentId: string | undefined,
+  visit: number
+): Correction {
   const [state, setState] = useState<{
     documentId: string
+    visit: number
     draft: CorrectionDraft
     editing: ReadonlySet<CorrectionField>
   } | null>(null)
-  const current = state && state.documentId === documentId ? state : null
+  const current =
+    state && state.documentId === documentId && state.visit === visit
+      ? state
+      : null
   return {
     draft: current?.draft ?? null,
     editing: current?.editing ?? NOTHING_EDITED,
     start(field, document) {
       setState((previous) => {
-        const same = previous && previous.documentId === document.id
+        const same =
+          previous &&
+          previous.documentId === document.id &&
+          previous.visit === visit
         return {
           documentId: document.id,
+          visit,
           draft: same ? previous.draft : draftFromDocument(document),
           editing: new Set([...(same ? previous.editing : []), field]),
         }
@@ -288,7 +322,8 @@ function usePanelPayment(
         row.reversed || row.status === "reversed"
           ? null
           : row.outstanding_amount,
-      dueOn: row.due_on,
+      // A saved correction can move the due date before the row refreshes.
+      dueOn: document?.render_document?.terms.due_on ?? row.due_on,
     }
   if (!document || !sale)
     return { state: undefined, outstanding: null, dueOn: null }
@@ -330,9 +365,11 @@ function PanelBody({
   const sale = (row?.doc_type ?? view?.doc_type) === "sale"
   const reversed = row?.reversed || (row?.status ?? view?.status) === "reversed"
   const total = row?.total ?? render?.amounts.total
+  // A saved correction can change these, so the loaded document wins over
+  // the register row, which stands in until it loads.
   const customer =
-    row?.party_name ?? render?.customer?.name ?? "Walk-in customer"
-  const date = row?.transaction_date ?? render?.transaction_date ?? undefined
+    render?.customer?.name ?? row?.party_name ?? "Walk-in customer"
+  const date = render?.transaction_date ?? row?.transaction_date ?? undefined
   const href = `/documents/${documentId}`
   // A link opened straight to the panel has no row, so the document stands in.
   const subject: PanelActionSubject | undefined =
@@ -438,6 +475,13 @@ function PanelBody({
             >
               <bdi dir="auto">{customer}</bdi>
             </EditableValue>
+          ) : access.customerLocked ? (
+            <span className="flex flex-col items-end gap-1">
+              <bdi dir="auto">{customer}</bdi>
+              <span className="text-xs text-muted-foreground">
+                {access.customerLocked}
+              </span>
+            </span>
           ) : (
             <bdi dir="auto">{customer}</bdi>
           )}
@@ -795,9 +839,13 @@ function PanelFooter({
   const view = document.data
   // As on the invoice page: business defaults and the staff member's saved
   // print choice, offered once settings answer so a late answer never
-  // replaces a choice already made.
+  // replaces a choice already made. Only a sale prints as the customer
+  // invoice; a return prints from its own page, titled as a return.
   const printable =
-    view && Array.isArray(view.lines) && Array.isArray(view.settlements)
+    view &&
+    view.doc_type === "sale" &&
+    Array.isArray(view.lines) &&
+    Array.isArray(view.settlements)
       ? view
       : null
   const printDefaults =
@@ -815,10 +863,15 @@ function PanelFooter({
     <div className="flex w-full flex-wrap items-center justify-end gap-2">
       {printable && !settings.isPending ? (
         <InvoicePrint
-          key={printable.id}
+          // A saved correction re-renders the paper under a new hash.
+          key={`${printable.id}:${printable.render_document_sha256 ?? ""}`}
           trigger="footer"
           document={printable}
-          partyName={row?.party_name ?? undefined}
+          partyName={
+            row?.party_name ??
+            view?.render_document?.customer?.name ??
+            undefined
+          }
           shopName={settings.data?.shop_name || undefined}
           defaults={printDefaults}
           preferenceScope={preferenceScope}

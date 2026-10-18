@@ -14,8 +14,9 @@ import type {
 /**
  * Register views that appear in the URL. The default List view is omitted;
  * a new view adds its value here, an entry in `CUSTOMER_VIEWS`
- * (customer-register-views.ts) and a case in `CustomerViewContent`
- * (customers-page.tsx).
+ * (customer-register-views.ts) and a branch in the view switch of
+ * `CustomersPage` (customers-page.tsx), which renders `CustomerBoard` or
+ * `CustomerList`.
  */
 export const CUSTOMER_URL_VIEWS = ["board", "archived"] as const
 export type CustomerUrlView = (typeof CUSTOMER_URL_VIEWS)[number]
@@ -60,15 +61,14 @@ function parseBalance(value: unknown): string | undefined {
   )
 }
 
+/** Every order the register knows: exactly `<key>_<asc|desc>`. */
+const CUSTOMER_SORTS: readonly CustomerSort[] = CUSTOMER_SORT_KEYS.flatMap(
+  (key) => [`${key}_asc`, `${key}_desc`] as const
+)
+
 function parseSort(value: unknown): CustomerSort | undefined {
   if (typeof value !== "string") return undefined
-  const [key, direction] = value.split("_")
-  if (
-    !CUSTOMER_SORT_KEYS.includes(key as CustomerSortKey) ||
-    (direction !== "asc" && direction !== "desc")
-  )
-    return undefined
-  const sort = value as CustomerSort
+  const sort = CUSTOMER_SORTS.find((known) => known === value)
   return sort === DEFAULT_CUSTOMER_SORT ? undefined : sort
 }
 

@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { useState, type ReactElement } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { RenderDocument } from "@/lib/render-document"
@@ -138,7 +139,8 @@ const OPEN_WINDOW = {
 
 function stubApi(
   correction: (body: Record<string, unknown>) => Response = () => json(invoice),
-  dateWindow: Record<string, unknown> = OPEN_WINDOW
+  dateWindow: Record<string, unknown> = OPEN_WINDOW,
+  current: () => DocumentView = () => invoice
 ) {
   const corrections: Record<string, unknown>[] = []
   vi.stubGlobal(
@@ -152,7 +154,7 @@ function stubApi(
         corrections.push(body)
         return correction(body)
       }
-      if (url.endsWith("/api/documents/sale-1")) return json(invoice)
+      if (url.endsWith("/api/documents/sale-1")) return json(current())
       if (url.endsWith("/api/parties"))
         return json([
           { id: "cust-1", name: "Maya Stores", party_type: "customer" },
@@ -165,6 +167,37 @@ function stubApi(
 }
 
 function showPanel(user: AuthUser, panelRow: DocumentSummary = row()) {
+  mountPanel(user, () => (
+    <InvoiceSidePanel
+      documentId="sale-1"
+      row={panelRow}
+      actionsFor={() => []}
+      onClose={() => {}}
+    />
+  ))
+}
+
+const reopenedRow = row()
+
+/** The panel as the register drives it: closing clears the id. */
+function ReopenablePanel() {
+  const [documentId, setDocumentId] = useState<string | undefined>("sale-1")
+  return (
+    <>
+      <button type="button" onClick={() => setDocumentId("sale-1")}>
+        Reopen
+      </button>
+      <InvoiceSidePanel
+        documentId={documentId}
+        row={reopenedRow}
+        actionsFor={() => []}
+        onClose={() => setDocumentId(undefined)}
+      />
+    </>
+  )
+}
+
+function mountPanel(user: AuthUser, Page: () => ReactElement) {
   authMock.user = user
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -179,14 +212,7 @@ function showPanel(user: AuthUser, panelRow: DocumentSummary = row()) {
   const page = createRoute({
     getParentRoute: () => root,
     path: "/",
-    component: () => (
-      <InvoiceSidePanel
-        documentId="sale-1"
-        row={panelRow}
-        actionsFor={() => []}
-        onClose={() => {}}
-      />
-    ),
+    component: Page,
   })
   const router = createRouter({
     routeTree: root.addChildren([page]),
@@ -221,6 +247,36 @@ describe("InvoiceSidePanel owner edit", () => {
     expect(
       within(shown).queryByRole("button", { name: /^Edit/ })
     ).not.toBeInTheDocument()
+  })
+
+  it("keeps the customer of a sale paid when sold and says why", async () => {
+    const paid: DocumentView = {
+      ...invoice,
+      settlements: [
+        {
+          id: "settle-1",
+          method: "cash",
+          amount: "150.00",
+          terminal_reference: null,
+          cash_session_id: "till-1",
+        },
+      ],
+      original_on_account: "0.00",
+    }
+    stubApi(undefined, OPEN_WINDOW, () => paid)
+    showPanel(owner, row({ outstanding_amount: "0.00", payment_state: "paid" }))
+    const shown = await panel()
+    expect(
+      await within(shown).findByText(
+        "Paid when sold, so the customer cannot change."
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(shown).queryByRole("button", { name: "Edit customer" })
+    ).not.toBeInTheDocument()
+    expect(
+      within(shown).getByRole("button", { name: "Edit invoice date" })
+    ).toBeInTheDocument()
   })
 
   it("edits the reference and notes in place and saves them with a reason and password", async () => {
@@ -434,6 +490,108 @@ describe("InvoiceSidePanel owner edit", () => {
   })
 })
 
+describe("InvoiceSidePanel after closing or saving", () => {
+  it("drops an unsaved edit when the panel closes and opens again", async () => {
+    stubApi()
+    const user = userEvent.setup()
+    mountPanel(owner, ReopenablePanel)
+    const shown = await panel()
+    await user.click(
+      await within(shown).findByRole("button", {
+        name: "Edit customer reference",
+      })
+    )
+    await user.type(
+      within(shown).getByRole("textbox", { name: "Customer reference" }),
+      "PO-1"
+    )
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "SI-1" })
+      ).not.toBeInTheDocument()
+    )
+
+    await user.click(screen.getByRole("button", { name: "Reopen" }))
+    const again = await panel()
+    expect(
+      await within(again).findByRole("button", {
+        name: "Edit customer reference",
+      })
+    ).toBeInTheDocument()
+    expect(
+      within(again).queryByRole("textbox", { name: "Customer reference" })
+    ).not.toBeInTheDocument()
+    expect(
+      within(again).queryByRole("button", { name: "Save changes" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows the saved customer although the register row is older", async () => {
+    const moved: DocumentView = {
+      ...invoice,
+      party_id: "cust-2",
+      render_document: {
+        ...render1,
+        snapshot_version: 4,
+        party_id: "cust-2",
+        customer: {
+          name: "Omar Trading",
+          address: null,
+          phone: null,
+          email: null,
+        },
+      },
+      render_document_sha256: "b".repeat(64),
+    }
+    let saved = false
+    const corrections = stubApi(
+      () => {
+        saved = true
+        return json(moved)
+      },
+      OPEN_WINDOW,
+      () => (saved ? moved : invoice)
+    )
+    const user = userEvent.setup()
+    // The row still names Maya Stores, as a register that has not refreshed.
+    showPanel(owner, row())
+    const shown = await panel()
+    expect(shown).toHaveAccessibleDescription("Maya Stores")
+    await user.click(
+      await within(shown).findByRole("button", {
+        name: "Edit customer reference",
+      })
+    )
+    await user.type(
+      within(shown).getByRole("textbox", { name: "Customer reference" }),
+      "PO-9"
+    )
+    await user.click(
+      within(shown).getByRole("button", { name: "Save changes" })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Save changes to SI-1?",
+    })
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Reason" }),
+      "Billed to the parent company"
+    )
+    await user.type(
+      within(dialog).getByLabelText("Your current password"),
+      "owner-pass"
+    )
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+    await waitFor(() => expect(corrections).toHaveLength(1))
+    await waitFor(() =>
+      expect(shown).toHaveAccessibleDescription("Omar Trading")
+    )
+    expect(within(shown).queryByText("Maya Stores")).not.toBeInTheDocument()
+  })
+})
+
 describe("InvoiceSidePanel customer and print", () => {
   it("shows the printed customer details and offers Print / PDF", async () => {
     const withContact: DocumentView = {
@@ -475,6 +633,31 @@ describe("InvoiceSidePanel customer and print", () => {
     expect(
       await screen.findByRole("button", { name: "Print / PDF" })
     ).toBeInTheDocument()
+  })
+
+  it("does not print a return as an invoice", async () => {
+    const saleReturn: DocumentView = { ...invoice, doc_type: "sale_return" }
+    const fetchMock = vi.fn(async (input: string) =>
+      String(input).endsWith("/api/documents/sale-1")
+        ? json(saleReturn)
+        : json({ shop_name: "Kawave shop" })
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    showPanel(accountant, row({ doc_type: "sale_return" }))
+    const shown = await panel()
+    await within(shown).findByText("Thank you")
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          String(url).endsWith("/api/settings")
+        )
+      ).toBe(true)
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Print / PDF" })
+      ).not.toBeInTheDocument()
+    )
   })
 
   it("leaves out blank customer details", async () => {

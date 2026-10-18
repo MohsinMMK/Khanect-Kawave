@@ -53,10 +53,10 @@ type BoardPaymentCommand = {
 
 /**
  * Confirms a payment for the whole amount still owed on an invoice dropped on
- * the board's Paid column. It posts the same customer receipt as Money, dated
- * today in the open period that covers today; part payments and earlier
- * dates stay in Money. The command is retained, so an uncertain result
- * offers only an identical retry.
+ * the board's Paid column. It posts the same customer receipt as Cash &
+ * payments, dated today in the open period that covers today; part payments
+ * and earlier dates stay in Cash & payments. The command is retained, so an
+ * uncertain result offers only an identical retry.
  */
 export function BoardPaymentDialog({
   row,
@@ -102,7 +102,7 @@ export function BoardPaymentDialog({
     else {
       if (!periodId) {
         setValidation(
-          "No single open accounting period covers today. Record this payment in Money."
+          "No single open accounting period covers today. Record this payment in Cash & payments."
         )
         return
       }
@@ -147,7 +147,7 @@ export function BoardPaymentDialog({
           <DialogTitle>Record payment</DialogTitle>
           <DialogDescription>
             Records the full amount still owed, dated today. For a part payment
-            or an earlier date, use Money.
+            or an earlier date, use Cash & payments.
           </DialogDescription>
         </DialogHeader>
         {command.error ? (

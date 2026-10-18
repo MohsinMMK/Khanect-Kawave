@@ -65,7 +65,7 @@ import {
 import { quoteDuplicateReason, useDuplicateQuote } from "./quote-duplicate"
 import { QuoteFact, QuoteFacts, QuoteInternalMemo } from "./quote-facts"
 import { kindLabel } from "./quote-lines"
-import { formatQuoteDay, quoteExpired } from "./quotes-filters"
+import { quoteExpired } from "./quotes-filters"
 import { QuotePdfDialog } from "./quote-pdf-dialog"
 import { QuoteRevisionPaper } from "./quote-revision-paper"
 import { QuoteAcceptanceDialog, QuoteConfirmDialog } from "./quote-transitions"
@@ -454,10 +454,10 @@ export function QuoteRecordPage({
               {kindLabel(work.kind)}
             </QuoteFact>
             <QuoteFact icon={Calendar03Icon} label="Created">
-              {formatQuoteDay(work.created_at)}
+              {formatQatarPostedOn(work.created_at)}
             </QuoteFact>
             {quote ? (
-              <QuoteFact icon={Clock01Icon} label="Valid until">
+              <QuoteFact icon={Clock01Icon} label="Valid until (Qatar time)">
                 {formatQatarPostedOn(quote.expires_at)}
               </QuoteFact>
             ) : null}

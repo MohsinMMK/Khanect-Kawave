@@ -649,14 +649,21 @@ pub async fn request_signup(
         }
     }
     // The newest signup's password wins; earlier links stop working below.
-    sqlx::query(
+    // If the password was set in between (no row updated), mint nothing and
+    // send nothing: the same generic response, zero side effects.
+    let updated = sqlx::query(
         "UPDATE kawave_control.identities SET password_hash = $2
          WHERE identity_id = $1 AND password_set_at IS NULL",
     )
     .bind(&identity_id)
     .bind(&pending_hash)
     .execute(&mut *tx)
-    .await?;
+    .await?
+    .rows_affected();
+    if updated != 1 {
+        tx.rollback().await?;
+        return Ok(AcceptedResponse { accepted: true });
+    }
     let target = resolve_pending_intent_tx(&mut tx, &email, "", PLACEHOLDER_SHOP_NAME).await?;
     revoke_live_caps_tx(&mut tx, &identity_id, PURPOSE_SETUP).await?;
     let lead_html = "Confirm your email to finish creating your Khanect Kawave account. Open the link and enter the password you chose. This link expires in 24 hours.";

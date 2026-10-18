@@ -7,7 +7,7 @@
 import type { ReactNode } from "react"
 import { MoneyText } from "@/components/money-text"
 import { moneyEqual } from "@/lib/money"
-import type { CustomerContact } from "./customer-contact"
+import { customerContactFacts, type CustomerContact } from "./customer-contact"
 
 /** Level of the issuer heading; section headings sit one level below it. */
 export type PaperHeadingLevel = 1 | 2 | 3
@@ -99,25 +99,22 @@ export function PaperContactLines({
 }: {
   contact: CustomerContact | null
 }) {
+  // The same trimmed facts and reading direction as the side panel's.
+  const facts = customerContactFacts(contact)
   if (!contact) return null
   return (
     <div>
-      {contact.legal_name ? (
-        <p dir="auto">Legal name: {contact.legal_name}</p>
-      ) : null}
-      {contact.contact_name ? (
-        <p dir="auto">
-          {contact.entity_type === "company" ? "Contact person" : "Contact"}:{" "}
-          {contact.contact_name}
+      {facts.map((fact) => (
+        <p
+          key={fact.key}
+          dir={fact.ltr ? "ltr" : "auto"}
+          className={fact.key === "address" ? "whitespace-pre-line" : undefined}
+        >
+          {fact.key === "legal_name" || fact.key === "contact"
+            ? `${fact.label}: ${fact.value}`
+            : fact.value}
         </p>
-      ) : null}
-      {contact.address ? (
-        <p dir="auto" className="whitespace-pre-line">
-          {contact.address}
-        </p>
-      ) : null}
-      {contact.phone ? <p dir="auto">{contact.phone}</p> : null}
-      {contact.email ? <p dir="auto">{contact.email}</p> : null}
+      ))}
     </div>
   )
 }

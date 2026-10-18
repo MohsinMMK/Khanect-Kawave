@@ -89,6 +89,7 @@ export function InvoiceDetail({
   fulfillment,
   onReverse,
   onReload,
+  notice,
 }: Pick<
   CustomerInvoiceProps,
   "document" | "partyName" | "shopName" | "defaults" | "preferenceScope"
@@ -105,6 +106,8 @@ export function InvoiceDetail({
   /** Opens the reversal review; only called when the action is available. */
   onReverse: () => void
   onReload: () => Promise<DocumentView>
+  /** A page notice under the header, such as print settings that failed to load. */
+  notice?: ReactNode
 }) {
   const { openSale } = useNewSale()
   const duplicate = useDuplicateInvoiceDraft()
@@ -196,6 +199,7 @@ export function InvoiceDetail({
         ? null
         : paymentState,
     appliedToBalance,
+    settingsSettled,
     handlers: {
       startReplacementSale: () => openSale(document.id),
       addFulfillmentRecord: () => setFulfillmentOpen(true),
@@ -246,6 +250,7 @@ export function InvoiceDetail({
       />
       {/* The toolbar hides its description on phones, so the status stays here. */}
       {phone ? <div className="-mt-2">{statusBadges}</div> : null}
+      {notice}
       <div className="grid min-w-0 gap-6 xl:grid-cols-2 xl:items-start">
         <div className="flex min-w-0 flex-col gap-6">
           <SalesInvoice

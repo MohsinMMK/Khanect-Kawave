@@ -116,7 +116,11 @@ import {
   type QuoteEditorDraft,
 } from "./quote-editor-model"
 import { quotePath, quotePrimaryAction } from "./quote-lifecycle"
-import { quoteDuplicateReason, useDuplicateQuote } from "./quote-duplicate"
+import {
+  QUOTE_DUPLICATE_NO_ITEMS,
+  QUOTE_DUPLICATE_ONLY_DEVICES,
+  useDuplicateQuote,
+} from "./quote-duplicate"
 import { draftValid } from "./quote-lines"
 import { QuoteAcceptanceDialog, QuoteConfirmDialog } from "./quote-transitions"
 import { useQuoteTransition } from "./use-quote-transition"
@@ -614,6 +618,11 @@ export function QuoteEditorPage({
       setDuplicatePreparing(false)
     }
   }
+  const duplicateReason = !draft.lines.length
+    ? QUOTE_DUPLICATE_NO_ITEMS
+    : draft.lines.some((line) => line.kind !== "device")
+      ? undefined
+      : QUOTE_DUPLICATE_ONLY_DEVICES
 
   // Keyboard: / or Ctrl/Cmd+K find an item, Ctrl/Cmd+Enter runs the primary
   // action (Save draft before the first save), Ctrl/Cmd+S saves now.
@@ -720,11 +729,7 @@ export function QuoteEditorPage({
                         {
                           id: "duplicate",
                           label: "Duplicate quote",
-                          disabledReason: !draft.lines.some(
-                            (line) => line.kind !== "device"
-                          )
-                            ? quoteDuplicateReason({ lines: [] })
-                            : undefined,
+                          disabledReason: duplicateReason,
                           onSelect: () => void duplicateDraft(),
                         },
                         {

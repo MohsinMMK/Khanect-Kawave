@@ -36,12 +36,15 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { useRegisterRow } from "@/features/sales-documents/use-register-row"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { fetchSalesSummary } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import type { DocumentActionGroup } from "@/lib/document-actions"
 import { can } from "@/lib/permissions"
+import { businessQueryKey } from "@/lib/session-runtime"
 import type {
+  DocumentPage,
   DocumentSummary,
   RegisterSort,
   RegisterSortKey,
@@ -138,6 +141,11 @@ function useHiddenColumns() {
   return [hidden, toggle] as const
 }
 
+/** The rows of one cached invoice register page. */
+function invoiceRowsOf(page: DocumentPage): readonly DocumentSummary[] {
+  return page.rows
+}
+
 /** Due date and amount order exist for invoices only. */
 function sortForScope(sort: RegisterSort, invoices: boolean): RegisterSort {
   if (invoices) return sort
@@ -208,10 +216,19 @@ export function InvoicesPage({
   })
   const settledSearch = urlQuery.trim()
 
-  // The register row a view handed over, so the panel shows it at once.
+  // The register row a view handed over, so the panel shows it at once. The
+  // panel reads the row's latest copy from the cached register pages, so a
+  // save that refreshes the register shows at once; the handed-over copy
+  // stands in only while no cached page holds the row.
   const [openedRow, setOpenedRow] = useState<DocumentSummary>()
+  const registerRow = useRegisterRow<DocumentPage, DocumentSummary>(
+    businessQueryKey(["documents", "pages"] as const),
+    search.invoice,
+    invoiceRowsOf
+  )
   const panelRow =
-    openedRow && openedRow.id === search.invoice ? openedRow : undefined
+    registerRow ??
+    (openedRow && openedRow.id === search.invoice ? openedRow : undefined)
   const openRow = useCallback(
     (row: DocumentSummary) => {
       setOpenedRow(row)
@@ -634,6 +651,7 @@ function RegisterEmptyState({
     .join(" or ")
   return (
     <RegisterEmpty
+      kind={filtered || payment.length ? "no-results" : "nothing-yet"}
       title={
         payment.length
           ? `No ${paymentText} invoices`
@@ -674,16 +692,19 @@ function RegisterEmptyState({
 }
 
 function RegisterEmpty({
+  kind,
   title,
   description,
   action,
 }: {
+  /** `no-results` while a search or filter narrows the register. */
+  kind: "nothing-yet" | "no-results"
   title: string
   description: string
   action?: ReactNode
 }) {
   return (
-    <Empty className="min-h-64">
+    <Empty className="min-h-64" kind={kind}>
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />

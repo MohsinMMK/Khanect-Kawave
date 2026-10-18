@@ -1640,6 +1640,8 @@ async fn list_documents_page(
         "SELECT d.id, d.doc_type, d.status, d.doc_number, d.party_id,
                 COALESCE(document_recorded_customer_name(d.id),p.display_name) AS party_name,
                 CASE WHEN d.party_id IS NULL THEN 'not_applicable'
+                     WHEN EXISTS (SELECT 1 FROM document_render_revisions rv
+                                  WHERE rv.document_id = d.id) THEN 'owner_correction'
                      WHEN i.document_id IS NOT NULL THEN 'recorded_at_issue'
                      ELSE 'current_profile_fallback' END AS party_name_provenance,
                 d.originating_document_id, d.posted_at,

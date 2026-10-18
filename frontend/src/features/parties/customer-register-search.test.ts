@@ -43,6 +43,16 @@ describe("Customers register search", () => {
       "owed_desc"
     )
     expect(validateCustomersSearch({ sort: "phone_asc" }).sort).toBeUndefined()
+    // Only an exact `<key>_<asc|desc>`; extra segments are dropped.
+    for (const sort of [
+      "owed_desc_extra",
+      "name_asc_",
+      "owed__desc",
+      "owed_up",
+      "owed",
+      "OWED_DESC",
+    ])
+      expect(validateCustomersSearch({ sort }).sort).toBeUndefined()
     expect(nextCustomerSort("name_asc", "name")).toBe("name_desc")
     expect(nextCustomerSort("name_asc", "owed")).toBe("owed_desc")
     expect(nextCustomerSort("owed_desc", "name")).toBe("name_asc")

@@ -608,9 +608,13 @@ describe("InvoicesPage", () => {
     expect(
       within(totals).getByRole("button", { name: "Paid invoices" })
     ).toHaveAccessibleDescription("QAR 100.00 fully paid, 1 invoice")
-    expect(
-      screen.getByRole("region", { name: "Invoices by payment status" })
-    ).toBeInTheDocument()
+    const split = screen.getByRole("region", {
+      name: "Invoices by payment status",
+    })
+    // Overdue is recoverable: warning tones, never destructive.
+    expect(split.querySelector(".bg-warning")).not.toBeNull()
+    expect(split.querySelector(".bg-destructive")).toBeNull()
+    expect(split.querySelector(".text-destructive")).toBeNull()
     const dueNext = screen.getByRole("region", { name: "Due next" })
     expect(
       await within(dueNext).findByRole("button", { name: /SI-3/ })
@@ -1058,6 +1062,9 @@ describe("InvoicesPage", () => {
     expect(
       await within(overdueColumn).findByRole("button", { name: /Show SI-3/ })
     ).toBeInTheDocument()
+    expect(overdueColumn.querySelector("svg")).toHaveClass(
+      "text-warning-foreground"
+    )
     const paidColumn = within(board).getByRole("region", {
       name: "Paid invoices",
     })
@@ -1131,6 +1138,9 @@ describe("InvoicesPage", () => {
       name: "Record payment",
     })
     expect(within(dialog).getByText(/QAR\s*150\.00/)).toBeInTheDocument()
+    expect(dialog).toHaveAccessibleDescription(
+      "Records the full amount still owed, dated today. For a part payment or an earlier date, use Cash & payments."
+    )
     await user.click(within(dialog).getByRole("button", { name: "Card" }))
     await user.click(
       within(dialog).getByRole("button", { name: "Record payment" })
@@ -1218,9 +1228,13 @@ describe("InvoicesPage", () => {
     stubRegister({ sales: [] })
     const user = userEvent.setup()
     const { router } = renderInvoices()
-    expect(
-      await screen.findByRole("heading", { name: "No invoices yet" })
-    ).toBeInTheDocument()
+    const firstRun = await screen.findByRole("heading", {
+      name: "No invoices yet",
+    })
+    expect(firstRun.closest("[data-slot=empty]")).toHaveAttribute(
+      "data-kind",
+      "nothing-yet"
+    )
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull()
     // First run: the header keeps New invoice; the empty state offers the
     // secondary counter sale instead of repeating the primary action.
@@ -1231,9 +1245,13 @@ describe("InvoicesPage", () => {
       screen.getByRole("textbox", { name: "Search invoices or customers" }),
       "missing"
     )
-    expect(
-      await screen.findByRole("heading", { name: "No matching invoices" })
-    ).toBeInTheDocument()
+    const noMatch = await screen.findByRole("heading", {
+      name: "No matching invoices",
+    })
+    expect(noMatch.closest("[data-slot=empty]")).toHaveAttribute(
+      "data-kind",
+      "no-results"
+    )
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
     await waitFor(() => expect(router.state.location.search).toEqual({}))
     expect(

@@ -162,6 +162,7 @@ describe("duplicateQuoteBody", () => {
     expect(
       quoteDuplicateReason({ lines: work.lines.filter((l) => l.device_id) })
     ).toBe("Only device lines — a device is sold once")
+    expect(quoteDuplicateReason({ lines: [] })).toBe("No items to copy")
   })
 })
 
@@ -228,6 +229,45 @@ describe("Duplicate quote", () => {
       expect(router.state.location.pathname).toBe("/quotes/work-2")
     )
     expect(posts).toHaveLength(1)
+  })
+
+  it("says why a device-only quote cannot be duplicated from the side panel", async () => {
+    const quote = mixedQuote()
+    const posts = stubApi({
+      ...quote,
+      lines: quote.lines.filter((line) => line.device_id),
+    })
+    const user = userEvent.setup()
+    renderQuotes("/quotes")
+    await user.click(
+      await screen.findByRole("button", { name: "Show QT-000001" })
+    )
+    const panel = await screen.findByRole("dialog", { name: "QT-000001" })
+    // Once the record's lines load, the panel knows the copy would be empty.
+    expect(await within(panel).findByText("Phone 15")).toBeInTheDocument()
+    expect(
+      within(panel).getByText(
+        "Duplicate: Only device lines — a device is sold once"
+      )
+    ).toBeInTheDocument()
+    const footerDuplicate = within(panel).getByRole("button", {
+      name: "Duplicate",
+    })
+    expect(footerDuplicate).toBeDisabled()
+    expect(footerDuplicate).toHaveAccessibleDescription(
+      "Duplicate: Only device lines — a device is sold once"
+    )
+
+    await user.click(
+      within(panel).getByRole("button", { name: "Actions for QT-000001" })
+    )
+    const menu = await screen.findByRole("menu")
+    const item = within(menu).getByRole("menuitem", { name: /Duplicate quote/ })
+    expect(item).toHaveAttribute("aria-disabled", "true")
+    expect(item).toHaveAccessibleDescription(
+      "Only device lines — a device is sold once"
+    )
+    expect(posts).toHaveLength(0)
   })
 })
 

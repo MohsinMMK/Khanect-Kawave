@@ -21,6 +21,7 @@ import {
   PaperTotals,
   type PaperHeadingLevel,
 } from "@/features/sales-documents/paper-parts"
+import { customerContactFacts } from "@/features/sales-documents/customer-contact"
 import { frozenPaperPresentation } from "@/features/sales-documents/document-branding"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
 import { moneyEqual } from "@/lib/money"
@@ -244,11 +245,13 @@ function InvoiceSnapshotDetails({ document }: { document: DocumentView }) {
       className="invoice-paper-meta invoice-paper-details"
       aria-label="Details when saved"
     >
-      <div>
-        <strong>Shop contact</strong>
-        <PaperContactLines contact={snapshot.issuer} />
-      </div>
-      {snapshot.customer ? (
+      {customerContactFacts(snapshot.issuer).length > 0 ? (
+        <div>
+          <strong>Shop contact</strong>
+          <PaperContactLines contact={snapshot.issuer} />
+        </div>
+      ) : null}
+      {customerContactFacts(snapshot.customer).length > 0 ? (
         <div>
           <strong>Customer contact</strong>
           <PaperContactLines contact={snapshot.customer} />

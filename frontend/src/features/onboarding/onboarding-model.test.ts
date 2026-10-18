@@ -8,6 +8,7 @@ import {
   currencyName,
   hasSavedContact,
   prefilledShopName,
+  SETUP_COUNTRY_OPTIONS,
   shopNameError,
 } from "./onboarding-model"
 
@@ -27,6 +28,10 @@ describe("onboarding shop name", () => {
     expect(currencyName("QAR")).toBe("Qatari Riyal (QAR)")
     expect(countryError("QA")).toBeNull()
     expect(countryError("IN")).toMatch(/only available to shops in Qatar/)
+  })
+
+  it("offers only Qatar during setup", () => {
+    expect(SETUP_COUNTRY_OPTIONS).toEqual([{ value: "QA", label: "Qatar" }])
   })
 
   it("measures 1 to 120 UTF-8 bytes after trim", () => {

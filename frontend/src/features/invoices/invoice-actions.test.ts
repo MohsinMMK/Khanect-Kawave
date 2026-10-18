@@ -434,6 +434,17 @@ describe("invoiceActions", () => {
     ).toBe("This invoice could not be loaded. Reload, then email again.")
   })
 
+  it("holds email until shop settings answer", () => {
+    expect(
+      byId(sale(), context({ settingsSettled: false }))["email-invoice"]
+        .disabledReason
+    ).toBe("Loading shop settings…")
+    expect(
+      byId(sale(), context({ settingsSettled: true }))["email-invoice"]
+        .disabledReason
+    ).toBeUndefined()
+  })
+
   it("explains why fulfillment cannot be added", () => {
     expect(
       byId(sale(), context({ fulfillment: { state: "pending" } }))[

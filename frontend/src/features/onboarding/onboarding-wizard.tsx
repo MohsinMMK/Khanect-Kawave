@@ -20,6 +20,7 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
+  FieldTitle,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
@@ -55,12 +56,12 @@ import {
 } from "./onboarding-access"
 import {
   CONTACT_STEP,
-  COUNTRY_OPTIONS,
   DEFAULT_COUNTRY,
   DOCUMENTS_STEP,
   DONE_STEP,
   ONBOARDING_STEPS,
   PROFILE_STEP,
+  SETUP_COUNTRY_OPTIONS,
   SHOP_STEP,
   contactEmailError,
   countryError,
@@ -175,7 +176,8 @@ function WizardEditor({
   const [personName, setPersonName] = useState(
     () => user?.identity?.display_name ?? ""
   )
-  // Location is not stored yet: it shows the books' currency and gates setup.
+  // Location is not stored yet: it shows the books' currency. Setup offers
+  // only the locations the books support (Qatar today).
   const [country, setCountry] = useState(DEFAULT_COUNTRY)
   const [left, setLeft] = useState({ shop: false, person: false })
   const [profile, setProfile] = useState(initial.settings.business_profile)
@@ -540,17 +542,13 @@ function WizardEditor({
   const shownNameError = shopName === "" && !left.shop ? null : nameError
   const shownPersonError =
     personName === "" && !left.person ? null : personError
-  const locationError = countryError(country)
   const currency = currencyForCountry(country)
   const emailError = contactEmailError(email)
   const held = Boolean(uncertain) || Boolean(blocked) || awaitingSession
   const frozen = inFlight || held || reloading
   const comparing = notice.startsWith("Latest saved")
   const shopValid =
-    !nameError &&
-    !personError &&
-    !locationError &&
-    !(blocked && step === SHOP_STEP)
+    !nameError && !personError && !(blocked && step === SHOP_STEP)
   const profileValid =
     knownProfile(profile) && !(blocked && step === PROFILE_STEP)
   const contactValid = !emailError && !(blocked && step === CONTACT_STEP)
@@ -742,43 +740,30 @@ function WizardEditor({
                 )}
               </Field>
             ) : null}
-            <Field data-invalid={Boolean(locationError) || undefined}>
+            <Field>
               <FieldLabel htmlFor="onboarding-country">Location</FieldLabel>
               <AppSelect
                 id="onboarding-country"
                 value={country}
                 placeholder="Country"
-                options={[...COUNTRY_OPTIONS]}
+                options={[...SETUP_COUNTRY_OPTIONS]}
                 disabled={frozen}
-                aria-invalid={Boolean(locationError)}
-                aria-describedby={
-                  locationError
-                    ? "onboarding-country-error"
-                    : "onboarding-country-hint"
-                }
+                aria-describedby="onboarding-country-hint"
                 onChange={(next) => {
                   if (next) setCountry(next)
                 }}
               />
-              {locationError ? (
-                <FieldError id="onboarding-country-error">
-                  {locationError}
-                </FieldError>
-              ) : (
-                <FieldDescription id="onboarding-country-hint">
-                  The country where the shop trades.
-                </FieldDescription>
-              )}
+              <FieldDescription id="onboarding-country-hint">
+                Only Qatar for now. Books are kept in Qatari riyal.
+              </FieldDescription>
             </Field>
+            {/* Read-only fact, not a field: the location sets the currency. */}
             <Field>
-              <FieldLabel htmlFor="onboarding-currency">Currency</FieldLabel>
-              <Input
-                id="onboarding-currency"
-                value={currency ? currencyName(currency) : ""}
-                readOnly
-                aria-describedby="onboarding-currency-hint"
-              />
-              <FieldDescription id="onboarding-currency-hint">
+              <FieldTitle>Currency</FieldTitle>
+              <p className="text-sm">
+                {currency ? currencyName(currency) : "—"}
+              </p>
+              <FieldDescription>
                 Set by the location. Your books, prices and documents use it.
               </FieldDescription>
             </Field>

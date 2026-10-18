@@ -19,7 +19,7 @@ import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { useNavMemory, useRecordRecent } from "@/components/nav-memory"
-import { QueryGate } from "@/components/query-state"
+import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
@@ -115,7 +115,21 @@ export function CustomerSideSheet({
           isRetrying={party.isFetching}
           recovery="This customer could not be loaded. Check the connection and try again."
         >
-          {shown ? <SheetBody key={shown.id} party={shown} row={row} /> : null}
+          {shown ? (
+            <div className="flex min-w-0 flex-col gap-4">
+              {/* A failed refresh keeps the last known details, and says so. */}
+              {party.isError ? (
+                <ErrorAlert
+                  error={party.error}
+                  title="Customer details may be out of date"
+                  onRetry={() => void party.refetch()}
+                  isRetrying={party.isFetching}
+                  recovery="This customer could not be refreshed. Check the connection and try again."
+                />
+              ) : null}
+              <SheetBody key={shown.id} party={shown} row={row} />
+            </div>
+          ) : null}
         </QueryGate>
       ) : null}
     </FormSheet>
@@ -238,6 +252,9 @@ function SheetBody({
             party={party}
             figures={figures}
             pending={summary.isPending && party.is_customer}
+            summaryError={figures ? null : summary.error}
+            onRetrySummary={() => void summary.refetch()}
+            retryingSummary={summary.isFetching}
             books={books}
           />
         </TabsContent>
@@ -329,28 +346,51 @@ function CustomerOverview({
   party,
   figures,
   pending,
+  summaryError,
+  onRetrySummary,
+  retryingSummary,
   books,
 }: {
   party: Party
   figures: CustomerRegisterRow | undefined
   pending: boolean
+  /** The register figures failed to load and none are shown yet. */
+  summaryError: unknown
+  onRetrySummary: () => void
+  retryingSummary: boolean
   books: boolean
 }) {
   const money = (value: string | undefined) =>
     pending ? "…" : value === undefined ? "—" : <MoneyText value={value} />
   const limit = party.effective_customer_credit_limit
+  // A failed fetch must not read as "nothing owed": the money figures give
+  // way to the error and its retry.
+  const summaryFailed = Boolean(summaryError)
   return (
     <div className="flex flex-col gap-4">
+      {summaryFailed ? (
+        <ErrorAlert
+          error={summaryError}
+          title="Balance not loaded"
+          recovery="What this customer owes could not be loaded. Check the connection and try again."
+          onRetry={onRetrySummary}
+          isRetrying={retryingSummary}
+        />
+      ) : null}
       <dl className="grid grid-cols-2 gap-2">
-        <Metric label="Still owed">{money(figures?.owed)}</Metric>
-        <Metric label="Overdue">{money(figures?.overdue_amount)}</Metric>
-        <Metric label="Last activity">
-          {pending
-            ? "…"
-            : figures?.last_activity_on
-              ? formatBusinessDate(figures.last_activity_on)
-              : "None yet"}
-        </Metric>
+        {summaryFailed ? null : (
+          <>
+            <Metric label="Still owed">{money(figures?.owed)}</Metric>
+            <Metric label="Overdue">{money(figures?.overdue_amount)}</Metric>
+            <Metric label="Last activity">
+              {pending
+                ? "…"
+                : figures?.last_activity_on
+                  ? formatBusinessDate(figures.last_activity_on)
+                  : "None yet"}
+            </Metric>
+          </>
+        )}
         <Metric label="Payment terms">
           {termsLabel(party.effective_customer_payment_terms_days)}
         </Metric>

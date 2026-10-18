@@ -5,15 +5,14 @@ import {
   validateCustomersSearch,
   type CustomersSearch,
 } from "@/features/parties/customer-register-search"
-import { prefetchParties } from "@/lib/prefetch"
 import { useBatchedSearchPatch } from "@/lib/route-search"
 
 /**
  * `/customers`: the customer register. Defaults stay out of the URL;
- * `customer` opens that customer's side sheet.
+ * `customer` opens that customer's side sheet. The register pages its own
+ * rows from the server, so the route prefetches no contact list.
  */
 export const Route = createFileRoute("/_app/customers")({
-  loader: ({ context }) => prefetchParties(context.queryClient),
   validateSearch: validateCustomersSearch,
   component: CustomersRoute,
 })

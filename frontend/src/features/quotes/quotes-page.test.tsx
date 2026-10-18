@@ -88,20 +88,28 @@ type PageRequest = {
   limit: number
 }
 
+const WEEK_MS = 7 * 86_400_000
+
 /** Server stage rules: `issued` is every sent quote, declined or not. */
 function matchesStage(row: SalesWorkSummary, stage: string | null) {
+  const pending = row.status === "issued" && row.quote_state === "pending"
+  const expires = row.expires_at === null ? null : Date.parse(row.expires_at)
   switch (stage) {
     case null:
       return true
     case "declined":
       return row.status === "issued" && row.quote_state === "declined"
     case "expired":
+      return pending && expires !== null && expires <= Date.now()
+    case "expiring":
       return (
-        row.status === "issued" &&
-        row.quote_state === "pending" &&
-        row.expires_at !== null &&
-        Date.parse(row.expires_at) <= Date.now()
+        pending &&
+        expires !== null &&
+        expires > Date.now() &&
+        expires <= Date.now() + WEEK_MS
       )
+    case "waiting":
+      return pending && (expires === null || expires > Date.now())
     default:
       return row.status === stage
   }
@@ -143,13 +151,16 @@ const TOTALS: SalesWorkTotals = {
 }
 
 /** A fake register API that honours search, type, stage, sort and offset. */
-function stubRegister(rows: SalesWorkSummary[] = [held, sent, invoiced]) {
+function stubRegister(
+  rows: SalesWorkSummary[] = [held, sent, invoiced],
+  totals: SalesWorkTotals = TOTALS
+) {
   const pageRequests: PageRequest[] = []
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       const url = urlOf(input)
-      if (url.includes("/api/sales-work/summary")) return json(TOTALS)
+      if (url.includes("/api/sales-work/summary")) return json(totals)
       if (url.includes("/api/sales-work/page")) {
         const params = new URL(url, "http://local").searchParams
         const request: PageRequest = {
@@ -434,6 +445,35 @@ describe("QuotesPage", () => {
     )
   })
 
+  it("clears the stage on Overview instead of hiding it there", async () => {
+    stubRegister()
+    const { router } = renderQuotes("/quotes?stage=draft&type=quotation")
+    const user = userEvent.setup()
+    expect(
+      await screen.findByRole("button", { name: "Clear stage filter: Draft" })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("tab", { name: "Overview" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        view: "overview",
+        type: "quotation",
+      })
+    )
+    expect(
+      screen.queryByRole("button", { name: /^Clear stage filter/ })
+    ).toBeNull()
+
+    // Back on the List, no stage returns unseen.
+    await user.click(screen.getByRole("tab", { name: "List" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ type: "quotation" })
+    )
+    expect(
+      screen.queryByRole("button", { name: /^Clear stage filter/ })
+    ).toBeNull()
+  })
+
   it("labels declined and expired quotations in the list and the board", async () => {
     const declined = summary({
       id: "quote-1",
@@ -546,7 +586,7 @@ describe("QuotesPage", () => {
     ).toBeInTheDocument()
     await waitFor(() =>
       expect(pageRequests).toContainEqual(
-        expect.objectContaining({ stage: "issued", sort: "expires_asc" })
+        expect.objectContaining({ stage: "waiting", sort: "expires_asc" })
       )
     )
     // Overview shows everything, so it has no Display menu.
@@ -563,5 +603,52 @@ describe("QuotesPage", () => {
     expect(
       await screen.findByRole("button", { name: "Show QT-000001" })
     ).toBeInTheDocument()
+  })
+
+  it("opens Expiring this week on the stage its count uses, without declined quotes", async () => {
+    const soon = summary({
+      id: "quote-soon",
+      work_number: "QT-000002",
+      expires_at: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+    })
+    const declined = summary({
+      id: "quote-declined",
+      work_number: "QT-000003",
+      quote_state: "declined",
+    })
+    const { pageRequests } = stubRegister([held, sent, soon, declined], {
+      ...TOTALS,
+      issued: { count: 3, total: "72.00" },
+      declined: { count: 1, total: "24.00" },
+      expiring_soon: { count: 1, total: "24.00" },
+    })
+    const user = userEvent.setup()
+    const { router } = renderQuotes("/quotes?view=overview")
+    const waiting = await screen.findByRole("region", {
+      name: "Waiting on the customer",
+    })
+    expect(
+      await within(waiting).findByRole("button", { name: /QT-000002/ })
+    ).toBeInTheDocument()
+    expect(
+      within(waiting).queryByRole("button", { name: /QT-000003/ })
+    ).toBeNull()
+
+    const followUps = screen.getByRole("region", { name: "Follow-ups" })
+    await user.click(
+      within(followUps).getByRole("button", { name: /Expiring this week/ })
+    )
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ stage: "expiring" })
+    )
+    await waitFor(() =>
+      expect(pageRequests).toContainEqual(
+        expect.objectContaining({ stage: "expiring" })
+      )
+    )
+    expect(
+      await screen.findByRole("button", { name: "Show QT-000002" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Show QT-000001" })).toBeNull()
   })
 })

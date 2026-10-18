@@ -85,6 +85,17 @@ export function countryError(country: string): string | null {
     : `Khanect Kawave keeps books in Qatari riyal for now, so it is only available to shops in Qatar.`
 }
 
+/**
+ * The locations setup offers: only those whose currency the books keep,
+ * which is Qatar alone until other currencies are decided (owner decision,
+ * 18 Oct 2026; O17 in docs/status.md). The full country-to-currency mapping
+ * above stays for that work.
+ */
+export const SETUP_COUNTRY_OPTIONS: readonly {
+  value: string
+  label: string
+}[] = COUNTRY_OPTIONS.filter((option) => countryError(option.value) === null)
+
 /** Mirrors the server rule: trimmed UTF-8 byte length, not UTF-16 `maxLength`. */
 export function shopNameError(name: string): string | null {
   const bytes = new TextEncoder().encode(name.trim()).length

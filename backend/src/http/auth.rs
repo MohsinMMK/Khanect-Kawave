@@ -862,6 +862,9 @@ pub async fn signup(
     ClientIp(ip): ClientIp,
     Json(body): Json<SignupRequest>,
 ) -> Result<Response, AppError> {
+    // Signup hashes the password for each new address, so a per-IP cap keeps
+    // random-email bursts from filling the hashing pool before the cooldown.
+    crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
     let control = require_pool(&state.control)?;
     let mail = state.lifecycle.resolve_mail();
     let out =

@@ -428,7 +428,10 @@ export function CredentialForm({
               existing || chosen ? "current-password" : "new-password"
             }
             value={password}
-            maxLength={existing || chosen ? 2048 : 512}
+            // New and chosen passwords are at most 256 characters (Unicode
+            // scalars). maxLength counts UTF-16 units, so 512 still fits 256
+            // emoji. Only a current password keeps the older 2048 ceiling.
+            maxLength={existing ? 2048 : 512}
             disabled={pending}
             visible={visible}
             onVisibilityChange={setVisible}

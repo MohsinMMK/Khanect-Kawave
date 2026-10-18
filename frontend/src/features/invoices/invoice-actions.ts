@@ -56,6 +56,11 @@ export type InvoiceActionContext = {
    * cancelled with it.
    */
   appliedToBalance?: boolean
+  /**
+   * False while business settings load: the email dialog reads the shop's
+   * paper defaults, so Email waits for them as Print / PDF does.
+   */
+  settingsSettled?: boolean
   handlers: InvoiceActionHandlers
 }
 
@@ -260,7 +265,9 @@ export function invoiceActions(
     ? "You do not have permission to email documents"
     : !document.render_document || !document.render_document_sha256
       ? "This invoice could not be loaded. Reload, then email again."
-      : null
+      : context.settingsSettled === false
+        ? "Loading shop settings…"
+        : null
 
   return [
     {

@@ -521,6 +521,10 @@ export type SalesWorkStage =
   | "closed"
   | "declined"
   | "expired"
+  /** Sent, still pending, validity ends within 7 days (`expiring_soon`). */
+  | "expiring"
+  /** Sent, still pending and not expired; declined quotes are left out. */
+  | "waiting"
 
 export type SalesWorkBucket = { count: number; total: string }
 
@@ -1100,11 +1104,13 @@ export type DocumentSummary = {
   party_id: string | null
   party_name: string | null
   /**
-   * Where `party_name` came from: frozen at issue, the current profile as a
-   * fallback, or `not_applicable` without a party.
+   * Where `party_name` came from: frozen at issue, the latest owner
+   * correction's revision, the current profile as a fallback, or
+   * `not_applicable` without a party.
    */
   party_name_provenance?:
     | "recorded_at_issue"
+    | "owner_correction"
     | "current_profile_fallback"
     | "not_applicable"
   originating_document_id: string | null

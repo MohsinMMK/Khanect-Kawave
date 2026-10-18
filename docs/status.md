@@ -64,9 +64,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | O6 | Auto-select period for conversion, adjustment, transfers and till close (also FU-01) |
 | O7 | Shorter cashier receipt page |
 | O8 | Identifiable held sales and a recent-sales list |
-| O9 | Onboarding richer choices, checklist rows that open create tasks. Confirming the signup email now signs the owner in (branch `claude/onboarding-76ab1e`); confirm this replaces “no automatic login” for email signup |
-| O17 | Store the shop's location (business migration) and allow books in other currencies (India → INR and so on). Today setup shows the location and currency but accepts only Qatar and saves neither, because the ledger is QAR only |
-| O18 | Other Meteroid setup steps left out: department or role question, “how did you hear about us”, and a demo shop with sample data |
+| O9 | Onboarding richer choices, checklist rows that open create tasks |
 | O10 | Palette "Go to" group, recents, partial IMEI search (also FU-03) |
 | O11 | Quote flow shortcuts |
 | O12 | Supplier combobox with inline create |
@@ -74,7 +72,9 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | O14 | Remove duplicate Home tiles |
 | O15 | Alt shortcuts from the Sell scan field |
 | O16 | Landing page pricing and customer quotes: add them once the owner has real prices and real, consented quotes (left out of the 16 Oct page) |
+| O17 | Store the shop's location (business migration) and allow books in other currencies (India → INR and so on). Today setup shows the location and currency but accepts only Qatar and saves neither, because the ledger is QAR only |
 | O18 | Per-invoice customer details (Meteroid-style): edit the printed address, phone or email for one invoice without changing the customer profile; needs a draft field, posting and snapshot change |
+| O19 | Other Meteroid setup steps left out: department or role question, “how did you hear about us”, and a demo shop with sample data |
 | M1 | Whether a validation rejection of an exact uncertain Money retry may release the Money lock (kept locked today by design) |
 
 ### Follow-ups
@@ -91,10 +91,13 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | FU-09 | Plain-copy guard (`frontend/src/qa/plain-copy.test.ts`) uses `typescript/unstable/ast`; may move on a TypeScript upgrade |
 | INV-1 | Invoices/quotes deferred: full vs partial return state, draft retention/purge, staff alerts for declined quotes, customer reference in register search, recurring invoices |
 | INV-2 | Invoice register views (List, Board, Cards, Overview, Grouped, Drafts, Returns, the + View picker, View and Filters menus, the side panel, the title icon with More beside it, Board drag to Paid that records the full payment, and server `sort` with multi-state `payment_state`) are built but not released. Release them through the push gate. Tabs and hidden columns are kept per browser, not per person |
-| QT-1 | Quotes register views (List, Board, Cards, Overview, side panel, server `sort`/`offset` and `GET /api/sales-work/summary`) and the aligned opened quote and editor are built but not released. Release them through the push gate. The Invoices register still has its own view controls and state; move it onto the shared register controls the Quotes register uses, and keep its side panel filled while it closes (it flashes empty today) |
+| QT-1 | Quotes register views (List, Board, Cards, Overview, side panel, server `sort`/`offset` and `GET /api/sales-work/summary`) and the aligned opened quote and editor are built but not released. Release them through the push gate. |
 | INV-3 | Owner invoice correction (customer, due date, invoice date inside its window, reference and notes of an untouched posted invoice, side-panel edit, migration 0084) is built but not released. It adds a migration, so it ships through the [manual release](operations.md#manual-release), including the managed-business upgrade |
 | CUS-1 | Customers register redesign (List, Board and Archived views with the + View picker, server search, Filters and Display, sortable headings on the new `sort` keys, the `id` filter, and the CRM-style customer side sheet) is built but not released. No migration; release it through the push gate |
-| CUS-2 | Suppliers still use the older master-detail list: give them the Customers register and side sheet. Invoices keeps its own copies of the view tabs and Display menu; move it onto the shared `RegisterViewTabs` and `RegisterDisplayMenu` |
+| CUS-2 | Suppliers still use the older master-detail list: give them the Customers register and side sheet. Invoices, Quotes and Customers each keep separate view tab and Display code (`invoice-register-controls.tsx`, `register-view-controls.tsx`, `register-view-tabs.tsx` and `register-display-menu.tsx`); merge them into one shared set with one test file. |
+| QT-2 | Quotes: the Expired badge uses the browser clock while the `expired` stage uses the server clock, so a quote can disagree for a moment around its expiry; send an `expired` flag in the register row |
+| ONB-1 | Setup: an owner who deliberately names the shop the placeholder name sees an empty name field on each revisit; track the placeholder separately. Location is checked only in the browser until O17 stores it |
+| ACC-1 | Signing up and then accepting an invite to the same email closes the pending signup, so that email can no longer start its own shop; decide whether a verified invited user may start a shop |
 | POS-1 | Multiple eligible tills: one open till per business is enforced by `cash_sessions_one_open`; decide whether multi-till is in scope |
 | OPS-1 | `khanect-migrate-business` always rejects port 55432, where production PostgreSQL is published, so there is no approved production upgrade path for ready managed businesses (none exist yet). See [operations](operations.md#managed-business-upgrade-runbook) |
 | OPS-2 | The automatic deployer's read-only GitHub token expires on 2027-10-12; replace it before then (see [operations](operations.md#automatic-deploys), "Replace the token") or deploys stop |

@@ -127,7 +127,8 @@ function StageCount({
 /**
  * Board: one column per lifecycle stage, from draft to invoiced, each
  * loading its own pages in the chosen order. A Stage filter keeps only its
- * column; Declined and Expired show the sent quotes they narrow.
+ * column; Waiting, Expiring, Declined and Expired show the sent quotes they
+ * narrow.
  */
 export function QuoteBoardView(props: QuoteViewProps) {
   const filtered = props.stage ? quoteStageDefinition(props.stage) : undefined
@@ -166,7 +167,9 @@ function BoardColumn({
     stage: server,
     limit: 20,
   })
-  const bucket = totals?.[server as keyof SalesWorkTotals]
+  // `expiring` lists exactly the quotes the `expiring_soon` total counts.
+  const bucketKey = server === "expiring" ? "expiring_soon" : server
+  const bucket = totals?.[bucketKey as keyof SalesWorkTotals]
   return (
     <RecordPanel
       render={<section />}
@@ -284,7 +287,7 @@ const FOLLOW_UPS: readonly {
   caption: string
 }[] = [
   {
-    stage: "issued",
+    stage: "expiring",
     bucket: "expiring_soon",
     label: "Expiring this week",
     caption: "sent quotes that end within 7 days",
@@ -384,7 +387,7 @@ export function QuoteOverview({
         <QuoteShortList
           title="Waiting on the customer"
           query={unsorted}
-          stage="issued"
+          stage="waiting"
           sort="expires_asc"
           empty="No sent quotes are waiting."
           selectedId={selectedId}
@@ -553,7 +556,8 @@ function StageSplit({ totals }: { totals: SalesWorkTotals }) {
 }
 
 /**
- * Overview "Waiting on the customer": the five sent quotes that end first,
+ * Overview "Waiting on the customer": the five sent quotes still pending and
+ * not expired (declined ones left out) that end first,
  * and "Latest": the five most recently changed records.
  */
 function QuoteShortList({

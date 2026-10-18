@@ -40,9 +40,18 @@ import {
   type WorkspaceToolbarChip,
 } from "@/components/workspace-toolbar"
 import { viewCustomerLink } from "@/features/invoices/invoice-links"
+import { useRegisterRow } from "@/features/sales-documents/use-register-row"
 import type { DocumentActionGroup } from "@/lib/document-actions"
-import type { SalesWorkSortKey, SalesWorkSummary } from "@/lib/types"
-import { useDuplicateQuote } from "./quote-duplicate"
+import { businessQueryKey } from "@/lib/session-runtime"
+import type {
+  SalesWorkPage,
+  SalesWorkSortKey,
+  SalesWorkSummary,
+} from "@/lib/types"
+import {
+  quoteSubjectDuplicateReason,
+  useDuplicateQuote,
+} from "./quote-duplicate"
 import { kindLabel } from "./quote-lines"
 import {
   QUOTE_PAGE_SIZE,
@@ -136,10 +145,19 @@ export function QuotesPage({
   const totals = useQuoteTotals({ settledSearch, kind })
   const duplicate = useDuplicateQuote()
 
-  // The register row a view handed over, so the panel shows it at once.
+  // The register row a view handed over, so the panel shows it at once. The
+  // panel reads the row's latest copy from the cached register pages, so a
+  // change that refreshes the register shows at once; the handed-over copy
+  // stands in only while no cached page holds the row.
   const [openedRow, setOpenedRow] = useState<SalesWorkSummary>()
+  const registerRow = useRegisterRow<SalesWorkPage, SalesWorkSummary>(
+    businessQueryKey(["sales-work", "pages"] as const),
+    search.quote,
+    quoteRowsOf
+  )
   const panelRow =
-    openedRow && openedRow.id === search.quote ? openedRow : undefined
+    registerRow ??
+    (openedRow && openedRow.id === search.quote ? openedRow : undefined)
   const openRow = useCallback(
     (row: SalesWorkSummary) => {
       setOpenedRow(row)
@@ -154,7 +172,13 @@ export function QuotesPage({
   )
 
   function openView(next: QuoteView) {
-    onSearchChange({ view: next === "list" ? undefined : next })
+    // Overview has no Stage filter, so entering it clears the stage rather
+    // than keeping a filter the viewer cannot see.
+    onSearchChange(
+      next === "overview"
+        ? { view: next, stage: undefined }
+        : { view: next === "list" ? undefined : next }
+    )
   }
 
   function clearFilters() {
@@ -481,12 +505,18 @@ function QuotesEmpty({
   )
 }
 
+/** The rows of one cached quote register page. */
+function quoteRowsOf(page: SalesWorkPage): readonly SalesWorkSummary[] {
+  return page.items
+}
+
 function rowActions(
   row: QuotePanelSubject,
   onDuplicate: (id: string) => void,
   duplicating: boolean
 ): DocumentActionGroup[] {
   const noun = kindLabel(row.kind).toLocaleLowerCase()
+  const duplicateReason = quoteSubjectDuplicateReason(row)
   return [
     {
       id: "record",
@@ -514,7 +544,8 @@ function rowActions(
         {
           id: "duplicate",
           label: "Duplicate quote",
-          disabledReason: duplicating ? "Creating the copy…" : undefined,
+          disabledReason:
+            duplicateReason ?? (duplicating ? "Creating the copy…" : undefined),
           onSelect: () => onDuplicate(row.id),
         },
       ],

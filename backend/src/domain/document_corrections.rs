@@ -350,9 +350,12 @@ async fn correct_locked(
         return Err(refused("Only a posted invoice can be edited."));
     }
     if locked_party != current_party {
-        return Err(AppError::version_conflict(
-            request.expected_snapshot_version,
-        ));
+        // Another correction won the race between the two reads; report the
+        // version it left, not the one this request expected.
+        let current_version = load_render_document(tx, document_id)
+            .await?
+            .snapshot_version;
+        return Err(AppError::version_conflict(current_version));
     }
     if let Some(period_id) = header.try_get::<Option<String>, _>("period_id")? {
         crate::domain::period::lock_open_period(tx, &period_id).await?;
@@ -436,6 +439,8 @@ async fn correct_locked(
         .invoice_date
         .filter(|date| Some(*date) != invoice_date);
     after.invoice_date = new_date.or(recorded_date);
+    // True when only the date move shifted the due date: its terms stay.
+    let mut due_shifted = false;
     if let Some(new_date) = new_date {
         let refusal = if accepted_offer {
             Some("This invoice comes from a quote, order or trade-in, so its date cannot change.")
@@ -457,11 +462,19 @@ async fn correct_locked(
                 display_date(latest)
             )));
         }
-        // A due date the owner left alone keeps its payment terms.
-        if after.due_on == before.due_on
-            && let (Some(due_on), Some(old_date)) = (after.due_on, invoice_date)
+        // A due date that only moves with the invoice date keeps its payment
+        // terms: either the owner left it alone (the server shifts it) or the
+        // editor already shifted it by the same number of days.
+        if let (Some(old_due), Some(wanted_due), Some(old_date)) =
+            (before.due_on, after.due_on, invoice_date)
         {
-            after.due_on = Some(due_on + (new_date - old_date));
+            let shift = new_date - old_date;
+            if wanted_due == old_due {
+                after.due_on = Some(old_due + shift);
+                due_shifted = true;
+            } else if wanted_due - old_due == shift {
+                due_shifted = true;
+            }
         }
     }
     if before == after {
@@ -470,13 +483,22 @@ async fn correct_locked(
     let party_changed = before.party_id != after.party_id;
     let date_changed = before.invoice_date != after.invoice_date;
     let due_changed = before.due_on != after.due_on;
+    let terms_changed = due_changed && !due_shifted;
     let invoice_date = new_date.or(invoice_date);
 
     if party_changed {
-        let (Some(_), Some(new_party)) = (&before.party_id, &after.party_id) else {
-            return Err(refused(
-                "A walk-in sale stays walk-in. Choose a customer only on a customer's invoice.",
-            ));
+        let new_party = match (&before.party_id, &after.party_id) {
+            (Some(_), Some(new_party)) => new_party,
+            (None, _) => {
+                return Err(refused(
+                    "A walk-in sale stays walk-in. Choose a customer only on a customer's invoice.",
+                ));
+            }
+            (Some(_), None) => {
+                return Err(refused(
+                    "A customer's invoice keeps a customer. Choose another customer instead of walk-in.",
+                ));
+            }
         };
         if accepted_offer
             || header
@@ -502,6 +524,20 @@ async fn correct_locked(
                 "This invoice is tied to its customer's order or credit approval, so its customer cannot change.",
             ));
         }
+        // A sale paid at the till has no amount owed, so the allocation check
+        // above misses it; moving it would credit the payment to someone else.
+        let paid_at_till: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM recorded_settlements WHERE document_id = $1)
+                 OR EXISTS (SELECT 1 FROM card_settlements WHERE document_id = $1)",
+        )
+        .bind(document_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if paid_at_till {
+            return Err(refused(
+                "A payment is recorded against this invoice, so its customer cannot change.",
+            ));
+        }
         let customer: Option<(bool, bool)> =
             sqlx::query_as("SELECT is_customer, is_active FROM parties WHERE id = $1")
                 .bind(new_party)
@@ -514,7 +550,7 @@ async fn correct_locked(
             crate::domain::credit::decide(tx, new_party, entry.open_amount, None, false).await?;
         }
     }
-    let terms_days = if due_changed {
+    let terms_days = if terms_changed {
         if accepted_offer {
             return Err(refused(
                 "This invoice keeps the terms of the customer's accepted quote.",
@@ -652,17 +688,20 @@ async fn correct_locked(
         .bind(&after.party_id)
         .bind(after.due_on)
         .bind(terms_days)
-        .bind(due_changed)
+        .bind(terms_changed)
         .bind(OWNER_CORRECTION_PROVENANCE)
         .execute(&mut **tx)
         .await?;
     }
-    if due_changed {
+    let new_due_on = after.due_on.map(|date| date.format("%Y-%m-%d").to_string());
+    if terms_changed {
         next.terms = RenderTerms {
             payment_terms_days: terms_days,
-            due_on: after.due_on.map(|date| date.format("%Y-%m-%d").to_string()),
+            due_on: new_due_on,
             provenance: OWNER_CORRECTION_PROVENANCE.to_owned(),
         };
+    } else if due_changed {
+        next.terms.due_on = new_due_on;
     }
     next.presentation = (after.customer_reference.is_some() || after.customer_notes.is_some())
         .then(|| RenderPresentation {

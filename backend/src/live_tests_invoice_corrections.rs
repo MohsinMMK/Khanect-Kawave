@@ -136,6 +136,8 @@ async fn legacy_owner_corrects_posted_invoice_with_sealed_revision() {
     // Only the owner, with the current password, on the version they saw.
     let (status, _) = call(&router, Method::POST, &path, change.clone(), &books).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = get(&router, &format!("{path}/date-window"), &books).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
     let mut wrong = change.clone();
     wrong["current_password"] = json!("not the owner password");
     let (status, _) = call(&router, Method::POST, &path, wrong, &owner).await;
@@ -244,7 +246,9 @@ async fn legacy_owner_corrects_posted_invoice_with_sealed_revision() {
     let rows = page["rows"].as_array().unwrap();
     assert!(
         rows.iter()
-            .any(|row| row["id"] == id.as_str() && row["party_name"] == "Badr Mobiles"),
+            .any(|row| row["id"] == id.as_str()
+                && row["party_name"] == "Badr Mobiles"
+                && row["party_name_provenance"] == "owner_correction"),
         "{page}"
     );
     let (_, activity) = get(&router, &format!("/api/documents/{id}/activity"), &owner).await;
@@ -352,6 +356,49 @@ async fn legacy_owner_corrects_posted_invoice_with_sealed_revision() {
         body["render_document"]["presentation"]["customer_reference"],
         "Counter receipt 12"
     );
+
+    // A customer's sale paid in full at the sale owes nothing, but its
+    // payment still belongs to that customer, so the customer cannot move.
+    let (status, settled) = call(
+        &router,
+        Method::POST,
+        "/api/sales",
+        on_account("fix-sale-4", Some("fix-amal"), "bank_transfer"),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{settled}");
+    let settled_id = settled["id"].as_str().unwrap();
+    // A customer's invoice cannot become walk-in, with its own message.
+    let mut unnamed = wanted(&settled, OWNER_PASSWORD);
+    unnamed["party_id"] = Value::Null;
+    let (status, body) = call(
+        &router,
+        Method::POST,
+        &format!("/api/documents/{settled_id}/corrections"),
+        unnamed,
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("keeps a customer")),
+        "{body}"
+    );
+    let mut moved = wanted(&settled, OWNER_PASSWORD);
+    moved["party_id"] = json!("fix-badr");
+    let (status, body) = call(
+        &router,
+        Method::POST,
+        &format!("/api/documents/{settled_id}/corrections"),
+        moved,
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "correction_not_allowed");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -541,12 +588,22 @@ async fn owner_moves_invoice_date_inside_its_window() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     }
 
-    // Inside it the sale, its journals and its stock rows move together and
-    // the untouched due date keeps its terms.
-    let due_before = sale["render_document"]["terms"]["due_on"].clone();
+    // Inside it the sale, its journals and its stock rows move together. The
+    // editor sends the due date shifted by the same three days, as the side
+    // panel does; that is still a pure shift, so the terms keep their source.
+    let due_before = sale["render_document"]["terms"]["due_on"]
+        .as_str()
+        .expect("an on-account sale has a due date")
+        .to_owned();
+    let shifted: String = sqlx::query_scalar("SELECT to_char($1::date - 3, 'YYYY-MM-DD')")
+        .bind(&due_before)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     let moved = day(-8).await;
     let mut change = wanted(&sale, OWNER_PASSWORD);
     change["invoice_date"] = json!(moved);
+    change["due_on"] = json!(shifted);
     change["reason"] = json!("Invoice was issued on the earlier day");
     let (status, corrected) = call(&router, Method::POST, &path, change, &owner).await;
     assert_eq!(status, StatusCode::OK, "{corrected}");
@@ -554,14 +611,25 @@ async fn owner_moves_invoice_date_inside_its_window() {
     assert_eq!(render["transaction_date"], moved.as_str());
     assert_eq!(render["transaction_date_source"], "explicit");
     assert_eq!(render["amounts"], sale["render_document"]["amounts"]);
-    if let Some(due_before) = due_before.as_str() {
-        let shifted: String = sqlx::query_scalar("SELECT to_char($1::date - 3, 'YYYY-MM-DD')")
-            .bind(due_before)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(render["terms"]["due_on"], shifted.as_str());
-    }
+    assert_eq!(
+        render["terms"]["provenance"],
+        sale["render_document"]["terms"]["provenance"]
+    );
+    assert_eq!(
+        render["terms"]["payment_terms_days"],
+        sale["render_document"]["terms"]["payment_terms_days"]
+    );
+    assert_eq!(render["terms"]["due_on"], shifted.as_str());
+    let terms_source: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT payment_terms_snapshot_source, to_char(due_on,'YYYY-MM-DD')
+         FROM subledger_entries WHERE document_id=$1",
+    )
+    .bind(&id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(terms_source.0.as_deref(), Some("captured_at_posting"));
+    assert_eq!(terms_source.1.as_deref(), Some(shifted.as_str()));
     let stale: i64 = sqlx::query_scalar(
         "SELECT (SELECT COUNT(*) FROM documents WHERE id=$1 AND transaction_date<>$2::date)
               + (SELECT COUNT(*) FROM journals WHERE document_id=$1 AND transaction_date<>$2::date)
@@ -613,10 +681,20 @@ async fn owner_moves_invoice_date_inside_its_window() {
     let today = day(0).await;
     let (_, window) = get(&router, &format!("{latest_path}/date-window"), &owner).await;
     assert_eq!(window["latest"], today.as_str());
+    // This request leaves the due date as it was; the server shifts it and
+    // the terms keep their source too.
     let mut change = wanted(&latest, OWNER_PASSWORD);
     change["invoice_date"] = json!(today);
     let (status, body) = call(&router, Method::POST, &latest_path, change, &owner).await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["render_document"]["terms"]["provenance"],
+        latest["render_document"]["terms"]["provenance"]
+    );
+    assert_ne!(
+        body["render_document"]["terms"]["due_on"],
+        latest["render_document"]["terms"]["due_on"]
+    );
     let watermark: String = sqlx::query_scalar(
         "SELECT to_char(last_date,'YYYY-MM-DD') FROM transaction_date_cursor WHERE singleton",
     )

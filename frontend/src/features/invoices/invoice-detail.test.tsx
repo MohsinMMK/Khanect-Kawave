@@ -207,11 +207,13 @@ function show({
   user = owner(),
   fulfillment = { state: "ready", workspace: fulfillmentWorkspace },
   onReverse = vi.fn(),
+  settingsSettled = true,
 }: {
   document?: DocumentView
   user?: AuthUser
   fulfillment?: InvoiceFulfillmentState
   onReverse?: () => void
+  settingsSettled?: boolean
 } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -232,7 +234,7 @@ function show({
         back={<a href="/invoices">Back to Invoices</a>}
         partyName="Customer today"
         shopName="Shop today"
-        settingsSettled
+        settingsSettled={settingsSettled}
         user={user}
         fulfillment={fulfillment}
         onReverse={onReverse}
@@ -479,6 +481,20 @@ describe("InvoiceDetail", () => {
     expect(
       await screen.findByRole("dialog", { name: "Email SI-TEST-42" })
     ).toBeInTheDocument()
+  })
+
+  it("holds Email and Print / PDF until shop settings answer", async () => {
+    stubApi([receivable("100.00")])
+    const user = userEvent.setup()
+    show({ settingsSettled: false })
+    await screen.findByText("Unpaid")
+    expect(
+      screen.queryByRole("button", { name: "Print / PDF" })
+    ).not.toBeInTheDocument()
+    const menu = await openActions(user)
+    const email = within(menu).getByRole("menuitem", { name: /Email invoice/ })
+    expect(email).toHaveAttribute("aria-disabled", "true")
+    expect(email).toHaveAccessibleDescription("Loading shop settings…")
   })
 
   it("offers verified PDF download in the same Print / PDF dialog", async () => {

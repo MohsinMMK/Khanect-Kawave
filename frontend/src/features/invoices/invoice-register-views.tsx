@@ -74,7 +74,8 @@ const PAYMENT_GROUPS: Record<InvoicePaymentFilter, PaymentGroup> = {
     value: "overdue",
     label: "Overdue",
     icon: Alert02Icon,
-    iconClassName: "text-destructive",
+    // Overdue is recoverable: attention, not failure (DESIGN colors).
+    iconClassName: "text-warning-foreground",
     empty: "Nothing overdue.",
   },
   paid: {
@@ -723,6 +724,6 @@ export function PaymentSplit({ summary }: { summary: SalesSummary }) {
 
 const SPLIT_FILL: Record<InvoicePaymentFilter, string> = {
   open: "bg-muted-foreground/60",
-  overdue: "bg-destructive",
+  overdue: "bg-warning",
   paid: "bg-success",
 }

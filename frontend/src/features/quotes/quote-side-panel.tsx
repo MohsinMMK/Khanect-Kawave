@@ -1,4 +1,4 @@
-import { useState, type ComponentProps } from "react"
+import { useId, useState, type ComponentProps } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -30,7 +30,10 @@ import { useAuth } from "@/lib/auth"
 import type { DocumentActionGroup } from "@/lib/document-actions"
 import { keys } from "@/lib/query-keys"
 import type { SalesWorkItem, SalesWorkSummary } from "@/lib/types"
-import { quoteDuplicateReason, useDuplicateQuote } from "./quote-duplicate"
+import {
+  quoteSubjectDuplicateReason,
+  useDuplicateQuote,
+} from "./quote-duplicate"
 import { QuoteFact, QuoteFacts, QuoteInternalMemo } from "./quote-facts"
 import { kindLabel } from "./quote-lines"
 import {
@@ -40,11 +43,18 @@ import {
 } from "./quotes-filters"
 import { quoteCapabilities, useQuoteRevision } from "./use-quote-revision"
 
-/** The facts the Actions menu reads, from the register row or the record. */
+/**
+ * The facts the Actions menu reads, from the register row or the record.
+ * `lines` is present once the record is loaded and `line_count` when a
+ * register row supplies it; Duplicate says why it is unavailable from them.
+ */
 export type QuotePanelSubject = Pick<
   SalesWorkSummary,
   "id" | "work_number" | "kind" | "party_id"
->
+> & {
+  line_count?: number
+  lines?: SalesWorkItem["lines"]
+}
 
 /**
  * Quick look at one quote, sales order or held sale beside the register
@@ -111,18 +121,28 @@ export function QuoteSidePanel({
   )
 }
 
-/** The validity end: the register row's, or the current revision's. */
-function usePanelExpiry(
+/**
+ * The validity end and revision state: the register row's, or, when the
+ * panel opened from a link without a row, the current revision's.
+ */
+function usePanelRevision(
   row: SalesWorkSummary | undefined,
   work: SalesWorkItem | undefined
-): string | null {
+): {
+  expiresAt: string | null
+  quoteState: SalesWorkSummary["quote_state"]
+} {
   const { user } = useAuth()
   const caps = quoteCapabilities(user, false)
   const revision = useQuoteRevision(
     work ?? { id: "", kind: "held_cart", status: "draft" },
     caps.readRevision && !row && Boolean(work)
   )
-  return row ? row.expires_at : (revision.quote?.expires_at ?? null)
+  if (row) return { expiresAt: row.expires_at, quoteState: row.quote_state }
+  return {
+    expiresAt: revision.quote?.expires_at ?? null,
+    quoteState: revision.quote?.state ?? null,
+  }
 }
 
 function PanelBody({
@@ -137,20 +157,20 @@ function PanelBody({
   actionsFor: (subject: QuotePanelSubject) => DocumentActionGroup[]
 }) {
   const item = work.data
-  const expiresAt = usePanelExpiry(row, item)
+  const { expiresAt, quoteState } = usePanelRevision(row, item)
   const number = row?.work_number ?? item?.work_number ?? ""
   const kind = row?.kind ?? item?.kind
   const status = row?.status ?? item?.status
   const total = row?.total ?? item?.total
   const party = row ?? item
-  const subject: QuotePanelSubject | undefined = row ?? item
+  // The row's facts with the record's lines once loaded, so the menu's
+  // Duplicate knows a device-only record.
+  const subject: QuotePanelSubject | undefined = row
+    ? { ...row, lines: item?.lines }
+    : item
   const expired =
     status !== undefined &&
-    quoteExpired({
-      status,
-      quote_state: row ? row.quote_state : "pending",
-      expires_at: expiresAt,
-    })
+    quoteExpired({ status, quote_state: quoteState, expires_at: expiresAt })
   const href = `/quotes/${workId}`
 
   async function copyLink() {
@@ -175,7 +195,7 @@ function PanelBody({
             <span className="flex flex-wrap items-center gap-2">
               <QuoteStatusBadge
                 status={status}
-                revisionState={row?.quote_state}
+                revisionState={quoteState}
                 expired={expired}
               />
             </span>
@@ -332,15 +352,24 @@ function PanelFooter({
   work: SalesWorkItem | undefined
 }) {
   const duplicate = useDuplicateQuote()
+  const reasonId = useId()
   const kind = row?.kind ?? work?.kind
-  const duplicateReason = work ? quoteDuplicateReason(work) : undefined
+  // Why Duplicate is unavailable, shown beside it (DESIGN rule 10).
+  const duplicateReason = quoteSubjectDuplicateReason(
+    work ?? { line_count: row?.line_count }
+  )
   return (
     <div className="flex w-full flex-wrap items-center justify-end gap-2">
+      {duplicateReason ? (
+        <p id={reasonId} className="me-auto text-sm text-muted-foreground">
+          Duplicate: {duplicateReason}
+        </p>
+      ) : null}
       <Button
         type="button"
         variant="outline"
         disabled={!work || Boolean(duplicateReason) || duplicate.pending}
-        title={duplicateReason}
+        aria-describedby={duplicateReason ? reasonId : undefined}
         onClick={() => {
           if (work) duplicate.duplicate(work)
         }}

@@ -876,7 +876,9 @@ pub struct SalesWorkFilter<'a> {
     pub search: Option<&'a str>,
     pub kind: Option<&'a str>,
     /// `draft`, `issued`, `accepted`, `partially_fulfilled`, `fulfilled`,
-    /// `cancelled`, or `closed` (fulfilled or cancelled).
+    /// `cancelled`, `closed` (fulfilled or cancelled), or one of the sent
+    /// quote follow-ups: `declined`, `expired`, `expiring` (the
+    /// `expiring_soon` total) and `waiting` (still pending, not expired).
     pub stage: Option<&'a str>,
 }
 
@@ -902,6 +904,8 @@ impl<'a> SalesWorkFilter<'a> {
                     | "closed"
                     | "declined"
                     | "expired"
+                    | "expiring"
+                    | "waiting"
             )
         }) {
             return Err(AppError::validation("This stage is not recognised."));
@@ -935,6 +939,13 @@ macro_rules! sales_work_rows_sql {
                WHEN 'declined' THEN swi.status = 'issued' AND qr.state = 'declined'
                WHEN 'expired' THEN swi.status = 'issued' AND qr.state = 'pending'
                                    AND qr.expires_at <= now()
+               -- Same predicate as the `expiring_soon` total.
+               WHEN 'expiring' THEN swi.status = 'issued' AND qr.state = 'pending'
+                                    AND qr.expires_at > now()
+                                    AND qr.expires_at <= now() + interval '7 days'
+               -- Sent and pending, not `expired`; excludes declined quotes.
+               WHEN 'waiting' THEN swi.status = 'issued' AND qr.state = 'pending'
+                                   AND (qr.expires_at IS NULL OR qr.expires_at > now())
                ELSE swi.status = $2 END)
       AND ($3::text IS NULL OR
            strpos(lower(swi.work_number || ' ' || COALESCE(p.display_name, 'Walk-in customer')),
@@ -1041,7 +1052,9 @@ pub async fn list_sales_work_sorted_page(
     limit: i64,
 ) -> Result<SalesWorkPage, AppError> {
     validate_page_limit(limit)?;
-    if offset < 0 {
+    // Same ceiling as the customer register, so a huge offset cannot force
+    // repeated full sorts.
+    if !(0..=100_000).contains(&offset) {
         return Err(AppError::validation(
             "The list could not be loaded further. Reload and try again.",
         ));

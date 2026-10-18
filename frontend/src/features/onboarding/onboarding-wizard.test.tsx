@@ -421,26 +421,27 @@ describe("OnboardingWizard", () => {
     await user.tab()
     expect(screen.getByText("Enter your name.")).toBeInTheDocument()
     expect(screen.getByLabelText("Location")).toHaveTextContent("Qatar")
-    expect(screen.getByRole("textbox", { name: "Currency" })).toHaveValue(
-      "Qatari Riyal (QAR)"
-    )
+    expect(
+      screen.getByText("Only Qatar for now.", { exact: false })
+    ).toBeInTheDocument()
+    // The currency is read-only text set by the location, not a field.
+    expect(screen.getByText("Qatari Riyal (QAR)")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("textbox", { name: "Currency" })
+    ).not.toBeInTheDocument()
 
     await user.type(
       screen.getByRole("textbox", { name: "Your name" }),
       "Mariam Owner"
     )
+    // Qatar is the only location setup offers until other currencies come.
     await user.click(screen.getByLabelText("Location"))
-    await user.click(await screen.findByRole("option", { name: "India" }))
-    expect(screen.getByRole("textbox", { name: "Currency" })).toHaveValue(
-      "Indian Rupee (INR)"
-    )
+    const qatar = await screen.findByRole("option", { name: "Qatar" })
     expect(
-      screen.getByText(/only available to shops in Qatar/)
-    ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
-
-    await user.click(screen.getByLabelText("Location"))
-    await user.click(await screen.findByRole("option", { name: "Qatar" }))
+      screen.queryByRole("option", { name: "India" })
+    ).not.toBeInTheDocument()
+    await user.click(qatar)
+    expect(screen.getByText("Qatari Riyal (QAR)")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
       await screen.findByRole("heading", { name: "What you sell" })

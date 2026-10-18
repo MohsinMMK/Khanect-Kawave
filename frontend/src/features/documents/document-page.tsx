@@ -21,6 +21,7 @@ import { fetchOpenPeriods } from "@/lib/api"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { qatarToday } from "@/features/invoices/invoice-terms"
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import {
@@ -196,6 +197,30 @@ export function DocumentPage() {
           paper: settings.data.document_paper_default,
         }
       : undefined
+  // Print stays available on the default style; the notice says so and
+  // offers another try.
+  const settingsNotice = settings.isError ? (
+    <div className="no-print">
+      <Alert variant="warning">
+        <AlertTitle>Print settings unavailable</AlertTitle>
+        <AlertDescription layout="inline-action">
+          <span>
+            The shop&apos;s print settings could not load, so the default style
+            is used.
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={settings.isFetching}
+            onClick={() => void settings.refetch()}
+          >
+            {settings.isFetching ? "Working" : "Try again"}
+          </Button>
+        </AlertDescription>
+      </Alert>
+    </div>
+  ) : null
   const reloadDocument = async () => {
     const result = await document.refetch()
     if (result.error) throw result.error
@@ -309,6 +334,7 @@ export function DocumentPage() {
             shopName={settings.data?.shop_name}
             defaults={printDefaults}
             settingsSettled={!settings.isPending}
+            notice={settingsNotice}
             preferenceScope={
               user
                 ? `${user.current_business?.business_id ?? "legacy-public"}:${user.id}`
@@ -324,6 +350,7 @@ export function DocumentPage() {
         ) : null}
         {doc && !isSale ? (
           <>
+            {settingsNotice}
             <DocumentDetail
               document={doc}
               partyName={partyName}

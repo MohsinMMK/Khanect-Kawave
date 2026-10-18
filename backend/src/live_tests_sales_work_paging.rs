@@ -278,7 +278,8 @@ async fn sales_work_sorted_pages_follow_the_chosen_column_and_totals_split_stage
     assert_eq!(searched.accepted.count, 1);
     assert_eq!(searched.draft.count, 0);
 
-    // Sent quotes that need a follow-up: one past its validity, one declined.
+    // Sent quotes that need a follow-up: one past its validity, one declined,
+    // one ending within the week and one still well inside its validity.
     sqlx::query(
         "INSERT INTO sales_work_items (
             id, work_number, kind, status, created_by_user_id,
@@ -287,7 +288,11 @@ async fn sales_work_sorted_pages_follow_the_chosen_column_and_totals_split_stage
            ('sort-4', 'QT-12', 'quotation', 'issued',
             (SELECT id FROM users WHERE username = 'owner'), 'sort-4', 'h'),
            ('sort-5', 'QT-13', 'quotation', 'issued',
-            (SELECT id FROM users WHERE username = 'owner'), 'sort-5', 'h')",
+            (SELECT id FROM users WHERE username = 'owner'), 'sort-5', 'h'),
+           ('sort-6', 'QT-14', 'quotation', 'issued',
+            (SELECT id FROM users WHERE username = 'owner'), 'sort-6', 'h'),
+           ('sort-7', 'QT-15', 'quotation', 'issued',
+            (SELECT id FROM users WHERE username = 'owner'), 'sort-7', 'h')",
     )
     .execute(&pool)
     .await
@@ -302,6 +307,12 @@ async fn sales_work_sorted_pages_follow_the_chosen_column_and_totals_split_stage
             (SELECT id FROM users WHERE username = 'owner'), '2026-01-01T00:00:00Z'),
            ('sort-rev-5', 'sort-5', 'legacy-public', 1, 1, repeat('b', 64), '{}',
             'declined', now() + interval '30 days',
+            (SELECT id FROM users WHERE username = 'owner'), now()),
+           ('sort-rev-6', 'sort-6', 'legacy-public', 1, 1, repeat('c', 64), '{}',
+            'pending', now() + interval '3 days',
+            (SELECT id FROM users WHERE username = 'owner'), now()),
+           ('sort-rev-7', 'sort-7', 'legacy-public', 1, 1, repeat('d', 64), '{}',
+            'pending', now() + interval '30 days',
             (SELECT id FROM users WHERE username = 'owner'), now())",
     )
     .execute(&pool)
@@ -309,24 +320,31 @@ async fn sales_work_sorted_pages_follow_the_chosen_column_and_totals_split_stage
     .expect("insert revisions");
     sqlx::query(
         "UPDATE sales_work_items SET quote_revision_id = 'sort-rev-' || substr(id, 6)
-         WHERE id IN ('sort-4', 'sort-5')",
+         WHERE id IN ('sort-4', 'sort-5', 'sort-6', 'sort-7')",
     )
     .execute(&pool)
     .await
     .expect("link revisions");
-    for (stage, expected) in [("expired", "sort-4"), ("declined", "sort-5")] {
+    // Each follow-up stage lists exactly what its total counts; waiting
+    // leaves out declined and expired quotes.
+    for (stage, expected) in [
+        ("expired", vec!["sort-4"]),
+        ("declined", vec!["sort-5"]),
+        ("expiring", vec!["sort-6"]),
+        ("waiting", vec!["sort-6", "sort-7"]),
+    ] {
         let filter = SalesWorkFilter {
             stage: Some(stage),
             ..all
         };
-        let page = list_sales_work_sorted_page(&pool, filter, sorted("date_desc"), 0, 50)
+        let page = list_sales_work_sorted_page(&pool, filter, sorted("expires_asc"), 0, 50)
             .await
             .expect("follow-up stage");
-        assert_eq!(ids(page), [expected], "{stage}");
+        assert_eq!(ids(page), expected, "{stage}");
     }
     let totals = sales_work_totals(&pool, None, None).await.expect("totals");
-    assert_eq!(totals.issued.count, 2);
+    assert_eq!(totals.issued.count, 4);
     assert_eq!(totals.expired.count, 1);
     assert_eq!(totals.declined.count, 1);
-    assert_eq!(totals.expiring_soon.count, 0);
+    assert_eq!(totals.expiring_soon.count, 1);
 }

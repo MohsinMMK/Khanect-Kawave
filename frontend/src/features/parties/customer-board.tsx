@@ -33,7 +33,8 @@ const COLUMNS: Record<CustomerBalance, BalanceColumn> = {
   overdue: {
     value: "overdue",
     icon: Alert02Icon,
-    iconClassName: "text-destructive",
+    // Overdue is recoverable: attention, not failure (DESIGN colors).
+    iconClassName: "text-warning-foreground",
     empty: "No customer has an overdue balance.",
   },
   owing: {
@@ -163,18 +164,24 @@ function CustomerCard({
   selected: boolean
 }) {
   const contact = row.phone || row.email || row.contact_name
+  // The card's visible text is its accessible name, so screen readers hear
+  // the contact, what is owed and the last activity, not just the name.
+  // The card opens the side sheet; the open customer is marked current.
   return (
     <RecordPanel
       render={<button type="button" />}
-      aria-label={`Show ${row.display_name}`}
-      aria-pressed={selected}
+      aria-current={selected ? "true" : undefined}
       onClick={() => onOpen(row)}
       padding="sm"
       spacing="tight"
       interactive="card"
       className="flex min-h-28 w-full flex-col text-start"
     >
-      <bdi dir="auto" className="max-w-full truncate font-medium">
+      <bdi
+        dir="auto"
+        className="max-w-full truncate font-medium"
+        title={row.display_name}
+      >
         {row.display_name}
       </bdi>
       {contact ? (
@@ -184,6 +191,7 @@ function CustomerCard({
       ) : null}
       <span className="mt-auto flex w-full items-end justify-between gap-2">
         <span className="font-medium tabular-nums">
+          <span className="sr-only">Still owed </span>
           <MoneyText value={row.owed} />
         </span>
         <span className="text-xs whitespace-nowrap text-foreground/70">

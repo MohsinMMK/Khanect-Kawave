@@ -9,6 +9,7 @@ import {
   bodyOf,
   deferredResponse,
   json,
+  page,
   plannedSale,
   renderQuotes,
   urlOf,
@@ -1006,7 +1007,7 @@ describe("Quote record page", () => {
         "Customer",
         "Type",
         "Created",
-        "Valid until",
+        "Valid until (Qatar time)",
         "Customer reference",
         "Terms",
         "Last change",
@@ -1014,7 +1015,10 @@ describe("Quote record page", () => {
         expect(
           within(details).getByText(label, { selector: "dt" })
         ).toBeInTheDocument()
-      expect(within(details).getByText("20 Sept 2026")).toBeInTheDocument()
+      // Created and Last change share the Qatar date-and-time format.
+      expect(
+        within(details).getByText("20 Sept 2026, 11:00")
+      ).toBeInTheDocument()
       // The staff memo shows on the record, never on the customer's paper.
       expect(
         screen.getByRole("heading", { name: "Internal memo" })
@@ -1109,6 +1113,26 @@ describe("Quote record page", () => {
 })
 
 describe("Quote record current status and plain facts", () => {
+  it("shows a declined quote as Declined when a link opens the side panel", async () => {
+    authMock.user = {
+      id: "owner-1",
+      username: "owner",
+      role: "owner",
+      capabilities: ["sales_document_read"],
+    }
+    // No register row holds the quote, so the panel reads its revision.
+    stubRecord(plannedSale(), (url) =>
+      url.endsWith("/quote-revision")
+        ? json(revision("declined"))
+        : url.includes("/api/sales-work/page")
+          ? page([])
+          : null
+    )
+    renderQuotes("/quotes?quote=work-1")
+    const panel = await screen.findByRole("dialog", { name: "QT-000001" })
+    expect(await within(panel).findByText("Declined")).toBeInTheDocument()
+  })
+
   it("clears the issue banner when the status changes outside a staff action", async () => {
     const item = plannedSale()
     stubRecord(item)
