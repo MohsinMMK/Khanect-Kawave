@@ -570,7 +570,7 @@ describe("login into shop setup", () => {
     await user.click(screen.getByRole("button", { name: "Sign in" }))
 
     expect(
-      await screen.findByRole("heading", { name: "Shop name" })
+      await screen.findByRole("heading", { name: "Your shop" })
     ).toBeInTheDocument()
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/onboarding")
@@ -583,7 +583,7 @@ describe("login into shop setup", () => {
     })
     expect(await screen.findByText("Public page")).toBeInTheDocument()
     await waitFor(() => expect(router.state.location.pathname).toBe("/start"))
-    expect(screen.queryByRole("heading", { name: "Shop name" })).toBeNull()
+    expect(screen.queryByRole("heading", { name: "Your shop" })).toBeNull()
     expect(screen.queryByText("Home")).toBeNull()
     expect(screen.queryByLabelText("Email or username")).toBeNull()
   })

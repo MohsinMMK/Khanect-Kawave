@@ -62,6 +62,7 @@ export function AuthLayout({
           )}
         >
           <div
+            data-slot="auth-layout-body"
             className={cn(
               "flex w-full max-w-sm flex-col gap-6",
               signIn ? "py-12 lg:pb-24" : "pt-10 pb-8 sm:pt-12 lg:pt-20"

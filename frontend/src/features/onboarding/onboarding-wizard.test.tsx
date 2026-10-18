@@ -29,6 +29,9 @@ const authState = vi.hoisted(() => ({
   managed: true,
   complete: false,
   displayName: "Al Noor" as string | null,
+  identity: undefined as
+    | undefined
+    | { kind: "managed"; email: string; display_name: string | null },
   refreshSession: vi.fn(async () => null),
 }))
 
@@ -42,6 +45,7 @@ vi.mock("@/lib/auth", () => ({
         business_id: "b1",
         display_name: authState.displayName,
       },
+      identity: authState.identity,
       onboarding: {
         managed: authState.managed,
         complete: authState.complete,
@@ -60,6 +64,7 @@ afterEach(() => {
   authState.managed = true
   authState.complete = false
   authState.displayName = "Al Noor"
+  authState.identity = undefined
   authState.refreshSession.mockClear()
   resetOnboardingCompletionForTests()
   sessionRuntime.adopt(null, true)
@@ -146,6 +151,8 @@ function installFetch(
       if (sessionComplete) authState.complete = true
       return json(sessionPayload(sessionComplete))
     }
+    if (method === "PATCH" && path.endsWith("/api/auth/profile"))
+      return json(sessionPayload(sessionComplete))
     if (method === "GET") return json(current)
     if (path.endsWith("/complete") || method === "PUT") {
       const script = scripted.shift()
@@ -318,7 +325,7 @@ describe("OnboardingWizard", () => {
     expect(screen.getByRole("radio", { name: "Electronics" })).toBeChecked()
     await userEvent.setup().click(screen.getByRole("button", { name: "Back" }))
     expect(
-      await screen.findByRole("heading", { name: "Shop name" })
+      await screen.findByRole("heading", { name: "Your shop" })
     ).toBeInTheDocument()
     expect(router.state.location.search).toEqual({ step: 1 })
   })
@@ -328,7 +335,7 @@ describe("OnboardingWizard", () => {
     const user = userEvent.setup()
     const { router, history } = renderWizard()
     expect(
-      await screen.findByRole("heading", { name: "Shop name" })
+      await screen.findByRole("heading", { name: "Your shop" })
     ).toBeInTheDocument()
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ step: 1 })
@@ -358,7 +365,7 @@ describe("OnboardingWizard", () => {
 
     await user.click(screen.getByRole("button", { name: "Back" }))
     expect(
-      await screen.findByRole("heading", { name: "Shop name" })
+      await screen.findByRole("heading", { name: "Your shop" })
     ).toBeInTheDocument()
     expect(router.state.location.search).toEqual({ step: 1 })
     expect(history.length).toBe(5)
@@ -396,6 +403,55 @@ describe("OnboardingWizard", () => {
       await screen.findByText("Shop name is required.")
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+  })
+
+  it("asks for your name and location, and saves your name before the shop", async () => {
+    authState.identity = {
+      kind: "managed",
+      email: "owner@example.test",
+      display_name: null,
+    }
+    const api = installFetch()
+    renderWizard()
+    const user = userEvent.setup()
+    await screen.findByRole("textbox", { name: "Shop name" })
+    expect(screen.queryByText("Enter your name.")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await user.click(screen.getByRole("textbox", { name: "Your name" }))
+    await user.tab()
+    expect(screen.getByText("Enter your name.")).toBeInTheDocument()
+    expect(screen.getByLabelText("Location")).toHaveTextContent("Qatar")
+    expect(screen.getByRole("textbox", { name: "Currency" })).toHaveValue(
+      "Qatari Riyal (QAR)"
+    )
+
+    await user.type(
+      screen.getByRole("textbox", { name: "Your name" }),
+      "Mariam Owner"
+    )
+    await user.click(screen.getByLabelText("Location"))
+    await user.click(await screen.findByRole("option", { name: "India" }))
+    expect(screen.getByRole("textbox", { name: "Currency" })).toHaveValue(
+      "Indian Rupee (INR)"
+    )
+    expect(
+      screen.getByText(/only available to shops in Qatar/)
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+
+    await user.click(screen.getByLabelText("Location"))
+    await user.click(await screen.findByRole("option", { name: "Qatar" }))
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(
+      await screen.findByRole("heading", { name: "What you sell" })
+    ).toBeInTheDocument()
+    const saves = savedBodies(api.calls)
+    expect(saves.map((call) => `${call.method} ${call.path}`)).toEqual([
+      "PATCH /api/auth/profile",
+      "PUT /api/business/onboarding",
+    ])
+    expect(saves[0].body).toEqual({ display_name: "Mariam Owner" })
+    expect(settingsOf(saves[1].body)).toEqual({ shop_name: "Al Noor" })
   })
 
   it("keeps a custom shop name instead of the signup name", async () => {

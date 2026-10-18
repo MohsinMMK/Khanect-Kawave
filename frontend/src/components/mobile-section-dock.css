@@ -151,6 +151,9 @@
 
   .page-frame:has(
     [data-slot="task-action-bar"][data-mobile-presentation="dock"].sticky
+  ),
+  [data-slot="auth-layout-body"]:has(
+    [data-slot="task-action-bar"][data-mobile-presentation="dock"].sticky
   ) {
     /* Let the final fields and hints scroll clear of both action and dock. */
     padding-bottom: calc(10rem + env(safe-area-inset-bottom));

@@ -698,6 +698,7 @@ struct InvitationAdmission {
     email_normalized: String,
     version: i32,
     credential_ready: bool,
+    password_ready: bool,
     google_subject: Option<String>,
 }
 
@@ -787,7 +788,10 @@ async fn accept_invitation_core(
     let probe: Option<InvitationAdmission> = sqlx::query_as(concat!(
         "SELECT n.invitation_id,n.business_id,n.recipient_identity_id,n.issued_by_identity_id,i.password_hash,i.credential_version,n.email_normalized,n.version,",
         crate::credential_ready_sql!("i."),
-        " AS credential_ready,
+        " AS credential_ready,",
+        // A pending signup's unconfirmed password is not a password yet.
+        crate::password_ready_sql!("i."),
+        " AS password_ready,
          (SELECT l.subject FROM kawave_control.identity_links l WHERE l.identity_id=i.identity_id AND l.provider='google') AS google_subject
          FROM kawave_control.invitations n JOIN kawave_control.identities i ON i.identity_id=n.recipient_identity_id
          WHERE n.token_hash=$1 AND n.status='pending' AND n.expires_at>clock_timestamp() AND i.is_active"))
@@ -802,9 +806,9 @@ async fn accept_invitation_core(
         email_normalized: email,
         version: invitation_version,
         credential_ready,
+        password_ready,
         google_subject,
     } = probe.ok_or_else(AppError::unauthenticated)?;
-    let password_ready = crate::auth::credentials::has_usable_password_hash(&hash);
     // What the transaction will do to the recipient identity.
     let mut new_hash: Option<String> = None;
     let mut display_name: Option<String> = None;

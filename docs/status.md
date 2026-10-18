@@ -64,7 +64,9 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | O6 | Auto-select period for conversion, adjustment, transfers and till close (also FU-01) |
 | O7 | Shorter cashier receipt page |
 | O8 | Identifiable held sales and a recent-sales list |
-| O9 | Onboarding auto sign-in, richer choices, checklist rows that open create tasks |
+| O9 | Onboarding richer choices, checklist rows that open create tasks. Confirming the signup email now signs the owner in (branch `claude/onboarding-76ab1e`); confirm this replaces “no automatic login” for email signup |
+| O17 | Store the shop's location (business migration) and allow books in other currencies (India → INR and so on). Today setup shows the location and currency but accepts only Qatar and saves neither, because the ledger is QAR only |
+| O18 | Other Meteroid setup steps left out: department or role question, “how did you hear about us”, and a demo shop with sample data |
 | O10 | Palette "Go to" group, recents, partial IMEI search (also FU-03) |
 | O11 | Quote flow shortcuts |
 | O12 | Supplier combobox with inline create |

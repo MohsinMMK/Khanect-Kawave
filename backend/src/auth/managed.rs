@@ -235,6 +235,37 @@ pub async fn google_login(
     Ok(Some((issued.session, target)))
 }
 
+/// Session for a first admin who just confirmed their signup: the setup
+/// link proved the email and the signup password was checked against the
+/// stored hash, so no second password round. Issuance still runs the
+/// normal version-bound recheck. `Ok(None)` when the business is not ready
+/// to sign in yet (the person signs in later).
+pub async fn confirmed_signup_session(
+    control: &PgPool,
+    tenant_registry: &std::sync::Arc<crate::tenancy::TenantRegistry>,
+    base: &sqlx::postgres::PgConnectOptions,
+    email_normalized: &str,
+    business_id: &str,
+    ttl: std::time::Duration,
+) -> Result<Option<NewSession>, AppError> {
+    let Some(target) =
+        find_managed_login_target(control, email_normalized, Some(business_id)).await?
+    else {
+        return Ok(None);
+    };
+    if !projection_matches(control, tenant_registry, base, &target).await? {
+        return Ok(None);
+    }
+    let proof = LoginProof::Password {
+        hash: &target.password_hash,
+    };
+    match issue_managed_session(control, &target, proof, ttl).await {
+        Ok(issued) => Ok(Some(issued.session)),
+        Err(error) if error.is_auth_failure() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// Managed login: throttle + dummy-verification cover, eligibility,
 /// password check, then version-bound session issuance under the canonical
 /// credential lock. Every failure path returns generic `unauthenticated`

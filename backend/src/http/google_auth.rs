@@ -182,10 +182,12 @@ pub async fn start(
                     "New shops cannot sign up right now.",
                 ));
             }
-            let name = body.business_name.as_deref().unwrap_or_default().trim();
-            if name.is_empty() {
-                return Err(AppError::validation("Enter the shop name."));
-            }
+            // The shop is named during onboarding; older clients may still
+            // send a name, which is kept.
+            let name = match body.business_name.as_deref().unwrap_or_default().trim() {
+                "" => crate::auth::lifecycle::PLACEHOLDER_SHOP_NAME,
+                named => named,
+            };
             crate::domain::settings::normalize_shop_name(name)?;
             business_name = Some(name.to_string());
         }

@@ -578,23 +578,31 @@ pub struct AcceptedResponse {
     pub accepted: bool,
 }
 
-/// Public signup: pending identity + pending intent + setup capability +
-/// sealed mail, never a schema or session. Verified/password-ready emails
-/// get the same generic response with zero side effects (no mail, no
-/// reset, no duplicate business). Legacy usernames stay distinct: only
-/// canonical email identifiers are accepted here.
+/// Shop name filed on a new signup until the owner names the shop during
+/// onboarding. Same text as the books' default, so provisioning leaves the
+/// default in place and onboarding asks for the real name.
+pub const PLACEHOLDER_SHOP_NAME: &str = "Khanect shop";
+
+/// Public signup: email plus a chosen password. Creates a pending identity
+/// holding the password hash (unconfirmed: `password_set_at` stays NULL, so
+/// nothing can sign in with it), a pending intent, a setup capability and
+/// sealed mail; never a schema or session. The confirmation link plus the
+/// same password finish it. Verified/password-ready emails get the same
+/// generic response with zero side effects (no mail, no reset, no
+/// duplicate business). Legacy usernames stay distinct: only canonical
+/// email identifiers are accepted here.
 pub async fn request_signup(
     control: &PgPool,
     mail: &LifecycleMail,
     ip: Option<std::net::IpAddr>,
-    name: &str,
     email_raw: &str,
-    business_raw: &str,
+    password: &str,
 ) -> Result<AcceptedResponse, AppError> {
     let email = normalize_email(email_raw);
-    let name = name.trim();
-    let business = business_raw.trim();
-    validate_signup_fields(name, &email, business)?;
+    if !is_email_identifier(&email) || validate_email_address(&email).is_err() {
+        return Err(AppError::validation("Enter a valid email address."));
+    }
+    validate_managed_password(password)?;
     let ctx = match mail {
         LifecycleMail::Disabled => return Ok(AcceptedResponse { accepted: true }),
         LifecycleMail::Misconfigured => return Err(AppError::delivery_unavailable()),
@@ -609,51 +617,57 @@ pub async fn request_signup(
     {
         return Ok(AcceptedResponse { accepted: true });
     }
+    // Hash before any lookup so an existing account and a new one take the
+    // same time (no account oracle).
+    let pending_hash = hash_managed_password_async(password.to_string()).await?;
     let mut tx = control.begin().await?;
     lock_email_tx(&mut tx, &email).await?;
     // Discover-or-create the identity: ID only, no authorizing use.
     // Concurrent signups converge on the unique email row.
-    let identity_id = ensure_identity_tx(&mut tx, &email, name).await?;
+    let identity_id = ensure_identity_tx(&mut tx, &email, "").await?;
     // Shared identity serialization BEFORE any authorizing read. The
     // verified/password-ready decision below rereads live post-wait, so
     // a concurrently approved account cannot mint a second pending
     // intent — and no intent row is ever locked before this lock.
     acquire_credential_lock_tx(&mut tx, &identity_id).await?;
     // Existing account? Generic response, zero side effects (reread live).
-    let existing: Option<(bool, bool)> = sqlx::query_as(concat!(
+    let existing: Option<(bool, bool, bool)> = sqlx::query_as(concat!(
         "SELECT is_active, ",
         crate::credential_ready_sql!("kawave_control.identities."),
+        ", ",
+        crate::password_ready_sql!("kawave_control.identities."),
         " FROM kawave_control.identities WHERE identity_id = $1"
     ))
     .bind(&identity_id)
     .fetch_optional(&mut *tx)
     .await?;
-    if let Some((active, ready)) = existing
-        && active
-        && ready
-    {
-        tx.rollback().await?;
-        return Ok(AcceptedResponse { accepted: true });
+    match existing {
+        Some((true, ready, password_ready)) if !ready && !password_ready => {}
+        _ => {
+            tx.rollback().await?;
+            return Ok(AcceptedResponse { accepted: true });
+        }
     }
-    let target = resolve_pending_intent_tx(&mut tx, &email, name, business).await?;
+    // The newest signup's password wins; earlier links stop working below.
+    sqlx::query(
+        "UPDATE kawave_control.identities SET password_hash = $2
+         WHERE identity_id = $1 AND password_set_at IS NULL",
+    )
+    .bind(&identity_id)
+    .bind(&pending_hash)
+    .execute(&mut *tx)
+    .await?;
+    let target = resolve_pending_intent_tx(&mut tx, &email, "", PLACEHOLDER_SHOP_NAME).await?;
     revoke_live_caps_tx(&mut tx, &identity_id, PURPOSE_SETUP).await?;
-    let lead_html = format!(
-        "Welcome, {}! Approve the creation of business {} by setting your password. This link expires in 24 hours.",
-        escape_html(name),
-        escape_html(target.business_name.as_str()),
-    );
-    let lead_text = format!(
-        "Approve the creation of business {} by setting your password. This link expires in 24 hours.",
-        target.business_name,
-    );
+    let lead_html = "Confirm your email to finish creating your Khanect Kawave account. Open the link and enter the password you chose. This link expires in 24 hours.";
     mint_cap_with_mail_tx(
         &mut tx,
         ctx,
         PURPOSE_SETUP,
         CredentialPage::Setup,
-        "Approve your Khanect Kawave business",
-        &lead_html,
-        &lead_text,
+        "Confirm your email for Khanect Kawave",
+        lead_html,
+        lead_html,
         &email,
         &identity_id,
         Some(target.intent_id.as_str()),
@@ -737,7 +751,7 @@ pub async fn resend_setup(
     .bind(&identity_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((identity_id, intent_id, business_id, business_name, intent_exp)) = row else {
+    let Some((identity_id, intent_id, business_id, _business_name, intent_exp)) = row else {
         // Missing, already-approved, or expired: expire anything stale
         // and stay generic. Fresh signup (not resend) creates new intents.
         sqlx::query(
@@ -772,21 +786,15 @@ pub async fn resend_setup(
         return Ok(AcceptedResponse { accepted: true });
     }
     revoke_live_caps_tx(&mut tx, &identity_id, PURPOSE_SETUP).await?;
-    let lead_html = format!(
-        "Here is a fresh approval link for business {}. The previous link no longer works.",
-        escape_html(business_name.as_str()),
-    );
-    let lead_text = format!(
-        "Here is a fresh approval link for business {business_name}. The previous link no longer works.",
-    );
+    let lead_html = "Here is a fresh link to confirm your email for Khanect Kawave. Open it and enter the password you chose. The previous link no longer works.";
     mint_cap_with_mail_tx(
         &mut tx,
         ctx,
         PURPOSE_SETUP,
         CredentialPage::Setup,
-        "Approve your Khanect Kawave business",
-        &lead_html,
-        &lead_text,
+        "Confirm your email for Khanect Kawave",
+        lead_html,
+        lead_html,
         &email,
         &identity_id,
         Some(intent_id.as_str()),
@@ -887,12 +895,14 @@ async fn consume_cap_tx(
 pub struct SetupOutcome {
     pub approved: bool,
     pub ready: bool,
+    /// Where the first admin can sign in once `ready`; kept server-side so
+    /// the HTTP layer can issue the session.
+    #[serde(skip)]
+    pub email: String,
+    #[serde(skip)]
+    pub business_id: String,
 }
 
-/// Explicit email-approved password setup: consumes the setup capability,
-/// binds intent/name/business/version, sets the password, provisions the
-/// schema (admitted provisioner), and finalizes exactly one first admin.
-/// No session is issued; the user signs in afterwards.
 /// Cheap pre-redemption gate: shape + purpose + live state, no locks, no
 /// KDF, no consumption. Racy by design (optimization only); the consume
 /// transaction below stays authoritative. Malformed-token bursts stop here.
@@ -913,6 +923,29 @@ async fn cap_preread_ok(control: &PgPool, purpose: &str, raw: &str) -> Result<bo
     Ok(ok == Some(true))
 }
 
+/// The unconfirmed password a signup stored for the identity behind a live
+/// setup capability (`None` for older links that predate it, which still
+/// choose a password here). Lock-free read; the consume transaction
+/// rechecks that the hash is unchanged.
+async fn pending_signup_hash(control: &PgPool, raw: &str) -> Result<Option<String>, AppError> {
+    let hash: Option<String> = sqlx::query_scalar(
+        "SELECT i.password_hash FROM kawave_control.lifecycle_caps c
+         JOIN kawave_control.identities i ON i.identity_id = c.identity_id
+         WHERE c.token_hash = $1 AND c.purpose = 'setup'
+           AND i.password_set_at IS NULL",
+    )
+    .bind(hash_token(raw))
+    .fetch_optional(control)
+    .await?;
+    Ok(hash.filter(|hash| crate::auth::credentials::has_usable_password_hash(hash)))
+}
+
+/// Email confirmation for a signup: consumes the setup capability, checks
+/// the password chosen at signup (older links without one choose it here),
+/// confirms the password and email, then provisions the schema (admitted
+/// provisioner) and finalizes exactly one first admin. The HTTP layer
+/// signs the person in once the business is ready. A wrong password leaves
+/// the link usable.
 pub async fn approve_setup(
     control: &PgPool,
     registry: &Arc<crate::tenancy::TenantRegistry>,
@@ -925,8 +958,35 @@ pub async fn approve_setup(
     if !cap_preread_ok(control, PURPOSE_SETUP, raw_token).await? {
         return Err(AppError::unauthenticated());
     }
-    validate_managed_password(password)?;
-    let new_hash = hash_managed_password_async(password.to_string()).await?;
+    let pending = pending_signup_hash(control, raw_token).await?;
+    // The hash the identity must still hold when the link is consumed:
+    // the signup's own (verified here), or a new one for an older link.
+    let (expected_hash, final_hash) = match pending {
+        Some(hash) => {
+            if password.is_empty()
+                || password.chars().count() > crate::auth::credentials::MANAGED_PASSWORD_MAX_CHARS
+                || !crate::auth::credentials::verify_managed_bounded(
+                    password.to_string(),
+                    Some(hash.clone()),
+                )
+                .await?
+            {
+                return Err(AppError::new(
+                    axum::http::StatusCode::BAD_REQUEST,
+                    "password_mismatch",
+                    "That is not the password you chose when you signed up.",
+                ));
+            }
+            (hash.clone(), hash)
+        }
+        None => {
+            validate_managed_password(password)?;
+            (
+                String::new(),
+                hash_managed_password_async(password.to_string()).await?,
+            )
+        }
+    };
     let mut tx = control.begin().await?;
     let cap = consume_cap_tx(&mut tx, PURPOSE_SETUP, raw_token).await?;
     let intent_id = cap
@@ -949,20 +1009,27 @@ pub async fn approve_setup(
     if intent_biz != cap.business_id || intent_email != cap.email {
         return Err(AppError::unauthenticated());
     }
-    // Identity must be pending-password and on the cap's version.
-    let ident: Option<(String, i32, bool, bool)> = sqlx::query_as(concat!(
-        "SELECT email_normalized, credential_version,
-                (password_hash <> '' AND password_hash <> '!'), ",
+    // Identity must be unconfirmed, on the cap's version, and still hold
+    // the hash checked above (a newer signup replaces it and this link).
+    let ident: Option<(String, i32, String, bool, bool)> = sqlx::query_as(concat!(
+        "SELECT email_normalized, credential_version, password_hash, ",
+        crate::password_ready_sql!("kawave_control.identities."),
+        ", ",
         crate::credential_ready_sql!("kawave_control.identities."),
         " FROM kawave_control.identities WHERE identity_id = $1 FOR UPDATE"
     ))
     .bind(&cap.identity_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((ident_email, live_cred, pwd_ready, verified)) = ident else {
+    let Some((ident_email, live_cred, live_hash, pwd_ready, verified)) = ident else {
         return Err(AppError::unauthenticated());
     };
-    if ident_email != cap.email || live_cred != cap.credential_version || pwd_ready || verified {
+    if ident_email != cap.email
+        || live_cred != cap.credential_version
+        || pwd_ready
+        || verified
+        || live_hash != expected_hash
+    {
         return Err(AppError::unauthenticated());
     }
     sqlx::query(
@@ -972,7 +1039,7 @@ pub async fn approve_setup(
          WHERE identity_id = $1",
     )
     .bind(&cap.identity_id)
-    .bind(&new_hash)
+    .bind(&final_hash)
     .execute(&mut *tx)
     .await?;
     let approved = sqlx::query(
@@ -1005,6 +1072,8 @@ pub async fn approve_setup(
     Ok(SetupOutcome {
         approved: true,
         ready,
+        email: cap.email,
+        business_id: cap.business_id,
     })
 }
 
@@ -1316,7 +1385,10 @@ pub async fn google_signup(
     google: &GoogleIdentity,
     business_raw: &str,
 ) -> Result<Result<GoogleSignup, GoogleFailure>, AppError> {
-    let business = business_raw.trim();
+    let business = match business_raw.trim() {
+        "" => PLACEHOLDER_SHOP_NAME,
+        named => named,
+    };
     let fallback_name = google.email.split('@').next().unwrap_or_default();
     let display = google
         .name
@@ -1710,6 +1782,9 @@ pub struct CapInspection {
     pub expires_at: chrono::DateTime<chrono::Utc>,
     pub email_masked: String,
     pub business_name: Option<String>,
+    /// Setup links only: the signup already chose a password, so the page
+    /// asks for that password instead of a new one.
+    pub password_chosen: bool,
 }
 
 pub fn mask_email(email: &str) -> String {
@@ -1776,16 +1851,19 @@ pub async fn inspect_capability(
     let now = chrono::Utc::now();
     // Credential-version agreement: a cap stranded by a password change
     // or reset reports revoked, exactly as redemption decides.
-    let version_ok: Option<bool> = sqlx::query_scalar(
-        "SELECT c.credential_version =
-                (SELECT credential_version FROM kawave_control.identities
-                 WHERE identity_id = c.identity_id)
-         FROM kawave_control.lifecycle_caps c WHERE c.token_hash = $1",
+    let live: Option<(Option<bool>, bool)> = sqlx::query_as(
+        "SELECT c.credential_version = i.credential_version,
+                (c.purpose = 'setup' AND i.password_set_at IS NULL
+                 AND i.password_hash <> '' AND i.password_hash <> '!')
+         FROM kawave_control.lifecycle_caps c
+         JOIN kawave_control.identities i ON i.identity_id = c.identity_id
+         WHERE c.token_hash = $1",
     )
     .bind(hash_token(raw_token))
     .fetch_optional(control)
-    .await?
-    .flatten();
+    .await?;
+    let version_ok = live.as_ref().and_then(|(ok, _)| *ok);
+    let password_chosen = live.is_some_and(|(_, chosen)| chosen);
     let status = if revoked.is_some() || version_ok == Some(false) {
         "revoked"
     } else if consumed.is_some() {
@@ -1801,6 +1879,7 @@ pub async fn inspect_capability(
         expires_at,
         email_masked: mask_email(&email),
         business_name,
+        password_chosen,
     })
 }
 

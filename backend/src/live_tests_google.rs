@@ -355,11 +355,21 @@ async fn signup_provisions_once_and_flows_cannot_be_replayed() {
     let (location, _) = callback(&router, &flow.state, Some(&flow.binding), "").await;
     assert_eq!(location, "/login?google=unavailable");
 
-    // Validation and closed registration.
+    // Validation and closed registration. The shop is named during
+    // onboarding, so sign-up starts without a name; a name that is sent
+    // still follows the shop-name rule.
     let (status, body, _) = begin(
         &router,
         "/api/auth/google/start",
         serde_json::json!({"purpose": "sign_up"}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body, _) = begin(
+        &router,
+        "/api/auth/google/start",
+        serde_json::json!({"purpose": "sign_up", "business_name": "x".repeat(121)}),
         None,
     )
     .await;
@@ -467,7 +477,7 @@ async fn email_authority_and_duplicate_business_rules() {
         json_request(
             Method::POST,
             "/api/auth/signup",
-            serde_json::json!({"name": "Again", "email": "first@gmail.com", "business_name": "Dup Shop"}),
+            serde_json::json!({"email": "first@gmail.com", "password": "correct horse battery staple two"}),
             None,
             true,
         ),
@@ -489,7 +499,7 @@ async fn email_authority_and_duplicate_business_rules() {
         json_request(
             Method::POST,
             "/api/auth/signup",
-            serde_json::json!({"name": "Waiting", "email": "waiting@gmail.com", "business_name": "Mail Shop"}),
+            serde_json::json!({"email": "waiting@gmail.com", "password": "correct horse battery staple two"}),
             None,
             true,
         ),
@@ -526,7 +536,7 @@ async fn email_authority_and_duplicate_business_rules() {
         json_request(
             Method::POST,
             "/api/auth/signup",
-            serde_json::json!({"name": "Held", "email": "owner@held.qa", "business_name": "Held Shop"}),
+            serde_json::json!({"email": "owner@held.qa", "password": "correct horse battery staple two"}),
             None,
             true,
         ),

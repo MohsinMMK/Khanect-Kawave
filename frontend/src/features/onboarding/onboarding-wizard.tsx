@@ -8,6 +8,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useRouter } from "@tanstack/react-router"
 
+import { AppSelect } from "@/components/app-select"
 import { StepFlow, StepPanel } from "@/components/step-flow"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
@@ -35,6 +36,11 @@ import {
 } from "@/lib/business-configuration"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import {
+  DISPLAY_NAME_MAX_CHARS,
+  displayNameProblem,
+  updateDisplayName,
+} from "@/lib/profile-api"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys } from "@/lib/query-keys"
 import { readCurrentSession } from "@/lib/session-api"
@@ -49,12 +55,17 @@ import {
 } from "./onboarding-access"
 import {
   CONTACT_STEP,
+  COUNTRY_OPTIONS,
+  DEFAULT_COUNTRY,
   DOCUMENTS_STEP,
   DONE_STEP,
   ONBOARDING_STEPS,
   PROFILE_STEP,
   SHOP_STEP,
   contactEmailError,
+  countryError,
+  currencyForCountry,
+  currencyName,
   hasSavedContact,
   prefilledShopName,
   shopNameError,
@@ -63,6 +74,20 @@ import {
 type Operation = {
   command: ConfigurationCommand
   complete: boolean
+  /** The person's own name, saved to their profile before the shop step. */
+  displayName?: string
+}
+
+const PERSON_NAME_MESSAGES = {
+  required: "Enter your name.",
+  tooLong: `Use up to ${DISPLAY_NAME_MAX_CHARS} characters.`,
+  notAllowed: "Remove control characters from your name.",
+} as const
+
+/** Only managed accounts have a profile name to save. */
+function personNameError(managed: boolean, name: string) {
+  const problem = managed ? displayNameProblem(name) : undefined
+  return problem ? PERSON_NAME_MESSAGES[problem] : null
 }
 
 /** A save that must be retried or reloaded before any other step can run. */
@@ -85,10 +110,14 @@ function knownProfile(value: string) {
 /** The first required step before `before` that StepFlow will not leave. */
 function firstUnmetStep(
   before: number,
-  shopName: string,
+  shop: { name: string; personError: string | null; country: string },
   profile: string
 ): number | null {
-  if (before > SHOP_STEP && shopNameError(shopName)) return SHOP_STEP
+  if (
+    before > SHOP_STEP &&
+    (shopNameError(shop.name) || shop.personError || countryError(shop.country))
+  )
+    return SHOP_STEP
   if (before > PROFILE_STEP && !knownProfile(profile)) return PROFILE_STEP
   return null
 }
@@ -142,6 +171,13 @@ function WizardEditor({
       user?.current_business?.display_name
     )
   )
+  const managed = user?.identity?.kind === "managed"
+  const [personName, setPersonName] = useState(
+    () => user?.identity?.display_name ?? ""
+  )
+  // Location is not stored yet: it shows the books' currency and gates setup.
+  const [country, setCountry] = useState(DEFAULT_COUNTRY)
+  const [left, setLeft] = useState({ shop: false, person: false })
   const [profile, setProfile] = useState(initial.settings.business_profile)
   const [address, setAddress] = useState(
     initial.settings.business_address ?? ""
@@ -162,6 +198,10 @@ function WizardEditor({
   const stepRef = useRef(step)
   const savedRef = useRef(saved)
   const shopRef = useRef(shopName)
+  const personRef = useRef(personName)
+  const countryRef = useRef(country)
+  const savedPersonRef = useRef(user?.identity?.display_name ?? "")
+  const managedRef = useRef(managed)
   const profileRef = useRef(profile)
   const addressRef = useRef(address)
   const phoneRef = useRef(phone)
@@ -194,6 +234,9 @@ function WizardEditor({
     stepRef.current = step
     savedRef.current = saved
     shopRef.current = shopName
+    personRef.current = personName
+    countryRef.current = country
+    managedRef.current = managed
     profileRef.current = profile
     addressRef.current = address
     phoneRef.current = phone
@@ -239,7 +282,14 @@ function WizardEditor({
   }, [completionScope, saved.settings, setStep, step])
 
   function operationFor(current: number): Operation {
+    const person = personRef.current.trim()
     return {
+      displayName:
+        current === SHOP_STEP &&
+        managedRef.current &&
+        person !== savedPersonRef.current
+          ? person
+          : undefined,
       command: {
         expected_version: savedRef.current.settings.configuration_version,
         idempotency_key: newIdempotencyKey(
@@ -342,6 +392,10 @@ function WizardEditor({
       setNotice("")
       void (async () => {
         try {
+          if (operation.displayName !== undefined) {
+            await updateDisplayName(operation.displayName)
+            savedPersonRef.current = operation.displayName
+          }
           const result = await mutationRef.current.mutateAsync(operation)
           if (
             !result ||
@@ -427,7 +481,18 @@ function WizardEditor({
         // StepFlow pulls a deep link back to an unmet required step. That
         // correction replaces; a real Back pushes.
         const correcting =
-          firstUnmetStep(current, shopRef.current, profileRef.current) === next
+          firstUnmetStep(
+            current,
+            {
+              name: shopRef.current,
+              personError: personNameError(
+                managedRef.current,
+                personRef.current
+              ),
+              country: countryRef.current,
+            },
+            profileRef.current
+          ) === next
         setStep(next, correcting ? "replace" : undefined)
         return
       }
@@ -469,11 +534,23 @@ function WizardEditor({
   }
 
   const nameError = shopNameError(shopName)
+  const personError = personNameError(managed, personName)
+  // A new owner starts with both names empty: say they are needed once the
+  // field is left, not before anything is typed.
+  const shownNameError = shopName === "" && !left.shop ? null : nameError
+  const shownPersonError =
+    personName === "" && !left.person ? null : personError
+  const locationError = countryError(country)
+  const currency = currencyForCountry(country)
   const emailError = contactEmailError(email)
   const held = Boolean(uncertain) || Boolean(blocked) || awaitingSession
   const frozen = inFlight || held || reloading
   const comparing = notice.startsWith("Latest saved")
-  const shopValid = !nameError && !(blocked && step === SHOP_STEP)
+  const shopValid =
+    !nameError &&
+    !personError &&
+    !locationError &&
+    !(blocked && step === SHOP_STEP)
   const profileValid =
     knownProfile(profile) && !(blocked && step === PROFILE_STEP)
   const contactValid = !emailError && !(blocked && step === CONTACT_STEP)
@@ -556,8 +633,8 @@ function WizardEditor({
         onStepChange={handleStepChange}
         steps={[
           {
-            title: "Shop name",
-            description: "The name on your documents.",
+            title: "Your shop",
+            description: "Shop name, your name and location.",
             valid: shopValid,
           },
           {
@@ -598,38 +675,114 @@ function WizardEditor({
         }
       >
         <StepPanel step={SHOP_STEP}>
-          <Field data-invalid={Boolean(nameError) || undefined}>
-            <FieldLabel htmlFor="onboarding-shop-name">Shop name</FieldLabel>
-            <Input
-              id="onboarding-shop-name"
-              name="shop_name"
-              value={shopName}
-              maxLength={121}
-              disabled={frozen}
-              required
-              aria-invalid={Boolean(nameError)}
-              aria-describedby={
-                nameError
-                  ? "onboarding-shop-name-error"
-                  : "onboarding-shop-name-hint"
-              }
-              onChange={(event) => setShopName(event.target.value)}
-            />
-            {nameError ? (
-              <FieldError id="onboarding-shop-name-error">
-                {nameError}
-              </FieldError>
-            ) : (
-              <FieldDescription id="onboarding-shop-name-hint">
-                This name appears on your documents. You can change it later.
-              </FieldDescription>
-            )}
-            {comparing && shopName.trim() !== saved.settings.shop_name ? (
-              <FieldDescription>
-                Currently saved: {saved.settings.shop_name || "Not provided"}
-              </FieldDescription>
+          <FieldGroup density="form-compact">
+            <Field data-invalid={Boolean(shownNameError) || undefined}>
+              <FieldLabel htmlFor="onboarding-shop-name">Shop name</FieldLabel>
+              <Input
+                id="onboarding-shop-name"
+                name="shop_name"
+                value={shopName}
+                maxLength={121}
+                disabled={frozen}
+                required
+                aria-invalid={Boolean(shownNameError)}
+                aria-describedby={
+                  shownNameError
+                    ? "onboarding-shop-name-error"
+                    : "onboarding-shop-name-hint"
+                }
+                onChange={(event) => setShopName(event.target.value)}
+                onBlur={() => setLeft((was) => ({ ...was, shop: true }))}
+              />
+              {shownNameError ? (
+                <FieldError id="onboarding-shop-name-error">
+                  {shownNameError}
+                </FieldError>
+              ) : (
+                <FieldDescription id="onboarding-shop-name-hint">
+                  This name appears on your documents. You can change it later.
+                </FieldDescription>
+              )}
+              {comparing && shopName.trim() !== saved.settings.shop_name ? (
+                <FieldDescription>
+                  Currently saved: {saved.settings.shop_name || "Not provided"}
+                </FieldDescription>
+              ) : null}
+            </Field>
+            {managed ? (
+              <Field data-invalid={Boolean(shownPersonError) || undefined}>
+                <FieldLabel htmlFor="onboarding-person-name">
+                  Your name
+                </FieldLabel>
+                <Input
+                  id="onboarding-person-name"
+                  name="display_name"
+                  autoComplete="name"
+                  value={personName}
+                  maxLength={DISPLAY_NAME_MAX_CHARS * 2}
+                  disabled={frozen}
+                  required
+                  aria-invalid={Boolean(shownPersonError)}
+                  aria-describedby={
+                    shownPersonError
+                      ? "onboarding-person-name-error"
+                      : "onboarding-person-name-hint"
+                  }
+                  onChange={(event) => setPersonName(event.target.value)}
+                  onBlur={() => setLeft((was) => ({ ...was, person: true }))}
+                />
+                {shownPersonError ? (
+                  <FieldError id="onboarding-person-name-error">
+                    {shownPersonError}
+                  </FieldError>
+                ) : (
+                  <FieldDescription id="onboarding-person-name-hint">
+                    Your team sees this name.
+                  </FieldDescription>
+                )}
+              </Field>
             ) : null}
-          </Field>
+            <Field data-invalid={Boolean(locationError) || undefined}>
+              <FieldLabel htmlFor="onboarding-country">Location</FieldLabel>
+              <AppSelect
+                id="onboarding-country"
+                value={country}
+                placeholder="Country"
+                options={[...COUNTRY_OPTIONS]}
+                disabled={frozen}
+                aria-invalid={Boolean(locationError)}
+                aria-describedby={
+                  locationError
+                    ? "onboarding-country-error"
+                    : "onboarding-country-hint"
+                }
+                onChange={(next) => {
+                  if (next) setCountry(next)
+                }}
+              />
+              {locationError ? (
+                <FieldError id="onboarding-country-error">
+                  {locationError}
+                </FieldError>
+              ) : (
+                <FieldDescription id="onboarding-country-hint">
+                  The country where the shop trades.
+                </FieldDescription>
+              )}
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="onboarding-currency">Currency</FieldLabel>
+              <Input
+                id="onboarding-currency"
+                value={currency ? currencyName(currency) : ""}
+                readOnly
+                aria-describedby="onboarding-currency-hint"
+              />
+              <FieldDescription id="onboarding-currency-hint">
+                Set by the location. Your books, prices and documents use it.
+              </FieldDescription>
+            </Field>
+          </FieldGroup>
         </StepPanel>
         <StepPanel step={PROFILE_STEP}>
           <FieldSet>

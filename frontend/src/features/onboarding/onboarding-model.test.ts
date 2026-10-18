@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vite-plus/test"
 
 import {
+  COUNTRY_OPTIONS,
   contactEmailError,
+  countryError,
+  currencyForCountry,
+  currencyName,
   hasSavedContact,
   prefilledShopName,
   shopNameError,
@@ -10,9 +14,19 @@ import {
 describe("onboarding shop name", () => {
   it("uses the signup name only while the stored name is still the default", () => {
     expect(prefilledShopName("Khanect shop", " Al Noor ")).toBe("Al Noor")
-    expect(prefilledShopName("Khanect shop", "  ")).toBe("Khanect shop")
-    expect(prefilledShopName("Khanect shop", null)).toBe("Khanect shop")
+    expect(prefilledShopName("Khanect shop", "  ")).toBe("")
+    expect(prefilledShopName("Khanect shop", null)).toBe("")
+    expect(prefilledShopName("Khanect shop", "Khanect shop")).toBe("")
     expect(prefilledShopName("Already named", "Al Noor")).toBe("Already named")
+  })
+
+  it("picks the currency from the location and allows only Qatar today", () => {
+    expect(COUNTRY_OPTIONS[0]).toEqual({ value: "QA", label: "Qatar" })
+    expect(currencyForCountry("QA")).toBe("QAR")
+    expect(currencyForCountry("IN")).toBe("INR")
+    expect(currencyName("QAR")).toBe("Qatari Riyal (QAR)")
+    expect(countryError("QA")).toBeNull()
+    expect(countryError("IN")).toMatch(/only available to shops in Qatar/)
   })
 
   it("measures 1 to 120 UTF-8 bytes after trim", () => {
