@@ -1248,6 +1248,10 @@
         {
           "name": "live_tests_invoice_corrections::owner_moves_invoice_date_inside_its_window",
           "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_sales_work_paging::sales_work_sorted_pages_follow_the_chosen_column_and_totals_split_stages",
+          "estimated_seconds": 2.9
         }
       ]
     }
