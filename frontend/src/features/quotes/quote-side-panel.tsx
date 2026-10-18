@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react"
+import { useState, type ComponentProps } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -67,13 +67,20 @@ export function QuoteSidePanel({
   onClose: () => void
 }) {
   const open = Boolean(workId)
+  // The closing sheet keeps the last quote on screen, so it never flashes empty.
+  const [last, setLast] = useState({ workId, row })
+  if (workId && (workId !== last.workId || row !== last.row)) {
+    setLast({ workId, row })
+  }
+  const shownId = workId ?? last.workId
+  const shownRow = workId ? row : last.row
   const work = useQuery({
-    queryKey: keys.salesWorkItem(workId ?? ""),
-    queryFn: () => fetchSalesWorkItem(workId ?? ""),
+    queryKey: keys.salesWorkItem(shownId ?? ""),
+    queryFn: () => fetchSalesWorkItem(shownId ?? ""),
     enabled: open,
   })
-  const number = row?.work_number ?? work.data?.work_number
-  const party = row ?? work.data
+  const number = shownRow?.work_number ?? work.data?.work_number
+  const party = shownRow ?? work.data
   return (
     <FormSheet
       open={open}
@@ -87,15 +94,15 @@ export function QuoteSidePanel({
       desktopContentSizing="fill"
       footerDensity="compact"
       footer={
-        workId ? (
-          <PanelFooter workId={workId} row={row} work={work.data} />
+        shownId ? (
+          <PanelFooter workId={shownId} row={shownRow} work={work.data} />
         ) : null
       }
     >
-      {workId ? (
+      {shownId ? (
         <PanelBody
-          workId={workId}
-          row={row}
+          workId={shownId}
+          row={shownRow}
           work={work}
           actionsFor={actionsFor}
         />

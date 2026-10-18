@@ -87,8 +87,8 @@ export function QuoteCard({
         {kindLabel(row.kind)} · {row.line_count}{" "}
         {row.line_count === 1 ? "item" : "items"}
       </span>
-      <span className="mt-auto flex w-full items-end justify-between gap-2">
-        <span className="font-medium tabular-nums">
+      <span className="mt-auto flex w-full flex-wrap items-end justify-between gap-x-2 gap-y-1">
+        <span className="font-medium whitespace-nowrap tabular-nums">
           <MoneyText value={row.total} />
         </span>
         <span className="text-xs whitespace-nowrap text-foreground/70">

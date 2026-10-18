@@ -926,7 +926,7 @@ export function QuoteEditorPage({
         >
           More details
         </CollapsibleTrigger>
-        <CollapsibleContent>
+        <CollapsibleContent className="mt-3">
           <Field>
             <FieldLabel htmlFor="quote-memo">Internal memo</FieldLabel>
             <Textarea
