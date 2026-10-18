@@ -625,7 +625,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 296.44,
+      "estimated_seconds": 299.865,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -934,12 +934,16 @@
         {
           "name": "live_tests::base_unit_snapshot_serializes_with_first_history_assignment",
           "estimated_seconds": 2.366
+        },
+        {
+          "name": "live_tests_tenancy::live::two_business_isolation_guessed_ids_media_import_report_readiness_parallel",
+          "estimated_seconds": 3.425
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 296.378,
+      "estimated_seconds": 299.853,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1166,10 +1170,6 @@
           "estimated_seconds": 9.664
         },
         {
-          "name": "live_tests_tenancy::live::two_business_isolation_guessed_ids_media_import_report_readiness_parallel",
-          "estimated_seconds": 3.425
-        },
-        {
           "name": "live_tests_validation::purchase_order_confirmation_serializes_supplier_and_catalog_truth",
           "estimated_seconds": 2.821
         },
@@ -1252,6 +1252,10 @@
         {
           "name": "live_tests_sales_work_paging::sales_work_sorted_pages_follow_the_chosen_column_and_totals_split_stages",
           "estimated_seconds": 2.9
+        },
+        {
+          "name": "live_tests_customer_register::customer_register_filters_sorts_and_pages_on_the_server",
+          "estimated_seconds": 4.0
         }
       ]
     }

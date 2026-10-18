@@ -13,6 +13,7 @@ pub mod commerce;
 pub mod cost;
 pub mod credit;
 pub mod csv;
+pub mod customer_register;
 pub mod daily_money;
 pub mod devices;
 pub mod document_activity;

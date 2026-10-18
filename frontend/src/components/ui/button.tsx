@@ -71,6 +71,10 @@ const buttonVariants = cva(
         "menu-row": "min-h-11 w-full gap-2.5 px-2.5 md:min-h-10",
         "summary-card":
           "h-auto min-h-16 w-full gap-1 p-3 max-sm:gap-0.5 max-sm:p-2",
+        // Icon over a short label in a record's one-tap action row
+        // (sale, invoice, call, email on the customer sheet).
+        "quick-action":
+          "h-auto min-h-16 w-full flex-col gap-1 px-1 py-2.5 text-xs",
         icon: "size-9 max-md:size-11",
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-8",

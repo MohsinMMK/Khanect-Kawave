@@ -779,7 +779,7 @@ pub async fn restore_party(pool: &PgPool, actor_id: &str, id: &str) -> Result<Pa
     get_party(pool, id).await
 }
 
-fn map_party(row: sqlx::postgres::PgRow) -> Result<Party, AppError> {
+pub(super) fn map_party(row: sqlx::postgres::PgRow) -> Result<Party, AppError> {
     use sqlx::Row;
     Ok(Party {
         id: row.try_get("id")?,

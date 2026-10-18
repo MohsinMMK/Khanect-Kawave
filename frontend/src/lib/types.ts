@@ -683,6 +683,29 @@ export type Party = {
   is_active: boolean
 }
 
+/** Where a customer's receivables stand (`/api/parties/customers`). */
+export type CustomerBalance = "overdue" | "owing" | "settled"
+
+export type CustomerSortKey = "name" | "owed" | "activity" | "added"
+
+export type CustomerSort = `${CustomerSortKey}_${"asc" | "desc"}`
+
+/** One Customers register row: the profile plus what is owed and when. */
+export type CustomerRegisterRow = Party & {
+  /** Still owed on open receivables (money string). */
+  owed: string
+  /** The part of `owed` past its due date (money string). */
+  overdue_amount: string
+  balance: CustomerBalance
+  /** Transaction date of the latest posted document. */
+  last_activity_on: string | null
+}
+
+export type CustomerRegisterPage = {
+  rows: CustomerRegisterRow[]
+  has_more: boolean
+}
+
 export type PriceGroup = {
   id: string
   name: string

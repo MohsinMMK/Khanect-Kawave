@@ -96,3 +96,12 @@ export function partyProfilePatch(
   }
   return patch
 }
+
+/** Where a customer or supplier record was first added. */
+export function partySourceLabel(source: Party["source_context"]): string {
+  if (source === "sale") return "Sale"
+  if (source === "purchase") return "Purchase"
+  if (source === "trade_in") return "Trade-in"
+  if (source === "import") return "Import"
+  return "Directory"
+}

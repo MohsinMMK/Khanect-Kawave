@@ -120,7 +120,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | `GET /api/pos/bootstrap`, `/api/pos/sell-bootstrap`, `/api/home-summary`, `/api/operational-alerts`, `/api/transaction-date` | Y | Y | Y |
 | `GET /api/accounts`, `GET /api/periods/open` | Y | Y | Y |
 | `POST /api/accounts`; `GET/POST /api/periods`; `POST /api/periods/{id}/close`, `/reopen`; `POST /api/journals`, `GET /api/journals/{id}` | Y | Y | N |
-| `GET /api/parties`, `GET /api/parties/{id}`, `GET /api/parties/{id}/activity`, `/open-documents` | Y | Y | Y |
+| `GET /api/parties`, `GET /api/parties/customers`, `GET /api/parties/{id}`, `GET /api/parties/{id}/activity`, `/open-documents` | Y | Y | Y |
 | `POST /api/parties`, `PATCH /api/parties/{id}` [`party_write`] | Y | Y | Y |
 | Party pricing/terms/credit-limit fields; `GET /api/parties/{id}/statement` | Y | Y | N |
 | `POST /api/parties/imports/preview`, `/commit` [`party_write`] | Y | Y | N |
@@ -341,6 +341,7 @@ Rules for identity, contacts, roles, archive and imports: [parties spec](specs/p
 | Method | Route | Notes |
 | --- | --- | --- |
 | GET | `/api/parties` | Staff; includes `created_at`, `source_context` and archived parties |
+| GET | `/api/parties/customers?status=&search=&balance=&entity_type=&customer_group_id=&id=&sort=&offset=&limit=` | Staff; the Customers register, `{rows, has_more}`. Each row is a party plus `owed` and `overdue_amount` (open receivables), `balance` (`overdue`, `owing` or `settled`) and `last_activity_on` (latest posted document's transaction date). `status` is `active` (default) or `archived`; `search` matches every word against name, legal name, address, phone, email, contact person, contact email and job title (a phone-like word also matches the phone's digits); `balance` is a comma list; `entity_type` is `person`, `company` or `unknown`; `id` narrows to one customer (the side sheet opened from a link); `sort` is `name`, `owed`, `activity` or `added` with `_asc` or `_desc` (default `name_asc`; customers without activity come last; ties by name); `limit` 1–100 (default 50). Cashiers get no credit-limit fields |
 | POST | `/api/parties` | Staff; may set both `is_customer` and `is_supplier` |
 | GET | `/api/parties/{id}` | Staff |
 | PATCH | `/api/parties/{id}` | Staff; identity, contacts and roles; cannot change archival state or creation source |

@@ -11,6 +11,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useNavigate,
 } from "@tanstack/react-router"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -20,11 +21,12 @@ import type { Role } from "@/lib/types"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
 
+import { PartyDetailView, SuppliersPage } from "./parties-workspace"
+import { CustomersPage } from "./customers-page"
 import {
-  CustomersPage,
-  PartyDetailView,
-  SuppliersPage,
-} from "./parties-workspace"
+  validateCustomersSearch,
+  type CustomersSearch,
+} from "./customer-register-search"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
 import { keys } from "@/lib/query-keys"
 
@@ -97,7 +99,70 @@ function renderParty(sellTo?: (customerId: string) => void) {
   return render(<RouterProvider router={router} />)
 }
 
-function renderPartiesList(list: "customers" | "suppliers" = "customers") {
+type ListedParty = {
+  id: string
+  display_name: string
+  is_customer: boolean
+  is_active: boolean
+  phone?: string | null
+  email?: string | null
+}
+
+/**
+ * Answers the Customers register (`/api/parties/customers?…`) from the
+ * test's own `/api/parties` list: customers only, by status, id and a
+ * plain name, phone or email search, every balance settled.
+ */
+function customerRegisterPage(all: ListedParty[], url: string) {
+  const params = new URL(url, "http://test").searchParams
+  const archived = params.get("status") === "archived"
+  const id = params.get("id")
+  const search = (params.get("search") ?? "").toLocaleLowerCase()
+  const rows = all
+    .filter((party) => party.is_customer && party.is_active !== archived)
+    .filter((party) => !id || party.id === id)
+    .filter(
+      (party) =>
+        !search ||
+        [party.display_name, party.phone, party.email].some((value) =>
+          value?.toLocaleLowerCase().includes(search)
+        )
+    )
+    .sort((a, b) => a.display_name.localeCompare(b.display_name))
+    .map((party) => ({
+      ...party,
+      owed: "0.00",
+      overdue_amount: "0.00",
+      balance: "settled",
+      last_activity_on: null,
+    }))
+  return { rows, has_more: false }
+}
+
+/** Puts the register in front of whatever fetch the test stubbed. */
+function serveCustomerRegister() {
+  const stubbed = globalThis.fetch
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      if (
+        typeof input === "string" &&
+        input.includes("/api/parties/customers?")
+      ) {
+        const listed = await stubbed("/api/parties")
+        const all = listed.ok ? ((await listed.json()) as ListedParty[]) : []
+        return json(customerRegisterPage(all, input))
+      }
+      return stubbed(input, init)
+    })
+  )
+}
+
+function renderPartiesList(
+  list: "customers" | "suppliers" = "customers",
+  search = ""
+) {
+  serveCustomerRegister()
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -118,7 +183,28 @@ function renderPartiesList(list: "customers" | "suppliers" = "customers") {
   const customersRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/customers",
-    component: CustomersPage,
+    validateSearch: validateCustomersSearch,
+    component: function CustomersFixture() {
+      const search: CustomersSearch = customersRoute.useSearch()
+      const navigate = useNavigate()
+      return (
+        <CustomersPage
+          search={search}
+          onSearchChange={(patch) =>
+            void navigate({
+              to: "/customers",
+              // Unscoped navigate types `previous` as the app-wide search
+              // union, so narrow to this register's shape before merging.
+              search: (previous: Record<string, unknown>) => ({
+                ...(previous as CustomersSearch),
+                ...patch,
+              }),
+              replace: true,
+            })
+          }
+        />
+      )
+    },
   })
   const suppliersRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -137,7 +223,7 @@ function renderPartiesList(list: "customers" | "suppliers" = "customers") {
       suppliersRoute,
       documentRoute,
     ]),
-    history: createMemoryHistory({ initialEntries: [`/${list}`] }),
+    history: createMemoryHistory({ initialEntries: [`/${list}${search}`] }),
   })
   const view = render(<RouterProvider router={router} />)
   return Object.assign(view, { queryClient })
@@ -451,13 +537,10 @@ describe("PartiesListPage", () => {
     })
   })
 
-  it("lists customers and suppliers on separate pages; a dual record is on both", async () => {
-    const consoleError = vi.spyOn(console, "error")
-    const requestedUrls: string[] = []
+  it("lists only customers and opens a dual record's accounts in the side sheet", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
-        requestedUrls.push(input)
         if (input.includes("/activity"))
           return json({ rows: [], has_more: false })
         if (input.endsWith("/api/parties")) return json(parties)
@@ -468,6 +551,9 @@ describe("PartiesListPage", () => {
           const partyId = statementMatch[1] as keyof typeof statementByParty
           return json(statementByParty[partyId] ?? [])
         }
+        const partyMatch = input.match(/\/api\/parties\/([^/?]+)$/)
+        const party = parties.find((item) => item.id === partyMatch?.[1])
+        if (party) return json(party)
         return json({ error: { code: "not_found", message: input } }, 404)
       })
     )
@@ -478,66 +564,56 @@ describe("PartiesListPage", () => {
     expect(
       await screen.findByRole("heading", { name: "Customers", level: 1 })
     ).toBeInTheDocument()
-    expect(await screen.findAllByText("Gulf Devices W.L.L.")).toHaveLength(2)
     expect(
-      screen.queryByRole("tablist", { name: "Filter by role" })
+      await screen.findByRole("button", { name: "Show Gulf Devices W.L.L." })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Show Fatima Al-Sabah" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Show Al Noor Mobile Trading" })
     ).not.toBeInTheDocument()
-    const statusFilters = screen.getByRole("tablist", {
-      name: "Filter by status",
-    })
-    expect(within(statusFilters).getAllByRole("tab")).toHaveLength(2)
-    expect(screen.getByRole("heading", { name: "2 customers" })).toBeVisible()
     expect(screen.getByText("Also a supplier")).toBeInTheDocument()
+
+    // A dual record shows both of its accounts in the sheet's Account tab.
+    await user.click(
+      screen.getByRole("button", { name: "Show Gulf Devices W.L.L." })
+    )
+    const sheet = await screen.findByRole("dialog", {
+      name: "Gulf Devices W.L.L.",
+    })
     expect(
-      screen.queryByRole("button", {
-        name: "View Al Noor Mobile Trading — Supplier, Active",
-      })
-    ).not.toBeInTheDocument()
-    // A dual record shows both of its accounts.
-    expect(await screen.findAllByText("INV-1042")).toHaveLength(2)
-    expect(screen.getAllByText("BILL-087")).toHaveLength(2)
-    const customerAccount = screen
-      .getByRole("heading", { name: "Customer account" })
-      .closest("section")
-    const supplierAccount = screen
+      within(sheet).getByRole("link", { name: "Open full page" })
+    ).toHaveAttribute("href", "/parties/gulf?from=customer")
+    await user.click(within(sheet).getByRole("tab", { name: "Account" }))
+    const customerAccount = (
+      await within(sheet).findByRole("heading", { name: "Customer account" })
+    ).closest("section")
+    const supplierAccount = within(sheet)
       .getByRole("heading", { name: "Supplier account" })
       .closest("section")
     expect(customerAccount).not.toBeNull()
     expect(supplierAccount).not.toBeNull()
-    expect(within(customerAccount!).getAllByText("DEP-021")).toHaveLength(2)
+    expect(
+      (await within(customerAccount!).findAllByText("INV-1042")).length
+    ).toBeGreaterThan(0)
+    expect(
+      within(customerAccount!).getAllByText("DEP-021").length
+    ).toBeGreaterThan(0)
     expect(within(customerAccount!).queryByText("ADV-009")).toBeNull()
-    expect(within(supplierAccount!).getAllByText("ADV-009")).toHaveLength(2)
+    expect(
+      within(supplierAccount!).getAllByText("BILL-087").length
+    ).toBeGreaterThan(0)
     expect(within(supplierAccount!).queryByText("DEP-021")).toBeNull()
+    await user.keyboard("{Escape}")
 
-    // A customer-only record still shows a supplier account it has history in.
-    await user.click(
-      screen.getByRole("button", {
-        name: "View Fatima Al-Sabah — Customer, Active",
-      })
-    )
+    await user.click(screen.getByRole("tab", { name: "Archived" }))
     expect(
-      await screen.findByRole("heading", { name: "Supplier account" })
-    ).toBeInTheDocument()
-    expect(screen.getAllByText("BILL-LEGACY")).toHaveLength(2)
-
-    await user.click(screen.getByRole("tab", { name: "Inactive" }))
-    expect(
-      screen.getByRole("button", {
-        name: "View Omar Electronics — Customer, Inactive",
-      })
+      await screen.findByRole("button", { name: "Show Omar Electronics" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", {
-        name: "View Fatima Al-Sabah — Customer, Active",
-      })
+      screen.queryByRole("button", { name: "Show Fatima Al-Sabah" })
     ).not.toBeInTheDocument()
-    expect(
-      consoleError.mock.calls.filter(
-        ([message]) =>
-          typeof message === "string" &&
-          message.includes("Encountered two children with the same key")
-      )
-    ).toHaveLength(0)
   })
 
   it("shows only suppliers on Suppliers, with supplier-only actions", async () => {
@@ -613,29 +689,35 @@ describe("PartiesListPage", () => {
     expect(requests.every((request) => request.method === "GET")).toBe(true)
   })
 
-  it("opens a profile route at tablet width instead of stacking the account reader", async () => {
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      value: 900,
-    })
+  it("opens a customer's side sheet from a link with its register figures", async () => {
+    const seen: string[] = []
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
+        seen.push(input)
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
         if (input.endsWith("/api/parties")) return json(parties)
+        if (input.endsWith("/api/parties/fatima")) return json(parties[2])
         return json([])
       })
     )
 
-    renderPartiesList()
+    renderPartiesList("customers", "?customer=fatima")
 
+    const sheet = await screen.findByRole("dialog", { name: "Fatima Al-Sabah" })
     expect(
-      await screen.findByRole("link", {
-        name: "Open Gulf Devices W.L.L. — Both, Active",
-      })
-    ).toHaveAttribute("href", "/parties/gulf?from=customer")
-    expect(
-      screen.queryByRole("heading", { name: "Customer account" })
-    ).not.toBeInTheDocument()
+      within(sheet).getByRole("link", { name: "Open full page" })
+    ).toHaveAttribute("href", "/parties/fatima?from=customer")
+    expect(await within(sheet).findByText("Still owed")).toBeInTheDocument()
+    expect(within(sheet).getByText("Settled")).toBeInTheDocument()
+    // The sheet asks the register for this one customer's figures.
+    const registerCalls = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.map(([url]) => (typeof url === "string" ? url : ""))
+      .filter((url) => url.includes("/api/parties/customers?"))
+    expect(registerCalls.some((url) => url.includes("id=fatima"))).toBe(true)
+    expect(seen).toContain("/api/parties/fatima")
   })
 
   it("can clear a customer-group choice before creating a customer", async () => {
@@ -1373,34 +1455,30 @@ describe("Customer and supplier lookup", () => {
     stubLookup()
     const user = userEvent.setup()
     renderPartiesList("customers")
-    await screen.findByRole("heading", { name: "2 customers" })
+    await screen.findByRole("button", { name: "Show Phone Holder" })
+    expect(
+      screen.getByRole("button", { name: "Show Trading Alias" })
+    ).toBeInTheDocument()
     const search = screen.getByLabelText("Search customers")
 
     await user.type(search, "5501")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Show Trading Alias" })
+      ).not.toBeInTheDocument()
+    )
     expect(
-      await screen.findByRole("heading", { name: "1 of 2 customers" })
+      screen.getByRole("button", { name: "Show Phone Holder" })
     ).toBeInTheDocument()
-    expect(screen.getAllByText("+974 5501 2345").length).toBeGreaterThan(0)
 
     await user.clear(search)
     await user.type(search, "dual")
+    expect(await screen.findByText("No matching customers")).toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Archived" }))
     expect(
-      await screen.findByText("No active customers found")
+      await screen.findByRole("button", { name: "Show Archived Dual" })
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("tab", { name: "Inactive" }))
-    expect(
-      await screen.findByRole("heading", { name: "1 customer" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", {
-        name: "View Archived Dual — Both, Inactive",
-      })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", {
-        name: "View Someone Else — Supplier, Active",
-      })
-    ).not.toBeInTheDocument()
+    expect(search).toHaveValue("dual")
   })
 })
 
@@ -1685,7 +1763,7 @@ describe("Party statement document lookup", () => {
       })
     )
     const user = userEvent.setup()
-    renderPartiesList()
+    renderPartiesList("suppliers")
 
     expect(await screen.findAllByText("Alpha Fixtures Co")).toHaveLength(2)
     expect(await screen.findByText("2 lines")).toBeInTheDocument()

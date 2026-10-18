@@ -162,6 +162,7 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/periods/{id}/close", post(periods::close))
         .route("/api/periods/{id}/reopen", post(periods::reopen))
         .route("/api/parties", get(parties::list).post(parties::create))
+        .route("/api/parties/customers", get(parties::customer_register))
         .route(
             "/api/parties/imports/preview",
             post(parties::preview_import),

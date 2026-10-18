@@ -110,6 +110,9 @@ export const keys = {
   get parties() {
     return businessQueryKey(["parties"] as const)
   },
+  /** Customers register pages; under `parties`, so party changes refresh it. */
+  customerRegister: (query: string) =>
+    businessQueryKey(["parties", "customer-register", query] as const),
   party: (id: string) => businessQueryKey(["parties", id] as const),
   partyStatement: (id: string) =>
     businessQueryKey(["parties", id, "statement"] as const),
