@@ -42,7 +42,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
@@ -816,6 +821,12 @@ export function QuoteEditorPage({
         />
       ) : null}
       <FieldGroup density="form-compact">
+        <CustomerCombobox
+          value={draft.party_id}
+          onChange={(partyId) => void changeCustomer(partyId)}
+          parties={parties}
+          canAdd={can(user, "party_write")}
+        />
         <Field>
           <FieldLabel htmlFor="quote-kind">Type</FieldLabel>
           <AppSelect
@@ -831,12 +842,6 @@ export function QuoteEditorPage({
             }}
           />
         </Field>
-        <CustomerCombobox
-          value={draft.party_id}
-          onChange={(partyId) => void changeCustomer(partyId)}
-          parties={parties}
-          canAdd={can(user, "party_write")}
-        />
         <div ref={searchRegion} className="contents">
           <ItemSearchField
             autoFocusOnMount={handoff?.focusItemSearch ?? false}
@@ -923,15 +928,19 @@ export function QuoteEditorPage({
         </CollapsibleTrigger>
         <CollapsibleContent>
           <Field>
-            <FieldLabel htmlFor="quote-memo">Memo</FieldLabel>
+            <FieldLabel htmlFor="quote-memo">Internal memo</FieldLabel>
             <Textarea
               id="quote-memo"
+              aria-describedby="quote-memo-description"
               value={draft.memo}
               maxLength={500}
               onChange={(event) =>
                 commit({ ...draft, memo: event.target.value }, false)
               }
             />
+            <FieldDescription id="quote-memo-description">
+              For staff only. Never printed or sent to the customer.
+            </FieldDescription>
           </Field>
         </CollapsibleContent>
       </Collapsible>

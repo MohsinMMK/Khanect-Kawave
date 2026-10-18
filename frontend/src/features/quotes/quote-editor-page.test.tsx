@@ -298,7 +298,9 @@ describe("QuoteEditorPage", () => {
     ).toBeInTheDocument()
     const quantity = await screen.findByLabelText("Quantity")
     expect(quantity).toHaveValue("2.0000")
-    expect(screen.getByLabelText("Memo")).toHaveValue("September quote")
+    expect(screen.getByLabelText("Internal memo")).toHaveValue(
+      "September quote"
+    )
     await waitFor(() => expect(autosaveStatus()).toBe("saved"))
     await user.clear(quantity)
     await user.type(quantity, "4")
@@ -416,7 +418,7 @@ describe("QuoteEditorPage", () => {
     )
     const user = userEvent.setup()
     renderQuotes("/quotes/work-1")
-    const memo = await screen.findByLabelText("Memo")
+    const memo = await screen.findByLabelText("Internal memo")
     await user.type(memo, " mine")
     await waitFor(() => expect(autosaveStatus()).toBe("conflict"))
     expect(puts[0]?.expected_version).toBe(2)
@@ -461,7 +463,7 @@ describe("QuoteEditorPage", () => {
     )
     const user = userEvent.setup()
     renderQuotes("/quotes/work-1")
-    const memo = await screen.findByLabelText("Memo")
+    const memo = await screen.findByLabelText("Internal memo")
     await user.type(memo, " mine")
     await user.click(await screen.findByRole("button", { name: "Review" }))
     await user.click(
@@ -556,7 +558,9 @@ describe("QuoteEditorPage", () => {
       await user.click(within(dialog).getByRole("button", { name: "Back" }))
       expect(screen.getByLabelText("Quantity")).toHaveValue("2.0000")
       expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("10.00")
-      expect(screen.getByLabelText("Memo")).toHaveValue("September quote")
+      expect(screen.getByLabelText("Internal memo")).toHaveValue(
+        "September quote"
+      )
       expect(requests).toHaveLength(1)
     }
   )
@@ -1124,7 +1128,7 @@ describe("QuoteEditorPage price entry", () => {
     // Opening the draft changes nothing.
     await settle()
     expect(puts).toHaveLength(0)
-    await user.type(screen.getByLabelText("Memo"), "Call first")
+    await user.type(screen.getByLabelText("Internal memo"), "Call first")
     await waitFor(() =>
       expect(puts.at(-1)).toMatchObject({
         memo: "September quoteCall first",
@@ -1156,7 +1160,7 @@ describe("QuoteEditorPage price entry", () => {
     expect(
       await screen.findByText(/acceptance asks which to keep/)
     ).toBeInTheDocument()
-    await user.type(screen.getByLabelText("Memo"), "Call first")
+    await user.type(screen.getByLabelText("Internal memo"), "Call first")
     await waitFor(() => expect(puts.length).toBeGreaterThan(0))
     expect(puts.at(-1)).toMatchObject({
       lines: [{ id: "line-1", unit_price: "10.00" }],
@@ -1187,7 +1191,7 @@ describe("QuoteEditorPage price entry", () => {
       const user = userEvent.setup()
       renderQuotes("/quotes/work-1")
       await screen.findByLabelText("Unit price (QAR)")
-      await user.type(screen.getByLabelText("Memo"), "x")
+      await user.type(screen.getByLabelText("Internal memo"), "x")
       expect(await screen.findByText(recovery)).toBeInTheDocument()
     }
   )
@@ -1246,7 +1250,7 @@ describe("QuoteEditorPage more details and success", () => {
     renderQuotes("/quotes/new")
     const toggle = await screen.findByRole("button", { name: "More details" })
     expect(toggle).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByLabelText("Memo")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Internal memo")).not.toBeInTheDocument()
     await user.click(screen.getByRole("tab", { name: "Preview" }))
     expect(
       await screen.findByText("Add a customer and an item to see the quote.")
@@ -1256,13 +1260,26 @@ describe("QuoteEditorPage more details and success", () => {
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole("tab", { name: "Edit" }))
     await user.click(screen.getByRole("button", { name: "More details" }))
-    await user.type(await screen.findByLabelText("Memo"), "Call first")
+    await user.type(await screen.findByLabelText("Internal memo"), "Call first")
     // A held value keeps the section open: collapsing would hide it.
     await user.click(screen.getByRole("button", { name: "More details" }))
     expect(
       screen.getByRole("button", { name: "More details" })
     ).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByLabelText("Memo")).toHaveValue("Call first")
+    expect(screen.getByLabelText("Internal memo")).toHaveValue("Call first")
+    expect(screen.getByLabelText("Internal memo")).toHaveAccessibleDescription(
+      "For staff only. Never printed or sent to the customer."
+    )
+  })
+
+  it("asks for the customer before the quote type", async () => {
+    stubNew()
+    renderQuotes("/quotes/new")
+    const type = await screen.findByLabelText("Type")
+    const customer = screen.getByRole("combobox", { name: /Customer/ })
+    expect(
+      customer.compareDocumentPosition(type) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
   it("opens More details when the saved draft holds a memo", async () => {
@@ -1281,7 +1298,9 @@ describe("QuoteEditorPage more details and success", () => {
     expect(
       await screen.findByRole("button", { name: "More details" })
     ).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByLabelText("Memo")).toHaveValue("September quote")
+    expect(screen.getByLabelText("Internal memo")).toHaveValue(
+      "September quote"
+    )
   })
 
   it("stays open after clearing the memo", async () => {
@@ -1305,10 +1324,10 @@ describe("QuoteEditorPage more details and success", () => {
     renderQuotes("/quotes/work-1")
     const toggle = await screen.findByRole("button", { name: "More details" })
     expect(toggle).toHaveAttribute("aria-expanded", "true")
-    await user.clear(screen.getByLabelText("Memo"))
+    await user.clear(screen.getByLabelText("Internal memo"))
     // Clearing the value never collapses the section under the cursor.
     expect(toggle).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByLabelText("Memo")).toHaveValue("")
+    expect(screen.getByLabelText("Internal memo")).toHaveValue("")
   })
 
   it("ends an issued quotation on the record page with a success alert", async () => {

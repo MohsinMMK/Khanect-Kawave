@@ -2,7 +2,16 @@ import { useEffect, useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
+import {
+  ArrowLeft01Icon,
+  Calendar03Icon,
+  Clock01Icon,
+  File01Icon,
+  Note01Icon,
+  RefreshIcon,
+  Tag01Icon,
+  UserIcon,
+} from "@hugeicons/core-free-icons"
 
 import { DocumentActionsMenu } from "@/components/document-actions-menu"
 import { QuoteStatusBadge } from "@/components/document-status-badges"
@@ -54,7 +63,9 @@ import {
   type QuoteActionId,
 } from "./quote-lifecycle"
 import { quoteDuplicateReason, useDuplicateQuote } from "./quote-duplicate"
+import { QuoteFact, QuoteFacts, QuoteInternalMemo } from "./quote-facts"
 import { kindLabel } from "./quote-lines"
+import { formatQuoteDay, quoteExpired } from "./quotes-filters"
 import { QuotePdfDialog } from "./quote-pdf-dialog"
 import { QuoteRevisionPaper } from "./quote-revision-paper"
 import { QuoteAcceptanceDialog, QuoteConfirmDialog } from "./quote-transitions"
@@ -357,6 +368,11 @@ export function QuoteRecordPage({
             <QuoteStatusBadge
               status={work.status}
               revisionState={revisionState}
+              expired={quoteExpired({
+                status: work.status,
+                quote_state: revisionState,
+                expires_at: quote?.expires_at ?? null,
+              })}
             />
             <dl className="grid min-w-0 grid-cols-2 gap-4">
               <Fact label="Total">
@@ -430,26 +446,38 @@ export function QuoteRecordPage({
               onRetry={() => void revision.query.refetch()}
             />
           ) : null}
-          <dl className="grid min-w-0 grid-cols-2 gap-4">
-            <Fact label="Customer">
-              {work.party_name ?? "Walk-in customer"}
-            </Fact>
-            <Fact label="Type">{kindLabel(work.kind)}</Fact>
+          <QuoteFacts>
+            <QuoteFact icon={UserIcon} label="Customer">
+              <bdi dir="auto">{work.party_name ?? "Walk-in customer"}</bdi>
+            </QuoteFact>
+            <QuoteFact icon={File01Icon} label="Type">
+              {kindLabel(work.kind)}
+            </QuoteFact>
+            <QuoteFact icon={Calendar03Icon} label="Created">
+              {formatQuoteDay(work.created_at)}
+            </QuoteFact>
             {quote ? (
-              <Fact label="Valid until (Qatar time)">
+              <QuoteFact icon={Clock01Icon} label="Valid until">
                 {formatQatarPostedOn(quote.expires_at)}
-              </Fact>
+              </QuoteFact>
             ) : null}
             {quote?.snapshot.customer_reference ? (
-              <Fact label="Customer reference">
-                {quote.snapshot.customer_reference}
-              </Fact>
+              <QuoteFact icon={Tag01Icon} label="Customer reference">
+                <bdi dir="auto">{quote.snapshot.customer_reference}</bdi>
+              </QuoteFact>
             ) : null}
             {quote?.snapshot.terms ? (
-              <Fact label="Terms">{quote.snapshot.terms}</Fact>
+              <QuoteFact icon={Note01Icon} label="Terms">
+                <bdi dir="auto" className="whitespace-pre-line">
+                  {quote.snapshot.terms}
+                </bdi>
+              </QuoteFact>
             ) : null}
-            <Fact label="Updated">{formatQatarPostedOn(work.updated_at)}</Fact>
-          </dl>
+            <QuoteFact icon={RefreshIcon} label="Last change">
+              {formatQatarPostedOn(work.updated_at)}
+            </QuoteFact>
+          </QuoteFacts>
+          <QuoteInternalMemo memo={work.memo} />
           {liveConditionsChanged ? (
             <Alert variant={openForChanges ? "destructive" : "warning"}>
               <AlertTitle>

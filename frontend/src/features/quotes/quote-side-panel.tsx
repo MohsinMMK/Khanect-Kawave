@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react"
+import type { ComponentProps } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -31,6 +31,7 @@ import type { DocumentActionGroup } from "@/lib/document-actions"
 import { keys } from "@/lib/query-keys"
 import type { SalesWorkItem, SalesWorkSummary } from "@/lib/types"
 import { quoteDuplicateReason, useDuplicateQuote } from "./quote-duplicate"
+import { QuoteFact, QuoteFacts, QuoteInternalMemo } from "./quote-facts"
 import { kindLabel } from "./quote-lines"
 import {
   formatQuoteDay,
@@ -213,25 +214,25 @@ function PanelBody({
         </div>
       </div>
 
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-3 text-sm">
-        <Fact icon={UserIcon} label="Customer">
+      <QuoteFacts>
+        <QuoteFact icon={UserIcon} label="Customer">
           <bdi dir="auto">{party ? salesWorkPartyName(party) : "—"}</bdi>
-        </Fact>
-        <Fact icon={File01Icon} label="Type">
+        </QuoteFact>
+        <QuoteFact icon={File01Icon} label="Type">
           {kind ? kindLabel(kind) : "—"}
-        </Fact>
-        <Fact icon={Calendar03Icon} label="Created">
+        </QuoteFact>
+        <QuoteFact icon={Calendar03Icon} label="Created">
           {formatQuoteDay(row?.created_at ?? item?.created_at)}
-        </Fact>
+        </QuoteFact>
         {kind === "held_cart" ? null : (
-          <Fact icon={Clock01Icon} label="Valid until">
+          <QuoteFact icon={Clock01Icon} label="Valid until">
             {formatQuoteDay(expiresAt)}
-          </Fact>
+          </QuoteFact>
         )}
-        <Fact icon={RefreshIcon} label="Last change">
+        <QuoteFact icon={RefreshIcon} label="Last change">
           {formatQuoteDay(row?.updated_at ?? item?.updated_at)}
-        </Fact>
-      </dl>
+        </QuoteFact>
+      </QuoteFacts>
 
       <QueryGate
         isPending={work.isPending}
@@ -241,14 +242,7 @@ function PanelBody({
         {item ? <PanelLines work={item} /> : null}
       </QueryGate>
 
-      {item?.memo ? (
-        <div className="flex flex-col gap-1">
-          <h3 className="text-sm font-medium">Internal note</h3>
-          <p className="text-sm whitespace-pre-line text-muted-foreground">
-            {item.memo}
-          </p>
-        </div>
-      ) : null}
+      {item ? <QuoteInternalMemo memo={item.memo} /> : null}
     </div>
   )
 }
@@ -267,26 +261,6 @@ function FullPageLink({
       aria-label={label}
       className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
     />
-  )
-}
-
-function Fact({
-  icon,
-  label,
-  children,
-}: {
-  icon: typeof UserIcon
-  label: string
-  children: ReactNode
-}) {
-  return (
-    <>
-      <dt className="flex items-center gap-2 text-muted-foreground">
-        <HugeiconsIcon icon={icon} aria-hidden="true" className="size-4" />
-        {label}
-      </dt>
-      <dd className="min-w-0 text-end break-words">{children}</dd>
-    </>
   )
 }
 
