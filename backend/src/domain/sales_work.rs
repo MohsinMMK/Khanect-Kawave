@@ -880,6 +880,8 @@ pub struct SalesWorkFilter<'a> {
     /// quote follow-ups: `declined`, `expired`, `expiring` (the
     /// `expiring_soon` total) and `waiting` (still pending, not expired).
     pub stage: Option<&'a str>,
+    /// One customer's work only (the customer sheet). Sorted pages only.
+    pub party_id: Option<&'a str>,
 }
 
 impl<'a> SalesWorkFilter<'a> {
@@ -1003,6 +1005,7 @@ pub async fn list_sales_work_page(
         search,
         kind,
         stage,
+        party_id: None,
     }
     .validated()?;
     let parsed_cursor = cursor.map(parse_sales_work_cursor).transpose()?;
@@ -1063,6 +1066,7 @@ pub async fn list_sales_work_sorted_page(
     let rows = sqlx::query(concat!(
         "SELECT * FROM (",
         sales_work_rows_sql!(),
+        " AND ($8::text IS NULL OR swi.party_id = $8)",
         sales_work_group_sql!(),
         ") work
          ORDER BY
@@ -1089,6 +1093,7 @@ pub async fn list_sales_work_sorted_page(
         .bind(sort.ascending)
         .bind(offset)
         .bind(limit + 1)
+        .bind(filter.party_id)
         .fetch_all(pool)
         .await?;
     let has_more = rows.len() as i64 > limit;
@@ -1138,6 +1143,7 @@ pub async fn sales_work_totals(
         search,
         kind,
         stage: None,
+        party_id: None,
     }
     .validated()?;
     // Declined, expiring and expired are also counted in `issued`.

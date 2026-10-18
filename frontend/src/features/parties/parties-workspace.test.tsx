@@ -711,6 +711,7 @@ describe("PartiesListPage", () => {
         return json([])
       })
     )
+    const user = userEvent.setup()
 
     renderPartiesList("customers", "?customer=fatima")
 
@@ -718,6 +719,16 @@ describe("PartiesListPage", () => {
     expect(
       within(sheet).getByRole("link", { name: "Open full page" })
     ).toHaveAttribute("href", "/parties/fatima?from=customer")
+    // Details come first: a walk-in person shows mobile and email to fill in.
+    expect(within(sheet).getByRole("tab", { name: "Details" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    expect(
+      within(sheet).getByRole("heading", { name: "Contact" })
+    ).toBeInTheDocument()
+    expect(within(sheet).getAllByText("Not added")).toHaveLength(2)
+    await user.click(within(sheet).getByRole("tab", { name: "Balance" }))
     expect(await within(sheet).findByText("Still owed")).toBeInTheDocument()
     expect(within(sheet).getByText("Settled")).toBeInTheDocument()
     // The sheet asks the register for this one customer's figures.
@@ -752,6 +763,7 @@ describe("PartiesListPage", () => {
     )
 
     const sheet = await screen.findByRole("dialog", { name: "Fatima Al-Sabah" })
+    await user.click(within(sheet).getByRole("tab", { name: "Balance" }))
     // A failed summary never reads as nothing owed.
     expect(
       await within(sheet).findByText("Balance not loaded")
@@ -765,6 +777,107 @@ describe("PartiesListPage", () => {
     await user.click(within(sheet).getByRole("button", { name: "Try again" }))
     expect(await within(sheet).findByText("Still owed")).toBeInTheDocument()
     expect(within(sheet).queryByText("Balance not loaded")).toBeNull()
+  })
+
+  it("shows a company's contact links and adds a follow-up note", async () => {
+    const company = {
+      id: "trading",
+      display_name: "Doha Trading",
+      entity_type: "company",
+      is_customer: true,
+      is_supplier: false,
+      notes: "",
+      is_active: true,
+      legal_name: "Doha Trading W.L.L.",
+      phone: "5555 1234",
+      email: "accounts@doha.test",
+      map_url:
+        "https://www.google.com/maps/place/Souq+Waqif,+Doha/@25.28,51.53",
+      contact_name: "Khalid Rahman",
+      contact_phone: "+974 5566 7788",
+    }
+    const notes = [
+      {
+        id: "n1",
+        party_id: "trading",
+        body: "Call about the revised quote.",
+        follow_up_on: "2020-01-05",
+        created_by_user_id: "u1",
+        created_by_name: "staff",
+        created_at: "2020-01-01T08:00:00Z",
+        done_at: null,
+        done_by_name: null,
+      },
+    ]
+    const posted: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        if (input.endsWith("/api/parties/trading/notes")) {
+          if (init?.method === "POST") {
+            posted.push(JSON.parse(init.body as string))
+            return json({ ...notes[0], id: "n2", follow_up_on: null })
+          }
+          return json({ rows: notes })
+        }
+        if (input.endsWith("/api/parties")) return json([...parties, company])
+        if (input.endsWith("/api/parties/trading")) return json(company)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+
+    renderPartiesList("customers", "?customer=trading")
+
+    const sheet = await screen.findByRole("dialog", { name: "Doha Trading" })
+    const details = within(sheet).getByRole("region", { name: "Company" })
+    expect(
+      within(details).getByRole("link", { name: "Call 5555 1234" })
+    ).toHaveAttribute("href", "tel:55551234")
+    expect(
+      within(details).getByRole("link", { name: "WhatsApp 5555 1234" })
+    ).toHaveAttribute("href", "https://wa.me/97455551234")
+    // The map link reads as its place and opens the whole link.
+    expect(
+      within(details).getByRole("link", {
+        name: "Open Souq Waqif, Doha in Google Maps",
+      })
+    ).toHaveAttribute("href", company.map_url)
+    const contact = within(sheet).getByRole("region", {
+      name: "Contact person",
+    })
+    expect(within(contact).getByText("Khalid Rahman")).toBeInTheDocument()
+    expect(
+      within(contact).getByRole("link", { name: "WhatsApp +974 5566 7788" })
+    ).toHaveAttribute("href", "https://wa.me/97455667788")
+
+    // An overdue follow-up shows on top until it is done.
+    expect(
+      await within(sheet).findByText("Call about the revised quote.")
+    ).toBeInTheDocument()
+    await user.click(within(sheet).getByRole("button", { name: "See notes" }))
+    expect(within(sheet).getByRole("tab", { name: /Notes/ })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    expect(
+      within(sheet).getByRole("region", { name: "Follow-ups" })
+    ).toHaveTextContent("Overdue")
+
+    await user.click(within(sheet).getByRole("button", { name: "Add note" }))
+    expect(within(sheet).getByText("Write a note first.")).toBeInTheDocument()
+    await user.type(
+      within(sheet).getByRole("textbox", { name: "New note" }),
+      "Prefers WhatsApp."
+    )
+    await user.click(within(sheet).getByRole("button", { name: "Add note" }))
+    await waitFor(() =>
+      expect(posted).toEqual([
+        { body: "Prefers WhatsApp.", follow_up_on: null },
+      ])
+    )
   })
 
   it("can clear a customer-group choice before creating a customer", async () => {

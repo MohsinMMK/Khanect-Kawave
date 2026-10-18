@@ -120,6 +120,7 @@ import { PartyActivity } from "./party-activity"
 import { PartyCreateSheet } from "./party-create-sheet"
 import { PartyArchiveDialog } from "./party-archive-dialog"
 import { matchesPartySearch, tokenizeSearch } from "./party-search"
+import { mapLinkLabel } from "./party-contact-links"
 
 type PartyStatusFilter = "active" | "inactive"
 
@@ -939,9 +940,11 @@ function PartyAccountPanel({
         )}
         {party.legal_name ||
         party.address ||
+        party.map_url ||
         party.contact_name ||
         party.contact_email ||
-        party.contact_role ? (
+        party.contact_role ||
+        party.contact_phone ? (
           <section
             className="mt-3 text-sm"
             aria-label="Current business details"
@@ -960,7 +963,21 @@ function PartyAccountPanel({
                       dir="auto"
                       className="mt-1 break-words whitespace-pre-line text-foreground/80"
                     >
-                      {party[name]}
+                      {name === "map_url" && party.map_url ? (
+                        <a
+                          href={party.map_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={buttonVariants({
+                            variant: "link",
+                            size: "text-link",
+                          })}
+                        >
+                          {mapLinkLabel(party.map_url, party.address).label}
+                        </a>
+                      ) : (
+                        party[name]
+                      )}
                     </dd>
                   </div>
                 ) : null
@@ -1058,7 +1075,7 @@ function PartyAccountPanel({
         )}
       </div>
       <PartyEditSheet
-        key={`${party.id}:${party.display_name}:${party.is_customer}:${party.is_supplier}:${party.is_active}:${party.notes}:${party.phone}:${party.email}:${party.legal_name}:${party.address}:${party.contact_name}:${party.contact_email}:${party.contact_role}:${party.entity_type}:${editOpen}`}
+        key={`${party.id}:${party.display_name}:${party.is_customer}:${party.is_supplier}:${party.is_active}:${party.notes}:${party.phone}:${party.email}:${party.legal_name}:${party.address}:${party.map_url}:${party.contact_name}:${party.contact_email}:${party.contact_role}:${party.contact_phone}:${party.entity_type}:${editOpen}`}
         party={party}
         books={books}
         customerGroups={customerGroups.data ?? []}

@@ -175,6 +175,18 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/parties/{id}/archive", post(parties::archive))
         .route("/api/parties/{id}/restore", post(parties::restore))
         .route("/api/parties/{id}/activity", get(parties::activity))
+        .route(
+            "/api/parties/{id}/notes",
+            get(parties::notes).post(parties::create_note),
+        )
+        .route(
+            "/api/parties/{id}/notes/{note_id}/done",
+            post(parties::set_note_done),
+        )
+        .route(
+            "/api/parties/{id}/notes/{note_id}/remove",
+            post(parties::remove_note),
+        )
         .route("/api/parties/{id}/statement", get(business::statement))
         .route(
             "/api/parties/{id}/open-documents",

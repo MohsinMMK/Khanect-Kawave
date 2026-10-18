@@ -48,6 +48,7 @@ export function PartyProfileFields({
           (field) =>
             entityType !== "person" ||
             field.name === "address" ||
+            field.name === "map_url" ||
             value[field.name] !== ""
         )
         .map((field) => {
@@ -57,7 +58,11 @@ export function PartyProfileFields({
               ? "Named contact’s email. The main email and delivery settings stay unchanged."
               : field.name === "contact_role"
                 ? "Job title only; this does not grant app access."
-                : undefined
+                : field.name === "map_url"
+                  ? "Paste a Google Maps, Apple Maps or Waze link. The customer sheet shows the place name and opens the map."
+                  : field.name === "contact_phone"
+                    ? "The mobile of the person you deal with day to day."
+                    : undefined
           const props = {
             disabled,
             id,
@@ -90,7 +95,25 @@ export function PartyProfileFields({
               ) : (
                 <Input
                   {...props}
-                  type={field.name === "contact_email" ? "email" : "text"}
+                  type={
+                    field.name === "contact_email"
+                      ? "email"
+                      : field.name === "contact_phone"
+                        ? "tel"
+                        : "text"
+                  }
+                  inputMode={
+                    field.name === "contact_phone"
+                      ? "tel"
+                      : field.name === "map_url"
+                        ? "url"
+                        : undefined
+                  }
+                  dir={
+                    field.name === "contact_phone" || field.name === "map_url"
+                      ? "ltr"
+                      : undefined
+                  }
                 />
               )}
               {help ? (

@@ -11,6 +11,7 @@ export function partySearchFields(party: Party): string[] {
     party.contact_name,
     party.contact_email,
     party.contact_role,
+    party.contact_phone,
   ]
   const fields: string[] = []
   for (const value of values) {

@@ -3,17 +3,26 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import {
+  Briefcase01Icon,
+  Building03Icon,
   Call02Icon,
+  Copy01Icon,
   FileDollarIcon,
   Invoice01Icon,
+  Location01Icon,
   Mail01Icon,
+  MapsLocation01Icon,
   MoreHorizontalIcon,
   PencilEdit01Icon,
   ShoppingCart01Icon,
+  SmartPhone01Icon,
+  UserIcon,
+  WhatsappIcon,
 } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { CopyableId } from "@/components/copyable-id"
+import { QuoteStatusBadge } from "@/components/document-status-badges"
 import { errorMessage } from "@/components/form-utils"
 import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
@@ -21,6 +30,7 @@ import { MoneyText } from "@/components/money-text"
 import { useNavMemory, useRecordRecent } from "@/components/nav-memory"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -30,22 +40,26 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { SectionTitle } from "@/components/workspace-heading"
 import { formatBusinessDate } from "@/features/invoices/invoice-register"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
+import { kindLabel } from "@/features/quotes/quote-lines"
 import { newQuoteLink } from "@/features/quotes/quote-links"
+import { quoteExpired } from "@/features/quotes/quotes-filters"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
 import {
   fetchCustomerGroups,
   fetchCustomerRegister,
   fetchParty,
   fetchPartyStatement,
+  fetchSalesWorkPage,
   restoreParty,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { partyProfileFields, partySourceLabel } from "@/lib/party-profile"
+import { partyEntityType, partySourceLabel } from "@/lib/party-profile"
 import { can } from "@/lib/permissions"
 import { formatPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
@@ -53,9 +67,23 @@ import { isBooksRole } from "@/lib/roles"
 import type { CustomerRegisterRow, Party } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { customerInitials } from "./customer-register-views"
+import { CustomerNotes, FollowUpBadge } from "./customer-notes"
 import { CustomerBalanceBadge } from "./customers-page"
 import { PartyActivity } from "./party-activity"
 import { PartyArchiveDialog } from "./party-archive-dialog"
+import {
+  followUpState,
+  openFollowUps,
+  qatarToday,
+  usePartyNotes,
+} from "./party-notes"
+import {
+  gmailComposeHref,
+  mailtoHref,
+  mapLinkLabel,
+  telHref,
+  whatsAppHref,
+} from "./party-contact-links"
 import {
   PartyEditSheet,
   PartyRoleBadges,
@@ -63,19 +91,31 @@ import {
   PartyStatus,
 } from "./parties-workspace"
 
-type CustomerSection = "overview" | "details" | "activity" | "account"
+type CustomerSection = "details" | "notes" | "documents" | "balance" | "account"
+
+/** Customer quotes and orders shown in the sheet; the Quotes list has all. */
+const SHEET_WORK_LIMIT = 20
 
 function termsLabel(days: number): string {
   return days === 0 ? "Due immediately" : `${days} days`
 }
 
+async function copyText(value: string, copied: string) {
+  try {
+    await navigator.clipboard.writeText(value)
+    toast.success(copied)
+  } catch {
+    toast.error("Could not copy. Select the text and copy it instead.")
+  }
+}
+
 /**
  * Customer profile beside the register (`customer=<id>`), laid out like a
  * CRM contact: an identity header, one-tap actions (sell, invoice, quote,
- * call, email), then sections for the money picture, profile details,
- * transaction history and the account statement. It is a side sheet on
- * tablets and desktops and a bottom drawer on phones; the full profile page
- * stays one click away in the footer.
+ * call, WhatsApp, email), then Details first, staff notes with follow-ups,
+ * the quotes and invoices exchanged, the money picture and the account
+ * statement. It is a side sheet on tablets and desktops and a bottom drawer
+ * on phones; the full profile page stays one click away in the footer.
  */
 export function CustomerSideSheet({
   partyId,
@@ -147,7 +187,7 @@ function SheetBody({
   const books = user ? isBooksRole(user.role) : false
   const canEdit = can(user, "party_write")
   const newSale = useContext(NewSaleContext)
-  const [section, setSection] = useState<CustomerSection>("overview")
+  const [section, setSection] = useState<CustomerSection>("details")
   // The register figures for this customer: what is owed, overdue and when
   // last seen. The opened row shows at once; the fetch keeps it current.
   const summary = useQuery({
@@ -167,7 +207,17 @@ function SheetBody({
     enabled: party.is_customer,
   })
   const figures = summary.data?.rows[0]
+  const notes = usePartyNotes(party.id)
+  const today = qatarToday()
+  const due = openFollowUps(notes.data?.rows ?? []).filter((note) => {
+    const state = followUpState(note, today)
+    return state === "overdue" || state === "today"
+  })
   const sellTo = party.is_customer && party.is_active
+  // A company may only have its contact person's mobile or email.
+  const mobile = party.phone || party.contact_phone || ""
+  const email = party.email || party.contact_email || ""
+  const whatsApp = mobile ? whatsAppHref(mobile) : undefined
   const contact = [party.phone, party.email].filter(Boolean).join(" · ")
 
   return (
@@ -192,7 +242,7 @@ function SheetBody({
 
       <nav
         aria-label="Customer actions"
-        className="grid grid-cols-3 gap-2 sm:grid-cols-5"
+        className="grid grid-cols-3 gap-2 sm:grid-cols-6"
       >
         {sellTo && newSale ? (
           <QuickAction
@@ -218,23 +268,70 @@ function SheetBody({
             render={<Link {...newQuoteLink(party.id)} />}
           />
         ) : null}
-        {party.phone ? (
+        {mobile ? (
           <QuickAction
             icon={Call02Icon}
             label="Call"
-            accessibleLabel={`Call ${party.phone}`}
-            render={<a href={`tel:${party.phone.replace(/[^\d+]/g, "")}`} />}
+            accessibleLabel={`Call ${mobile}`}
+            render={<a href={telHref(mobile)} />}
           />
         ) : null}
-        {party.email ? (
+        {whatsApp ? (
           <QuickAction
-            icon={Mail01Icon}
-            label="Email"
-            accessibleLabel={`Email ${party.email}`}
-            render={<a href={`mailto:${party.email}`} />}
+            icon={WhatsappIcon}
+            label="WhatsApp"
+            accessibleLabel={`WhatsApp ${mobile}`}
+            render={<a href={whatsApp} target="_blank" rel="noreferrer" />}
           />
+        ) : null}
+        {email ? (
+          <EmailMenu
+            email={email}
+            trigger={
+              <Button
+                type="button"
+                variant="outline"
+                size="quick-action"
+                aria-label={`Email ${email}`}
+              />
+            }
+          >
+            <HugeiconsIcon icon={Mail01Icon} aria-hidden="true" />
+            <span aria-hidden="true">Email</span>
+          </EmailMenu>
         ) : null}
       </nav>
+
+      {due.length && section !== "notes" ? (
+        <RecordPanel
+          variant="muted"
+          padding="sm"
+          spacing="tight"
+          className="flex min-w-0 flex-col"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <FollowUpBadge note={due[0]} today={today} />
+            {due.length > 1 ? (
+              <span className="text-xs text-foreground/70">
+                {due.length} follow-ups need attention
+              </span>
+            ) : null}
+          </div>
+          <p dir="auto" className="line-clamp-2 text-sm">
+            {due[0].body}
+          </p>
+          <div>
+            <Button
+              type="button"
+              variant="link"
+              size="text-link"
+              onClick={() => setSection("notes")}
+            >
+              See notes
+            </Button>
+          </div>
+        </RecordPanel>
+      ) : null}
 
       <Tabs
         value={section}
@@ -242,13 +339,33 @@ function SheetBody({
         className="min-w-0"
       >
         <TabsList variant="line" aria-label="Customer sections">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="details">Details</TabsTrigger>
-          <TabsTrigger value="activity">Activity</TabsTrigger>
+          <TabsTrigger value="notes">
+            Notes
+            {due.length ? (
+              <Badge variant="destructive" aria-label={`${due.length} due`}>
+                {due.length}
+              </Badge>
+            ) : null}
+          </TabsTrigger>
+          <TabsTrigger value="documents">Documents</TabsTrigger>
+          <TabsTrigger value="balance">Balance</TabsTrigger>
           <TabsTrigger value="account">Account</TabsTrigger>
         </TabsList>
-        <TabsContent value="overview">
-          <CustomerOverview
+        <TabsContent value="details">
+          <CustomerDetails party={party} canEdit={canEdit} />
+        </TabsContent>
+        <TabsContent value="notes">
+          <CustomerNotes party={party} />
+        </TabsContent>
+        <TabsContent value="documents">
+          <div className="flex min-w-0 flex-col gap-6">
+            <CustomerSalesWork partyId={party.id} />
+            <PartyActivity partyId={party.id} headingLevel={3} />
+          </div>
+        </TabsContent>
+        <TabsContent value="balance">
+          <CustomerBalance
             party={party}
             figures={figures}
             pending={summary.isPending && party.is_customer}
@@ -257,12 +374,6 @@ function SheetBody({
             retryingSummary={summary.isFetching}
             books={books}
           />
-        </TabsContent>
-        <TabsContent value="details">
-          <CustomerDetails party={party} />
-        </TabsContent>
-        <TabsContent value="activity">
-          <PartyActivity partyId={party.id} headingLevel={3} />
         </TabsContent>
         <TabsContent value="account">
           {books ? (
@@ -319,6 +430,462 @@ function QuickAction({
   )
 }
 
+/**
+ * Email choices: the device's mail app, Gmail in the browser, or copying the
+ * address for any other service.
+ */
+function EmailMenu({
+  email,
+  trigger,
+  children,
+}: {
+  email: string
+  trigger: ReactElement
+  children: ReactNode
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={trigger}>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuGroup>
+          <DropdownMenuItem render={<a href={mailtoHref(email)} />}>
+            Open in mail app
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            render={
+              <a
+                href={gmailComposeHref(email)}
+                target="_blank"
+                rel="noreferrer"
+              />
+            }
+          >
+            Open in Gmail
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => void copyText(email, "Email address copied.")}
+          >
+            Copy email address
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function CopyButton({
+  value,
+  label,
+  copied,
+}: {
+  value: string
+  label: string
+  copied: string
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={label}
+      onClick={() => void copyText(value, copied)}
+    >
+      <HugeiconsIcon icon={Copy01Icon} aria-hidden="true" />
+    </Button>
+  )
+}
+
+/** An icon and label beside a start-aligned value and its actions. */
+function DetailRow({
+  icon,
+  label,
+  children,
+  actions,
+}: {
+  icon: IconSvgElement
+  label: string
+  children: ReactNode
+  actions?: ReactNode
+}) {
+  return (
+    // Phones stack the label over the value so numbers keep room beside the
+    // 44px action buttons; wider screens show label and value side by side.
+    <div className="grid min-h-12 grid-cols-1 gap-1 py-1.5 sm:grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)] sm:items-center sm:gap-3">
+      <dt className="flex min-w-0 items-center gap-2 text-foreground/70">
+        <HugeiconsIcon icon={icon} aria-hidden="true" className="shrink-0" />
+        <span className="truncate">{label}</span>
+      </dt>
+      <dd className="flex min-w-0 items-center gap-1">
+        <span
+          dir="auto"
+          className="min-w-0 flex-1 break-words whitespace-pre-line text-foreground"
+        >
+          {children}
+        </span>
+        {actions}
+      </dd>
+    </div>
+  )
+}
+
+function NotAdded() {
+  return <span className="text-foreground/55">Not added</span>
+}
+
+function PhoneDetail({ label, phone }: { label: string; phone: string }) {
+  const chat = whatsAppHref(phone)
+  return (
+    <DetailRow
+      icon={SmartPhone01Icon}
+      label={label}
+      actions={
+        <>
+          {chat ? (
+            <a
+              href={chat}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`WhatsApp ${phone}`}
+              className={buttonVariants({ variant: "ghost", size: "icon" })}
+            >
+              <HugeiconsIcon icon={WhatsappIcon} aria-hidden="true" />
+            </a>
+          ) : null}
+          <CopyButton
+            value={phone}
+            label={`Copy ${phone}`}
+            copied="Mobile number copied."
+          />
+        </>
+      }
+    >
+      <a
+        href={telHref(phone)}
+        aria-label={`Call ${phone}`}
+        className={buttonVariants({ variant: "link", size: "text-link" })}
+      >
+        <bdi>{phone}</bdi>
+      </a>
+    </DetailRow>
+  )
+}
+
+function EmailDetail({ label, email }: { label: string; email: string }) {
+  return (
+    <DetailRow
+      icon={Mail01Icon}
+      label={label}
+      actions={
+        <EmailMenu
+          email={email}
+          trigger={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Email choices for ${email}`}
+            />
+          }
+        >
+          <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
+        </EmailMenu>
+      }
+    >
+      <a
+        href={mailtoHref(email)}
+        aria-label={`Email ${email}`}
+        className={buttonVariants({
+          variant: "link",
+          size: "text-link",
+          className: "max-w-full",
+        })}
+      >
+        <span className="truncate">{email}</span>
+      </a>
+    </DetailRow>
+  )
+}
+
+/** The map link by a short place name; the full link opens or copies. */
+function LocationDetail({
+  mapUrl,
+  address,
+}: {
+  mapUrl: string
+  address: string | null | undefined
+}) {
+  const { label, provider } = mapLinkLabel(mapUrl, address)
+  return (
+    <DetailRow
+      icon={Location01Icon}
+      label="Location"
+      actions={
+        <CopyButton
+          value={mapUrl}
+          label="Copy map link"
+          copied="Map link copied."
+        />
+      }
+    >
+      <span className="flex min-w-0 flex-col items-start">
+        <a
+          href={mapUrl}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Open ${label} in ${provider}`}
+          className={buttonVariants({
+            variant: "link",
+            size: "text-link",
+            className: "max-w-full",
+          })}
+        >
+          <span className="truncate">{label}</span>
+        </a>
+        <span className="text-xs text-foreground/65">{provider}</span>
+      </span>
+    </DetailRow>
+  )
+}
+
+function DetailSection({
+  title,
+  children,
+}: {
+  title: string
+  children: ReactNode
+}) {
+  return (
+    <section aria-label={title} className="flex min-w-0 flex-col gap-1">
+      <SectionTitle size="sm" level={3}>
+        {title}
+      </SectionTitle>
+      <dl className="divide-y divide-border text-sm">{children}</dl>
+    </section>
+  )
+}
+
+/**
+ * Who the customer is and how to reach them. A company shows its own facts
+ * and the contact person staff deal with; a person shows mobile and email,
+ * and anything else only when it was added.
+ */
+function CustomerDetails({
+  party,
+  canEdit,
+}: {
+  party: Party
+  canEdit: boolean
+}) {
+  const company = partyEntityType(party) === "company"
+  const hasContactPerson = Boolean(
+    party.contact_name ||
+    party.contact_role ||
+    party.contact_phone ||
+    party.contact_email
+  )
+  const location = party.map_url ? (
+    <LocationDetail mapUrl={party.map_url} address={party.address} />
+  ) : company ? (
+    <DetailRow icon={Location01Icon} label="Location">
+      <NotAdded />
+    </DetailRow>
+  ) : null
+  const address =
+    party.address || company ? (
+      <DetailRow icon={MapsLocation01Icon} label="Address">
+        {party.address || <NotAdded />}
+      </DetailRow>
+    ) : null
+  const mobile = party.phone ? (
+    <PhoneDetail label="Mobile" phone={party.phone} />
+  ) : (
+    <DetailRow icon={SmartPhone01Icon} label="Mobile">
+      <NotAdded />
+    </DetailRow>
+  )
+  const email = party.email ? (
+    <EmailDetail label="Email" email={party.email} />
+  ) : (
+    <DetailRow icon={Mail01Icon} label="Email">
+      <NotAdded />
+    </DetailRow>
+  )
+
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      {company ? (
+        <>
+          <DetailSection title="Company">
+            <DetailRow icon={Building03Icon} label="Legal name">
+              {party.legal_name || <NotAdded />}
+            </DetailRow>
+            {mobile}
+            {email}
+            {location}
+            {address}
+          </DetailSection>
+          <section
+            aria-label="Contact person"
+            className="flex min-w-0 flex-col gap-1"
+          >
+            <SectionTitle size="sm" level={3}>
+              Contact person
+            </SectionTitle>
+            {hasContactPerson ? (
+              <dl className="divide-y divide-border text-sm">
+                <ContactPersonRows party={party} />
+              </dl>
+            ) : (
+              <p className="py-2 text-sm text-foreground/70">
+                No contact person yet.
+                {canEdit
+                  ? " Add the person you deal with using Edit details."
+                  : null}
+              </p>
+            )}
+          </section>
+        </>
+      ) : (
+        <DetailSection title="Contact">
+          {mobile}
+          {email}
+          {location}
+          {address}
+          {party.legal_name ? (
+            <DetailRow icon={Building03Icon} label="Legal name">
+              {party.legal_name}
+            </DetailRow>
+          ) : null}
+          {hasContactPerson ? (
+            <ContactPersonRows party={party} prefix="Contact " />
+          ) : null}
+        </DetailSection>
+      )}
+      <DetailSection title="Record">
+        <DetailRow icon={UserIcon} label="Added from">
+          {partySourceLabel(party.source_context)}
+          {party.created_at ? ` · ${formatPostedOn(party.created_at)}` : ""}
+        </DetailRow>
+      </DetailSection>
+      <p className="text-sm text-muted-foreground">
+        Details as they are now. Saved invoices and sent quotes keep the details
+        they had then.
+      </p>
+      <CopyableId value={party.id} label="Support reference" />
+    </div>
+  )
+}
+
+/** `prefix` tells contact rows apart when they sit beside the customer's own. */
+function ContactPersonRows({
+  party,
+  prefix = "",
+}: {
+  party: Party
+  prefix?: string
+}) {
+  const label = (name: string) =>
+    prefix ? `${prefix}${name.toLowerCase()}` : name
+  return (
+    <>
+      {party.contact_name ? (
+        <DetailRow icon={UserIcon} label={label("Name")}>
+          {party.contact_name}
+        </DetailRow>
+      ) : null}
+      {party.contact_role ? (
+        <DetailRow icon={Briefcase01Icon} label={label("Job title")}>
+          {party.contact_role}
+        </DetailRow>
+      ) : null}
+      {party.contact_phone ? (
+        <PhoneDetail label={label("Mobile")} phone={party.contact_phone} />
+      ) : null}
+      {party.contact_email ? (
+        <EmailDetail label={label("Email")} email={party.contact_email} />
+      ) : null}
+    </>
+  )
+}
+
+/** This customer's quotes and sales orders, newest first. */
+function CustomerSalesWork({ partyId }: { partyId: string }) {
+  const work = useQuery({
+    queryKey: keys.partySalesWork(partyId),
+    queryFn: ({ signal }) =>
+      fetchSalesWorkPage(
+        {
+          partyId,
+          sort: "date_desc",
+          offset: 0,
+          limit: SHEET_WORK_LIMIT,
+        },
+        signal
+      ),
+  })
+  const rows = work.data?.items ?? []
+  return (
+    <section
+      aria-label="Quotes and orders"
+      className="flex min-w-0 flex-col gap-3"
+    >
+      <SectionTitle level={3}>Quotes and orders</SectionTitle>
+      <QueryGate
+        isPending={work.isPending}
+        error={work.error}
+        onRetry={() => void work.refetch()}
+        isRetrying={work.isFetching}
+        recovery="Quotes and orders could not be loaded. Check the connection and try again."
+      >
+        {rows.length ? (
+          <RecordPanel render={<ul />} divided>
+            {rows.map((item) => (
+              <li key={item.id}>
+                <Link
+                  to="/quotes/$workId"
+                  params={{ workId: item.id }}
+                  className="flex min-w-0 items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                >
+                  <span className="min-w-0">
+                    <span className="block font-medium">
+                      <bdi>{item.work_number}</bdi>
+                    </span>
+                    <span className="mt-0.5 block text-xs text-foreground/65">
+                      {kindLabel(item.kind)} · {formatPostedOn(item.created_at)}
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <QuoteStatusBadge
+                      status={item.status}
+                      revisionState={item.quote_state}
+                      expired={quoteExpired(item)}
+                    />
+                    <span className="font-medium tabular-nums">
+                      <MoneyText value={item.total} />
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </RecordPanel>
+        ) : (
+          <Empty variant="compact">
+            <EmptyHeader>
+              <EmptyDescription>No quotes or orders yet.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+        {work.data?.has_more ? (
+          <p className="text-xs text-foreground/65">
+            The latest {SHEET_WORK_LIMIT} are shown. Search Quotes for older
+            ones.
+          </p>
+        ) : null}
+      </QueryGate>
+    </section>
+  )
+}
+
 function Metric({
   label,
   children,
@@ -342,7 +909,7 @@ function Metric({
   )
 }
 
-function CustomerOverview({
+function CustomerBalance({
   party,
   figures,
   pending,
@@ -416,76 +983,6 @@ function CustomerOverview({
           </Metric>
         ) : null}
       </dl>
-      {party.notes ? (
-        <RecordPanel padding="sm" spacing="xs" className="flex flex-col">
-          <SectionTitle size="sm" level={3}>
-            Internal note
-          </SectionTitle>
-          <p
-            dir="auto"
-            className="text-sm whitespace-pre-wrap text-foreground/80"
-          >
-            {party.notes}
-          </p>
-        </RecordPanel>
-      ) : null}
-    </div>
-  )
-}
-
-/** A label column beside start-aligned values, one fact per row. */
-function DetailRow({
-  label,
-  children,
-}: {
-  label: string
-  children: ReactNode
-}) {
-  return (
-    <div className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-3 py-3">
-      <dt className="text-foreground/70">{label}</dt>
-      <dd
-        dir="auto"
-        className="min-w-0 break-words whitespace-pre-line text-foreground"
-      >
-        {children}
-      </dd>
-    </div>
-  )
-}
-
-function CustomerDetails({ party }: { party: Party }) {
-  return (
-    <div className="flex flex-col gap-3">
-      <dl className="divide-y divide-border text-sm">
-        <DetailRow label="Phone">
-          {party.phone ? <bdi>{party.phone}</bdi> : "—"}
-        </DetailRow>
-        <DetailRow label="Email">{party.email || "—"}</DetailRow>
-        {partyProfileFields.map(({ name, label }) =>
-          party[name] ? (
-            <DetailRow
-              key={name}
-              label={
-                party.entity_type === "company" && name === "contact_name"
-                  ? "Contact person"
-                  : label
-              }
-            >
-              {party[name]}
-            </DetailRow>
-          ) : null
-        )}
-        <DetailRow label="Added from">
-          {partySourceLabel(party.source_context)}
-          {party.created_at ? ` · ${formatPostedOn(party.created_at)}` : ""}
-        </DetailRow>
-      </dl>
-      <p className="text-sm text-muted-foreground">
-        Details as they are now. Saved invoices and sent quotes keep the details
-        they had then.
-      </p>
-      <CopyableId value={party.id} label="Support reference" />
     </div>
   )
 }
@@ -638,7 +1135,7 @@ function SheetFooter({ party }: { party: Party }) {
       </div>
       {canEdit ? (
         <PartyEditSheet
-          key={`${party.id}:${party.display_name}:${party.is_customer}:${party.is_supplier}:${party.is_active}:${party.notes}:${party.phone}:${party.email}:${party.legal_name}:${party.address}:${party.contact_name}:${party.contact_email}:${party.contact_role}:${party.entity_type}:${editOpen}`}
+          key={`${party.id}:${party.display_name}:${party.is_customer}:${party.is_supplier}:${party.is_active}:${party.notes}:${party.phone}:${party.email}:${party.legal_name}:${party.address}:${party.map_url}:${party.contact_name}:${party.contact_email}:${party.contact_role}:${party.contact_phone}:${party.entity_type}:${editOpen}`}
           party={party}
           books={books}
           customerGroups={customerGroups.data ?? []}

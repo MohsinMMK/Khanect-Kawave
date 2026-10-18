@@ -252,6 +252,19 @@ async fn sales_work_sorted_pages_follow_the_chosen_column_and_totals_split_stage
         .await
         .expect("second row");
     assert_eq!(ids(page), ["sort-3"]);
+    // The customer sheet lists one customer's work only.
+    let one_customer = SalesWorkFilter {
+        party_id: Some("sort-party-z"),
+        ..all
+    };
+    assert_eq!(
+        ids(
+            list_sales_work_sorted_page(&pool, one_customer, sorted("date_desc"), 0, 50)
+                .await
+                .expect("one customer")
+        ),
+        ["sort-1"]
+    );
     let cancelled = SalesWorkFilter {
         stage: Some("cancelled"),
         ..all

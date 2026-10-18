@@ -31,6 +31,7 @@ pub mod opening;
 pub mod operational_reports;
 pub mod party;
 pub mod party_import;
+pub mod party_notes;
 pub mod payments;
 pub mod period;
 pub mod pos_held_carts;

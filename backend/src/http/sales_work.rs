@@ -46,6 +46,8 @@ pub struct SalesWorkPageQuery {
     pub sort: Option<String>,
     pub offset: Option<i64>,
     pub limit: Option<i64>,
+    /// One customer's quotes and orders; always offset-paged.
+    pub party_id: Option<String>,
 }
 
 pub async fn page(
@@ -56,7 +58,8 @@ pub async fn page(
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     let limit = query.limit.unwrap_or(50);
-    if query.sort.is_none() && query.offset.is_none() {
+    let party_id = query.party_id.as_deref().filter(|value| !value.is_empty());
+    if query.sort.is_none() && query.offset.is_none() && party_id.is_none() {
         return Ok(Json(
             list_sales_work_page(
                 &__tenant_pool,
@@ -85,6 +88,7 @@ pub async fn page(
                 search: query.search.as_deref(),
                 kind: query.kind.as_deref(),
                 stage: query.stage.as_deref(),
+                party_id,
             },
             sort,
             query.offset.unwrap_or(0),

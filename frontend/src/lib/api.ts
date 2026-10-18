@@ -64,6 +64,8 @@ import type {
   Party,
   PartyEntityType,
   PartyActivityPage,
+  PartyNote,
+  PartyNoteList,
   PosBootstrap,
   SellBootstrap,
   PartyBalance,
@@ -360,10 +362,13 @@ export function fetchSalesWorkPage(
     sort?: SalesWorkSort
     offset?: number
     limit?: number
+    /** One customer only; the server then pages by offset. */
+    partyId?: string
   },
   signal?: AbortSignal
 ) {
   const search = new URLSearchParams()
+  if (params.partyId) search.set("party_id", params.partyId)
   if (params.search) search.set("search", params.search)
   if (params.kind) search.set("kind", params.kind)
   if (params.stage) search.set("stage", params.stage)
@@ -916,6 +921,8 @@ export function createParty(body: {
   contact_name?: string | null
   contact_email?: string | null
   contact_role?: string | null
+  contact_phone?: string | null
+  map_url?: string | null
   display_name: string
   is_customer: boolean
   is_supplier: boolean
@@ -940,6 +947,8 @@ export function updateParty(
     contact_name?: string | null
     contact_email?: string | null
     contact_role?: string | null
+    contact_phone?: string | null
+    map_url?: string | null
     display_name: string
     is_customer: boolean
     is_supplier: boolean
@@ -964,6 +973,29 @@ export function fetchPartyActivity(id: string, offset: number) {
     "GET",
     `/api/parties/${id}/activity?offset=${offset}`
   )
+}
+
+export function fetchPartyNotes(id: string) {
+  return apiRequest<PartyNoteList>("GET", `/api/parties/${id}/notes`)
+}
+
+export function createPartyNote(
+  id: string,
+  body: { body: string; follow_up_on?: string | null }
+) {
+  return apiRequest<PartyNote>("POST", `/api/parties/${id}/notes`, { body })
+}
+
+export function setPartyNoteDone(id: string, noteId: string, done: boolean) {
+  return apiRequest<PartyNote>(
+    "POST",
+    `/api/parties/${id}/notes/${noteId}/done`,
+    { body: { done } }
+  )
+}
+
+export function removePartyNote(id: string, noteId: string) {
+  return apiRequest<void>("POST", `/api/parties/${id}/notes/${noteId}/remove`)
 }
 
 export function archiveParty(id: string, expectedName: string, reason: string) {

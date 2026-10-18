@@ -119,8 +119,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (73 files, latest `0084_owner_invoice_corrections.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0011_shop_access.sql`).
-- **Next free business number: 0085.** Next free control number: 0012.
+- `backend/migrations/` holds business migrations (74 files, latest `0085_party_contact_phone_map_and_notes.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0011_shop_access.sql`).
+- **Next free business number: 0086.** Next free control number: 0012.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
 - Reserve a number by adding it to the table below in the same change that adds the SQL. Check `backend/migrations/` first.
@@ -143,5 +143,6 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | 0082 | POS held carts |
 | 0083 | Per-person staff permissions: `staff_permission_overrides`, `users.permissions_version` |
 | 0084 | Owner invoice corrections: `document_corrections`, `document_render_revisions`, guarded party, due-date and invoice-date moves on the corrected sale's document, journals, stock cost events, settlements and receivable; `economic_date_window` |
+| 0085 | Customer sheet: nullable `parties.contact_phone` and `parties.map_url`; `party_notes` (dated staff notes with optional follow-up, marked removed and never deleted) |
 | Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |

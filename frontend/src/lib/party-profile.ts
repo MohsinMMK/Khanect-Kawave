@@ -20,42 +20,92 @@ export function partyEntityType(
 export type PartyCommercialProfile = {
   legal_name: string
   address: string
+  map_url: string
   contact_name: string
-  contact_email: string
   contact_role: string
+  contact_phone: string
+  contact_email: string
 }
 export const emptyPartyProfile: PartyCommercialProfile = {
   legal_name: "",
   address: "",
+  map_url: "",
   contact_name: "",
-  contact_email: "",
   contact_role: "",
+  contact_phone: "",
+  contact_email: "",
 }
 export function partyProfile(
   party: Pick<
     Party,
-    "legal_name" | "address" | "contact_name" | "contact_email" | "contact_role"
+    | "legal_name"
+    | "address"
+    | "map_url"
+    | "contact_name"
+    | "contact_role"
+    | "contact_phone"
+    | "contact_email"
   >
 ): PartyCommercialProfile {
   return {
     legal_name: party.legal_name ?? "",
     address: party.address ?? "",
+    map_url: party.map_url ?? "",
     contact_name: party.contact_name ?? "",
-    contact_email: party.contact_email ?? "",
     contact_role: party.contact_role ?? "",
+    contact_phone: party.contact_phone ?? "",
+    contact_email: party.contact_email ?? "",
   }
 }
+/** Form order: who they are, where they are, then the person we deal with. */
 export const partyProfileFields = [
   { name: "legal_name", label: "Legal name", limit: 200 },
   { name: "address", label: "Address", limit: 2000 },
+  { name: "map_url", label: "Map link", limit: 2000 },
   { name: "contact_name", label: "Contact name", limit: 200 },
-  { name: "contact_email", label: "Contact email", limit: 254 },
   { name: "contact_role", label: "Contact job title", limit: 200 },
+  { name: "contact_phone", label: "Contact mobile", limit: 32 },
+  { name: "contact_email", label: "Contact email", limit: 254 },
 ] as const
+
+/** Same rule as the server: 7 to 15 digits, with + - ( ) . and spaces only. */
+export function isValidPhone(value: string) {
+  const digits = value.replace(/\D/g, "").length
+  return (
+    value.length <= 32 &&
+    digits >= 7 &&
+    digits <= 15 &&
+    /^[0-9+() .-]+$/.test(value)
+  )
+}
+
+/** A pasted link without a scheme is read as https. */
+export function normalizedMapUrl(value: string) {
+  const trimmed = value.trim()
+  if (!trimmed || /^https?:\/\//i.test(trimmed)) return trimmed
+  return `https://${trimmed}`
+}
+
 export function partyProfileErrors(profile: PartyCommercialProfile) {
   const errors: Partial<Record<keyof PartyCommercialProfile, string>> = {}
   for (const field of partyProfileFields) {
     const value = profile[field.name].trim()
+    if (field.name === "contact_phone") {
+      if (value && !isValidPhone(value))
+        errors.contact_phone = "The contact mobile must have 7 to 15 digits."
+      continue
+    }
+    if (field.name === "map_url") {
+      const url = normalizedMapUrl(value)
+      if (
+        url &&
+        (!/^https:\/\/\S+$/.test(url) ||
+          url.length > 2000 ||
+          /\p{Cc}/u.test(url))
+      )
+        errors.map_url = "Paste a map link that starts with https://."
+      continue
+    }
     if (field.name === "contact_email") {
       if (
         value &&
@@ -91,10 +141,16 @@ export function partyProfilePatch(
 ) {
   const patch: Partial<Record<keyof PartyCommercialProfile, string | null>> = {}
   for (const field of partyProfileFields) {
-    const value = next[field.name].trim()
-    if (value !== saved[field.name].trim()) patch[field.name] = value || null
+    const normalize = field.name === "map_url" ? normalizedMapUrl : trimmed
+    const value = normalize(next[field.name])
+    if (value !== normalize(saved[field.name]))
+      patch[field.name] = value || null
   }
   return patch
+}
+
+function trimmed(value: string) {
+  return value.trim()
 }
 
 /** Where a customer or supplier record was first added. */

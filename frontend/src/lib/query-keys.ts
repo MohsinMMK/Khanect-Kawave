@@ -118,6 +118,11 @@ export const keys = {
     businessQueryKey(["parties", id, "statement"] as const),
   partyActivity: (id: string, offset: number) =>
     businessQueryKey(["parties", id, "activity", offset] as const),
+  partyNotes: (id: string) =>
+    businessQueryKey(["parties", id, "notes"] as const),
+  /** One customer's quotes and orders; under `sales-work` so edits refresh it. */
+  partySalesWork: (id: string) =>
+    businessQueryKey(["sales-work", "party", id] as const),
   partyOpenDocuments: (id: string, kind: string) =>
     businessQueryKey(["parties", id, "open-documents", kind] as const),
   get products() {

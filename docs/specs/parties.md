@@ -1,7 +1,7 @@
 # Parties
 
-Governs: party profile fields, Person/Company classification, contact facts and what new documents capture from a party.
-Implemented in: `backend/src/domain/party.rs`, `backend/src/http/parties.rs`, `backend/src/domain/document_snapshot.rs` (capture), `backend/src/domain/quote_approval.rs` (`QuotePublicParty`), `frontend/src/features/parties/`, `frontend/src/lib/party-profile.ts`
+Governs: party profile fields, Person/Company classification, contact facts, staff notes with follow-ups and what new documents capture from a party.
+Implemented in: `backend/src/domain/party.rs`, `backend/src/domain/party_notes.rs`, `backend/src/http/parties.rs`, `backend/src/domain/document_snapshot.rs` (capture), `backend/src/domain/quote_approval.rs` (`QuotePublicParty`), `frontend/src/features/parties/`, `frontend/src/lib/party-profile.ts`
 Related: [documents](documents.md), [quotes](quotes.md), [API](../api.md), [policies](../policies.md)
 
 ## Scope
@@ -34,9 +34,11 @@ Related: [documents](documents.md), [quotes](quotes.md), [API](../api.md), [poli
 | `entity_type` | 0071 | `person`, `company` or `unknown` (exact lowercase strings) | Stored as unknown (`NULL`) | Preserved | `null` preserves; `"unknown"` clears to `NULL` | Yes, when person/company |
 | `contact_email` | 0074 | Trimmed; same email check as `email`; max 254 bytes | `null` | Preserved | Cleared to `null` | Never |
 | `contact_role` | 0074 | Trimmed; max 200 chars; control characters rejected | `null` | Preserved | Cleared to `null` | Never |
+| `contact_phone` | 0085 | Trimmed; same digit and character rules as `phone` | `null` | Preserved | Cleared to `null` | Never |
+| `map_url` | 0085 | Trimmed; `https://` followed by at least one character; max 2,000 chars; no whitespace or control characters | `null` | Preserved | Cleared to `null` | Never |
 
-- Database `CHECK` constraints independently enforce the 0070/0074 limits (character length, or bytes for `contact_email`) and reject stored blanks. 0071 only admits `person` or `company`; `NULL` means unknown.
-- Migrations 0070, 0071 and 0074 add nullable columns only. No default, backfill or document rewrite. Legacy rows read as `null` / `unknown` until staff edit them.
+- Database `CHECK` constraints independently enforce the 0070/0074/0085 limits (character length, or bytes for `contact_email`) and reject stored blanks. 0071 only admits `person` or `company`; `NULL` means unknown.
+- Migrations 0070, 0071, 0074 and 0085 add nullable columns only. No default, backfill or document rewrite. Legacy rows read as `null` / `unknown` until staff edit them.
 - Party import (`POST /api/parties/imports/commit`) sets only name, roles and notes. Imported parties are unknown type with no profile fields.
 
 ## Entity type rules
@@ -59,11 +61,22 @@ Related: [documents](documents.md), [quotes](quotes.md), [API](../api.md), [poli
 
 ## Contact rules
 
-- Primary `phone`/`email` and contact facts (`contact_name`, `contact_email`, `contact_role`) are separate. UI labels: Contact person, Contact email, Contact job title.
+- Primary `phone`/`email` and contact facts (`contact_name`, `contact_email`, `contact_role`, `contact_phone`) are separate. UI labels: Contact person, Contact email, Contact job title, Contact mobile.
 - Email check (both `email` and `contact_email`): at most 254 bytes, non-empty local part and domain separated by `@`, domain contains a dot, no whitespace. This is lightweight validation, not a deliverability check.
 - `contact_email` never replaces the primary email, never selects a delivery recipient and never triggers a send.
 - `contact_role` is a free-text job title. A value such as "owner" never maps to a staff role, capability or customer/supplier flag.
 - Notes are never parsed for contacts, and contacts are never backfilled from notes.
+- `map_url` is a link staff paste from a map app. The server never fetches it; the UI only opens it in a new tab or copies it. The customer sheet shows a short label: the place name inside the link (`/place/<name>` or a `q`/`query`/`destination`/`address` value that is not bare coordinates), else the first address line, else "Open in <service>".
+- The sheet's WhatsApp link keeps a number's own country code (`+` or `00`) and reads a bare 8-digit number as Qatar (+974). Email offers the device mail app, Gmail in a new tab, or copy.
+
+## Staff notes
+
+- `party_notes` (0085) holds dated staff notes for any party, each with an optional `follow_up_on` business date (2000-01-01 to 2100-12-31). Body: trimmed, 1–2,000 characters; control characters other than newline and tab are rejected.
+- Notes are descriptive only. Nothing financial, no permission and no document reads them, and they are never captured on documents.
+- A note's text, date, author and creation time never change. A note with a follow-up date can be marked done or open again; a note without one cannot. Removing sets `removed_at`; rows are never deleted or truncated (database triggers enforce this).
+- Routes: `GET /api/parties/{id}/notes` (owner, accountant, cashier) returns the newest 200 unremoved notes. `POST .../notes`, `POST .../notes/{note_id}/done` (`{"done": bool}`) and `POST .../notes/{note_id}/remove` also need `PartyWrite`. Only the author or the owner may remove a note (403 otherwise).
+- Each create, done, reopen and remove writes an audit event (`party_note.create|done|reopen|remove`, entity `party`) in the same transaction.
+- The party's single `notes` field stays the "General note" edited with the profile. The customer sheet's Notes tab shows it above the dated notes. Open follow-ups come first, soonest due first, marked Overdue, Due today or Due <date> against the Qatar business date. Overdue and due-today follow-ups also show on top of the sheet.
 
 ## Permissions and audit
 
@@ -76,7 +89,7 @@ Related: [documents](documents.md), [quotes](quotes.md), [API](../api.md), [poli
 
 - At issue, `capture_issue_identity` reads the saved party once and freezes `DocumentIdentity` into `document_issue_snapshots.customer`:
   `name` = `display_name`, plus `address`, `phone`, `email`, `legal_name`, `contact_name` (blanks become null) and `entity_type` only when person/company.
-- `contact_email`, `contact_role` and `notes` are never captured.
+- `contact_email`, `contact_role`, `contact_phone`, `map_url`, `notes` and staff notes are never captured.
 - `entity_type`, `legal_name` and `contact_name` are serde-defaulted and omitted when absent, so older snapshots keep byte-identical JSON and digests.
 - New quote revisions capture the same facts into `QuotePublicParty`. Accepted-quote fulfillment copies the frozen quoted identity onto the invoice and does not reread the party.
 - Historical documents never use the current profile. Renaming, editing, reclassifying or archiving a party leaves issued snapshots and hashes unchanged. Legacy snapshots show identity as unavailable.

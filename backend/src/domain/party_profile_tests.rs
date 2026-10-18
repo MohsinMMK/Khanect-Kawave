@@ -1103,3 +1103,277 @@ async fn party_contact_details_roundtrip_preservation_clear_audit_and_no_backfil
     );
     tx.rollback().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; customer sheet 0085 owned DB slot only"]
+async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    crate::bootstrap_owner(&pool, "owner", "sheet-owner-pass")
+        .await
+        .unwrap();
+    let owner = login(&router, "owner", "sheet-owner-pass").await;
+    let map = "https://maps.app.goo.gl/Abc123?g_st=ic";
+    let created = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        "/api/parties",
+        json!({"display_name":"Sheet Company","entity_type":"company","is_customer":true,
+            "is_supplier":false,"contact_name":"Day Contact","contact_phone":"  +974 5555 1234  ","map_url":map}),
+        StatusCode::CREATED,
+    )
+    .await;
+    let id = created["id"].as_str().unwrap();
+    let path = format!("/api/parties/{id}");
+    assert_eq!(created["contact_phone"], "+974 5555 1234");
+    assert_eq!(created["map_url"], map);
+    let compatible =
+        json!({"display_name":"Sheet Company","is_customer":true,"is_supplier":false});
+    assert_eq!(
+        write_profile(
+            &router,
+            &owner,
+            Method::PATCH,
+            &path,
+            compatible.clone(),
+            StatusCode::OK
+        )
+        .await,
+        created
+    );
+    // The contact mobile is searchable in the customer register.
+    let register = json_body(
+        get_authed(router.clone(), "/api/parties/customers?search=55551234", &owner).await,
+    )
+    .await;
+    assert!(
+        register["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == id),
+        "{register}"
+    );
+    for (field, value) in [
+        ("map_url", json!("http://maps.example/place")),
+        ("map_url", json!("https://maps.example/a b")),
+        ("contact_phone", json!("12345")),
+        ("contact_phone", json!("call me")),
+    ] {
+        let mut invalid = compatible.clone();
+        invalid[field] = value;
+        let rejected = write_profile(
+            &router,
+            &owner,
+            Method::PATCH,
+            &path,
+            invalid,
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+        assert_eq!(rejected["error"]["code"], "validation_failed");
+    }
+    let mut clear = compatible.clone();
+    clear["map_url"] = Value::Null;
+    clear["contact_phone"] = json!("  ");
+    let cleared = write_profile(&router, &owner, Method::PATCH, &path, clear, StatusCode::OK).await;
+    assert!(cleared["map_url"].is_null());
+    assert!(cleared["contact_phone"].is_null());
+    let audits: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload FROM audit_events WHERE entity_id=$1 AND action='party.update'",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(audits.iter().any(|p| p["before"]["map_url"] == map
+        && p["after"]["map_url"].is_null()
+        && p["before"]["contact_phone"] == "+974 5555 1234"));
+
+    // Notes: newest first, follow-ups can be done and reopened, removal hides.
+    let notes_path = format!("{path}/notes");
+    let plain = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &notes_path,
+        json!({"body":"  Prefers WhatsApp  "}),
+        StatusCode::CREATED,
+    )
+    .await;
+    assert_eq!(plain["body"], "Prefers WhatsApp");
+    assert!(plain["follow_up_on"].is_null());
+    assert_eq!(plain["created_by_name"], "owner");
+    let follow_up = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &notes_path,
+        json!({"body":"Send the revised quote","follow_up_on":"2026-10-25"}),
+        StatusCode::CREATED,
+    )
+    .await;
+    assert_eq!(follow_up["follow_up_on"], "2026-10-25");
+    let listed = json_body(get_authed(router.clone(), &notes_path, &owner).await).await;
+    let ids: Vec<&str> = listed["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            follow_up["id"].as_str().unwrap(),
+            plain["id"].as_str().unwrap()
+        ]
+    );
+    for body in [
+        json!({"body":"  "}),
+        json!({"body":"a","follow_up_on":"2026-02-30"}),
+        json!({"body":"a","extra":true}),
+    ] {
+        let response = send(
+            router.clone(),
+            json_request(Method::POST, &notes_path, body, Some(&owner), true),
+        )
+        .await;
+        assert!(response.status().is_client_error());
+    }
+    let done_path = format!("{notes_path}/{}/done", follow_up["id"].as_str().unwrap());
+    let done = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &done_path,
+        json!({"done":true}),
+        StatusCode::OK,
+    )
+    .await;
+    assert!(done["done_at"].is_string());
+    assert_eq!(done["done_by_name"], "owner");
+    let again = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &done_path,
+        json!({"done":true}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(again["done_at"], done["done_at"]);
+    let reopened = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &done_path,
+        json!({"done":false}),
+        StatusCode::OK,
+    )
+    .await;
+    assert!(reopened["done_at"].is_null());
+    write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &format!("{notes_path}/{}/done", plain["id"].as_str().unwrap()),
+        json!({"done":true}),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+
+    // A cashier may add notes but only remove their own.
+    write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        "/api/users",
+        json!({"username":"sheet_till","password":"sheet-cashier-pass","role":"cashier"}),
+        StatusCode::CREATED,
+    )
+    .await;
+    let cashier = login(&router, "sheet_till", "sheet-cashier-pass").await;
+    let own = write_profile(
+        &router,
+        &cashier,
+        Method::POST,
+        &notes_path,
+        json!({"body":"Asked for delivery on Sunday"}),
+        StatusCode::CREATED,
+    )
+    .await;
+    let remove = |note: &Value| format!("{notes_path}/{}/remove", note["id"].as_str().unwrap());
+    write_profile(
+        &router,
+        &cashier,
+        Method::POST,
+        &remove(&plain),
+        json!({}),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    for (cookies, note) in [(&cashier, &own), (&owner, &plain)] {
+        let response = send(
+            router.clone(),
+            json_request(Method::POST, &remove(note), json!({}), Some(cookies), true),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    }
+    write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &remove(&plain),
+        json!({}),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    let listed = json_body(get_authed(router.clone(), &notes_path, &owner).await).await;
+    assert_eq!(listed["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["rows"][0]["id"], follow_up["id"]);
+    let missing = get_authed(router.clone(), "/api/parties/missing/notes", &owner).await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+
+    // Stored rows are never deleted or rewritten.
+    assert!(
+        sqlx::query("DELETE FROM party_notes WHERE id = $1")
+            .bind(plain["id"].as_str().unwrap())
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    assert!(
+        sqlx::query("UPDATE party_notes SET body = 'changed' WHERE id = $1")
+            .bind(follow_up["id"].as_str().unwrap())
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_events WHERE entity_id=$1 AND action LIKE 'party_note.%'
+         ORDER BY occurred_at, id",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    for action in [
+        "party_note.create",
+        "party_note.done",
+        "party_note.reopen",
+        "party_note.remove",
+    ] {
+        assert!(actions.iter().any(|value| value == action), "{actions:?}");
+    }
+    assert_eq!(
+        actions
+            .iter()
+            .filter(|value| *value == "party_note.done")
+            .count(),
+        1
+    );
+}

@@ -633,7 +633,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 299.865,
+      "estimated_seconds": 301.693,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -946,12 +946,16 @@
         {
           "name": "live_tests_tenancy::live::two_business_isolation_guessed_ids_media_import_report_readiness_parallel",
           "estimated_seconds": 3.425
+        },
+        {
+          "name": "email::live_tests::quota_survives_pool_restart",
+          "estimated_seconds": 1.828
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 299.853,
+      "estimated_seconds": 301.625,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1004,10 +1008,6 @@
         {
           "name": "email::live_tests::crash_recovery_reclaims_lease_without_attempt_burn",
           "estimated_seconds": 1.747
-        },
-        {
-          "name": "email::live_tests::quota_survives_pool_restart",
-          "estimated_seconds": 1.828
         },
         {
           "name": "email::live_tests::stale_ack_cannot_overwrite_later_lease",
@@ -1264,6 +1264,10 @@
         {
           "name": "live_tests_customer_register::customer_register_filters_sorts_and_pages_on_the_server",
           "estimated_seconds": 4.0
+        },
+        {
+          "name": "domain::party::profile_tests::party_mobile_map_link_and_notes_roundtrip_permissions_and_audit",
+          "estimated_seconds": 3.6
         }
       ]
     }

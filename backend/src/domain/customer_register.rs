@@ -118,8 +118,8 @@ pub struct CustomerRegisterFilter<'a> {
     /// Archived customers instead of active ones.
     pub archived: bool,
     /// Every whitespace-separated token must appear in the name, legal name,
-    /// address, phone, email, contact person, contact email or job title; a
-    /// phone-like token also matches the phone's digits.
+    /// address, phone, email, contact person, contact mobile, contact email or
+    /// job title; a phone-like token also matches either mobile's digits.
     pub search: Option<&'a str>,
     pub balances: &'a [CustomerBalance],
     /// `person`, `company` or `unknown`.
@@ -194,6 +194,7 @@ pub async fn list_customer_register_page(
             SELECT p.id, p.display_name, p.is_customer, p.is_supplier, p.notes,
                    p.phone, p.email, p.source_context, p.created_at,
                    p.legal_name, p.address, p.contact_name, p.entity_type, p.contact_email, p.contact_role,
+                   p.contact_phone, p.map_url,
                    p.customer_group_id, cg.name AS customer_group_name,
                    p.customer_payment_terms_days, p.customer_credit_limit,
                    cg.credit_limit AS customer_group_credit_limit,
@@ -220,13 +221,16 @@ pub async fn list_customer_register_page(
                   SELECT 1 FROM unnest($2::text[]) token
                   WHERE strpos(lower(concat_ws(' ', p.display_name, p.legal_name, p.address,
                                                p.phone, p.email, p.contact_name,
-                                               p.contact_email, p.contact_role)), token) = 0
+                                               p.contact_email, p.contact_role,
+                                               p.contact_phone)), token) = 0
                     -- A phone-like word also matches the phone's digits, so
                     -- 55551234 finds +974 5555 1234.
                     AND NOT (token ~ '^[0-9+()-]+$'
                              AND regexp_replace(token, '[^0-9]', '', 'g') <> ''
-                             AND strpos(regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g'),
-                                        regexp_replace(token, '[^0-9]', '', 'g')) > 0))
+                             AND (strpos(regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g'),
+                                         regexp_replace(token, '[^0-9]', '', 'g')) > 0
+                                  OR strpos(regexp_replace(COALESCE(p.contact_phone, ''), '[^0-9]', '', 'g'),
+                                            regexp_replace(token, '[^0-9]', '', 'g')) > 0)))
               AND ($4::text IS NULL OR COALESCE(p.entity_type, 'unknown') = $4)
               AND ($5::text IS NULL OR p.customer_group_id = $5)
               AND ($10::text IS NULL OR p.id = $10)

@@ -15,6 +15,10 @@ use crate::domain::party::{
     ArchivePartyRequest, Party, PartyWrite, archive_party, create_party, get_party, list_parties,
     restore_party, update_party,
 };
+use crate::domain::party_notes::{
+    PartyNote, PartyNoteCreate, PartyNoteDone, PartyNoteList, create_party_note,
+    list_party_notes, remove_party_note, set_party_note_done,
+};
 use crate::error::AppError;
 
 // Descriptive legal/address/contact profile fields stay visible to staff.
@@ -259,4 +263,63 @@ pub async fn commit_import(
     Ok(Json(
         crate::domain::party_import::commit(&__tenant_pool, &user.id, body).await?,
     ))
+}
+
+/// Staff notes for one customer or supplier, newest first.
+pub async fn notes(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<PartyNoteList>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    Ok(Json(list_party_notes(&__tenant_pool, &id).await?))
+}
+
+pub async fn create_note(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<PartyNoteCreate>,
+) -> Result<(StatusCode, Json<PartyNote>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    user.require_capability(Capability::PartyWrite)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(create_party_note(&__tenant_pool, &user.id, &id, body).await?),
+    ))
+}
+
+pub async fn set_note_done(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((id, note_id)): Path<(String, String)>,
+    Json(body): Json<PartyNoteDone>,
+) -> Result<Json<PartyNote>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    user.require_capability(Capability::PartyWrite)?;
+    Ok(Json(
+        set_party_note_done(&__tenant_pool, &user.id, &id, &note_id, body).await?,
+    ))
+}
+
+pub async fn remove_note(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((id, note_id)): Path<(String, String)>,
+) -> Result<StatusCode, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    user.require_capability(Capability::PartyWrite)?;
+    remove_party_note(
+        &__tenant_pool,
+        &user.id,
+        user.role == Role::Owner,
+        &id,
+        &note_id,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }

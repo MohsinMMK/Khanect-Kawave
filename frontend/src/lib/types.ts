@@ -665,6 +665,10 @@ export type Party = {
   contact_name?: string | null
   contact_email?: string | null
   contact_role?: string | null
+  /** The contact person's mobile; never printed on documents. */
+  contact_phone?: string | null
+  /** A maps link (https) for the shop or office; opened or copied only. */
+  map_url?: string | null
   id: string
   display_name: string
   is_customer: boolean
@@ -1737,6 +1741,22 @@ export type PartyActivityPage = {
   rows: DocumentSummary[]
   has_more: boolean
 }
+
+/** A staff note about a customer or supplier (`/api/parties/{id}/notes`). */
+export type PartyNote = {
+  id: string
+  party_id: string
+  body: string
+  /** `YYYY-MM-DD`; only notes with a follow-up can be marked done. */
+  follow_up_on: string | null
+  created_by_user_id: string
+  created_by_name: string
+  created_at: string
+  done_at: string | null
+  done_by_name: string | null
+}
+
+export type PartyNoteList = { rows: PartyNote[] }
 
 export type OpenPartyDocument = {
   document_id: string

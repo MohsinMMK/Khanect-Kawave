@@ -47,6 +47,9 @@ pub struct Party {
     pub contact_name: Option<String>,
     pub contact_email: Option<String>,
     pub contact_role: Option<String>,
+    pub contact_phone: Option<String>,
+    /// A shared map link (https) for directions; descriptive only.
+    pub map_url: Option<String>,
     pub is_customer: bool,
     pub is_supplier: bool,
     pub notes: String,
@@ -84,6 +87,10 @@ pub struct PartyWrite {
     /// Descriptive human job title; never authorization or customer/supplier role.
     #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
     pub contact_role: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
+    pub contact_phone: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
+    pub map_url: Option<Option<String>>,
     pub is_customer: bool,
     pub is_supplier: bool,
     pub notes: Option<String>,
@@ -156,19 +163,13 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
         return Err(AppError::validation("The notes are too long."));
     }
     if let Some(phone) = &write.phone {
-        let phone = phone.trim();
-        let digits = phone.chars().filter(char::is_ascii_digit).count();
-        if !phone.is_empty()
-            && (phone.len() > 32
-                || !(7..=15).contains(&digits)
-                || !phone
-                    .chars()
-                    .all(|character| character.is_ascii_digit() || "+-() .".contains(character)))
-        {
-            return Err(AppError::validation(
-                "The phone number must have 7 to 15 digits.",
-            ));
-        }
+        validate_phone(phone, "The phone number must have 7 to 15 digits.")?;
+    }
+    if let Some(phone) = normalized_profile_value(&write.contact_phone) {
+        validate_phone(phone, "The contact mobile must have 7 to 15 digits.")?;
+    }
+    if let Some(url) = normalized_profile_value(&write.map_url) {
+        validate_map_url(url)?;
     }
     if let Some(email) = &write.email {
         validate_email(email, "email")?;
@@ -246,6 +247,39 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
                 "Payment terms must be between 0 and 3650 days.",
             ));
         }
+    }
+    Ok(())
+}
+
+/// 7–15 digits, at most 32 characters of digits and `+-() .`; blank is allowed.
+fn validate_phone(phone: &str, message: &str) -> Result<(), AppError> {
+    let phone = phone.trim();
+    let digits = phone.chars().filter(char::is_ascii_digit).count();
+    if !phone.is_empty()
+        && (phone.len() > 32
+            || !(7..=15).contains(&digits)
+            || !phone
+                .chars()
+                .all(|character| character.is_ascii_digit() || "+-() .".contains(character)))
+    {
+        return Err(AppError::validation(message));
+    }
+    Ok(())
+}
+
+/// A map link is any https address up to 2000 characters with no spaces. It
+/// is only ever opened or copied, never fetched by the server.
+fn validate_map_url(url: &str) -> Result<(), AppError> {
+    let rest = url.strip_prefix("https://").unwrap_or_default();
+    if rest.is_empty()
+        || url.chars().count() > 2000
+        || url
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
+    {
+        return Err(AppError::validation(
+            "Paste a map link that starts with https://.",
+        ));
     }
     Ok(())
 }
@@ -348,6 +382,7 @@ pub async fn list_parties(pool: &PgPool) -> Result<Vec<Party>, AppError> {
         "SELECT p.id, p.display_name, p.is_customer, p.is_supplier, p.notes,
                 p.phone, p.email, p.source_context, p.created_at,
                 p.legal_name, p.address, p.contact_name, p.entity_type, p.contact_email, p.contact_role,
+                p.contact_phone, p.map_url,
                 p.customer_group_id, cg.name AS customer_group_name,
                 p.customer_payment_terms_days, p.customer_credit_limit,
                 cg.credit_limit AS customer_group_credit_limit,
@@ -380,6 +415,7 @@ pub async fn get_party(pool: &PgPool, id: &str) -> Result<Party, AppError> {
         "SELECT p.id, p.display_name, p.is_customer, p.is_supplier, p.notes,
                 p.phone, p.email, p.source_context, p.created_at,
                 p.legal_name, p.address, p.contact_name, p.entity_type, p.contact_email, p.contact_role,
+                p.contact_phone, p.map_url,
                 p.customer_group_id, cg.name AS customer_group_name,
                 p.customer_payment_terms_days, p.customer_credit_limit,
                 cg.credit_limit AS customer_group_credit_limit,
@@ -439,8 +475,9 @@ pub async fn create_party(
             id, display_name, is_customer, is_supplier, notes, created_by_user_id,
             customer_group_id, customer_payment_terms_days, customer_credit_limit,
             supplier_payment_terms_days, phone, email, source_context,
-            legal_name, address, contact_name, entity_type, contact_email, contact_role
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)",
+            legal_name, address, contact_name, entity_type, contact_email, contact_role,
+            contact_phone, map_url
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)",
     )
     .bind(&id)
     .bind(write.display_name.trim())
@@ -482,6 +519,8 @@ pub async fn create_party(
     .bind(write.entity_type.unwrap_or_default().recorded_value())
     .bind(normalized_profile_value(&write.contact_email))
     .bind(normalized_profile_value(&write.contact_role))
+    .bind(normalized_profile_value(&write.contact_phone))
+    .bind(normalized_profile_value(&write.map_url))
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -495,7 +534,8 @@ pub async fn create_party(
                 'source_context', $8::text,
                 'legal_name', $9::text, 'address', $10::text, 'contact_name', $11::text,
                 'entity_type', COALESCE($12::text, 'unknown'), 'display_name', $13::text,
-                'contact_email', $14::text, 'contact_role', $15::text
+                'contact_email', $14::text, 'contact_role', $15::text,
+                'contact_phone', $16::text, 'map_url', $17::text
             ))",
     )
     .bind(new_id())
@@ -534,6 +574,8 @@ pub async fn create_party(
     .bind(write.display_name.trim())
     .bind(normalized_profile_value(&write.contact_email))
     .bind(normalized_profile_value(&write.contact_role))
+    .bind(normalized_profile_value(&write.contact_phone))
+    .bind(normalized_profile_value(&write.map_url))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -578,7 +620,8 @@ pub async fn update_party(
             'customer_credit_limit', customer_credit_limit,
             'supplier_payment_terms_days', supplier_payment_terms_days,
             'legal_name', legal_name, 'address', address, 'contact_name', contact_name,
-            'contact_email', contact_email, 'contact_role', contact_role
+            'contact_email', contact_email, 'contact_role', contact_role,
+            'contact_phone', contact_phone, 'map_url', map_url
          ) FROM parties WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
@@ -609,6 +652,8 @@ pub async fn update_party(
             entity_type = CASE WHEN $22 THEN $23 ELSE entity_type END,
             contact_email = CASE WHEN $24 THEN $25 ELSE contact_email END,
             contact_role = CASE WHEN $26 THEN $27 ELSE contact_role END,
+            contact_phone = CASE WHEN $28 THEN $29 ELSE contact_phone END,
+            map_url = CASE WHEN $30 THEN $31 ELSE map_url END,
             updated_at = now()
          WHERE id = $1",
     )
@@ -657,6 +702,10 @@ pub async fn update_party(
     .bind(normalized_profile_value(&write.contact_email))
     .bind(write.contact_role.is_some())
     .bind(normalized_profile_value(&write.contact_role))
+    .bind(write.contact_phone.is_some())
+    .bind(normalized_profile_value(&write.contact_phone))
+    .bind(write.map_url.is_some())
+    .bind(normalized_profile_value(&write.map_url))
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
@@ -673,7 +722,8 @@ pub async fn update_party(
             'customer_credit_limit', customer_credit_limit,
             'supplier_payment_terms_days', supplier_payment_terms_days,
             'legal_name', legal_name, 'address', address, 'contact_name', contact_name,
-            'contact_email', contact_email, 'contact_role', contact_role
+            'contact_email', contact_email, 'contact_role', contact_role,
+            'contact_phone', contact_phone, 'map_url', map_url
          ) FROM parties WHERE id = $1",
     )
     .bind(id)
@@ -792,6 +842,8 @@ pub(super) fn map_party(row: sqlx::postgres::PgRow) -> Result<Party, AppError> {
         contact_name: row.try_get("contact_name")?,
         contact_email: row.try_get("contact_email")?,
         contact_role: row.try_get("contact_role")?,
+        contact_phone: row.try_get("contact_phone")?,
+        map_url: row.try_get("map_url")?,
         is_customer: row.try_get("is_customer")?,
         is_supplier: row.try_get("is_supplier")?,
         notes: row.try_get("notes")?,
