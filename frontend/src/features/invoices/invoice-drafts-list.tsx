@@ -124,6 +124,8 @@ export function InvoiceDraftsList({
           className="min-w-0 overflow-x-auto"
         >
           <RecordsTable
+            density="register"
+            dividers={false}
             rows={rows}
             caption="Open invoice drafts, newest save first"
             emptyKind={debouncedSearch ? "no-results" : "nothing-yet"}
@@ -145,7 +147,6 @@ export function InvoiceDraftsList({
                 id: "customer",
                 header: "Customer",
                 width: "identity",
-                wrap: true,
                 cell: (draft) => (
                   <Link
                     {...invoiceDraftLink(draft.id)}
@@ -158,7 +159,6 @@ export function InvoiceDraftsList({
               {
                 id: "reference",
                 header: "Customer reference",
-                wrap: true,
                 cell: (draft) =>
                   draft.customer_reference ? (
                     <bdi>{draft.customer_reference}</bdi>

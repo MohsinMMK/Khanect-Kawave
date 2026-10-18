@@ -41,6 +41,8 @@ export function CustomerCombobox({
   placeholder = "Walk-in customer",
   id,
   canAdd = true,
+  labelHidden = false,
+  clearable = true,
 }: {
   /** Selected party id, or null for walk-in. */
   value: string | null
@@ -52,6 +54,10 @@ export function CustomerCombobox({
   id?: string
   /** False when the person may not add customers; the Add row is hidden. */
   canAdd?: boolean
+  /** Keeps the label for screen readers only, beside a visible row label. */
+  labelHidden?: boolean
+  /** False when the document must keep a customer (no walk-in). */
+  clearable?: boolean
 }) {
   const generatedId = useId()
   const inputId = id ?? `${generatedId}-customer`
@@ -96,7 +102,12 @@ export function CustomerCombobox({
 
   return (
     <Field data-disabled={disabled || undefined}>
-      <FieldLabel htmlFor={inputId}>{label}</FieldLabel>
+      <FieldLabel
+        htmlFor={inputId}
+        className={labelHidden ? "sr-only" : undefined}
+      >
+        {label}
+      </FieldLabel>
       <Combobox<string>
         items={items}
         value={value}
@@ -127,7 +138,7 @@ export function CustomerCombobox({
         <ComboboxInput
           id={inputId}
           placeholder={placeholder}
-          showClear={Boolean(value)}
+          showClear={clearable && Boolean(value)}
           disabled={disabled}
           className="w-full"
           triggerLabel="Show customers"

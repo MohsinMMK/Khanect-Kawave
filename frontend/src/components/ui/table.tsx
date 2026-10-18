@@ -9,7 +9,7 @@ function Table({
   scrollHint = false,
   ...props
 }: React.ComponentProps<"table"> & {
-  density?: "default" | "compact" | "compact-mobile"
+  density?: "default" | "compact" | "compact-mobile" | "register"
   /** Fade the clipped edge while wide content scrolls sideways (phones). */
   scrollHint?: boolean
 }) {
@@ -29,6 +29,11 @@ function Table({
           density === "compact" && "text-xs [&_td]:p-2 [&_th]:h-10 [&_th]:px-2",
           density === "compact-mobile" &&
             "max-md:[&_td]:p-2 max-md:[&_th]:px-2",
+          // A register under a view row: from the tablet breakpoint every
+          // row is 44px, the sidebar's row step, with small muted headings
+          // like the sidebar's group labels.
+          density === "register" &&
+            "md:[&_td]:h-11 md:[&_td]:py-0 md:[&_th]:h-11 md:[&_th]:text-xs md:[&_th]:text-muted-foreground",
           className
         )}
         {...props}
@@ -42,16 +47,19 @@ function TableHeader({
   variant = "default",
   ...props
 }: React.ComponentProps<"thead"> & {
-  variant?: "default" | "grouped" | "muted"
+  variant?: "default" | "grouped" | "muted" | "borderless"
 }) {
   return (
     <thead
       data-slot="table-header"
       data-variant={variant}
       className={cn(
-        "[&_tr]:border-b",
+        // Column headings are labels, not records: no hover fill.
+        "[&_tr]:border-b [&_tr]:hover:bg-transparent [&_tr]:hover:*:bg-transparent",
         variant === "grouped" && "hidden lg:table-header-group [&_tr]:border-0",
         variant === "muted" && "bg-muted/30",
+        // No rule under the column headings (registers drawn without lines).
+        variant === "borderless" && "[&_tr]:border-0",
         className
       )}
       {...props}
@@ -97,6 +105,7 @@ function TableRow({
     | "tree-item"
     | "total"
     | "line-item"
+    | "borderless"
 }) {
   return (
     <tr
@@ -111,6 +120,11 @@ function TableRow({
         variant === "group-detail" && "border-0 bg-muted/20",
         variant === "tree-item" && "border-0 hover:bg-transparent",
         variant === "total" && "font-heading font-medium hover:bg-transparent",
+        // Register rows without dividers; hover and selection still mark the
+        // row. The cells carry the fill so its ends take the preset's rounded
+        // shape (a row's own background cannot be rounded).
+        variant === "borderless" &&
+          "border-0 *:transition-colors *:first:rounded-s-2xl *:last:rounded-e-2xl hover:bg-transparent hover:*:bg-muted/50 has-aria-expanded:bg-transparent has-aria-expanded:*:bg-muted/50 data-[state=selected]:bg-transparent data-[state=selected]:*:bg-muted",
         // Document line items stay a table row in wide @container parents.
         // Below 42rem each row is two grid lines (item and remove, then
         // quantity, unit, price and amount); below 24rem it becomes three.

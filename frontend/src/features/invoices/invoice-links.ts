@@ -43,7 +43,7 @@ export function invoiceDraftLink(draftId: string) {
   })
 }
 
-/** The Drafts tab of the invoice register. */
+/** The Drafts view of the invoice register. */
 export function invoiceDraftsLink() {
-  return linkOptions({ to: "/invoices", search: { tab: "drafts" } })
+  return linkOptions({ to: "/invoices", search: { view: "drafts" } })
 }

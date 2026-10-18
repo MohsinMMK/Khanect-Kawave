@@ -1735,6 +1735,11 @@ export type SellBootstrap = {
 /** Register summary-card bucket (`open` excludes `overdue`). */
 export type RegisterPaymentFilter = "open" | "overdue" | "paid"
 
+/** Register order column; due and total are sale scope only. */
+export type RegisterSortKey = "date" | "due" | "total" | "customer" | "number"
+/** `sort` on `/api/documents/page`, e.g. `due_asc`; omitted means `date_desc`. */
+export type RegisterSort = `${RegisterSortKey}_${"asc" | "desc"}`
+
 export type SalesSummaryBucket = {
   count: number
   /** Outstanding for open/overdue; invoice totals for paid. */
@@ -1758,6 +1763,7 @@ export type ActivityEvent = {
   kind:
     | "draft_created"
     | "posted"
+    | "corrected"
     | "pdf_generated"
     | "emailed"
     | "reminder_sent"

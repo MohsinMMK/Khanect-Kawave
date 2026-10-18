@@ -10,7 +10,7 @@ import {
   Invoice01Icon,
   Money01Icon,
   Moon02Icon,
-  MoreVerticalIcon,
+  MoreHorizontalIcon,
   Package01Icon,
   Search01Icon,
   SearchIcon,
@@ -295,7 +295,7 @@ export function MarketingAppPreview({
                 <HugeiconsIcon icon={Search01Icon} />
               </span>
               <span className="grid size-9 place-items-center rounded-full border border-border">
-                <HugeiconsIcon icon={MoreVerticalIcon} />
+                <HugeiconsIcon icon={MoreHorizontalIcon} />
               </span>
               <span className="flex h-9 items-center rounded-full bg-primary px-4 font-medium text-primary-foreground">
                 New invoice

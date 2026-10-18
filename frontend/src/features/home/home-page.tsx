@@ -16,7 +16,7 @@ import {
   ArrowRight01Icon,
   Invoice01Icon,
   Money01Icon,
-  MoreVerticalIcon,
+  MoreHorizontalIcon,
   Package01Icon,
   Search01Icon,
   ShoppingBag01Icon,
@@ -358,7 +358,7 @@ export function HomePage() {
                 }
               >
                 <HugeiconsIcon
-                  icon={MoreVerticalIcon}
+                  icon={MoreHorizontalIcon}
                   size={22}
                   className="md:hidden"
                   aria-hidden="true"

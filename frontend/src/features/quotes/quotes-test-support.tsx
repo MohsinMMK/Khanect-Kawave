@@ -158,7 +158,12 @@ export function renderQuotes(path = "/quotes") {
           onSearchChange={(patch) =>
             void navigate({
               to: "/quotes",
-              search: (previous: QuotesSearch) => ({ ...previous, ...patch }),
+              // The app router's search union also carries other routes'
+              // `view` values; this fixture only routes /quotes.
+              search: (previous) => ({
+                ...(previous as QuotesSearch),
+                ...patch,
+              }),
               replace: true,
             })
           }

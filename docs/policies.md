@@ -73,6 +73,16 @@ Owner decisions of 8 October 2026 (round 2, lane R2-BC):
 - **Never stack with promotions.** Any line discount replaces automatic promotions for the whole invoice: promotions are not evaluated and no promotion review is required. A document manual discount may be combined with line discounts and is then allocated over the amounts left after line discounts. Without line discounts, the existing manual-discount rules below are unchanged (a manual discount that replaces a promotion still needs owner/accountant and a reason).
 - **Accounting.** Line discounts post like the manual discount: revenue at gross, the total of all discounts debited to contra-revenue discounts, so net revenue is gross minus discounts. Cost of sales and stock are unaffected. Each line's frozen net entitlement includes its discount, so returns and credit notes refund at most the discounted net.
 
+## Owner invoice corrections
+
+Owner decision of 18 October 2026:
+
+- Only the owner (the main admin) may edit a posted sale invoice in place, and only after confirming their current password (or Google). No per-person permission grants it.
+- Editable: the customer, the due date (on-account invoices), the invoice date, the customer reference and the notes. The number, lines, amounts, tax, stock quantities and accounts never change.
+- Only while the invoice is untouched: nothing paid, credited or allocated against it, and no return, credit note or reversal. A walk-in sale stays walk-in; an invoice from a quote, trade-in, order or credit approval keeps its customer, and an accepted quote's terms keep their due date. A new customer passes the usual credit check.
+- Every edit needs a reason and is recorded: who, when, why, and the facts before and after. The original sealed copy stays on record; links, PDFs and the invoice page show the newest copy.
+- Invoice date (owner decision O17, 18 October 2026): the invoice keeps its place in the posting order, so its date may move only between the records posted just before and just after it, inside its open accounting period and not into the future. Its journals, stock cost and settlements move with it, and a due date the owner left alone keeps the same payment terms. The date stays fixed on an invoice from a quote, order or trade-in, one paid at the till, one that used customer credit, started a device warranty or sold batch stock, and one saved before invoice dates were recorded.
+
 ## Credit
 
 - Exposure is positive posted open customer AR plus proposed new on-account amount. Never net supplier AP.

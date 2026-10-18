@@ -24,6 +24,10 @@ const buttonVariants = cva(
         // Inline field help: 24px visual control, 44px pointer target without enlarging the label row.
         "field-help":
           "relative text-muted-foreground before:absolute before:-inset-2.5 hover:bg-muted hover:text-foreground",
+        // Secondary register controls (+ View, Filters, Display): a faint
+        // outline and muted text, so the open view and records stay first.
+        quiet:
+          "border-border/60 bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
         destructive:
@@ -37,6 +41,13 @@ const buttonVariants = cva(
         // Register summary card that doubles as a pressed filter (aria-pressed).
         "summary-card":
           "flex-col items-stretch justify-start rounded-2xl border-border bg-background text-start whitespace-normal hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-primary dark:bg-transparent dark:hover:bg-input/30 dark:aria-pressed:bg-primary/15",
+        // A sortable column heading: keeps the heading's own type and colour,
+        // with no fill on hover (headings are labels, not records).
+        "column-sort":
+          "rounded-lg font-[inherit] text-[length:inherit] text-inherit",
+        // A read value that turns into its field on click (record side panels).
+        "inline-edit":
+          "max-w-full justify-end rounded-lg text-end font-normal break-words whitespace-normal text-foreground hover:bg-muted dark:hover:bg-muted/50",
       },
       size: {
         "receipt-code": "size-20 p-2",
@@ -46,6 +57,9 @@ const buttonVariants = cva(
           "h-9 gap-1.5 px-3 has-data-[icon=inline-end]:pe-2.5 has-data-[icon=inline-start]:ps-2.5 max-md:h-11",
         xs: "h-6 gap-1 px-2.5 text-xs has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 [&_svg:not([class*='size-'])]:size-3",
         sm: "h-8 gap-1 px-3 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2",
+        // Icon button on phones that shows its text label from the tablet
+        // breakpoint (the label span carries `max-md:hidden`).
+        "label-from-md": "h-9 gap-1.5 px-3 max-md:size-11 max-md:px-0",
         lg: "h-10 gap-1.5 px-4 has-data-[icon=inline-end]:pe-3 has-data-[icon=inline-start]:ps-3 max-md:h-11",
         // Full-width submit of a short account form; matches Input `lg`.
         "account-submit": "h-11 gap-1.5 px-5 text-base",
@@ -61,6 +75,9 @@ const buttonVariants = cva(
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-8",
         "icon-lg": "size-10 max-md:size-11",
+        "column-sort":
+          "-mx-1 h-7 gap-1 px-1 [&_svg:not([class*='size-'])]:size-3.5",
+        "inline-edit": "-me-2 h-auto min-h-8 gap-1.5 px-2 py-1 max-md:min-h-11",
       },
     },
     defaultVariants: {
@@ -79,6 +96,7 @@ function Button({
   return (
     <ButtonPrimitive
       data-slot="button"
+      data-size={size}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />

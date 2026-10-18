@@ -17,6 +17,7 @@ import {
   Mail01Icon,
   MoneyReceive01Icon,
   Notification01Icon,
+  PencilEdit02Icon,
   Pdf01Icon,
   ReturnRequestIcon,
   SentIcon,
@@ -43,6 +44,7 @@ const VISIBLE_EVENTS = 5
 const KIND_ICONS: Record<ActivityEvent["kind"], IconSvgElement> = {
   draft_created: FileEditIcon,
   posted: FileValidationIcon,
+  corrected: PencilEdit02Icon,
   pdf_generated: Pdf01Icon,
   emailed: Mail01Icon,
   reminder_sent: Notification01Icon,

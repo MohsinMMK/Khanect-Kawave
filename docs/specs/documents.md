@@ -105,6 +105,7 @@ type RenderDocument = {
 | 0078 | `invoice_number_prefix`, `quote_number_prefix` settings. |
 | 0079 | `business_logo_assets` (immutable) and `document_issue_snapshots.issuer_presentation`; builder appends `issuer_presentation`. |
 | 0081 | `document_payment_terms_overrides` (immutable); builder reads overrides and line discounts. |
+| 0084 | `document_corrections` and `document_render_revisions` (both immutable); the loader returns the newest revision. |
 
 - Each builder migration replaces `build_document_render_snapshot` with the previous builder plus one trailing optional member.
 - `load_render_document(tx, document_id)` is a pure read: stored `render_document`, or the builder for unsealed/legacy rows. GET never backfills.
@@ -147,6 +148,12 @@ type RenderDocument = {
 - A direct customer sale may carry a staff `payment_terms_days` or `due_on` override. One immutable override row is inserted before the seal, and only when `due_on` = invoice business date + days (0–3,650). Accepted-offer sales cannot use it.
 - `terms` then uses provenance `invoice_override`. An on-account receivable records the same days, due date and provenance.
 - Staff line discounts live in each line's pricing snapshot and are included in `net_amount`. The builder adds `line_discount_amount` (and `line_discount_percent`) only to discounted lines.
+
+### Owner corrections (0084)
+
+- An owner correction of a posted sale ([policy](../policies.md#owner-invoice-corrections)) seals a new render revision with `snapshot_version` 2, 3, … instead of changing the first one. The revision rebuilds `party_id`, `customer`, `terms` (provenance `owner_correction` when the due date moved), `transaction_date` (source `explicit` when it moved) and `presentation`; everything else is carried over unchanged.
+- `load_render_document` returns the newest revision, so the document view, PDFs, public links and email use it. The issue snapshot, the first render snapshot and their digests stay byte-for-byte. PDFs are stored per snapshot version and digest, so the next request renders the new revision, and a queued email built from an earlier revision is refused at dispatch.
+- Each revision is tied to one `document_corrections` row (actor, reason, before and after facts) written in the same transaction, which is the only time the sale's party, invoice date and the receivable's due date may move.
 
 ### Sale credit note
 

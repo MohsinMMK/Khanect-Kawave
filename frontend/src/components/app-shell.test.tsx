@@ -598,7 +598,7 @@ describe("AppShell role nav", () => {
           ["Quotes", "/quotes"],
           ["Warranties", "/warranties"],
           ["Customers", "/customers"],
-          ["Drafts", "/invoices?tab=drafts"],
+          ["Drafts", "/invoices?view=drafts"],
         ],
       },
       {
@@ -870,9 +870,9 @@ describe("AppShell rail and panel", () => {
     expect(groupLinks("Pages")).toEqual(["Devices", "Stock counts"])
   })
 
-  it("marks Drafts, not Invoices, current on the drafts tab", async () => {
+  it("marks Drafts, not Invoices, current on the Drafts view", async () => {
     setViewport(1024)
-    renderShell({ role: "owner", path: "/invoices?tab=drafts" })
+    renderShell({ role: "owner", path: "/invoices?view=drafts" })
     const panel = await screen.findByRole("navigation", { name: "Sales" })
     expect(within(panel).getByRole("link", { name: "Drafts" })).toHaveAttribute(
       "aria-current",

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Edit02Icon, MoreVerticalIcon } from "@hugeicons/core-free-icons"
+import { Edit02Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -66,7 +66,7 @@ export function CatalogRowMenu({
           />
         }
       >
-        <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+        <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuGroup>

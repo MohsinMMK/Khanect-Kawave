@@ -14,7 +14,8 @@ use super::super::ledger::{
     post_ledger, require_idempotency_key,
 };
 use super::super::subledger::{
-    allocate, entry_for_document, insert_entry, lock_allocation_documents, lock_subledger_party,
+    allocate, entry_for_document, insert_entry, insert_entry_inheriting_terms,
+    lock_allocation_documents, lock_subledger_party,
 };
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -658,38 +659,31 @@ async fn transition_credit_note(
             sqlx::query("UPDATE document_lines SET pricing_snapshot=$3 WHERE document_id=$1 AND line_no=$2")
                 .bind(&posted.document_id).bind((i+1) as i32).bind(serde_json::json!({"source_type":"credit_note","source_label":"Original-linked allowance","price_group_id":null,"configured_price":null,"final_unit_price":"0.00","overridden":false,"net_entitlement":line.amount,"original_document_id":sale,"original_line_no":line.original_line_no})).execute(&mut *tx).await?;
         }
-        let source = insert_entry(
-            &mut tx,
-            &note.party_id,
-            if target.is_some() {
-                "receivable"
-            } else {
-                "customer_deposit"
-            },
-            &posted.document_id,
-            &posted.journal_id,
-            if target.is_some() { -amount } else { amount },
-        )
-        .await?;
-        if let Some(target) = target {
-            // A correction inherits the original due provenance, including
-            // explicit legacy_unknown; today's customer terms are not history.
-            let inherited = sqlx::query(
-                "UPDATE subledger_entries credit SET
-                 payment_terms_days_snapshot=original.payment_terms_days_snapshot,
-                 due_on=original.due_on,
-                 payment_terms_snapshot_source=original.payment_terms_snapshot_source
-                 FROM subledger_entries original WHERE credit.id=$1 AND original.id=$2",
-            )
-            .bind(&source)
-            .bind(&target)
-            .execute(&mut *tx)
-            .await?;
-            if inherited.rows_affected() != 1 {
-                return Err(AppError::conflict(
-                    "The credit terms of the original invoice are not available.",
-                ));
+        let source = match &target {
+            Some(target) => {
+                insert_entry_inheriting_terms(
+                    &mut tx,
+                    &note.party_id,
+                    &posted.document_id,
+                    &posted.journal_id,
+                    -amount,
+                    target,
+                )
+                .await?
             }
+            None => {
+                insert_entry(
+                    &mut tx,
+                    &note.party_id,
+                    "customer_deposit",
+                    &posted.document_id,
+                    &posted.journal_id,
+                    amount,
+                )
+                .await?
+            }
+        };
+        if let Some(target) = target {
             allocate(
                 &mut tx,
                 &source,

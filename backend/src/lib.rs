@@ -45,6 +45,8 @@ mod live_tests_fulfillment;
 #[cfg(test)]
 mod live_tests_google;
 #[cfg(test)]
+mod live_tests_invoice_corrections;
+#[cfg(test)]
 mod live_tests_invoice_drafts;
 #[cfg(test)]
 mod live_tests_invoice_followup;

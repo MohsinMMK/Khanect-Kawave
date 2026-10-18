@@ -26,6 +26,7 @@ export function DatePickerField({
   minDate,
   maxDate,
   disabled = false,
+  labelHidden = false,
 }: {
   id: string
   label: string
@@ -42,6 +43,8 @@ export function DatePickerField({
   minDate?: string
   maxDate?: string
   disabled?: boolean
+  /** Keeps the label for screen readers only, beside a visible row label. */
+  labelHidden?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -68,7 +71,9 @@ export function DatePickerField({
 
   return (
     <Field className={cn("min-w-0", className)}>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <FieldLabel htmlFor={id} className={labelHidden ? "sr-only" : undefined}>
+        {label}
+      </FieldLabel>
       <Popover
         open={open}
         onOpenChange={(nextOpen) => {

@@ -249,6 +249,47 @@ pub async fn insert_entry_with_invoice_override(
     .await
 }
 
+/// A receivable correction (credit note) row that inherits the original
+/// invoice entry's due terms and provenance, including explicit
+/// legacy_unknown; today's customer terms are not history. The terms are
+/// written at insert because posted subledger facts never change after it.
+pub async fn insert_entry_inheriting_terms(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: &str,
+    document_id: &str,
+    journal_id: &str,
+    amount: Decimal,
+    original_entry_id: &str,
+) -> Result<String, AppError> {
+    super::transaction_date::require(tx).await?;
+    let id = new_id();
+    let inserted = sqlx::query(
+        "INSERT INTO subledger_entries (
+            id, party_id, entry_kind, document_id, journal_id, amount, open_amount,
+            payment_terms_days_snapshot, due_on, payment_terms_snapshot_source
+         )
+         SELECT $1,$2,'receivable',$3,$4,$5,$5,
+                original.payment_terms_days_snapshot, original.due_on,
+                original.payment_terms_snapshot_source
+         FROM documents d, subledger_entries original
+         WHERE d.id = $3 AND original.id = $6",
+    )
+    .bind(&id)
+    .bind(party_id)
+    .bind(document_id)
+    .bind(journal_id)
+    .bind(amount)
+    .bind(original_entry_id)
+    .execute(&mut **tx)
+    .await?;
+    if inserted.rows_affected() != 1 {
+        return Err(AppError::conflict(
+            "The credit terms of the original invoice are not available.",
+        ));
+    }
+    Ok(id)
+}
+
 struct EntryTermsSnapshot {
     days: Option<i32>,
     source: Option<&'static str>,

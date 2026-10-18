@@ -35,7 +35,7 @@ import {
 import {
   ArrowRight01Icon,
   ArrowLeft01Icon,
-  MoreVerticalIcon,
+  MoreHorizontalIcon,
   PencilEdit01Icon,
   ShoppingCart01Icon,
   UserGroupIcon,
@@ -750,7 +750,7 @@ function PartyAccountPanel({
             />
           }
         >
-          <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+          <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {sellToParty ? (

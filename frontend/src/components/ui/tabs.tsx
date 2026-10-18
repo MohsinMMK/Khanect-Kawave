@@ -1,4 +1,7 @@
+import type * as React from "react"
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs"
+import { Cancel01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
@@ -33,6 +36,9 @@ const tabsListVariants = cva(
         narrow: "bg-muted max-[360px]:[&>button]:px-1",
         // Page view switch: the active pill slides between tabs (TabsIndicator).
         toolbar: "relative isolate bg-muted",
+        // Register views (Invoices): plain tabs with no container; the active
+        // tab keeps a soft highlight that slides between them.
+        views: "relative isolate gap-0.5 rounded-none p-0",
       },
     },
     defaultVariants: {
@@ -55,7 +61,7 @@ function TabsList({
       {...props}
     >
       {children}
-      {variant === "toolbar" ? <TabsIndicator /> : null}
+      {variant === "toolbar" || variant === "views" ? <TabsIndicator /> : null}
     </TabsPrimitive.List>
   )
 }
@@ -67,6 +73,7 @@ function TabsIndicator({ className, ...props }: TabsPrimitive.Indicator.Props) {
       data-slot="tabs-indicator"
       className={cn(
         "absolute top-(--active-tab-top) left-(--active-tab-left) -z-10 h-(--active-tab-height) w-(--active-tab-width) rounded-full bg-background transition-[left,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] dark:border dark:border-input dark:bg-input/30",
+        "group-data-[variant=views]/tabs-list:bg-muted dark:group-data-[variant=views]/tabs-list:border-transparent dark:group-data-[variant=views]/tabs-list:bg-muted",
         className
       )}
       {...props}
@@ -86,10 +93,11 @@ function TabsTrigger({
       data-slot="tabs-trigger"
       data-variant={variant}
       className={cn(
-        "relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-2 rounded-full border border-transparent! px-3 py-1 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start group-data-vertical/tabs:rounded-2xl group-data-vertical/tabs:px-3 group-data-vertical/tabs:py-1.5 hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 aria-disabled:pointer-events-none aria-disabled:opacity-50 dark:text-muted-foreground dark:hover:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "group/tabs-trigger relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-2 rounded-full border border-transparent! px-3 py-1 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start group-data-vertical/tabs:rounded-2xl group-data-vertical/tabs:px-3 group-data-vertical/tabs:py-1.5 hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 aria-disabled:pointer-events-none aria-disabled:opacity-50 dark:text-muted-foreground dark:hover:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-active:bg-transparent dark:group-data-[variant=line]/tabs-list:data-active:border-transparent dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent",
         "data-active:bg-background data-active:text-foreground dark:data-active:border-input dark:data-active:bg-input/30 dark:data-active:text-foreground",
         "group-data-[variant=toolbar]/tabs-list:data-active:bg-transparent dark:group-data-[variant=toolbar]/tabs-list:data-active:border-transparent dark:group-data-[variant=toolbar]/tabs-list:data-active:bg-transparent",
+        "group-data-[variant=views]/tabs-list:h-full group-data-[variant=views]/tabs-list:flex-none group-data-[variant=views]/tabs-list:px-2.5 group-data-[variant=views]/tabs-list:data-active:bg-transparent dark:group-data-[variant=views]/tabs-list:data-active:border-transparent dark:group-data-[variant=views]/tabs-list:data-active:bg-transparent",
         "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-5px] group-data-horizontal/tabs:after:h-0.5 group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-end-1 group-data-vertical/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
         variant === "compact-filter" && "gap-1.5 px-2.5",
         variant === "role-filter" &&
@@ -99,6 +107,45 @@ function TabsTrigger({
       )}
       {...props}
     />
+  )
+}
+
+/**
+ * The remove mark inside a `views` tab: it slides in while the tab is hovered
+ * and removes the tab without opening it. It is a pointer shortcut only, so
+ * it stays out of the accessibility tree; keyboard users press Delete on the
+ * focused tab (the trigger sets `aria-keyshortcuts`) or use the view picker.
+ */
+function TabsTriggerRemove({
+  onRemove,
+  className,
+  ...props
+}: Omit<React.ComponentProps<"span">, "onClick" | "children"> & {
+  onRemove: () => void
+}) {
+  // Stop the press before Base UI sees it, or the tab would open first.
+  const hold = (event: React.SyntheticEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  return (
+    <span
+      data-slot="tabs-trigger-remove"
+      aria-hidden="true"
+      onPointerDown={hold}
+      onMouseDown={hold}
+      onClick={(event) => {
+        hold(event)
+        onRemove()
+      }}
+      className={cn(
+        "-ms-2 inline-flex size-4 w-0 items-center justify-center overflow-hidden rounded-full opacity-0 transition-[width,margin,opacity] duration-150 group-hover/tabs-trigger:-ms-1 group-hover/tabs-trigger:w-4 group-hover/tabs-trigger:opacity-100 hover:bg-foreground/10",
+        className
+      )}
+      {...props}
+    >
+      <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-3" />
+    </span>
   )
 }
 
@@ -131,6 +178,7 @@ export {
   Tabs,
   TabsList,
   TabsTrigger,
+  TabsTriggerRemove,
   TabsContent,
   TabsIndicator,
   tabsListVariants,

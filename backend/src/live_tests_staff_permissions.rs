@@ -14,7 +14,7 @@ use crate::test_support::{
 use crate::{AppState, app, bootstrap_owner};
 
 const OWNER_PASSWORD: &str = "correct-horse-battery";
-const STAFF_PASSWORD: &str = "staff-permission-1";
+pub(crate) const STAFF_PASSWORD: &str = "staff-permission-1";
 
 async fn call(
     router: &axum::Router,
@@ -484,12 +484,12 @@ async fn legacy_owner_grants_and_restricts_staff_permissions() {
     assert_eq!(body["error"]["code"], "profile_not_editable");
 }
 
-struct Member {
-    id: String,
-    cookies: SessionCookies,
+pub(crate) struct Member {
+    pub(crate) id: String,
+    pub(crate) cookies: SessionCookies,
 }
 
-async fn managed_member(
+pub(crate) async fn managed_member(
     state: &AppState,
     business: &str,
     email: &str,

@@ -470,6 +470,14 @@ pub(crate) fn router_with_document_dependencies(
         )
         .route("/api/fulfillments/{id}/preview", get(fulfillment::preview))
         .route("/api/documents/{id}/reverse", post(business::reverse))
+        .route(
+            "/api/documents/{id}/corrections",
+            post(business::correct_invoice),
+        )
+        .route(
+            "/api/documents/{id}/corrections/date-window",
+            get(business::invoice_correction_date_window),
+        )
         .route("/api/devices", get(business::devices))
         .route("/api/devices/page", get(business::devices_page))
         .route("/api/devices/{id}", get(business::device))

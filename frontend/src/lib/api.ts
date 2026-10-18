@@ -1,4 +1,5 @@
 import { apiBlob, apiRequest, apiText, ApiRequestError } from "@/lib/http"
+import { stepUpBody, type StepUpProof } from "@/lib/google-sign-in"
 import type {
   PosHeldCartContent,
   PosHeldCartView,
@@ -10,6 +11,7 @@ import type {
   PaymentReminder,
   PublicInvoice,
   RegisterPaymentFilter,
+  RegisterSort,
   SalesSummary,
   AuthUser,
   BalanceSheet,
@@ -1408,14 +1410,21 @@ export function fetchDocumentPage(
     oldest_first?: boolean
     offset?: number
     limit?: number
-    /** Sale scope only; applied by the server before paging. */
-    payment_state?: RegisterPaymentFilter
+    /**
+     * Sale scope only; applied by the server before paging. Several states
+     * match any of them.
+     */
+    payment_state?: RegisterPaymentFilter | readonly RegisterPaymentFilter[]
+    /** Overrides `oldest_first`; due and total are sale scope only. */
+    sort?: RegisterSort
   },
   signal?: AbortSignal
 ) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(filters)) {
-    if (value !== undefined && value !== "") params.set(key, String(value))
+    if (value === undefined) continue
+    const text = Array.isArray(value) ? value.join(",") : String(value)
+    if (text !== "") params.set(key, text)
   }
   return apiRequest<DocumentPage>("GET", `/api/documents/page?${params}`, {
     signal,
@@ -1616,6 +1625,47 @@ export function reverseDocument(
 ) {
   return apiRequest<DocumentView>("POST", `/api/documents/${id}/reverse`, {
     body,
+  })
+}
+
+/**
+ * The posted invoice as the owner wants it now: the full wanted customer,
+ * due date, reference and notes, checked against the copy they saw.
+ */
+export type InvoiceCorrectionInput = {
+  expected_snapshot_version: number
+  party_id: string | null
+  invoice_date: string | null
+  due_on: string | null
+  customer_reference: string | null
+  customer_notes: string | null
+  reason: string
+}
+
+/** Where an owner correction may move the invoice date, or why it cannot. */
+export type InvoiceDateWindow = {
+  invoice_date: string | null
+  earliest: string | null
+  latest: string | null
+  refusal: string | null
+}
+
+export function fetchInvoiceDateWindow(id: string, signal?: AbortSignal) {
+  return apiRequest<InvoiceDateWindow>(
+    "GET",
+    `/api/documents/${id}/corrections/date-window`,
+    { signal }
+  )
+}
+
+/** Owner edit of a posted invoice; seals a new revision (`docs/api.md`). */
+export function correctInvoice(
+  id: string,
+  body: InvoiceCorrectionInput,
+  proof: StepUpProof
+) {
+  return apiRequest<DocumentView>("POST", `/api/documents/${id}/corrections`, {
+    body: { ...body, ...stepUpBody(proof) },
   })
 }
 

@@ -102,35 +102,38 @@ pub struct SalePresentation {
     pub customer_notes: Option<String>,
 }
 
-pub fn sale_presentation(request: &SaleRequest) -> Result<Option<SalePresentation>, AppError> {
-    fn clean(
-        value: Option<&str>,
-        field: &str,
-        max_chars: usize,
-        multiline: bool,
-    ) -> Result<Option<String>, AppError> {
-        let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
-            return Ok(None);
-        };
-        if value.chars().count() > max_chars
-            || value
-                .chars()
-                .any(|c| c.is_control() && !(multiline && matches!(c, '\n' | '\r' | '\t')))
-        {
-            return Err(AppError::validation(format!(
-                "The {field} must be at most {max_chars} characters.",
-                field = crate::error::field_label(field)
-            )));
-        }
-        Ok(Some(value.to_string()))
+/// Trimmed customer-visible text; blank means none. Shared with owner
+/// invoice corrections so both write the same bounds.
+pub(crate) fn clean_presentation_text(
+    value: Option<&str>,
+    field: &str,
+    max_chars: usize,
+    multiline: bool,
+) -> Result<Option<String>, AppError> {
+    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    if value.chars().count() > max_chars
+        || value
+            .chars()
+            .any(|c| c.is_control() && !(multiline && matches!(c, '\n' | '\r' | '\t')))
+    {
+        return Err(AppError::validation(format!(
+            "The {field} must be at most {max_chars} characters.",
+            field = crate::error::field_label(field)
+        )));
     }
-    let customer_reference = clean(
+    Ok(Some(value.to_string()))
+}
+
+pub fn sale_presentation(request: &SaleRequest) -> Result<Option<SalePresentation>, AppError> {
+    let customer_reference = clean_presentation_text(
         request.customer_reference.as_deref(),
         "customer_reference",
         super::invoice_drafts::MAX_CUSTOMER_REFERENCE_CHARS,
         false,
     )?;
-    let customer_notes = clean(
+    let customer_notes = clean_presentation_text(
         request.customer_notes.as_deref(),
         "customer_notes",
         super::invoice_drafts::MAX_CUSTOMER_NOTES_CHARS,

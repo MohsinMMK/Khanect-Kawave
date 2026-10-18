@@ -8,6 +8,7 @@ use serde::Deserialize;
 use crate::AppState;
 use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
+use crate::domain::business_access::ManagedActor;
 use crate::domain::card::{CardSettlementRequest, post_card_settlement};
 use crate::domain::cash::{
     CloseSessionRequest, MovementRequest, OpenSessionRequest, close_session, get_session,
@@ -21,10 +22,13 @@ use crate::domain::devices::{
     DeviceFilter, DeviceView, IdentifierCorrection, WriteOffRequest, correct_identifier,
     get_device, list_device_page_filtered, list_devices_filtered, release_hold, write_off,
 };
+use crate::domain::document_corrections::{
+    InvoiceCorrectionRequest, correct_legacy, correct_managed, invoice_date_window,
+};
 use crate::domain::home_summary::home_summary;
 use crate::domain::invoice_drafts::DraftPostingLink;
 use crate::domain::ledger::{
-    DocumentSummary, DocumentView, RegisterPageFilter, RegisterPaymentFilter,
+    DocumentSummary, DocumentView, RegisterPageFilter, RegisterPaymentFilter, RegisterSort,
     list_document_register_page_filtered, list_documents, list_origin_returns, load_document_pool,
 };
 use crate::domain::opening::{OpeningRequest, post_opening_dated};
@@ -122,8 +126,12 @@ pub struct DocumentPageQuery {
     pub oldest_first: Option<bool>,
     pub offset: Option<i64>,
     pub limit: Option<i64>,
-    /// `open | overdue | paid`, sale scope only; filtered before paging.
+    /// Comma-separated `open | overdue | paid`, sale scope only; filtered
+    /// before paging. A row matches any listed state.
     pub payment_state: Option<String>,
+    /// `<date|due|total|customer|number>_<asc|desc>`; overrides
+    /// `oldest_first`. Due and total are sale scope only.
+    pub sort: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -483,11 +491,13 @@ pub async fn documents_page(
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     let pool = &__tenant_pool;
-    let payment_state = query
+    let payment_states = query
         .payment_state
         .as_deref()
-        .map(RegisterPaymentFilter::parse)
-        .transpose()?;
+        .map(RegisterPaymentFilter::parse_list)
+        .transpose()?
+        .unwrap_or_default();
+    let sort = query.sort.as_deref().map(RegisterSort::parse).transpose()?;
     let page = list_document_register_page_filtered(
         pool,
         &RegisterPageFilter {
@@ -499,7 +509,8 @@ pub async fn documents_page(
             oldest_first: query.oldest_first.unwrap_or(false),
             offset: query.offset.unwrap_or(0),
             limit: query.limit.unwrap_or(50),
-            payment_state,
+            payment_states: &payment_states,
+            sort,
         },
     )
     .await?;
@@ -569,6 +580,51 @@ pub async fn reverse(
             reverse_document(pool, &user.id, &id, body).await?,
             user.role,
         ),
+    ))
+}
+
+/// `GET /api/documents/{id}/corrections/date-window`: the dates the owner may
+/// move a posted invoice to, or the plain reason it keeps its date.
+pub async fn invoice_correction_date_window(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner])?;
+    if let crate::tenancy::TenantSelection::Managed(_) = &user.tenant {
+        user.require_capability(Capability::CorrectionIssue)?;
+    }
+    Ok(Json(
+        serde_json::to_value(invoice_date_window(&pool, &id).await?)
+            .map_err(|_| AppError::internal())?,
+    ))
+}
+
+/// `POST /api/documents/{id}/corrections`: the owner edits the customer, due
+/// date, customer reference or notes of a posted invoice nothing is built on
+/// (owner decision 18 Oct 2026). Current-password step-up; managed businesses
+/// also need the canonical admin role under the business_access lock order.
+pub async fn correct_invoice(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<InvoiceCorrectionRequest>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner])?;
+    match &user.tenant {
+        crate::tenancy::TenantSelection::Managed(_) => {
+            user.require_capability(Capability::CorrectionIssue)?;
+            correct_managed(&ManagedActor::from_user(&user)?, &id, body).await?;
+        }
+        crate::tenancy::TenantSelection::Legacy => {
+            correct_legacy(&pool, &user, &id, body).await?;
+        }
+    }
+    Ok(json_document(
+        load_document_pool(&pool, &id).await?,
+        user.role,
     ))
 }
 

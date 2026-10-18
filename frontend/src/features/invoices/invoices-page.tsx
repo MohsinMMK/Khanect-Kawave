@@ -1,8 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { useInfiniteQuery } from "@tanstack/react-query"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Package01Icon } from "@hugeicons/core-free-icons"
+import { Invoice01Icon, Package01Icon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { DocumentActionsMenu } from "@/components/document-actions-menu"
@@ -26,63 +33,125 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { Field, FieldLabel } from "@/components/ui/field"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { useNewSale } from "@/features/sell/use-new-sale"
-import { fetchDocumentPage } from "@/lib/api"
+import { fetchSalesSummary } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import type { DocumentActionGroup } from "@/lib/document-actions"
 import { can } from "@/lib/permissions"
-import { keys } from "@/lib/query-keys"
-import type { DocumentPage, DocumentSummary } from "@/lib/types"
+import type {
+  DocumentSummary,
+  RegisterSort,
+  RegisterSortKey,
+} from "@/lib/types"
+import { salesSummaryQueryKey } from "./invoice-followup-keys"
 import {
   formatBusinessDate,
   registerBusinessDay,
   registerCustomerName,
 } from "./invoice-register"
+import {
+  InvoiceViewMenu,
+  InvoiceViewTabs,
+  PaymentStatusFilter,
+} from "./invoice-register-controls"
+import {
+  InvoiceBoardView,
+  InvoiceCardsView,
+  InvoiceGroupedView,
+  InvoiceShortList,
+  PaymentSplit,
+  type RegisterViewProps,
+} from "./invoice-register-views"
+import {
+  REGISTER_PAGE_SIZE,
+  useRegisterPages,
+  type RegisterQuery,
+} from "./invoice-register-query"
 import { newInvoiceLink, viewCustomerLink } from "./invoice-links"
 import {
-  invoiceRegisterTab,
-  type InvoiceRegisterTab,
+  DEFAULT_INVOICE_SORT,
+  invoiceTableSort,
+  nextInvoiceSort,
+  invoicePaymentFilters,
+  invoiceSort,
+  invoiceView,
+  paymentSearchValue,
+  viewListsInvoices,
+  type InvoicePaymentFilter,
+  type InvoiceView,
   type InvoicesSearch,
 } from "./invoice-search"
+import { InvoiceSidePanel, type PanelActionSubject } from "./invoice-side-panel"
 import { InvoiceSummaryCards } from "./invoice-summary-cards"
+import { qatarToday } from "./invoice-terms"
+import {
+  OPTIONAL_INVOICE_COLUMNS,
+  paymentFilterLabel,
+  useInvoiceTabs,
+  type OptionalInvoiceColumn,
+} from "./invoice-views"
 import { InvoiceDraftsList } from "./invoice-drafts-list"
 import { SaleReturnSheet } from "./sale-return-sheet"
-
-const PAGE_SIZE = 50
-
-/**
- * Register tabs in display order. Adding a tab is one entry here, its URL
- * value in `INVOICE_URL_TABS` and a case in `RegisterTabContent`.
- */
-const INVOICE_REGISTER_TABS: readonly {
-  value: InvoiceRegisterTab
-  label: string
-}[] = [
-  { value: "invoices", label: "Invoices" },
-  { value: "drafts", label: "Drafts" },
-  { value: "returns", label: "Returns" },
-]
 
 /** "All dates" is the select's clear choice, so only Today is an option. */
 const DATE_OPTIONS = [{ value: "today", label: "Today" }]
 
-function qatarToday(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Qatar",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date())
+const COLUMNS_STORAGE_KEY = "kawave.invoices.hidden-columns"
+
+function readHiddenColumns(): OptionalInvoiceColumn[] {
+  try {
+    const parsed: unknown = JSON.parse(
+      window.localStorage.getItem(COLUMNS_STORAGE_KEY) ?? "[]"
+    )
+    if (!Array.isArray(parsed)) return []
+    return OPTIONAL_INVOICE_COLUMNS.map((column) => column.id).filter((id) =>
+      parsed.includes(id)
+    )
+  } catch {
+    return []
+  }
+}
+
+/** List columns this viewer hid in the View menu, kept in this browser. */
+function useHiddenColumns() {
+  const [hidden, setHidden] =
+    useState<OptionalInvoiceColumn[]>(readHiddenColumns)
+  const toggle = useCallback(
+    (column: OptionalInvoiceColumn, shown: boolean) => {
+      setHidden((current) => {
+        const next = shown
+          ? current.filter((id) => id !== column)
+          : [...current, column]
+        try {
+          window.localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify(next))
+        } catch {
+          // Storage can be unavailable (private window); the choice still applies.
+        }
+        return next
+      })
+    },
+    []
+  )
+  return [hidden, toggle] as const
+}
+
+/** Due date and amount order exist for invoices only. */
+function sortForScope(sort: RegisterSort, invoices: boolean): RegisterSort {
+  if (invoices) return sort
+  return sort.startsWith("due_") || sort.startsWith("total_")
+    ? DEFAULT_INVOICE_SORT
+    : sort
 }
 
 /**
- * `/invoices`: posted sales invoices, open invoice drafts and returns.
- * Search, tab, date and the payment filter live in the URL (defaults
- * omitted); rows open the full document or the draft editor. `returnFor`
- * opens the guided return for that invoice.
+ * `/invoices`: posted sales invoices, open invoice drafts and returns, in
+ * views the viewer picks (List, Board, Cards, Overview, Grouped, Drafts,
+ * Returns). View, search, date, payment filter, sort and the invoice shown
+ * in the side panel live in the URL (defaults omitted). `returnFor` opens
+ * the guided return for that invoice.
  */
 export function InvoicesPage({
   search,
@@ -96,7 +165,9 @@ export function InvoicesPage({
   const { user } = useAuth()
   // A `returnFor` link opens the return only for people who may take returns.
   const canReturn = can(user, "sale_return")
-  const tab = invoiceRegisterTab(search)
+  const view = invoiceView(search)
+  const tabs = useInvoiceTabs()
+  const [hiddenColumns, toggleColumn] = useHiddenColumns()
 
   const urlQuery = search.q ?? ""
   const [text, setText] = useState(urlQuery)
@@ -119,52 +190,116 @@ export function InvoicesPage({
     if (urlQuery.trim() !== text.trim()) setText(urlQuery)
   }
   // Drafts have their own server search; it lives on the page so the shared
-  // header's search field serves every tab.
+  // header's search field serves every view.
   const [draftsText, setDraftsText] = useState("")
+
+  const drafts = view === "drafts"
+  const invoices = viewListsInvoices(view)
+  // The payment filter narrows the invoice record views; Overview shows all.
+  const paymentApplies = invoices && view !== "overview"
+  const payment = paymentApplies ? invoicePaymentFilters(search) : []
+  const dateApplied = search.date === "today"
+  const today = dateApplied ? qatarToday() : undefined
+  const range = useMemo(() => ({ date_from: today, date_to: today }), [today])
+  const summary = useQuery({
+    queryKey: salesSummaryQueryKey(range),
+    queryFn: () => fetchSalesSummary(range),
+    enabled: invoices,
+  })
+  const settledSearch = urlQuery.trim()
+
+  // The register row a view handed over, so the panel shows it at once.
+  const [openedRow, setOpenedRow] = useState<DocumentSummary>()
+  const panelRow =
+    openedRow && openedRow.id === search.invoice ? openedRow : undefined
+  const openRow = useCallback(
+    (row: DocumentSummary) => {
+      setOpenedRow(row)
+      onSearchChange({ invoice: row.id })
+    },
+    [onSearchChange]
+  )
+  const startReturn = useMemo(
+    () =>
+      canReturn
+        ? (row: PanelActionSubject) =>
+            onSearchChange({ returnFor: row.id, invoice: undefined })
+        : null,
+    [canReturn, onSearchChange]
+  )
+
+  function openView(next: InvoiceView) {
+    onSearchChange({ view: next === "list" ? undefined : next })
+  }
 
   function clearFilters() {
     setText("")
     onSearchChange({ q: undefined, date: undefined, payment: undefined })
   }
 
-  const dateApplied = search.date === "today"
-  const drafts = tab === "drafts"
+  function setPayment(next: InvoicePaymentFilter[]) {
+    onSearchChange({ payment: paymentSearchValue(next) })
+  }
+
+  const scope: RegisterQuery["scope"] =
+    view === "returns" ? "sale_return" : "sale"
+  const query: RegisterViewProps["query"] = {
+    scope,
+    settledSearch,
+    today,
+    sort: sortForScope(invoiceSort(search), scope === "sale"),
+  }
+  const viewProps: RegisterViewProps = {
+    query,
+    payment,
+    summary: summary.data,
+    selectedId: search.invoice,
+    onOpen: openRow,
+    onSortChange: (next) =>
+      onSearchChange({
+        sort: next === DEFAULT_INVOICE_SORT ? undefined : next,
+      }),
+  }
+
+  const chips = [
+    ...(dateApplied && !drafts
+      ? [
+          {
+            key: "date",
+            kind: "Date",
+            label: "Today",
+            clearLabel: "Clear date filter",
+            onClear: () => onSearchChange({ date: undefined }),
+          },
+        ]
+      : []),
+    ...payment.map((state) => ({
+      key: `payment-${state}`,
+      kind: "Payment",
+      label: paymentFilterLabel(state),
+      clearLabel: `Clear ${paymentFilterLabel(state).toLocaleLowerCase()} filter`,
+      onClear: () => setPayment(payment.filter((item) => item !== state)),
+    })),
+  ]
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <Tabs
-        value={tab}
-        onValueChange={(value) => {
-          const next = INVOICE_REGISTER_TABS.find(
-            (item) => item.value === value
-          )
-          if (!next) return
-          onSearchChange({
-            tab: next.value === "invoices" ? undefined : next.value,
-            // The payment filter (summary cards) applies to the Invoices tab only.
-            payment: undefined,
-          })
-        }}
+        value={view}
+        onValueChange={(value) => openView(value as InvoiceView)}
       >
         <WorkspaceToolbar
           title="Invoices"
-          meta={
-            <time dir="ltr" className="hidden xl:inline">
-              {new Intl.DateTimeFormat("en-GB", {
-                dateStyle: "full",
-                timeZone: "Asia/Qatar",
-                // oxlint-disable-next-line react/purity -- Today's date label; a re-render that moves to a new day should show it.
-              }).format(new Date())}
-            </time>
-          }
+          titleIcon={Invoice01Icon}
+          viewRow
           view={
-            <TabsList variant="toolbar" aria-label="Register">
-              {INVOICE_REGISTER_TABS.map((item) => (
-                <TabsTrigger key={item.value} value={item.value}>
-                  {item.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
+            <InvoiceViewTabs
+              tabs={tabs.tabs}
+              active={view}
+              onOpen={openView}
+              onAdd={tabs.add}
+              onRemove={tabs.remove}
+            />
           }
           search={
             drafts
@@ -177,52 +312,75 @@ export function InvoicesPage({
                 }
               : {
                   id: "invoice-search",
-                  label: "Search invoices or customers",
-                  placeholder: "Find invoice number or customer",
+                  label:
+                    view === "returns"
+                      ? "Search returns or customers"
+                      : "Search invoices or customers",
+                  placeholder:
+                    view === "returns"
+                      ? "Find return number or customer"
+                      : "Find invoice number or customer",
+                  shortPlaceholder: "Search",
                   value: text,
                   onValueChange: setText,
                 }
+          }
+          actions={
+            drafts || view === "overview" ? undefined : (
+              <InvoiceViewMenu
+                sort={query.sort}
+                onSortChange={(next) =>
+                  onSearchChange({
+                    sort: next === DEFAULT_INVOICE_SORT ? undefined : next,
+                  })
+                }
+                invoices={invoices}
+                columns={
+                  view === "list" || view === "grouped" || view === "returns"
+                }
+                hiddenColumns={hiddenColumns}
+                onToggleColumn={toggleColumn}
+              />
+            )
           }
           filters={
             drafts
               ? undefined
               : {
-                  appliedCount: dateApplied ? 1 : 0,
-                  onClear: () => onSearchChange({ date: undefined }),
+                  appliedCount: (dateApplied ? 1 : 0) + payment.length,
+                  onClear: () =>
+                    onSearchChange({ date: undefined, payment: undefined }),
                   children: (
-                    <Field>
-                      <FieldLabel htmlFor="invoice-date-filter">
-                        Filter by date
-                      </FieldLabel>
-                      <AppSelect
-                        id="invoice-date-filter"
-                        placeholder="All dates"
-                        clearLabel="All dates"
-                        value={dateApplied ? "today" : ""}
-                        onChange={(value) =>
-                          onSearchChange({
-                            date: value === "today" ? "today" : undefined,
-                          })
-                        }
-                        options={DATE_OPTIONS}
-                      />
-                    </Field>
+                    <FieldGroup>
+                      <Field>
+                        <FieldLabel htmlFor="invoice-date-filter">
+                          Date
+                        </FieldLabel>
+                        <AppSelect
+                          id="invoice-date-filter"
+                          placeholder="All dates"
+                          clearLabel="All dates"
+                          value={dateApplied ? "today" : ""}
+                          onChange={(value) =>
+                            onSearchChange({
+                              date: value === "today" ? "today" : undefined,
+                            })
+                          }
+                          options={DATE_OPTIONS}
+                        />
+                      </Field>
+                      {paymentApplies ? (
+                        <PaymentStatusFilter
+                          value={payment}
+                          onChange={setPayment}
+                          summary={summary.data}
+                        />
+                      ) : null}
+                    </FieldGroup>
                   ),
                 }
           }
-          chips={
-            dateApplied && !drafts
-              ? [
-                  {
-                    key: "date",
-                    kind: "Date",
-                    label: "Today",
-                    clearLabel: "Clear date filter",
-                    onClear: () => onSearchChange({ date: undefined }),
-                  },
-                ]
-              : []
-          }
+          chips={chips}
           moreLabel="More invoice actions"
           onMorePrefetch={warmSale}
           moreActions={[
@@ -238,18 +396,41 @@ export function InvoicesPage({
             render: <Link {...newInvoiceLink()} />,
           }}
         />
-        <RegisterTabContent
-          tab={tab}
-          search={search}
-          settledSearch={urlQuery.trim()}
-          typing={text.trim() !== urlQuery.trim()}
-          onSearchChange={onSearchChange}
-          onClearFilters={clearFilters}
-          onNewSale={() => openSale()}
-          draftsSearch={draftsText}
-          onDraftsSearchChange={setDraftsText}
-        />
+        <section
+          aria-label={`${view === "returns" ? "Returns" : view === "drafts" ? "Drafts" : "Invoices"}`}
+          // Every view keeps 16px clear of the view row's rule, so boards,
+          // cards, group headings and loading shapes never touch it.
+          className="flex min-w-0 flex-col gap-4 pt-4"
+          data-view={view}
+        >
+          <RegisterViewContent
+            view={view}
+            viewProps={viewProps}
+            hiddenColumns={hiddenColumns}
+            onStartReturn={startReturn}
+            filtered={Boolean(settledSearch || dateApplied || payment.length)}
+            onClearFilters={clearFilters}
+            onNewSale={() => openSale()}
+            onBrowseInvoices={() => openView("list")}
+            onShowPayment={(state) =>
+              onSearchChange({
+                view: undefined,
+                payment: paymentSearchValue(state ? [state] : []),
+              })
+            }
+            draftsSearch={draftsText}
+            onDraftsSearchChange={setDraftsText}
+          />
+        </section>
       </Tabs>
+      <InvoiceSidePanel
+        documentId={search.invoice}
+        row={panelRow}
+        actionsFor={(subject) =>
+          rowActions(subject, subject.doc_type === "sale", startReturn)
+        }
+        onClose={() => onSearchChange({ invoice: undefined })}
+      />
       <SaleReturnSheet
         originalId={canReturn ? search.returnFor : undefined}
         onClose={() => onSearchChange({ returnFor: undefined })}
@@ -258,18 +439,62 @@ export function InvoicesPage({
   )
 }
 
-/** Renders the active tab's records; one case per tab. */
-function RegisterTabContent({
+/** Renders the active view; one case per view. */
+function RegisterViewContent({
+  view,
+  viewProps,
+  hiddenColumns,
+  onStartReturn,
+  filtered,
+  onClearFilters,
+  onNewSale,
+  onBrowseInvoices,
+  onShowPayment,
   draftsSearch,
   onDraftsSearchChange,
-  ...props
-}: RegisterListProps & {
+}: {
+  view: InvoiceView
+  viewProps: RegisterViewProps
+  hiddenColumns: readonly OptionalInvoiceColumn[]
+  onStartReturn: ((row: PanelActionSubject) => void) | null
+  filtered: boolean
+  onClearFilters: () => void
+  onNewSale: () => void
+  onBrowseInvoices: () => void
+  onShowPayment: (state: InvoicePaymentFilter | undefined) => void
   draftsSearch: string
   onDraftsSearchChange: (value: string) => void
 }) {
-  switch (props.tab) {
-    case "invoices":
-      return <RegisterList {...props} scope="sale" />
+  const invoices = view !== "returns"
+  const columns = useMemo(
+    () =>
+      registerColumns(invoices, onStartReturn, viewProps.onOpen).filter(
+        (column) => !hiddenColumns.includes(column.id as OptionalInvoiceColumn)
+      ),
+    [invoices, onStartReturn, viewProps.onOpen, hiddenColumns]
+  )
+  const empty = (
+    <RegisterEmptyState
+      invoices={invoices}
+      payment={viewProps.payment}
+      filtered={filtered}
+      onClearFilters={onClearFilters}
+      onNewSale={onNewSale}
+      onBrowseInvoices={onBrowseInvoices}
+    />
+  )
+  switch (view) {
+    case "list":
+    case "returns":
+      return <RegisterList {...viewProps} columns={columns} empty={empty} />
+    case "grouped":
+      return <InvoiceGroupedView {...viewProps} columns={columns} />
+    case "board":
+      return <InvoiceBoardView {...viewProps} />
+    case "cards":
+      return <InvoiceCardsView {...viewProps} empty={empty} />
+    case "overview":
+      return <InvoiceOverview {...viewProps} onShowPayment={onShowPayment} />
     case "drafts":
       return (
         <InvoiceDraftsList
@@ -277,179 +502,174 @@ function RegisterTabContent({
           onSearchChange={onDraftsSearchChange}
         />
       )
-    case "returns":
-      return <RegisterList {...props} scope="sale_return" />
   }
 }
 
-type RegisterListProps = {
-  tab: InvoiceRegisterTab
-  search: InvoicesSearch
-  /** The debounced search text written to the URL. */
-  settledSearch: string
-  /** True while typed text has not reached the URL yet. */
-  typing: boolean
-  onSearchChange: (patch: Partial<InvoicesSearch>) => void
-  onClearFilters: () => void
-  /** Opens the shared counter-sale workspace (first-run invitation). */
-  onNewSale: () => void
+function RegisterList({
+  columns,
+  empty,
+  ...props
+}: RegisterViewProps & {
+  columns: RecordsTableColumn<DocumentSummary>[]
+  empty: ReactNode
+}) {
+  const invoices = props.query.scope === "sale"
+  const { pages, rows, hasMore } = useRegisterPages({
+    ...props.query,
+    payment: props.payment,
+    limit: REGISTER_PAGE_SIZE,
+  })
+  const noun = invoices ? "invoices" : "returns"
+  return (
+    <QueryGate
+      isPending={pages.isPending}
+      error={pages.isFetchNextPageError ? null : pages.error}
+      onRetry={() => void pages.refetch()}
+    >
+      {rows.length === 0 ? (
+        empty
+      ) : (
+        <RecordsTable
+          density="register"
+          dividers={false}
+          rows={rows}
+          columns={columns}
+          caption={invoices ? "Invoices" : "Returns"}
+          emptyTitle={`No ${noun}`}
+          emptyDescription=""
+          onRowClick={props.onOpen}
+          selectedRowId={props.selectedId}
+          sort={invoiceTableSort(props.query.sort)}
+          onSortChange={
+            props.onSortChange
+              ? (key) =>
+                  props.onSortChange?.(
+                    nextInvoiceSort(props.query.sort, key as RegisterSortKey)
+                  )
+              : undefined
+          }
+        />
+      )}
+      <LoadMoreRecords
+        hasMore={hasMore}
+        pending={pages.isFetchingNextPage}
+        onLoad={() => void pages.fetchNextPage()}
+        label={`Load more ${noun}`}
+        pendingLabel={`Loading ${noun}…`}
+      />
+      {pages.isFetchNextPageError ? (
+        <p role="alert" className="text-sm text-destructive">
+          More {noun} could not be loaded. Use Load more {noun} to retry.
+        </p>
+      ) : null}
+    </QueryGate>
+  )
 }
 
-function RegisterList({
-  tab,
-  scope,
-  search,
-  settledSearch,
-  typing,
-  onSearchChange,
+/**
+ * Overview: server totals (each opens the List filtered to it), the split
+ * by payment status, what is due next and the newest invoices.
+ */
+function InvoiceOverview({
+  query,
+  summary,
+  selectedId,
+  onOpen,
+  onShowPayment,
+}: RegisterViewProps & {
+  onShowPayment: (state: InvoicePaymentFilter | undefined) => void
+}) {
+  const { sort: _sort, ...unsorted } = query
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <InvoiceSummaryCards
+        range={{ date_from: query.today, date_to: query.today }}
+        value={undefined}
+        onChange={onShowPayment}
+        searchApplied={Boolean(query.settledSearch)}
+      />
+      {summary ? <PaymentSplit summary={summary} /> : null}
+      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+        <InvoiceShortList
+          title="Due next"
+          query={unsorted}
+          payment={["overdue", "open"]}
+          sort="due_asc"
+          empty="Nothing is waiting for payment."
+          selectedId={selectedId}
+          onOpen={onOpen}
+        />
+        <InvoiceShortList
+          title="Latest"
+          query={unsorted}
+          payment={[]}
+          sort="date_desc"
+          empty="No invoices yet."
+          selectedId={selectedId}
+          onOpen={onOpen}
+        />
+      </div>
+    </div>
+  )
+}
+
+function RegisterEmptyState({
+  invoices,
+  payment,
+  filtered,
   onClearFilters,
   onNewSale,
-}: RegisterListProps & { scope: "sale" | "sale_return" }) {
-  const invoices = scope === "sale"
-  const today = search.date === "today" ? qatarToday() : undefined
-  // Server-side payment filter (sale scope only): pages are exact slices.
-  const payment = invoices ? search.payment : undefined
-  const pages = useInfiniteQuery({
-    queryKey: keys.documentPages(
-      JSON.stringify({
-        register: "invoices",
-        scope,
-        settledSearch,
-        today,
-        payment,
-      })
-    ),
-    initialPageParam: 0,
-    getNextPageParam: (lastPage: DocumentPage, all: DocumentPage[]) =>
-      lastPage.has_more
-        ? all.reduce((count, page) => count + page.rows.length, 0)
-        : undefined,
-    queryFn: ({ pageParam }) =>
-      fetchDocumentPage({
-        scope,
-        search: settledSearch || undefined,
-        date_from: today,
-        date_to: today,
-        payment_state: payment,
-        offset: pageParam,
-        limit: PAGE_SIZE,
-      }),
-  })
-  const loaded = useMemo(
-    () => pages.data?.pages.flatMap((page) => page.rows) ?? [],
-    [pages.data]
-  )
-  const hasMore = Boolean(pages.hasNextPage)
-  const filtered = Boolean(settledSearch || search.date || payment)
+  onBrowseInvoices,
+}: {
+  invoices: boolean
+  payment: readonly InvoicePaymentFilter[]
+  filtered: boolean
+  onClearFilters: () => void
+  onNewSale: () => void
+  onBrowseInvoices: () => void
+}) {
   const noun = invoices ? "invoices" : "returns"
-
-  const { user } = useAuth()
-  const canReturn = can(user, "sale_return")
-  const columns = useMemo(
-    () =>
-      registerColumns(
-        invoices,
-        canReturn ? (row) => onSearchChange({ returnFor: row.id }) : null
-      ),
-    [invoices, canReturn, onSearchChange]
-  )
-
-  let content: ReactNode
-  if (loaded.length === 0)
-    content = (
-      <RegisterEmpty
-        title={
-          payment
-            ? `No ${payment} invoices`
-            : filtered
-              ? `No matching ${noun}`
-              : invoices
-                ? "No invoices yet"
-                : "No returns yet"
-        }
-        description={
-          payment
-            ? "No invoice matches this payment state for the current search and date."
-            : filtered
-              ? "Try another invoice number, customer or date."
-              : invoices
-                ? "Build a full invoice with New invoice, or ring up a quick sale. Saved invoices and sales appear here."
-                : "Returns start from a saved invoice: open it and choose Start return in its Actions menu."
-        }
-        action={
-          filtered ? (
-            <Button type="button" variant="outline" onClick={onClearFilters}>
-              Clear filters
-            </Button>
-          ) : invoices ? (
-            // New invoice is the header's primary action, so the empty
-            // state offers the secondary counter sale instead of repeating it.
-            <Button type="button" variant="outline" onClick={onNewSale}>
-              New sale
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onSearchChange({ tab: undefined })}
-            >
-              Browse invoices
-            </Button>
-          )
-        }
-      />
-    )
-  else
-    content = (
-      <RecordsTable
-        rows={loaded}
-        columns={columns}
-        caption={invoices ? "Invoices" : "Returns"}
-        emptyTitle={`No ${noun}`}
-        emptyDescription=""
-      />
-    )
-
+  const paymentText = payment
+    .map((state) => paymentFilterLabel(state).toLocaleLowerCase())
+    .join(" or ")
   return (
-    <section
-      aria-label={invoices ? "Invoice list" : "Return list"}
-      className="flex min-w-0 flex-col gap-4"
-      data-tab={tab}
-    >
-      {invoices ? (
-        <InvoiceSummaryCards
-          range={{ date_from: today, date_to: today }}
-          value={payment}
-          onChange={(next) => onSearchChange({ payment: next })}
-          searchApplied={Boolean(settledSearch)}
-        />
-      ) : null}
-      <QueryGate
-        isPending={pages.isPending || typing}
-        error={pages.isFetchNextPageError ? null : pages.error}
-        onRetry={() => void pages.refetch()}
-      >
-        {content}
-        {loaded.length > 0 ? (
-          <p className="text-xs text-foreground/70" aria-live="polite">
-            {loaded.length} {payment ? `${payment} ` : ""}
-            {loaded.length === 1 ? noun.slice(0, -1) : noun} loaded
-          </p>
-        ) : null}
-        <LoadMoreRecords
-          hasMore={hasMore}
-          pending={pages.isFetchingNextPage}
-          onLoad={() => void pages.fetchNextPage()}
-          label={`Load more ${noun}`}
-          pendingLabel={`Loading ${noun}…`}
-        />
-        {pages.isFetchNextPageError ? (
-          <p role="alert" className="text-sm text-destructive">
-            More {noun} could not be loaded. Use Load more {noun} to retry.
-          </p>
-        ) : null}
-      </QueryGate>
-    </section>
+    <RegisterEmpty
+      title={
+        payment.length
+          ? `No ${paymentText} invoices`
+          : filtered
+            ? `No matching ${noun}`
+            : invoices
+              ? "No invoices yet"
+              : "No returns yet"
+      }
+      description={
+        payment.length
+          ? "No invoice matches this payment status for the current search and date."
+          : filtered
+            ? "Try another invoice number, customer or date."
+            : invoices
+              ? "Build a full invoice with New invoice, or ring up a quick sale. Saved invoices and sales appear here."
+              : "Returns start from a saved invoice: open it and choose Start return in its Actions menu."
+      }
+      action={
+        filtered ? (
+          <Button type="button" variant="outline" onClick={onClearFilters}>
+            Clear filters
+          </Button>
+        ) : invoices ? (
+          // New invoice is the header's primary action, so the empty
+          // state offers the secondary counter sale instead of repeating it.
+          <Button type="button" variant="outline" onClick={onNewSale}>
+            New sale
+          </Button>
+        ) : (
+          <Button type="button" variant="outline" onClick={onBrowseInvoices}>
+            Browse invoices
+          </Button>
+        )
+      }
+    />
   )
 }
 
@@ -478,7 +698,7 @@ function RegisterEmpty({
   )
 }
 
-function startReturnReason(row: DocumentSummary): string | undefined {
+function startReturnReason(row: PanelActionSubject): string | undefined {
   if (row.reversed || row.status === "reversed")
     return "Cancelled invoices cannot be returned"
   if (row.status !== "posted")
@@ -487,10 +707,10 @@ function startReturnReason(row: DocumentSummary): string | undefined {
 }
 
 function rowActions(
-  row: DocumentSummary,
+  row: PanelActionSubject,
   invoices: boolean,
   /** Null when the person may not take returns; the action is then hidden. */
-  onStartReturn: ((row: DocumentSummary) => void) | null
+  onStartReturn: ((row: PanelActionSubject) => void) | null
 ): DocumentActionGroup[] {
   const noun = invoices ? "invoice" : "return"
   const returnReason = startReturnReason(row)
@@ -547,60 +767,52 @@ function rowActions(
 
 function registerColumns(
   invoices: boolean,
-  onStartReturn: ((row: DocumentSummary) => void) | null
+  onStartReturn: ((row: PanelActionSubject) => void) | null,
+  /** Shows the row in the side panel. */
+  onOpen: (row: DocumentSummary) => void
 ): RecordsTableColumn<DocumentSummary>[] {
   const reversed = (row: DocumentSummary) =>
     row.reversed || row.status === "reversed"
   const columns: (RecordsTableColumn<DocumentSummary> | null)[] = [
+    // One line per record at every width (owner direction, 18 Oct 2026):
+    // narrower screens drop columns instead of folding them under the
+    // number, the table scrolls sideways when it still does not fit, and
+    // the side panel holds the rest.
     {
       id: "number",
       header: invoices ? "Invoice" : "Return",
-      wrap: true,
+      sortKey: "number",
       cell: (row) => (
-        <span className="flex min-w-0 flex-col gap-1">
-          <Link
-            to="/documents/$documentId"
-            params={{ documentId: row.id }}
-            className="font-medium whitespace-nowrap underline-offset-4 hover:underline"
-          >
-            <bdi>{row.doc_number}</bdi>
-          </Link>
-          {/* Customer, date and status columns show from 1280px; fold them in below. */}
-          <span className="text-xs break-words text-muted-foreground xl:hidden">
-            <bdi dir="auto">{registerCustomerName(row)}</bdi> ·{" "}
-            {formatBusinessDate(registerBusinessDay(row))}
-          </span>
-          {reversed(row) ? (
-            <span className="text-xs text-muted-foreground xl:hidden">
-              Cancelled
-            </span>
-          ) : invoices && row.has_returns ? (
-            <span className="text-xs text-muted-foreground xl:hidden">
-              Has returns
-            </span>
-          ) : null}
-        </span>
+        <Button
+          type="button"
+          variant="link"
+          size="text-link"
+          className="whitespace-nowrap"
+          aria-label={`Show ${row.doc_number}`}
+          onClick={() => onOpen(row)}
+        >
+          <bdi>{row.doc_number}</bdi>
+        </Button>
       ),
     },
     {
       id: "customer",
       header: "Customer",
-      hideOnMobile: true,
-      hideBelowWide: true,
-      wrap: true,
+      sortKey: "customer",
       cell: (row) => <span dir="auto">{registerCustomerName(row)}</span>,
     },
     {
       id: "date",
       header: "Date",
+      sortKey: "date",
       hideOnMobile: true,
-      hideBelowWide: true,
       cell: (row) => formatBusinessDate(registerBusinessDay(row)),
     },
     invoices
       ? {
           id: "due",
           header: "Due",
+          sortKey: "due",
           hideOnMobile: true,
           hideBelowWide: true,
           cell: (row) => formatBusinessDate(row.due_on),
@@ -613,7 +825,7 @@ function registerColumns(
       hideOnMobile: true,
       hideBelowWide: true,
       cell: (row) => (
-        <span className="flex flex-col items-start gap-1">
+        <span className="flex items-center gap-2">
           <DocumentStatusBadge
             state={
               reversed(row)
@@ -634,17 +846,21 @@ function registerColumns(
           id: "payment",
           header: "Payment",
           kind: "status",
-          cell: (row) => (
-            <span className="flex flex-col items-start gap-1">
-              <PaymentStatusBadge state={row.payment_state} />
-              {/* The Due column shows from 1280px; fold it in below. */}
-              {row.due_on && row.payment_state !== "paid" ? (
-                <span className="hidden text-xs whitespace-nowrap text-muted-foreground md:inline xl:hidden">
-                  Due {formatBusinessDate(row.due_on)}
+          cell: (row) =>
+            // The Status column shows from 1280px; a cancelled invoice says
+            // so here below it.
+            reversed(row) ? (
+              <>
+                <span className="xl:hidden">
+                  <DocumentStatusBadge state="reversed" />
                 </span>
-              ) : null}
-            </span>
-          ),
+                <span className="max-xl:hidden">
+                  <PaymentStatusBadge state={row.payment_state} />
+                </span>
+              </>
+            ) : (
+              <PaymentStatusBadge state={row.payment_state} />
+            ),
         }
       : null,
     invoices
@@ -664,6 +880,8 @@ function registerColumns(
     {
       id: "total",
       header: "Total",
+      // Returns have no amount order on the server; see `sortForScope`.
+      sortKey: invoices ? "total" : undefined,
       numeric: true,
       cell: (row) => <MoneyText value={row.total} />,
     },

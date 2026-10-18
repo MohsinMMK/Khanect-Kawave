@@ -11,7 +11,7 @@ import { useQuery } from "@tanstack/react-query"
 import {
   Logout01Icon,
   MailSend01Icon,
-  MoreVerticalIcon,
+  MoreHorizontalIcon,
   Shield01Icon,
   UserAdd01Icon,
   UserBlock01Icon,
@@ -524,7 +524,7 @@ function RowMenuTrigger({
         />
       }
     >
-      <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+      <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
     </DropdownMenuTrigger>
   )
 }

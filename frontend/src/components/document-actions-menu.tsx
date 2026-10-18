@@ -1,6 +1,6 @@
 import { Fragment, useId } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { ArrowDown01Icon, MoreVerticalIcon } from "@hugeicons/core-free-icons"
+import { ArrowDown01Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -88,11 +88,11 @@ export function DocumentActionsMenu({
         }
       >
         {trigger === "row" ? (
-          <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+          <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
         ) : compactOnPhone ? (
           <>
             <HugeiconsIcon
-              icon={MoreVerticalIcon}
+              icon={MoreHorizontalIcon}
               aria-hidden="true"
               className="sm:hidden"
             />

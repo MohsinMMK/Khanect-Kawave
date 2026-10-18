@@ -480,12 +480,16 @@ pub async fn capture_issue_identity_with_override(
 
 /// Pure read. A just-issued response sees the same transaction's completed
 /// facts; commit seals them with the deferred trigger. Legacy is never backfilled.
+/// An owner-corrected invoice (0084) reads as its latest sealed revision.
 pub async fn load_render_document(
     tx: &mut Transaction<'_, Postgres>,
     document_id: &str,
 ) -> Result<RenderDocument, AppError> {
     let value: serde_json::Value = sqlx::query_scalar(
-        "SELECT COALESCE(r.render_document, build_document_render_snapshot(d.id))
+        "SELECT COALESCE(
+                    (SELECT rv.render_document FROM document_render_revisions rv
+                     WHERE rv.document_id = d.id ORDER BY rv.revision DESC LIMIT 1),
+                    r.render_document, build_document_render_snapshot(d.id))
          FROM documents d LEFT JOIN document_render_snapshots r ON r.document_id=d.id
          WHERE d.id=$1",
     )

@@ -1219,7 +1219,18 @@ pub async fn list_documents(
     doc_type: Option<&str>,
 ) -> Result<Vec<DocumentSummary>, AppError> {
     Ok(list_documents_page(
-        pool, doc_type, None, false, 200, 0, None, None, None, false, None,
+        pool,
+        doc_type,
+        None,
+        false,
+        200,
+        0,
+        None,
+        None,
+        None,
+        false,
+        &[],
+        None,
     )
     .await?
     .0)
@@ -1248,7 +1259,8 @@ pub async fn list_document_register_page(
             oldest_first,
             offset,
             limit,
-            payment_state: None,
+            payment_states: &[],
+            sort: None,
         },
     )
     .await
@@ -1271,6 +1283,21 @@ impl RegisterPaymentFilter {
             "paid" => Ok(Self::Paid),
             _ => Err(AppError::validation("Choose open, overdue or paid.")),
         }
+    }
+    /// Parses a comma-separated list (`open,overdue`), dropping repeats.
+    pub fn parse_list(value: &str) -> Result<Vec<Self>, AppError> {
+        let mut states = Vec::new();
+        for part in value
+            .split(',')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+        {
+            let state = Self::parse(part)?;
+            if !states.contains(&state) {
+                states.push(state);
+            }
+        }
+        Ok(states)
     }
     pub fn as_str(self) -> &'static str {
         match self {
@@ -1303,8 +1330,62 @@ pub struct RegisterPageFilter<'a> {
     pub offset: i64,
     pub limit: i64,
     /// Applied in SQL before OFFSET/LIMIT, so every page is a true slice of
-    /// the filtered register. Only valid for the `sale` scope.
-    pub payment_state: Option<RegisterPaymentFilter>,
+    /// the filtered register. Empty matches every row; a row matches when its
+    /// bucket is any listed state. Only valid for the `sale` scope.
+    pub payment_states: &'a [RegisterPaymentFilter],
+    /// Register order; `None` is the business date (`oldest_first` picks the
+    /// direction). Every other order breaks ties newest first.
+    pub sort: Option<RegisterSort>,
+}
+
+/// Column a register page is ordered by, besides the default business date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegisterSortKey {
+    Date,
+    /// Earliest receivable due date; rows without one come last. Sales only.
+    Due,
+    /// Net document total. Sales only.
+    Total,
+    /// Customer name as listed (issue snapshot, else current profile).
+    Customer,
+    Number,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegisterSort {
+    pub key: RegisterSortKey,
+    pub ascending: bool,
+}
+
+impl RegisterSort {
+    /// Parses `<key>_<asc|desc>`, for example `due_asc` or `total_desc`.
+    pub fn parse(value: &str) -> Result<Self, AppError> {
+        let invalid = || AppError::validation("Choose a valid sort order.");
+        let (key, direction) = value.rsplit_once('_').ok_or_else(invalid)?;
+        let key = match key {
+            "date" => RegisterSortKey::Date,
+            "due" => RegisterSortKey::Due,
+            "total" => RegisterSortKey::Total,
+            "customer" => RegisterSortKey::Customer,
+            "number" => RegisterSortKey::Number,
+            _ => return Err(invalid()),
+        };
+        let ascending = match direction {
+            "asc" => true,
+            "desc" => false,
+            _ => return Err(invalid()),
+        };
+        Ok(Self { key, ascending })
+    }
+    fn sql_key(self) -> Option<&'static str> {
+        match self.key {
+            RegisterSortKey::Date => None,
+            RegisterSortKey::Due => Some("due"),
+            RegisterSortKey::Total => Some("total"),
+            RegisterSortKey::Customer => Some("customer"),
+            RegisterSortKey::Number => Some("number"),
+        }
+    }
 }
 
 pub async fn list_document_register_page_filtered(
@@ -1320,13 +1401,30 @@ pub async fn list_document_register_page_filtered(
         oldest_first,
         offset,
         limit,
-        payment_state,
+        payment_states,
+        sort,
     } = *filter;
-    if payment_state.is_some() && scope != "sale" {
+    if !payment_states.is_empty() && scope != "sale" {
         return Err(AppError::validation(
             "Payment status can only be used for sales.",
         ));
     }
+    if sort.is_some_and(|sort| matches!(sort.key, RegisterSortKey::Due | RegisterSortKey::Total))
+        && scope != "sale"
+    {
+        return Err(AppError::validation(
+            "Due date and amount order can only be used for sales.",
+        ));
+    }
+    // Date order keeps its own direction; other orders break ties newest first.
+    let oldest_first = match sort {
+        Some(RegisterSort {
+            key: RegisterSortKey::Date,
+            ascending,
+        }) => ascending,
+        Some(_) => false,
+        None => oldest_first,
+    };
     if !matches!(
         scope,
         "sale"
@@ -1371,7 +1469,8 @@ pub async fn list_document_register_page_filtered(
         date_from,
         date_to,
         oldest_first,
-        payment_state,
+        payment_states,
+        sort,
     )
     .await?;
     let has_more = rows.len() > limit as usize;
@@ -1511,6 +1610,7 @@ pub async fn list_party_documents(
         None,
         None,
         false,
+        &[],
         None,
     )
     .await?
@@ -1528,7 +1628,8 @@ async fn list_documents_page(
     date_from: Option<chrono::NaiveDate>,
     date_to: Option<chrono::NaiveDate>,
     oldest_first: bool,
-    payment_state: Option<RegisterPaymentFilter>,
+    payment_states: &[RegisterPaymentFilter],
+    sort: Option<RegisterSort>,
 ) -> Result<(Vec<DocumentSummary>, chrono::NaiveDate), AppError> {
     // One business date per page so every row is classified consistently.
     let business_date: chrono::NaiveDate =
@@ -1537,7 +1638,7 @@ async fn list_documents_page(
             .await?;
     let rows = sqlx::query(
         "SELECT d.id, d.doc_type, d.status, d.doc_number, d.party_id,
-                COALESCE(i.customer->>'name',p.display_name) AS party_name,
+                COALESCE(document_recorded_customer_name(d.id),p.display_name) AS party_name,
                 CASE WHEN d.party_id IS NULL THEN 'not_applicable'
                      WHEN i.document_id IS NOT NULL THEN 'recorded_at_issue'
                      ELSE 'current_profile_fallback' END AS party_name_provenance,
@@ -1616,7 +1717,55 @@ async fn list_documents_page(
                       AND ret.doc_type = 'sale_return' AND ret.status = 'posted'
                 ) AS has_returns
          FROM (
-            SELECT id FROM documents
+            SELECT id, ROW_NUMBER() OVER (ORDER BY
+                     -- A chosen column first; the business date breaks ties.
+                     CASE WHEN $12::text = 'due' AND $13::boolean THEN (
+                         SELECT MIN(sort_due.due_on) FROM subledger_entries sort_due
+                         WHERE sort_due.document_id = documents.id AND sort_due.entry_kind = 'receivable'
+                     ) END ASC NULLS LAST,
+                     CASE WHEN $12 = 'due' AND NOT $13 THEN (
+                         SELECT MIN(sort_due.due_on) FROM subledger_entries sort_due
+                         WHERE sort_due.document_id = documents.id AND sort_due.entry_kind = 'receivable'
+                     ) END DESC NULLS LAST,
+                     CASE WHEN $12 = 'total' AND $13 THEN (
+                         SELECT COALESCE(SUM(CASE WHEN sort_line.line_kind = 'account'
+                                                  THEN -sort_line.line_amount ELSE sort_line.line_amount END), 0)
+                         FROM document_lines sort_line WHERE sort_line.document_id = documents.id
+                     ) END ASC,
+                     CASE WHEN $12 = 'total' AND NOT $13 THEN (
+                         SELECT COALESCE(SUM(CASE WHEN sort_line.line_kind = 'account'
+                                                  THEN -sort_line.line_amount ELSE sort_line.line_amount END), 0)
+                         FROM document_lines sort_line WHERE sort_line.document_id = documents.id
+                     ) END DESC,
+                     CASE WHEN $12 = 'customer' AND $13 THEN lower(COALESCE(
+                         document_recorded_customer_name(documents.id),
+                         (SELECT sort_party.display_name FROM parties sort_party WHERE sort_party.id = documents.party_id),
+                         CASE WHEN documents.party_id IS NULL THEN 'walk-in customer' END,
+                         ''
+                     )) END ASC,
+                     CASE WHEN $12 = 'customer' AND NOT $13 THEN lower(COALESCE(
+                         document_recorded_customer_name(documents.id),
+                         (SELECT sort_party.display_name FROM parties sort_party WHERE sort_party.id = documents.party_id),
+                         CASE WHEN documents.party_id IS NULL THEN 'walk-in customer' END,
+                         ''
+                     )) END DESC,
+                     -- Length first so SI-9 sorts before SI-10.
+                     CASE WHEN $12 = 'number' AND $13 THEN length(doc_number) END ASC,
+                     CASE WHEN $12 = 'number' AND $13 THEN doc_number END ASC,
+                     CASE WHEN $12 = 'number' AND NOT $13 THEN length(doc_number) END DESC,
+                     CASE WHEN $12 = 'number' AND NOT $13 THEN doc_number END DESC,
+                     CASE WHEN $9::boolean THEN COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) END ASC NULLS LAST,
+                     CASE WHEN NOT $9 THEN COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) END DESC NULLS LAST,
+                     CASE WHEN $9 THEN transaction_sequence END ASC NULLS FIRST,
+                     CASE WHEN NOT $9 THEN transaction_sequence END DESC NULLS LAST,
+                     CASE WHEN $9 THEN posted_at END ASC NULLS LAST,
+                     CASE WHEN NOT $9 THEN posted_at END DESC NULLS LAST,
+                     CASE WHEN $9 THEN created_at END ASC,
+                     CASE WHEN NOT $9 THEN created_at END DESC,
+                     CASE WHEN $9 THEN id END ASC,
+                     CASE WHEN NOT $9 THEN id END DESC
+                   ) AS page_rank
+            FROM documents
             WHERE ($1::text IS NULL OR doc_type = $1 OR
                    ($1 = 'purchases' AND doc_type IN ('supplier_purchase', 'customer_purchase')))
               AND ($2::text IS NULL OR (party_id = $2 AND status IN ('posted', 'reversed')))
@@ -1626,9 +1775,7 @@ async fn list_documents_page(
               ))
               AND ($6::text IS NULL OR strpos(lower(doc_number), lower($6)) > 0
                    OR (party_id IS NULL AND strpos('walk-in customer', lower($6)) > 0)
-                   OR EXISTS (SELECT 1 FROM document_issue_snapshots search_snapshot
-                              WHERE search_snapshot.document_id = documents.id
-                                AND strpos(lower(search_snapshot.customer->>'name'), lower($6)) > 0)
+                   OR strpos(lower(document_recorded_customer_name(documents.id)), lower($6)) > 0
                    OR (NOT EXISTS (SELECT 1 FROM document_issue_snapshots known
                                    WHERE known.document_id = documents.id)
                        AND EXISTS (SELECT 1 FROM parties search_party
@@ -1639,7 +1786,7 @@ async fn list_documents_page(
                                 AND strpos(lower(search_line.identity_snapshot::text), lower($6)) > 0))
               AND ($7::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $7)
               AND ($8::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $8)
-              AND ($11::text IS NULL OR (
+              AND (cardinality($11::text[]) = 0 OR (
                   doc_type = 'sale' AND status <> 'reversed'
                   AND NOT EXISTS (SELECT 1 FROM documents filter_rev
                                   WHERE filter_rev.originating_document_id = documents.id
@@ -1658,17 +1805,8 @@ async fn list_documents_page(
                                                      WHERE filter_due.document_id = documents.id
                                                        AND filter_due.entry_kind = 'receivable') < $10, FALSE)
                                       THEN 'overdue' ELSE 'open' END
-                            ELSE 'paid' END) = $11))
-            ORDER BY CASE WHEN $9::boolean THEN COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) END ASC NULLS LAST,
-                     CASE WHEN NOT $9 THEN COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) END DESC NULLS LAST,
-                     CASE WHEN $9 THEN transaction_sequence END ASC NULLS FIRST,
-                     CASE WHEN NOT $9 THEN transaction_sequence END DESC NULLS LAST,
-                     CASE WHEN $9 THEN posted_at END ASC NULLS LAST,
-                     CASE WHEN NOT $9 THEN posted_at END DESC NULLS LAST,
-                     CASE WHEN $9 THEN created_at END ASC,
-                     CASE WHEN NOT $9 THEN created_at END DESC,
-                     CASE WHEN $9 THEN id END ASC,
-                     CASE WHEN NOT $9 THEN id END DESC
+                            ELSE 'paid' END) = ANY($11)))
+            ORDER BY page_rank
             LIMIT $4 OFFSET $5
          ) page
          JOIN documents d ON d.id = page.id
@@ -1682,17 +1820,8 @@ async fn list_documents_page(
             WHERE se.document_id = d.id AND se.entry_kind = 'receivable'
               AND d.doc_type = 'sale'
          ) ar ON TRUE
-         GROUP BY d.id, p.display_name, i.document_id, ar.ar_open, ar.ar_due_on, ar.ar_entries
-         ORDER BY CASE WHEN $9 THEN COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) END ASC NULLS LAST,
-                  CASE WHEN NOT $9 THEN COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) END DESC NULLS LAST,
-                  CASE WHEN $9 THEN d.transaction_sequence END ASC NULLS FIRST,
-                  CASE WHEN NOT $9 THEN d.transaction_sequence END DESC NULLS LAST,
-                  CASE WHEN $9 THEN d.posted_at END ASC NULLS LAST,
-                  CASE WHEN NOT $9 THEN d.posted_at END DESC NULLS LAST,
-                  CASE WHEN $9 THEN d.created_at END ASC,
-                  CASE WHEN NOT $9 THEN d.created_at END DESC,
-                  CASE WHEN $9 THEN d.id END ASC,
-                  CASE WHEN NOT $9 THEN d.id END DESC",
+         GROUP BY d.id, page.page_rank, p.display_name, i.document_id, ar.ar_open, ar.ar_due_on, ar.ar_entries
+         ORDER BY page.page_rank"
     )
     .bind(doc_type)
     .bind(party_id)
@@ -1704,7 +1833,14 @@ async fn list_documents_page(
     .bind(date_to)
     .bind(oldest_first)
     .bind(business_date)
-    .bind(payment_state.map(RegisterPaymentFilter::as_str))
+    .bind(
+        payment_states
+            .iter()
+            .map(|state| state.as_str())
+            .collect::<Vec<_>>(),
+    )
+    .bind(sort.and_then(RegisterSort::sql_key))
+    .bind(sort.is_none_or(|sort| sort.ascending))
     .fetch_all(pool)
     .await?;
     let rows = rows

@@ -51,7 +51,15 @@ Additional historical rejections (all 400 `transaction_date_unsupported`):
 - Lot/expiry tracking enabled, retained lot history, or intake lot fields (`supplier_lot_code`, `expiry_date`, `supplier_id`).
 - Cash, card or till-session tenders.
 
-Historical sale prices are recorded with `source_type: "historical_explicit"`; today's price-override policy still applies. Customer purchase, trade-in, corrections, credit notes, returns, expenses, refunds and order fulfillment are always posted with today's date.
+Historical sale prices are recorded with `source_type: "historical_explicit"`; today's price-override policy still applies. Customer purchase, trade-in, corrections, credit notes, returns, expenses, refunds and order fulfillment are always posted with today's date. The owner's in-place invoice correction may move a posted invoice's date only inside its date window ([Owner invoice date moves](#owner-invoice-date-moves)).
+
+## Owner invoice date moves
+
+An owner correction ([policy](../policies.md#owner-invoice-corrections), [API](../api.md)) may change a posted sale's `transaction_date` without a new posting:
+
+- The window comes from `economic_date_window(sequence, date, period)`: from the latest date posted before the invoice's `transaction_sequence` (documents, journals, stock cost events, cash sessions and legacy unsequenced journals) to the earliest date posted after it, clamped to the open period and today. A closed period or an empty window means the date cannot move.
+- The sequence never changes, so the chronology order holds. The document, its journals, stock cost events and recorded settlements move together to the new date with source `explicit`; database triggers allow that only under the transaction's own correction row and only to a date inside the window.
+- The correction takes the transaction-date cursor lock before the credit lock; moving the newest invoice to today advances the cursor's `last_date`.
 
 ## Readiness endpoint
 

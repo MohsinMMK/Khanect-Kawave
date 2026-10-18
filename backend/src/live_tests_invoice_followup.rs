@@ -19,8 +19,8 @@ use crate::document_delivery::transport::{DocumentMessage, DocumentTransport, Tr
 use crate::domain::commerce::{AllocationInput, SettlementInput};
 use crate::domain::document_activity::{ActivityEvent, invoice_activity, quote_activity};
 use crate::domain::ledger::{
-    DocumentPage, RegisterPageFilter, RegisterPaymentFilter, list_document_register_page,
-    list_document_register_page_filtered, sales_summary,
+    DocumentPage, RegisterPageFilter, RegisterPaymentFilter, RegisterSort, RegisterSortKey,
+    list_document_register_page, list_document_register_page_filtered, sales_summary,
 };
 use crate::domain::payments::{MoneyRequest, post_customer_receipt};
 use crate::domain::reversal::{ReverseRequest, reverse_document};
@@ -227,7 +227,8 @@ async fn collect_filtered(
                 oldest_first: false,
                 offset,
                 limit: 1,
-                payment_state: Some(state),
+                payment_states: &[state],
+                sort: None,
             },
         )
         .await
@@ -432,7 +433,104 @@ async fn invoice_followup_summary_filter_paging_and_activity() {
                 oldest_first: false,
                 offset: 0,
                 limit: 10,
-                payment_state: Some(RegisterPaymentFilter::Paid),
+                payment_states: &[RegisterPaymentFilter::Paid],
+                sort: None,
+            },
+        )
+        .await
+        .is_err()
+    );
+
+    // Several states match any of them; a sort orders the whole filtered set.
+    let sorted_page = |payment_states, key, ascending| {
+        let pool = pool.clone();
+        async move {
+            list_document_register_page_filtered(
+                &pool,
+                &RegisterPageFilter {
+                    scope: "sale",
+                    cashier_only: false,
+                    search: None,
+                    date_from: None,
+                    date_to: None,
+                    oldest_first: false,
+                    offset: 0,
+                    limit: 100,
+                    payment_states,
+                    sort: Some(RegisterSort { key, ascending }),
+                },
+            )
+            .await
+        }
+    };
+    let owed = sorted_page(
+        &[RegisterPaymentFilter::Open, RegisterPaymentFilter::Overdue],
+        RegisterSortKey::Due,
+        true,
+    )
+    .await
+    .expect("owed by due date");
+    let mut owed_ids: Vec<_> = owed.rows.iter().map(|row| row.id.clone()).collect();
+    assert_eq!(owed_ids.first(), Some(&overdue.id));
+    assert!(
+        owed.rows
+            .windows(2)
+            .all(|pair| pair[0].due_on <= pair[1].due_on)
+    );
+    owed_ids.sort();
+    let mut expected_owed = vec![overdue.id.clone(), unpaid.id.clone(), partial.id.clone()];
+    expected_owed.sort();
+    assert_eq!(owed_ids, expected_owed);
+    let latest_due = sorted_page(&[], RegisterSortKey::Due, false)
+        .await
+        .expect("latest due first");
+    assert_eq!(
+        latest_due.rows.last().map(|row| row.due_on.is_some()),
+        Some(false),
+        "rows without a due date come last"
+    );
+    let number_key = |row: &crate::domain::ledger::DocumentSummary| {
+        (row.doc_number.len(), row.doc_number.clone())
+    };
+    let by_number = sorted_page(&[], RegisterSortKey::Number, true)
+        .await
+        .expect("number order");
+    assert!(
+        by_number
+            .rows
+            .windows(2)
+            .all(|pair| number_key(&pair[0]) <= number_key(&pair[1]))
+    );
+    let by_number_desc = sorted_page(&[], RegisterSortKey::Number, false)
+        .await
+        .expect("number order descending");
+    assert_eq!(
+        by_number_desc.rows.first().map(|row| &row.id),
+        by_number.rows.last().map(|row| &row.id)
+    );
+    let by_total = sorted_page(&[], RegisterSortKey::Total, false)
+        .await
+        .expect("total order");
+    assert!(by_total.rows.windows(2).all(|pair| {
+        pair[0].total.parse::<Decimal>().unwrap() >= pair[1].total.parse::<Decimal>().unwrap()
+    }));
+    assert!(
+        list_document_register_page_filtered(
+            &pool,
+            &RegisterPageFilter {
+                scope: "sale_return",
+                cashier_only: false,
+                search: None,
+                date_from: None,
+                date_to: None,
+                oldest_first: false,
+                offset: 0,
+                limit: 10,
+                payment_states: &[],
+                sort: Some(RegisterSort {
+                    key: RegisterSortKey::Due,
+                    ascending: true,
+                }),
             },
         )
         .await
@@ -474,6 +572,18 @@ async fn invoice_followup_summary_filter_paging_and_activity() {
         &owner,
     )
     .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    let (status, owed_page) = get_json(
+        &router,
+        "/api/documents/page?scope=sale&payment_state=open,overdue&sort=due_asc",
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(owed_page["rows"].as_array().unwrap().len(), 3);
+    assert_eq!(owed_page["rows"][0]["id"], overdue.id.as_str());
+    let (status, error) =
+        get_json(&router, "/api/documents/page?scope=sale&sort=due", &owner).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
 
     // Activity: posted → payment, returns and reversal in time order.

@@ -633,7 +633,7 @@ function AccountMenu({
                 : t("shell.accountMenu", { username })
             }
             // oxlint-disable-next-line shadcn/no-restyle -- Sidebar avatar button: a one-off icon-button treatment that no shared trigger variant provides.
-            className="flex size-9 shrink-0 items-center justify-center rounded-xl outline-hidden transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring max-md:size-11"
+            className="flex size-10 shrink-0 items-center justify-center rounded-xl outline-hidden transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring max-md:size-11"
           />
         }
       >
@@ -652,7 +652,11 @@ function AccountMenu({
         className="w-64 max-w-[calc(100vw-1rem)]"
       >
         <div className="flex min-w-0 items-center gap-2.5 px-2.5 py-2.5">
-          <Avatar size="default" aria-hidden="true" className="size-9 shrink-0">
+          <Avatar
+            size="default"
+            aria-hidden="true"
+            className="size-10 shrink-0"
+          >
             <AvatarFallback variant="brand">{initials}</AvatarFallback>
           </Avatar>
           <div className="min-w-0">
@@ -899,7 +903,7 @@ function AppSidebar({
   const draftsActive = useRouterState({
     select: (state) =>
       state.location.pathname === "/invoices" &&
-      (state.location.search as { tab?: unknown }).tab === "drafts",
+      (state.location.search as { view?: unknown }).view === "drafts",
   })
   const routePanelId = panelForPath(pathname)
   const routeInGroup = pathIsInPanelGroup(pathname)
@@ -1078,7 +1082,7 @@ function AppSidebar({
             : null
 
   function renderPageRow(item: NavDestination, pinnable: boolean) {
-    // The Drafts row owns the Invoices drafts tab.
+    // The Drafts row owns the Invoices drafts view.
     const draftsTab = item.to === "/invoices" && draftsActive
     const active = pathIsActive(pathname, item.to) && !draftsTab
     const pinned = memory.isPinned(item.to)
@@ -1178,13 +1182,14 @@ function AppSidebar({
     <>
       <Sidebar
         printHidden
+        variant="frame"
         collapsible="icon"
         side={rtl ? "right" : "left"}
         dir={rtl ? "rtl" : "ltr"}
       >
         <div className="flex size-full min-h-0 overflow-hidden">
           <div className="flex w-(--sidebar-width-icon) shrink-0 flex-col items-center gap-2 border-e border-sidebar-border py-2 group-data-[collapsible=icon]:border-e-0">
-            <SidebarTrigger className="size-9 max-md:size-11" />
+            <SidebarTrigger className="size-10 max-md:size-11" />
             <nav
               aria-label={t("shell.sections")}
               className="flex min-h-0 flex-1 flex-col justify-between gap-2"
@@ -1213,8 +1218,10 @@ function AppSidebar({
             id="sidebar-panel"
             className="flex min-w-0 flex-1 flex-col group-data-[collapsible=icon]:hidden"
           >
-            <SidebarHeader>
-              <div className="flex min-w-0 items-center gap-2 ps-3">
+            {/* The title row lines up with the rail's toggle and each row
+                below with a rail icon: 40px rows on a 44px step. */}
+            <SidebarHeader size="compact">
+              <div className="mb-1 flex h-10 min-w-0 items-center gap-2 ps-3 max-md:h-11">
                 <p
                   id="sidebar-panel-title"
                   className="min-w-0 flex-1 truncate font-heading text-base font-medium"
@@ -1342,7 +1349,7 @@ function AppSidebar({
                                 render={
                                   <Link
                                     to="/invoices"
-                                    search={{ tab: "drafts" }}
+                                    search={{ view: "drafts" }}
                                     activeOptions={{ includeSearch: true }}
                                   />
                                 }
@@ -1405,7 +1412,7 @@ function AppSidebar({
                                 ))}
                               </SidebarMenu>
                             ) : (
-                              <p className="px-3 text-xs text-sidebar-foreground/70">
+                              <p className="flex min-h-10 items-center px-3 text-xs text-sidebar-foreground/70 max-md:min-h-11">
                                 {t("shell.pinnedEmpty")}
                               </p>
                             )}
@@ -1428,7 +1435,7 @@ function AppSidebar({
                               ))}
                             </SidebarMenu>
                           ) : (
-                            <p className="px-3 text-xs text-sidebar-foreground/70">
+                            <p className="flex min-h-10 items-center px-3 text-xs text-sidebar-foreground/70 max-md:min-h-11">
                               {t("shell.recentEmpty")}
                             </p>
                           )}

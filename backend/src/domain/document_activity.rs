@@ -158,6 +158,43 @@ pub async fn invoice_activity(
         Some(posted_detail.join(" · ")),
     ));
 
+    // Owner corrections (0084): what changed and why, newest last.
+    let corrections = sqlx::query(
+        "SELECT c.created_at, c.reason, c.before_facts, c.after_facts, u.username AS actor_name
+         FROM document_corrections c LEFT JOIN users u ON u.id = c.corrected_by_user_id
+         WHERE c.document_id = $1 ORDER BY c.revision",
+    )
+    .bind(document_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for row in corrections {
+        let before: serde_json::Value = row.try_get("before_facts")?;
+        let after: serde_json::Value = row.try_get("after_facts")?;
+        let changed: Vec<&str> = [
+            ("party_id", "customer"),
+            ("invoice_date", "invoice date"),
+            ("due_on", "due date"),
+            ("customer_reference", "customer reference"),
+            ("customer_notes", "notes"),
+        ]
+        .into_iter()
+        .filter(|(key, _)| before.get(key) != after.get(key))
+        .map(|(_, label)| label)
+        .collect();
+        let reason: String = row.try_get("reason")?;
+        events.push(event(
+            row.try_get("created_at")?,
+            "corrected",
+            if changed.is_empty() {
+                "Invoice edited".to_owned()
+            } else {
+                format!("Changed {}", changed.join(", "))
+            },
+            row.try_get("actor_name")?,
+            Some(format!("Reason: {reason}")),
+        ));
+    }
+
     // Staff PDF generation (each authorized artifact request).
     for row in sqlx::query(
         "SELECT r.created_at, a.template, a.paper, u.username AS actor_name

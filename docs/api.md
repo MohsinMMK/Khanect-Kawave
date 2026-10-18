@@ -23,7 +23,7 @@ Rounding is half away from zero at money scale. Extra money fractional digits ar
 
 Tax is not applied while `tax_status=not_configured`. Posted document responses include `tax_status` and `tax_applied` (false). Not legal guidance and not a compliance certification.
 
-Mutating business posts are transactional: journal, stock, subledger and document either all commit or all roll back. Posted documents are immutable; corrections are new linked documents.
+Mutating business posts are transactional: journal, stock, subledger and document either all commit or all roll back. Posted documents are immutable; corrections are new linked documents, except the owner's in-place invoice correction below.
 
 ### Errors
 
@@ -144,6 +144,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | `POST /api/trade-ins` [`purchase_record`; a changed sale price also needs `price_override`] | Y | Y | N |
 | `POST /api/deposits/refunds` [`customer_payment_record`]; purchase order reads | Y | Y | N |
 | `POST /api/expenses` [`supplier_payment_record`]; `POST /api/documents/{id}/reverse` [`document_reverse`] | Y | Y | N |
+| `POST /api/documents/{id}/corrections` (current-password step-up) | Y | N | N |
 | `POST /api/opening-balances`, `/api/card-settlements`; expense categories | Y | Y | N |
 | `POST /api/devices/{id}/write-off`, `/release-hold`, `/identifier-corrections` | Y | Y | N |
 | `GET /api/devices…`, `/api/device-warranties…`; warranty claims; `GET /api/warranty-policies` | Y | Y | Y |
@@ -683,12 +684,14 @@ Money documents cannot use `on_account`. Allocations cannot exceed open amounts 
 | Method | Route | Notes |
 | --- | --- | --- |
 | GET | `/api/documents?doc_type=` | Legacy list, limit 200 |
-| GET | `/api/documents/page?scope=&search=&date_from=&date_to=&oldest_first=&payment_state=&offset=&limit=` | `{rows: DocumentSummary[], has_more, business_date}` |
+| GET | `/api/documents/page?scope=&search=&date_from=&date_to=&oldest_first=&payment_state=&sort=&offset=&limit=` | `{rows: DocumentSummary[], has_more, business_date}` |
 | GET | `/api/documents/sales-summary?date_from=&date_to=` | Invoice register cards |
 | GET | `/api/documents/{id}` | Full view |
 | GET | `/api/documents/{id}/activity` | Sale invoice timeline |
+| POST | `/api/documents/{id}/corrections` | Owner only; edits a posted invoice in place (below) → `DocumentView` |
+| GET | `/api/documents/{id}/corrections/date-window` | Owner only; the dates the invoice date may move to (below) |
 
-Page: `scope` is `sale`, `sale_return`, `purchases` (supplier purchases plus buybacks), `supplier_purchase`, `customer_purchase` or `purchase_return`; cashiers only sale scopes. Search covers number, current party name, walk-in customers and frozen line identity; inclusive dates use the Asia/Qatar day. Default 50, max 100, offsets from zero; filters and sort apply before paging. `payment_state=open|overdue|paid` is sale-scope only (else `400`); `open` = `unpaid` + `partially_paid`.
+Page: `scope` is `sale`, `sale_return`, `purchases` (supplier purchases plus buybacks), `supplier_purchase`, `customer_purchase` or `purchase_return`; cashiers only sale scopes. Search covers number, current party name, walk-in customers and frozen line identity; inclusive dates use the Asia/Qatar day. Default 50, max 100, offsets from zero; filters and sort apply before paging. `payment_state` is a comma list of `open`, `overdue` and `paid` (a row matches any listed state), sale-scope only (else `400`); `open` = `unpaid` + `partially_paid`. `sort=<date|due|total|customer|number>_<asc|desc>` overrides `oldest_first`; `due` (rows without a due date last) and `total` are sale-scope only (else `400`), `customer` uses the listed customer name, and every order other than date breaks ties newest first.
 
 Every `DocumentSummary` (page, legacy list, party activity) carries live receivable state:
 
@@ -709,6 +712,10 @@ Detail: lines, `journal_lines`, `source` (journal origin, e.g. `deposit_apply`),
 Cashiers may list/get only `sale`, `sale_return`, `customer_receipt`, `customer_deposit`, `customer_deposit_refund`, `cash_movement`, `warranty_claim`; other types (and such `doc_type` filters) are `forbidden`. Cashier document JSON (including create responses and replays) has `unit_cost: null` and empty `journal_lines`.
 
 #### Activity timelines
+
+Invoice corrections (owner decision 18 Oct 2026, migration 0084): `POST /api/documents/{id}/corrections` with `{expected_snapshot_version, party_id, due_on, invoice_date, customer_reference, customer_notes, reason, current_password}` (or `google_confirmation` instead of the password in a managed business). The body is the whole wanted state of the five editable facts, not a patch; `expected_snapshot_version` is the `render_document.snapshot_version` the owner was looking at, and `reason` is 1–500 characters. Owner only (`403` otherwise); a wrong password is `401`. The invoice must be a posted, sealed sale with no payment, credit or allocation against it and nothing built on it (return, credit note, reversal); otherwise `409 correction_not_allowed` with a readable message, as also for: a walk-in sale given a customer, a customer change on an invoice from a quote, trade-in, order or credit approval, and a due-date change on an accepted-quote invoice. A stale `expected_snapshot_version` is `409 version_conflict`; nothing changed, a due date without an on-account balance, before the invoice date or more than 3,650 days later, or an inactive customer is `400 validation_failed`. A new customer passes the usual credit check. A different `invoice_date` moves the invoice's document, journals, stock cost events and recorded settlements to that date (source `explicit`), keeps its posting order, and shifts an unchanged due date by the same number of days. It must lie inside the date window below, else `400 validation_failed` naming the window; an invoice whose date cannot move (refusal below) is `409 correction_not_allowed`. The number, lines, amounts, stock quantities and accounts never change. The response is the updated `DocumentView`; its `render_document` is the new revision. The activity timeline adds a `corrected` event (“Changed customer, due date”, with the reason).
+
+`GET /api/documents/{id}/corrections/date-window` (owner only; sales only, else `404`) returns `{invoice_date, earliest, latest, refusal}`. `earliest`/`latest` are the inclusive range the invoice date may take: no earlier than the record posted just before it, no later than the record posted just after it, inside its open accounting period and not after today (Asia/Qatar). When the date cannot move, both are `null` and `refusal` says why in plain words: not posted; from a quote, order or trade-in; paid at the till (cash, card or a till session); customer credit used; a started device warranty; batch stock; a closed period; or saved before invoice dates were recorded. The read takes no locks; the correction rechecks everything under its locks.
 
 `GET /api/documents/{id}/activity` (sale invoices only; others `404`) and `GET /api/sales-work/{id}/activity` (quotes and orders; held carts `404`) return `ActivityEvent[]` oldest first: `{at, kind, label, actor_name?, detail?, document_id?}`, derived from existing records. Requires `sales_document_read`.
 

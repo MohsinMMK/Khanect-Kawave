@@ -12,7 +12,7 @@ import {
   Cancel01Icon,
   InformationCircleIcon,
   Key01Icon,
-  MoreVerticalIcon,
+  MoreHorizontalIcon,
   Shield01Icon,
   UserBlock01Icon,
   UserCheck01Icon,
@@ -502,7 +502,7 @@ export function UserActions({
             />
           }
         >
-          <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+          <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           {row.is_active ? (

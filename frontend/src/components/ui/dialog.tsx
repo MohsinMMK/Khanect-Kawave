@@ -217,7 +217,9 @@ function DialogTitle({
       data-slot="dialog-title"
       data-variant={variant}
       className={cn(
+        // pe-8 keeps a long title clear of the corner close button.
         "font-heading text-base leading-none font-medium",
+        variant === "default" && "pe-8",
         variant === "workspace" && "text-lg font-medium outline-none",
         className
       )}

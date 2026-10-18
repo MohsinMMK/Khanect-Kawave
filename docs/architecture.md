@@ -110,7 +110,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 ## Data invariants
 
 - QAR money is an exact decimal string at scale 2 with half-away rounding; quantities up to four decimals. No floating-point financial arithmetic.
-- Posted documents and identity/pricing/pack/render snapshots are immutable. Corrections use authorized compensating workflows.
+- Posted documents and identity/pricing/pack/render snapshots are immutable. Corrections use authorized compensating workflows. The one exception is the owner's invoice correction (0084): only the customer, due date, invoice date (inside its posting window, keeping its sequence), customer reference and notes of an untouched posted sale move, inside the transaction that writes an immutable correction row and a new sealed render revision; the issue snapshot, the first render snapshot and their digests never change.
 - Devices use specific identification; quantity stock uses per-location moving weighted average, and final depletion exhausts residual cents.
 - Lot/FEFO identity does not change financial costing. Expired or quarantined stock is not sellable; transit is not available to promise.
 - Customer AR and supplier AP stay distinct, even for a dual-role party.
@@ -119,8 +119,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (72 files, latest `0083_staff_permissions.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0011_shop_access.sql`).
-- **Next free business number: 0084.** Next free control number: 0012.
+- `backend/migrations/` holds business migrations (73 files, latest `0084_owner_invoice_corrections.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0011_shop_access.sql`).
+- **Next free business number: 0085.** Next free control number: 0012.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
 - Reserve a number by adding it to the table below in the same change that adds the SQL. Check `backend/migrations/` first.
@@ -142,5 +142,6 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | 0081 | Invoice terms override, per-line discounts |
 | 0082 | POS held carts |
 | 0083 | Per-person staff permissions: `staff_permission_overrides`, `users.permissions_version` |
+| 0084 | Owner invoice corrections: `document_corrections`, `document_render_revisions`, guarded party, due-date and invoice-date moves on the corrected sale's document, journals, stock cost events, settlements and receivable; `economic_date_window` |
 | Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |

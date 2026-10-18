@@ -27,6 +27,9 @@ const recordPanelVariants = cva("min-w-0", {
       roomy: "p-5",
       row: "px-4 py-3",
       tile: "px-2 py-3 md:px-2 md:py-4",
+      // Board column: no top padding, so a 44px heading row sits on the
+      // same step as the view row above it and the sidebar rows beside it.
+      column: "px-3 pb-3",
     },
     scroll: {
       none: "overflow-hidden",
@@ -54,6 +57,11 @@ const recordPanelVariants = cva("min-w-0", {
       // Pick-one list row driven by data-selected.
       selectable:
         "cursor-pointer transition-colors hover:bg-muted/60 data-[selected=true]:border-primary data-[selected=true]:bg-primary/8",
+      // Board column during a card drag, driven by data-drop (allowed or
+      // refused) and data-over: a dashed primary edge marks where a card can
+      // land, a dashed destructive edge marks a refused column under the card.
+      dropTarget:
+        "transition-colors data-[drop=allowed]:border-dashed data-[drop=allowed]:border-primary/40 data-[drop=allowed]:data-over:border-primary data-[drop=allowed]:data-over:bg-primary/5 data-[drop=refused]:data-over:border-dashed data-[drop=refused]:data-over:border-destructive/50 motion-reduce:transition-none",
     },
     divided: { true: "divide-y divide-border", false: "" },
   },

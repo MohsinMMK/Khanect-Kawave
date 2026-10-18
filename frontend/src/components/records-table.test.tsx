@@ -8,7 +8,7 @@ import {
 } from "@tanstack/react-router"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it, vi } from "vite-plus/test"
 
 import { RecordsTable } from "./records-table"
 
@@ -45,6 +45,77 @@ function renderLinkedTable() {
 }
 
 describe("RecordsTable", () => {
+  it("turns sortable headings into buttons that report their key", async () => {
+    const onSortChange = vi.fn()
+    const columns = [
+      {
+        id: "name",
+        header: "Name",
+        sortKey: "name",
+        cell: (row: { name: string }) => row.name,
+      },
+      { id: "note", header: "Note", cell: () => "" },
+    ]
+    render(
+      <RecordsTable
+        rows={[{ id: "a", name: "First" }]}
+        emptyTitle="None"
+        emptyDescription="Empty"
+        columns={columns}
+        sort={{ key: "name", direction: "asc" }}
+        onSortChange={onSortChange}
+      />
+    )
+    expect(screen.getByRole("columnheader", { name: /Name/ })).toHaveAttribute(
+      "aria-sort",
+      "ascending"
+    )
+    const note = screen.getByRole("columnheader", { name: "Note" })
+    expect(note).not.toHaveAttribute("aria-sort")
+    expect(note.querySelector("button")).toBeNull()
+    // Headings are labels, not records: the header row has no hover fill.
+    expect(note.closest("thead")).toHaveClass("[&_tr]:hover:bg-transparent")
+    await userEvent.click(screen.getByRole("button", { name: "Sort by Name" }))
+    expect(onSortChange).toHaveBeenCalledWith("name")
+  })
+
+  it("draws no lines under the header or between rows when dividers is off", () => {
+    const columns = [
+      { id: "name", header: "Name", cell: (row: { name: string }) => row.name },
+    ]
+    const rows = [
+      { id: "a", name: "First" },
+      { id: "b", name: "Second" },
+    ]
+    const { rerender } = render(
+      <RecordsTable
+        rows={rows}
+        emptyTitle="None"
+        emptyDescription="Empty"
+        columns={columns}
+      />
+    )
+    const first = () =>
+      screen.getByRole("cell", { name: "First" }).closest("tr")
+    const header = () =>
+      screen.getByRole("columnheader", { name: "Name" }).closest("thead")
+    expect(first()).toHaveAttribute("data-variant", "default")
+    expect(header()).toHaveAttribute("data-variant", "default")
+    rerender(
+      <RecordsTable
+        rows={rows}
+        emptyTitle="None"
+        emptyDescription="Empty"
+        columns={columns}
+        dividers={false}
+      />
+    )
+    expect(first()).toHaveAttribute("data-variant", "borderless")
+    expect(first()).toHaveClass("border-0")
+    expect(header()).toHaveAttribute("data-variant", "borderless")
+    expect(header()).toHaveClass("[&_tr]:border-0")
+  })
+
   it("retains edited values and input focus when records reorder and columns change identity", async () => {
     const user = userEvent.setup()
     const records = [
@@ -76,6 +147,42 @@ describe("RecordsTable", () => {
     expect(firstInput).toHaveValue("Edited first")
     expect(firstInput).toHaveFocus()
     expect(screen.getByRole("textbox", { name: "b" })).toHaveValue("Second")
+  })
+
+  it("opens a row on click but not from its own controls, and marks the selected row", async () => {
+    const user = userEvent.setup()
+    const onRowClick = vi.fn()
+    render(
+      <RecordsTable
+        rows={[
+          { id: "a", name: "First" },
+          { id: "b", name: "Second" },
+        ]}
+        emptyTitle="None"
+        emptyDescription="Empty"
+        onRowClick={onRowClick}
+        selectedRowId="b"
+        columns={[
+          { id: "name", header: "Name", cell: (row) => row.name },
+          {
+            id: "action",
+            header: "Action",
+            cell: (row) => <button type="button">Edit {row.name}</button>,
+          },
+        ]}
+      />
+    )
+    await user.click(screen.getByText("First"))
+    expect(onRowClick).toHaveBeenCalledWith({ id: "a", name: "First" })
+    await user.click(screen.getByRole("button", { name: "Edit Second" }))
+    expect(onRowClick).toHaveBeenCalledOnce()
+    expect(screen.getByText("Second").closest("tr")).toHaveAttribute(
+      "data-state",
+      "selected"
+    )
+    expect(screen.getByText("First").closest("tr")).not.toHaveAttribute(
+      "data-state"
+    )
   })
 
   it("navigates with a real Open link from keyboard", async () => {

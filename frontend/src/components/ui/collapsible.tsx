@@ -38,8 +38,10 @@ function CollapsibleTrigger({
       data-slot="collapsible-trigger"
       data-variant={variant}
       className={cn(
+        // A group heading in a register: one 44px row step on a tablet
+        // or desktop, like the records under it; 44px on a phone.
         variant === "register-row" &&
-          "group flex min-h-12 w-full items-center gap-3 bg-muted/60 px-4 text-start transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
+          "group flex min-h-11 w-full items-center gap-3 bg-muted/60 px-4 text-start transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset md:min-h-11",
         variant === "guide-stage" &&
           "flex w-full items-center gap-3 text-start text-sm font-medium",
         variant === "faq" &&

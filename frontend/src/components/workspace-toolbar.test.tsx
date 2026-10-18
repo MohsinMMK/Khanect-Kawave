@@ -2,6 +2,7 @@ import { useState } from "react"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+import { Invoice01Icon } from "@hugeicons/core-free-icons"
 
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -205,6 +206,74 @@ describe("WorkspaceToolbar", () => {
     expect(
       screen.getByRole("button", { name: "Filters" })
     ).not.toHaveTextContent("Filters")
+  })
+
+  it("gives a many-view register its own view row, with actions after Filters on phones", () => {
+    const sortButton = <button type="button" aria-label="Sort and columns" />
+    const { unmount } = render(
+      <Fixture viewRow titleIcon={Invoice01Icon} actions={sortButton} />
+    )
+
+    const header = screen.getByRole("banner")
+    expect(header).toHaveAttribute("data-layout", "view-row")
+    expect(
+      within(header).getByRole("heading", { level: 1, name: "Items" })
+    ).toBeInTheDocument()
+    // More sits beside the title, after its icon, apart from the primary action.
+    const heading = header.querySelector(
+      '[data-slot="workspace-toolbar-title"]'
+    ) as HTMLElement
+    expect(
+      heading.querySelector('[data-slot="workspace-title-icon"]')
+    ).not.toBeNull()
+    expect(
+      within(heading).getByRole("button", { name: "More" })
+    ).toBeInTheDocument()
+    expect(
+      within(heading).queryByRole("button", { name: "Add item" })
+    ).toBeNull()
+    expect(
+      within(header).getByRole("button", { name: "Add item" })
+    ).toBeInTheDocument()
+    expect(within(header).queryByRole("tablist")).toBeNull()
+    const row = document.querySelector(
+      '[data-slot="workspace-toolbar-row"]'
+    ) as HTMLElement
+    expect(
+      within(row).getByRole("tablist", { name: "Items view" })
+    ).toBeInTheDocument()
+    expect(
+      within(row).getByRole("textbox", { name: "Search items" })
+    ).toHaveAttribute("placeholder", "Search")
+    expect(within(row).getByRole("button", { name: "Filters" })).toBeVisible()
+    expect(
+      within(row).getByRole("button", { name: "Sort and columns" })
+    ).toBeInTheDocument()
+    unmount()
+
+    vi.stubGlobal("innerWidth", 390)
+    render(<Fixture viewRow actions={sortButton} />)
+    const phoneHeader = screen.getByRole("banner")
+    expect(phoneHeader).toHaveAttribute("data-layout", "compact")
+    expect(
+      within(phoneHeader).getByRole("button", { name: "Search items" })
+    ).toBeInTheDocument()
+    expect(
+      within(phoneHeader).queryByRole("button", { name: "Sort and columns" })
+    ).toBeNull()
+    expect(
+      within(
+        phoneHeader.querySelector(
+          '[data-slot="workspace-toolbar-title"]'
+        ) as HTMLElement
+      ).getByRole("button", { name: "More" })
+    ).toBeInTheDocument()
+    const phoneRow = document.querySelector(
+      '[data-slot="workspace-toolbar-row"]'
+    ) as HTMLElement
+    expect(
+      within(phoneRow).getByRole("button", { name: "Sort and columns" })
+    ).toBeInTheDocument()
   })
 
   it("omits the second row when a phone page has no view switch or filters", () => {

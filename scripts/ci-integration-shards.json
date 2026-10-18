@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 292.462,
+      "estimated_seconds": 296.962,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -302,12 +302,16 @@
         {
           "name": "live_tests_console::approval_rechecks_the_owner_and_credential_inside_the_transaction",
           "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_invoice_corrections::managed_admin_alone_corrects_posted_invoice",
+          "estimated_seconds": 4.5
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 292.042,
+      "estimated_seconds": 298.042,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -612,6 +616,10 @@
         {
           "name": "live_tests_console::owner_reads_summary_list_and_detail_while_their_own_shop_waits",
           "estimated_seconds": 6.2
+        },
+        {
+          "name": "live_tests_invoice_corrections::legacy_owner_corrects_posted_invoice_with_sealed_revision",
+          "estimated_seconds": 6.0
         }
       ]
     },
@@ -927,7 +935,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 292.744,
+      "estimated_seconds": 298.744,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1236,6 +1244,10 @@
         {
           "name": "live_tests_console::non_owners_and_a_switched_off_console_see_not_found_everywhere",
           "estimated_seconds": 8.4
+        },
+        {
+          "name": "live_tests_invoice_corrections::owner_moves_invoice_date_inside_its_window",
+          "estimated_seconds": 6.0
         }
       ]
     }

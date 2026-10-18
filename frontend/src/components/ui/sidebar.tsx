@@ -159,7 +159,10 @@ function Sidebar({
   ...props
 }: React.ComponentProps<"div"> & {
   side?: "left" | "right"
-  variant?: "sidebar" | "floating" | "inset"
+  /** `frame`: the page sits in a rounded frame (see `SidebarInset`); the
+   * sidebar drops its edge border and its content starts on the frame's
+   * 8px top gutter. */
+  variant?: "sidebar" | "floating" | "inset" | "frame"
   collapsible?: "offcanvas" | "icon" | "none"
   printHidden?: boolean
 }) {
@@ -240,7 +243,9 @@ function Sidebar({
           // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+            : variant === "frame"
+              ? "group-data-[collapsible=icon]:w-(--sidebar-width-icon)"
+              : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
           printHidden && "no-print",
           className
         )}
@@ -249,7 +254,7 @@ function Sidebar({
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
-          className="flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-2xl group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
+          className="flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-2xl group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border group-data-[variant=frame]:py-2"
         >
           {children}
         </div>
@@ -319,6 +324,7 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
 function SidebarInset({
   className,
   variant = "default",
+  children,
   ...props
 }: React.ComponentProps<"div"> & {
   variant?: "default" | "mobile-dock"
@@ -328,21 +334,45 @@ function SidebarInset({
       data-slot="sidebar-inset"
       className={cn(
         "relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ms-0 md:peer-data-[variant=inset]:rounded-2xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-2",
+        // Beside a `frame` sidebar the page keeps the window's scroll and a
+        // fixed overlay draws the frame over it: an 8px gutter in the
+        // sidebar colour on the top, end and bottom with rounded corners,
+        // following the sidebar's width as it collapses.
+        "[--sidebar-frame-start:var(--sidebar-width)] peer-data-[state=collapsed]:[--sidebar-frame-start:var(--sidebar-width-icon)] md:peer-data-[variant=frame]:py-2 md:peer-data-[variant=frame]:pe-2 md:peer-data-[variant=frame]:[&>[data-slot=sidebar-frame]]:block",
         variant === "mobile-dock" && "mobile-dock-content",
         className
       )}
       {...props}
-    />
+    >
+      <div
+        data-slot="sidebar-frame"
+        aria-hidden="true"
+        className="no-print pointer-events-none fixed inset-y-0 start-(--sidebar-frame-start) end-0 z-30 hidden overflow-hidden transition-[inset-inline-start] duration-200 ease-linear"
+      >
+        {/* No hairline: it showed as a grey line along the top and bottom, so the gutter alone draws the edge. */}
+        <div className="absolute inset-y-2 start-0 end-2 rounded-xl shadow-[0_0_0_100vmax_var(--sidebar)]" />
+      </div>
+      {children}
+    </div>
   )
 }
 
-function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
+function SidebarHeader({
+  className,
+  size = "default",
+  ...props
+}: React.ComponentProps<"div"> & {
+  /** `compact`: rows on the rail's step (4px gaps), like a compact group. */
+  size?: "default" | "compact"
+}) {
   return (
     <div
       data-slot="sidebar-header"
       data-sidebar="header"
+      data-size={size}
       className={cn(
         "flex flex-col gap-2 p-2 [--radius:var(--radius-xl)]",
+        size === "compact" && "gap-1 pb-1",
         className
       )}
       {...props}
@@ -387,7 +417,10 @@ function SidebarGroup({
       data-size={size}
       className={cn(
         "relative flex w-full min-w-0 flex-col p-2",
-        size === "compact" && "py-1",
+        // Rows sit on the rail's step (40px rows, 4px gaps), so a heading is
+        // one row tall and the next group starts on the next step.
+        size === "compact" &&
+          "gap-1 pt-0 pb-1 [&>[data-sidebar=group-label]]:h-10 max-md:[&>[data-sidebar=group-label]]:h-11",
         className
       )}
       {...props}
@@ -438,7 +471,7 @@ function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
     <ul
       data-slot="sidebar-menu"
       data-sidebar="menu"
-      className={cn("flex w-full min-w-0 flex-col gap-0.5", className)}
+      className={cn("flex w-full min-w-0 flex-col gap-1", className)}
       {...props}
     />
   )
@@ -456,7 +489,7 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-xl px-3 py-2 text-start text-sm ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pe-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate",
+  "peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-xl px-3 py-2 text-start text-sm ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pe-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:text-sidebar-foreground data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate",
   {
     variants: {
       variant: {
@@ -464,12 +497,16 @@ const sidebarMenuButtonVariants = cva(
         outline:
           "bg-background shadow-[0_0_0_1px_var(--sidebar-border)] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:shadow-[0_0_0_1px_var(--sidebar-accent)]",
       },
+      // Navigation rows are muted until hovered, open or active, so the
+      // current place stands out (owner direction, 18 Oct 2026). The large
+      // account rows keep full contrast.
       size: {
-        default: "h-9 text-sm",
-        sm: "h-8 text-xs",
+        default: "h-10 text-sm text-sidebar-foreground/65 max-md:h-11",
+        sm: "h-8 text-xs text-sidebar-foreground/65",
         lg: "h-14 px-3 text-sm group-data-[collapsible=icon]:p-0!",
-        // Icon-only section buttons in a two-column sidebar's rail.
-        rail: "size-9 justify-center p-0 group-data-[collapsible=icon]:size-9! max-md:size-11 [&_svg]:size-5",
+        // Icon-only section buttons in a two-column sidebar's rail: the same
+        // row height and 16px icons as the panel rows beside them.
+        rail: "size-10 justify-center p-0 text-sidebar-foreground/65 group-data-[collapsible=icon]:size-10! max-md:size-11",
       },
     },
     defaultVariants: {

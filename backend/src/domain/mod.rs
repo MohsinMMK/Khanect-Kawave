@@ -16,6 +16,7 @@ pub mod csv;
 pub mod daily_money;
 pub mod devices;
 pub mod document_activity;
+pub mod document_corrections;
 pub mod document_settings;
 pub mod fulfillment;
 pub mod home_summary;
