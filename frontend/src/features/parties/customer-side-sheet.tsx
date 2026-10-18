@@ -157,12 +157,12 @@ function SheetBody({
   const contact = [party.phone, party.email].filter(Boolean).join(" · ")
 
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-4">
       <header className="flex min-w-0 items-center gap-3">
         <IconTile size="lg" aria-hidden="true" className="text-base">
           {customerInitials(party.display_name)}
         </IconTile>
-        <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <PartyRoleBadges party={party} />
             {figures ? <CustomerBalanceBadge state={figures.balance} /> : null}
@@ -402,7 +402,7 @@ function DetailRow({
   children: ReactNode
 }) {
   return (
-    <div className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-3 py-2.5">
+    <div className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-3 py-3">
       <dt className="text-foreground/70">{label}</dt>
       <dd
         dir="auto"
