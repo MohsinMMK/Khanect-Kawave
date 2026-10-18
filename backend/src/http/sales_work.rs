@@ -10,10 +10,12 @@ use crate::domain::reservations::{
     self, ExtendRequest, ReleaseRequest, ReservationView, ReserveRequest,
 };
 use crate::domain::sales_work::{
-    SalesWorkAccept, SalesWorkCreate, SalesWorkFulfillmentRequest, SalesWorkFulfillmentResult,
-    SalesWorkSummary, SalesWorkTransition, SalesWorkUpdate, SalesWorkView, accept_sales_work,
-    cancel_sales_work, create_sales_work, fulfill_sales_work_authorized, get_sales_work,
-    issue_quotation, list_sales_work, list_sales_work_page, update_sales_work,
+    SalesWorkAccept, SalesWorkCreate, SalesWorkFilter, SalesWorkFulfillmentRequest,
+    SalesWorkFulfillmentResult, SalesWorkSort, SalesWorkSummary, SalesWorkTotals,
+    SalesWorkTransition, SalesWorkUpdate, SalesWorkView, accept_sales_work, cancel_sales_work,
+    create_sales_work, fulfill_sales_work_authorized, get_sales_work, issue_quotation,
+    list_sales_work, list_sales_work_page, list_sales_work_sorted_page, sales_work_totals,
+    update_sales_work,
 };
 use crate::error::AppError;
 
@@ -40,6 +42,9 @@ pub struct SalesWorkPageQuery {
     pub kind: Option<String>,
     pub stage: Option<String>,
     pub cursor: Option<String>,
+    /// `<key>_<asc|desc>`; with `sort` or `offset` the page is offset-paged.
+    pub sort: Option<String>,
+    pub offset: Option<i64>,
     pub limit: Option<i64>,
 }
 
@@ -50,14 +55,63 @@ pub async fn page(
 ) -> Result<Json<crate::domain::sales_work::SalesWorkPage>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
+    let limit = query.limit.unwrap_or(50);
+    if query.sort.is_none() && query.offset.is_none() {
+        return Ok(Json(
+            list_sales_work_page(
+                &__tenant_pool,
+                query.search.as_deref(),
+                query.kind.as_deref(),
+                query.stage.as_deref(),
+                query.cursor.as_deref(),
+                limit,
+            )
+            .await?,
+        ));
+    }
+    if query.cursor.is_some() {
+        return Err(AppError::validation(
+            "The list could not be loaded further. Reload and try again.",
+        ));
+    }
+    let sort = match query.sort.as_deref() {
+        Some(value) => SalesWorkSort::parse(value)?,
+        None => SalesWorkSort::parse("date_desc")?,
+    };
     Ok(Json(
-        list_sales_work_page(
+        list_sales_work_sorted_page(
+            &__tenant_pool,
+            SalesWorkFilter {
+                search: query.search.as_deref(),
+                kind: query.kind.as_deref(),
+                stage: query.stage.as_deref(),
+            },
+            sort,
+            query.offset.unwrap_or(0),
+            limit,
+        )
+        .await?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SalesWorkTotalsQuery {
+    pub search: Option<String>,
+    pub kind: Option<String>,
+}
+
+pub async fn totals(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<SalesWorkTotalsQuery>,
+) -> Result<Json<SalesWorkTotals>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    staff(&user)?;
+    Ok(Json(
+        sales_work_totals(
             &__tenant_pool,
             query.search.as_deref(),
             query.kind.as_deref(),
-            query.stage.as_deref(),
-            query.cursor.as_deref(),
-            query.limit.unwrap_or(50),
         )
         .await?,
     ))

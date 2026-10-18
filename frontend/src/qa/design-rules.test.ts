@@ -87,12 +87,6 @@ const EXCEPTIONS: readonly { file: string; utility: string; reason: string }[] =
         "Video frame and aiming frame match the receipt-code chip radius.",
     },
     {
-      file: "features/quotes/quotes-browser.tsx",
-      utility: "me-9",
-      reason:
-        "Header clears the rows' icon-sm Actions button plus gap-1 (2.25rem).",
-    },
-    {
       file: "features/devices/devices-workspace.tsx",
       utility: "ps-12",
       reason:

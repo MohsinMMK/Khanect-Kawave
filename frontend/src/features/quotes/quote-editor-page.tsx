@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -37,7 +42,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
@@ -118,7 +128,17 @@ const KIND_OPTIONS: { value: SalesWorkKind; label: string }[] = [
   { value: "sales_order", label: "Sales order" },
 ]
 
-const SALES_WORK_PAGES = () => businessQueryKey(["sales-work", "pages"])
+/** Refreshes the Quotes register: its pages and its stage totals. */
+function refreshSalesWorkRegister(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: businessQueryKey(["sales-work", "pages"]),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: businessQueryKey(["sales-work", "summary"]),
+    }),
+  ])
+}
 
 /**
  * One-shot scan focus and any edits made during the first save, handed to
@@ -226,7 +246,7 @@ export function QuoteEditorPage({
         expected_version: expectedVersion,
       })
       queryClient.setQueryData(keys.salesWorkItem(updated.id), updated)
-      void queryClient.invalidateQueries({ queryKey: SALES_WORK_PAGES() })
+      void refreshSalesWorkRegister(queryClient)
       return { version: updated.version }
     },
   })
@@ -244,7 +264,7 @@ export function QuoteEditorPage({
     onSuccess: (item, { body: sent, fromItemSearch }) => {
       createKey.rotate()
       queryClient.setQueryData(keys.salesWorkItem(item.id), item)
-      void queryClient.invalidateQueries({ queryKey: SALES_WORK_PAGES() })
+      void refreshSalesWorkRegister(queryClient)
       const current = latestDraft.current
       createdDraftHandoffs.set(item.id, {
         draft:
@@ -801,6 +821,12 @@ export function QuoteEditorPage({
         />
       ) : null}
       <FieldGroup density="form-compact">
+        <CustomerCombobox
+          value={draft.party_id}
+          onChange={(partyId) => void changeCustomer(partyId)}
+          parties={parties}
+          canAdd={can(user, "party_write")}
+        />
         <Field>
           <FieldLabel htmlFor="quote-kind">Type</FieldLabel>
           <AppSelect
@@ -816,12 +842,6 @@ export function QuoteEditorPage({
             }}
           />
         </Field>
-        <CustomerCombobox
-          value={draft.party_id}
-          onChange={(partyId) => void changeCustomer(partyId)}
-          parties={parties}
-          canAdd={can(user, "party_write")}
-        />
         <div ref={searchRegion} className="contents">
           <ItemSearchField
             autoFocusOnMount={handoff?.focusItemSearch ?? false}
@@ -906,17 +926,21 @@ export function QuoteEditorPage({
         >
           More details
         </CollapsibleTrigger>
-        <CollapsibleContent>
+        <CollapsibleContent className="mt-3">
           <Field>
-            <FieldLabel htmlFor="quote-memo">Memo</FieldLabel>
+            <FieldLabel htmlFor="quote-memo">Internal memo</FieldLabel>
             <Textarea
               id="quote-memo"
+              aria-describedby="quote-memo-description"
               value={draft.memo}
               maxLength={500}
               onChange={(event) =>
                 commit({ ...draft, memo: event.target.value }, false)
               }
             />
+            <FieldDescription id="quote-memo-description">
+              For staff only. Never printed or sent to the customer.
+            </FieldDescription>
           </Field>
         </CollapsibleContent>
       </Collapsible>
@@ -1069,9 +1093,7 @@ export function QuoteEditorPage({
             onChanged={async () => {
               const latest = await fetchSalesWorkItem(conflictWork.id)
               queryClient.setQueryData(keys.salesWorkItem(latest.id), latest)
-              await queryClient.invalidateQueries({
-                queryKey: SALES_WORK_PAGES(),
-              })
+              await refreshSalesWorkRegister(queryClient)
               if (work?.status === "draft" && latest.status !== "draft") {
                 setLeaving(true)
                 void navigate({

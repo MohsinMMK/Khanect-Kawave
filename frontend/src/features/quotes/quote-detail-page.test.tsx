@@ -982,6 +982,46 @@ describe("Quote record page", () => {
       expect(screen.getByRole("button", { name: "Reload" })).toBeEnabled()
     })
 
+    it("marks a lapsed pending quote Expired and lists its details", async () => {
+      authMock.user = detailedUser
+      const item = plannedSale()
+      item.created_at = "2026-09-20T08:00:00Z"
+      item.memo = "Call before delivery"
+      stubRecord(item, (url) =>
+        url.endsWith("/quote-revision")
+          ? json({ ...revision(), expires_at: "2026-10-02T20:00:00Z" })
+          : url.includes("/deliveries")
+            ? json([])
+            : null
+      )
+      renderQuotes("/quotes/work-1")
+      const summary = await screen.findByRole("region", {
+        name: "Quote summary",
+      })
+      expect(await within(summary).findByText("Expired")).toBeInTheDocument()
+      const details = screen
+        .getByText("Created", { selector: "dt" })
+        .closest("dl") as HTMLElement
+      for (const label of [
+        "Customer",
+        "Type",
+        "Created",
+        "Valid until",
+        "Customer reference",
+        "Terms",
+        "Last change",
+      ])
+        expect(
+          within(details).getByText(label, { selector: "dt" })
+        ).toBeInTheDocument()
+      expect(within(details).getByText("20 Sept 2026")).toBeInTheDocument()
+      // The staff memo shows on the record, never on the customer's paper.
+      expect(
+        screen.getByRole("heading", { name: "Internal memo" })
+      ).toBeInTheDocument()
+      expect(screen.getByText("Call before delivery")).toBeInTheDocument()
+    })
+
     it("leads the summary with status, total, next action and delivery state", async () => {
       authMock.user = detailedUser
       stubRecord(plannedSale(), (url) =>
@@ -1086,7 +1126,7 @@ describe("Quote record current status and plain facts", () => {
     expect(screen.queryByText("Quote sent")).not.toBeInTheDocument()
   })
 
-  it("shows an updated Qatar time and unpadded device quantities", async () => {
+  it("shows the last change in Qatar time and unpadded device quantities", async () => {
     const item = plannedSale()
     item.updated_at = "2026-10-09T22:32:29Z"
     item.lines[0] = {
@@ -1098,7 +1138,9 @@ describe("Quote record current status and plain facts", () => {
     stubRecord(item)
     renderQuotes("/quotes/work-1")
     await screen.findByRole("heading", { name: "QT-000001" })
-    expect(screen.getByText("Updated", { selector: "dt" })).toBeInTheDocument()
+    expect(
+      screen.getByText("Last change", { selector: "dt" })
+    ).toBeInTheDocument()
     expect(screen.getByText("10 Oct 2026, 01:32")).toBeInTheDocument()
     expect(
       screen.queryByText("Version", { selector: "dt" })

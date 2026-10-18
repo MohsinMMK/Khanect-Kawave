@@ -81,6 +81,8 @@ export const keys = {
   },
   salesWorkPages: (filter: string) =>
     businessQueryKey(["sales-work", "pages", filter] as const),
+  salesWorkSummary: (filter: string) =>
+    businessQueryKey(["sales-work", "summary", filter] as const),
   salesWorkItem: (id: string) => businessQueryKey(["sales-work", id] as const),
   /** Every invoice draft register page (prefix for invalidation). */
   get invoiceDraftPages() {

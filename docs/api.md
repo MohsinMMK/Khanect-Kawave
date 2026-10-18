@@ -540,7 +540,8 @@ Kinds: `held_cart`, `quotation`, `sales_order`. Staff unless noted.
 | Method | Route | Request → response |
 | --- | --- | --- |
 | GET | `/api/sales-work` | Legacy list, capped at 200 |
-| GET | `/api/sales-work/page?search=&kind=&stage=&cursor=&limit=` | `{items, next_cursor}`, newest update first; default 50, max 200; each summary has nullable `quote_state` of the current frozen revision |
+| GET | `/api/sales-work/page?search=&kind=&stage=&cursor=&limit=&sort=&offset=` | `{items, next_cursor, has_more}`; default 50, max 200; each summary has nullable `quote_state` of the current frozen revision. `stage` is a status (`draft`, `issued`, `accepted`, `partially_fulfilled`, `fulfilled`, `cancelled`) or `closed` (fulfilled or cancelled), `declined` (sent, current revision declined) or `expired` (sent, still pending, validity ended). Without `sort` and `offset`, newest update first paged by `next_cursor`. With either, offset paging: `sort=<date\|expires\|total\|customer\|number>_<asc\|desc>` (default `date_desc`, last change; `number` orders QT-9 before QT-10; ties by newest update), `offset` from 0, `has_more` says another page exists and `next_cursor` is null; a `cursor` sent with `sort` or `offset` is a validation error |
+| GET | `/api/sales-work/summary?search=&kind=` | Staff; `SalesWorkTotals`: `{count, total}` buckets for `draft`, `issued`, `accepted`, `partially_fulfilled`, `fulfilled`, `cancelled`, plus `declined`, `expiring_soon` (sent, pending, validity ends within seven days) and `expired`, which are also counted in `issued` |
 | POST | `/api/sales-work` | `{idempotency_key, kind, party_id?, memo?, warranty_policy_id?, lines}` → 201 `SalesWorkView` |
 | GET | `/api/sales-work/{id}` | `SalesWorkView` with `keep_preview`, `refresh_preview`, `revalidation_token`, `refresh_revalidation_token` |
 | PUT | `/api/sales-work/{id}` | `{expected_version, kind, party_id?, memo?, warranty_policy_id?, lines}` |

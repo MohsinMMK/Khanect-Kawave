@@ -476,6 +476,7 @@ export type SalesWorkSummary = {
   party_name: string | null
   total: string
   line_count: number
+  created_at: string
   updated_at: string
   /**
    * State of the current frozen quotation revision, or null when none is
@@ -488,11 +489,55 @@ export type SalesWorkSummary = {
     | "cancelled"
     | "declined"
     | null
+  /** Validity end of the current frozen quotation revision, if any. */
+  expires_at: string | null
 }
 
 export type SalesWorkPage = {
   items: SalesWorkSummary[]
+  /** Cursor paging only; null for sorted (offset) pages. */
   next_cursor: string | null
+  has_more: boolean
+}
+
+/** Server order keys for `/api/sales-work/page` (`sort=<key>_<asc|desc>`). */
+export type SalesWorkSortKey =
+  | "date"
+  | "expires"
+  | "total"
+  | "customer"
+  | "number"
+
+export type SalesWorkSort = `${SalesWorkSortKey}_${"asc" | "desc"}`
+
+/** Server stage filter for `/api/sales-work/page`. */
+export type SalesWorkStage =
+  | "draft"
+  | "issued"
+  | "accepted"
+  | "partially_fulfilled"
+  | "fulfilled"
+  | "cancelled"
+  | "closed"
+  | "declined"
+  | "expired"
+
+export type SalesWorkBucket = { count: number; total: string }
+
+/**
+ * `/api/sales-work/summary`: counts and totals per stage for one search and
+ * type. Declined, expiring and expired sent quotes are also in `issued`.
+ */
+export type SalesWorkTotals = {
+  draft: SalesWorkBucket
+  issued: SalesWorkBucket
+  accepted: SalesWorkBucket
+  partially_fulfilled: SalesWorkBucket
+  fulfilled: SalesWorkBucket
+  cancelled: SalesWorkBucket
+  declined: SalesWorkBucket
+  expiring_soon: SalesWorkBucket
+  expired: SalesWorkBucket
 }
 
 export type SalesWorkItem = {

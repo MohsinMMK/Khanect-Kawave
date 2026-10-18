@@ -44,13 +44,16 @@ export function PaymentStatusBadge({
 export function QuoteStatusBadge({
   status,
   revisionState,
+  expired,
 }: {
   status: SalesWorkStatus
   revisionState?: QuoteRevisionState | null
+  /** Shows Expired for a sent quote past its validity date. */
+  expired?: boolean
 }) {
   return (
     <StatusPresentationBadge
-      presentation={quoteStatusPresentation(status, revisionState)}
+      presentation={quoteStatusPresentation(status, revisionState, expired)}
     />
   )
 }
