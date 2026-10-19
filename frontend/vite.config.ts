@@ -1,7 +1,6 @@
 import path from "path"
 import tailwindcss from "@tailwindcss/vite"
-import react, { reactCompilerPreset } from "@vitejs/plugin-react"
-import babel from "@rolldown/plugin-babel"
+import react from "@vitejs/plugin-react"
 import { tanstackRouter } from "@tanstack/router-plugin/vite"
 import { defineConfig } from "vite-plus"
 
@@ -283,9 +282,6 @@ export default defineConfig({
       autoCodeSplitting: true,
     }),
     react(),
-    babel({
-      presets: [reactCompilerPreset({ compilationMode: "annotation" })],
-    }),
     tailwindcss(),
   ],
   build: {

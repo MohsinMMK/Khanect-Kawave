@@ -2,6 +2,7 @@ import { StepSheetCloseContext } from "@/hooks/use-step-sheet-close"
 import { TaskActionBarContainedContext } from "@/components/task-action-bar-context"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useFitLabels } from "@/hooks/use-fit-labels"
+import { useToastClearanceRegion } from "@/components/toast-clearance"
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
@@ -202,6 +203,14 @@ export function FormSheet({
   const [headerRowElement, setHeaderRowElement] =
     useState<HTMLDivElement | null>(null)
   useFitLabels(headerRowElement)
+  // Toasts start below an open sheet's header and header row.
+  const [headerElement, setHeaderElement] = useState<HTMLDivElement | null>(
+    null
+  )
+  useToastClearanceRegion(
+    open && !(isMobile && hideMobileHeader) ? headerElement : null
+  )
+  useToastClearanceRegion(open ? headerRowElement : null)
   const [priorSheetFocus, setPriorSheetFocus] = useState<HTMLElement | null>(
     null
   )
@@ -264,6 +273,7 @@ export function FormSheet({
   const body = (
     <>
       <Header
+        ref={setHeaderElement}
         data-layout={record ? "record" : undefined}
         className={
           isMobile && hideMobileHeader

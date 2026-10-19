@@ -41,7 +41,11 @@ import type {
 
 import { CommandPalette } from "./command-palette"
 import { CommandPaletteMount } from "./command-palette-mount"
-import { requestPaletteOpen } from "./palette-bus"
+import {
+  holdShortcutKey,
+  requestPaletteOpen,
+  takeHeldShortcutKeys,
+} from "./palette-bus"
 import { endKeySequence } from "./sequence-guard"
 
 const FULL_CAPABILITIES: RetailCapabilities = {
@@ -553,6 +557,67 @@ describe("key sequences", () => {
     } finally {
       page.remove()
     }
+  })
+})
+
+describe("keys pressed while the palette loads", () => {
+  /** Presses keys with only the mount's hold listener on the window. */
+  function pressBeforeLoad(keys: Array<{ key: string; code: string }>) {
+    window.addEventListener("keydown", holdShortcutKey)
+    try {
+      for (const key of keys) pressKey(key)
+    } finally {
+      window.removeEventListener("keydown", holdShortcutKey)
+    }
+  }
+
+  it("replays g + letter once the palette arrives", async () => {
+    pressBeforeLoad([
+      { key: "g", code: "KeyG" },
+      { key: "i", code: "KeyI" },
+    ])
+    const { router } = await renderPalette({ role: "owner", path: "/reports" })
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/invoices")
+    )
+  })
+
+  it("replays / into the page search once the palette arrives", async () => {
+    const page = document.createElement("main")
+    page.innerHTML =
+      '<div data-slot="input-group"><input aria-label="Page search" /></div>'
+    document.body.appendChild(page)
+    try {
+      pressBeforeLoad([{ key: "/", code: "Slash" }])
+      await renderPalette({ path: "/invoices" })
+      await waitFor(() =>
+        expect(
+          screen.getByRole("textbox", { name: "Page search" })
+        ).toHaveFocus()
+      )
+    } finally {
+      page.remove()
+    }
+  })
+
+  it("skips typing in fields, stale presses and presses after it listens", async () => {
+    const field = document.createElement("input")
+    document.body.appendChild(field)
+    try {
+      field.focus()
+      pressBeforeLoad([{ key: "g", code: "KeyG" }])
+      expect(takeHeldShortcutKeys()).toEqual([])
+    } finally {
+      field.remove()
+    }
+
+    pressBeforeLoad([{ key: "/", code: "Slash" }])
+    expect(takeHeldShortcutKeys(Date.now() + 5_000)).toEqual([])
+    endKeySequence()
+
+    await renderPalette()
+    pressBeforeLoad([{ key: "g", code: "KeyG" }])
+    expect(takeHeldShortcutKeys()).toEqual([])
   })
 })
 

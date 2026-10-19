@@ -1,5 +1,4 @@
 import { useState } from "react"
-import { useForm } from "@tanstack/react-form"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -10,6 +9,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { requiredTrimmed, toFieldErrors } from "@/components/form-utils"
 import { SectionTitle } from "@/components/workspace-heading"
 
 type CheckFormValues = {
@@ -21,35 +21,59 @@ type SubmittedPreview = CheckFormValues & {
   persisted: false
 }
 
-function requiredTrimmed(value: string, label: string) {
-  if (!value.trim()) {
-    return `${label} is required`
-  }
-  return undefined
+type CheckFormErrors = Partial<Record<keyof CheckFormValues, string>>
+
+const FIELD_LABELS: Record<keyof CheckFormValues, string> = {
+  sku: "Item code",
+  name: "Name",
 }
 
-function toFieldErrors(errors: unknown[]) {
-  return errors.map((error) =>
-    typeof error === "string" ? { message: error } : undefined
-  )
+/** The check run while typing: only that the field is filled. */
+function changeError(field: keyof CheckFormValues, value: string) {
+  return requiredTrimmed(value, FIELD_LABELS[field])
+}
+
+/** The full check run on submit. */
+function submitError(field: keyof CheckFormValues, value: string) {
+  const required = changeError(field, value)
+  if (required) {
+    return required
+  }
+  if (field === "sku" && /\s/.test(value.trim())) {
+    return "Item code cannot contain spaces"
+  }
+  if (field === "name" && value.trim().length < 2) {
+    return "Name must be at least 2 characters"
+  }
+  return undefined
 }
 
 export function CheckForm() {
   const [lastSubmit, setLastSubmit] = useState<SubmittedPreview | null>(null)
 
-  const form = useForm({
-    defaultValues: {
-      sku: "",
-      name: "",
-    } satisfies CheckFormValues,
-    onSubmit: async ({ value }) => {
-      setLastSubmit({
-        sku: value.sku.trim(),
-        name: value.name.trim(),
-        persisted: false,
-      })
-    },
-  })
+  const [values, setValues] = useState<CheckFormValues>({ sku: "", name: "" })
+  const [errors, setErrors] = useState<CheckFormErrors>({})
+
+  function change(field: keyof CheckFormValues, value: string) {
+    setValues((current) => ({ ...current, [field]: value }))
+    setErrors((current) => ({ ...current, [field]: changeError(field, value) }))
+  }
+
+  function submit() {
+    const nextErrors: CheckFormErrors = {
+      sku: submitError("sku", values.sku),
+      name: submitError("name", values.name),
+    }
+    setErrors(nextErrors)
+    if (nextErrors.sku || nextErrors.name) {
+      return
+    }
+    setLastSubmit({
+      sku: values.sku.trim(),
+      name: values.name.trim(),
+      persisted: false,
+    })
+  }
 
   return (
     <section
@@ -68,83 +92,41 @@ export function CheckForm() {
         onSubmit={(event) => {
           event.preventDefault()
           event.stopPropagation()
-          void form.handleSubmit()
+          submit()
         }}
       >
         <FieldGroup>
-          <form.Field
-            name="sku"
-            validators={{
-              onChange: ({ value }) => requiredTrimmed(value, "Item code"),
-              onSubmit: ({ value }) => {
-                const required = requiredTrimmed(value, "Item code")
-                if (required) {
-                  return required
-                }
-                if (/\s/.test(value.trim())) {
-                  return "Item code cannot contain spaces"
-                }
-                return undefined
-              },
-            }}
-          >
-            {(field) => {
-              const invalid = field.state.meta.errors.length > 0
-              return (
-                <Field data-invalid={invalid || undefined}>
-                  <FieldLabel htmlFor={field.name}>Item code</FieldLabel>
-                  <Input
-                    id={field.name}
-                    name={field.name}
-                    value={field.state.value}
-                    aria-invalid={invalid}
-                    autoComplete="off"
-                    onBlur={field.handleBlur}
-                    onChange={(event) => field.handleChange(event.target.value)}
-                  />
-                  <FieldDescription>
-                    Demo identifier only. Not a product record.
-                  </FieldDescription>
-                  <FieldError errors={toFieldErrors(field.state.meta.errors)} />
-                </Field>
-              )
-            }}
-          </form.Field>
-          <form.Field
-            name="name"
-            validators={{
-              onChange: ({ value }) => requiredTrimmed(value, "Name"),
-              onSubmit: ({ value }) => {
-                const required = requiredTrimmed(value, "Name")
-                if (required) {
-                  return required
-                }
-                if (value.trim().length < 2) {
-                  return "Name must be at least 2 characters"
-                }
-                return undefined
-              },
-            }}
-          >
-            {(field) => {
-              const invalid = field.state.meta.errors.length > 0
-              return (
-                <Field data-invalid={invalid || undefined}>
-                  <FieldLabel htmlFor={field.name}>Name</FieldLabel>
-                  <Input
-                    id={field.name}
-                    name={field.name}
-                    value={field.state.value}
-                    aria-invalid={invalid}
-                    autoComplete="off"
-                    onBlur={field.handleBlur}
-                    onChange={(event) => field.handleChange(event.target.value)}
-                  />
-                  <FieldError errors={toFieldErrors(field.state.meta.errors)} />
-                </Field>
-              )
-            }}
-          </form.Field>
+          <Field data-invalid={errors.sku ? true : undefined}>
+            <FieldLabel htmlFor="sku">Item code</FieldLabel>
+            <Input
+              id="sku"
+              name="sku"
+              value={values.sku}
+              aria-invalid={Boolean(errors.sku)}
+              autoComplete="off"
+              onChange={(event) => change("sku", event.target.value)}
+            />
+            <FieldDescription>
+              Demo identifier only. Not a product record.
+            </FieldDescription>
+            <FieldError
+              errors={toFieldErrors(errors.sku ? [errors.sku] : [])}
+            />
+          </Field>
+          <Field data-invalid={errors.name ? true : undefined}>
+            <FieldLabel htmlFor="name">Name</FieldLabel>
+            <Input
+              id="name"
+              name="name"
+              value={values.name}
+              aria-invalid={Boolean(errors.name)}
+              autoComplete="off"
+              onChange={(event) => change("name", event.target.value)}
+            />
+            <FieldError
+              errors={toFieldErrors(errors.name ? [errors.name] : [])}
+            />
+          </Field>
           <Button type="submit">Validate locally</Button>
         </FieldGroup>
       </form>

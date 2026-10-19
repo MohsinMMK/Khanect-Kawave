@@ -132,6 +132,8 @@ export const settingsShopEn = {
   "settings.locations.back": "Back",
   "settings.locations.added": "Location added",
   "settings.locations.done": "Done",
+  "settings.locations.edit": "Edit",
+  "settings.locations.editLabel": "Edit {name}",
   "settings.locations.nameLabel": "Location name",
   "settings.locations.codeLabel": "Location code",
   "settings.locations.codeHelp":

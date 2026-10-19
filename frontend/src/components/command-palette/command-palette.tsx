@@ -45,7 +45,11 @@ import type {
   SalesWorkSummary,
 } from "@/lib/types"
 import { blockRetainedPosting } from "./retained-posting-guard"
-import { subscribePaletteOpen } from "./palette-bus"
+import {
+  inEditableField,
+  subscribePaletteOpen,
+  takeHeldShortcutKeys,
+} from "./palette-bus"
 import {
   GO_TARGETS,
   canGoTo,
@@ -80,16 +84,14 @@ function phoneSnapshot(): boolean {
 }
 const desktopSnapshot = () => false
 
-const EDITABLE_TARGET =
-  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]'
 const OPEN_OVERLAY =
   '[role="dialog"][data-open], [role="alertdialog"][data-open]'
 
-function inEditableField(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement && Boolean(target.closest(EDITABLE_TARGET))
-  )
-}
+/** The parts of a key press the `g` + letter and `/` shortcuts read. */
+type ShortcutKeyPress = Pick<
+  KeyboardEvent,
+  "code" | "key" | "shiftKey" | "target" | "preventDefault"
+>
 
 function overlayOpen(): boolean {
   return Boolean(document.querySelector(OPEN_OVERLAY))
@@ -249,18 +251,7 @@ export function CommandPalette({
   // to the document editors: theirs runs first and sets defaultPrevented,
   // and editor paths are skipped outright.
   useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.keyCode === 229 ||
-        event.repeat
-      )
-        return
-      if (event.metaKey || event.ctrlKey || event.altKey) {
-        endKeySequence()
-        return
-      }
+    function handleShortcutKey(event: ShortcutKeyPress) {
       if (event.code === "KeyG" && !event.shiftKey) {
         if (open || overlayOpen()) return
         if (inEditableField(event.target)) return
@@ -307,6 +298,24 @@ export function CommandPalette({
           searchButton.click()
         }
       }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.repeat
+      )
+        return
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        endKeySequence()
+        return
+      }
+      handleShortcutKey(event)
+    }
+    // Presses the mount held while this code loaded replay once, in order.
+    for (const press of takeHeldShortcutKeys()) {
+      handleShortcutKey({ ...press, preventDefault: () => undefined })
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)

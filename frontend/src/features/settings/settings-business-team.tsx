@@ -54,6 +54,7 @@ import { sessionRuntime } from "@/lib/session-runtime"
 import type { StepUpProof } from "@/lib/google-sign-in"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { isRecord } from "@/lib/utils"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
 import { stepUpFailure, stepUpProof, useConfirmsWithGoogle } from "./step-up"
 import { GoogleStepUpNote } from "./google-step-up-note"
@@ -119,9 +120,6 @@ const memberStatusVariants: Record<
 
 const idleTask: TeamTaskState = { dirty: false, locked: false }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value))
-}
 function validVersion(value: unknown): value is number {
   return (
     typeof value === "number" &&
@@ -139,7 +137,7 @@ function validIdentity(value: unknown): value is string {
 }
 function validMember(value: unknown): value is BusinessMember {
   return (
-    record(value) &&
+    isRecord(value) &&
     validIdentity(value.identity_id) &&
     typeof value.email === "string" &&
     typeof value.display_name === "string" &&
@@ -150,7 +148,7 @@ function validMember(value: unknown): value is BusinessMember {
 }
 function validInvitation(value: unknown): value is BusinessInvitation {
   return (
-    record(value) &&
+    isRecord(value) &&
     validIdentity(value.invitation_id) &&
     typeof value.email === "string" &&
     roles.includes(value.role as BusinessRole) &&
@@ -858,7 +856,7 @@ function TeamChangeSheet({
       const fresh = await reload()
       if (!isCurrent()) return
       if (
-        !record(fresh) ||
+        !isRecord(fresh) ||
         !Array.isArray(fresh.members) ||
         !Array.isArray(fresh.invitations)
       )

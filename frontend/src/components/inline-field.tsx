@@ -64,8 +64,9 @@ const CODE_INPUT_PROPS = {
 } as const
 
 /**
- * A detail that turns into its field with one click: Save (or Enter) keeps
- * it, Cancel (or Escape) puts the value back. Without edit rights it is
+ * A detail that turns into its field with one click: Save (or Enter;
+ * ⌘/Ctrl+Enter in a multiline field) keeps it, Cancel (or Escape) puts the
+ * value back. Without edit rights it is
  * plain text.
  */
 export function InlineField({
@@ -173,8 +174,20 @@ export function InlineField({
 
   // Escape anywhere in the form (the field, Save, Cancel, Remove) leaves the
   // field without closing the sheet around it. While a save or remove is in
-  // flight it waits, so the result (or its error) still shows.
+  // flight it waits, so the result (or its error) still shows. In a
+  // multiline field Enter adds a line, so ⌘/Ctrl+Enter saves instead.
   function onKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (
+      event.key === "Enter" &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.nativeEvent.isComposing &&
+      event.target instanceof HTMLTextAreaElement
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      event.currentTarget.requestSubmit()
+      return
+    }
     if (event.key !== "Escape") return
     event.preventDefault()
     event.stopPropagation()
@@ -226,6 +239,7 @@ export function InlineField({
               {editor.kind === "multiline" ? (
                 <Textarea
                   {...fieldProps}
+                  aria-keyshortcuts="Meta+Enter Control+Enter"
                   dir="auto"
                   value={draft}
                   maxLength={editor.maxLength}

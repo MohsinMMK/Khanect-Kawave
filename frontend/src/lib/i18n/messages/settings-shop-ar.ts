@@ -131,6 +131,8 @@ export const settingsShopAr: Record<keyof typeof settingsShopEn, string> = {
   "settings.locations.back": "رجوع",
   "settings.locations.added": "تمت إضافة الموقع",
   "settings.locations.done": "تم",
+  "settings.locations.edit": "تعديل",
+  "settings.locations.editLabel": "تعديل {name}",
   "settings.locations.nameLabel": "اسم الموقع",
   "settings.locations.codeLabel": "رمز الموقع",
   "settings.locations.codeHelp": "رمز قصير من 2 إلى 24 حرفًا، مثل DOHA-2.",

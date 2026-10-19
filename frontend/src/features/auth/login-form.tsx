@@ -1,5 +1,4 @@
 import { useState } from "react"
-import { useForm } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 
@@ -24,6 +23,11 @@ import {
   type GoogleResultCode,
 } from "@/lib/google-sign-in"
 import { ApiRequestError } from "@/lib/http"
+
+type LoginErrors = {
+  username?: string
+  password?: string
+}
 
 type ServerError = {
   title: string
@@ -58,54 +62,69 @@ export function LoginForm({
     }
   }
 
-  const form = useForm({
-    defaultValues: {
-      username: "",
-      password: "",
-    },
-    onSubmit: async ({ value }) => {
-      setServerError(null)
-      try {
-        const user = await login(value.username.trim(), value.password)
-        const setup =
-          user.role === "owner" &&
-          user.onboarding?.managed &&
-          !user.onboarding.complete
-        // Replace so browser Back from setup step 1 does not return to
-        // /login, which would send a signed-in owner through Home and back
-        // into setup.
-        await navigate({
-          to: setup ? "/onboarding" : "/",
-          replace: setup,
-        })
-      } catch (error) {
-        if (error instanceof ApiRequestError && error.status === 401) {
-          setServerError({
-            title: "Sign-in failed",
-            message: "Invalid username or password.",
-            retryable: false,
-          })
-          return
-        }
-        if (error instanceof ApiRequestError && error.status === 429) {
-          // The sign-in limit; an immediate retry would be refused again.
-          setServerError({
-            title: "Sign-in paused",
-            message:
-              "Too many sign-in attempts. Wait a few minutes and try again.",
-            retryable: false,
-          })
-          return
-        }
+  const [username, setUsername] = useState("")
+  const [password, setPassword] = useState("")
+  const [errors, setErrors] = useState<LoginErrors>({})
+  const [pending, setPending] = useState(false)
+
+  async function submit() {
+    if (pending) return
+    const nextErrors: LoginErrors = {
+      username: requiredTrimmed(username, "Email or username"),
+      password: requiredTrimmed(password, "Password"),
+    }
+    setErrors(nextErrors)
+    if (nextErrors.username || nextErrors.password) return
+    setPending(true)
+    try {
+      await signIn(username, password)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function signIn(usernameValue: string, passwordValue: string) {
+    setServerError(null)
+    try {
+      const user = await login(usernameValue.trim(), passwordValue)
+      const setup =
+        user.role === "owner" &&
+        user.onboarding?.managed &&
+        !user.onboarding.complete
+      // Replace so browser Back from setup step 1 does not return to
+      // /login, which would send a signed-in owner through Home and back
+      // into setup.
+      await navigate({
+        to: setup ? "/onboarding" : "/",
+        replace: setup,
+      })
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) {
         setServerError({
-          title: "Service unavailable",
-          message:
-            "We couldn’t reach the sign-in service. Check your connection and try again.",
-          retryable: true,
+          title: "Sign-in failed",
+          message: "Invalid username or password.",
+          retryable: false,
         })
+        return
       }
-    },
-  })
+      if (error instanceof ApiRequestError && error.status === 429) {
+        // The sign-in limit; an immediate retry would be refused again.
+        setServerError({
+          title: "Sign-in paused",
+          message:
+            "Too many sign-in attempts. Wait a few minutes and try again.",
+          retryable: false,
+        })
+        return
+      }
+      setServerError({
+        title: "Service unavailable",
+        message:
+          "We couldn’t reach the sign-in service. Check your connection and try again.",
+        retryable: true,
+      })
+    }
+  }
 
   return (
     <form
@@ -113,7 +132,7 @@ export function LoginForm({
       onSubmit={(event) => {
         event.preventDefault()
         event.stopPropagation()
-        void form.handleSubmit()
+        void submit()
       }}
     >
       {serverError ? (
@@ -125,7 +144,7 @@ export function LoginForm({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => void form.handleSubmit()}
+                onClick={() => void submit()}
               >
                 Try again
               </Button>
@@ -134,94 +153,65 @@ export function LoginForm({
         </Alert>
       ) : null}
       <FieldGroup density="form-compact">
-        <form.Field
-          name="username"
-          validators={{
-            onSubmit: ({ value }) =>
-              requiredTrimmed(value, "Email or username"),
-          }}
-        >
-          {(field) => {
-            const invalid = field.state.meta.errors.length > 0
-            return (
-              <Field data-invalid={invalid || undefined}>
-                <div className="flex min-h-6 items-center gap-2">
-                  <FieldLabel htmlFor={field.name}>
-                    Email or username
-                  </FieldLabel>
-                  <AccountHelp label="About email or username">
-                    Use your verified account email or the username supplied by
-                    your shop owner. For access or a password reset, contact
-                    your owner.
-                  </AccountHelp>
-                  <span id="username-hint" className="sr-only">
-                    Use your verified account email or the username supplied by
-                    your shop owner. For access or a password reset, contact
-                    your owner.
-                  </span>
-                </div>
-                <Input
-                  fieldSize="lg"
-                  id={field.name}
-                  name={field.name}
-                  autoComplete="username"
-                  value={field.state.value}
-                  aria-invalid={invalid}
-                  aria-describedby={
-                    invalid ? "username-hint username-error" : "username-hint"
-                  }
-                  onBlur={field.handleBlur}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                />
-                <FieldError
-                  id="username-error"
-                  errors={toFieldErrors(field.state.meta.errors)}
-                />
-              </Field>
-            )
-          }}
-        </form.Field>
-        <form.Field
-          name="password"
-          validators={{
-            onSubmit: ({ value }) => requiredTrimmed(value, "Password"),
-          }}
-        >
-          {(field) => {
-            const invalid = field.state.meta.errors.length > 0
-            return (
-              <Field data-invalid={invalid || undefined}>
-                <div className="flex min-h-6 items-center gap-2">
-                  <FieldLabel htmlFor={field.name}>Password</FieldLabel>
-                </div>
-                <AccountPasswordInput
-                  fieldSize="lg"
-                  id={field.name}
-                  name={field.name}
-                  visible={showPassword}
-                  onVisibilityChange={setShowPassword}
-                  autoComplete="current-password"
-                  value={field.state.value}
-                  aria-invalid={invalid}
-                  aria-describedby={invalid ? "password-error" : undefined}
-                  onBlur={field.handleBlur}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                />
-                <FieldError
-                  id="password-error"
-                  errors={toFieldErrors(field.state.meta.errors)}
-                />
-              </Field>
-            )
-          }}
-        </form.Field>
-        <form.Subscribe selector={(state) => state.isSubmitting}>
-          {(pending) => (
-            <Button type="submit" size="account-submit" disabled={pending}>
-              {pending ? "Signing in…" : "Sign in"}
-            </Button>
-          )}
-        </form.Subscribe>
+        <Field data-invalid={errors.username ? true : undefined}>
+          <div className="flex min-h-6 items-center gap-2">
+            <FieldLabel htmlFor="username">Email or username</FieldLabel>
+            <AccountHelp label="About email or username">
+              Use your verified account email or the username supplied by your
+              shop owner. For access or a password reset, contact your owner.
+            </AccountHelp>
+            <span id="username-hint" className="sr-only">
+              Use your verified account email or the username supplied by your
+              shop owner. For access or a password reset, contact your owner.
+            </span>
+          </div>
+          <Input
+            fieldSize="lg"
+            id="username"
+            name="username"
+            autoComplete="username"
+            value={username}
+            aria-invalid={Boolean(errors.username)}
+            aria-describedby={
+              errors.username ? "username-hint username-error" : "username-hint"
+            }
+            onChange={(event) => {
+              setUsername(event.target.value)
+              setErrors((current) => ({ ...current, username: undefined }))
+            }}
+          />
+          <FieldError
+            id="username-error"
+            errors={toFieldErrors(errors.username ? [errors.username] : [])}
+          />
+        </Field>
+        <Field data-invalid={errors.password ? true : undefined}>
+          <div className="flex min-h-6 items-center gap-2">
+            <FieldLabel htmlFor="password">Password</FieldLabel>
+          </div>
+          <AccountPasswordInput
+            fieldSize="lg"
+            id="password"
+            name="password"
+            visible={showPassword}
+            onVisibilityChange={setShowPassword}
+            autoComplete="current-password"
+            value={password}
+            aria-invalid={Boolean(errors.password)}
+            aria-describedby={errors.password ? "password-error" : undefined}
+            onChange={(event) => {
+              setPassword(event.target.value)
+              setErrors((current) => ({ ...current, password: undefined }))
+            }}
+          />
+          <FieldError
+            id="password-error"
+            errors={toFieldErrors(errors.password ? [errors.password] : [])}
+          />
+        </Field>
+        <Button type="submit" size="account-submit" disabled={pending}>
+          {pending ? "Signing in…" : "Sign in"}
+        </Button>
         {status.data?.google_sign_in ? (
           <>
             <SignInDivider />

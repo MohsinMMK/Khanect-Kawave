@@ -13,7 +13,11 @@ import { fetchSettings } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { sessionRuntime } from "@/lib/session-runtime"
 import type { CommandPalette as LoadedPalette } from "./command-palette"
-import { paletteListening, requestPaletteOpen } from "./palette-bus"
+import {
+  holdShortcutKey,
+  paletteListening,
+  requestPaletteOpen,
+} from "./palette-bus"
 import { useRetainedPostingBlocker } from "./retained-posting-guard"
 
 // Loads right after the first page instead of with it. If it cannot load,
@@ -41,7 +45,8 @@ const CommandPalette = lazy<
  *
  * The palette's code loads as soon as the mount renders. Until it listens,
  * ⌘K/Ctrl+K is caught here and held on the bus, so the palette opens the
- * moment it arrives.
+ * moment it arrives. `g` + letter and `/` are held the same way and replay
+ * once when it loads.
  */
 export function CommandPaletteMount() {
   useRetainedPostingBlocker()
@@ -69,7 +74,13 @@ export function CommandPaletteMount() {
       requestPaletteOpen()
     }
     window.addEventListener("keydown", onKeyDown, true)
-    return () => window.removeEventListener("keydown", onKeyDown, true)
+    // Bubble phase, like the palette's own listener, so the document
+    // editors' `/` (which sets defaultPrevented) still wins.
+    window.addEventListener("keydown", holdShortcutKey)
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true)
+      window.removeEventListener("keydown", holdShortcutKey)
+    }
   }, [signedIn])
   if (!user) return null
   return (

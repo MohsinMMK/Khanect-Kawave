@@ -16,7 +16,7 @@ Local setup, runtime, configuration, scripts and the verification/CI contract. P
 
 - Keep both lockfiles (`backend/Cargo.lock`, `frontend/pnpm-lock.yaml`).
 - `frontend/pnpm-workspace.yaml` pins Vite+ core and its bundled Vitest together (`vitest@*` override). Do not bump Vitest independently.
-- React Compiler runs in annotation mode (`reactCompilerPreset({ compilationMode: "annotation" })`). Only components/hooks with a `"use memo"` directive compile; profile each additional opt-in.
+- The build has no Babel pass and no React Compiler. Adding either needs a measured gain first.
 - The API and bootstrap load `.env` before creating Tokio worker threads. Keep that order when changing startup code.
 
 ## Protected local state

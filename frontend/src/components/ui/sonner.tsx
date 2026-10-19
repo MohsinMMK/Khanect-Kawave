@@ -9,13 +9,21 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { useTheme } from "@/components/theme-provider"
+import { useToastClearance } from "@/components/toast-clearance"
+
+// Space between a sheet header's bottom edge and the first toast.
+const TOAST_GAP_PX = 8
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme } = useTheme()
+  // Below an open sheet's header, else Sonner's own edge gaps.
+  const clearance = useToastClearance()
 
   return (
     <Sonner
       position="top-center"
+      offset={clearance ? { top: clearance + TOAST_GAP_PX } : undefined}
+      mobileOffset={clearance ? { top: clearance + TOAST_GAP_PX } : undefined}
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
       icons={{

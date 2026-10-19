@@ -460,12 +460,16 @@ function mockSettingsApi(
         const body =
           typeof init.body === "string"
             ? (JSON.parse(init.body) as {
+                code?: string
+                name?: string
                 is_active?: boolean
                 is_current?: boolean
               })
             : {}
         locations = locations.map((row) => ({
           ...row,
+          code: row.id === id && body.code ? body.code : row.code,
+          name: row.id === id && body.name ? body.name : row.name,
           is_current: body.is_current ? row.id === id : row.is_current,
           is_active:
             row.id === id && body.is_active !== undefined
@@ -764,6 +768,59 @@ describe("Settings page sections", () => {
 
     await waitFor(() =>
       expect(posts).toContainEqual({ name: "Doha counter", code: "DOHA-2" })
+    )
+  })
+
+  it("renames a location and changes its code in place", async () => {
+    const patches: unknown[] = []
+    mockSettingsApi((url, init) => {
+      if (
+        url.includes("/api/inventory/locations/") &&
+        init?.method === "PATCH"
+      ) {
+        patches.push(typeof init.body === "string" ? JSON.parse(init.body) : {})
+      }
+      return null
+    })
+    const user = userEvent.setup()
+    renderSettings({ path: "/settings/locations" })
+
+    const edit = await screen.findByRole("button", { name: /^Edit / })
+    expect(edit).toHaveAttribute("aria-expanded", "false")
+    await user.click(edit)
+    expect(screen.getByRole("button", { name: "Done" })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    )
+
+    await user.click(
+      screen.getByRole("button", { name: /^Edit location name,\s?Main shop$/ })
+    )
+    const name = screen.getByRole("textbox", { name: "Location name" })
+    await user.clear(name)
+    await user.click(screen.getByRole("button", { name: "Save location name" }))
+    expect(screen.getByText("Location name is required.")).toBeVisible()
+    await user.type(name, "  West Bay  {Enter}")
+    await waitFor(() => expect(patches).toEqual([{ name: "West Bay" }]))
+    expect(
+      await screen.findByRole("button", {
+        name: /^Edit location name,\s?West Bay$/,
+      })
+    ).toBeVisible()
+
+    await user.click(
+      screen.getByRole("button", { name: /^Edit location code,\s?MAIN$/ })
+    )
+    const code = screen.getByRole("textbox", { name: "Location code" })
+    await user.clear(code)
+    await user.type(code, "x{Enter}")
+    expect(
+      screen.getByText("Use 2 to 24 letters, numbers, or hyphens.")
+    ).toBeVisible()
+    await user.clear(code)
+    await user.type(code, "west-bay{Enter}")
+    await waitFor(() =>
+      expect(patches).toEqual([{ name: "West Bay" }, { code: "WEST-BAY" }])
     )
   })
 

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
-import { BarCode02Icon, UserIcon } from "@hugeicons/core-free-icons"
+import { BarCode02Icon, Note01Icon, UserIcon } from "@hugeicons/core-free-icons"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 
@@ -63,5 +63,48 @@ describe("InlineField", () => {
     const field = screen.getByRole("textbox", { name: "Name" })
     expect(field).toHaveAttribute("dir", "auto")
     expect(field).not.toHaveAttribute("autocapitalize")
+  })
+
+  it("adds a line on Enter, saves on Ctrl or Cmd+Enter and cancels on Escape in a multiline field", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField
+        icon={Note01Icon}
+        label="Notes"
+        value="First note"
+        addLabel="Add notes"
+        editor={{ kind: "multiline", maxLength: 4000 }}
+        canEdit
+        onSave={onSave}
+      />
+    )
+
+    await user.click(screen.getByRole("button", { name: /^Edit notes/ }))
+    const field = screen.getByRole("textbox", { name: "Notes" })
+    await user.type(field, "{Enter}Second line")
+    expect(field).toHaveValue("First note\nSecond line")
+    expect(onSave).not.toHaveBeenCalled()
+
+    await user.keyboard("{Control>}{Enter}{/Control}")
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith("First note\nSecond line")
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "Notes" })).toBeNull()
+    )
+
+    onSave.mockClear()
+    await user.click(screen.getByRole("button", { name: /^Edit notes/ }))
+    await user.type(screen.getByRole("textbox", { name: "Notes" }), " more")
+    await user.keyboard("{Meta>}{Enter}{/Meta}")
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith("First note more"))
+
+    onSave.mockClear()
+    await user.click(screen.getByRole("button", { name: /^Edit notes/ }))
+    await user.type(screen.getByRole("textbox", { name: "Notes" }), " gone")
+    await user.keyboard("{Escape}")
+    expect(screen.queryByRole("textbox", { name: "Notes" })).toBeNull()
+    expect(onSave).not.toHaveBeenCalled()
   })
 })

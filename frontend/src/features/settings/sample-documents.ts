@@ -1,5 +1,5 @@
 import type { QuoteRevision } from "@/lib/quote-approval"
-import { qatarWallToUtc, utcToQatarWall } from "@/lib/qatar"
+import { qatarToday, qatarWallToUtc } from "@/lib/qatar"
 import type { DocumentIdentity, RenderDocument } from "@/lib/render-document"
 import type {
   DocumentView,
@@ -323,7 +323,7 @@ function sampleRenderDocument(
           }
         : null,
     ...(presentation ? { issuer_presentation: presentation } : {}),
-    transaction_date: utcToQatarWall(new Date(now)).slice(0, 10),
+    transaction_date: qatarToday(new Date(now)),
     transaction_date_source: "server_today",
     references: { originating_document_id: null, linked_document_id: null },
   }

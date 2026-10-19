@@ -61,14 +61,14 @@ describe("useLeaveGuard", () => {
     renderEditor(true)
     await user.click(await screen.findByRole("link", { name: "Elsewhere" }))
     const dialog = await screen.findByRole("alertdialog", {
-      name: "Leave without saving?",
+      name: "Discard unsaved changes?",
     })
     expect(dialog).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Keep editing" }))
     expect(screen.getByRole("heading", { name: "Editor" })).toBeInTheDocument()
 
     await user.click(screen.getByRole("link", { name: "Elsewhere" }))
-    await user.click(await screen.findByRole("button", { name: "Leave" }))
+    await user.click(await screen.findByRole("button", { name: "Discard" }))
     expect(
       await screen.findByRole("heading", { name: "Elsewhere page" })
     ).toBeInTheDocument()

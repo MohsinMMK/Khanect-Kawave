@@ -1183,7 +1183,7 @@ describe("InvoiceEditorPage", () => {
     // The link and the prefill are not edits: leaving asks and saves nothing.
     await router.navigate({ to: "/invoices" })
     expect(await screen.findByText("Invoices register")).toBeInTheDocument()
-    expect(screen.queryByText("Leave without saving?")).toBeNull()
+    expect(screen.queryByText("Discard unsaved changes?")).toBeNull()
     expect(draftWrites(calls, "POST")).toHaveLength(0)
 
     await router.navigate({

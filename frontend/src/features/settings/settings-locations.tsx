@@ -1,9 +1,11 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query"
+import { Location01Icon, Tag01Icon } from "@hugeicons/core-free-icons"
 import { useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { FormSheet } from "@/components/form-sheet"
+import { InlineField } from "@/components/inline-field"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import {
   SettingsGroup,
@@ -63,10 +65,17 @@ function LocationType({ location }: { location: InventoryLocation }) {
 function LocationActions({
   location,
   busy,
+  editing,
+  detailsId,
+  onToggleEdit,
   onUpdate,
 }: {
   location: InventoryLocation
   busy: boolean
+  /** Whether the name and code rows are open under this location. */
+  editing: boolean
+  detailsId: string
+  onToggleEdit: () => void
   onUpdate: (
     location: InventoryLocation,
     body: { is_active?: boolean; is_current?: boolean },
@@ -78,6 +87,27 @@ function LocationActions({
   return (
     <div className="flex flex-col items-end gap-1">
       <div className="flex flex-wrap justify-end gap-2">
+        {location.id === TRANSIT_LOCATION_ID ? null : (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-expanded={editing}
+            aria-controls={editing ? detailsId : undefined}
+            aria-label={
+              editing
+                ? undefined
+                : t("settings.locations.editLabel", {
+                    name: locationLabel(location),
+                  })
+            }
+            onClick={onToggleEdit}
+          >
+            {editing
+              ? t("settings.locations.done")
+              : t("settings.locations.edit")}
+          </Button>
+        )}
         {!location.is_current && location.can_be_current ? (
           <Button
             type="button"
@@ -128,6 +158,53 @@ function LocationActions({
   )
 }
 
+/**
+ * A location's name and code, each edited in place (the InlineField
+ * standard) under its row. The add sheet's checks apply; the server
+ * stores the code in capitals.
+ */
+function LocationDetails({
+  location,
+  id,
+  onSave,
+}: {
+  location: InventoryLocation
+  id: string
+  onSave: (
+    location: InventoryLocation,
+    body: { code?: string; name?: string }
+  ) => Promise<void>
+}) {
+  const t = useT()
+  return (
+    <dl id={id} className="@container mt-2 text-sm">
+      <InlineField
+        icon={Location01Icon}
+        label={t("settings.locations.nameLabel")}
+        // The seeded location reads "Main shop" until it is renamed.
+        value={locationLabel(location)}
+        addLabel={t("settings.locations.nameLabel")}
+        editor={{ kind: "text", maxLength: 121 }}
+        canEdit
+        validate={(value) => nameError(value, t)}
+        onSave={(value) => onSave(location, { name: value.trim() })}
+      />
+      <InlineField
+        icon={Tag01Icon}
+        label={t("settings.locations.codeLabel")}
+        value={location.code}
+        addLabel={t("settings.locations.codeLabel")}
+        editor={{ kind: "text", code: true, maxLength: 24 }}
+        canEdit
+        validate={(value) => codeError(value, t)}
+        onSave={(value) =>
+          onSave(location, { code: value.trim().toUpperCase() })
+        }
+      />
+    </dl>
+  )
+}
+
 function codeError(value: string, t: Translate) {
   const code = value.trim().toUpperCase()
   if (!/^[A-Z0-9][A-Z0-9-]{1,23}$/.test(code)) {
@@ -162,6 +239,7 @@ export function LocationsSection({
   // The add sheet keeps its own error so a failed add never shows on the page.
   const [createError, setCreateError] = useState<string | null>(null)
   const [actionId, setActionId] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const reviewRef = useRef<HTMLHeadingElement>(null)
   const queryClient = useQueryClient()
@@ -193,6 +271,18 @@ export function LocationsSection({
     } finally {
       setActionId(null)
     }
+  }
+
+  // Errors show in the field being edited, so a failed save throws here.
+  async function saveDetails(
+    location: InventoryLocation,
+    body: { code?: string; name?: string }
+  ) {
+    await businessAction(() => patchInventoryLocation(location.id, body))
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: keys.inventoryLocations }),
+      queryClient.invalidateQueries({ queryKey: keys.reports.stock }),
+    ])
   }
 
   return (
@@ -267,11 +357,26 @@ export function LocationsSection({
                       <LocationActions
                         location={row}
                         busy={actionId === row.id}
+                        editing={editingId === row.id}
+                        detailsId={`location-${row.id}-details`}
+                        onToggleEdit={() =>
+                          setEditingId((current) =>
+                            current === row.id ? null : row.id
+                          )
+                        }
                         onUpdate={updateLocation}
                       />
                     ) : undefined
                   }
-                />
+                >
+                  {canManage && editingId === row.id ? (
+                    <LocationDetails
+                      location={row}
+                      id={`location-${row.id}-details`}
+                      onSave={saveDetails}
+                    />
+                  ) : null}
+                </SettingsListItem>
               ))}
             </SettingsList>
           ) : (
