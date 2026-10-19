@@ -256,6 +256,13 @@ export function AccountingWorkspace({
                 : { view: "accounts", task: undefined }
             )
           }
+          onSaved={(account) =>
+            onSearchChange({
+              view: "accounts",
+              task: undefined,
+              account: account.id,
+            })
+          }
           onBusyChange={updateBusy}
         />
       ) : null}

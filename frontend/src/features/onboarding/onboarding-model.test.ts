@@ -4,8 +4,8 @@ import {
   contactEmailError,
   hasSavedContact,
   prefilledShopName,
-  shopNameError,
 } from "./onboarding-model"
+import { shopNameError } from "@/features/settings/settings-model"
 
 describe("onboarding shop name", () => {
   it("uses the signup name only while the stored name is the default and measures 1 to 120 UTF-8 bytes", () => {
@@ -16,11 +16,11 @@ describe("onboarding shop name", () => {
     expect(prefilledShopName("Already named", "Al Noor")).toBe("Already named")
     // The name is 1 to 120 UTF-8 bytes after trim.
     expect(shopNameError("  ")).toBe("Shop name is required.")
-    expect(shopNameError("a".repeat(120))).toBeNull()
+    expect(shopNameError("a".repeat(120))).toBeUndefined()
     expect(shopNameError("a".repeat(121))).toBe(
       "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
     )
-    expect(shopNameError("🙂".repeat(30))).toBeNull()
+    expect(shopNameError("🙂".repeat(30))).toBeUndefined()
     expect(shopNameError("🙂".repeat(31))).toBe(
       "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
     )

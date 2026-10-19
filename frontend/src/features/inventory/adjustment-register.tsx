@@ -204,7 +204,7 @@ export function AdjustmentSheet({
       title={title}
       headerLayout="record"
       titleLeading={
-        <IconTile size="sm" className="size-8">
+        <IconTile size="drawer">
           <HugeiconsIcon
             icon={Settings02Icon}
             aria-hidden="true"

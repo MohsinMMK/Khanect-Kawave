@@ -12,15 +12,13 @@ import type {
   DocumentView,
 } from "@/lib/types"
 import {
+  draftChanged,
   draftFromDocument,
   type CorrectionDraft,
   type CorrectionField,
 } from "./invoice-correction-model"
-import {
-  deriveInvoicePaymentState,
-  invoiceReceivable,
-  qatarToday,
-} from "./invoice-terms"
+import { deriveInvoicePaymentState, invoiceReceivable } from "./invoice-terms"
+import { qatarToday } from "@/lib/qatar"
 
 /*
  * The state and reads an invoice shares between its sheet over the register
@@ -150,6 +148,16 @@ export function useCorrection(
       setState(null)
     },
   }
+}
+
+/** The owner's open edit differs from the saved invoice, so leaving asks first. */
+export function correctionChanged(
+  correction: Correction,
+  document: DocumentView | undefined
+): boolean {
+  return Boolean(
+    correction.draft && document && draftChanged(document, correction.draft)
+  )
 }
 
 export function registerPartyName(row: DocumentSummary) {

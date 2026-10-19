@@ -343,22 +343,26 @@ describe("AccountingWorkspace", () => {
 
   it("creates an account from the accounts form", async () => {
     const created: unknown[] = []
+    const utilities = {
+      id: "new-acc",
+      code: "6110",
+      name: "Utilities",
+      nature: "expense",
+      report_group: "operating_expense",
+      account_purpose: "utilities",
+      is_control: false,
+      manual_posting_allowed: true,
+      is_system: false,
+      is_active: true,
+    }
     mockBooksApi((url, init) => {
       if (url.endsWith("/api/accounts") && init?.method === "POST") {
         created.push(typeof init.body === "string" ? JSON.parse(init.body) : {})
-        return json({
-          id: "new-acc",
-          code: "6110",
-          name: "Utilities",
-          nature: "expense",
-          report_group: "operating_expense",
-          account_purpose: "utilities",
-          is_control: false,
-          manual_posting_allowed: true,
-          is_system: false,
-          is_active: true,
-        })
+        return json(utilities)
       }
+      // Once saved, the chart of accounts holds the new account.
+      if (url.endsWith("/api/accounts") && created.length)
+        return json([utilities])
       return null
     })
     const user = userEvent.setup()
@@ -382,7 +386,7 @@ describe("AccountingWorkspace", () => {
     await user.click(screen.getByRole("option", { name: "Cost of sales" }))
     expect(reportGroup).toHaveTextContent("Cost of sales")
     await user.click(
-      within(sheet).getByRole("button", { name: "Create account" })
+      within(sheet).getByRole("button", { name: "Save account" })
     )
     await waitFor(() => expect(created).toHaveLength(1))
     expect(created[0]).toMatchObject({
@@ -393,6 +397,10 @@ describe("AccountingWorkspace", () => {
       account_purpose: "utilities",
     })
     expect(created[0]).not.toMatchObject({ account_purpose: "opex" })
+    // The saved account opens, so its details can be checked at once.
+    expect(
+      await screen.findByRole("dialog", { name: /Utilities/ })
+    ).toBeInTheDocument()
   })
 
   it("sends the operating expenses group by default for a new account", async () => {
@@ -411,7 +419,7 @@ describe("AccountingWorkspace", () => {
     await user.type(within(sheet).getByLabelText("Name"), "Rent")
     await user.type(within(sheet).getByLabelText("Purpose"), "rent")
     await user.click(
-      within(sheet).getByRole("button", { name: "Create account" })
+      within(sheet).getByRole("button", { name: "Save account" })
     )
     await waitFor(() => expect(created).toHaveLength(1))
     expect(created[0]).toMatchObject({ report_group: "operating_expenses" })

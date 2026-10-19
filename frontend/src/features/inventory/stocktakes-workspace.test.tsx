@@ -330,9 +330,16 @@ describe("StocktakesWorkspace", () => {
       ),
       edited
     )
-    // Leaving the count and opening it again keeps the unsaved entry.
-    await closeCount(user)
-    await openCount(user)
+    // Closing with an unsaved entry asks first; Keep editing keeps it.
+    const sheet = screen.getByRole("dialog", { name: "Counter check" })
+    await user.click(within(sheet).getByRole("button", { name: "Close" }))
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "Discard unsaved changes?",
+        })
+      ).getByRole("button", { name: "Keep editing" })
+    )
     await user.click(
       screen.getByRole("combobox", { name: "Accounting period" })
     )

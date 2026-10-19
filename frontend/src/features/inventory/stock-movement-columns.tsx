@@ -10,12 +10,12 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import type { StockMovement } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import {
-  formatOccurredAt,
   movementDirection,
   movementLabel,
   movementLocation,
   movementQuantity,
 } from "./stock-movement-display"
+import { formatQatar } from "@/lib/qatar"
 import {
   movementItemName,
   movementSource,
@@ -47,7 +47,7 @@ export function movementColumns({
               variant="link"
               size="text-link"
               className="max-w-full min-w-0 shrink whitespace-nowrap"
-              aria-label={`Show stock history for ${itemName} on ${formatOccurredAt(row.occurred_at)}`}
+              aria-label={`Show stock history for ${itemName} on ${formatQatar(row.occurred_at)}`}
               title={itemName}
               onClick={() => onOpen(row)}
             >
@@ -64,7 +64,7 @@ export function movementColumns({
       hideOnMobile: true,
       cell: (row) => (
         <span className="tabular-nums" dir="ltr">
-          {formatOccurredAt(row.occurred_at)}
+          {formatQatar(row.occurred_at)}
         </span>
       ),
     },

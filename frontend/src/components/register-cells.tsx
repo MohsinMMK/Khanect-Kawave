@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 
+import type { StatusTone } from "@/lib/status-tones"
 import { cn } from "@/lib/utils"
 
 /**
@@ -52,14 +53,6 @@ export function ContactListCell({
     </span>
   )
 }
-
-/** The tone of a status dot: the colour states the meaning, the word names it. */
-export type StatusTone =
-  | "success"
-  | "warning"
-  | "destructive"
-  | "primary"
-  | "muted"
 
 const DOT_TONE: Record<StatusTone, string> = {
   success: "bg-success",

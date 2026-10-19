@@ -48,7 +48,7 @@ import { Input } from "@/components/ui/input"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import type { InventoryTransfer } from "@/lib/types"
-import { formatOccurredAt } from "./stock-movement-display"
+import { formatQatar } from "@/lib/qatar"
 import { TransferStatus } from "./transfer-register"
 
 /*
@@ -95,6 +95,8 @@ export function TransferSheet({
   sheetLayout,
   presentation = "drawer",
   onBack,
+  dirty = false,
+  onDiscard,
 }: {
   open: boolean
   onClose: () => void
@@ -116,6 +118,10 @@ export function TransferSheet({
   presentation?: "drawer" | "page"
   /** The full page's Back; closes the transfer when left out. */
   onBack?: () => void
+  /** Typed quantities or loss entries: closing the drawer asks first. */
+  dirty?: boolean
+  /** Clears those entries when the person discards them. */
+  onDiscard?: () => void
 }) {
   const page = presentation === "page"
   const loaded = Boolean(details)
@@ -178,7 +184,7 @@ export function TransferSheet({
       title={title}
       headerLayout="record"
       titleLeading={
-        <IconTile size="sm" className="size-8">
+        <IconTile size="drawer">
           <HugeiconsIcon
             icon={DeliveryReturn01Icon}
             aria-hidden="true"
@@ -195,6 +201,8 @@ export function TransferSheet({
       // An unconfirmed send, receive, return or loss holds the sheet open
       // for the identical retry, as it held every other transfer closed.
       pending={locked}
+      dirty={dirty}
+      onDiscard={onDiscard}
       footer={null}
     >
       <div className="flex min-w-0 flex-col gap-6">
@@ -240,18 +248,18 @@ export function TransferDetails({
         {transfer.note.trim() ? transfer.note : <NotAdded />}
       </RecordRow>
       <RecordRow icon={Calendar03Icon} label="Created">
-        {formatOccurredAt(transfer.created_at)}
+        {formatQatar(transfer.created_at)}
       </RecordRow>
       <RecordRow icon={DeliveryTruck01Icon} label="Sent">
         {transfer.dispatched_at ? (
-          formatOccurredAt(transfer.dispatched_at)
+          formatQatar(transfer.dispatched_at)
         ) : (
           <NotAdded>Not sent yet</NotAdded>
         )}
       </RecordRow>
       {transfer.completed_at ? (
         <RecordRow icon={CheckmarkCircle02Icon} label="Finished">
-          {formatOccurredAt(transfer.completed_at)}
+          {formatQatar(transfer.completed_at)}
         </RecordRow>
       ) : null}
     </RecordSection>

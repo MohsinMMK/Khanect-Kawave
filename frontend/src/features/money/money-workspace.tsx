@@ -41,11 +41,8 @@ import {
   RecordSections,
 } from "@/components/record-profile"
 import { RecordsTable } from "@/components/records-table"
-import {
-  StatusDot,
-  TextCell,
-  type StatusTone,
-} from "@/components/register-cells"
+import { StatusDot, TextCell } from "@/components/register-cells"
+import type { StatusTone } from "@/lib/status-tones"
 import { SettlementFields } from "@/components/settlement-fields"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -108,7 +105,7 @@ import {
   GENERIC_FAILURE_MESSAGE,
   UNCERTAIN_OUTCOME_MESSAGE,
 } from "@/lib/plain-messages"
-import { formatQatar } from "@/lib/qatar"
+import { formatQatar, formatBusinessDate } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import { staffLabel } from "@/lib/staff-labels"
@@ -130,7 +127,6 @@ import { useBusinessAction } from "@/lib/use-business-action"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
-import { formatBusinessDate } from "@/features/invoices/invoice-register"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
 
 import {
@@ -156,7 +152,7 @@ import {
   type MoneyCompletion,
   type MoneyTask,
 } from "./money-model"
-import { MoneyTaskFooter, MoneyTaskSheet } from "./money-task-sheet"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 
 const EXPENSE_ACCOUNT_GROUPS = ["operating_expense", "operating_expenses"]
 
@@ -292,6 +288,7 @@ export function MoneyWorkspace({
   const [cardPeriod, setCardPeriod] = useState("")
   const [expenseAccount, setExpenseAccount] = useState("")
   const [expenseCategory, setExpenseCategory] = useState("")
+  const [expenseMemo, setExpenseMemo] = useState("")
   const [categoryEditId, setCategoryEditId] = useState<string | null>(null)
   const [categoryName, setCategoryName] = useState("")
   const [categoryAccount, setCategoryAccount] = useState("")
@@ -567,6 +564,7 @@ export function MoneyWorkspace({
     amount: string
     category_id: string | null
     account_id: string | null
+    memo?: string
     settlements: ReturnType<typeof buildSettlements>
   } | null>(null)
   const cardCommand = useRef<{
@@ -684,15 +682,24 @@ export function MoneyWorkspace({
   const selectedAction = availableActions.find(
     (action) => action.id === selectedActionId
   )
+  // A category typed or edited and not yet saved.
+  const editedCategory = categories.data?.find(
+    (category) => category.id === categoryEditId
+  )
+  const categoryDirty = editedCategory
+    ? categoryName.trim() !== editedCategory.name ||
+      categoryAccount !== editedCategory.account_id
+    : Boolean(categoryName.trim() || categoryAccount)
   const actionDirty =
     !completion &&
-    ((selectedActionId === "cash-shift" &&
-      Boolean(
-        opening !== "0.00" ||
-        counted ||
-        (closePeriod && !closePeriodIsDefault) ||
-        Object.values(noteCounts).some((count) => count.trim())
-      )) ||
+    ((selectedActionId === "expense-categories" && categoryDirty) ||
+      (selectedActionId === "cash-shift" &&
+        Boolean(
+          opening !== "0.00" ||
+          counted ||
+          (closePeriod && !closePeriodIsDefault) ||
+          Object.values(noteCounts).some((count) => count.trim())
+        )) ||
       (selectedActionId === "cash-movement" &&
         Boolean(
           moveAmount ||
@@ -706,6 +713,7 @@ export function MoneyWorkspace({
           (expensePeriod && !expensePeriodIsDefault) ||
           expenseAccount ||
           expenseCategory ||
+          expenseMemo.trim() ||
           JSON.stringify(expenseSettle) !== JSON.stringify(EMPTY_SETTLEMENT)
         )) ||
       (selectedActionId === "card-settlement" &&
@@ -768,7 +776,14 @@ export function MoneyWorkspace({
         resetExpensePeriodDefault()
         setExpenseAccount("")
         setExpenseCategory("")
+        setExpenseMemo("")
         setExpenseSettle(EMPTY_SETTLEMENT)
+        break
+      case "expense-categories":
+        setCategoryError(null)
+        setCategoryEditId(null)
+        setCategoryName("")
+        setCategoryAccount("")
         break
       case "card-settlement":
         setCardError(null)
@@ -798,6 +813,7 @@ export function MoneyWorkspace({
       amount: parseStaffMoney(expenseAmount) ?? expenseAmount,
       category_id: expenseCategory || null,
       account_id: expenseAccount || null,
+      ...(expenseMemo.trim() ? { memo: expenseMemo.trim() } : {}),
       settlements: buildSettlements(expenseSettle, false),
     }
     expenseCommand.current = command
@@ -816,6 +832,7 @@ export function MoneyWorkspace({
       resetExpensePeriodDefault()
       setExpenseAccount("")
       setExpenseCategory("")
+      setExpenseMemo("")
       setExpenseSettle(EMPTY_SETTLEMENT)
       toast.success("Expense saved.")
       void refreshAfterPosting(queryClient).then((refreshed) => {
@@ -1364,7 +1381,7 @@ export function MoneyWorkspace({
           </>
         )
         footer = (
-          <MoneyTaskFooter
+          <RecordAddFooter
             summary={
               validOpening ? `Starting cash ${formatQar(validOpening)}` : null
             }
@@ -1379,7 +1396,7 @@ export function MoneyWorkspace({
                 "Open till"
               )}
             </Button>
-          </MoneyTaskFooter>
+          </RecordAddFooter>
         )
       } else if (cashMode === "move") {
         submits = true
@@ -1468,7 +1485,7 @@ export function MoneyWorkspace({
           </fieldset>
         )
         footer = (
-          <MoneyTaskFooter
+          <RecordAddFooter
             summary={
               lifecycleLocked || !moveHint
                 ? validMoveAmount
@@ -1478,7 +1495,7 @@ export function MoneyWorkspace({
             }
           >
             {saveButton("Save cash in or out", movePending, moveBlocked)}
-          </MoneyTaskFooter>
+          </RecordAddFooter>
         )
       } else if (cashMode === "close") {
         submits = true
@@ -1532,7 +1549,7 @@ export function MoneyWorkspace({
           </CloseTillBody>
         )
         footer = (
-          <MoneyTaskFooter
+          <RecordAddFooter
             summary={
               differenceSummary ??
               (countedValid ? reviewHint : "Enter the counted cash.")
@@ -1548,7 +1565,7 @@ export function MoneyWorkspace({
                 "Close and print"
               )}
             </Button>
-          </MoneyTaskFooter>
+          </RecordAddFooter>
         )
       }
       body = (
@@ -1651,7 +1668,7 @@ export function MoneyWorkspace({
     )
     const dueCount = dues.data?.length ?? 0
     footer = (
-      <MoneyTaskFooter
+      <RecordAddFooter
         summary={
           dues.data
             ? `${dueCount} ${dueCount === 1 ? "document" : "documents"} due`
@@ -1661,7 +1678,7 @@ export function MoneyWorkspace({
         <Button type="button" onClick={close}>
           Done
         </Button>
-      </MoneyTaskFooter>
+      </RecordAddFooter>
     )
   } else if (books && selectedAction.tab === "categories") {
     const clearCategoryDraft = () => {
@@ -1925,7 +1942,7 @@ export function MoneyWorkspace({
       </>
     )
     footer = (
-      <MoneyTaskFooter>
+      <RecordAddFooter>
         <Button
           type="button"
           disabled={categoryPending || !categoryName.trim() || !categoryAccount}
@@ -1942,7 +1959,7 @@ export function MoneyWorkspace({
             "Create category"
           )}
         </Button>
-      </MoneyTaskFooter>
+      </RecordAddFooter>
     )
   } else if (books && selectedAction.tab === "expense") {
     submits = true
@@ -2051,6 +2068,21 @@ export function MoneyWorkspace({
                 <FieldError id="ex-amt-error">{amountError}</FieldError>
               ) : null}
             </RecordFieldRow>
+            <RecordFieldRow
+              icon={Note01Icon}
+              label="Note"
+              htmlFor="ex-memo"
+              labelWidth="wide"
+            >
+              <Input
+                id="ex-memo"
+                value={expenseMemo}
+                onChange={(event) => setExpenseMemo(event.target.value)}
+                autoComplete="off"
+                maxLength={500}
+                placeholder="Optional"
+              />
+            </RecordFieldRow>
           </RecordFieldSection>
           <RecordFieldSection title="Payment">
             <SettlementFields
@@ -2077,7 +2109,7 @@ export function MoneyWorkspace({
       </>
     )
     footer = (
-      <MoneyTaskFooter
+      <RecordAddFooter
         summary={
           expenseAmountValid
             ? `Paid ${formatQar(expenseTender ?? "0.00")} of ${formatQar(expenseMoney!)}`
@@ -2089,7 +2121,7 @@ export function MoneyWorkspace({
           expensePending,
           expensePending
         )}
-      </MoneyTaskFooter>
+      </RecordAddFooter>
     )
   } else if (books && selectedAction.tab === "card") {
     submits = true
@@ -2188,7 +2220,7 @@ export function MoneyWorkspace({
       </>
     )
     footer = (
-      <MoneyTaskFooter
+      <RecordAddFooter
         summary={
           cardAmountsValid
             ? cardBalanced
@@ -2202,12 +2234,12 @@ export function MoneyWorkspace({
           cardPending,
           cardPending
         )}
-      </MoneyTaskFooter>
+      </RecordAddFooter>
     )
   }
 
   return (
-    <MoneyTaskSheet
+    <RecordAddSheet
       icon={selectedAction.icon}
       title={selectedAction.label}
       open={open}
@@ -2222,7 +2254,7 @@ export function MoneyWorkspace({
       footer={footer}
     >
       <RecordSections>{body}</RecordSections>
-    </MoneyTaskSheet>
+    </RecordAddSheet>
   )
 }
 

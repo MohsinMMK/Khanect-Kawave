@@ -87,12 +87,14 @@ describe("editorDraftFromWork", () => {
       ...workWith([savedLine()]),
       kind: "held_cart" as const,
       memo: "Keep this note",
+      warranty_policy_id: "warranty-1",
     }
     const draft = editorDraftFromWork(work)
     expect(draft.kind).toBe("held_cart")
     expect(quoteDraftPayload(draft)).toMatchObject({
       kind: "held_cart",
       memo: "Keep this note",
+      warranty_policy_id: "warranty-1",
       lines: [{ id: "line-1", quantity: "1.0000", unit_price: "10.00" }],
     })
   })
@@ -101,6 +103,7 @@ describe("editorDraftFromWork", () => {
       kind: "quotation",
       party_id: "customer",
       memo: "",
+      warranty_policy_id: null,
       lines: [],
     })
     expect(emptyEditorDraft("sales_order", null).kind).toBe("sales_order")

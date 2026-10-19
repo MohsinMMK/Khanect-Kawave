@@ -24,6 +24,10 @@ vi.mock("@/lib/api", () => ({
 const device: DeviceView = {
   id: "device-1",
   variant_id: "variant-1",
+  product_name: "Phone",
+  product_brand: "",
+  variant_name: "Black",
+  sku: "PHONE-BLK",
   condition_at_acquisition: "new",
   status: "available",
   acquisition_cost: null,

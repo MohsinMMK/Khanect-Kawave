@@ -17,6 +17,7 @@ import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import {
   ErrorAlert,
   PermissionAlert,
@@ -69,7 +70,7 @@ import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { locationLabel } from "@/lib/location-label"
 import { can } from "@/lib/permissions"
-import { utcToQatarWall } from "@/lib/qatar"
+import { formatQatar, qatarToday } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { useRegisterTabs } from "@/lib/register-preferences"
 import { businessQueryKey } from "@/lib/session-runtime"
@@ -96,7 +97,6 @@ import {
   useInventorySearch,
 } from "./inventory-register"
 import { ShortageLotEditor, type ShortageLotRow } from "./shortage-lot-editor"
-import { formatOccurredAt } from "./stock-movement-display"
 import {
   STOCKTAKE_LAYOUT_STORAGE_KEY,
   StocktakeSheet,
@@ -236,7 +236,7 @@ function CountCell({
 
 function CountTile() {
   return (
-    <IconTile size="sm" className="size-8">
+    <IconTile size="drawer">
       <HugeiconsIcon icon={Task01Icon} aria-hidden="true" className="size-5" />
     </IconTile>
   )
@@ -349,7 +349,7 @@ export function StocktakesWorkspace({
   const [approvePeriod, setApprovePeriod] = useState("")
   // Applying posts at today's Qatar date, so the single open period
   // containing today is chosen for the owner (still changeable).
-  const [today] = useState(() => utcToQatarWall(new Date()).slice(0, 10))
+  const [today] = useState(qatarToday)
   // A count applies at today's date: no workflow, so the date row reads
   // Today and stays fixed while the period follows it.
   const applyDate = useTransactionDate(approvePeriod, {})
@@ -1041,17 +1041,13 @@ export function StocktakesWorkspace({
             </AlertDialogContent>
           </AlertDialog>
 
-          <FormSheet
+          <RecordAddSheet
+            icon={Task01Icon}
             open={createOpen}
             onOpenChange={setCreateOpen}
             title="Start stock count"
-            headerLayout="record"
-            titleLeading={<CountTile />}
-            size="profile"
-            contentSizing="fill"
-            mobileDrawerSize="tall"
-            mobileClosePlacement="header"
-            footerDensity="band"
+            dirty={Boolean(note.trim())}
+            onDiscard={() => setNote("")}
             pending={create.isPending}
             form={{
               onSubmit: (event) => {
@@ -1061,14 +1057,11 @@ export function StocktakesWorkspace({
               noValidate: true,
             }}
             footer={
-              <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-sm text-muted-foreground">
-                  No stock changes yet
-                </span>
+              <RecordAddFooter summary="No stock changes yet">
                 <Button type="submit" disabled={create.isPending}>
                   {create.isPending ? "Starting…" : "Start count"}
                 </Button>
-              </div>
+              </RecordAddFooter>
             }
           >
             <RecordSections>
@@ -1109,7 +1102,7 @@ export function StocktakesWorkspace({
                 </Alert>
               ) : null}
             </RecordSections>
-          </FormSheet>
+          </RecordAddSheet>
 
           <section
             aria-label="Stock counts"
@@ -1182,7 +1175,7 @@ export function StocktakesWorkspace({
 
           <FormSheet
             open={editing}
-            // Closing keeps typed counts: reopening the same count shows them.
+            // Closing with unsaved counts asks first; Discard drops them.
             onOpenChange={(next) => {
               if (!next) {
                 setEditorOpen(false)
@@ -1202,6 +1195,11 @@ export function StocktakesWorkspace({
             mobileClosePlacement="header"
             footerDensity="band"
             pending={approve.isPending}
+            dirty={editable && countsDirty}
+            onDiscard={() => {
+              setCounts({})
+              setEditVersion(null)
+            }}
             footer={
               session ? (
                 <div className="flex w-full flex-wrap items-center justify-between gap-2">
@@ -1315,7 +1313,7 @@ export function StocktakesWorkspace({
                       {sessionLocation(session)}
                     </RecordRow>
                     <RecordRow icon={Clock01Icon} label="Count started">
-                      {formatOccurredAt(session.snapshot_at)}
+                      {formatQatar(session.snapshot_at)}
                     </RecordRow>
                     <RecordRow icon={CheckListIcon} label="Counted">
                       {summary

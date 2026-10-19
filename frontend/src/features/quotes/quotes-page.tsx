@@ -48,11 +48,8 @@ import type {
   SalesWorkSummary,
 } from "@/lib/types"
 import { kindLabel } from "./quote-lines"
-import {
-  QUOTE_PAGE_SIZE,
-  useQuotePages,
-  useQuoteTotals,
-} from "./quote-register-query"
+import { useQuotePages, useQuoteTotals } from "./quote-register-query"
+import { REGISTER_PAGE_SIZE } from "@/lib/register-state"
 import {
   QuoteBoardView,
   QuoteCardsView,
@@ -84,12 +81,12 @@ import {
 import {
   STAGE_OPTIONS,
   TYPE_OPTIONS,
-  formatQuoteDay,
   quoteExpired,
   quoteStageDefinition,
   salesWorkPartyName,
   type QuoteStage,
 } from "./quotes-filters"
+import { formatQatarDay } from "@/lib/qatar"
 
 /**
  * `/quotes`: quotations, sales orders and older held sales in views the
@@ -459,7 +456,7 @@ function QuoteList({
   const { pages, rows, hasMore } = useQuotePages({
     ...query,
     stage: stage ? quoteStageDefinition(stage).server : undefined,
-    limit: QUOTE_PAGE_SIZE,
+    limit: REGISTER_PAGE_SIZE,
   })
   return (
     <QueryGate
@@ -586,7 +583,7 @@ function quoteColumns(
       header: "Created",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => formatQuoteDay(row.created_at),
+      cell: (row) => formatQatarDay(row.created_at),
     },
     expires: {
       id: "expires",
@@ -594,7 +591,7 @@ function quoteColumns(
       sortKey: "expires",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => formatQuoteDay(row.expires_at),
+      cell: (row) => formatQatarDay(row.expires_at),
     },
     updated: {
       id: "updated",
@@ -602,7 +599,7 @@ function quoteColumns(
       sortKey: "date",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => formatQuoteDay(row.updated_at),
+      cell: (row) => formatQatarDay(row.updated_at),
     },
     total: {
       id: "total",

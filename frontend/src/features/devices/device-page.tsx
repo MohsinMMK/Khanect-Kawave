@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -15,13 +15,13 @@ import {
 } from "@/components/record-page"
 import { useRecordPageBack } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
-import { fetchDevice, fetchProducts, fetchVariants } from "@/lib/api"
+import { fetchDevice } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 
 import { catalogIdentity, hasDeviceActions } from "./device-identity"
-import { deviceStatusLabel } from "./device-register-search"
+import { deviceStatusLabel } from "@/lib/staff-labels"
 import {
   DEVICE_LAYOUT_STORAGE_KEY,
   DeviceActionChips,
@@ -52,25 +52,8 @@ export function DevicePage({ deviceId }: { deviceId: string }) {
     queryKey: keys.device(deviceId),
     queryFn: () => fetchDevice(deviceId),
   })
-  const products = useQuery({ queryKey: keys.products, queryFn: fetchProducts })
-  const variants = useQuery({
-    queryKey: keys.variants,
-    queryFn: () => fetchVariants(),
-  })
-  const productsById = useMemo(
-    () =>
-      new Map((products.data ?? []).map((product) => [product.id, product])),
-    [products.data]
-  )
-  const variantsById = useMemo(
-    () =>
-      new Map((variants.data ?? []).map((variant) => [variant.id, variant])),
-    [variants.data]
-  )
   const shown = device.data
-  const identity = shown
-    ? catalogIdentity(shown, variantsById, productsById)
-    : null
+  const identity = shown ? catalogIdentity(shown) : null
   const goBack = useRecordPageBack(() => {
     void navigate({ to: "/devices" })
   })

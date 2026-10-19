@@ -465,11 +465,12 @@ describe("CatalogWorkspace", () => {
     expect(
       within(chips).getByRole("button", { name: "Add item to iPhone 15" })
     ).toBeInTheDocument()
-    expect(
-      within(chips).getByRole("button", { name: "Edit iPhone 15 product" })
-    ).toBeInTheDocument()
     await user.click(within(profile).getByRole("tab", { name: "Details" }))
     expect(profile).toHaveTextContent("Midnight")
+    // Product details edit in place; there is no separate edit sheet.
+    expect(
+      within(profile).getByRole("button", { name: /Edit brand/ })
+    ).toBeInTheDocument()
     await user.click(within(profile).getByRole("tab", { name: "Items" }))
     const items = within(profile).getByRole("table", {
       name: "iPhone 15 items",
@@ -661,6 +662,10 @@ describe("CatalogWorkspace", () => {
     const shopPhone: DeviceView = {
       id: "device-1",
       variant_id: "variant-iphone-black",
+      product_name: "Phone",
+      product_brand: "",
+      variant_name: "Black",
+      sku: "PHONE-BLK",
       condition_at_acquisition: "new",
       status: "available",
       acquisition_cost: null,
@@ -1086,6 +1091,49 @@ describe("CatalogWorkspace", () => {
     expect(
       (assignments[0] as { idempotency_key: string }).idempotency_key
     ).toBe((assignments[1] as { idempotency_key: string }).idempotency_key)
+  })
+
+  it("renames a unit and shows why a unit in use cannot be renamed", async () => {
+    const writes = stubCatalog({
+      failWrite: (path) =>
+        path === "/api/catalog/base-units/unit-each"
+          ? json(
+              {
+                error: {
+                  code: "conflict",
+                  message: "Items use this unit, so it cannot be renamed.",
+                },
+              },
+              409
+            )
+          : null,
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await user.click(
+      await screen.findByRole("button", { name: "More catalog actions" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Manage units" })
+    )
+    await user.click(await screen.findByRole("button", { name: "Rename Each" }))
+    const unitName = screen.getByRole("textbox", { name: "Name" })
+    expect(unitName).toHaveValue("Each")
+    await user.clear(unitName)
+    await user.type(unitName, "Piece")
+    await user.click(screen.getByRole("button", { name: "Rename unit" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Items use this unit, so it cannot be renamed."
+    )
+    expect(writes).toContainEqual({
+      method: "PATCH",
+      path: "/api/catalog/base-units/unit-each",
+      body: { name: "Piece", symbol: "ea" },
+    })
+    await user.click(screen.getByRole("button", { name: "Cancel edit" }))
+    expect(screen.getByRole("button", { name: "Add unit" })).toBeDisabled()
   })
 
   it("offers a retry when products fail to load", async () => {

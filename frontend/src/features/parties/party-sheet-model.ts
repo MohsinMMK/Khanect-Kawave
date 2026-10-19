@@ -1,5 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query"
+import {
+  Call02Icon,
+  Mail01Icon,
+  WhatsappIcon,
+} from "@hugeicons/core-free-icons"
 
+import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { updateParty } from "@/lib/api"
 import {
   partyProfile,
@@ -10,6 +16,38 @@ import { refreshPartyViews } from "@/lib/query-keys"
 import type { Party, PartyEntityType } from "@/lib/types"
 
 import { buildPartyFieldPatch, type PartyFieldEdit } from "./party-request"
+
+/** The header actions every customer and supplier has: reaching them. */
+export type PartyContactAction = "call" | "whatsapp" | "email"
+
+/** The contact chips, in chip and + Action picker order. */
+export const PARTY_CONTACT_ACTIONS: readonly RegisterViewDefinition<PartyContactAction>[] =
+  [
+    {
+      value: "call",
+      label: "Call",
+      description: "Phone their mobile",
+      icon: Call02Icon,
+    },
+    {
+      value: "whatsapp",
+      label: "WhatsApp",
+      description: "Message them on WhatsApp",
+      icon: WhatsappIcon,
+    },
+    {
+      value: "email",
+      label: "Email",
+      description: "Write from your mail app or Gmail",
+      icon: Mail01Icon,
+    },
+  ]
+
+export function isPartyContactAction(
+  action: string
+): action is PartyContactAction {
+  return action === "call" || action === "whatsapp" || action === "email"
+}
 
 /** Where this browser keeps the customer record's Drawer or Full page choice. */
 export const CUSTOMER_LAYOUT_STORAGE_KEY = "kawave.customers.sheet-layout"

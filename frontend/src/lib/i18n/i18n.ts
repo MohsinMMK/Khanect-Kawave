@@ -1,40 +1,34 @@
 /* oxlint-disable react-refresh/only-export-components */
-import { useCallback } from "react"
+import { useCallback, useEffect, useSyncExternalStore } from "react"
 
-import type { AppearanceLanguage } from "@/lib/appearance"
+import {
+  readAppearancePreferences,
+  type AppearanceLanguage,
+} from "@/lib/appearance"
 import { useOptionalAppearance } from "@/lib/appearance-context"
 
 import { consoleAr, consoleEn } from "./messages/console"
 import { homeAr, homeEn } from "./messages/home"
 import { permissionsAr, permissionsEn } from "./messages/permissions"
 import { settingsAr, settingsEn } from "./messages/settings"
-import { settingsDeviceAr, settingsDeviceEn } from "./messages/settings-device"
-import {
-  settingsProfileAr,
-  settingsProfileEn,
-} from "./messages/settings-profile"
-import {
-  settingsDocumentsAr,
-  settingsDocumentsEn,
-} from "./messages/settings-documents"
-import { settingsShopAr, settingsShopEn } from "./messages/settings-shop"
-import { settingsTeamAr, settingsTeamEn } from "./messages/settings-team"
+import type { settingsPagesEn } from "./messages/settings-pages-en"
 import { shellAr, shellEn } from "./messages/shell"
+import { stepUpAr, stepUpEn } from "./messages/step-up"
 
 /**
  * Interface text by language. English is the source: every Arabic catalog is
  * typed against its English keys, so a missing translation fails the build.
  * Screens not yet translated keep their English text in place.
+ *
+ * The shell's text ships with the first page in both languages, so the saved
+ * language paints at once. Larger screen catalogs load with their route, in
+ * the active language only (`loadMessages`).
  */
-const MESSAGES = {
+const CORE_MESSAGES = {
   en: {
     ...shellEn,
     ...settingsEn,
-    ...settingsDeviceEn,
-    ...settingsShopEn,
-    ...settingsDocumentsEn,
-    ...settingsTeamEn,
-    ...settingsProfileEn,
+    ...stepUpEn,
     ...permissionsEn,
     ...homeEn,
     ...consoleEn,
@@ -42,20 +36,100 @@ const MESSAGES = {
   ar: {
     ...shellAr,
     ...settingsAr,
-    ...settingsDeviceAr,
-    ...settingsShopAr,
-    ...settingsDocumentsAr,
-    ...settingsTeamAr,
-    ...settingsProfileAr,
+    ...stepUpAr,
     ...permissionsAr,
     ...homeAr,
     ...consoleAr,
   },
 } satisfies Record<AppearanceLanguage, Record<string, string>>
 
-export type MessageKey = keyof (typeof MESSAGES)["en"]
+type LazyMessages = Record<keyof typeof settingsPagesEn, string>
+
+/** Screen catalogs that load on demand, one file per language. */
+const LAZY_MESSAGES = {
+  settings: {
+    en: () =>
+      import("./messages/settings-pages-en").then(
+        (module) => module.settingsPagesEn
+      ),
+    ar: () =>
+      import("./messages/settings-pages-ar").then(
+        (module) => module.settingsPagesAr
+      ),
+  },
+} satisfies Record<
+  string,
+  Record<AppearanceLanguage, () => Promise<LazyMessages>>
+>
+
+export type MessageKey =
+  | keyof (typeof CORE_MESSAGES)["en"]
+  | keyof typeof settingsPagesEn
 export type MessageValues = Record<string, string | number>
 export type Translate = (key: MessageKey, values?: MessageValues) => string
+export type MessageCatalog = keyof typeof LAZY_MESSAGES
+
+type Catalogs = Record<AppearanceLanguage, Partial<Record<MessageKey, string>>>
+
+// Replaced, never mutated, when a catalog arrives so `useT` sees a new value.
+let catalogs: Catalogs = CORE_MESSAGES
+const requested = new Set<MessageCatalog>()
+const loads = new Map<string, Promise<void>>()
+const listeners = new Set<() => void>()
+
+/**
+ * Loads one screen catalog, by default in the saved interface language. Route
+ * loaders await it so the screen paints with its text. Once requested, a
+ * language switch loads the catalog in the new language too (`useT`).
+ */
+export function loadMessages(
+  catalog: MessageCatalog,
+  language: AppearanceLanguage = readAppearancePreferences().preferences
+    .language
+): Promise<void> {
+  requested.add(catalog)
+  const id = `${catalog}:${language}`
+  const existing = loads.get(id)
+  if (existing) return existing
+  const load = LAZY_MESSAGES[catalog][language]().then((messages) => {
+    catalogs = {
+      ...catalogs,
+      [language]: { ...catalogs[language], ...messages },
+    }
+    for (const listener of listeners) listener()
+  })
+  loads.set(id, load)
+  // A failed download is tried again on the next request.
+  load.catch(() => loads.delete(id))
+  return load
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+function currentCatalogs() {
+  return catalogs
+}
+
+function format(
+  current: Catalogs,
+  language: AppearanceLanguage,
+  key: MessageKey,
+  values?: MessageValues
+): string {
+  // While a catalog is still loading in a newly chosen language, the other
+  // language's text stands in rather than a bare key.
+  const template: string =
+    current[language][key] ?? current.en[key] ?? current.ar[key] ?? key
+  if (!values) return template
+  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+    name in values ? String(values[name]) : match
+  )
+}
 
 /** Fills `{name}` placeholders; unknown placeholders stay visible. */
 export function translate(
@@ -63,11 +137,7 @@ export function translate(
   key: MessageKey,
   values?: MessageValues
 ): string {
-  const template: string = MESSAGES[language][key] ?? MESSAGES.en[key]
-  if (!values) return template
-  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-    name in values ? String(values[name]) : match
-  )
+  return format(catalogs, language, key, values)
 }
 
 /** The person's interface language; English outside the appearance provider. */
@@ -78,10 +148,22 @@ export function useLanguage(): AppearanceLanguage {
 /** Returns `t(key, values?)` for the current interface language. */
 export function useT(): Translate {
   const language = useLanguage()
+  const current = useSyncExternalStore(
+    subscribe,
+    currentCatalogs,
+    currentCatalogs
+  )
+  useEffect(() => {
+    for (const catalog of requested) {
+      if (loads.has(`${catalog}:${language}`)) continue
+      // The screen keeps the other language's text if this download fails.
+      loadMessages(catalog, language).catch(() => undefined)
+    }
+  }, [language])
   return useCallback(
     (key: MessageKey, values?: MessageValues) =>
-      translate(language, key, values),
-    [language]
+      format(current, language, key, values),
+    [current, language]
   )
 }
 

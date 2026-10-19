@@ -1552,7 +1552,7 @@ async fn purchase_order_lifecycle_is_nonposting_versioned_and_audited() {
 #[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
 async fn purchase_order_confirmation_serializes_supplier_and_catalog_truth() {
     use crate::domain::catalog::{
-        VariantBaseUnitWrite, VariantWrite, assign_variant_base_unit, update_variant,
+        VariantBaseUnitWrite, VariantPatch, assign_variant_base_unit, update_variant,
     };
     use crate::domain::purchase_orders::{
         PurchaseOrderCreate, PurchaseOrderLineWrite, PurchaseOrderTransition,
@@ -1852,16 +1852,9 @@ async fn purchase_order_confirmation_serializes_supplier_and_catalog_truth() {
     update_variant(
         &pool,
         "order-lock-variant",
-        VariantWrite {
-            sku: "LOCK-1".into(),
-            barcode: None,
-            name: "Writer renamed variant".into(),
-            tracking_mode: "quantity".into(),
-            condition_default: "new".into(),
-            required_identifier_kind: None,
-            base_unit_id: None,
-            trim_id: None,
-            is_active: Some(true),
+        VariantPatch {
+            name: Some("Writer renamed variant".into()),
+            ..VariantPatch::default()
         },
     )
     .await
@@ -1918,16 +1911,10 @@ async fn purchase_order_confirmation_serializes_supplier_and_catalog_truth() {
     let tracking_drift = update_variant(
         &pool,
         "order-lock-null-unit",
-        VariantWrite {
-            sku: "LOCK-NULL".into(),
-            barcode: None,
-            name: "Null-unit variant".into(),
-            tracking_mode: "serialized".into(),
-            condition_default: "new".into(),
-            required_identifier_kind: Some("imei".into()),
-            base_unit_id: None,
-            trim_id: None,
-            is_active: Some(true),
+        VariantPatch {
+            tracking_mode: Some("serialized".into()),
+            required_identifier_kind: Some(Some("imei".into())),
+            ..VariantPatch::default()
         },
     )
     .await
@@ -1945,16 +1932,9 @@ async fn purchase_order_confirmation_serializes_supplier_and_catalog_truth() {
     let identifier_drift = update_variant(
         &pool,
         "order-lock-serialized",
-        VariantWrite {
-            sku: "LOCK-SERIAL".into(),
-            barcode: None,
-            name: "Serialized variant".into(),
-            tracking_mode: "serialized".into(),
-            condition_default: "new".into(),
-            required_identifier_kind: Some("serial".into()),
-            base_unit_id: None,
-            trim_id: None,
-            is_active: Some(true),
+        VariantPatch {
+            required_identifier_kind: Some(Some("serial".into())),
+            ..VariantPatch::default()
         },
     )
     .await

@@ -23,10 +23,8 @@ import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { PartyCreateSheet } from "@/features/parties/party-create-sheet"
 import {
   RECORD_STATUS_OPTIONS,
-  REGISTER_PAGE_SIZE,
   dateRangeChips,
   recordStatusLabel,
-  useRegisterPages,
 } from "@/features/money/register-state"
 import { RegisterEmpty } from "@/components/register-empty"
 import { DateRangeFields, RegisterList } from "@/features/money/register-parts"
@@ -42,7 +40,13 @@ import { keys } from "@/lib/query-keys"
 import { useRegisterTabs } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
 import type { TradeInView as SavedTradeIn } from "@/lib/types"
-import { readSort, useRegisterColumns } from "@/lib/register-state"
+import {
+  REGISTER_PAGE_SIZE,
+  readSort,
+  useRegisterColumns,
+  useRegisterPages,
+} from "@/lib/register-state"
+import { businessQueryKey } from "@/lib/session-runtime"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 import {
   DEFAULT_HIDDEN_TRADE_IN_COLUMNS,
@@ -199,8 +203,11 @@ export function TradeInsPage({
     sort: sortValue,
   }
   const register = useRegisterPages<TradeInRegisterRow>({
-    name: "trade-in-register",
-    query,
+    queryKey: businessQueryKey([
+      "documents",
+      "trade-in-register",
+      JSON.stringify(query),
+    ]),
     enabled: books,
     fetchPage: (offset, signal) =>
       fetchTradeInRegister(

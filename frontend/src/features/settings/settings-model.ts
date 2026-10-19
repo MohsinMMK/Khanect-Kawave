@@ -4,6 +4,7 @@ import type {
   ShopSettings,
   UserRecord,
 } from "@/lib/types"
+import { isRecord } from "@/lib/utils"
 
 export type SettingsSection =
   | "profile"
@@ -80,10 +81,6 @@ export type RoleFilter = "all" | Role
 export type StatusFilter = "all" | "active" | "inactive"
 
 export const MAX_WARRANTY_DAYS = 2_147_483_647
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-}
 
 export function requireSettings(value: ShopSettings): ShopSettings {
   const candidate: unknown = value

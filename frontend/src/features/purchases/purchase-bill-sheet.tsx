@@ -42,6 +42,7 @@ import {
   ACTION_PICKER_WORDS,
   type SheetLayout,
   type SheetLayoutChoice,
+  useRecordAddMode,
 } from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
 import { StatusDot } from "@/components/register-cells"
@@ -78,13 +79,13 @@ import type {
 } from "@/lib/types"
 
 import {
-  billStatusTone,
   billTypeLabel,
   documentTotal,
-  formatQatarShortDay,
   isPurchaseBill,
   partyName,
 } from "./purchase-bill-search"
+import { statusTone } from "@/lib/status-tones"
+import { formatQatarDay } from "@/lib/qatar"
 
 type BillSection = "details" | "items" | "serials" | "returns" | "activity"
 
@@ -160,11 +161,8 @@ export function PurchaseBillSheet({
   /** Absent when the person may not record supplier returns. */
   onReturn?: (id: string) => void
 }) {
-  const open = Boolean(billId)
   // A closing sheet keeps the bill it showed until it has slid away.
-  const [shownId, setShownId] = useState(billId)
-  if (billId && billId !== shownId) setShownId(billId)
-  const viewId = billId ?? shownId
+  const { open, viewId } = useRecordAddMode({ recordId: billId })
   const navigate = useNavigate()
   // The Full page choice opens the record's own page instead of the sheet.
   const openPage = sheetLayout.fullPage ? billId : undefined
@@ -652,7 +650,7 @@ export function PurchaseDetails({
           {billTypeLabel(bill.doc_type)}
         </RecordRow>
         <RecordRow icon={InformationCircleIcon} label="Status">
-          <StatusDot tone={billStatusTone(bill.status)}>
+          <StatusDot tone={statusTone("bill", bill.status)}>
             {staffLabel(bill.status)}
           </StatusDot>
         </RecordRow>
@@ -877,7 +875,7 @@ function BillReturns({
               <RecordRow
                 key={returned.id}
                 icon={DeliveryReturn01Icon}
-                label={formatQatarShortDay(returned.posted_at)}
+                label={formatQatarDay(returned.posted_at)}
               >
                 <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
                   {returned.id === bill.id ? (

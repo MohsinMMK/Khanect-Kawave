@@ -10,12 +10,10 @@ import {
   Copy01Icon,
   DeliveryBox01Icon,
   FingerPrintIcon,
-  Folder01Icon,
   Image01Icon,
   InformationCircleIcon,
   Layers01Icon,
   Money03Icon,
-  Note01Icon,
   Package01Icon,
   PackageReceiveIcon,
   PrinterIcon,
@@ -29,6 +27,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { FormSheet } from "@/components/form-sheet"
 import { InlineField } from "@/components/inline-field"
+import { RecordAddSheet } from "@/components/record-add-sheet"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import {
@@ -52,6 +51,7 @@ import {
 import {
   ACTION_CHIP_CLASS,
   ACTION_PICKER_WORDS,
+  useRecordAddMode,
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { StatusDot } from "@/components/register-cells"
@@ -65,7 +65,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   brandLogoUrl,
-  fetchCatalogCategories,
   fetchVariantImages,
   fetchVariantSuppliers,
   updateVariant,
@@ -79,9 +78,12 @@ import { useBusinessAction } from "@/lib/use-business-action"
 
 import { type AddItemRequest, type SavedItem } from "./add-item-model"
 import { useAddItem } from "./use-add-item"
-import { copyCatalogText, variantWrite } from "./catalog-utils"
+import { copyCatalogText } from "./catalog-utils"
 import { CatalogVariantStock } from "./catalog-variant-stock"
-import { ProductEditSheet } from "./product-edit-sheet"
+import {
+  ProductCategoryField,
+  ProductSpecificationFields,
+} from "./product-detail-fields"
 import { VariantEditSheet } from "./variant-edit-sheet"
 import { VariantImageGallery } from "./variant-image-gallery"
 
@@ -140,7 +142,7 @@ const ACTIONS_STORAGE_KEY = "kawave.catalog.sheet-actions"
 /** The viewer's Drawer or Full page choice for catalog items. */
 export const ITEM_LAYOUT_STORAGE_KEY = "kawave.catalog.sheet-layout"
 
-type ItemEditor = "product" | "variant" | "images"
+type ItemEditor = "variant" | "images"
 
 function brandOf(product: Product | undefined): string {
   return product?.brand_name || product?.brand || ""
@@ -250,7 +252,10 @@ export function CatalogItemSheet({
   /** Opened over another record sheet (a product or brand profile). */
   layered?: boolean
 }) {
-  const addMode = adding && !itemId
+  // A closing sheet keeps what it showed until it has slid away, so the add
+  // form or profile never turns into something else on its way out.
+  const record = useRecordAddMode({ recordId: itemId, adding })
+  const { open, addMode, viewId } = record
   const add = useAddItem({
     active: addMode,
     request: addRequest,
@@ -258,15 +263,6 @@ export function CatalogItemSheet({
     onSaved: onAdded,
     onDone: onClose,
   })
-  const open = Boolean(itemId) || adding
-  // A closing sheet keeps what it showed until it has slid away, so the add
-  // form or profile never turns into something else on its way out.
-  const [shownId, setShownId] = useState(itemId)
-  if (itemId && itemId !== shownId) setShownId(itemId)
-  const [addShown, setAddShown] = useState(addMode)
-  if (addMode && !addShown) setAddShown(true)
-  if (itemId && addShown) setAddShown(false)
-  const viewId = itemId ?? shownId
   const page = presentation === "page" && !addMode
   const variant = viewId
     ? variants.find((entry) => entry.id === viewId)
@@ -287,26 +283,21 @@ export function CatalogItemSheet({
     )
   const [editor, setEditor] = useState<ItemEditor | null>(null)
 
-  if (addMode || (addShown && !open))
+  if (record.showAdd)
     return (
-      <FormSheet
+      <RecordAddSheet
         {...add.sheet}
         open={addMode}
         onOpenChange={(next) => {
           if (!next) onClose()
         }}
         onCloseComplete={() => {
-          setAddShown(false)
+          record.addClosed()
           add.reset()
         }}
-        size="profile"
-        contentSizing="fill"
-        mobileDrawerSize="tall"
-        mobileClosePlacement="header"
-        footerDensity="band"
       >
         {add.body}
-      </FormSheet>
+      </RecordAddSheet>
     )
 
   const brand = brandOf(product)
@@ -372,11 +363,6 @@ export function CatalogItemSheet({
               <DropdownMenuItem onClick={() => setEditor("variant")}>
                 Edit item & IMEI or serial rule
               </DropdownMenuItem>
-              {product ? (
-                <DropdownMenuItem onClick={() => setEditor("product")}>
-                  Edit product information
-                </DropdownMenuItem>
-              ) : null}
               <DropdownMenuItem onClick={() => setEditor("images")}>
                 Manage photos
               </DropdownMenuItem>
@@ -633,15 +619,9 @@ function SheetBody({
   editor: ItemEditor | null
   onEditorChange: (editor: ItemEditor | null) => void
 }) {
-  const client = useQueryClient()
   const fullPage = layout === "page"
   const content = fullPage ? "mt-0" : "mt-2"
   const [section, setSection] = useState<ItemSection>("details")
-  const categories = useQuery({
-    queryKey: keys.catalogCategories,
-    queryFn: fetchCatalogCategories,
-    enabled: open && canWrite,
-  })
   // Details sit in the left column on the full page, so its tabs start at
   // Photos.
   const shownSection: ItemSection =
@@ -733,23 +713,6 @@ function SheetBody({
     <>
       {tabs}
       {/* Editors open over the profile, so closing one comes back here. */}
-      {canWrite && editor === "product" && product ? (
-        <ProductEditSheet
-          key={product.id}
-          product={product}
-          canWrite
-          categoryOptions={(categories.data ?? []).map((category) => ({
-            value: category.id,
-            label: category.name,
-          }))}
-          onOpenChange={(next) => {
-            if (!next) onEditorChange(null)
-          }}
-          onUpdated={async () => {
-            await client.invalidateQueries({ queryKey: keys.products })
-          }}
-        />
-      ) : null}
       {canWrite && editor === "variant" ? (
         <VariantEditSheet
           key={variant.id}
@@ -784,14 +747,12 @@ function SheetBody({
   )
 }
 
-/** Saves one changed item field with the rest of the item as it is. */
+/** Saves only the changed item field; the server keeps the rest. */
 function useItemFieldSave(variant: Variant) {
   const client = useQueryClient()
   const businessAction = useBusinessAction()
-  return async (patch: Partial<ReturnType<typeof variantWrite>>) => {
-    await businessAction(() =>
-      updateVariant(variant.id, { ...variantWrite(variant), ...patch })
-    )
+  return async (patch: Parameters<typeof updateVariant>[1]) => {
+    await businessAction(() => updateVariant(variant.id, patch))
     await client.invalidateQueries({ queryKey: keys.variants })
   }
 }
@@ -838,9 +799,9 @@ function ItemDetails({
             <NotAdded />
           )}
         </RecordRow>
-        <RecordRow icon={Folder01Icon} label="Category">
-          {product?.category_name || <NotAdded>Not set</NotAdded>}
-        </RecordRow>
+        {product ? (
+          <ProductCategoryField product={product} canEdit={canWrite} />
+        ) : null}
         {variant.trim_name ? (
           <RecordRow icon={Award01Icon} label="Edition">
             {variant.trim_name}
@@ -901,28 +862,11 @@ function ItemDetails({
           </RecordRow>
         ) : null}
       </RecordSection>
-      <RecordSection title="Specifications">
-        {product?.attributes.length ? (
-          product.attributes.map((attribute) => (
-            <RecordRow
-              key={attribute.name}
-              icon={InformationCircleIcon}
-              label={attribute.name}
-            >
-              {attribute.value}
-            </RecordRow>
-          ))
-        ) : (
-          <RecordRow icon={InformationCircleIcon} label="Details">
-            <NotAdded>No specifications recorded.</NotAdded>
-          </RecordRow>
-        )}
-        {product?.notes ? (
-          <RecordRow icon={Note01Icon} label="Notes">
-            {product.notes}
-          </RecordRow>
-        ) : null}
-      </RecordSection>
+      {product ? (
+        <RecordSection title="Specifications">
+          <ProductSpecificationFields product={product} canEdit={canWrite} />
+        </RecordSection>
+      ) : null}
     </RecordSections>
   )
 }

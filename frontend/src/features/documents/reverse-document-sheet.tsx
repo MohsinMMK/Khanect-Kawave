@@ -1,18 +1,16 @@
 import { useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
-import { FormSheet } from "@/components/form-sheet"
-import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"
 import { ErrorAlert } from "@/components/query-state"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { RecordFieldSection, RecordSections } from "@/components/record-profile"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { qatarToday } from "@/features/invoices/invoice-terms"
+import { qatarToday } from "@/lib/qatar"
 import { fetchOpenPeriods, reverseDocument } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
@@ -98,7 +96,8 @@ export function ReverseDocumentSheet({
   const total = document.render_document?.amounts.total
 
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={Cancel01Icon}
       open={open}
       onOpenChange={(next) => {
         if (next || !reverse.isPending) onOpenChange(next)
@@ -110,33 +109,20 @@ export function ReverseDocumentSheet({
       }}
       title={isInvoice ? "Cancel invoice" : "Undo"}
       description={`${staffLabel(document.doc_type)} ${document.doc_number}`}
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="sm" className="size-8">
-          <HugeiconsIcon
-            icon={Cancel01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      size="profile"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
       pending={reverse.isPending}
       form={{ onSubmit: save, noValidate: true }}
       footer={
-        <div className="flex w-full min-w-0 items-center justify-between gap-3">
-          <span className="min-w-0 truncate text-sm text-muted-foreground">
-            {isInvoice && total ? (
+        <RecordAddFooter
+          summary={
+            isInvoice && total ? (
               <>
                 Cancels <MoneyText value={total} />
               </>
             ) : (
               `Cancels ${document.doc_number}`
-            )}
-          </span>
+            )
+          }
+        >
           <Button
             type="submit"
             variant="destructive"
@@ -153,7 +139,7 @@ export function ReverseDocumentSheet({
               "Undo"
             )}
           </Button>
-        </div>
+        </RecordAddFooter>
       }
     >
       <fieldset
@@ -190,6 +176,6 @@ export function ReverseDocumentSheet({
           ) : null}
         </RecordSections>
       </fieldset>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

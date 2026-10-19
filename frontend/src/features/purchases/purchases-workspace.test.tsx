@@ -722,9 +722,11 @@ describe("PurchasesWorkspace", () => {
     ).toBeInTheDocument()
     expect(posts).toHaveLength(0)
     await user.type(screen.getByLabelText("On account QAR"), "10")
+    await user.type(screen.getByLabelText("Note"), " Invoice 88 ")
     await user.click(screen.getByRole("button", { name: "Save purchase" }))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({
+      memo: "Invoice 88",
       devices: [
         {
           variant_id: "phone-1",
@@ -1299,7 +1301,7 @@ describe("PurchasesWorkspace", () => {
     ).toBeInTheDocument()
   })
 
-  it("shows what is missing on save, sends nothing and keeps the draft when closed", async () => {
+  it("shows what is missing on save, sends nothing and asks before discarding the draft", async () => {
     const methods: string[] = []
     vi.stubGlobal(
       "fetch",
@@ -1368,10 +1370,32 @@ describe("PurchasesWorkspace", () => {
       within(sheet).queryByText("Choose an active supplier.")
     ).not.toBeInTheDocument()
 
-    // Closing keeps the draft for when staff come back to it.
+    // Closing a changed draft asks first; Keep editing keeps every value.
     const unitCosts = screen.getAllByRole("textbox", { name: "Unit cost" })
     await user.type(unitCosts[0], "123.45")
     await user.click(screen.getByRole("button", { name: "Close" }))
+    const discard = await screen.findByRole("alertdialog", {
+      name: "Discard unsaved changes?",
+    })
+    await user.click(
+      within(discard).getByRole("button", { name: "Keep editing" })
+    )
+    expect(
+      screen.getAllByRole("textbox", { name: "Unit cost" })[0]
+    ).toHaveValue("123.45")
+    expect(
+      screen.getByRole("combobox", { name: "Supplier" })
+    ).toHaveTextContent("Gulf Mobile Trading")
+
+    // Discard closes the sheet and the next purchase starts empty.
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "Discard unsaved changes?",
+        })
+      ).getByRole("button", { name: "Discard" })
+    )
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "New purchase" })
@@ -1379,11 +1403,11 @@ describe("PurchasesWorkspace", () => {
     )
     await user.click(screen.getByRole("button", { name: "New purchase" }))
     expect(
-      screen.getAllByRole("textbox", { name: "Unit cost" })[0]
-    ).toHaveValue("123.45")
+      (await screen.findAllByRole("textbox", { name: "Unit cost" }))[0]
+    ).toHaveValue("")
     expect(
       screen.getByRole("combobox", { name: "Supplier" })
-    ).toHaveTextContent("Gulf Mobile Trading")
+    ).not.toHaveTextContent("Gulf Mobile Trading")
   })
 
   it("shows cashiers a read-only gate without calling the API and hides recording from an accountant without the purchase permission", async () => {

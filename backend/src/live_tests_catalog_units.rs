@@ -622,3 +622,156 @@ async fn catalog_unit_profiles_are_exact_versioned_authorized_and_idempotent() {
     assert_eq!(outcomes.iter().filter(|result| result.is_ok()).count(), 1);
     assert_eq!(outcomes.iter().filter(|result| result.is_err()).count(), 1);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn catalog_patches_are_partial_and_renames_respect_unit_use() {
+    use crate::domain::catalog::{
+        CatalogBaseUnitPatch, CatalogCategoryPatch, ServicePatch, VariantPatch, update_base_unit,
+        update_category, update_service, update_variant,
+    };
+
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    bootstrap_owner(&pool, "patch_owner", "correct-horse-battery")
+        .await
+        .expect("bootstrap owner");
+    sqlx::raw_sql(
+        "INSERT INTO catalog_categories (id, name) VALUES ('cat-a', 'Cases'), ('cat-b', 'Chargers');
+         INSERT INTO catalog_base_units (id, name, symbol)
+         VALUES ('unit-used', 'Each', 'ea'), ('unit-free', 'Metre', 'mm');
+         INSERT INTO products (id, name) VALUES ('patch-product', 'Patch product');
+         INSERT INTO variants (
+             id, product_id, sku, barcode, name, tracking_mode, condition_default,
+             base_unit_id, is_active
+         ) VALUES (
+             'patch-variant', 'patch-product', 'PATCH-1', '0099', 'Patch variant',
+             'quantity', 'used', 'unit-used', FALSE
+         );
+         INSERT INTO services (id, name, notes, is_active, created_by_user_id)
+         SELECT 'patch-service', 'Screen fitting', 'Keep these notes', FALSE, id
+         FROM users WHERE username = 'patch_owner';",
+    )
+    .execute(&pool)
+    .await
+    .expect("catalog fixture");
+
+    let renamed = update_variant(
+        &pool,
+        "patch-variant",
+        VariantPatch {
+            name: Some("Renamed variant".into()),
+            ..VariantPatch::default()
+        },
+    )
+    .await
+    .expect("name-only variant patch");
+    assert_eq!(renamed.name, "Renamed variant");
+    assert_eq!(renamed.sku, "PATCH-1");
+    assert_eq!(renamed.barcode.as_deref(), Some("0099"));
+    assert_eq!(renamed.condition_default, "used");
+    assert_eq!(renamed.base_unit_id.as_deref(), Some("unit-used"));
+    assert!(!renamed.is_active, "a missing is_active never reactivates");
+
+    let cleared = update_variant(
+        &pool,
+        "patch-variant",
+        VariantPatch {
+            barcode: Some(None),
+            ..VariantPatch::default()
+        },
+    )
+    .await
+    .expect("explicit barcode clear");
+    assert_eq!(cleared.barcode, None);
+    assert_eq!(cleared.name, "Renamed variant");
+    assert!(!cleared.is_active);
+
+    let service = update_service(
+        &pool,
+        "patch-service",
+        ServicePatch {
+            name: Some("Screen fitting plus".into()),
+            ..ServicePatch::default()
+        },
+    )
+    .await
+    .expect("name-only service patch");
+    assert_eq!(service.name, "Screen fitting plus");
+    assert_eq!(service.notes, "Keep these notes");
+    assert!(!service.is_active, "a missing is_active never reactivates");
+
+    let category = update_category(
+        &pool,
+        "cat-a",
+        CatalogCategoryPatch {
+            name: "Phone cases".into(),
+        },
+    )
+    .await
+    .expect("category rename");
+    assert_eq!(category.name, "Phone cases");
+    let duplicate = update_category(
+        &pool,
+        "cat-b",
+        CatalogCategoryPatch {
+            name: "phone CASES".into(),
+        },
+    )
+    .await
+    .expect_err("case-insensitive duplicate category name");
+    assert_eq!(duplicate.code, "conflict");
+
+    let free_unit = update_base_unit(
+        &pool,
+        "unit-free",
+        CatalogBaseUnitPatch {
+            name: None,
+            symbol: Some("m".into()),
+            is_active: None,
+        },
+    )
+    .await
+    .expect("rename an unused unit");
+    assert_eq!(free_unit.name, "Metre");
+    assert_eq!(free_unit.symbol, "m");
+    assert!(free_unit.is_active);
+
+    let used_rename = update_base_unit(
+        &pool,
+        "unit-used",
+        CatalogBaseUnitPatch {
+            name: Some("Piece".into()),
+            symbol: None,
+            is_active: None,
+        },
+    )
+    .await
+    .expect_err("a unit that items use keeps its name");
+    assert_eq!(used_rename.code, "conflict");
+    let used_off = update_base_unit(
+        &pool,
+        "unit-used",
+        CatalogBaseUnitPatch {
+            name: None,
+            symbol: None,
+            is_active: Some(false),
+        },
+    )
+    .await
+    .expect_err("a unit that items use stays on");
+    assert_eq!(used_off.code, "conflict");
+    let same_name = update_base_unit(
+        &pool,
+        "unit-used",
+        CatalogBaseUnitPatch {
+            name: Some("Each".into()),
+            symbol: Some("ea".into()),
+            is_active: Some(true),
+        },
+    )
+    .await
+    .expect("resending the same values is not a rename");
+    assert_eq!(same_name.symbol, "ea");
+}

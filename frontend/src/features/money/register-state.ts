@@ -1,73 +1,19 @@
-import { useMemo } from "react"
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query"
-
-import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { formatBusinessDate } from "@/lib/qatar"
 import type {
   RegisterPaymentMethod,
   RegisterRecordStatus,
   RegisterSettlement,
 } from "@/lib/api-registers"
 import { formatQar } from "@/lib/money"
-import { uniquePageRows } from "@/lib/register-state"
-import { businessQueryKey } from "@/lib/session-runtime"
 
 import { PAYMENT_METHODS, RECORD_STATUSES } from "./money-search"
 
 /**
- * Register state shared by the Payments, Expenses and Trade-ins registers:
- * server pages with Load more, the date range filter and the status and
- * payment method words. Search, columns and URL sort values are shared
- * (`@/lib/use-url-search-text`, `@/lib/register-state`).
+ * Register words shared by the Payments, Expenses and Trade-ins registers:
+ * the date range filter and the status and payment method words. Search,
+ * pages, columns and URL sort values are shared (`@/lib/use-url-search-text`,
+ * `@/lib/register-state`).
  */
-
-/** Rows per server page. */
-export const REGISTER_PAGE_SIZE = 50
-
-type RegisterPage<R> = { rows: R[]; has_more: boolean; total: number }
-
-/**
- * Pages of one register query. A new sort, filter or search keeps the
- * current rows on screen until its own rows arrive. The key sits under
- * `["documents"]`, so every posting that refreshes documents refreshes the
- * register too.
- */
-export function useRegisterPages<R extends { id: string }>({
-  name,
-  query,
-  enabled = true,
-  fetchPage,
-}: {
-  /** For example "payment-register". */
-  name: string
-  /** Everything the server filters on; it becomes part of the query key. */
-  query: object
-  enabled?: boolean
-  fetchPage: (offset: number, signal: AbortSignal) => Promise<RegisterPage<R>>
-}) {
-  const pages = useInfiniteQuery({
-    queryKey: businessQueryKey([
-      "documents",
-      name,
-      JSON.stringify(query),
-    ] as const),
-    placeholderData: keepPreviousData,
-    initialPageParam: 0,
-    enabled,
-    getNextPageParam: (lastPage: RegisterPage<R>, all: RegisterPage<R>[]) =>
-      lastPage.has_more
-        ? all.reduce((count, page) => count + page.rows.length, 0)
-        : undefined,
-    queryFn: ({ pageParam, signal }) => fetchPage(pageParam, signal),
-  })
-  const rows = useMemo(() => uniquePageRows(pages.data?.pages), [pages.data])
-  return {
-    pages,
-    rows,
-    total: pages.data?.pages[0]?.total ?? rows.length,
-    // Load more belongs to the query on screen, not the one being replaced.
-    hasMore: Boolean(pages.hasNextPage) && !pages.isPlaceholderData,
-  }
-}
 
 /** Filter chips for an applied date range. */
 export function dateRangeChips(

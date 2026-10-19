@@ -22,10 +22,11 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { correctIdentifier, releaseDeviceHold, writeOffDevice } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { deviceIdentityLabel, formatIdentifier } from "@/lib/staff-labels"
-import type { DeviceView } from "@/lib/types"
+import type { DeviceView, IdentifierView } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 export function CorrectIdentifierSheet({
@@ -39,10 +40,26 @@ export function CorrectIdentifierSheet({
   onOpenChange: (open: boolean) => void
   onSaved: () => Promise<void>
 }) {
-  const [identifierId, setIdentifierId] = useState("")
-  const [newValue, setNewValue] = useState("")
-  const [scope, setScope] = useState("")
+  const first = device.identifiers[0]
+  const [identifierId, setIdentifierId] = useState(first?.id ?? "")
+  const [newValue, setNewValue] = useState(first?.value ?? "")
+  const [scope, setScope] = useState(first?.manufacturer_scope ?? "")
   const [reason, setReason] = useState("")
+  const [wasOpen, setWasOpen] = useState(open)
+  const chosen = device.identifiers.find((item) => item.id === identifierId)
+  function choose(identifier: IdentifierView | undefined) {
+    setIdentifierId(identifier?.id ?? "")
+    setNewValue(identifier?.value ?? "")
+    setScope(identifier?.manufacturer_scope ?? "")
+  }
+  // Start from the current value each time the sheet opens.
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      choose(first)
+      setReason("")
+    }
+  }
   const correct = useMutation({
     mutationFn: () =>
       correctIdentifier(device.id, {
@@ -56,7 +73,10 @@ export function CorrectIdentifierSheet({
       await onSaved()
     },
   })
-  const dirty = Boolean(identifierId || newValue || scope || reason)
+  const dirty =
+    newValue !== (chosen?.value ?? "") ||
+    scope !== (chosen?.manufacturer_scope ?? "") ||
+    reason !== ""
 
   return (
     <FormSheet
@@ -82,7 +102,9 @@ export function CorrectIdentifierSheet({
           <AppSelect
             id="ident-id"
             value={identifierId}
-            onChange={setIdentifierId}
+            onChange={(id) =>
+              choose(device.identifiers.find((item) => item.id === id))
+            }
             placeholder="Select IMEI or serial number"
             options={device.identifiers.map((item) => ({
               value: item.id,
@@ -192,12 +214,14 @@ export function WriteOffDialog({
   onSaved: () => Promise<void>
 }) {
   const [periodId, setPeriodId] = useState("")
+  const [memo, setMemo] = useState("")
   const writeOffKey = useIdempotencyKey("wo")
   const writeOff = useMutation({
     mutationFn: () =>
       writeOffDevice(device.id, {
         idempotency_key: writeOffKey.key,
         period_id: periodId,
+        memo: memo.trim() || undefined,
       }),
     onSuccess: async (document) => {
       toast.success(`Write-off ${document.doc_number}`)
@@ -234,6 +258,15 @@ export function WriteOffDialog({
             .
           </p>
           <PeriodField id="wo-period" value={periodId} onChange={setPeriodId} />
+          <Field>
+            <FieldLabel htmlFor="wo-memo">Note (optional)</FieldLabel>
+            <Textarea
+              id="wo-memo"
+              value={memo}
+              onChange={(event) => setMemo(event.target.value)}
+              placeholder="Why it is written off"
+            />
+          </Field>
           <FieldDescription>
             If it fails, try again — it won't be saved twice.
           </FieldDescription>

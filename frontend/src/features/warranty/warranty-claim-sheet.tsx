@@ -29,10 +29,11 @@ import { toast } from "sonner"
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
+import { InlineField } from "@/components/inline-field"
 import { LoadMoreRecords } from "@/components/load-more-records"
+import { RecordAddSheet } from "@/components/record-add-sheet"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import {
-  NotAdded,
   RecordFieldRow,
   RecordFieldSection,
   RecordRow,
@@ -55,11 +56,11 @@ import {
   ACTION_CHIP_CLASS,
   ACTION_PICKER_WORDS,
   type SheetLayoutChoice,
+  useRecordAddMode,
 } from "@/components/record-sheet-model"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { SearchField } from "@/components/search-field"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -102,12 +103,12 @@ import {
 import {
   CLAIM_STATUSES,
   deviceLabel,
-  formatClaimDate,
   formatDate,
   isClaimStatus,
   primaryDeviceLabel,
   type ClaimRecord,
 } from "./warranty-shared-model"
+import { formatQatarDay } from "@/lib/qatar"
 
 type ClaimSection = "details" | "history"
 type ClaimAction = "status" | "sale" | "device"
@@ -138,17 +139,6 @@ const DEFAULT_CLAIM_ACTIONS: readonly ClaimAction[] = [
   "sale",
   "device",
 ]
-
-/** The add form's picture: an icon Avatar in place of the claim's tile. */
-function ClaimAvatar() {
-  return (
-    <Avatar>
-      <AvatarFallback>
-        <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
-      </AvatarFallback>
-    </Avatar>
-  )
-}
 
 /**
  * Recording a claim note inside the claim sheet itself: choose the active
@@ -376,11 +366,10 @@ function useClaimAdd({
   )
 
   return {
-    /** The FormSheet settings for the add form. */
+    /** The RecordAddSheet settings for the add form. */
     sheet: {
       title: "Record claim note",
-      headerLayout: "record" as const,
-      titleLeading: <ClaimAvatar />,
+      icon: Shield01Icon,
       // A warranty chosen before the form opened is not a change.
       dirty: Boolean(
         (warrantyId && warrantyId !== (seededFrom ?? "")) || notes.trim()
@@ -432,19 +421,15 @@ export function WarrantyClaimSheet({
   /** The full page's Back; closes the claim when left out. */
   onBack?: () => void
 }) {
-  const addMode = adding && !claimId
+  const { open, addMode, showAdd, viewId, addClosed } = useRecordAddMode({
+    recordId: claimId,
+    adding,
+  })
   const add = useClaimAdd({
     active: addMode,
     start: addStart,
     onCreated: (created) => onAdded?.(created),
   })
-  const open = Boolean(claimId) || adding
-  // A closing sheet keeps what it showed until it has slid away.
-  const [shownId, setShownId] = useState(claimId)
-  if (claimId && claimId !== shownId) setShownId(claimId)
-  const [addShown, setAddShown] = useState(addMode)
-  if (addMode && !addShown) setAddShown(true)
-  if (claimId && addShown) setAddShown(false)
   const [heldRecord, setHeldRecord] = useState(record)
   if (
     record &&
@@ -452,7 +437,6 @@ export function WarrantyClaimSheet({
       record.snapshot !== heldRecord?.snapshot)
   )
     setHeldRecord(record)
-  const viewId = claimId ?? shownId
   const base =
     record ?? (!claimId && heldRecord?.claim.id === viewId ? heldRecord : null)
   const page = presentation === "page" && !addMode
@@ -463,26 +447,21 @@ export function WarrantyClaimSheet({
   })
   const claim: WarrantyClaim | undefined = detail.data ?? base?.claim
 
-  if (addMode || (addShown && !open))
+  if (showAdd)
     return (
-      <FormSheet
+      <RecordAddSheet
         {...add.sheet}
         open={addMode}
         onOpenChange={(next) => {
           if (!next) onClose()
         }}
         onCloseComplete={() => {
-          setAddShown(false)
+          addClosed()
           add.reset()
         }}
-        size="profile"
-        contentSizing="fill"
-        mobileDrawerSize="tall"
-        mobileClosePlacement="header"
-        footerDensity="band"
       >
         {add.body}
-      </FormSheet>
+      </RecordAddSheet>
     )
 
   const snapshot: Pick<
@@ -518,7 +497,10 @@ export function WarrantyClaimSheet({
         chip={(action) => {
           switch (action) {
             case "status":
-              return <ClaimStatusMenu claim={claim} />
+              // A closed claim cannot be reopened.
+              return claim.status === "closed" ? null : (
+                <ClaimStatusMenu claim={claim} />
+              )
             case "sale":
               return saleId ? (
                 <Link
@@ -682,17 +664,37 @@ function ClaimDetails({
   > | null
   device: ClaimRecord["device"]
 }) {
-  const recorded = formatClaimDate(claim.created_at)
-  const changed = formatClaimDate(claim.updated_at)
+  const businessAction = useBusinessAction()
+  const queryClient = useQueryClient()
+  const recorded = formatQatarDay(claim.created_at, null)
+  const changed = formatQatarDay(claim.updated_at, null)
+  async function saveNote(notes: string) {
+    await businessAction(() =>
+      patchWarrantyClaim(claim.id, {
+        expected_version: claim.version ?? 1,
+        notes: notes.trim(),
+      })
+    )
+    await queryClient.invalidateQueries({ queryKey: keys.claims })
+  }
   return (
     <RecordSections>
       <RecordSection title="Claim">
         <RecordRow icon={StatusIcon} label="Status">
           <ClaimStatusDot value={claim.status} />
         </RecordRow>
-        <RecordRow icon={Note01Icon} label="Note">
-          {claim.notes.trim() || <NotAdded>No note recorded</NotAdded>}
-        </RecordRow>
+        <InlineField
+          icon={Note01Icon}
+          label="Note"
+          value={claim.notes}
+          addLabel="Add a note"
+          canEdit
+          editor={{ kind: "multiline", maxLength: 4000 }}
+          validate={(value) =>
+            value.trim() ? undefined : "Write the claim note."
+          }
+          onSave={saveNote}
+        />
         {recorded ? (
           <RecordRow icon={CalendarAdd01Icon} label="Recorded">
             {recorded}

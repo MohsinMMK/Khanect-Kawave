@@ -288,6 +288,18 @@ export default defineConfig({
     }),
     tailwindcss(),
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        // Everything the first page imports statically ships as one file
+        // instead of ~50 small preloaded ones. Lazy routes stay their own
+        // chunks; only modules already loaded at start join this group.
+        codeSplitting: {
+          groups: [{ name: "app", tags: ["$initial"] }],
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
@@ -347,6 +359,6 @@ export default defineConfig({
     pool: "vmThreads",
     // Parallel files share CPU; long workflow tests need more than 5 s.
     testTimeout: 30_000,
-    setupFiles: ["./src/test/setup.ts"],
+    setupFiles: ["./src/test/setup.ts", "./src/lib/i18n/test-setup.ts"],
   },
 })

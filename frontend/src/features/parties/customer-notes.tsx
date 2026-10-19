@@ -53,7 +53,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { SectionTitle } from "@/components/workspace-heading"
-import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { formatBusinessDate, qatarToday } from "@/lib/qatar"
 import {
   createPartyNote,
   editPartyNote,
@@ -66,12 +66,7 @@ import { formatPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import type { Party, PartyNote } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-import {
-  followUpState,
-  openFollowUps,
-  qatarToday,
-  usePartyNotes,
-} from "./party-notes"
+import { followUpState, openFollowUps, usePartyNotes } from "./party-notes"
 
 const MAX_NOTE_CHARS = 2000
 

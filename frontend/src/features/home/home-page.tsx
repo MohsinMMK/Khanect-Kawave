@@ -51,10 +51,8 @@ import {
   fetchCashSessions,
   fetchHomeSummary,
   fetchOperationalAlerts,
-  fetchParties,
   fetchOpenPeriods,
   fetchPeriods,
-  fetchProducts,
   fetchSettings,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
@@ -63,8 +61,7 @@ import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import { formatQar } from "@/lib/money"
-import { formatQatar, utcToQatarWall } from "@/lib/qatar"
-import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { formatQatar, formatBusinessDate, qatarToday } from "@/lib/qatar"
 import { readinessTarget } from "@/features/settings/settings-model"
 
 /**
@@ -96,7 +93,7 @@ function AlertActionLink({ href, label }: { href: string; label: string }) {
 /** The small kind tile in an info drawer's record header. */
 function SheetTile({ icon }: { icon: typeof Store01Icon }) {
   return (
-    <IconTile size="sm" className="size-8">
+    <IconTile size="drawer">
       <HugeiconsIcon icon={icon} aria-hidden="true" className="size-5" />
     </IconTile>
   )
@@ -203,24 +200,13 @@ export function HomePage() {
   const canAddParty = can(user, "party_write")
   const canRecordPurchase = can(user, "purchase_record")
   const canAddItems = can(user, "catalog_write")
-  // The full lists only tell whether to offer a first item or customer, so
-  // they load only for someone who can add one.
-  const products = useQuery({
-    queryKey: keys.products,
-    queryFn: fetchProducts,
-    enabled: canAddItems,
-  })
-  const parties = useQuery({
-    queryKey: keys.parties,
-    queryFn: fetchParties,
-    enabled: canAddParty,
-  })
-  const catalogEmpty = products.isSuccess && products.data.length === 0
-  const partiesEmpty = parties.isSuccess && parties.data.length === 0
+  // The summary says whether to offer a first item or customer.
+  const catalogEmpty = homeSummary.data?.catalog_empty === true
+  const partiesEmpty = homeSummary.data?.parties_empty === true
   // oxlint-disable-next-line react/purity -- Today's date label; a re-render that moves to a new day should show it.
   const today = new Date()
   // Books matter on Home only when no open period covers today in Qatar.
-  const todayDate = utcToQatarWall(today).slice(0, 10)
+  const todayDate = qatarToday(today)
   const dateLabel = formatBusinessDate(todayDate)
   const todayPeriod = periods.data?.find(
     (period) => period.starts_on <= todayDate && todayDate <= period.ends_on

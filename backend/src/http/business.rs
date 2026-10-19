@@ -19,8 +19,9 @@ use crate::domain::daily_money::{
     reconciliation, update_expense_category,
 };
 use crate::domain::devices::{
-    DeviceFilter, DeviceView, IdentifierCorrection, WriteOffRequest, correct_identifier,
-    get_device, list_device_page_filtered, list_devices_filtered, release_hold, write_off,
+    DeviceFilter, DevicePatch, DeviceView, IdentifierCorrection, WriteOffRequest,
+    correct_identifier, get_device, list_device_page_filtered, list_devices_filtered, release_hold,
+    update_device, write_off,
 };
 use crate::domain::document_corrections::{
     InvoiceCorrectionRequest, correct_legacy, correct_managed, invoice_date_window,
@@ -711,6 +712,20 @@ pub async fn device(
             user.role,
         ))
         .unwrap(),
+    ))
+}
+
+pub async fn device_patch(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<DevicePatch>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    books(&user)?;
+    let pool = &__tenant_pool;
+    Ok(Json(
+        serde_json::to_value(update_device(pool, &user.id, &id, body).await?).unwrap(),
     ))
 }
 

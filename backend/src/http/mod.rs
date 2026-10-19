@@ -213,6 +213,10 @@ pub(crate) fn router_with_document_dependencies(
             get(catalog::list_categories).post(catalog::create_category),
         )
         .route(
+            "/api/catalog/categories/{id}",
+            patch(catalog::update_category),
+        )
+        .route(
             "/api/brands",
             get(catalog_media::list_brands)
                 .post(catalog_media::create_brand)
@@ -519,7 +523,10 @@ pub(crate) fn router_with_document_dependencies(
         )
         .route("/api/devices", get(business::devices))
         .route("/api/devices/page", get(business::devices_page))
-        .route("/api/devices/{id}", get(business::device))
+        .route(
+            "/api/devices/{id}",
+            get(business::device).patch(business::device_patch),
+        )
         .route(
             "/api/devices/{id}/identifier-corrections",
             post(business::identifier_correct),

@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import {
   ADJUSTMENT_SORT_KEYS,
   type AdjustmentSearch,
-} from "@/features/inventory/adjustment-register-model"
+} from "@/features/inventory/inventory-search"
 import { AdjustmentsWorkspace } from "@/features/inventory/adjustments-workspace"
 import {
   optionalSearchChoice,

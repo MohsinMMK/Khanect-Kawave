@@ -4,7 +4,6 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useState } from "react"
 import { toast } from "sonner"
 
-import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Award01Icon,
   BarCode01Icon,
@@ -21,9 +20,8 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
-import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
-import { IconTile } from "@/components/icon-tile"
+import { RecordAddSheet } from "@/components/record-add-sheet"
 import {
   RecordFieldRow,
   RecordFieldSection,
@@ -41,7 +39,7 @@ import {
 } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { Variant } from "@/lib/types"
-import { variantWrite } from "./catalog-utils"
+import { changedVariantFields, variantWrite } from "./catalog-utils"
 import { splitStorageName, storageOptions } from "./storage-capacity"
 
 /** The item name Color and Storage make: "256 GB · Black". */
@@ -94,12 +92,15 @@ export function VariantEditSheet({
   const dirty = JSON.stringify(draft) !== JSON.stringify(variantWrite(variant))
   const save = useMutation({
     mutationFn: () =>
-      updateVariant(variant.id, {
-        ...draft,
-        name: draft.name.trim(),
-        sku: draft.sku.trim(),
-        barcode: draft.barcode?.trim() || null,
-      }),
+      updateVariant(
+        variant.id,
+        changedVariantFields(variant, {
+          ...draft,
+          name: draft.name.trim(),
+          sku: draft.sku.trim(),
+          barcode: draft.barcode?.trim() || null,
+        })
+      ),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: keys.variants })
       toast.success("Item saved.")
@@ -110,28 +111,14 @@ export function VariantEditSheet({
   const canSave =
     dirty && Boolean(draft.name.trim()) && Boolean(draft.sku.trim())
   return (
-    <FormSheet
+    <RecordAddSheet
       motion="layered"
       open
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
       title="Edit item"
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="sm" className="size-8">
-          <HugeiconsIcon
-            icon={PencilEdit02Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
+      icon={PencilEdit02Icon}
       dirty={dirty}
       pending={save.isPending}
       form={{
@@ -420,6 +407,6 @@ export function VariantEditSheet({
           </Alert>
         ) : null}
       </RecordSections>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

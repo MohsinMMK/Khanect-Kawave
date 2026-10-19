@@ -1,14 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { fetchPartyNotes } from "@/lib/api"
-import { utcToQatarWall } from "@/lib/qatar"
 import { keys } from "@/lib/query-keys"
 import type { PartyNote } from "@/lib/types"
-
-/** Today's date in Qatar (YYYY-MM-DD), the day follow-ups fall due on. */
-export function qatarToday(now: Date = new Date()): string {
-  return utcToQatarWall(now).slice(0, 10)
-}
 
 export type FollowUpState = "overdue" | "today" | "upcoming" | "done"
 

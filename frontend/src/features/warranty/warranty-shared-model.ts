@@ -1,4 +1,5 @@
-import { staffLabel } from "@/lib/staff-labels"
+import { formatBusinessDate } from "@/lib/qatar"
+import { formatIdentifier, staffLabel } from "@/lib/staff-labels"
 import type { DeviceView, DeviceWarrantyView, WarrantyClaim } from "@/lib/types"
 
 export type WarrantyTab = "claims" | "devices" | "policies"
@@ -40,34 +41,7 @@ export function warrantyStatusLabel(value: string): string {
 }
 
 export function formatDate(value: string | null): string {
-  if (!value) return "Not recorded"
-  const date = new Date(`${value}T00:00:00Z`)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(date)
-}
-
-export function formatClaimDate(value: string | undefined): string | null {
-  if (!value) return null
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return null
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "Asia/Qatar",
-  }).format(date)
-}
-
-export function formatIdentifier(
-  identifier: DeviceView["identifiers"][number]
-): string {
-  const scope = identifier.manufacturer_scope?.trim()
-  return `${staffLabel(identifier.identifier_type)} ${identifier.value}${scope ? ` · ${scope}` : ""}`
+  return formatBusinessDate(value, value || "Not recorded")
 }
 
 export function deviceLabel(device: DeviceIdentity | null): string {

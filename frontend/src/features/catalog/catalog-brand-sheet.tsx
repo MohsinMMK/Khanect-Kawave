@@ -15,6 +15,7 @@ import { toast } from "sonner"
 
 import { FormSheet } from "@/components/form-sheet"
 import { InlineField } from "@/components/inline-field"
+import { RecordAddSheet } from "@/components/record-add-sheet"
 import { errorMessage } from "@/components/form-utils"
 import {
   RecordPage,
@@ -38,13 +39,13 @@ import {
 } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
+  useRecordAddMode,
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
 import { StatusDot } from "@/components/register-cells"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenuGroup,
@@ -150,14 +151,8 @@ export function CatalogBrandSheet({
   onBack?: () => void
   nested?: ReactNode
 }) {
-  const addMode = adding && !brandId
-  const open = Boolean(brandId) || adding
-  const [shownId, setShownId] = useState(brandId)
-  if (brandId && brandId !== shownId) setShownId(brandId)
-  const [addShown, setAddShown] = useState(addMode)
-  if (addMode && !addShown) setAddShown(true)
-  if (brandId && addShown) setAddShown(false)
-  const viewId = brandId ?? shownId
+  const record = useRecordAddMode({ recordId: brandId, adding })
+  const { open, addMode, viewId } = record
   const page = presentation === "page" && !addMode
   const brand = viewId ? brands.find((entry) => entry.id === viewId) : undefined
   const save = useBrandSave()
@@ -210,12 +205,12 @@ export function CatalogBrandSheet({
     }
   }
 
-  if (addMode || (addShown && !open))
+  if (record.showAdd)
     return (
       <BrandAddSheet
         open={addMode}
         onClose={onClose}
-        onCloseComplete={() => setAddShown(false)}
+        onCloseComplete={record.addClosed}
         onAdded={onAdded}
       />
     )
@@ -680,7 +675,7 @@ function BrandAddSheet({
   }
 
   return (
-    <FormSheet
+    <RecordAddSheet
       open={open}
       onOpenChange={(next) => {
         if (!next) onClose()
@@ -690,19 +685,7 @@ function BrandAddSheet({
         onCloseComplete()
       }}
       title="Add brand"
-      headerLayout="record"
-      titleLeading={
-        <Avatar>
-          <AvatarFallback>
-            <HugeiconsIcon icon={Tag01Icon} aria-hidden="true" />
-          </AvatarFallback>
-        </Avatar>
-      }
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
+      icon={Tag01Icon}
       dirty={Boolean(name.trim() || logo)}
       pending={pending}
       form={{ onSubmit: (event) => void submit(event), noValidate: true }}
@@ -748,6 +731,6 @@ function BrandAddSheet({
           </Alert>
         ) : null}
       </RecordSections>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

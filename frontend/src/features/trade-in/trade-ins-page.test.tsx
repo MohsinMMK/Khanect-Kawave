@@ -594,6 +594,7 @@ describe("New trade-in sheet", () => {
     await user.type(screen.getByLabelText("Agreed value"), "100")
     await chooseSoldDevice(user)
     await payOnAccount(user)
+    await user.type(screen.getByLabelText("Note"), " Cracked back ")
     await user.click(screen.getByRole("button", { name: "Save trade-in" }))
 
     await waitFor(() => expect(fixture.getPosts()).toBe(1))
@@ -602,6 +603,7 @@ describe("New trade-in sheet", () => {
       period_id: "per",
       party_id: "ahmed",
       offset_amount: "50.00",
+      memo: "Cracked back",
       purchase: {
         idempotency_key: expect.stringMatching(/^ti-p-/),
         period_id: "per",

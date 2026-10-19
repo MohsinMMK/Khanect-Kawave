@@ -12,8 +12,8 @@ import {
   parseTermsDays,
   plannedInvoiceTerms,
   plannedTermsText,
-  qatarToday,
 } from "./invoice-terms"
+import { qatarToday } from "@/lib/qatar"
 
 function receivable(original: string, open: string): DocumentBalance {
   return {

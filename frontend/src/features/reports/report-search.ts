@@ -1,7 +1,6 @@
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
 import type { OperationalReportKind } from "@/lib/types"
 
-import { isReportKind } from "./report-model"
 import { REPORT_PERIODS, type ReportPeriodPreset } from "./report-period"
 
 /**
@@ -19,6 +18,21 @@ export type ReportSearch = {
   to?: string
   location?: string
   balance?: "payable"
+}
+
+// Every report kind; typed against the API so a new kind cannot be missed.
+const REPORT_KINDS: Record<OperationalReportKind, true> = {
+  sales: true,
+  purchases: true,
+  returns: true,
+  dues: true,
+  shifts: true,
+  audit: true,
+  stock_age: true,
+}
+
+export function isReportKind(value: unknown): value is OperationalReportKind {
+  return typeof value === "string" && Object.hasOwn(REPORT_KINDS, value)
 }
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/

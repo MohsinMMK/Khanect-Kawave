@@ -47,7 +47,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu"
-import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { formatBusinessDate } from "@/lib/qatar"
 import { fetchExpense, type ExpenseRegisterRow } from "@/lib/api-registers"
 import { formatPostedOn } from "@/lib/posted-on"
 import { businessQueryKey } from "@/lib/session-runtime"
@@ -212,7 +212,7 @@ export function ExpenseSheet({
       title={title}
       headerLayout="record"
       titleLeading={
-        <IconTile size="sm" className="size-8">
+        <IconTile size="drawer">
           <HugeiconsIcon
             icon={ReceiptDollarIcon}
             aria-hidden="true"

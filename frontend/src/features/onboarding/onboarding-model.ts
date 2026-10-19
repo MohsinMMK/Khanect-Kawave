@@ -1,8 +1,6 @@
 import type { BusinessConfigurationSettings } from "@/lib/business-configuration"
-import { SHOP_NAME_LIMIT_MESSAGE } from "@/features/settings/settings-model"
 
 const DEFAULT_SHOP_NAME = "Khanect shop"
-const SHOP_NAME_MAX_BYTES = 120
 
 export const ONBOARDING_STEPS = 5
 export const SHOP_STEP = 0
@@ -21,14 +19,6 @@ export function prefilledShopName(
   if (stored !== DEFAULT_SHOP_NAME) return stored
   const signupName = displayName?.trim()
   return signupName && signupName !== DEFAULT_SHOP_NAME ? signupName : ""
-}
-
-/** Mirrors the server rule: trimmed UTF-8 byte length, not UTF-16 `maxLength`. */
-export function shopNameError(name: string): string | null {
-  const bytes = new TextEncoder().encode(name.trim()).length
-  if (bytes < 1) return "Shop name is required."
-  if (bytes > SHOP_NAME_MAX_BYTES) return SHOP_NAME_LIMIT_MESSAGE
-  return null
 }
 
 export function contactEmailError(email: string): string | null {

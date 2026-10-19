@@ -7,6 +7,7 @@ import {
   Calendar03Icon,
   LeftToRightListBulletIcon,
   Money03Icon,
+  Note01Icon,
   Package01Icon,
   ShoppingBag01Icon,
   ShoppingCart01Icon,
@@ -29,12 +30,11 @@ import {
   DeviceIdentifierInput,
   DeviceIdentifierValue,
 } from "@/components/device-identifier-input"
-import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
-import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"
 import { ErrorAlert } from "@/components/query-state"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import {
   RecordFieldRow,
   RecordFieldSection,
@@ -99,8 +99,9 @@ type SavedPurchase = { id: string; docNumber: string }
  * A new purchase as one record sheet: who it was bought from, the date (and
  * the accounting period only when it cannot follow the date), the devices
  * and accessories received with their IMEI or serial numbers, and how it was
- * paid. Field problems show after the first Save. Closing keeps the draft;
- * a save that is pending or whose outcome is unknown keeps the sheet open,
+ * paid, with an optional internal note. Field problems show after the first
+ * Save. Closing a changed draft asks before discarding it; a save that is
+ * pending or whose outcome is unknown keeps the sheet open,
  * and its retry resends the exact same request. Hosts mount it on first
  * open and keep it mounted, so Purchases and Devices both record purchases
  * in place.
@@ -173,6 +174,7 @@ export function NewPurchaseSheet({
   const [accessories, setAccessories] = useState<AccessoryIntake[]>([])
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
+  const [memo, setMemo] = useState("")
   const purchaseKey = useIdempotencyKey("po")
   const transactionDate = useTransactionDate(periodId, {
     workflow: "purchase",
@@ -279,14 +281,40 @@ export function NewPurchaseSheet({
   })
 
   const postingLocked = mutation.isPending || uncertain
-  const { markTouched: markPeriodTouched, isDefault: periodIsDefault } =
-    useDefaultPeriod({
-      periods: periods.data,
-      effectiveDate: transactionDate.state.effectiveDate,
-      value: periodId,
-      onChange: setPeriodId,
-      locked: postingLocked,
-    })
+  const {
+    markTouched: markPeriodTouched,
+    reset: resetPeriod,
+    isDefault: periodIsDefault,
+  } = useDefaultPeriod({
+    periods: periods.data,
+    effectiveDate: transactionDate.state.effectiveDate,
+    value: periodId,
+    onChange: setPeriodId,
+    locked: postingLocked,
+  })
+  // Defaults (supplier, new condition, one accessory, the automatic period)
+  // are not edits. A saved purchase, or a save that is pending or
+  // unconfirmed, is held by the close guard instead.
+  const dirty =
+    !postedPurchase &&
+    !postingLocked &&
+    Boolean(
+      partyId ||
+      source !== "supplier" ||
+      devices.length ||
+      accessories.length ||
+      JSON.stringify(settlement) !== JSON.stringify(EMPTY_SETTLEMENT) ||
+      memo.trim() ||
+      transactionDate.dirty ||
+      (periodId && !periodIsDefault) ||
+      [unitCost, imei1, imei2, serial, serialScope, accCost, accLot, accExpiry]
+        .join("")
+        .trim() ||
+      variantId ||
+      accVariant ||
+      condition !== "new" ||
+      accQty !== "1"
+    )
 
   const draftTotal = useMemo(() => {
     try {
@@ -448,6 +476,23 @@ export function NewPurchaseSheet({
     setAccCost("")
     setAccLot("")
     setAccExpiry("")
+    setMemo("")
+  }
+
+  function discardDraft() {
+    receiveAnother()
+    setPartyId("")
+    setSource("supplier")
+    setPeriodId("")
+    resetPeriod()
+    transactionDate.reset()
+    setItemKind("device")
+    setVariantId("")
+    setSelectedDeviceChoice(null)
+    setCondition("new")
+    setAccVariant("")
+    setAccPackId("")
+    mutation.reset()
   }
 
   function submitPurchase(event: FormEvent<HTMLFormElement>) {
@@ -470,6 +515,7 @@ export function NewPurchaseSheet({
       devices,
       accessories,
       settlement,
+      memo,
     })
     attemptedCommand.current = command
     mutation.mutate(command)
@@ -632,30 +678,6 @@ export function NewPurchaseSheet({
           Purchase {postedPurchase.docNumber} saved
         </SectionTitle>
       </header>
-      <div className="flex flex-wrap gap-2">
-        {onViewPurchase ? (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onViewPurchase(postedPurchase.id)}
-          >
-            View purchase
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            render={
-              <Link
-                to="/documents/$documentId"
-                params={{ documentId: postedPurchase.id }}
-              />
-            }
-          >
-            View purchase
-          </Button>
-        )}
-      </div>
       <ReceivedLabels entries={receivedLabels} />
     </section>
   ) : null
@@ -1205,6 +1227,21 @@ export function NewPurchaseSheet({
           {problems.payment ? (
             <FieldError>{problems.payment}</FieldError>
           ) : null}
+          <RecordFieldRow
+            icon={Note01Icon}
+            label="Note"
+            htmlFor="po-memo"
+            labelWidth="wide"
+          >
+            <Input
+              id="po-memo"
+              value={memo}
+              onChange={(event) => setMemo(event.target.value)}
+              autoComplete="off"
+              maxLength={500}
+              placeholder="Optional"
+            />
+          </RecordFieldRow>
         </RecordFieldSection>
 
         {mutation.error ? (
@@ -1215,7 +1252,8 @@ export function NewPurchaseSheet({
   )
 
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={ShoppingBag01Icon}
       open={open}
       onOpenChange={(next) => {
         // A save that is pending or unconfirmed keeps the sheet open.
@@ -1225,43 +1263,48 @@ export function NewPurchaseSheet({
       onCloseComplete={postedPurchase ? receiveAnother : undefined}
       title="New purchase"
       description="Stock you received now"
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="sm" className="size-8">
-          <HugeiconsIcon
-            icon={ShoppingBag01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      size="profile"
-      contentSizing="fill"
       keepMounted
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
+      dirty={dirty}
+      onDiscard={discardDraft}
       pending={mutation.isPending}
       form={
         postedPurchase
           ? undefined
           : { onSubmit: submitPurchase, noValidate: true }
       }
-      footer={(requestClose) =>
+      footer={
         postedPurchase ? (
-          <div className="flex w-full min-w-0 items-center justify-end gap-2">
+          <RecordAddFooter>
             <Button type="button" variant="outline" onClick={receiveAnother}>
               Receive another
             </Button>
-            <Button type="button" onClick={requestClose}>
-              Done
-            </Button>
-          </div>
+            {onViewPurchase ? (
+              <Button
+                type="button"
+                onClick={() => onViewPurchase(postedPurchase.id)}
+              >
+                View purchase
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                render={
+                  <Link
+                    to="/documents/$documentId"
+                    params={{ documentId: postedPurchase.id }}
+                  />
+                }
+              >
+                View purchase
+              </Button>
+            )}
+          </RecordAddFooter>
         ) : (
-          <div className="flex w-full min-w-0 items-center justify-between gap-3">
-            <span className="min-w-0 truncate text-sm text-muted-foreground">
-              Total {draftTotal ? <MoneyText value={draftTotal} /> : "—"}
-            </span>
+          <RecordAddFooter
+            summary={
+              <>Total {draftTotal ? <MoneyText value={draftTotal} /> : "—"}</>
+            }
+          >
             <Button type="submit" disabled={mutation.isPending}>
               {mutation.isPending ? (
                 <>
@@ -1274,12 +1317,12 @@ export function NewPurchaseSheet({
                 "Save purchase"
               )}
             </Button>
-          </div>
+          </RecordAddFooter>
         )
       }
     >
       {quickAddSheets}
       {savedBody ?? formBody}
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

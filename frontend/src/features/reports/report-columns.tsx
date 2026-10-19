@@ -1,6 +1,7 @@
 import { MoneyText } from "@/components/money-text"
 import type { RecordsTableColumn } from "@/components/records-table"
-import { StatusDot, type StatusTone } from "@/components/register-cells"
+import { StatusDot } from "@/components/register-cells"
+import type { StatusTone } from "@/lib/status-tones"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import { locationLabel } from "@/lib/location-label"
 import type { OperationalReportRow } from "@/lib/types"

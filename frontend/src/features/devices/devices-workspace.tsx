@@ -1,9 +1,5 @@
 import { useCallback, useMemo, useState } from "react"
-import {
-  useInfiniteQuery,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query"
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -28,7 +24,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { fetchDevicePage, fetchProducts, fetchVariants } from "@/lib/api"
+import { fetchDevicePage } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { locationLabel } from "@/lib/location-label"
 import { can } from "@/lib/permissions"
@@ -44,6 +40,7 @@ import {
   deviceIdentityLabel,
   formatIdentifier,
   staffLabel,
+  deviceStatusLabel,
 } from "@/lib/staff-labels"
 import type { DevicePage, DeviceView } from "@/lib/types"
 
@@ -53,18 +50,17 @@ import {
   DEVICE_COLUMNS_STORAGE_KEY,
   DEVICE_TABS_STORAGE_KEY,
   DEVICE_VIEWS,
-  deviceStatusLabel,
-  deviceStatusTone,
   OPTIONAL_DEVICE_COLUMNS,
   type DeviceIdentifierKind,
   type DeviceRegisterView,
   type OptionalDeviceColumn,
   type DevicesSearch,
 } from "./device-register-search"
+import { statusTone } from "@/lib/status-tones"
 import { RegisterEmpty } from "@/components/register-empty"
 import { NewPurchaseSheet } from "@/features/purchases/purchase-new-sheet"
 
-import { catalogIdentity, type CatalogIdentity } from "./device-identity"
+import { catalogIdentity } from "./device-identity"
 import { DEVICE_LAYOUT_STORAGE_KEY, DeviceSideSheet } from "./device-side-sheet"
 
 type DeviceColumn =
@@ -87,10 +83,8 @@ const DEVICE_COLUMN_IDS: readonly DeviceColumn[] = [
 ]
 
 function deviceColumns({
-  identify,
   onOpen,
 }: {
-  identify: (device: DeviceView) => CatalogIdentity
   onOpen: (device: DeviceView) => void
 }): Record<DeviceColumn, RecordsTableColumn<DeviceView>> {
   // One line per device at every width, like the customer register: phones
@@ -100,7 +94,7 @@ function deviceColumns({
       id: "device",
       header: "Device",
       cell: (row) => {
-        const { name } = identify(row)
+        const { name } = catalogIdentity(row)
         const identity =
           row.identifiers.length > 0
             ? deviceIdentityLabel(row)
@@ -152,7 +146,7 @@ function deviceColumns({
       header: "Item code",
       hideOnMobile: true,
       hideable: true,
-      cell: (row) => <TextCell value={identify(row).context} />,
+      cell: (row) => <TextCell value={row.sku} />,
     },
     condition: {
       id: "condition",
@@ -186,7 +180,7 @@ function deviceColumns({
       kind: "status",
       hideOnMobile: true,
       cell: (row) => (
-        <StatusDot tone={deviceStatusTone(row.status)}>
+        <StatusDot tone={statusTone("device", row.status)}>
           {deviceStatusLabel(row.status)}
         </StatusDot>
       ),
@@ -281,25 +275,6 @@ export function DevicesListPage({
         cursor: pageParam,
       }),
   })
-  const products = useQuery({ queryKey: keys.products, queryFn: fetchProducts })
-  const variants = useQuery({
-    queryKey: keys.variants,
-    queryFn: () => fetchVariants(),
-  })
-  const productsById = useMemo(
-    () =>
-      new Map((products.data ?? []).map((product) => [product.id, product])),
-    [products.data]
-  )
-  const variantsById = useMemo(
-    () =>
-      new Map((variants.data ?? []).map((variant) => [variant.id, variant])),
-    [variants.data]
-  )
-  const identify = useCallback(
-    (device: DeviceView) => catalogIdentity(device, variantsById, productsById),
-    [variantsById, productsById]
-  )
   const visibleDevices = useMemo(
     () => devices.data?.pages.flatMap((page: DevicePage) => page.items) ?? [],
     [devices.data]
@@ -309,14 +284,12 @@ export function DevicesListPage({
     : undefined
   // The view is not a filter: an empty Sold view is simply empty.
   const isFiltered = Boolean(normalizedIdentifier || item)
-  const itemName = !item
-    ? ""
-    : variants.isPending || products.isPending
-      ? "Chosen item"
-      : catalogIdentity({ variant_id: item }, variantsById, productsById).name
-  const catalogIsPending =
-    visibleDevices.length > 0 && (products.isPending || variants.isPending)
-  const catalogUnavailable = Boolean(products.error || variants.error)
+  // The item filter's chip names the item from its own devices; before
+  // they load (or when it has none) it stays generic.
+  const itemRow = item
+    ? visibleDevices.find((device) => device.variant_id === item)
+    : undefined
+  const itemName = itemRow ? catalogIdentity(itemRow).name : "Chosen item"
 
   const openRow = useCallback(
     (device: DeviceView) => onSearchChange({ device: device.id }),
@@ -351,9 +324,9 @@ export function DevicesListPage({
     [canBooks]
   )
   const columns = useMemo(() => {
-    const byId = deviceColumns({ identify, onOpen: openRow })
+    const byId = deviceColumns({ onOpen: openRow })
     return shownIds.map((id) => byId[id])
-  }, [identify, openRow, shownIds])
+  }, [openRow, shownIds])
   // The device list has no sort on the server, so columns only move and
   // hide; Display brings a hidden column back.
   const columnMenu: RecordsTableColumnMenu = {
@@ -502,7 +475,7 @@ export function DevicesListPage({
           className="flex min-w-0 flex-col gap-4 pt-4"
         >
           <QueryGate
-            isPending={devices.isPending || catalogIsPending}
+            isPending={devices.isPending}
             error={devices.isFetchNextPageError ? null : devices.error}
             onRetry={() => void devices.refetch()}
             isRetrying={devices.isFetching}
@@ -524,30 +497,23 @@ export function DevicesListPage({
                 onClearFilters={clearFilters}
               />
             ) : (
-              <>
-                {catalogUnavailable ? (
-                  <p className="text-sm text-muted-foreground" role="status">
-                    Item names could not be loaded. Reload the page to see them.
-                  </p>
-                ) : null}
-                <RecordsTable
-                  density="register"
-                  dividers={false}
-                  rows={visibleDevices}
-                  columns={columns}
-                  caption="Devices"
-                  onRowClick={openRow}
-                  selectedRowId={search.device}
-                  columnMenu={columnMenu}
-                  columnFit
-                  pinFirstColumn
-                  footer={registerFooter(
-                    total,
-                    { one: "device", many: "devices" },
-                    Boolean(devices.hasNextPage)
-                  )}
-                />
-              </>
+              <RecordsTable
+                density="register"
+                dividers={false}
+                rows={visibleDevices}
+                columns={columns}
+                caption="Devices"
+                onRowClick={openRow}
+                selectedRowId={search.device}
+                columnMenu={columnMenu}
+                columnFit
+                pinFirstColumn
+                footer={registerFooter(
+                  total,
+                  { one: "device", many: "devices" },
+                  Boolean(devices.hasNextPage)
+                )}
+              />
             )}
             <LoadMoreRecords
               hasMore={Boolean(devices.hasNextPage)}
@@ -568,7 +534,6 @@ export function DevicesListPage({
       <DeviceSideSheet
         deviceId={search.device}
         row={sheetRow}
-        identify={identify}
         canBooks={canBooks}
         sheetLayout={sheetLayout}
         onClose={() => onSearchChange({ device: undefined })}

@@ -1088,6 +1088,10 @@ export type DeviceWarrantyView = {
 export type DeviceView = {
   id: string
   variant_id: string
+  product_name: string
+  product_brand: string
+  variant_name: string
+  sku: string
   condition_at_acquisition: string
   status: string
   acquisition_cost: string | null
@@ -1785,6 +1789,8 @@ export type HomeSummary = {
   sales_total: string
   transactions: number
   available_devices: number
+  catalog_empty: boolean
+  parties_empty: boolean
 }
 
 export type ReadinessStep = {

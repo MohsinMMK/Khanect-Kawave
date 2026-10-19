@@ -213,6 +213,54 @@ describe("AdjustmentsWorkspace", () => {
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull()
   })
 
+  it("closes an untouched correction at once and asks before discarding a typed one", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (init?.method === "POST") throw new Error("Must not save")
+        if (input.endsWith("/api/periods/open"))
+          return json([
+            {
+              id: "period-now",
+              name: "This year",
+              starts_on: "2000-01-01",
+              ends_on: "2999-12-31",
+              status: "open",
+            },
+          ])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await screen.findByText("No stock corrections yet")
+    const sheetGone = () =>
+      waitFor(() =>
+        expect(
+          screen.queryByRole("dialog", { name: "New stock correction" })
+        ).toBeNull()
+      )
+    // The automatic period, default reason and blank line are not edits.
+    await openNewCorrection(user)
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    await sheetGone()
+
+    await openNewCorrection(user)
+    await user.type(screen.getByLabelText(/^Note/), "Shelf check")
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "Discard unsaved changes?",
+        })
+      ).getByRole("button", { name: "Discard" })
+    )
+    await sheetGone()
+    await openNewCorrection(user)
+    expect(screen.getByLabelText(/^Note/)).toHaveValue("")
+  })
+
   it("preselects the period that holds today, else asks for one before saving without sending anything", async () => {
     vi.stubGlobal(
       "fetch",

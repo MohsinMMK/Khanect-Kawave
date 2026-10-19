@@ -1182,12 +1182,16 @@ describe("WarrantyWorkspace", () => {
     const user = userEvent.setup()
     renderWarrantyWorkspace()
 
+    // A closed claim cannot be reopened, so it offers no Status menu.
     await user.click(
       await screen.findByRole("button", { name: /SERIAL-EXPIRED-9.*Closed/ })
     )
     expect(
-      await screen.findByRole("button", { name: "Update status" })
+      await screen.findByRole("button", { name: "Close" })
     ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Update status" })
+    ).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Close" }))
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()

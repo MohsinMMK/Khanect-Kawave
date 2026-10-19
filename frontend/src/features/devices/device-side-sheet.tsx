@@ -21,6 +21,7 @@ import { toast } from "sonner"
 
 import { IconTile } from "@/components/icon-tile"
 import { FormSheet } from "@/components/form-sheet"
+import { InlineField } from "@/components/inline-field"
 import { MoneyText } from "@/components/money-text"
 import { useNavMemory, useRecordRecent } from "@/components/nav-memory"
 import { QueryGate } from "@/components/query-state"
@@ -42,6 +43,7 @@ import {
   ACTION_PICKER_WORDS,
   type SheetLayout,
   type SheetLayoutChoice,
+  useRecordAddMode,
 } from "@/components/record-sheet-model"
 import { StatusDot } from "@/components/register-cells"
 import { type RegisterViewDefinition } from "@/components/register-view-tabs"
@@ -52,12 +54,16 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { formatBusinessDate } from "@/lib/qatar"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
-import { fetchDevice } from "@/lib/api"
+import { fetchDevice, updateDevice } from "@/lib/api"
 import { locationLabel } from "@/lib/location-label"
 import { keys } from "@/lib/query-keys"
-import { deviceIdentityLabel, staffLabel } from "@/lib/staff-labels"
+import {
+  deviceIdentityLabel,
+  staffLabel,
+  deviceStatusLabel,
+} from "@/lib/staff-labels"
 import type { DeviceView, IdentifierView } from "@/lib/types"
 
 import {
@@ -66,11 +72,11 @@ import {
   WriteOffDialog,
 } from "./device-actions"
 import {
+  catalogIdentity,
   deviceHref,
   hasDeviceActions,
-  type CatalogIdentity,
 } from "./device-identity"
-import { deviceStatusLabel, deviceStatusTone } from "./device-register-search"
+import { statusTone } from "@/lib/status-tones"
 
 type DeviceSection = "details" | "warranty"
 
@@ -141,7 +147,6 @@ async function copyIdentifier(label: string, value: string) {
 export function DeviceSideSheet({
   deviceId,
   row,
-  identify,
   canBooks,
   sheetLayout,
   onClose,
@@ -149,18 +154,13 @@ export function DeviceSideSheet({
   deviceId: string | undefined
   /** The register row when it is loaded: shows at once, before the fetch. */
   row: DeviceView | undefined
-  /** The catalog name and item code of a device ("Unknown item" when missing). */
-  identify: (device: DeviceView) => CatalogIdentity
   /** Owner and accountant: costs and the correct, release and write-off actions. */
   canBooks: boolean
   sheetLayout: SheetLayoutChoice
   onClose: () => void
 }) {
-  const open = Boolean(deviceId)
   // A closing sheet keeps what it showed until it has slid away.
-  const [shownId, setShownId] = useState(deviceId)
-  if (deviceId && deviceId !== shownId) setShownId(deviceId)
-  const viewId = deviceId ?? shownId
+  const { open, viewId } = useRecordAddMode({ recordId: deviceId })
   const navigate = useNavigate()
   // The Full page choice opens the device's own page instead of the sheet.
   const openPage = sheetLayout.fullPage ? deviceId : undefined
@@ -183,7 +183,7 @@ export function DeviceSideSheet({
   })
   const shown: DeviceView | undefined =
     device.data ?? (row?.id === viewId ? row : undefined)
-  const identity = shown ? identify(shown) : null
+  const identity = shown ? catalogIdentity(shown) : null
 
   return (
     <FormSheet
@@ -194,7 +194,7 @@ export function DeviceSideSheet({
       title={identity?.name ?? "Device"}
       headerLayout="record"
       titleLeading={
-        <IconTile size="sm" className="size-8">
+        <IconTile size="drawer">
           <HugeiconsIcon
             icon={SmartPhone01Icon}
             aria-hidden="true"
@@ -563,7 +563,13 @@ export function DeviceDetails({
   sku: string
   canBooks: boolean
 }) {
+  const queryClient = useQueryClient()
   const labels = identifierLabels(device.identifiers)
+  async function saveNotes(notes: string) {
+    const saved = await updateDevice(device.id, { notes })
+    queryClient.setQueryData(keys.device(device.id), saved)
+    await queryClient.invalidateQueries({ queryKey: keys.devices("pages") })
+  }
   const hasLocation = Boolean(
     device.location_id || device.location_code || device.location_name
   )
@@ -623,14 +629,20 @@ export function DeviceDetails({
           )}
         </RecordRow>
         <RecordRow icon={LabelIcon} label="Status">
-          <StatusDot tone={deviceStatusTone(device.status)}>
+          <StatusDot tone={statusTone("device", device.status)}>
             {deviceStatusLabel(device.status)}
           </StatusDot>
         </RecordRow>
-        {device.notes.trim() ? (
-          <RecordRow icon={Note01Icon} label="Notes">
-            {device.notes}
-          </RecordRow>
+        {canBooks || device.notes.trim() ? (
+          <InlineField
+            icon={Note01Icon}
+            label="Notes"
+            value={device.notes}
+            addLabel="Add a note"
+            canEdit={canBooks}
+            editor={{ kind: "multiline", maxLength: 2000 }}
+            onSave={saveNotes}
+          />
         ) : null}
       </RecordSection>
       {canBooks ? (

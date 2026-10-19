@@ -1,4 +1,7 @@
-import { registerRetainedPosting } from "./retained-posting-guard"
+import {
+  registerRetainedPosting,
+  useRetainedPostingBlocker,
+} from "./retained-posting-guard"
 import { toast } from "sonner"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
@@ -120,6 +123,10 @@ function deviceRow(overrides: Record<string, unknown>): DeviceView {
   return {
     id: "device-1",
     variant_id: "variant-1",
+    product_name: "",
+    product_brand: "",
+    variant_name: "",
+    sku: "",
     condition_at_acquisition: "new",
     status: "available",
     acquisition_cost: null,
@@ -177,6 +184,12 @@ const PAGE_PATHS = [
   "/settings/$section",
 ] as const
 
+// The shell mounts the navigation blocker beside the palette's slot.
+function ShellBlocker() {
+  useRetainedPostingBlocker()
+  return null
+}
+
 async function renderPalette({
   role = "owner",
   capabilities = FULL_CAPABILITIES,
@@ -221,6 +234,7 @@ async function renderPalette({
           <button type="button" data-testid="palette-trigger">
             Open palette
           </button>
+          <ShellBlocker />
           <CommandPalette role={role} capabilities={capabilities} />
         </>
       ),
@@ -576,8 +590,13 @@ describe("search groups", () => {
     {
       const user = userEvent.setup()
       apiMock.fetchDevices.mockResolvedValue([
+        // The result names the device by its item, its IMEI after.
         deviceRow({
           id: "device-9",
+          product_name: "iPhone 16",
+          product_brand: "Apple",
+          variant_name: "256 GB · Black",
+          sku: "IP16-256-BLC",
           identifiers: [
             {
               id: "i1",
@@ -587,19 +606,6 @@ describe("search groups", () => {
             },
           ],
         }),
-      ])
-      // The result names the device by its item, its IMEI after.
-      apiMock.fetchProducts.mockResolvedValueOnce([
-        { id: "product-1", name: "iPhone 16", brand: "Apple" },
-      ])
-      apiMock.fetchVariants.mockResolvedValueOnce([
-        {
-          id: "variant-1",
-          product_id: "product-1",
-          name: "256 GB · Black",
-          sku: "IP16-256-BLC",
-          barcode: null,
-        },
       ])
       const { router } = await renderPalette()
       await openPalette()

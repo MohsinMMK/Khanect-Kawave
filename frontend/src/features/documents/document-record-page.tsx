@@ -74,7 +74,7 @@ import {
   usePrintSetup,
 } from "@/features/invoices/invoice-panel-model"
 import { viewCustomerLink } from "@/features/invoices/invoice-links"
-import { billStatusTone } from "@/features/purchases/purchase-bill-search"
+import { statusTone } from "@/lib/status-tones"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { fetchDocument, fetchParty } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
@@ -532,7 +532,7 @@ function DocumentFacts({
           )}
         </RecordRow>
         <RecordRow icon={CheckmarkCircle02Icon} label="Status">
-          <StatusDot tone={billStatusTone(document.status)}>
+          <StatusDot tone={statusTone("bill", document.status)}>
             {staffLabel(document.status)}
           </StatusDot>
         </RecordRow>

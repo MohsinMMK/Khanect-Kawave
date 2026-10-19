@@ -10,7 +10,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
-import { FormSheet } from "@/components/form-sheet"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { IconTile } from "@/components/icon-tile"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import {
@@ -22,7 +22,8 @@ import {
   RecordsTable,
   type RecordsTableColumn,
 } from "@/components/records-table"
-import { StatusDot, type StatusTone } from "@/components/register-cells"
+import { StatusDot } from "@/components/register-cells"
+import type { StatusTone } from "@/lib/status-tones"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -321,23 +322,13 @@ export function SalesReservationsPanel({
         </p>
       ) : null}
       {canReserve ? (
-        <FormSheet
+        <RecordAddSheet
+          icon={Package01Icon}
           open={sheetOpen}
           onOpenChange={setSheetOpen}
           title="Reserve stock"
           description={work.work_number}
           descriptionFit="yield"
-          headerLayout="record"
-          titleLeading={
-            <IconTile size="sm" className="size-8">
-              <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
-            </IconTile>
-          }
-          size="profile"
-          contentSizing="fill"
-          mobileDrawerSize="tall"
-          mobileClosePlacement="header"
-          footerDensity="band"
           dirty={dirty}
           pending={pending}
           onDiscard={resetForm}
@@ -349,9 +340,11 @@ export function SalesReservationsPanel({
             },
           }}
           footer={
-            <Button type="submit" disabled={pending}>
-              {reserve.isPending ? "Reserving…" : "Reserve"}
-            </Button>
+            <RecordAddFooter>
+              <Button type="submit" disabled={pending}>
+                {reserve.isPending ? "Reserving…" : "Reserve"}
+              </Button>
+            </RecordAddFooter>
           }
         >
           <RecordSections>
@@ -478,7 +471,7 @@ export function SalesReservationsPanel({
               <ErrorAlert error={actionError} title="Not saved" />
             ) : null}
           </RecordSections>
-        </FormSheet>
+        </RecordAddSheet>
       ) : null}
     </section>
   )

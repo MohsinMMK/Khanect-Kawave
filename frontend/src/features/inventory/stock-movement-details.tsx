@@ -40,12 +40,12 @@ import { buttonVariants } from "@/components/ui/button"
 import type { StockMovement } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import {
-  formatOccurredAt,
   movementDirection,
   movementLabel,
   movementLocation,
   movementQuantity,
 } from "./stock-movement-display"
+import { formatQatar } from "@/lib/qatar"
 import { movementItemName, movementSource } from "./stock-movement-model"
 
 export const STOCK_MOVEMENT_LAYOUT_STORAGE_KEY =
@@ -138,7 +138,7 @@ export function StockMovementSheet({
       title={title}
       headerLayout="record"
       titleLeading={
-        <IconTile size="sm" className="size-8">
+        <IconTile size="drawer">
           <HugeiconsIcon
             icon={PackageReceive01Icon}
             aria-hidden="true"
@@ -182,7 +182,7 @@ function MovementDetails({
       </RecordRow>
       <RecordRow icon={Clock01Icon} label="Date (Qatar time)">
         <span className="tabular-nums" dir="ltr">
-          {formatOccurredAt(view.occurred_at)}
+          {formatQatar(view.occurred_at)}
         </span>
       </RecordRow>
       <RecordRow icon={Package01Icon} label="Item">

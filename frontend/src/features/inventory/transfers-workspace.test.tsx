@@ -667,6 +667,46 @@ describe("TransfersWorkspace", () => {
     expect(keys).toContainEqual(businessQueryKey(["reports"]))
   })
 
+  it("asks before closing a transfer with a typed quantity and clears it on discard", async () => {
+    const current = { ...draftTransfer(), status: "dispatched" }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (init?.method === "POST") throw new Error("Must not move stock")
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
+        if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+        if (input.endsWith("/api/inventory/transfers")) return json([current])
+        if (input.endsWith("/api/inventory/transfers/tr-1"))
+          return json(current)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    const openIt = async () =>
+      user.click(await screen.findByRole("button", { name: /^Open transfer/ }))
+    await openIt()
+    await user.type(
+      await screen.findByLabelText("Quantity to move for Cable"),
+      "1"
+    )
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "Discard unsaved changes?",
+        })
+      ).getByRole("button", { name: "Discard" })
+    )
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Quantity to move for Cable")).toBeNull()
+    )
+    await openIt()
+    expect(
+      await screen.findByLabelText("Quantity to move for Cable")
+    ).toHaveValue("")
+  })
+
   it("checks the draft before saving and sends only complete lines", async () => {
     const posts: { url: string; body: string }[] = []
     vi.stubGlobal(

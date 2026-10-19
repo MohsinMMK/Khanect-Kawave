@@ -50,7 +50,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu"
-import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { formatBusinessDate } from "@/lib/qatar"
 import { fetchPayment, type PaymentRegisterRow } from "@/lib/api-registers"
 import { formatPostedOn } from "@/lib/posted-on"
 import { businessQueryKey } from "@/lib/session-runtime"
@@ -282,7 +282,7 @@ export function PaymentSheet({
       title={title}
       headerLayout="record"
       titleLeading={
-        <IconTile size="sm" className="size-8">
+        <IconTile size="drawer">
           <HugeiconsIcon icon={icon} aria-hidden="true" className="size-5" />
         </IconTile>
       }

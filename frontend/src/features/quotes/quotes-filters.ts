@@ -95,14 +95,3 @@ export function quoteExpired(
     new Date(row.expires_at).getTime() <= now.getTime()
   )
 }
-
-/** Qatar calendar day of an instant, such as "18 Oct 2026"; "—" when absent. */
-export function formatQuoteDay(instant: string | null | undefined): string {
-  if (!instant || !Number.isFinite(Date.parse(instant))) return "—"
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Qatar",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(instant))
-}

@@ -8,6 +8,7 @@ import {
 } from "@/lib/permissions"
 import type { BusinessRole } from "@/lib/business-access"
 import type { Role } from "@/lib/types"
+import { isRecord } from "@/lib/utils"
 
 /**
  * Plain data helpers for Team access, shared by legacy and managed Team and
@@ -75,10 +76,6 @@ export type PermissionsCommand = Readonly<{
   overrides: Readonly<Record<string, boolean>>
   expected_permissions_version: number
 }>
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value))
-}
 
 function validVersion(value: unknown): value is number {
   return (

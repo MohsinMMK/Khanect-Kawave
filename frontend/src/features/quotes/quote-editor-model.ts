@@ -55,6 +55,11 @@ export type QuoteEditorDraft = {
   kind: SalesWorkKind
   party_id: string | null
   memo: string
+  /**
+   * The saved warranty, kept so autosave never clears one set before (an
+   * earlier held sale); the editor has no warranty picker.
+   */
+  warranty_policy_id: string | null
   lines: EditorLine[]
 }
 
@@ -63,7 +68,7 @@ export type QuoteDraftPayload = {
   kind: SalesWorkKind
   party_id: string | null
   memo: string
-  warranty_policy_id: null
+  warranty_policy_id: string | null
   lines: SalesWorkLineWrite[]
 }
 
@@ -87,6 +92,7 @@ export function emptyEditorDraft(
     kind: kind === "held_cart" ? "quotation" : kind,
     party_id: partyId,
     memo: "",
+    warranty_policy_id: null,
     lines: [],
   }
 }
@@ -96,6 +102,7 @@ export function editorDraftFromWork(work: SalesWorkItem): QuoteEditorDraft {
     kind: work.kind,
     party_id: work.party_id,
     memo: work.memo,
+    warranty_policy_id: work.warranty_policy_id,
     lines: work.lines.map((line) => ({
       local_id: line.id,
       id: line.id,
@@ -133,7 +140,7 @@ export function quoteDraftPayload(draft: QuoteEditorDraft): QuoteDraftPayload {
     kind: draft.kind,
     party_id: draft.party_id,
     memo: draft.memo,
-    warranty_policy_id: null,
+    warranty_policy_id: draft.warranty_policy_id,
     lines: draft.lines.map((line) => ({
       ...(line.id ? { id: line.id } : {}),
       kind: line.kind,

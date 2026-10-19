@@ -1,0 +1,8 @@
+import { loadMessages } from "./i18n"
+
+// Tests render screens without their route loaders, so every screen catalog
+// is ready in both languages before the first test.
+await Promise.all([
+  loadMessages("settings", "en"),
+  loadMessages("settings", "ar"),
+])

@@ -68,8 +68,8 @@ import {
   type SupplierSort,
   DEFAULT_SUPPLIER_SORT,
   type SuppliersSearch,
-  tableSort,
 } from "./supplier-search"
+import { splitSort } from "@/lib/register-state"
 
 /* ------------------------------------------------------------------------ */
 /* Views, sort and columns                                                   */
@@ -220,7 +220,7 @@ export function SuppliersPage({
     onSearchChange({ q })
   )
   const sort = search.sort ?? DEFAULT_SUPPLIER_SORT
-  const { key: sortKey, direction } = tableSort(sort)
+  const { key: sortKey, direction } = splitSort(sort)
   const query: SupplierRegisterQuery = {
     archived,
     settledSearch: (search.q ?? "").trim(),
@@ -483,8 +483,7 @@ function SupplierList({
   onOpen: (row: Party) => void
   columnMenu: RecordsTableColumnMenu
 }) {
-  const { pages, rows, hasMore } = useSupplierRegisterPages(query)
-  const total = pages.data?.pages[0]?.total ?? rows.length
+  const { pages, rows, total, hasMore } = useSupplierRegisterPages(query)
   return (
     <QueryGate
       isPending={pages.isPending}
@@ -503,7 +502,7 @@ function SupplierList({
           caption={query.archived ? "Archived suppliers" : "Suppliers"}
           onRowClick={onOpen}
           selectedRowId={selectedId}
-          sort={tableSort(query.sort)}
+          sort={splitSort(query.sort)}
           columnMenu={columnMenu}
           columnFit
           pinFirstColumn

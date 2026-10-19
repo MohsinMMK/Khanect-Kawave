@@ -10,7 +10,7 @@ import type {
   RegisterSortOption,
 } from "@/components/register-display-menu"
 import { Button } from "@/components/ui/button"
-import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { formatBusinessDate } from "@/lib/qatar"
 import type { ExpenseRegisterRow, ExpenseSortKey } from "@/lib/api-registers"
 import type { RegisterSort } from "@/lib/register-state"
 import { methodsText } from "./register-state"

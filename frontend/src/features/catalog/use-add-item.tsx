@@ -14,7 +14,7 @@ import {
   TextIcon,
   Wrench01Icon,
 } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
+import type { IconSvgElement } from "@hugeicons/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -27,7 +27,6 @@ import {
 } from "@/components/record-profile"
 import { ChoiceTiles, type ChoiceTile } from "@/components/record-sheet-parts"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -1287,7 +1286,7 @@ export function useAddItem({
       : "Save item"
 
   return {
-    /** The FormSheet settings for the add form. */
+    /** The RecordAddSheet settings for the add form. */
     sheet: {
       title: purpose === "purchase" ? "New item" : "Add item",
       description: contextual
@@ -1295,18 +1294,7 @@ export function useAddItem({
         : purpose === "purchase"
           ? "It is saved to the catalog and added to this purchase."
           : undefined,
-      // The profile's header band, with an icon where its picture goes.
-      headerLayout: "record" as const,
-      titleLeading: (
-        <Avatar>
-          <AvatarFallback>
-            <HugeiconsIcon
-              icon={kind === null ? PackageAddIcon : KIND_ICON[kind]}
-              aria-hidden="true"
-            />
-          </AvatarFallback>
-        </Avatar>
-      ),
+      icon: kind === null ? PackageAddIcon : KIND_ICON[kind],
       dirty,
       pending,
       form: { onSubmit: submit, noValidate: true },

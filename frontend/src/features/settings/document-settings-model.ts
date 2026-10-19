@@ -1,4 +1,5 @@
 import { translate, type MessageKey, type Translate } from "@/lib/i18n/i18n"
+import { characterCount } from "@/lib/profile-api"
 import type { DocumentSettingsPatch, ShopSettings } from "@/lib/types"
 
 /** English wording when no interface translator is passed (tests, defaults). */
@@ -61,11 +62,6 @@ export function documentSettingsDraft(
     document_template_default: settings.document_template_default ?? "detailed",
     document_paper_default: settings.document_paper_default ?? "a4",
   }
-}
-
-/** Unicode characters, as the server counts them (not UTF-16 units). */
-export function characterCount(value: string): number {
-  return Array.from(value).length
 }
 
 /** Line breaks and tabs are allowed; any other control character is not. */

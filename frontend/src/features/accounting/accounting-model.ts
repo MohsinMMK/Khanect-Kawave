@@ -1,4 +1,5 @@
 import { parseStaffMoney } from "@/lib/money"
+import { isRecord } from "@/lib/utils"
 import type {
   AccountBalance,
   BalanceSheet,
@@ -74,10 +75,6 @@ export const REPORTS: {
     description: "Entries for one account across a date range.",
   },
 ]
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
 
 function hasMoney(value: unknown): value is string {
   return typeof value === "string"

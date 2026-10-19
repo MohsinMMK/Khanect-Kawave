@@ -12,6 +12,7 @@ import { toast } from "sonner"
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage, requiredTrimmed } from "@/components/form-utils"
 import { IconTile } from "@/components/icon-tile"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { QueryGate } from "@/components/query-state"
 import {
   NotAdded,
@@ -46,7 +47,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { FieldDescription } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { formatBusinessDate } from "@/lib/qatar"
 import { RegisterEmpty } from "@/components/register-empty"
 import {
   closePeriod,
@@ -82,7 +83,7 @@ function PeriodTile({ size }: { size: "sm" | "hero" }) {
       <HugeiconsIcon icon={Calendar03Icon} aria-hidden="true" />
     </IconTile>
   ) : (
-    <IconTile size="sm" className="size-8">
+    <IconTile size="drawer">
       <HugeiconsIcon
         icon={Calendar03Icon}
         aria-hidden="true"
@@ -245,7 +246,8 @@ export function NewPeriodSheet({
   const invalid = error !== null
   const describedBy = invalid ? "period-form-error" : undefined
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={Calendar03Icon}
       open={open}
       onOpenChange={(next) => {
         // A rejected untouched draft closes without a discard; start clean.
@@ -255,13 +257,6 @@ export function NewPeriodSheet({
       title="Open books"
       description="The dates you can save in"
       descriptionFit="yield"
-      headerLayout="record"
-      titleLeading={<PeriodTile size="sm" />}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
       dirty={nameInput !== null || startInput !== null || endInput !== null}
       pending={pending}
       onDiscard={reset}
@@ -273,9 +268,11 @@ export function NewPeriodSheet({
         },
       }}
       footer={
-        <Button type="submit" disabled={pending}>
-          {pending ? "Opening…" : "Open the books"}
-        </Button>
+        <RecordAddFooter>
+          <Button type="submit" disabled={pending}>
+            {pending ? "Opening…" : "Open the books"}
+          </Button>
+        </RecordAddFooter>
       }
     >
       <RecordSections>
@@ -354,7 +351,7 @@ export function NewPeriodSheet({
         ) : null}
         <p className="text-sm text-muted-foreground">{PERIOD_EXPLANATION}</p>
       </RecordSections>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }
 

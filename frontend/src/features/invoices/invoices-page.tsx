@@ -54,11 +54,8 @@ import type {
   RegisterSortKey,
 } from "@/lib/types"
 import { salesSummaryQueryKey } from "./invoice-followup-keys"
-import {
-  formatBusinessDate,
-  registerBusinessDay,
-  registerCustomerName,
-} from "./invoice-register"
+import { registerBusinessDay, registerCustomerName } from "./invoice-register"
+import { formatBusinessDate, qatarToday } from "@/lib/qatar"
 import { PaymentStatusFilter } from "./invoice-register-controls"
 import {
   InvoiceBoardView,
@@ -68,11 +65,8 @@ import {
   PaymentSplit,
   type RegisterViewProps,
 } from "./invoice-register-views"
-import {
-  REGISTER_PAGE_SIZE,
-  useRegisterPages,
-  type RegisterQuery,
-} from "./invoice-register-query"
+import { useInvoicePages, type RegisterQuery } from "./invoice-register-query"
+import { REGISTER_PAGE_SIZE } from "@/lib/register-state"
 import { newInvoiceLink } from "./invoice-links"
 import {
   DEFAULT_INVOICE_SORT,
@@ -89,7 +83,6 @@ import {
 import { INVOICE_LAYOUT_STORAGE_KEY } from "./invoice-panel-model"
 import { InvoiceSidePanel } from "./invoice-side-panel"
 import { InvoiceSummaryCards } from "./invoice-summary-cards"
-import { qatarToday } from "./invoice-terms"
 import {
   DEFAULT_INVOICE_TABS,
   INVOICE_COLUMN_IDS,
@@ -554,7 +547,7 @@ function RegisterList({
   empty: ReactNode
 }) {
   const invoices = props.query.scope === "sale"
-  const { pages, rows, hasMore } = useRegisterPages({
+  const { pages, rows, hasMore } = useInvoicePages({
     ...props.query,
     payment: props.payment,
     limit: REGISTER_PAGE_SIZE,

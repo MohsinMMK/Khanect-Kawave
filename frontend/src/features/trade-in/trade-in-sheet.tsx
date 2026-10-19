@@ -17,6 +17,7 @@ import {
 
 import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
+import { RecordAddSheet } from "@/components/record-add-sheet"
 import { MoneyText } from "@/components/money-text"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import {
@@ -41,6 +42,7 @@ import {
   ACTION_CHIP_CLASS,
   ACTION_PICKER_WORDS,
   type SheetLayoutChoice,
+  useRecordAddMode,
 } from "@/components/record-sheet-model"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { buttonVariants } from "@/components/ui/button"
@@ -48,7 +50,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu"
-import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { formatBusinessDate } from "@/lib/qatar"
 import { RecordStatusDot } from "@/features/money/register-parts"
 import {
   fetchTradeIn,
@@ -153,15 +155,11 @@ export function TradeInSheet({
   /** The full page's Back; closes the trade-in when left out. */
   onBack?: () => void
 }) {
-  const addMode = adding && !tradeId
+  const record = useRecordAddMode({ recordId: tradeId, adding })
   const add = useTradeInAdd({
-    active: addMode,
+    active: record.addMode,
     onSaved: (view) => onSaved?.(view),
   })
-  // The add form stays on screen while it slides away.
-  const [addShown, setAddShown] = useState(addMode)
-  if (addMode && !addShown) setAddShown(true)
-  if (tradeId && addShown) setAddShown(false)
   const detail = useQuery({
     queryKey: businessQueryKey(["documents", "trade-in", tradeId ?? ""]),
     queryFn: ({ signal }) => fetchTradeIn(tradeId!, signal),
@@ -172,26 +170,21 @@ export function TradeInSheet({
   const [shown, setShown] = useState(current)
   if (current && current !== shown) setShown(current)
   const view = current ?? shown
-  if (addMode || (addShown && !tradeId))
+  if (record.showAdd)
     return (
-      <FormSheet
+      <RecordAddSheet
         {...add.sheet}
-        open={addMode}
+        open={record.addMode}
         onOpenChange={(next) => {
           if (!next) onClose()
         }}
         onCloseComplete={() => {
-          setAddShown(false)
+          record.addClosed()
           add.reset()
         }}
-        size="profile"
-        contentSizing="fill"
-        mobileDrawerSize="tall"
-        mobileClosePlacement="header"
-        footerDensity="band"
       >
         {add.body}
-      </FormSheet>
+      </RecordAddSheet>
     )
   const page = presentation === "page"
   const title = view ? `Trade-in ${view.doc_number}` : "Trade-in"
@@ -372,7 +365,7 @@ export function TradeInSheet({
       title={title}
       headerLayout="record"
       titleLeading={
-        <IconTile size="sm" className="size-8">
+        <IconTile size="drawer">
           <HugeiconsIcon
             icon={CardExchange01Icon}
             aria-hidden="true"

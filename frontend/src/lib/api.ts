@@ -1121,6 +1121,12 @@ export function createCatalogCategory(body: { name: string }) {
   })
 }
 
+export function updateCatalogCategory(id: string, body: { name: string }) {
+  return apiRequest<CatalogCategory>("PATCH", `/api/catalog/categories/${id}`, {
+    body,
+  })
+}
+
 export function fetchCatalogBaseUnits() {
   return apiRequest<CatalogBaseUnit[]>("GET", "/api/catalog/base-units")
 }
@@ -1131,9 +1137,13 @@ export function createCatalogBaseUnit(body: { name: string; symbol: string }) {
   })
 }
 
-export function updateCatalogBaseUnit(id: string, isActive: boolean) {
+/** A unit that items use cannot be renamed or turned off (409). */
+export function updateCatalogBaseUnit(
+  id: string,
+  body: { name?: string; symbol?: string; is_active?: boolean }
+) {
   return apiRequest<CatalogBaseUnit>("PATCH", `/api/catalog/base-units/${id}`, {
-    body: { is_active: isActive },
+    body,
   })
 }
 
@@ -1208,7 +1218,7 @@ export function createProduct(body: {
 export function updateProduct(
   id: string,
   body: {
-    name: string
+    name?: string
     brand_id?: string | null
     brand?: string
     category_id?: string | null
@@ -1311,14 +1321,15 @@ export function createVariant(
   })
 }
 
+/** A field left out keeps its saved value; `null` clears it. */
 export function updateVariant(
   id: string,
   body: {
-    sku: string
+    sku?: string
     barcode?: string | null
-    name: string
-    tracking_mode: string
-    condition_default: string
+    name?: string
+    tracking_mode?: string
+    condition_default?: string
     required_identifier_kind?: string | null
     base_unit_id?: string | null
     trim_id?: string | null
@@ -1410,6 +1421,13 @@ export function createService(body: {
   is_active?: boolean
 }) {
   return apiRequest<Service>("POST", "/api/services", { body })
+}
+
+export function updateService(
+  id: string,
+  body: { name?: string; notes?: string; is_active?: boolean }
+) {
+  return apiRequest<Service>("PATCH", `/api/services/${id}`, { body })
 }
 
 export function fetchPriceGroups() {
@@ -1930,6 +1948,10 @@ export function fetchDevicePage(
 
 export function fetchDevice(id: string) {
   return apiRequest<DeviceView>("GET", `/api/devices/${id}`)
+}
+
+export function updateDevice(id: string, body: { notes: string }) {
+  return apiRequest<DeviceView>("PATCH", `/api/devices/${id}`, { body })
 }
 
 export function correctIdentifier(

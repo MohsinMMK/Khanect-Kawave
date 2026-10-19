@@ -81,6 +81,7 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer"
 import { FormSheet } from "@/components/form-sheet"
+import { RecordAddFooter } from "@/components/record-add-sheet"
 import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
 import { SheetMoreMenu } from "@/components/record-sheet-parts"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -1579,7 +1580,7 @@ export function SellWorkspace({
         showMobileClose={false}
         footerDensity="band"
         footer={
-          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <RecordAddFooter>
             <Button
               variant="outline"
               disabled={checkoutPending}
@@ -1590,7 +1591,7 @@ export function SellWorkspace({
             <Button disabled={checkoutPending} onClick={onStartAnother}>
               New sale
             </Button>
-          </div>
+          </RecordAddFooter>
         }
       >
         <div className="flex flex-col gap-4">

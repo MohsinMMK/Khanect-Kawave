@@ -28,7 +28,8 @@ import {
   RecordSection,
   RecordSections,
 } from "@/components/record-profile"
-import { StatusDot, type StatusTone } from "@/components/register-cells"
+import { StatusDot } from "@/components/register-cells"
+import type { StatusTone } from "@/lib/status-tones"
 import { Button } from "@/components/ui/button"
 import {
   Empty,

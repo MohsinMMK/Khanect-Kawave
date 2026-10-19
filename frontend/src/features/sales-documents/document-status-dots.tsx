@@ -1,4 +1,5 @@
-import { StatusDot, type StatusTone } from "@/components/register-cells"
+import { StatusDot } from "@/components/register-cells"
+import type { StatusTone } from "@/lib/status-tones"
 import {
   documentStatusPresentation,
   paymentStatusPresentation,

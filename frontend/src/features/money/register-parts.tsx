@@ -12,7 +12,8 @@ import {
 import { StatusDot } from "@/components/register-cells"
 import type { RegisterRecordStatus } from "@/lib/api-registers"
 import { registerFooter } from "@/components/records-table-notices"
-import { recordStatusLabel, type useRegisterPages } from "./register-state"
+import type { useRegisterPages } from "@/lib/register-state"
+import { recordStatusLabel } from "./register-state"
 
 /**
  * The register List, the date range Filters fields and the record status

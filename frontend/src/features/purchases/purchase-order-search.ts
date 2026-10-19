@@ -1,14 +1,3 @@
-import {
-  CancelCircleIcon,
-  CheckmarkCircle02Icon,
-  Clock01Icon,
-  LeftToRightListBulletIcon,
-  PackageReceiveIcon,
-  PencilEdit02Icon,
-} from "@hugeicons/core-free-icons"
-
-import type { StatusTone } from "@/components/register-cells"
-import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
 import type { PurchaseOrderSummary } from "@/lib/types"
 
@@ -27,55 +16,6 @@ export type OrderStatusFilter = (typeof ORDER_STATUS_FILTERS)[number]
 
 /** The register's views: every order, then one per natural status. */
 export type OrderRegisterView = "all" | OrderStatusFilter
-
-export const ORDER_VIEWS: readonly RegisterViewDefinition<OrderRegisterView>[] =
-  [
-    {
-      value: "all",
-      label: "All orders",
-      description: "Every purchase order",
-      icon: LeftToRightListBulletIcon,
-    },
-    {
-      value: "draft",
-      label: "Drafts",
-      description: "Orders still being prepared",
-      icon: PencilEdit02Icon,
-    },
-    {
-      value: "confirmed",
-      label: "Confirmed",
-      description: "Confirmed with the supplier, received or not",
-      icon: Clock01Icon,
-    },
-    {
-      value: "partial",
-      label: "Partly received",
-      description: "Some of the stock has arrived",
-      icon: PackageReceiveIcon,
-    },
-    {
-      value: "received",
-      label: "Received",
-      description: "All of the stock has arrived",
-      icon: CheckmarkCircle02Icon,
-    },
-    {
-      value: "cancelled",
-      label: "Cancelled",
-      description: "Orders that will not be received",
-      icon: CancelCircleIcon,
-    },
-  ]
-
-export const DEFAULT_ORDER_TABS: readonly OrderRegisterView[] = [
-  "all",
-  "draft",
-  "confirmed",
-  "received",
-]
-
-export const ORDER_TABS_STORAGE_KEY = "kawave.purchase-orders.view-tabs"
 
 export type OrderSortKey = "updated" | "number" | "supplier" | "total"
 const ORDER_SORTS = [
@@ -123,11 +63,6 @@ export function validatePurchaseOrdersSearch(
   }
 }
 
-export function tableSort(sort: OrderSort) {
-  const [key, direction] = sort.split("_") as [OrderSortKey, "asc" | "desc"]
-  return { key, direction }
-}
-
 /* ------------------------------------------------------------------------ */
 /* Statuses                                                                  */
 /* ------------------------------------------------------------------------ */
@@ -142,16 +77,6 @@ export function orderStatusLabel(
       : "Cancelled"
 }
 
-export function orderStatusTone(
-  status: PurchaseOrderSummary["status"]
-): StatusTone {
-  return status === "draft"
-    ? "muted"
-    : status === "confirmed"
-      ? "primary"
-      : "destructive"
-}
-
 export function receivingLabel(
   status: PurchaseOrderSummary["receipt_status"]
 ): string {
@@ -160,14 +85,4 @@ export function receivingLabel(
     : status === "partially_received"
       ? "Partially received"
       : "Fully received"
-}
-
-export function receivingTone(
-  status: PurchaseOrderSummary["receipt_status"]
-): StatusTone {
-  return status === "not_received"
-    ? "muted"
-    : status === "partially_received"
-      ? "warning"
-      : "success"
 }

@@ -12,9 +12,17 @@ import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import type { AdjustmentSummary } from "@/lib/types"
 import type { RegisterSort } from "@/lib/register-state"
 
+import type { AdjustmentSortKey, AdjustmentView } from "./inventory-search"
+
+export {
+  ADJUSTMENT_SORT_KEYS,
+  type AdjustmentSearch,
+  type AdjustmentSortKey,
+  type AdjustmentView,
+} from "./inventory-search"
+
 /** The Stock corrections register's views, sort, search params and column ids. */
 
-export type AdjustmentView = "all" | "removed" | "added"
 export const ADJUSTMENT_VIEWS: readonly RegisterViewDefinition<AdjustmentView>[] =
   [
     {
@@ -50,13 +58,6 @@ export function inAdjustmentView(view: AdjustmentView, row: AdjustmentSummary) {
   return true
 }
 
-export type AdjustmentSortKey = "saved" | "reason" | "lines" | "value"
-export const ADJUSTMENT_SORT_KEYS: readonly AdjustmentSortKey[] = [
-  "saved",
-  "reason",
-  "lines",
-  "value",
-]
 export const DEFAULT_ADJUSTMENT_SORT: RegisterSort<AdjustmentSortKey> =
   "saved_desc"
 export const ADJUSTMENT_SORT_OPTIONS: readonly RegisterSortOption<AdjustmentSortKey>[] =
@@ -86,17 +87,6 @@ export const ADJUSTMENT_SORT_OPTIONS: readonly RegisterSortOption<AdjustmentSort
       initial: "desc",
     },
   ]
-
-export type AdjustmentSearch = {
-  create?: boolean
-  view?: AdjustmentView
-  q?: string
-  reason?: string
-  location?: string
-  sort?: RegisterSort<AdjustmentSortKey>
-  /** Opens that stock correction's sheet. */
-  adjustment?: string
-}
 
 export type AdjustmentColumn =
   | "reason"

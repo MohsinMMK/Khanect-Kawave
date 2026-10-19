@@ -53,7 +53,7 @@ function renderEditor(shown: Variant = variant) {
 }
 
 describe("VariantEditSheet", () => {
-  it("saves the generated color/storage name and preserves barcode zeros and tracking", async () => {
+  it("saves only the generated color/storage name, leaving barcode and tracking as saved", async () => {
     const user = userEvent.setup()
     const onClose = renderEditor()
     await user.clear(await screen.findByRole("textbox", { name: "Color" }))
@@ -62,15 +62,10 @@ describe("VariantEditSheet", () => {
     await user.click(await screen.findByRole("option", { name: "256 GB" }))
     await user.click(screen.getByRole("button", { name: "Save item" }))
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
-    expect(updateVariant).toHaveBeenCalledWith(
-      "option-1",
-      expect.objectContaining({
-        name: "256 GB · Blue",
-        barcode: "00123456",
-        tracking_mode: "serialized",
-        required_identifier_kind: "imei",
-      })
-    )
+    // Only the changed field is sent; the server keeps the rest.
+    expect(updateVariant).toHaveBeenCalledWith("option-1", {
+      name: "256 GB · Blue",
+    })
   })
 
   it("offers the usual sizes in order and keeps an older size as a choice", async () => {

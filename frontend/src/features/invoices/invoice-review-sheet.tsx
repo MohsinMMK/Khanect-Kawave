@@ -5,15 +5,13 @@ import {
   Note01Icon,
   UserIcon,
 } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
-import { FormSheet } from "@/components/form-sheet"
-import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"
 import { ErrorAlert } from "@/components/query-state"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import {
   RecordFieldRow,
   RecordFieldSection,
@@ -277,34 +275,24 @@ export function InvoiceReviewSheet({
   }
 
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={Invoice01Icon}
       open={open}
       onOpenChange={changeOpen}
       title="Save invoice"
       description={customerLabel ?? "Walk-in"}
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="sm" className="size-8">
-          <HugeiconsIcon
-            icon={Invoice01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      size="profile"
       keepMounted
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
       pending={posting.isPending || posting.isRetained()}
       form={{ onSubmit: post, noValidate: true }}
       footer={
-        <div className="flex w-full min-w-0 items-center justify-between gap-3">
-          <span className="min-w-0 truncate text-sm text-muted-foreground">
-            Amount due{" "}
-            {totals.draftNet ? <MoneyText value={totals.draftNet} /> : "—"}
-          </span>
+        <RecordAddFooter
+          summary={
+            <>
+              Amount due{" "}
+              {totals.draftNet ? <MoneyText value={totals.draftNet} /> : "—"}
+            </>
+          }
+        >
           <Button type="submit" disabled={posting.isPending}>
             {posting.isPending ? (
               <>
@@ -317,7 +305,7 @@ export function InvoiceReviewSheet({
               "Save invoice"
             )}
           </Button>
-        </div>
+        </RecordAddFooter>
       }
     >
       <fieldset disabled={locked} className="m-0 min-w-0 border-0 p-0">
@@ -444,6 +432,6 @@ export function InvoiceReviewSheet({
           ) : null}
         </RecordSections>
       </fieldset>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

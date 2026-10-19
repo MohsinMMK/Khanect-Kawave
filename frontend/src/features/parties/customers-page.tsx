@@ -28,8 +28,8 @@ import {
   ContactListCell,
   StatusDot,
   TextCell,
-  type StatusTone,
 } from "@/components/register-cells"
+import type { StatusTone } from "@/lib/status-tones"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterEmpty } from "@/components/register-empty"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
@@ -38,7 +38,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { formatBusinessDate } from "@/lib/qatar"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
 import { fetchCustomerGroups } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
@@ -63,17 +63,16 @@ import { CustomerBoard } from "./customer-board"
 import { CustomerGroupsSheet } from "./customer-groups-sheet"
 import { CustomerBalanceFilter } from "./customer-register-controls"
 import {
-  CUSTOMER_PAGE_SIZE,
   useCustomerRegisterPages,
   type CustomerRegisterQuery,
 } from "./customer-register-query"
+import { REGISTER_PAGE_SIZE, splitSort } from "@/lib/register-state"
 import {
   CUSTOMER_TYPES,
   DEFAULT_CUSTOMER_SORT,
   balanceSearchValue,
   customerBalanceFilters,
   customerSort,
-  customerTableSort,
   customerView,
   type CustomerView,
   type CustomersSearch,
@@ -192,7 +191,7 @@ export function CustomersPage({
   const groupName =
     groups.data?.find((item) => item.id === group)?.name ?? "Chosen group"
   const sort = customerSort(search)
-  const { key: sortKey, direction } = customerTableSort(sort)
+  const { key: sortKey, direction } = splitSort(sort)
 
   // The register row a view handed over, so the sheet shows it at once.
   const [openedRow, setOpenedRow] = useState<CustomerRegisterRow>()
@@ -462,7 +461,7 @@ export function CustomersPage({
             />
           ) : (
             <CustomerList
-              query={{ ...query, balance, limit: CUSTOMER_PAGE_SIZE }}
+              query={{ ...query, balance, limit: REGISTER_PAGE_SIZE }}
               columns={columns}
               empty={empty}
               selectedId={search.customer}
@@ -528,8 +527,7 @@ function CustomerList({
   onOpen: (row: CustomerRegisterRow) => void
   columnMenu: RecordsTableColumnMenu
 }) {
-  const { pages, rows, hasMore } = useCustomerRegisterPages(query)
-  const total = pages.data?.pages[0]?.total ?? rows.length
+  const { pages, rows, total, hasMore } = useCustomerRegisterPages(query)
   return (
     <QueryGate
       isPending={pages.isPending}
@@ -548,7 +546,7 @@ function CustomerList({
           caption={query.archived ? "Archived customers" : "Customers"}
           onRowClick={onOpen}
           selectedRowId={selectedId}
-          sort={customerTableSort(query.sort)}
+          sort={splitSort(query.sort)}
           columnMenu={columnMenu}
           columnFit
           pinFirstColumn

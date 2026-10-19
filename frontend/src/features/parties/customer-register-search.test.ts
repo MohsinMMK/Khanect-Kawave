@@ -3,9 +3,9 @@ import { describe, expect, it } from "vite-plus/test"
 import {
   balanceSearchValue,
   customerBalanceFilters,
-  customerTableSort,
   validateCustomersSearch,
 } from "./customer-register-search"
+import { splitSort } from "@/lib/register-state"
 import { customerInitials } from "./customer-register-views"
 
 describe("Customers register search", () => {
@@ -50,7 +50,7 @@ describe("Customers register search", () => {
       "OWED_DESC",
     ])
       expect(validateCustomersSearch({ sort }).sort).toBeUndefined()
-    expect(customerTableSort("activity_desc")).toEqual({
+    expect(splitSort("activity_desc")).toEqual({
       key: "activity",
       direction: "desc",
     })

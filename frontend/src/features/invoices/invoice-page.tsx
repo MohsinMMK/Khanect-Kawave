@@ -3,6 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Invoice01Icon } from "@hugeicons/core-free-icons"
 
 import { IconTile } from "@/components/icon-tile"
+import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
 import {
   RecordPage,
   RecordPageDetails,
@@ -13,8 +14,10 @@ import { useRecordPageBack } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { useLeaveGuard } from "@/hooks/use-leave-guard"
 import type { DocumentView } from "@/lib/types"
 import {
+  correctionChanged,
   INVOICE_LAYOUT_STORAGE_KEY,
   useCorrection,
   usePanelDocument,
@@ -37,7 +40,8 @@ import {
  * Print / PDF (or Save changes while the owner edits) under them; Preview,
  * Items and Activity as tabs on the right. Back returns to where the page
  * was opened from, or to the register when the page was opened directly.
- * Choosing Drawer goes back to the register with the sheet open.
+ * Choosing Drawer goes back to the register with the sheet open. Leaving
+ * with an unsaved edit asks first.
  */
 export function InvoicePage({ document }: { document: DocumentView }) {
   const navigate = useNavigate()
@@ -47,6 +51,10 @@ export function InvoicePage({ document }: { document: DocumentView }) {
   const query = usePanelDocument(document.id)
   const panel = usePanelUi(document.id, 0)
   const correction = useCorrection(document.id, 0)
+  // Leaving with the owner's edit unsaved asks first, as the drawer does.
+  const leaveGuard = useLeaveGuard({
+    when: correctionChanged(correction, query.data ?? document),
+  })
   const print = usePrintSetup()
   const goBack = useRecordPageBack(() => {
     void navigate({ to: "/invoices" })
@@ -145,6 +153,7 @@ export function InvoicePage({ document }: { document: DocumentView }) {
         dialog={panel.ui.dialog}
         onClose={() => panel.update({ dialog: null })}
       />
+      <LeaveGuardDialog guard={leaveGuard} />
     </>
   )
 }

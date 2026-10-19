@@ -1,12 +1,8 @@
-import { useMemo } from "react"
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query"
-
 import { fetchCustomerRegister } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
-import { uniquePageRows } from "@/lib/register-state"
+import { useRegisterPages } from "@/lib/register-state"
 import type {
   CustomerBalance,
-  CustomerRegisterPage,
   CustomerSort,
   PartyEntityType,
 } from "@/lib/types"
@@ -24,28 +20,17 @@ export type CustomerRegisterQuery = {
   limit: number
 }
 
-export const CUSTOMER_PAGE_SIZE = 50
 export const CUSTOMER_BOARD_PAGE_SIZE = 20
 
 /**
- * Pages of the Customers register for one query. A new sort, filter or
- * search keeps the current rows on screen until its own rows arrive. The key
- * sits under `keys.parties`, so every customer save or posting that refreshes
- * the parties list refreshes the register too.
+ * Pages of the Customers register for one query. The key sits under
+ * `keys.parties`, so every customer save or posting that refreshes the
+ * parties list refreshes the register too.
  */
 export function useCustomerRegisterPages(query: CustomerRegisterQuery) {
-  const pages = useInfiniteQuery({
+  return useRegisterPages({
     queryKey: keys.customerRegister(JSON.stringify(query)),
-    placeholderData: keepPreviousData,
-    initialPageParam: 0,
-    getNextPageParam: (
-      lastPage: CustomerRegisterPage,
-      all: CustomerRegisterPage[]
-    ) =>
-      lastPage.has_more
-        ? all.reduce((count, page) => count + page.rows.length, 0)
-        : undefined,
-    queryFn: ({ pageParam, signal }) =>
+    fetchPage: (offset, signal) =>
       fetchCustomerRegister(
         {
           status: query.archived ? "archived" : "active",
@@ -54,19 +39,10 @@ export function useCustomerRegisterPages(query: CustomerRegisterQuery) {
           entity_type: query.type,
           customer_group_id: query.group,
           sort: query.sort,
-          offset: pageParam,
+          offset,
           limit: query.limit,
         },
         signal
       ),
   })
-  const rows = useMemo(() => uniquePageRows(pages.data?.pages), [pages.data])
-  // Load more belongs to the query on screen, not the one being replaced.
-  return {
-    pages,
-    rows,
-    /** Every customer matching the query, across pages. */
-    total: pages.data?.pages[0]?.total,
-    hasMore: Boolean(pages.hasNextPage) && !pages.isPlaceholderData,
-  }
 }

@@ -1,5 +1,4 @@
 import { useId, useState } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Calendar03Icon,
   Clock01Icon,
@@ -14,9 +13,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
-import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
-import { IconTile } from "@/components/icon-tile"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import {
   RecordFieldRow,
   RecordFieldSection,
@@ -50,14 +48,6 @@ import { UnbatchedStock } from "./lot-unbatched-stock"
  * the page's ⋯ menu they pick the item in the sheet; from a batch's sheet
  * they start on that batch's item.
  */
-
-function SheetIcon({ icon }: { icon: typeof Tag01Icon }) {
-  return (
-    <IconTile size="sm" className="size-8">
-      <HugeiconsIcon icon={icon} aria-hidden="true" className="size-5" />
-    </IconTile>
-  )
-}
 
 /** Batch-tracked items: only quantity items carry batches. */
 function useQuantityItems(enabled: boolean) {
@@ -168,20 +158,14 @@ export function LotSettingsSheet({
     save.reset()
   }
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={Settings02Icon}
       open={open}
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
       onCloseComplete={reset}
       title="Batch settings"
-      headerLayout="record"
-      titleLeading={<SheetIcon icon={Settings02Icon} />}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
       dirty={dirty}
       pending={save.isPending}
       form={{
@@ -197,17 +181,14 @@ export function LotSettingsSheet({
         },
       }}
       footer={
-        <div className="flex w-full min-w-0 items-center justify-between gap-3">
-          <span className="min-w-0 truncate text-sm text-muted-foreground">
-            Applies to this item from now on.
-          </span>
+        <RecordAddFooter summary="Applies to this item from now on.">
           <Button
             type="submit"
             disabled={save.isPending || (variantId !== "" && !ready)}
           >
             {save.isPending ? "Saving…" : "Save settings"}
           </Button>
-        </div>
+        </RecordAddFooter>
       }
     >
       <RecordSections>
@@ -311,7 +292,7 @@ export function LotSettingsSheet({
           </Alert>
         ) : null}
       </RecordSections>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }
 
@@ -442,20 +423,14 @@ export function LotAssignSheet({
   }
   const dirty = Object.values(draft).some((value) => value.trim() !== "")
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={Tag01Icon}
       open={open}
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
       onCloseComplete={reset}
       title="Assign old stock to a batch"
-      headerLayout="record"
-      titleLeading={<SheetIcon icon={Tag01Icon} />}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
       dirty={dirty}
       pending={assign.isPending}
       form={{
@@ -469,14 +444,11 @@ export function LotAssignSheet({
         },
       }}
       footer={
-        <div className="flex w-full min-w-0 items-center justify-between gap-3">
-          <span className="min-w-0 truncate text-sm text-muted-foreground">
-            Total stock is unchanged.
-          </span>
+        <RecordAddFooter summary="Total stock is unchanged.">
           <Button type="submit" disabled={assign.isPending}>
             {assign.isPending ? "Saving…" : "Assign to batch"}
           </Button>
-        </div>
+        </RecordAddFooter>
       }
     >
       <RecordSections>
@@ -642,6 +614,6 @@ export function LotAssignSheet({
           </Alert>
         ) : null}
       </RecordSections>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

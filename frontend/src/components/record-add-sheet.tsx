@@ -14,12 +14,13 @@ type FrameProps =
   | "footerDensity"
 
 /**
- * Every money task in the record sheet frame the customer and item add
- * forms use: the task's icon and title in the record header band, one
- * page of rows, and the footer band with what saving will do beside the
- * single save button.
+ * The shared add sheet: a new record or a task in the record sheet frame
+ * the Customers add form set (the icon and title in the record header
+ * band, one page of rows, and the footer band with what saving will do
+ * beside the single save button). Pass `dirty` so closing with typed
+ * values asks before discarding them.
  */
-export function MoneyTaskSheet({
+export function RecordAddSheet({
   icon,
   children,
   ...props
@@ -49,7 +50,7 @@ export function MoneyTaskSheet({
 }
 
 /** The footer band: the consequence or total, then the task's one action. */
-export function MoneyTaskFooter({
+export function RecordAddFooter({
   summary,
   children,
 }: {

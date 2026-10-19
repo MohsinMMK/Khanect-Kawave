@@ -52,7 +52,7 @@ import { newIdempotencyKey } from "@/lib/idempotency"
 import { locationLabel } from "@/lib/location-label"
 import { addQuantity, isQuantityString } from "@/lib/money"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
-import { utcToQatarWall } from "@/lib/qatar"
+import { qatarToday } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { useRegisterTabs } from "@/lib/register-preferences"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
@@ -156,7 +156,7 @@ function requestErrorMessage(error: unknown, fallback: string) {
 
 function CorrectionTile() {
   return (
-    <IconTile size="sm" className="size-8">
+    <IconTile size="drawer">
       <HugeiconsIcon
         icon={Settings02Icon}
         aria-hidden="true"
@@ -298,7 +298,7 @@ export function AdjustmentsWorkspace({
   })
   // Corrections save at today's Qatar date: preselect the one open period
   // that contains it, and keep it changeable.
-  const [today] = useState(() => utcToQatarWall(new Date()).slice(0, 10))
+  const [today] = useState(qatarToday)
   const correctionDate = useTransactionDate(periodId, {})
 
   const buildPayload = () =>
@@ -364,14 +364,17 @@ export function AdjustmentsWorkspace({
   })
   const busy = create.isPending || uncertain
 
-  const { markTouched: markPeriodTouched, isDefault: periodIsDefault } =
-    useDefaultPeriod({
-      periods: periods.data,
-      effectiveDate: today,
-      value: periodId,
-      onChange: setPeriodId,
-      locked: busy,
-    })
+  const {
+    markTouched: markPeriodTouched,
+    reset: resetPeriod,
+    isDefault: periodIsDefault,
+  } = useDefaultPeriod({
+    periods: periods.data,
+    effectiveDate: today,
+    value: periodId,
+    onChange: setPeriodId,
+    locked: busy,
+  })
 
   useRetainedPostingGuard(() => create.isPending || uncertain)
 
@@ -508,6 +511,24 @@ export function AdjustmentsWorkspace({
   const lineRows: LineRow[] = lines.map((line, index) => ({ ...line, index }))
   const itemCount = lines.filter((line) => line.variant_id !== "").length
   const noteMissing = reason === "other" && note.trim() === ""
+  // An automatic period, reason and blank line are not edits.
+  const dirty = Boolean(
+    itemCount > 0 ||
+    locationId ||
+    note.trim() ||
+    reason !== "count_correction" ||
+    (periodId && !periodIsDefault)
+  )
+  const discardDraft = () => {
+    setLocationId("")
+    setReason("count_correction")
+    setNote("")
+    setLines([emptyLine()])
+    setPeriodId("")
+    resetPeriod()
+    setSubmitted(false)
+    setFormError(null)
+  }
   const footerText = `${
     itemCount > 0 ? `${itemCount} ${itemCount === 1 ? "item" : "items"} · ` : ""
   }Saving changes stock and accounts and can't be undone.`
@@ -695,6 +716,8 @@ export function AdjustmentsWorkspace({
         mobileDrawerSize="tall"
         mobileClosePlacement="header"
         footerDensity="band"
+        dirty={dirty}
+        onDiscard={discardDraft}
         // An unconfirmed outcome holds the sheet open for the identical retry.
         pending={busy}
         showMobileClose={!busy}

@@ -1,11 +1,22 @@
 import { toast } from "sonner"
 import { errorMessage } from "@/components/form-utils"
-import type { updateVariant } from "@/lib/api"
 import type { Variant } from "@/lib/types"
 
-export function variantWrite(
-  variant: Variant
-): Parameters<typeof updateVariant>[1] {
+/** The item fields an edit can change. */
+export type VariantWrite = Pick<
+  Variant,
+  | "sku"
+  | "barcode"
+  | "name"
+  | "tracking_mode"
+  | "condition_default"
+  | "required_identifier_kind"
+  | "base_unit_id"
+  | "trim_id"
+  | "is_active"
+>
+
+export function variantWrite(variant: Variant): VariantWrite {
   return {
     sku: variant.sku,
     barcode: variant.barcode,
@@ -17,6 +28,19 @@ export function variantWrite(
     trim_id: variant.trim_id,
     is_active: variant.is_active,
   }
+}
+
+/** Only the fields that differ from the saved item, for a partial save. */
+export function changedVariantFields(
+  variant: Variant,
+  next: VariantWrite
+): Partial<VariantWrite> {
+  const saved = variantWrite(variant)
+  return Object.fromEntries(
+    Object.entries(next).filter(
+      ([field, value]) => saved[field as keyof VariantWrite] !== value
+    )
+  )
 }
 
 export async function copyCatalogText(value: string) {

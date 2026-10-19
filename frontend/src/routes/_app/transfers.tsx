@@ -4,7 +4,7 @@ import {
   TRANSFER_SORT_KEYS,
   TRANSFER_VIEW_VALUES,
   type TransferSearch,
-} from "@/features/inventory/transfer-register-model"
+} from "@/features/inventory/inventory-search"
 import { TransfersWorkspace } from "@/features/inventory/transfers-workspace"
 import {
   optionalSearchChoice,

@@ -1,4 +1,5 @@
 import { useEffect } from "react"
+import { useBlocker } from "@tanstack/react-router"
 import { toast } from "sonner"
 
 /** Live predicates keep dispatch-to-render windows guarded. Owners unregister
@@ -26,4 +27,18 @@ export function blockRetainedPosting(): boolean {
     "Finish the current save here. If we couldn’t confirm it, try again before leaving."
   )
   return true
+}
+
+/**
+ * The shell's navigation blocker: it covers sidebar, palette, history and
+ * search-only navigation and never offers discard for a retained posting
+ * command. Mounted with the palette's slot, outside the lazily loaded palette,
+ * so it guards from the first page.
+ */
+export function useRetainedPostingBlocker(): void {
+  useBlocker({
+    shouldBlockFn: blockRetainedPosting,
+    enableBeforeUnload: hasRetainedPosting,
+    withResolver: false,
+  })
 }

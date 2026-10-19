@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Agreement01Icon,
   Clock01Icon,
@@ -9,15 +8,14 @@ import {
 } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
-import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
 import {
   RecordFieldRow,
   RecordFieldSection,
   RecordSections,
 } from "@/components/record-profile"
+import { RecordAddSheet } from "@/components/record-add-sheet"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -96,24 +94,12 @@ export function WarrantyPolicySheet({
   const textProblem = shown(problems.text)
 
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={Agreement01Icon}
       open={open}
       onOpenChange={onOpenChange}
       onCloseComplete={reset}
       title="New warranty terms"
-      headerLayout="record"
-      titleLeading={
-        <Avatar>
-          <AvatarFallback>
-            <HugeiconsIcon icon={Agreement01Icon} aria-hidden="true" />
-          </AvatarFallback>
-        </Avatar>
-      }
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
       dirty={dirty}
       pending={pending}
       onDiscard={reset}
@@ -185,6 +171,6 @@ export function WarrantyPolicySheet({
           </Alert>
         ) : null}
       </RecordSections>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

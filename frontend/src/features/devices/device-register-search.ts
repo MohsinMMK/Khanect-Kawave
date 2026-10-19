@@ -8,10 +8,8 @@ import {
   TruckDeliveryIcon,
 } from "@hugeicons/core-free-icons"
 
-import { type StatusTone } from "@/components/register-cells"
 import { type RegisterViewDefinition } from "@/components/register-view-tabs"
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
-import { staffLabel } from "@/lib/staff-labels"
 
 /** The device statuses the register filters by, one view each. */
 const DEVICE_STATUSES = [
@@ -129,27 +127,3 @@ export const OPTIONAL_DEVICE_COLUMNS: readonly {
   { id: "location", label: "Location" },
   { id: "cost", label: "Cost" },
 ]
-
-/** A device status in plain words, as the views name it. */
-export function deviceStatusLabel(status: string): string {
-  return (
-    DEVICE_VIEWS.find((view) => view.value === status)?.label ??
-    staffLabel(status)
-  )
-}
-
-/** The register's status dot colour for each device status. */
-export function deviceStatusTone(status: string): StatusTone {
-  switch (status) {
-    case "available":
-      return "success"
-    case "return_hold":
-      return "warning"
-    case "in_transit":
-      return "primary"
-    case "written_off":
-      return "destructive"
-    default:
-      return "muted"
-  }
-}

@@ -58,6 +58,8 @@ export function CatalogBaseUnitsSheet({
 }) {
   const [name, setName] = useState("")
   const [symbol, setSymbol] = useState("")
+  // A unit chosen for Rename fills the same name and symbol fields.
+  const [editingUnit, setEditingUnit] = useState<CatalogBaseUnit | null>(null)
   const [variantId, setVariantId] = useState("")
   const [baseUnitId, setBaseUnitId] = useState("")
   const [precision, setPrecision] = useState<"whole" | "measured">("whole")
@@ -88,13 +90,23 @@ export function CatalogBaseUnitsSheet({
     (profile) => profile.variant_id === variantId
   )
 
+  function editUnit(unit: CatalogBaseUnit | null) {
+    setEditingUnit(unit)
+    setName(unit?.name ?? "")
+    setSymbol(unit?.symbol ?? "")
+    setError(null)
+  }
   const createUnit = useMutation({
-    mutationFn: () =>
-      createCatalogBaseUnit({ name: name.trim(), symbol: symbol.trim() }),
+    mutationFn: () => {
+      const body = { name: name.trim(), symbol: symbol.trim() }
+      // The API refuses to rename a unit that items use (409) and says why.
+      return editingUnit
+        ? updateCatalogBaseUnit(editingUnit.id, body)
+        : createCatalogBaseUnit(body)
+    },
     onSuccess: async (unit) => {
       toast.success(`${unit.name} (${unit.symbol}) saved.`)
-      setName("")
-      setSymbol("")
+      editUnit(null)
       setError(null)
       await onChanged()
     },
@@ -102,7 +114,7 @@ export function CatalogBaseUnitsSheet({
   })
   const updateUnit = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
-      updateCatalogBaseUnit(id, isActive),
+      updateCatalogBaseUnit(id, { is_active: isActive }),
     onSuccess: async (unit) => {
       toast.success(
         `${unit.name} is now ${unit.is_active ? "active" : "inactive"}.`
@@ -175,7 +187,7 @@ export function CatalogBaseUnitsSheet({
       title="Units"
       headerLayout="record"
       titleLeading={
-        <IconTile size="sm" className="size-8">
+        <IconTile size="drawer">
           <HugeiconsIcon
             icon={RulerIcon}
             aria-hidden="true"
@@ -187,7 +199,12 @@ export function CatalogBaseUnitsSheet({
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
       dirty={Boolean(
-        name || symbol || profileChanged || packName || packSymbol
+        (editingUnit
+          ? name !== editingUnit.name || symbol !== editingUnit.symbol
+          : name || symbol) ||
+        profileChanged ||
+        packName ||
+        packSymbol
       )}
       pending={pending}
       footer={null}
@@ -203,7 +220,7 @@ export function CatalogBaseUnitsSheet({
         >
           <div>
             <SectionTitle level={3} size="sm" id="unit-create-heading">
-              Add reusable unit
+              {editingUnit ? `Rename ${editingUnit.name}` : "Add reusable unit"}
             </SectionTitle>
             <p className="mt-1 text-sm text-muted-foreground">
               Examples: Each (ea), Kilogram (kg), Metre (m). Names and symbols
@@ -232,13 +249,25 @@ export function CatalogBaseUnitsSheet({
                 placeholder="kg"
               />
             </Field>
-            <Button
-              type="button"
-              disabled={!name.trim() || !symbol.trim() || pending}
-              onClick={() => createUnit.mutate()}
-            >
-              Add unit
-            </Button>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                disabled={!name.trim() || !symbol.trim() || pending}
+                onClick={() => createUnit.mutate()}
+              >
+                {editingUnit ? "Rename unit" : "Add unit"}
+              </Button>
+              {editingUnit ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => editUnit(null)}
+                >
+                  Cancel edit
+                </Button>
+              ) : null}
+            </div>
           </FieldGroup>
         </section>
 
@@ -251,7 +280,7 @@ export function CatalogBaseUnitsSheet({
               Unit directory
             </SectionTitle>
             <p className="mt-1 text-sm text-muted-foreground">
-              Units that items use cannot be turned off.
+              Units that items use cannot be renamed or turned off.
             </p>
           </div>
           {units.length === 0 ? (
@@ -276,20 +305,32 @@ export function CatalogBaseUnitsSheet({
                       value={unit.is_active ? "active" : "inactive"}
                     />
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={pending}
-                    onClick={() =>
-                      updateUnit.mutate({
-                        id: unit.id,
-                        isActive: !unit.is_active,
-                      })
-                    }
-                  >
-                    {unit.is_active ? "Deactivate" : "Reactivate"}
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Rename ${unit.name}`}
+                      disabled={pending}
+                      onClick={() => editUnit(unit)}
+                    >
+                      Rename
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={pending}
+                      onClick={() =>
+                        updateUnit.mutate({
+                          id: unit.id,
+                          isActive: !unit.is_active,
+                        })
+                      }
+                    >
+                      {unit.is_active ? "Deactivate" : "Reactivate"}
+                    </Button>
+                  </div>
                 </div>
               ))}
             </RecordPanel>

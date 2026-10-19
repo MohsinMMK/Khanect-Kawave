@@ -18,19 +18,16 @@ import type {
 import { cn } from "@/lib/utils"
 import { QuoteStatusDot } from "@/features/sales-documents/document-status-dots"
 import { kindLabel } from "./quote-lines"
-import {
-  QUOTE_PAGE_SIZE,
-  useQuotePages,
-  type QuoteRegisterQuery,
-} from "./quote-register-query"
+import { useQuotePages, type QuoteRegisterQuery } from "./quote-register-query"
+import { REGISTER_PAGE_SIZE } from "@/lib/register-state"
 import {
   QUOTE_BOARD_STAGES,
-  formatQuoteDay,
   quoteExpired,
   quoteStageDefinition,
   salesWorkPartyName,
   type QuoteStage,
 } from "./quotes-filters"
+import { formatQatarDay } from "@/lib/qatar"
 
 export type QuoteViewProps = {
   query: Omit<QuoteRegisterQuery, "stage" | "limit">
@@ -46,8 +43,8 @@ export type QuoteViewProps = {
 /** Validity or last change, the date a card shows under its amount. */
 function cardDate(row: SalesWorkSummary, expired: boolean): string {
   if (row.status === "issued" && row.expires_at)
-    return `${expired ? "Expired" : "Valid until"} ${formatQuoteDay(row.expires_at)}`
-  return formatQuoteDay(row.updated_at)
+    return `${expired ? "Expired" : "Valid until"} ${formatQatarDay(row.expires_at)}`
+  return formatQatarDay(row.updated_at)
 }
 
 /** One quote as a card: board columns and the Cards view. */
@@ -235,7 +232,7 @@ export function QuoteCardsView({
   const { pages, rows, hasMore } = useQuotePages({
     ...query,
     stage: stage ? quoteStageDefinition(stage).server : undefined,
-    limit: QUOTE_PAGE_SIZE,
+    limit: REGISTER_PAGE_SIZE,
   })
   return (
     <QueryGate

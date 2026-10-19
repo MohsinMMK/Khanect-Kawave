@@ -5,20 +5,18 @@ import {
   SmartPhone01Icon,
   FingerPrintIcon,
 } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
-import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import {
   RecordFieldRow,
   RecordFieldSection,
   RecordSections,
 } from "@/components/record-profile"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -133,7 +131,11 @@ export function ModelFamilySheet({
   open: boolean
   onOpenChange: (open: boolean) => void
   canWrite: boolean
-  onCommitted: () => Promise<void>
+  /** Runs after the save with the model's brand and name, to open it. */
+  onCommitted: (saved: {
+    brandId: string
+    productName: string
+  }) => Promise<void>
 }) {
   const businessAction = useBusinessAction()
 
@@ -296,7 +298,7 @@ export function ModelFamilySheet({
           ? "Item saved."
           : `${result.variants_created} items saved.`
       )
-      await onCommitted()
+      await onCommitted({ brandId: brandId ?? "", productName: model })
       reset()
       onOpenChange(false)
     } catch (cause) {
@@ -311,26 +313,14 @@ export function ModelFamilySheet({
     TRACKING_CHOICES.find((choice) => choice.value === tracking)?.label ?? ""
 
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={PackageAddIcon}
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) reset()
         onOpenChange(nextOpen)
       }}
       title="Add model and items"
-      headerLayout="record"
-      titleLeading={
-        <Avatar>
-          <AvatarFallback>
-            <HugeiconsIcon icon={PackageAddIcon} aria-hidden="true" />
-          </AvatarFallback>
-        </Avatar>
-      }
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
       dirty={Boolean(
         brandId ||
         model ||
@@ -350,11 +340,9 @@ export function ModelFamilySheet({
       pending={pending !== null}
       form={{ onSubmit: (event) => void submit(event), noValidate: true }}
       footer={
-        <div className="flex w-full min-w-0 items-center justify-between gap-3">
-          <span className="min-w-0 truncate text-sm text-muted-foreground">
-            {options.length} {options.length === 1 ? "item" : "items"} ·{" "}
-            {trackingLabel} · No stock added
-          </span>
+        <RecordAddFooter
+          summary={`${options.length} ${options.length === 1 ? "item" : "items"} · ${trackingLabel} · No stock added`}
+        >
           <Button type="submit" disabled={pending !== null}>
             {pending === "checking"
               ? "Checking…"
@@ -362,7 +350,7 @@ export function ModelFamilySheet({
                 ? "Saving…"
                 : "Save items"}
           </Button>
-        </div>
+        </RecordAddFooter>
       }
     >
       <RecordSections>
@@ -563,7 +551,7 @@ export function ModelFamilySheet({
           </Alert>
         ) : null}
       </RecordSections>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }
 

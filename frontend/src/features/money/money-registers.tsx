@@ -27,7 +27,13 @@ import {
   type PaymentSortKey,
 } from "@/lib/api-registers"
 import { keys } from "@/lib/query-keys"
-import { readSort, useRegisterColumns } from "@/lib/register-state"
+import {
+  REGISTER_PAGE_SIZE,
+  readSort,
+  useRegisterColumns,
+  useRegisterPages,
+} from "@/lib/register-state"
+import { businessQueryKey } from "@/lib/session-runtime"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 import {
   DEFAULT_EXPENSE_SORT,
@@ -54,11 +60,9 @@ import {
 import {
   PAYMENT_METHOD_OPTIONS,
   RECORD_STATUS_OPTIONS,
-  REGISTER_PAGE_SIZE,
   dateRangeChips,
   paymentMethodLabel,
   recordStatusLabel,
-  useRegisterPages,
 } from "./register-state"
 import { RegisterEmpty } from "@/components/register-empty"
 import { DateRangeFields, RegisterList } from "./register-parts"
@@ -201,8 +205,11 @@ export function PaymentsRegister({
     sort: sortValue,
   }
   const register = useRegisterPages<PaymentRegisterRow>({
-    name: "payment-register",
-    query,
+    queryKey: businessQueryKey([
+      "documents",
+      "payment-register",
+      JSON.stringify(query),
+    ]),
     fetchPage: (offset, signal) =>
       fetchPaymentRegister(
         {
@@ -511,8 +518,11 @@ export function ExpensesRegister({
     sort: sortValue,
   }
   const register = useRegisterPages<ExpenseRegisterRow>({
-    name: "expense-register",
-    query,
+    queryKey: businessQueryKey([
+      "documents",
+      "expense-register",
+      JSON.stringify(query),
+    ]),
     fetchPage: (offset, signal) =>
       fetchExpenseRegister(
         {

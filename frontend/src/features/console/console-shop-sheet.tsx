@@ -25,6 +25,7 @@ import {
   ACTION_CHIP_CLASS,
   ACTION_PICKER_WORDS,
   type SheetLayoutChoice,
+  useRecordAddMode,
 } from "@/components/record-sheet-model"
 import { Button } from "@/components/ui/button"
 import {
@@ -109,12 +110,9 @@ export function ConsoleShopSheet({
   onBack?: () => void
 }) {
   const { t } = useConsoleWords()
-  const open = Boolean(businessId)
-  const page = presentation === "page"
   // A closing sheet keeps what it showed until it has slid away.
-  const [shownId, setShownId] = useState(businessId)
-  if (businessId && businessId !== shownId) setShownId(businessId)
-  const viewId = businessId ?? shownId
+  const { open, viewId } = useRecordAddMode({ recordId: businessId })
+  const page = presentation === "page"
   const [approving, setApproving] = useState(false)
   const detail = useQuery({
     queryKey: consoleKeys.shop(viewId ?? ""),

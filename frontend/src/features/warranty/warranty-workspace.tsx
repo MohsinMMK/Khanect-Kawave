@@ -107,20 +107,16 @@ import {
   type PolicyColumn,
   type PolicySortKey,
 } from "./warranty-register-views"
-import {
-  ClaimStatusDot,
-  ClearFiltersButton,
-  WarrantyEmpty,
-  WarrantyStatusDot,
-} from "./warranty-shared"
+import { ClaimStatusDot, WarrantyStatusDot } from "./warranty-shared"
 import {
   deviceLabel,
-  formatClaimDate,
   formatDate,
   primaryDeviceLabel,
   type ClaimRecord,
   type WarrantyTab,
 } from "./warranty-shared-model"
+import { formatQatarDay } from "@/lib/qatar"
+import { RegisterEmpty } from "@/components/register-empty"
 import { useWarrantySnapshotLookup } from "./warranty-snapshot-lookup"
 import { WarrantySnapshotSheet } from "./warranty-snapshot-sheet"
 
@@ -215,14 +211,14 @@ function claimColumns(
       hideOnMobile: true,
       hideable: true,
       sortKey: "recorded",
-      cell: (row) => formatClaimDate(row.claim.created_at) ?? "—",
+      cell: (row) => formatQatarDay(row.claim.created_at),
     },
     updated: {
       id: "updated",
       header: "Last changed",
       hideOnMobile: true,
       hideable: true,
-      cell: (row) => formatClaimDate(row.claim.updated_at) ?? "—",
+      cell: (row) => formatQatarDay(row.claim.updated_at),
     },
   }
 }
@@ -935,8 +931,10 @@ export function WarrantyWorkspace({
                   />
                 </SettlingRows>
               ) : claimsSettling ? null : (
-                <WarrantyEmpty
-                  kind={claimsFiltered ? "no-results" : "nothing-yet"}
+                <RegisterEmpty
+                  icon={Shield01Icon}
+                  filtered={claimsFiltered}
+                  onClearFilters={clearFilters}
                   title={
                     claimsFiltered
                       ? "No matching claim notes"
@@ -946,11 +944,6 @@ export function WarrantyWorkspace({
                     claimsFiltered
                       ? "Clear the search or change the status filter."
                       : undefined
-                  }
-                  action={
-                    claimsFiltered ? (
-                      <ClearFiltersButton onClick={clearFilters} />
-                    ) : undefined
                   }
                 />
               )}
@@ -1016,8 +1009,10 @@ export function WarrantyWorkspace({
                   />
                 </SettlingRows>
               ) : devicesSettling ? null : (
-                <WarrantyEmpty
-                  kind={devicesFiltered ? "no-results" : "nothing-yet"}
+                <RegisterEmpty
+                  icon={Shield01Icon}
+                  filtered={devicesFiltered}
+                  onClearFilters={clearFilters}
                   title={
                     devicesFiltered
                       ? "No matching device warranties"
@@ -1027,11 +1022,6 @@ export function WarrantyWorkspace({
                     devicesFiltered
                       ? "Clear the search or change the status filter."
                       : undefined
-                  }
-                  action={
-                    devicesFiltered ? (
-                      <ClearFiltersButton onClick={clearFilters} />
-                    ) : undefined
                   }
                 />
               )}
@@ -1081,14 +1071,11 @@ export function WarrantyWorkspace({
                   })}
                 />
               ) : (
-                <WarrantyEmpty
-                  kind={
-                    policyList.length
-                      ? "no-results"
-                      : books
-                        ? "nothing-yet"
-                        : "read-only"
-                  }
+                <RegisterEmpty
+                  icon={Shield01Icon}
+                  filtered={policyList.length > 0}
+                  onClearFilters={clearFilters}
+                  readOnly={!books}
                   title={
                     policyList.length
                       ? "No matching warranty terms"
@@ -1100,11 +1087,6 @@ export function WarrantyWorkspace({
                       : books
                         ? undefined
                         : "Only the owner or accountant can add them."
-                  }
-                  action={
-                    policyList.length ? (
-                      <ClearFiltersButton onClick={clearFilters} />
-                    ) : undefined
                   }
                 />
               )}

@@ -43,7 +43,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { SectionTitle } from "@/components/workspace-heading"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import type { StocktakeSession, StocktakeSummary } from "@/lib/types"
-import { formatOccurredAt } from "./stock-movement-display"
+import { formatQatar } from "@/lib/qatar"
 import { StocktakeStatus } from "./stocktake-register"
 import { stocktakeName } from "./stocktake-register-model"
 import { isStocktakeApproved, sessionLocation } from "./stocktake-state"
@@ -56,7 +56,7 @@ import { isStocktakeApproved, sessionLocation } from "./stocktake-state"
 
 /** Stock count times in Qatar time, like the rest of the shop screens. */
 function formatQatarTime(value: string) {
-  return `${formatOccurredAt(value)} (Qatar time)`
+  return `${formatQatar(value)} (Qatar time)`
 }
 
 function isZeroDecimal(value: string) {
@@ -454,7 +454,7 @@ export function StocktakeSheet({
       title={title}
       headerLayout="record"
       titleLeading={
-        <IconTile size="sm" className="size-8">
+        <IconTile size="drawer">
           <HugeiconsIcon
             icon={Task01Icon}
             aria-hidden="true"

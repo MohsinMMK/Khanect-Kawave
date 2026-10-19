@@ -85,10 +85,6 @@ export function reportView(kind: OperationalReportKind) {
   return REPORT_VIEWS.find((view) => view.value === kind) ?? REPORT_VIEWS[0]
 }
 
-export function isReportKind(value: unknown): value is OperationalReportKind {
-  return REPORT_VIEWS.some((view) => view.value === value)
-}
-
 /**
  * Every report's columns in their default order. Ids carry the report
  * (`sales.item`), so one stored set of hidden columns and one stored order

@@ -33,10 +33,9 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu"
-import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { formatBusinessDate, formatQatar } from "@/lib/qatar"
 import { addQuantity, displayQuantity } from "@/lib/money"
 import type { LotRegisterRow } from "@/lib/types"
-import { formatOccurredAt } from "./stock-movement-display"
 import { lotItemName, lotPlaceName, lotStatus } from "./lot-register-model"
 import { UnbatchedStock } from "./lot-unbatched-stock"
 
@@ -119,7 +118,7 @@ export function LotSheet({
           <bdi dir="ltr">{displayQuantity(total)}</bdi>
         </RecordRow>
         <RecordRow icon={Clock01Icon} label="Received">
-          {formatOccurredAt(view.created_at)}
+          {formatQatar(view.created_at)}
         </RecordRow>
       </RecordSection>
     ) : null
@@ -232,7 +231,7 @@ export function LotSheet({
       title={view?.supplier_lot_code ?? "Batch"}
       headerLayout="record"
       titleLeading={
-        <IconTile size="sm" className="size-8">
+        <IconTile size="drawer">
           <HugeiconsIcon
             icon={Tag01Icon}
             aria-hidden="true"

@@ -1,10 +1,6 @@
-import { useMemo } from "react"
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query"
-
 import { fetchSupplierRegister } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
-import { uniquePageRows } from "@/lib/register-state"
-import type { SupplierRegisterPage } from "@/lib/types"
+import { REGISTER_PAGE_SIZE, useRegisterPages } from "@/lib/register-state"
 
 import type { SupplierSort, SupplierType } from "./supplier-search"
 
@@ -17,43 +13,24 @@ export type SupplierRegisterQuery = {
   sort: SupplierSort
 }
 
-export const SUPPLIER_PAGE_SIZE = 50
-
 /**
- * Pages of the Suppliers register for one query, like Customers: a new sort,
- * filter or search keeps the current rows on screen until its own arrive.
- * The key sits under `keys.parties`, so every party save refreshes it.
+ * Pages of the Suppliers register for one query, like Customers. The key
+ * sits under `keys.parties`, so every party save refreshes it.
  */
 export function useSupplierRegisterPages(query: SupplierRegisterQuery) {
-  const pages = useInfiniteQuery({
+  return useRegisterPages({
     queryKey: keys.supplierRegister(JSON.stringify(query)),
-    placeholderData: keepPreviousData,
-    initialPageParam: 0,
-    getNextPageParam: (
-      lastPage: SupplierRegisterPage,
-      all: SupplierRegisterPage[]
-    ) =>
-      lastPage.has_more
-        ? all.reduce((count, page) => count + page.rows.length, 0)
-        : undefined,
-    queryFn: ({ pageParam, signal }) =>
+    fetchPage: (offset, signal) =>
       fetchSupplierRegister(
         {
           status: query.archived ? "archived" : "active",
           search: query.settledSearch || undefined,
           entity_type: query.type,
           sort: query.sort,
-          offset: pageParam,
-          limit: SUPPLIER_PAGE_SIZE,
+          offset,
+          limit: REGISTER_PAGE_SIZE,
         },
         signal
       ),
   })
-  const rows = useMemo(() => uniquePageRows(pages.data?.pages), [pages.data])
-  // Load more belongs to the query on screen, not the one being replaced.
-  return {
-    pages,
-    rows,
-    hasMore: Boolean(pages.hasNextPage) && !pages.isPlaceholderData,
-  }
 }

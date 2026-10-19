@@ -52,14 +52,13 @@ import {
   type PurchaseDateRange,
   type PurchasesSearch,
   purchaseView,
-  qatarDay,
-  formatQatarShortDay,
   partyName,
   billTypeLabel,
   isPurchaseBill,
-  billStatusTone,
   documentTotal,
 } from "./purchase-bill-search"
+import { statusTone } from "@/lib/status-tones"
+import { formatQatarDay, qatarToday } from "@/lib/qatar"
 
 function itemCount(document: DocumentListRow) {
   return (
@@ -243,7 +242,7 @@ export function PurchaseBillRegister({
     const anchor = document.createElement("a")
     anchor.href = url
     // oxlint-disable-next-line react/purity -- Runs on click to stamp the export file name, not during render.
-    anchor.download = `${view}-${qatarDay(new Date().toISOString())}.csv`
+    anchor.download = `${view}-${qatarToday()}.csv`
     anchor.click()
     URL.revokeObjectURL(url)
     // The CSV covers only rows already loaded in this browser. Say so when
@@ -579,7 +578,7 @@ function billColumns(
       sortKey: "date",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => formatQatarShortDay(row.posted_at),
+      cell: (row) => formatQatarDay(row.posted_at),
     },
     status: {
       id: "status",
@@ -588,7 +587,7 @@ function billColumns(
       hideable: true,
       hideOnMobile: true,
       cell: (row) => (
-        <StatusDot tone={billStatusTone(row.status)}>
+        <StatusDot tone={statusTone("bill", row.status)}>
           {staffLabel(row.status)}
         </StatusDot>
       ),

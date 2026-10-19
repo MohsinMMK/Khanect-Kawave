@@ -3,6 +3,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router"
 import { SettingsPage } from "@/features/settings/settings-page"
 import { isSettingsSection } from "@/features/settings/settings-sections"
 import type { SettingsSection } from "@/features/settings/settings-model"
+import { loadMessages } from "@/lib/i18n/i18n"
 import { prefetchSettings } from "@/lib/prefetch"
 
 export const Route = createFileRoute("/_app/settings/$section")({
@@ -16,7 +17,13 @@ export const Route = createFileRoute("/_app/settings/$section")({
       throw redirect({ to: "/settings", replace: true })
     }
   },
-  loader: ({ context }) => prefetchSettings(context.queryClient),
+  // Settings text loads with the page, in the saved language only.
+  loader: async ({ context }) => {
+    await Promise.all([
+      prefetchSettings(context.queryClient),
+      loadMessages("settings"),
+    ])
+  },
   component: SettingsRoute,
 })
 

@@ -12,27 +12,15 @@ import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { staffLabel } from "@/lib/staff-labels"
 import type { StockMovement } from "@/lib/types"
 
-/**
- * Stock history's views: every entry, or one kind of entry (the API's
- * `event_kind`). Transfer legs are stored as stock corrections, so they show
- * under Corrections.
- */
-export type MovementView =
-  | "all"
-  | "sale"
-  | "receipt"
-  | "adjustment"
-  | "return_in"
-  | "return_out"
-  | "opening"
-export const MOVEMENT_VIEW_VALUES = [
-  "sale",
-  "receipt",
-  "adjustment",
-  "return_in",
-  "return_out",
-  "opening",
-] as const satisfies readonly MovementView[]
+import type { MovementView } from "./inventory-search"
+
+export {
+  MOVEMENT_VIEW_VALUES,
+  type MovementView,
+  type StockMovementsSearch,
+} from "./inventory-search"
+
+/** Stock history's view tabs. */
 export const MOVEMENT_VIEWS: readonly RegisterViewDefinition<MovementView>[] = [
   {
     value: "all",
@@ -77,15 +65,6 @@ export const MOVEMENT_VIEWS: readonly RegisterViewDefinition<MovementView>[] = [
     icon: Package01Icon,
   },
 ]
-/**
- * Stock history's URL search params: the open view and the search text
- * (`q`, matched by the API). Defaults stay out of the URL.
- */
-export type StockMovementsSearch = {
-  view?: Exclude<MovementView, "all">
-  q?: string
-}
-
 export const DEFAULT_MOVEMENT_TABS: readonly MovementView[] = [
   "all",
   "sale",

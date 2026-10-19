@@ -2,6 +2,7 @@ import { useRef, type ReactElement, type ReactNode } from "react"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import {
   Add01Icon,
+  Call02Icon,
   Copy01Icon,
   GoogleIcon,
   Mail01Icon,
@@ -13,9 +14,17 @@ import {
 import { toast } from "sonner"
 
 import { InlineField } from "@/components/inline-field"
-import { ActionChipLabel } from "@/components/record-sheet-parts"
-import { ACTION_CHIP_CLASS } from "@/components/record-sheet-model"
+import {
+  ActionChipLabel,
+  RecordActionChips,
+} from "@/components/record-sheet-parts"
+import {
+  ACTION_CHIP_CLASS,
+  ACTION_PICKER_WORDS,
+} from "@/components/record-sheet-model"
+import { type RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,7 +37,10 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Field, FieldLabel } from "@/components/ui/field"
+import { RecordPanel } from "@/components/ui/record-panel"
 import { useFitRowActions } from "@/hooks/use-fit-row-actions"
+import { useIsMobile } from "@/hooks/use-mobile"
 import {
   partyEmailProblem as emailProblem,
   partyPhoneProblem as phoneProblem,
@@ -39,17 +51,26 @@ import { ContactChoiceText } from "./contact-choice-text"
 import {
   gmailComposeHref,
   mailtoHref,
+  partyEmailChoices,
+  partyPhoneChoices,
+  telHref,
   whatsAppHref,
   type ContactChoice,
 } from "./party-contact-links"
+import { hasKind, type ExistingParty, type PartyKind } from "./party-matches"
 import type { PartyExtraContactField } from "./party-request"
-import { usePartyFieldSave } from "./party-sheet-model"
+import {
+  isPartyContactAction,
+  usePartyFieldSave,
+  type PartyContactAction,
+} from "./party-sheet-model"
 
 /*
  * Contact and detail rows shared by the customer and supplier record sheets
  * (the in-place field itself is `components/inline-field`): the more mobiles and emails under a main one, the
- * header's contact chips and the call, WhatsApp, email, map and copy
- * shortcuts beside a saved value.
+ * header's action chips, the call, WhatsApp, email, map and copy shortcuts
+ * beside a saved value, and the possible existing records an add form
+ * offers.
  */
 
 async function copyText(value: string, copied: string) {
@@ -602,5 +623,164 @@ export function ExtraContacts({
       {values.map((value, index) => row(value, index, false))}
       {adding ? row("", values.length, true) : null}
     </>
+  )
+}
+
+/**
+ * Possible existing records for what is being typed: each active one can be
+ * used instead (adding the missing role), and creating a separate record
+ * needs an explicit tick.
+ */
+export function PossibleMatches({
+  idPrefix,
+  kind,
+  matches,
+  pending,
+  usingId,
+  confirmedDistinct,
+  onConfirmedDistinctChange,
+  onUse,
+}: {
+  idPrefix: string
+  kind: PartyKind
+  matches: readonly ExistingParty[]
+  pending: boolean
+  /** The record being used, while that is saving. */
+  usingId?: string
+  confirmedDistinct: boolean
+  onConfirmedDistinctChange: (checked: boolean) => void
+  onUse: (party: ExistingParty) => void | Promise<void>
+}) {
+  if (!matches.length) return null
+  const activeMatches = matches.filter((party) => party.is_active)
+  return (
+    <RecordPanel
+      variant="muted"
+      padding="sm"
+      spacing="tight"
+      className="flex flex-col"
+    >
+      <p className="font-medium">Possible existing record</p>
+      <p className="text-foreground/70">
+        Review the match before creating another profile.
+      </p>
+      {activeMatches.map((party) => {
+        const ready = hasKind(party, kind)
+        return (
+          <Button
+            key={party.id}
+            type="button"
+            variant="outline"
+            className="w-full justify-start"
+            disabled={pending || usingId === party.id}
+            onClick={() => void onUse(party)}
+          >
+            {ready
+              ? `Use ${party.display_name}`
+              : kind === "supplier"
+                ? `Use ${party.display_name} as a supplier too`
+                : `Use ${party.display_name} as a customer too`}
+          </Button>
+        )
+      })}
+      {matches.some((party) => !party.is_active) ? (
+        <p className="text-foreground/70">
+          An archived match must be restored by an owner before reuse.
+        </p>
+      ) : null}
+      <Field orientation="horizontal">
+        <Checkbox
+          id={`${idPrefix}-distinct`}
+          checked={confirmedDistinct}
+          onCheckedChange={(checked) => onConfirmedDistinctChange(checked)}
+        />
+        <FieldLabel htmlFor={`${idPrefix}-distinct`}>
+          This is a different person or business; create a separate record.
+        </FieldLabel>
+      </Field>
+    </RecordPanel>
+  )
+}
+
+/**
+ * A customer's or supplier's header chips, with + Action to choose which
+ * show (kept in this browser). This draws the contact chips (Call, WhatsApp,
+ * Email) from every saved mobile and email, the contact person's included
+ * (a company may only have those), asking which when there is more than
+ * one; `chip` draws the kind's own actions (Sale, Invoice, Quote). An action
+ * with nothing to reach leaves its chip out, so the full page's rows count
+ * only the chips that show.
+ */
+export function PartyActionChips<A extends string>({
+  party,
+  label,
+  actions,
+  storageKey,
+  rows = false,
+  chip,
+}: {
+  party: Party
+  /** Accessible name of the row, for example "Customer actions". */
+  label: string
+  /** Module-level definitions, in chip and + Action picker order. */
+  actions: readonly RegisterViewDefinition<A>[]
+  storageKey: string
+  /** Two rows of chips (the full page's left column). */
+  rows?: boolean
+  /** The kind's own actions; the contact actions are drawn here. */
+  chip?: (action: A) => ReactNode
+}) {
+  const isMobile = useIsMobile()
+  const mobiles = partyPhoneChoices(party).map((choice) => ({
+    ...choice,
+    value: formatPhone(choice.value),
+  }))
+  const chats = mobiles.filter((choice) => whatsAppHref(choice.value))
+  const emails = partyEmailChoices(party)
+
+  function contactChip(action: PartyContactAction): ReactNode {
+    switch (action) {
+      case "call":
+        return mobiles.length === 0 ? null : (
+          <ContactChip
+            choices={mobiles}
+            icon={Call02Icon}
+            label="Call"
+            href={telHref}
+          />
+        )
+      case "whatsapp":
+        return chats.length === 0 ? null : (
+          <ContactChip
+            choices={chats}
+            icon={WhatsappIcon}
+            label="WhatsApp"
+            href={(value) => whatsAppHref(value) ?? ""}
+            external
+          />
+        )
+      case "email":
+        return emails.length === 0 ? null : <EmailChip choices={emails} />
+    }
+  }
+
+  return (
+    <RecordActionChips
+      label={label}
+      actions={actions}
+      defaults={actions.map((action) => action.value)}
+      storageKey={storageKey}
+      words={ACTION_PICKER_WORDS}
+      chip={(action) =>
+        isPartyContactAction(action)
+          ? contactChip(action)
+          : (chip?.(action) ?? null)
+      }
+      // Desktop always shows each chip's word, the sheet and the page
+      // wrapping onto more lines instead; phones fit the row like other
+      // records (icons alone when tight).
+      rows={rows || !isMobile}
+      keepLabels={!isMobile}
+    />
   )
 }

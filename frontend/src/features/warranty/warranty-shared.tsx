@@ -1,4 +1,3 @@
-import type { ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Calendar03Icon,
@@ -11,40 +10,21 @@ import {
 
 import { IconTile } from "@/components/icon-tile"
 import { NotAdded, RecordRow, RecordSection } from "@/components/record-profile"
-import { StatusDot, type StatusTone } from "@/components/register-cells"
-import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
+import { StatusDot } from "@/components/register-cells"
+import { statusTone } from "@/lib/status-tones"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DeviceWarrantyView } from "@/lib/types"
 
 import {
   formatDate,
-  isClaimStatus,
   warrantyStatusLabel,
-  type ClaimStatus,
   type DeviceIdentity,
 } from "./warranty-shared-model"
-
-/** Open claims wait on the shop, so they take the warning tone. */
-const CLAIM_TONE: Record<ClaimStatus, StatusTone> = {
-  open: "warning",
-  noted: "primary",
-  closed: "muted",
-}
 
 /** A claim's status as registers and rows show it: a dot and a word. */
 export function ClaimStatusDot({ value }: { value: string }) {
   return (
-    <StatusDot tone={isClaimStatus(value) ? CLAIM_TONE[value] : "muted"}>
-      {staffLabel(value)}
-    </StatusDot>
+    <StatusDot tone={statusTone("claim", value)}>{staffLabel(value)}</StatusDot>
   )
 }
 
@@ -67,52 +47,13 @@ export function WarrantyTile({ size }: { size: "sm" | "hero" }) {
       <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
     </IconTile>
   ) : (
-    <IconTile size="sm" className="size-8">
+    <IconTile size="drawer">
       <HugeiconsIcon
         icon={Shield01Icon}
         aria-hidden="true"
         className="size-5"
       />
     </IconTile>
-  )
-}
-
-/** The register's empty state, with Clear filters when filters hide rows. */
-export function WarrantyEmpty({
-  title,
-  description,
-  kind,
-  action,
-}: {
-  title: string
-  /** At most one short sentence. */
-  description?: string
-  kind: "nothing-yet" | "no-results" | "read-only"
-  action?: ReactNode
-}) {
-  return (
-    <Empty className="min-h-64" kind={kind}>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={2}>
-          {title}
-        </EmptyTitle>
-        {description ? (
-          <EmptyDescription>{description}</EmptyDescription>
-        ) : null}
-      </EmptyHeader>
-      {action ? <EmptyContent>{action}</EmptyContent> : null}
-    </Empty>
-  )
-}
-
-export function ClearFiltersButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button type="button" variant="outline" onClick={onClick}>
-      Clear filters
-    </Button>
   )
 }
 

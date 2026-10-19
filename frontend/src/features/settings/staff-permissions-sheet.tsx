@@ -76,11 +76,11 @@ import {
 } from "@/lib/permissions"
 import { sessionRuntime } from "@/lib/session-runtime"
 import type { Role } from "@/lib/types"
+import { isRecord } from "@/lib/utils"
 import { SectionTitle } from "@/components/workspace-heading"
 import {
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
-  isRecord,
   personInitials,
   permissionOverrides,
   readStaffPermissions,

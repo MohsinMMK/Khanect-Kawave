@@ -47,8 +47,3 @@ export function validateSuppliersSearch(
     supplier: optionalSearchText(search.supplier),
   }
 }
-
-export function tableSort(sort: SupplierSort) {
-  const [key, direction] = sort.split("_") as [SupplierSortKey, "asc" | "desc"]
-  return { key, direction }
-}

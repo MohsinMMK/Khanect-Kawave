@@ -10,6 +10,11 @@ pub struct HomeSummary {
     pub sales_total: String,
     pub transactions: i64,
     pub available_devices: i64,
+    /// No product exists yet, so Home can offer the first item without
+    /// loading the catalog.
+    pub catalog_empty: bool,
+    /// No customer or supplier exists yet.
+    pub parties_empty: bool,
 }
 
 pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
@@ -31,7 +36,9 @@ pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
         )
         SELECT COALESCE(SUM(sales.total), 0) AS sales_total,
                COUNT(sales.id) AS transactions,
-               (SELECT COUNT(*) FROM devices WHERE status = 'available') AS available_devices
+               (SELECT COUNT(*) FROM devices WHERE status = 'available') AS available_devices,
+               NOT EXISTS (SELECT 1 FROM products) AS catalog_empty,
+               NOT EXISTS (SELECT 1 FROM parties) AS parties_empty
         FROM sales",
     )
     .fetch_one(pool)
@@ -41,6 +48,8 @@ pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
         sales_total: money_string(row.try_get::<Decimal, _>("sales_total")?),
         transactions: row.try_get("transactions")?,
         available_devices: row.try_get("available_devices")?,
+        catalog_empty: row.try_get("catalog_empty")?,
+        parties_empty: row.try_get("parties_empty")?,
     })
 }
 
@@ -64,6 +73,12 @@ mod tests {
             .expect("home fixture actor");
         sqlx::query("INSERT INTO accounting_periods(id,name,starts_on,ends_on,status) VALUES('home-period','Home fixture','1900-01-01','2200-12-31','open')")
             .execute(&pool).await.expect("home fixture period");
+        let fresh = home_summary(&pool).await.expect("fresh home summary");
+        assert!(fresh.catalog_empty, "a new shop has no items");
+        assert!(
+            fresh.parties_empty,
+            "a new shop has no customers or suppliers"
+        );
         let mut fixture = pool.begin().await.expect("home fixture transaction");
         crate::domain::transaction_date::admit_today(&mut fixture, &actor)
             .await
@@ -138,5 +153,22 @@ mod tests {
         assert_eq!(summary.sales_total, "2008.00");
         assert_eq!(summary.transactions, 201);
         assert_eq!(summary.available_devices, 2);
+        assert!(!summary.catalog_empty);
+        assert!(summary.parties_empty);
+
+        sqlx::query(
+            "INSERT INTO parties (id, display_name, is_customer, is_supplier, is_active)
+             VALUES ('home-party', 'Home customer', TRUE, FALSE, FALSE)",
+        )
+        .execute(&pool)
+        .await
+        .expect("inactive party");
+        let with_party = home_summary(&pool)
+            .await
+            .expect("home summary with a party");
+        assert!(
+            !with_party.parties_empty,
+            "any party, active or not, counts"
+        );
     }
 }

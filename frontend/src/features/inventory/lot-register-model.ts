@@ -1,33 +1,43 @@
-import { useMemo } from "react"
 import {
   Alert02Icon,
   Clock01Icon,
   LeftToRightListBulletIcon,
 } from "@hugeicons/core-free-icons"
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query"
 
 import type { RegisterSortOption } from "@/components/register-display-menu"
-import type { StatusTone } from "@/components/register-cells"
+import type { StatusTone } from "@/lib/status-tones"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { fetchLotRegister } from "@/lib/api"
 import { locationLabel } from "@/lib/location-label"
 import { keys } from "@/lib/query-keys"
 import type {
   LotRegisterFilters,
-  LotRegisterPage,
   LotRegisterPlace,
   LotRegisterRow,
-  LotRegisterSortKey,
   LotRegisterStatus,
 } from "@/lib/types"
-import { type RegisterSort, uniquePageRows } from "@/lib/register-state"
+import {
+  REGISTER_PAGE_SIZE,
+  type RegisterSort,
+  useRegisterPages,
+} from "@/lib/register-state"
+
+import { LOT_STATUSES, type LotSortKey, type LotView } from "./inventory-search"
+
+export {
+  LOT_SORT_KEYS,
+  LOT_STATUSES,
+  LOT_VIEW_VALUES,
+  type LotSearch,
+  type LotSortKey,
+  type LotView,
+} from "./inventory-search"
 
 /**
  * The Batches & expiry register's views, sort, columns, search params and
  * statuses, and its paged query (`GET /api/inventory/lots`).
  */
 
-export type LotView = "all" | "expiring" | "expired"
 export const LOT_VIEWS: readonly RegisterViewDefinition<LotView>[] = [
   {
     value: "all",
@@ -48,20 +58,8 @@ export const LOT_VIEWS: readonly RegisterViewDefinition<LotView>[] = [
     icon: Alert02Icon,
   },
 ]
-/** Every view, in order; also the tabs shown by default. */
-export const LOT_VIEW_VALUES: readonly LotView[] = LOT_VIEWS.map(
-  (view) => view.value
-)
 export const LOT_TABS_STORAGE_KEY = "kawave.lots.views"
 
-export type LotSortKey = LotRegisterSortKey
-export const LOT_SORT_KEYS: readonly LotSortKey[] = [
-  "expiry",
-  "item",
-  "batch",
-  "quantity",
-  "created",
-]
 export const DEFAULT_LOT_SORT: RegisterSort<LotSortKey> = "expiry_asc"
 export const LOT_SORT_OPTIONS: readonly RegisterSortOption<LotSortKey>[] = [
   {
@@ -132,24 +130,6 @@ export const OPTIONAL_LOT_COLUMNS: readonly {
   { id: "created", label: "Received" },
 ]
 
-export const LOT_STATUSES: readonly LotRegisterStatus[] = [
-  "open",
-  "expiring",
-  "expired",
-  "empty",
-]
-
-export type LotSearch = {
-  view?: LotView
-  q?: string
-  /** Narrows the All view; the other views fix their own status. */
-  status?: LotRegisterStatus
-  location?: string
-  sort?: RegisterSort<LotSortKey>
-  /** Opens that batch's sheet. */
-  batch?: string
-}
-
 type LotStatus = { tone: StatusTone; label: string }
 
 /** A batch's status in shop words. */
@@ -214,34 +194,15 @@ export function lotViewFilter(
   return status ? { status } : { in_stock: true }
 }
 
-const LOT_PAGE_SIZE = 50
-
 /** The register's pages; under the `lots` key, so lot changes refresh it. */
 export function useLotRegisterPages(
   query: Omit<LotRegisterFilters, "offset" | "limit">,
   enabled: boolean
 ) {
-  const pages = useInfiniteQuery({
+  return useRegisterPages({
     queryKey: keys.lotRegister(JSON.stringify(query)),
-    placeholderData: keepPreviousData,
-    initialPageParam: 0,
     enabled,
-    getNextPageParam: (lastPage: LotRegisterPage, all: LotRegisterPage[]) =>
-      lastPage.has_more
-        ? all.reduce((count, page) => count + page.rows.length, 0)
-        : undefined,
-    queryFn: ({ pageParam, signal }) =>
-      fetchLotRegister(
-        { ...query, offset: pageParam, limit: LOT_PAGE_SIZE },
-        signal
-      ),
+    fetchPage: (offset, signal) =>
+      fetchLotRegister({ ...query, offset, limit: REGISTER_PAGE_SIZE }, signal),
   })
-  const rows = useMemo(() => uniquePageRows(pages.data?.pages), [pages.data])
-  return {
-    pages,
-    rows,
-    total: pages.data?.pages[0]?.total ?? rows.length,
-    // Load more belongs to the query on screen, not the one being replaced.
-    hasMore: Boolean(pages.hasNextPage) && !pages.isPlaceholderData,
-  }
 }

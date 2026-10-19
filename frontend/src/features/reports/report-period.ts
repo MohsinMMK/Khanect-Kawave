@@ -1,4 +1,4 @@
-import { utcToQatarWall } from "@/lib/qatar"
+import { qatarToday } from "@/lib/qatar"
 
 /** The period presets the Reports header offers, in menu order. */
 export const REPORT_PERIODS = [
@@ -16,11 +16,6 @@ export type ReportPeriodPreset = (typeof REPORT_PERIODS)[number]["value"]
 export type ReportPeriod = ReportPeriodPreset | "custom"
 
 export type ReportDates = { from: string; to: string }
-
-/** Today's date in Qatar as `YYYY-MM-DD`, whatever the browser's zone. */
-export function qatarToday(now = new Date()): string {
-  return utcToQatarWall(now).slice(0, 10)
-}
 
 function shiftDays(day: string, days: number): string {
   const date = new Date(`${day}T00:00:00Z`)

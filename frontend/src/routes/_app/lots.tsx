@@ -5,7 +5,7 @@ import {
   LOT_STATUSES,
   LOT_VIEW_VALUES,
   type LotSearch,
-} from "@/features/inventory/lot-register-model"
+} from "@/features/inventory/inventory-search"
 import { LotsWorkspace } from "@/features/inventory/lots-workspace"
 import {
   optionalSearchChoice,

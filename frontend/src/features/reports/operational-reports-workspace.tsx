@@ -56,7 +56,6 @@ import {
   REPORT_COLUMNS_STORAGE_KEY,
   REPORT_TABS_STORAGE_KEY,
   REPORT_VIEWS,
-  isReportKind,
   reportColumnSpecs,
   reportView,
 } from "./report-model"
@@ -68,7 +67,7 @@ import {
   type ReportPeriod,
   type ReportPeriodPreset,
 } from "./report-period"
-import type { ReportSearch } from "./report-search"
+import { isReportKind, type ReportSearch } from "./report-search"
 
 const BALANCE_OPTIONS = [
   { value: "receivable", label: "Customers owe you" },

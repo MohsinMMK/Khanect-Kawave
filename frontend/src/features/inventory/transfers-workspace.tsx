@@ -23,7 +23,10 @@ import { useRegisterTabs } from "@/lib/register-preferences"
 import { AppSelect } from "@/components/app-select"
 import { PermissionAlert, QueryGate } from "@/components/query-state"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
-import { useSheetLayout } from "@/components/record-sheet-model"
+import {
+  useRecordAddMode,
+  useSheetLayout,
+} from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -133,8 +136,7 @@ export function TransfersWorkspace({
   const setSelectedId = (id: string | null) =>
     onSearchChange({ transfer: id ?? undefined })
   // A closing sheet keeps showing its transfer until it has slid away.
-  const [shownId, setShownId] = useState(selectedId)
-  if (selectedId && selectedId !== shownId) setShownId(selectedId)
+  const { viewId: shownId } = useRecordAddMode({ recordId: search.transfer })
   const view: TransferView = search.view ?? "all"
   const tabs = useRegisterTabs(
     TRANSFER_TABS_STORAGE_KEY,
@@ -219,6 +221,11 @@ export function TransfersWorkspace({
   const [lossPeriod, setLossPeriod] = useState("")
   const [lossReason, setLossReason] = useState("loss")
   const [lossNote, setLossNote] = useState("")
+  const clearLossEntry = () => {
+    setLossPeriod("")
+    setLossReason("loss")
+    setLossNote("")
+  }
   // Draft errors show in the New transfer sheet; send, receive, return,
   // loss and discard errors show on the page beside the transfer detail.
   const [draftError, setDraftError] = useState<string | null>(null)
@@ -242,17 +249,17 @@ export function TransfersWorkspace({
   const variants = useQuery({
     queryKey: keys.variants,
     queryFn: () => fetchVariants(),
-    enabled: canUse && shownId !== null,
+    enabled: canUse && shownId !== undefined,
   })
   const devices = useQuery({
     queryKey: businessQueryKey(["devices", "transfer-choices"]),
     queryFn: () => fetchDevices(),
-    enabled: canUse && shownId !== null,
+    enabled: canUse && shownId !== undefined,
   })
   const detail = useQuery({
     queryKey: keys.transfer(shownId ?? "none"),
     queryFn: () => fetchTransfer(shownId ?? ""),
-    enabled: canUse && shownId !== null,
+    enabled: canUse && shownId !== undefined,
   })
 
   const invalidate = async (id?: string) => {
@@ -353,6 +360,7 @@ export function TransfersWorkspace({
       return transfer
     },
     onSuccess: (transfer) => {
+      if (movementCommand.current?.action === "loss") clearLossEntry()
       movementCommand.current = null
       setMovementUncertain(false)
       setRetainedAction(null)
@@ -568,6 +576,16 @@ export function TransfersWorkspace({
   )
 
   const closeTransfer = () => setSelectedId(null)
+  // Typed quantities or a loss entry make closing the drawer ask first; an
+  // unconfirmed movement is held by the lock instead.
+  const transferDirty =
+    !postingLocked &&
+    Boolean(
+      Object.values(legQty).some((value) => value.trim()) ||
+      lossPeriod ||
+      lossReason !== "loss" ||
+      lossNote.trim()
+    )
   const transferSheet = (
     <TransferSheet
       open={sheetOpen}
@@ -575,7 +593,7 @@ export function TransfersWorkspace({
       title={sheetRoute ? transferRoute(sheetRoute, locationName) : "Transfer"}
       locked={postingLocked}
       alerts={sheetOpen ? actionAlerts : null}
-      shown={shownId !== null}
+      shown={shownId !== undefined}
       detail={detail}
       details={
         transfer ? (
@@ -617,6 +635,11 @@ export function TransfersWorkspace({
       sheetLayout={transferLayout}
       presentation={pageOpen ? "page" : "drawer"}
       onBack={() => transferPage.back(closeTransfer)}
+      dirty={transferDirty}
+      onDiscard={() => {
+        setLegQty({})
+        clearLossEntry()
+      }}
     />
   )
 

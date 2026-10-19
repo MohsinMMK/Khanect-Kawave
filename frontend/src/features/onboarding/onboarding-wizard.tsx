@@ -63,8 +63,8 @@ import {
   contactEmailError,
   hasSavedContact,
   prefilledShopName,
-  shopNameError,
 } from "./onboarding-model"
+import { shopNameError } from "@/features/settings/settings-model"
 
 type Operation = {
   command: ConfigurationCommand

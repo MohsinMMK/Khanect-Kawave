@@ -824,6 +824,8 @@ describe("Customers and Suppliers registers", () => {
         }
         if (input.endsWith("/api/parties")) return json([...parties, hamad])
         if (input.endsWith("/api/parties/fatima")) return json(parties[2])
+        if (input.endsWith("/api/parties/c-1"))
+          return json({ ...hamad, is_supplier: true })
         if (input.includes("/activity"))
           return json({ rows: [], has_more: false })
         return json([])

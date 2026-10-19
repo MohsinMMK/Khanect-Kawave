@@ -1,6 +1,5 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { HugeiconsIcon } from "@hugeicons/react"
 import {
   BarCode01Icon,
   Building03Icon,
@@ -8,6 +7,7 @@ import {
   CardExchange01Icon,
   Money03Icon,
   MoneyExchange01Icon,
+  Note01Icon,
   SmartPhone01Icon,
   Tag01Icon,
   UserIcon,
@@ -15,9 +15,9 @@ import {
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
-import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { ErrorAlert } from "@/components/query-state"
+import { RecordAddFooter } from "@/components/record-add-sheet"
 import {
   RecordFieldRow,
   RecordFieldSection,
@@ -45,7 +45,7 @@ import {
   parseStaffMoney,
 } from "@/lib/money"
 import { can } from "@/lib/permissions"
-import { utcToQatarWall } from "@/lib/qatar"
+import { qatarToday } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import {
   buildSettlements,
@@ -116,6 +116,7 @@ export function useTradeInAdd({
   const [periodId, setPeriodId] = useState("")
   const [partyId, setPartyId] = useState("")
   const [offset, setOffset] = useState("")
+  const [memo, setMemo] = useState("")
   const [purchaseKey, setPurchaseKey] = useState(() =>
     newIdempotencyKey("ti-p")
   )
@@ -135,7 +136,7 @@ export function useTradeInAdd({
 
   // A trade-in posts at today's Qatar date: preselect the one open period
   // that holds it, and keep it changeable.
-  const [today] = useState(() => utcToQatarWall(new Date()).slice(0, 10))
+  const [today] = useState(qatarToday)
   const periodDefault = useDefaultPeriod({
     periods: periods.data,
     effectiveDate: today,
@@ -272,6 +273,7 @@ export function useTradeInAdd({
     periodDefault.reset()
     setPartyId("")
     setOffset("")
+    setMemo("")
     setBuyVariant("")
     setBuyCost("")
     setBuyImei("")
@@ -328,6 +330,7 @@ export function useTradeInAdd({
       period_id: periodId,
       party_id: partyId,
       offset_amount: parseStaffMoney(offset) ?? offset,
+      memo: memo.trim() || undefined,
       purchase: {
         idempotency_key: purchaseKey,
         period_id: periodId,
@@ -641,6 +644,12 @@ export function useTradeInAdd({
               </>
             ),
           })}
+          {row({
+            id: "trade-in-memo",
+            icon: Note01Icon,
+            label: "Note",
+            children: textInput(memo, setMemo),
+          })}
         </RecordFieldSection>
 
         {mutation.error ? (
@@ -660,6 +669,7 @@ export function useTradeInAdd({
     saleDeviceId ||
     salePrice.trim() ||
     offset.trim() ||
+    memo.trim() ||
     settlementTyped(purchaseSettle) ||
     settlementTyped(saleSettle)
   )
@@ -668,25 +678,19 @@ export function useTradeInAdd({
     /** The FormSheet settings for the add form. */
     sheet: {
       title: "New trade-in",
-      headerLayout: "record" as const,
-      titleLeading: (
-        <IconTile size="sm" className="size-8">
-          <HugeiconsIcon
-            icon={CardExchange01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      ),
+      icon: CardExchange01Icon,
       dirty,
       pending,
       form: { onSubmit: submit, noValidate: true },
       footer: (
-        <div className="flex w-full min-w-0 items-center justify-between gap-3">
-          <span className="min-w-0 truncate text-sm text-muted-foreground">
-            Bought <MoneyText value={buyCostMoney ?? "0.00"} /> · Sold{" "}
-            <MoneyText value={salePriceMoney ?? "0.00"} />
-          </span>
+        <RecordAddFooter
+          summary={
+            <>
+              Bought <MoneyText value={buyCostMoney ?? "0.00"} /> · Sold{" "}
+              <MoneyText value={salePriceMoney ?? "0.00"} />
+            </>
+          }
+        >
           <Button type="submit" disabled={pending}>
             {pending ? (
               <>
@@ -697,7 +701,7 @@ export function useTradeInAdd({
               "Save trade-in"
             )}
           </Button>
-        </div>
+        </RecordAddFooter>
       ),
     },
     body,

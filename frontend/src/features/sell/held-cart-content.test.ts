@@ -311,6 +311,10 @@ describe("held content boundaries and fresh resume", () => {
     vi.mocked(fetchDevice).mockResolvedValue({
       id: "device",
       variant_id: "phone",
+      product_name: "Phone",
+      product_brand: "",
+      variant_name: "Black",
+      sku: "PHONE-BLK",
       status: "sold",
       identifiers: [
         {

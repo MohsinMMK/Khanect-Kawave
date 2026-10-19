@@ -294,10 +294,9 @@ export function categoryColumns(
   }
 }
 
-export function serviceColumns(): Record<
-  ServiceColumn,
-  RecordsTableColumn<Service>
-> {
+export function serviceColumns(
+  onOpen: (row: Service) => void
+): Record<ServiceColumn, RecordsTableColumn<Service>> {
   return {
     name: {
       id: "name",
@@ -311,6 +310,7 @@ export function serviceColumns(): Record<
             </IconTile>
           }
           name={row.name}
+          onOpen={() => onOpen(row)}
         />
       ),
     },

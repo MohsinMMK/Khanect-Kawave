@@ -1,3 +1,5 @@
+import { formatQatar } from "./qatar"
+
 const MONTHS = [
   "January",
   "February",
@@ -15,16 +17,7 @@ const MONTHS = [
 
 /** Shop-local receipt timestamp shared by the purchase reader and full bill. */
 export function formatQatarPostedOn(value: string | null): string {
-  if (!value || !Number.isFinite(Date.parse(value))) return "Date unavailable"
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Qatar",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date(value))
+  return formatQatar(value, "Date unavailable")
 }
 
 /** UTC calendar date from RFC3339. No local timezone shift. */

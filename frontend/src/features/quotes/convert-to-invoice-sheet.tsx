@@ -1,23 +1,29 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react"
-import { Invoice01Icon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+import {
+  Invoice01Icon,
+  Package01Icon,
+  SmartPhone01Icon,
+} from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
-import { FormSheet } from "@/components/form-sheet"
-import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"
 import { ErrorAlert } from "@/components/query-state"
-import { RecordFieldSection, RecordSections } from "@/components/record-profile"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
+import {
+  RecordFieldRow,
+  RecordFieldSection,
+  RecordSections,
+} from "@/components/record-profile"
 import { SettlementFields } from "@/components/settlement-fields"
 import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { invoiceRecordLink } from "@/features/invoices/invoice-links"
-import { qatarToday } from "@/features/invoices/invoice-terms"
+import { qatarToday } from "@/lib/qatar"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import { fetchOpenPeriods, fulfillSalesWork } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
@@ -202,7 +208,8 @@ export function ConvertToInvoiceSheet({
   }
 
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={Invoice01Icon}
       open={open}
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
       title={
@@ -211,28 +218,17 @@ export function ConvertToInvoiceSheet({
           : "Convert to invoice"
       }
       description={`${work.work_number} · ${work.party_name ?? "Walk-in customer"}`}
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="sm" className="size-8">
-          <HugeiconsIcon
-            icon={Invoice01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      size="profile"
       keepMounted
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
       pending={posting}
       form={{ onSubmit: post, noValidate: true }}
       footer={
-        <div className="flex w-full min-w-0 items-center justify-between gap-3">
-          <span className="min-w-0 truncate text-sm text-muted-foreground">
-            Total <MoneyText value={total} />
-          </span>
+        <RecordAddFooter
+          summary={
+            <>
+              Total <MoneyText value={total} />
+            </>
+          }
+        >
           <Button type="submit" disabled={posting}>
             {posting ? (
               <>
@@ -243,53 +239,54 @@ export function ConvertToInvoiceSheet({
               "Save invoice"
             )}
           </Button>
-        </div>
+        </RecordAddFooter>
       }
     >
       <fieldset disabled={posting} className="m-0 min-w-0 border-0 p-0">
         <RecordSections>
           <RecordFieldSection title="Items">
-            <ul className="flex min-w-0 flex-col divide-y">
-              {lines.map((line) => {
-                const error = quantityError(line, quantities[line.id])
-                const id = `fulfill-${line.id}`
-                return (
-                  <li
-                    key={line.id}
-                    className="flex min-w-0 flex-col gap-1 py-2 first:pt-0"
+            {lines.map((line) => {
+              const error = quantityError(line, quantities[line.id])
+              const id = `fulfill-${line.id}`
+              return (
+                <RecordFieldRow
+                  key={line.id}
+                  icon={
+                    line.kind === "device" ? SmartPhone01Icon : Package01Icon
+                  }
+                  label={line.item_name}
+                  htmlFor={id}
+                  labelWidth="wide"
+                  invalid={Boolean(error)}
+                >
+                  <Input
+                    id={id}
+                    inputMode="decimal"
+                    placeholder="0"
+                    value={quantities[line.id] ?? ""}
+                    aria-invalid={Boolean(error) || undefined}
+                    aria-describedby={`${id}-remaining${error ? ` ${id}-error` : ""}`}
+                    onKeyDown={stopEnter}
+                    onChange={(event) =>
+                      setQuantities((current) => ({
+                        ...current,
+                        [line.id]: event.target.value,
+                      }))
+                    }
+                  />
+                  <p
+                    id={`${id}-remaining`}
+                    className="text-xs text-muted-foreground"
                   >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <label htmlFor={id} className="min-w-0 flex-1 text-sm">
-                        <span className="block truncate">{line.item_name}</span>
-                        <span className="block text-muted-foreground">
-                          Up to {displayQuantity(line.remaining_quantity)} ·{" "}
-                          <MoneyText value={remainingAmount(line)} />
-                        </span>
-                      </label>
-                      <Input
-                        id={id}
-                        className="w-24 shrink-0 text-end"
-                        inputMode="decimal"
-                        placeholder="0"
-                        value={quantities[line.id] ?? ""}
-                        aria-invalid={Boolean(error) || undefined}
-                        aria-describedby={error ? `${id}-error` : undefined}
-                        onKeyDown={stopEnter}
-                        onChange={(event) =>
-                          setQuantities((current) => ({
-                            ...current,
-                            [line.id]: event.target.value,
-                          }))
-                        }
-                      />
-                    </div>
-                    {error ? (
-                      <FieldError id={`${id}-error`}>{error}</FieldError>
-                    ) : null}
-                  </li>
-                )
-              })}
-            </ul>
+                    Up to {displayQuantity(line.remaining_quantity)} ·{" "}
+                    <MoneyText value={remainingAmount(line)} />
+                  </p>
+                  {error ? (
+                    <FieldError id={`${id}-error`}>{error}</FieldError>
+                  ) : null}
+                </RecordFieldRow>
+              )
+            })}
             {showErrors && !quantitiesValid ? (
               <FieldError>Enter at least one quantity.</FieldError>
             ) : null}
@@ -334,6 +331,6 @@ export function ConvertToInvoiceSheet({
           ) : null}
         </RecordSections>
       </fieldset>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

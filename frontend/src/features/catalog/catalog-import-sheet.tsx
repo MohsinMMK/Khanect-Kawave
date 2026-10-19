@@ -184,7 +184,7 @@ export function CatalogImportSheet({
       description="Preview before importing"
       headerLayout="record"
       titleLeading={
-        <IconTile size="sm" className="size-8">
+        <IconTile size="drawer">
           <HugeiconsIcon
             icon={Upload01Icon}
             aria-hidden="true"

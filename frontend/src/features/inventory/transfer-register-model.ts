@@ -12,6 +12,16 @@ import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import type { TransferSummary } from "@/lib/types"
 import type { RegisterSort } from "@/lib/register-state"
 
+import type { TransferSortKey, TransferView } from "./inventory-search"
+
+export {
+  TRANSFER_SORT_KEYS,
+  TRANSFER_VIEW_VALUES,
+  type TransferSearch,
+  type TransferSortKey,
+  type TransferView,
+} from "./inventory-search"
+
 /** The Transfers register's statuses, views, sort and column ids. */
 
 const TRANSFER_STATUS_LABELS: Record<string, string> = {
@@ -29,7 +39,6 @@ export function transferStatusLabel(status: string) {
 
 const DONE_STATUSES = new Set(["received", "closed", "cancelled"])
 
-export type TransferView = "all" | "open" | "done"
 export const TRANSFER_VIEWS: readonly RegisterViewDefinition<TransferView>[] = [
   {
     value: "all",
@@ -50,11 +59,6 @@ export const TRANSFER_VIEWS: readonly RegisterViewDefinition<TransferView>[] = [
     icon: CheckmarkCircle02Icon,
   },
 ]
-export const TRANSFER_VIEW_VALUES: readonly TransferView[] = [
-  "all",
-  "open",
-  "done",
-]
 export const DEFAULT_TRANSFER_TABS: readonly TransferView[] = [
   "all",
   "open",
@@ -69,12 +73,6 @@ export function inTransferView(view: TransferView, status: string) {
   return true
 }
 
-export type TransferSortKey = "created" | "sent" | "route"
-export const TRANSFER_SORT_KEYS: readonly TransferSortKey[] = [
-  "created",
-  "sent",
-  "route",
-]
 export const DEFAULT_TRANSFER_SORT: RegisterSort<TransferSortKey> =
   "created_desc"
 export const TRANSFER_SORT_OPTIONS: readonly RegisterSortOption<TransferSortKey>[] =
@@ -98,16 +96,6 @@ export const TRANSFER_SORT_OPTIONS: readonly RegisterSortOption<TransferSortKey>
       initial: "asc",
     },
   ]
-
-export type TransferSearch = {
-  create?: boolean
-  view?: TransferView
-  q?: string
-  location?: string
-  sort?: RegisterSort<TransferSortKey>
-  /** Opens that transfer's sheet. */
-  transfer?: string
-}
 
 export type TransferColumn = "route" | "status" | "note" | "created" | "sent"
 export type OptionalTransferColumn = Exclude<TransferColumn, "route">

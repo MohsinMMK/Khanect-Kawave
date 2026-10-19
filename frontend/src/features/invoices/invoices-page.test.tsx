@@ -999,6 +999,17 @@ describe("InvoicesPage", () => {
     const reopened = await screen.findByRole("dialog", { name: "Take payment" })
     expect(within(reopened).getByLabelText("Amount")).toHaveValue("150.00")
     expect(within(reopened).queryByLabelText("Terminal reference")).toBeNull()
+    // A changed amount would be lost on close, so closing asks first.
+    await user.type(within(reopened).getByLabelText("Amount"), "0")
+    await user.keyboard("{Escape}")
+    expect(
+      await screen.findByText("Discard unsaved changes?")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Keep editing" }))
+    expect(within(reopened).getByLabelText("Amount")).toHaveValue("150.000")
+    await user.clear(within(reopened).getByLabelText("Amount"))
+    await user.type(within(reopened).getByLabelText("Amount"), "150.00")
+    // Back to what is owed, closing needs no question.
     await user.keyboard("{Escape}")
     await waitFor(() =>
       expect(

@@ -1,15 +1,11 @@
 import { useState, type ReactNode } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import {
   Add01Icon,
   CheckmarkCircle02Icon,
-  Folder01Icon,
   InformationCircleIcon,
   Layers01Icon,
-  Note01Icon,
-  PencilEdit02Icon,
   PrinterIcon,
-  Tag01Icon,
   TextIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -24,7 +20,6 @@ import {
   RecordPageTabs,
 } from "@/components/record-page"
 import {
-  NotAdded,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -37,6 +32,7 @@ import {
 } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
+  useRecordAddMode,
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
@@ -49,7 +45,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { fetchCatalogCategories, updateProduct } from "@/lib/api"
+import { updateProduct } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
 import type { Product, Variant } from "@/lib/types"
@@ -62,11 +58,15 @@ import {
   type ProductSummary,
 } from "./catalog-register-model"
 import { CatalogItemTile } from "./catalog-variant-details"
-import { ProductEditSheet } from "./product-edit-sheet"
+import {
+  ProductBrandField,
+  ProductCategoryField,
+  ProductSpecificationFields,
+} from "./product-detail-fields"
 
 type ProductSection = "items" | "details"
 
-type ProductAction = "add" | "labels" | "edit" | "status"
+type ProductAction = "add" | "labels" | "status"
 
 const PRODUCT_ACTIONS: readonly RegisterViewDefinition<ProductAction>[] = [
   {
@@ -80,12 +80,6 @@ const PRODUCT_ACTIONS: readonly RegisterViewDefinition<ProductAction>[] = [
     label: "Labels",
     description: "Print price and barcode labels",
     icon: PrinterIcon,
-  },
-  {
-    value: "edit",
-    label: "Edit",
-    description: "Edit the brand, category and specifications",
-    icon: PencilEdit02Icon,
   },
   {
     value: "status",
@@ -142,22 +136,12 @@ export function CatalogProductSheet({
   layered?: boolean
   nested?: ReactNode
 }) {
-  const client = useQueryClient()
   const page = presentation === "page"
-  const open = Boolean(productId)
-  const [shownId, setShownId] = useState(productId)
-  if (productId && productId !== shownId) setShownId(productId)
-  const viewId = productId ?? shownId
+  const { open, viewId } = useRecordAddMode({ recordId: productId })
   const summary = viewId
     ? products.find((entry) => entry.id === viewId)
     : undefined
   const product = summary?.product
-  const [editing, setEditing] = useState(false)
-  const categories = useQuery({
-    queryKey: keys.catalogCategories,
-    queryFn: fetchCatalogCategories,
-    enabled: open && canWrite,
-  })
 
   function chip(action: ProductAction): ReactNode {
     if (!product) return null
@@ -184,18 +168,6 @@ export function CatalogProductSheet({
             onClick={() => onPrintLabels(product.id)}
           >
             <ActionChipLabel icon={PrinterIcon} label="Labels" />
-          </Button>
-        ) : null
-      case "edit":
-        return canWrite ? (
-          <Button
-            type="button"
-            variant="view-chip"
-            size="view-chip"
-            aria-label={`Edit ${product.name} product`}
-            onClick={() => setEditing(true)}
-          >
-            <ActionChipLabel icon={PencilEdit02Icon} label="Edit" />
           </Button>
         ) : null
       case "status":
@@ -262,11 +234,6 @@ export function CatalogProductSheet({
               Add item
             </DropdownMenuItem>
           ) : null}
-          {canWrite ? (
-            <DropdownMenuItem onClick={() => setEditing(true)}>
-              Edit product information
-            </DropdownMenuItem>
-          ) : null}
         </DropdownMenuGroup>
         {canWrite ? (
           <>
@@ -291,25 +258,6 @@ export function CatalogProductSheet({
       <p role="alert" className="text-sm text-foreground/70">
         This product could not be found. It may have been removed.
       </p>
-    ) : null
-
-  const editor =
-    canWrite && editing && product ? (
-      <ProductEditSheet
-        key={product.id}
-        product={product}
-        canWrite
-        categoryOptions={(categories.data ?? []).map((category) => ({
-          value: category.id,
-          label: category.name,
-        }))}
-        onOpenChange={(next) => {
-          if (!next) setEditing(false)
-        }}
-        onUpdated={async () => {
-          await client.invalidateQueries({ queryKey: keys.products })
-        }}
-      />
     ) : null
 
   if (page)
@@ -353,7 +301,6 @@ export function CatalogProductSheet({
         ) : (
           <div className="px-4 py-6 sm:px-6">{missing}</div>
         )}
-        {editor}
         {nested}
       </RecordPage>
     )
@@ -364,7 +311,6 @@ export function CatalogProductSheet({
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
-      onCloseComplete={() => setEditing(false)}
       motion={layered ? "layered" : "default"}
       title={product?.name ?? "Product"}
       headerLayout="record"
@@ -398,13 +344,12 @@ export function CatalogProductSheet({
       ) : (
         missing
       )}
-      {editor}
       {nested}
     </FormSheet>
   )
 }
 
-/** The product's name, brand, category, status and specifications. */
+/** The product's details, each edited in place. */
 function ProductDetails({
   summary,
   canWrite,
@@ -435,12 +380,8 @@ function ProductDetails({
             await client.invalidateQueries({ queryKey: keys.products })
           }}
         />
-        <RecordRow icon={Tag01Icon} label="Brand">
-          {productBrandName(product) || <NotAdded>Needs brand</NotAdded>}
-        </RecordRow>
-        <RecordRow icon={Folder01Icon} label="Category">
-          {product.category_name || <NotAdded>Not set</NotAdded>}
-        </RecordRow>
+        <ProductBrandField product={product} canEdit={canWrite} />
+        <ProductCategoryField product={product} canEdit={canWrite} />
         <RecordRow icon={Layers01Icon} label="Items">
           {summary.items.length.toLocaleString("en")}
         </RecordRow>
@@ -451,26 +392,7 @@ function ProductDetails({
         </RecordRow>
       </RecordSection>
       <RecordSection title="Specifications">
-        {product.attributes.length ? (
-          product.attributes.map((attribute) => (
-            <RecordRow
-              key={attribute.name}
-              icon={InformationCircleIcon}
-              label={attribute.name}
-            >
-              {attribute.value}
-            </RecordRow>
-          ))
-        ) : (
-          <RecordRow icon={InformationCircleIcon} label="Details">
-            <NotAdded>No specifications recorded.</NotAdded>
-          </RecordRow>
-        )}
-        {product.notes ? (
-          <RecordRow icon={Note01Icon} label="Notes">
-            {product.notes}
-          </RecordRow>
-        ) : null}
+        <ProductSpecificationFields product={product} canEdit={canWrite} />
       </RecordSection>
     </RecordSections>
   )

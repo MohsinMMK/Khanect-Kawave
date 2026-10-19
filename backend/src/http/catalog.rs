@@ -8,9 +8,9 @@ use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::catalog::{
     CatalogBaseUnit, CatalogBaseUnitCreate, CatalogBaseUnitPatch, CatalogCategory,
-    CatalogCategoryWrite, Product, ProductCreate, ProductPatch, ProductTrim, Service, ServiceWrite,
-    TrimPatch, TrimWrite, Variant, VariantBaseUnitWrite, VariantWrite,
-    assign_variant_base_unit as assign_variant_base_unit_record,
+    CatalogCategoryPatch, CatalogCategoryWrite, Product, ProductCreate, ProductPatch, ProductTrim,
+    Service, ServicePatch, ServiceWrite, TrimPatch, TrimWrite, Variant, VariantBaseUnitWrite,
+    VariantPatch, VariantWrite, assign_variant_base_unit as assign_variant_base_unit_record,
     create_base_unit as create_base_unit_record, create_category as create_category_record,
     create_product as create_product_record, create_service as create_service_record,
     create_trim as create_trim_record, create_variant as create_variant_record,
@@ -20,9 +20,9 @@ use crate::domain::catalog::{
     list_base_units as list_base_unit_records, list_categories as list_category_records,
     list_products as list_product_records, list_services as list_service_records,
     list_trims as list_trim_records, list_variants as list_variant_records,
-    update_base_unit as update_base_unit_record, update_product as update_product_record,
-    update_service as update_service_record, update_trim as update_trim_record,
-    update_variant as update_variant_record,
+    update_base_unit as update_base_unit_record, update_category as update_category_record,
+    update_product as update_product_record, update_service as update_service_record,
+    update_trim as update_trim_record, update_variant as update_variant_record,
 };
 use crate::domain::catalog_import::{
     CatalogImportCommitRequest, CatalogImportCommitResult, CatalogImportPreview,
@@ -138,6 +138,19 @@ pub async fn create_category(
     Ok((
         StatusCode::CREATED,
         Json(create_category_record(&__tenant_pool, body).await?),
+    ))
+}
+
+pub async fn update_category(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<CatalogCategoryPatch>,
+) -> Result<Json<CatalogCategory>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    catalog_write(&user)?;
+    Ok(Json(
+        update_category_record(&__tenant_pool, &id, body).await?,
     ))
 }
 
@@ -334,7 +347,7 @@ pub async fn update_variant(
     State(state): State<AppState>,
     user: AuthUser,
     Path(id): Path<String>,
-    Json(body): Json<VariantWrite>,
+    Json(body): Json<VariantPatch>,
 ) -> Result<Json<Variant>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
@@ -458,7 +471,7 @@ pub async fn update_service(
     State(state): State<AppState>,
     user: AuthUser,
     Path(id): Path<String>,
-    Json(body): Json<ServiceWrite>,
+    Json(body): Json<ServicePatch>,
 ) -> Result<Json<Service>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;

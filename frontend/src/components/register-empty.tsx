@@ -15,7 +15,7 @@ import {
  * A register's empty state (the Customers standard): the workspace icon,
  * the title as a heading and at most one short sentence. A filtered
  * register offers Clear filters; a first-use one may offer its next step
- * through `action`.
+ * through `action`; a read-only one says who can act instead.
  */
 export function RegisterEmpty({
   icon,
@@ -23,6 +23,7 @@ export function RegisterEmpty({
   description,
   filtered = false,
   onClearFilters,
+  readOnly = false,
   action,
 }: {
   icon: IconSvgElement
@@ -33,6 +34,8 @@ export function RegisterEmpty({
   filtered?: boolean
   /** Required for Clear filters to show. */
   onClearFilters?: () => void
+  /** Nothing yet and this person cannot add the first record. */
+  readOnly?: boolean
   /**
    * The next step on a first-use register, such as a button that starts
    * the first record. The header keeps its own primary action, so this is
@@ -47,7 +50,10 @@ export function RegisterEmpty({
       </Button>
     ) : null
   return (
-    <Empty className="min-h-64" kind={filtered ? "no-results" : "nothing-yet"}>
+    <Empty
+      className="min-h-64"
+      kind={filtered ? "no-results" : readOnly ? "read-only" : "nothing-yet"}
+    >
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <HugeiconsIcon icon={icon} aria-hidden="true" />

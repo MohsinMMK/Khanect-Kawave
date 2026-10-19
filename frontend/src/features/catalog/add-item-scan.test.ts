@@ -39,6 +39,10 @@ function device(id: string, variantId: string, imei: string): DeviceView {
   return {
     id,
     variant_id: variantId,
+    product_name: "Phone",
+    product_brand: "",
+    variant_name: "Black",
+    sku: "PHONE-BLK",
     condition_at_acquisition: "new",
     status: "available",
     acquisition_cost: null,

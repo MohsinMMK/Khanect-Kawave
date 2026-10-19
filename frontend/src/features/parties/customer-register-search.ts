@@ -118,9 +118,3 @@ export function customerSort(search: Pick<CustomersSearch, "sort">) {
 export function initialCustomerDirection(key: CustomerSortKey): "asc" | "desc" {
   return key === "name" ? "asc" : "desc"
 }
-
-/** The register order as `RecordsTable` reads it. */
-export function customerTableSort(sort: CustomerSort) {
-  const [key, direction] = sort.split("_") as [CustomerSortKey, "asc" | "desc"]
-  return { key, direction }
-}

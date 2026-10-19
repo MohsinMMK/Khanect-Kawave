@@ -31,6 +31,7 @@ import type { AuthUser, RetailCapabilities, Role } from "@/lib/types"
 import { useNewSale } from "@/features/sell/use-new-sale"
 
 import { AppShell } from "./app-shell"
+import { paletteListening } from "./command-palette/palette-bus"
 import { SidebarTrigger } from "./ui/sidebar"
 
 const authMock = vi.hoisted(() => {
@@ -484,6 +485,9 @@ describe("AppShell role nav", () => {
     })
     await user.click(pageToggle)
     const sidebar = await screen.findByRole("dialog", { name: "Sidebar" })
+    // The palette loads after the first page; wait for it so this tests the
+    // hand-off, not the load.
+    await waitFor(() => expect(paletteListening()).toBe(true))
     await user.click(
       within(sidebar).getByRole("button", { name: /Search & actions/ })
     )

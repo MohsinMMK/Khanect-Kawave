@@ -86,3 +86,38 @@ export const DRAWER_ONLY_LAYOUT: SheetLayoutChoice = {
   fullPage: false,
   showMenu: false,
 }
+
+/**
+ * Which record a record sheet shows, and whether it holds the add form,
+ * kept while the sheet slides away so it never turns into something else on
+ * its way out. `adding` with no `recordId` opens the add form; once saved,
+ * the new `recordId` turns the same sheet into that record's profile.
+ * Render the add form while `showAdd`, open only while `addMode`, and call
+ * `addClosed` from its `onCloseComplete`.
+ */
+export function useRecordAddMode({
+  recordId,
+  adding = false,
+}: {
+  recordId: string | undefined
+  adding?: boolean
+}) {
+  const [shownId, setShownId] = useState(recordId)
+  if (recordId && recordId !== shownId) setShownId(recordId)
+  const addMode = adding && !recordId
+  const [addShown, setAddShown] = useState(addMode)
+  if (addMode && !addShown) setAddShown(true)
+  if (recordId && addShown) setAddShown(false)
+  const open = Boolean(recordId) || adding
+  return {
+    /** The sheet is open, on a record or on the add form. */
+    open,
+    /** The add form is open. */
+    addMode,
+    /** The add form is open or still sliding away. */
+    showAdd: addMode || (addShown && !open),
+    /** The record shown, kept while the sheet closes. */
+    viewId: recordId ?? shownId,
+    addClosed: () => setAddShown(false),
+  }
+}

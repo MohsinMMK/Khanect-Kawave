@@ -4,7 +4,7 @@ import {
   STOCKTAKE_SORT_KEYS,
   STOCKTAKE_VIEW_VALUES,
   type StocktakeSearch,
-} from "@/features/inventory/stocktake-register-model"
+} from "@/features/inventory/inventory-search"
 import { StocktakesWorkspace } from "@/features/inventory/stocktakes-workspace"
 import {
   optionalSearchChoice,

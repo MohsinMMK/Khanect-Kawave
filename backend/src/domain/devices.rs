@@ -19,6 +19,11 @@ use super::warranty::{DeviceWarrantyView, list_device_warranties, list_warrantie
 pub struct DeviceView {
     pub id: String,
     pub variant_id: String,
+    /// Catalog identity for the row, joined so screens need no catalog fetch.
+    pub product_name: String,
+    pub product_brand: String,
+    pub variant_name: String,
+    pub sku: String,
     pub condition_at_acquisition: String,
     pub status: String,
     pub acquisition_cost: Option<String>,
@@ -124,8 +129,12 @@ pub async fn list_device_page_filtered(
     let rows = sqlx::query(
         "SELECT d.id, d.variant_id, d.condition_at_acquisition, d.status,
                 d.acquisition_cost, d.current_cost, d.notes, d.location_id,
-                l.code AS location_code, l.name AS location_name
+                l.code AS location_code, l.name AS location_name,
+                p.name AS product_name, p.brand AS product_brand,
+                v.name AS variant_name, v.sku
          FROM devices d
+         JOIN variants v ON v.id = d.variant_id
+         JOIN products p ON p.id = v.product_id
          LEFT JOIN inventory_locations l ON l.id = d.location_id
          WHERE ($1::text IS NULL OR EXISTS (
                    SELECT 1 FROM device_identifiers i
@@ -198,8 +207,12 @@ pub async fn get_device(pool: &PgPool, id: &str) -> Result<DeviceView, AppError>
     let row = sqlx::query(
         "SELECT d.id, d.variant_id, d.condition_at_acquisition, d.status,
                 d.acquisition_cost, d.current_cost, d.notes, d.location_id,
-                l.code AS location_code, l.name AS location_name
+                l.code AS location_code, l.name AS location_name,
+                p.name AS product_name, p.brand AS product_brand,
+                v.name AS variant_name, v.sku
          FROM devices d
+         JOIN variants v ON v.id = d.variant_id
+         JOIN products p ON p.id = v.product_id
          LEFT JOIN inventory_locations l ON l.id = d.location_id
          WHERE d.id = $1",
     )
@@ -242,6 +255,10 @@ fn map_device(
     Ok(DeviceView {
         id: row.try_get("id")?,
         variant_id: row.try_get("variant_id")?,
+        product_name: row.try_get("product_name")?,
+        product_brand: row.try_get("product_brand")?,
+        variant_name: row.try_get("variant_name")?,
+        sku: row.try_get("sku")?,
         condition_at_acquisition: row.try_get("condition_at_acquisition")?,
         status: row.try_get("status")?,
         acquisition_cost: row
@@ -333,6 +350,59 @@ pub async fn correct_identifier(
     .bind(new_value)
     .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
+    get_device(pool, device_id).await
+}
+
+/// Staff-editable device fields. Only the shop's own notes change here; cost,
+/// status, location and identifiers keep their own audited workflows.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DevicePatch {
+    pub notes: Option<String>,
+}
+
+const MAX_DEVICE_NOTES_CHARS: usize = 2000;
+
+pub async fn update_device(
+    pool: &PgPool,
+    actor_id: &str,
+    device_id: &str,
+    patch: DevicePatch,
+) -> Result<DeviceView, AppError> {
+    let Some(notes) = patch.notes else {
+        return get_device(pool, device_id).await;
+    };
+    let notes = notes.trim();
+    if notes.chars().count() > MAX_DEVICE_NOTES_CHARS {
+        return Err(AppError::validation(
+            "Notes must be 2000 characters or fewer.",
+        ));
+    }
+    let mut tx = pool.begin().await?;
+    let previous: String = sqlx::query_scalar("SELECT notes FROM devices WHERE id = $1 FOR UPDATE")
+        .bind(device_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("Device not found."))?;
+    if previous != notes {
+        sqlx::query("UPDATE devices SET notes = $2, updated_at = now() WHERE id = $1")
+            .bind(device_id)
+            .bind(notes)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+             VALUES ($1,$2,'device.notes_update','device',$3,jsonb_build_object('old',$4,'new',$5))",
+        )
+        .bind(new_id())
+        .bind(actor_id)
+        .bind(device_id)
+        .bind(&previous)
+        .bind(notes)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     get_device(pool, device_id).await
 }

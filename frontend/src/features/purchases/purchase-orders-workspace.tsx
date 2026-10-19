@@ -1,28 +1,26 @@
 import { sessionRuntime } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { FormSheet } from "@/components/form-sheet"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
-import {
-  useInfiniteQuery,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import {
   Add01Icon,
   ArrowLeft02Icon,
+  ChartDecreaseIcon,
   Note01Icon,
+  Package01Icon,
   Settings02Icon,
   Store01Icon,
   Tag01Icon,
+  Target01Icon,
   Task01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { AppSelect } from "@/components/app-select"
-import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
@@ -39,13 +37,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
+import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
@@ -77,7 +69,7 @@ import {
   quantityPositive,
 } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
-import { uniquePageRows } from "@/lib/register-state"
+import { REGISTER_PAGE_SIZE, useRegisterPages } from "@/lib/register-state"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import type {
@@ -90,8 +82,10 @@ import { PurchaseOrderRegister } from "./purchase-order-browser"
 import {
   blankLine,
   lineAmount,
+  orderDraftSignature,
   orderLineProblem,
   type DraftLine,
+  type OrderDraft,
   type ReceivedCount,
 } from "./purchase-order-draft"
 import { PurchaseOrderReceiptSheet } from "./purchase-order-receipt-sheet"
@@ -106,7 +100,6 @@ import {
 } from "./purchase-order-sheet"
 
 /** Orders per register page; Load more fetches the next page. */
-const ORDER_PAGE_SIZE = 50
 
 function saveFailure(error: unknown) {
   if (
@@ -207,6 +200,8 @@ export function PurchaseOrdersWorkspace({
   // of the order being edited. Closing keeps it; reopening the same task
   // continues it, and anything else starts fresh.
   const [draftOwner, setDraftOwner] = useState<string | null>(null)
+  // The draft as it started, so closing asks only after a change.
+  const [draftStart, setDraftStart] = useState("")
   // Field problems show once Save draft or Confirm order was pressed.
   const [orderSubmitted, setOrderSubmitted] = useState(false)
 
@@ -218,24 +213,20 @@ export function PurchaseOrdersWorkspace({
     search: search.q?.trim() || undefined,
     sort: search.sort ?? DEFAULT_ORDER_SORT,
   }
-  const orders = useInfiniteQuery({
+  const {
+    pages: orders,
+    rows: orderRows,
+    total: orderTotal,
+  } = useRegisterPages({
     queryKey: keys.purchaseOrderPages(JSON.stringify(orderFilter)),
-    queryFn: ({ pageParam, signal }) =>
+    enabled: canWrite,
+    keepRows: false,
+    fetchPage: (offset, signal) =>
       fetchPurchaseOrderPage(
-        { ...orderFilter, offset: pageParam, limit: ORDER_PAGE_SIZE },
+        { ...orderFilter, offset, limit: REGISTER_PAGE_SIZE },
         signal
       ),
-    initialPageParam: 0,
-    getNextPageParam: (lastPage, pages) =>
-      lastPage.has_more
-        ? pages.reduce((count, page) => count + page.rows.length, 0)
-        : undefined,
-    enabled: canWrite,
   })
-  const orderRows = useMemo(
-    () => uniquePageRows(orders.data?.pages),
-    [orders.data]
-  )
   const parties = useQuery({
     queryKey: keys.parties,
     queryFn: fetchParties,
@@ -382,17 +373,32 @@ export function PurchaseOrdersWorkspace({
   })
 
   const resetSaveMutation = saveMutation.reset
-  const startNewOrderDraft = useCallback(() => {
-    setEditing(null)
-    setLastSavedOrder(null)
-    setSupplierId("")
-    setSupplierReference("")
-    setMemo("")
-    setLines([blankLine()])
-    setDraftOwner("new")
-    setOrderSubmitted(false)
-    resetSaveMutation()
-  }, [resetSaveMutation])
+  // Puts a draft in the order form; it is unsaved only once it changes.
+  const loadDraft = useCallback(
+    (owner: string, draft: OrderDraft, order: PurchaseOrder | null = null) => {
+      setEditing(order)
+      setLastSavedOrder(null)
+      setSupplierId(draft.supplierId)
+      setSupplierReference(draft.supplierReference)
+      setMemo(draft.memo)
+      setLines(draft.lines)
+      setDraftStart(orderDraftSignature(draft))
+      setDraftOwner(owner)
+      setOrderSubmitted(false)
+      resetSaveMutation()
+    },
+    [resetSaveMutation]
+  )
+  const startNewOrderDraft = useCallback(
+    () =>
+      loadDraft("new", {
+        supplierId: "",
+        supplierReference: "",
+        memo: "",
+        lines: [blankLine()],
+      }),
+    [loadDraft]
+  )
 
   useEffect(() => {
     if (!createRequested) {
@@ -441,13 +447,11 @@ export function PurchaseOrdersWorkspace({
       setTask("edit")
       return
     }
-    setEditing(order)
-    setLastSavedOrder(null)
-    setSupplierId(order.supplier_id)
-    setSupplierReference(order.supplier_reference)
-    setMemo(order.memo)
-    setLines(
-      order.lines.map((line) => ({
+    const draft = {
+      supplierId: order.supplier_id,
+      supplierReference: order.supplier_reference,
+      memo: order.memo,
+      lines: order.lines.map((line) => ({
         local_id: line.id,
         id: line.id,
         variant_id: line.variant_id,
@@ -460,40 +464,33 @@ export function PurchaseOrdersWorkspace({
         ...(line.pack_version_id
           ? { pack_version_id: line.pack_version_id }
           : {}),
-      }))
-    )
-    setDraftOwner(order.id)
-    setOrderSubmitted(false)
-    saveMutation.reset()
+      })),
+    }
+    loadDraft(order.id, draft, order)
     setTask("edit")
   }
   const beginPlannedDraft = (suggestion: ReorderSuggestion) => {
-    setEditing(null)
-    setLastSavedOrder(null)
-    setSupplierId(
-      suggestion.preferred_supplier_eligible
+    loadDraft("new", {
+      supplierId: suggestion.preferred_supplier_eligible
         ? (suggestion.preferred_supplier_id ?? "")
-        : ""
-    )
-    setSupplierReference("")
-    setMemo(`Reorder plan · ${suggestion.sku}`)
-    setDraftOwner("new")
-    setLines([
-      {
-        local_id: crypto.randomUUID(),
-        variant_id: suggestion.variant_id,
-        quantity:
-          suggestion.suggested_transaction_quantity ??
-          suggestion.suggested_quantity,
-        unit_cost: "",
-        ...(suggestion.active_pack_version_id &&
-        suggestion.suggested_transaction_quantity
-          ? { pack_version_id: suggestion.active_pack_version_id }
-          : {}),
-      },
-    ])
-    setOrderSubmitted(false)
-    saveMutation.reset()
+        : "",
+      supplierReference: "",
+      memo: `Reorder plan · ${suggestion.sku}`,
+      lines: [
+        {
+          local_id: crypto.randomUUID(),
+          variant_id: suggestion.variant_id,
+          quantity:
+            suggestion.suggested_transaction_quantity ??
+            suggestion.suggested_quantity,
+          unit_cost: "",
+          ...(suggestion.active_pack_version_id &&
+          suggestion.suggested_transaction_quantity
+            ? { pack_version_id: suggestion.active_pack_version_id }
+            : {}),
+        },
+      ],
+    })
     setTask("edit")
   }
   const saveOrder = (confirm: boolean) => {
@@ -560,7 +557,7 @@ export function PurchaseOrdersWorkspace({
         {mode === "list" ? (
           <PurchaseOrderRegister
             orders={orderRows}
-            total={orders.data?.pages[0]?.total ?? 0}
+            total={orderTotal}
             parties={parties.data ?? []}
             search={search}
             onSearchChange={onSearchChange}
@@ -632,7 +629,8 @@ export function PurchaseOrdersWorkspace({
           />
         ) : null}
 
-        <FormSheet
+        <RecordAddSheet
+          icon={Task01Icon}
           open={task === "edit"}
           onOpenChange={(open) => {
             if (!open) setTask(null)
@@ -641,22 +639,17 @@ export function PurchaseOrdersWorkspace({
             editing ? `Edit ${editing.order_number}` : "New purchase order"
           }
           description="Saving or confirming an order does not add stock."
-          headerLayout="record"
-          titleLeading={
-            <IconTile size="sm" className="size-8">
-              <HugeiconsIcon
-                icon={Task01Icon}
-                aria-hidden="true"
-                className="size-5"
-              />
-            </IconTile>
-          }
-          size="profile"
-          contentSizing="fill"
           pending={saveMutation.isPending}
-          mobileDrawerSize="tall"
-          mobileClosePlacement="header"
-          footerDensity="band"
+          dirty={
+            orderDraftSignature({
+              supplierId,
+              supplierReference,
+              memo,
+              lines,
+            }) !== draftStart
+          }
+          // The next New or Edit starts from the saved order again.
+          onDiscard={() => setDraftOwner(null)}
           form={{
             noValidate: true,
             onSubmit: (event) => {
@@ -667,27 +660,28 @@ export function PurchaseOrdersWorkspace({
             },
           }}
           footer={
-            <div className="flex w-full min-w-0 items-center justify-between gap-3">
-              <span className="min-w-0 truncate text-sm text-muted-foreground">
-                Total <MoneyText value={draftTotal} />
-              </span>
-              <div className="flex shrink-0 items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => saveOrder(false)}
-                  disabled={saveMutation.isPending}
-                >
-                  Save draft
-                </Button>
-                <Button type="submit" disabled={saveMutation.isPending}>
-                  {saveMutation.isPending ? (
-                    <Spinner data-icon="inline-start" />
-                  ) : null}
-                  Confirm order
-                </Button>
-              </div>
-            </div>
+            <RecordAddFooter
+              summary={
+                <>
+                  Total <MoneyText value={draftTotal} />
+                </>
+              }
+            >
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => saveOrder(false)}
+                disabled={saveMutation.isPending}
+              >
+                Save draft
+              </Button>
+              <Button type="submit" disabled={saveMutation.isPending}>
+                {saveMutation.isPending ? (
+                  <Spinner data-icon="inline-start" />
+                ) : null}
+                Confirm order
+              </Button>
+            </RecordAddFooter>
           }
         >
           {/* Nested here so the quick-add sheets layer over this task. */}
@@ -875,7 +869,7 @@ export function PurchaseOrdersWorkspace({
               />
             ) : null}
           </RecordSections>
-        </FormSheet>
+        </RecordAddSheet>
       </div>
     </>
   )
@@ -997,12 +991,13 @@ function ReorderPlanning({
               recovery="Review the threshold and active supplier, then try again."
             />
           ) : null}
-          <FieldGroup
-            density="compact"
-            className="grid md:grid-cols-2 xl:grid-cols-4"
-          >
-            <Field className="md:col-span-2">
-              <FieldLabel htmlFor="reorder-variant">Accessory</FieldLabel>
+          <div className="@container text-sm">
+            <RecordFieldRow
+              icon={Package01Icon}
+              label="Accessory"
+              htmlFor="reorder-variant"
+              labelWidth="wide"
+            >
               <AppSelect
                 id="reorder-variant"
                 value={variantId}
@@ -1019,9 +1014,13 @@ function ReorderPlanning({
                   )
                 }
               />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="reorder-point">Reorder point</FieldLabel>
+            </RecordFieldRow>
+            <RecordFieldRow
+              icon={ChartDecreaseIcon}
+              label="Reorder point"
+              htmlFor="reorder-point"
+              labelWidth="wide"
+            >
               <Input
                 id="reorder-point"
                 inputMode="decimal"
@@ -1029,9 +1028,13 @@ function ReorderPlanning({
                 onChange={(event) => setReorderPoint(event.target.value)}
                 placeholder="0.0000"
               />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="reorder-target">Target quantity</FieldLabel>
+            </RecordFieldRow>
+            <RecordFieldRow
+              icon={Target01Icon}
+              label="Target quantity"
+              htmlFor="reorder-target"
+              labelWidth="wide"
+            >
               <Input
                 id="reorder-target"
                 inputMode="decimal"
@@ -1042,11 +1045,13 @@ function ReorderPlanning({
               <FieldDescription>
                 Must be at least the reorder point.
               </FieldDescription>
-            </Field>
-            <Field className="md:col-span-2">
-              <FieldLabel htmlFor="reorder-supplier">
-                Preferred supplier
-              </FieldLabel>
+            </RecordFieldRow>
+            <RecordFieldRow
+              icon={Store01Icon}
+              label="Preferred supplier"
+              htmlFor="reorder-supplier"
+              labelWidth="wide"
+            >
               <AppSelect
                 id="reorder-supplier"
                 value={preferredSupplierId}
@@ -1063,8 +1068,8 @@ function ReorderPlanning({
               <FieldDescription>
                 Optional. Cost is never copied into a draft.
               </FieldDescription>
-            </Field>
-          </FieldGroup>
+            </RecordFieldRow>
+          </div>
           <div className="flex flex-wrap justify-end gap-2">
             {suggestions.some((item) => item.variant_id === variantId) ? (
               <Button

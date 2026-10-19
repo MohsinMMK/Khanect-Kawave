@@ -16,10 +16,14 @@ import { CommandPaletteMount } from "@/components/command-palette/command-palett
 import { SessionAccessGate } from "@/components/session-access"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { SaleWorkspaceProvider } from "@/features/sell/sale-workspace-provider"
-import { GettingStartedGuide } from "@/components/getting-started-guide"
+import type { GettingStartedGuide as LoadedGuide } from "@/components/getting-started-guide"
 import "@/components/mobile-section-dock.css"
 import {
+  lazy,
+  Suspense,
   useState,
+  type ComponentProps,
+  type ComponentType,
   type CSSProperties,
   type MouseEvent,
   type ReactNode,
@@ -188,6 +192,20 @@ type NavPanel = {
     items: NavDestination[]
   }
 }
+
+// Loads right after the first page instead of with it. If it cannot load,
+// Getting started opens nothing and the shell keeps working.
+const GettingStartedGuide = lazy<
+  ComponentType<ComponentProps<typeof LoadedGuide>>
+>(() =>
+  import("@/components/getting-started-guide").then(
+    (module) => ({ default: module.GettingStartedGuide }),
+    (error: unknown) => {
+      console.error("Could not load the getting started guide", error)
+      return { default: () => null }
+    }
+  )
+)
 
 const ALL_ROLES: Role[] = ["owner", "accountant", "cashier"]
 const BOOKS_ROLES: Role[] = ["owner", "accountant"]
@@ -1504,12 +1522,14 @@ function AppSidebar({
         {isMobile ? null : <SidebarRail />}
       </Sidebar>
       {/* Outside the sidebar so it outlives the phone sheet closing. */}
-      <GettingStartedGuide
-        open={guideOpen}
-        onOpenChange={setGuideOpen}
-        role={role}
-        capabilities={capabilities}
-      />
+      <Suspense fallback={null}>
+        <GettingStartedGuide
+          open={guideOpen}
+          onOpenChange={setGuideOpen}
+          role={role}
+          capabilities={capabilities}
+        />
+      </Suspense>
     </>
   )
 }

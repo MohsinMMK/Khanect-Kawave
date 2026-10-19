@@ -1,6 +1,5 @@
 import { useId, useState, type FormEvent, type KeyboardEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { HugeiconsIcon } from "@hugeicons/react"
 import {
   CreditCardIcon,
   Money01Icon,
@@ -9,11 +8,10 @@ import {
 } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
-import { FormSheet } from "@/components/form-sheet"
-import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"
 import { ErrorAlert } from "@/components/query-state"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import {
   RecordFieldRow,
   RecordFieldSection,
@@ -35,7 +33,7 @@ import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import type { PayableInvoice } from "./invoice-payment"
-import { qatarToday } from "./invoice-terms"
+import { qatarToday } from "@/lib/qatar"
 
 type PaymentMethod = "cash" | "card_terminal" | "bank_transfer"
 
@@ -135,6 +133,14 @@ export function InvoicePaymentSheet({
       ? "Enter the card terminal reference."
       : null
   const periodError = periodId ? null : "Choose an open accounting period."
+  // Every opening starts afresh, so closing with a changed payment asks first.
+  const dirty = Boolean(
+    payable &&
+    (transactionDate.dirty ||
+      amount !== payable.owed ||
+      method !== "cash" ||
+      reference.trim())
+  )
 
   function edited() {
     if (command.needsReview) command.reviewed()
@@ -199,7 +205,8 @@ export function InvoicePaymentSheet({
   }
 
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={MoneyReceive01Icon}
       open={open}
       onOpenChange={(next) => {
         if (!next) close()
@@ -208,28 +215,18 @@ export function InvoicePaymentSheet({
       description={
         payable ? `${payable.docNumber} · ${payable.customer}` : undefined
       }
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="sm" className="size-8">
-          <HugeiconsIcon
-            icon={MoneyReceive01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      size="profile"
       keepMounted
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
+      dirty={dirty}
       pending={command.frozen}
       form={{ onSubmit: (event) => void save(event), noValidate: true }}
       footer={
-        <div className="flex w-full min-w-0 items-center justify-between gap-3">
-          <span className="min-w-0 truncate text-sm text-muted-foreground">
-            Still owed {payable ? <MoneyText value={payable.owed} /> : null}
-          </span>
+        <RecordAddFooter
+          summary={
+            <>
+              Still owed {payable ? <MoneyText value={payable.owed} /> : null}
+            </>
+          }
+        >
           <Button
             type="submit"
             disabled={command.pending || command.needsReview}
@@ -245,7 +242,7 @@ export function InvoicePaymentSheet({
               "Save payment"
             )}
           </Button>
-        </div>
+        </RecordAddFooter>
       }
     >
       <fieldset disabled={command.frozen} className="m-0 min-w-0 border-0 p-0">
@@ -366,6 +363,6 @@ export function InvoicePaymentSheet({
           ) : null}
         </RecordSections>
       </fieldset>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

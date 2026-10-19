@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { qatarToday } from "@/lib/qatar"
+import { useEffect, useRef, useState } from "react"
 import { ShoppingBag01Icon } from "@hugeicons/core-free-icons"
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 
 import {
   Empty,
@@ -14,7 +15,7 @@ import { fetchDocumentPage, fetchParties } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
-import { uniquePageRows } from "@/lib/register-state"
+import { REGISTER_PAGE_SIZE, useRegisterPages } from "@/lib/register-state"
 import { isBooksRole } from "@/lib/roles"
 import { PurchaseBillRegister } from "./purchase-bill-browser"
 import { purchaseView, type PurchasesSearch } from "./purchase-bill-search"
@@ -51,13 +52,8 @@ export function PurchasesWorkspace({
   const readerSearch = search.q?.trim() ?? ""
   const readerDateRange = search.date ?? "all"
   const readerSort = search.sort ?? "newest"
-  const todayInQatar = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Qatar",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    // oxlint-disable-next-line react/purity -- Today's Qatar date bounds the default date range on each render.
-  }).format(new Date())
+  // Today's Qatar date bounds the default date range on each render.
+  const todayInQatar = qatarToday()
   const daysBack =
     readerDateRange === "last-7" ? 6 : readerDateRange === "last-30" ? 29 : 0
   const firstDate = new Date(`${todayInQatar}T12:00:00Z`)
@@ -71,9 +67,11 @@ export function PurchasesWorkspace({
     readerSort,
     todayInQatar,
   })
-  const documentPages = useInfiniteQuery({
+  const { pages: documentPages, rows: readerDocuments } = useRegisterPages({
     queryKey: keys.documentPages(readerFilter),
-    queryFn: ({ pageParam }) =>
+    enabled: canWrite,
+    keepRows: false,
+    fetchPage: (offset) =>
       fetchDocumentPage({
         scope: readerScope,
         search: readerSearch,
@@ -83,20 +81,10 @@ export function PurchasesWorkspace({
             : firstDate.toISOString().slice(0, 10),
         date_to: readerDateRange === "all" ? undefined : todayInQatar,
         oldest_first: readerSort === "oldest",
-        offset: pageParam,
-        limit: 50,
+        offset,
+        limit: REGISTER_PAGE_SIZE,
       }),
-    initialPageParam: 0,
-    getNextPageParam: (lastPage, pages) =>
-      lastPage.has_more
-        ? pages.reduce((count, page) => count + page.rows.length, 0)
-        : undefined,
-    enabled: canWrite,
   })
-  const readerDocuments = useMemo(
-    () => uniquePageRows(documentPages.data?.pages),
-    [documentPages.data]
-  )
   const [returnOriginId, setReturnOriginId] = useState("")
   const [openedForms, setOpenedForms] = useState({
     newPurchase: false,

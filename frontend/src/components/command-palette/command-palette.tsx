@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
 } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { useBlocker, useNavigate, useRouterState } from "@tanstack/react-router"
+import { useNavigate, useRouterState } from "@tanstack/react-router"
 
 import {
   Command,
@@ -44,10 +44,7 @@ import type {
   Role,
   SalesWorkSummary,
 } from "@/lib/types"
-import {
-  blockRetainedPosting,
-  hasRetainedPosting,
-} from "./retained-posting-guard"
+import { blockRetainedPosting } from "./retained-posting-guard"
 import { subscribePaletteOpen } from "./palette-bus"
 import {
   GO_TARGETS,
@@ -175,13 +172,6 @@ export function CommandPalette({
   const lastFocused = useRef<HTMLElement | null>(null)
   /** Action queued while the palette dismisses; runs after React commits. */
   const pendingRun = useRef<(() => void) | null>(null)
-  // This shell-mounted blocker covers sidebar, palette, history and search-only
-  // navigation; it never offers discard for a retained posting command.
-  useBlocker({
-    shouldBlockFn: blockRetainedPosting,
-    enableBeforeUnload: hasRetainedPosting,
-    withResolver: false,
-  })
 
   const openPalette = useCallback((returnFocus?: HTMLElement | null) => {
     if (
@@ -436,23 +426,9 @@ export function CommandPalette({
     [variantsQuery.data, trimmedQuery]
   )
   // A device result reads as the device (its item), its numbers after.
-  const productsById = useMemo(
-    () =>
-      new Map(
-        (productsQuery.data ?? []).map((product) => [product.id, product])
-      ),
-    [productsQuery.data]
-  )
-  const variantsById = useMemo(
-    () =>
-      new Map(
-        (variantsQuery.data ?? []).map((variant) => [variant.id, variant])
-      ),
-    [variantsQuery.data]
-  )
   function deviceResultLabel(device: DeviceView): string {
     const numbers = device.identifiers.map((entry) => entry.value).join(" · ")
-    const identity = catalogIdentity(device, variantsById, productsById)
+    const identity = catalogIdentity(device)
     const name = identity.context ? identity.name : ""
     return [name, numbers].filter(Boolean).join(" · ") || device.id
   }

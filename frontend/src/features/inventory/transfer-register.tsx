@@ -1,4 +1,5 @@
-import { StatusDot, type StatusTone } from "@/components/register-cells"
+import { StatusDot } from "@/components/register-cells"
+import { statusTone } from "@/lib/status-tones"
 import { transferStatusLabel } from "./transfer-register-model"
 
 /**
@@ -9,19 +10,10 @@ import { transferStatusLabel } from "./transfer-register-model"
  * transfers-workspace.tsx because they share the page's posting guard.
  */
 
-const TRANSFER_STATUS_TONES: Record<string, StatusTone> = {
-  draft: "muted",
-  dispatched: "primary",
-  partially_received: "warning",
-  received: "success",
-  closed: "success",
-  cancelled: "muted",
-}
-
 /** A transfer's status as a register dot. */
 export function TransferStatus({ status }: { status: string }) {
   return (
-    <StatusDot tone={TRANSFER_STATUS_TONES[status] ?? "muted"}>
+    <StatusDot tone={statusTone("transfer", status)}>
       {transferStatusLabel(status)}
     </StatusDot>
   )

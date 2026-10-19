@@ -17,6 +17,7 @@ import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
 import { IconTile } from "@/components/icon-tile"
 import { QueryGate } from "@/components/query-state"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import {
   NotAdded,
   RecordFieldRow,
@@ -155,15 +156,19 @@ export function AccountsRegister({
 
 /**
  * New account as a record sheet: code, name, nature, report group and
- * purpose, with Create account in the footer band.
+ * purpose, with Save account in the footer band. Once saved, the new
+ * account opens (`onSaved`).
  */
 export function NewAccountSheet({
   open,
   onOpenChange,
+  onSaved,
   onBusyChange,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** The saved account, to open it; without it the sheet just closes. */
+  onSaved?: (account: Account) => void
   onBusyChange?: (busy: boolean) => void
 }) {
   const businessAction = useBusinessAction()
@@ -196,7 +201,7 @@ export function NewAccountSheet({
     setError(null)
     setPending(true)
     try {
-      await businessAction(() =>
+      const account = await businessAction(() =>
         createAccount({
           code: code.trim(),
           name: name.trim(),
@@ -205,10 +210,15 @@ export function NewAccountSheet({
           account_purpose: purpose.trim(),
         })
       )
-      toast.success("Account created")
+      toast.success("Account saved.")
+      // The account sheet reads the list: it shows at once, then refreshes.
+      queryClient.setQueryData<Account[]>(keys.accounts, (rows) =>
+        rows ? [...rows, account] : rows
+      )
       void queryClient.invalidateQueries({ queryKey: keys.accounts })
       reset()
-      onOpenChange(false)
+      if (onSaved) onSaved(account)
+      else onOpenChange(false)
     } catch (cause) {
       setError(errorMessage(cause))
     } finally {
@@ -217,28 +227,20 @@ export function NewAccountSheet({
   }
 
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={BookOpen01Icon}
       open={open}
       onOpenChange={onOpenChange}
       title="New account"
       description="For manual journals"
       descriptionFit="yield"
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="sm" className="size-8">
-          <HugeiconsIcon
-            icon={BookOpen01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
-      dirty={Boolean(code.trim() || name.trim() || purpose.trim())}
+      dirty={Boolean(
+        code.trim() ||
+        name.trim() ||
+        purpose.trim() ||
+        nature !== "expense" ||
+        reportGroup !== DEFAULT_ACCOUNT_REPORT_GROUP
+      )}
       pending={pending}
       onDiscard={reset}
       form={{
@@ -249,9 +251,11 @@ export function NewAccountSheet({
         },
       }}
       footer={
-        <Button type="submit" disabled={pending}>
-          {pending ? "Creating…" : "Create account"}
-        </Button>
+        <RecordAddFooter>
+          <Button type="submit" disabled={pending}>
+            {pending ? "Saving…" : "Save account"}
+          </Button>
+        </RecordAddFooter>
       }
     >
       <RecordSections>
@@ -350,7 +354,7 @@ export function NewAccountSheet({
           </Alert>
         ) : null}
       </RecordSections>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }
 
@@ -451,7 +455,7 @@ export function AccountSheet({
       title={title}
       headerLayout="record"
       titleLeading={
-        <IconTile size="sm" className="size-8">
+        <IconTile size="drawer">
           <HugeiconsIcon
             icon={BookOpen01Icon}
             aria-hidden="true"

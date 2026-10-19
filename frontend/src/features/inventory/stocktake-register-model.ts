@@ -8,11 +8,20 @@ import type {
   RegisterColumnOption,
   RegisterSortOption,
 } from "@/components/register-display-menu"
-import type { StatusTone } from "@/components/register-cells"
+import type { StatusTone } from "@/lib/status-tones"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import type { StocktakeSession, StocktakeSummary } from "@/lib/types"
 import type { RegisterSort } from "@/lib/register-state"
+import type { StocktakeSortKey, StocktakeView } from "./inventory-search"
 import { isStocktakeApproved } from "./stocktake-state"
+
+export {
+  STOCKTAKE_SORT_KEYS,
+  STOCKTAKE_VIEW_VALUES,
+  type StocktakeSearch,
+  type StocktakeSortKey,
+  type StocktakeView,
+} from "./inventory-search"
 
 /** The Stock counts register's states, views, sort and column ids. */
 
@@ -34,7 +43,6 @@ export function stocktakeName(session: { note: string }) {
   return session.note.trim() || "Stock count"
 }
 
-export type StocktakeView = "all" | "open" | "applied"
 export const STOCKTAKE_VIEWS: readonly RegisterViewDefinition<StocktakeView>[] =
   [
     {
@@ -56,11 +64,6 @@ export const STOCKTAKE_VIEWS: readonly RegisterViewDefinition<StocktakeView>[] =
       icon: CheckmarkCircle02Icon,
     },
   ]
-export const STOCKTAKE_VIEW_VALUES: readonly StocktakeView[] = [
-  "all",
-  "open",
-  "applied",
-]
 export const DEFAULT_STOCKTAKE_TABS: readonly StocktakeView[] = [
   "all",
   "open",
@@ -75,12 +78,6 @@ export function inStocktakeView(view: StocktakeView, row: StocktakeSummary) {
   return true
 }
 
-export type StocktakeSortKey = "updated" | "started" | "name"
-export const STOCKTAKE_SORT_KEYS: readonly StocktakeSortKey[] = [
-  "updated",
-  "started",
-  "name",
-]
 export const DEFAULT_STOCKTAKE_SORT: RegisterSort<StocktakeSortKey> =
   "updated_desc"
 export const STOCKTAKE_SORT_OPTIONS: readonly RegisterSortOption<StocktakeSortKey>[] =
@@ -104,17 +101,6 @@ export const STOCKTAKE_SORT_OPTIONS: readonly RegisterSortOption<StocktakeSortKe
       initial: "asc",
     },
   ]
-
-export type StocktakeSearch = {
-  create?: boolean
-  view?: StocktakeView
-  q?: string
-  location?: string
-  status?: string
-  sort?: RegisterSort<StocktakeSortKey>
-  /** The open count's sheet. */
-  stocktake?: string
-}
 
 export type StocktakeColumn =
   | "name"

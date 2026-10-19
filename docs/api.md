@@ -153,7 +153,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | `POST /api/expenses` [`supplier_payment_record`]; `POST /api/documents/{id}/reverse` [`document_reverse`] | Y | Y | N |
 | `POST /api/documents/{id}/corrections` (current-password step-up) | Y | N | N |
 | `POST /api/opening-balances`, `/api/card-settlements`; expense categories | Y | Y | N |
-| `POST /api/devices/{id}/write-off`, `/release-hold`, `/identifier-corrections` | Y | Y | N |
+| `POST /api/devices/{id}/write-off`, `/release-hold`, `/identifier-corrections`; `PATCH /api/devices/{id}` | Y | Y | N |
 | `GET /api/devices…`, `/api/device-warranties…`; warranty claims; `GET /api/warranty-policies` | Y | Y | Y |
 | `POST /api/warranty-policies` | Y | Y | N |
 | Cash sessions (cashiers: own tills for detail, movements, close) | Y | Y | Y |
@@ -323,7 +323,7 @@ Freezing: a new sale snapshot captures payment details, footer, return policy, t
 
 - `GET /api/pos/bootstrap` → `{settings, open_periods, parties, variants, services, cash_sessions, warranty_policies, products}` (same shapes as the list GETs). Cashiers receive every open till plus their own past tills; owners/accountants the shop-wide list.
 - `GET /api/pos/sell-bootstrap` → `{open_periods, customers, variants, services, cash_sessions}` with every open till for all roles.
-- `GET /api/home-summary` → `{sales_total, transactions, available_devices}` for the current Asia/Qatar day (posted sales after line discounts; reversed documents and returns excluded; devices `available` only).
+- `GET /api/home-summary` → `{sales_total, transactions, available_devices, catalog_empty, parties_empty}` for the current Asia/Qatar day (posted sales after line discounts; reversed documents and returns excluded; devices `available` only). `catalog_empty` is true while the shop has no product and `parties_empty` while it has no customer or supplier, active or not.
 - `GET /api/operational-alerts` → current snapshot of persisted conditions with links to till, due, reorder, sales/fulfillment or warranty workspaces. "Till is closed" appears only when no till is open in the shop. No state changes or notifications.
 - `GET /api/transaction-date` → `{timezone: "Asia/Qatar", today, earliest_transaction_date, can_post_historical, historical_posting_enabled, reason_max_length: 500, reason_length_unit: "unicode_scalar_values", historical_money_operations: ["customer_receipt", "supplier_payment", "customer_deposit", "supplier_advance"]}`. `can_post_historical` is true for owner/accountant.
 
@@ -384,23 +384,24 @@ Hierarchy: Brand › Product (model) › Trim (edition) › Variant (SKU). Reads
 | Method | Route | Notes |
 | --- | --- | --- |
 | GET/POST | `/api/products` | Product list/create; create needs a nonempty brand name or active `brand_id` |
-| GET/PATCH | `/api/products/{id}` | Detail/update; PATCH cannot clear the brand; `category_id: null` clears category |
+| GET/PATCH | `/api/products/{id}` | Detail and partial update `{name?, brand?, brand_id?, category_id?, attributes?, notes?, is_active?}`; PATCH cannot clear the brand; `category_id: null` clears category |
 | GET/POST | `/api/products/{id}/variants` | Variants of a product / create variant |
 | GET/POST | `/api/products/{id}/trims` | Trims; create `{name}` (case-insensitively unique per product) |
 | PATCH/DELETE | `/api/products/{product_id}/trims/{trim_id}` | Rename/activate or delete (variant links set to null) |
 | GET | `/api/variants?product_id=` | Variant list, optionally by product |
-| GET/PATCH | `/api/variants/{id}` | Variant detail (with `base_selling_price`) and update (`sku`, `barcode`, `name`, tracking, `base_unit_id`, `trim_id`, `is_active`); prices change through `PUT /api/pricing/items/variant/{id}` |
+| GET/PATCH | `/api/variants/{id}` | Variant detail (with `base_selling_price`) and partial update `{sku?, name?, barcode?, tracking_mode?, condition_default?, required_identifier_kind?, base_unit_id?, trim_id?, is_active?}`: a missing field keeps its value, `null` clears `barcode`, `required_identifier_kind`, `base_unit_id` or `trim_id`; changing `tracking_mode` without a kind drops the old kind. Prices change through `PUT /api/pricing/items/variant/{id}` |
 | GET | `/api/variants/{id}/suppliers` | Owner/accountant; `{supplier_id, supplier_name, receipt_count, last_received_at}[]` from non-reversed supplier purchases |
 | GET | `/api/variants/{id}/stock` | Staff; accessory quantity on hand `{variant_id, base_unit_symbol, total, in_transit, locations: [{location_id, location_name, is_current, quantity}]}`. Locations with stock only, the current location first; `total` sums them and stock moving between locations is `in_transit`. Quantities only, never cost or value. Expired or quarantined batches still count. Devices (`serialized`) are refused with `400 validation_failed` |
 | GET | `/api/catalog/barcodes/{barcode}` | Exact barcode lookup; 404 when missing |
 | GET/POST | `/api/catalog/categories` | Flat categories; create with case-insensitively unique name |
+| PATCH | `/api/catalog/categories/{id}` | Rename `{name}` → category; case-insensitively unique (duplicate 409); products follow the new name |
 | GET/POST | `/api/brands` | `{id, name, has_logo, is_active}`; create `{name, logo_base64?, logo_mime?}` (PNG/WebP/JPEG/SVG, 512 KiB; SVG sanitized) |
 | GET/PATCH | `/api/brands/{id}` | Update `{name?, is_active?, logo_base64?, logo_mime?}`; `logo_base64: null` clears |
 | GET | `/api/brands/{id}/logo` | Binary with ETag; SVG sandboxed, attachment-only |
 | GET/POST | `/api/variants/{id}/images` | Metadata list; create `{bytes_base64, mime, position?, is_primary?}` (PNG/WebP/JPEG, 1 MiB) |
 | GET/PATCH/DELETE | `/api/variants/{id}/images/{image_id}` | Binary GET with ETag; PATCH `{bytes_base64?, mime?, position?, is_primary?, is_active?}` |
 | GET/POST | `/api/services` | Services; create `{name, notes, base_selling_price?}` |
-| GET/PATCH | `/api/services/{id}` | Service detail/update |
+| GET/PATCH | `/api/services/{id}` | Service detail and partial update `{name?, notes?, is_active?}`; a missing field keeps its value |
 | POST | `/api/catalog/imports/preview` | ≤500 rows + optional services → token, actions, row/field errors; no writes |
 | POST | `/api/catalog/imports/commit` | Same rows + token + `idempotency_key`; all-or-nothing, audited |
 
@@ -421,7 +422,7 @@ Quantity variants only; serialized variants cannot use packs. Reads are staff; w
 | Method | Route | Notes |
 | --- | --- | --- |
 | GET/POST | `/api/catalog/base-units` | Base units |
-| PATCH | `/api/catalog/base-units/{id}` | Update; a unit referenced by quantity history stays locked (409) |
+| PATCH | `/api/catalog/base-units/{id}` | Partial update `{name?, symbol?, is_active?}`; a unit any item uses cannot be renamed or turned off (409); resending the current values is allowed |
 | PATCH | `/api/variants/{id}/base-unit` | `{base_unit_id: string\|null}` → variant; locked by existing quantity history (409) |
 | GET | `/api/catalog/unit-profiles` | Base-unit profiles and immutable pack versions |
 | PUT | `/api/variants/{id}/unit-profile` | `{idempotency_key, expected_version, base_unit_id, stock_precision_class}` → profile; active unit required; stale version 409; audited `catalog.unit.configure` |
@@ -800,16 +801,19 @@ The bearer routes are under [Public routes](#public-unauthenticated-routes).
 | GET | `/api/devices?imei=&serial=&status=&variant_id=` | Staff; legacy list capped at 200 |
 | GET | `/api/devices/page?imei=&serial=&status=&variant_id=&cursor=&limit=` | Staff; `{items: DeviceView[], next_cursor}` by device ID; limit 1–100 (default 50); `variant_id` ≤128 bytes |
 | GET | `/api/devices/{id}` | Staff; includes `warranties[]` (`not_legal_guidance=true`); cashiers get null `acquisition_cost`/`current_cost` |
+| PATCH | `/api/devices/{id}` | Owner/accountant; `{notes}` only (trimmed, ≤2000 characters; other fields 400) → `DeviceView`; a change is audited `device.notes_update`. Status, cost and identifiers never change here |
 | POST | `/api/devices/{id}/identifier-corrections` | Owner/accountant; `{identifier_id, new_value, manufacturer_scope, reason}`; audited; uniqueness enforced |
 | POST | `/api/devices/{id}/release-hold` | Owner/accountant; `return_hold` → `available`, no GL |
-| POST | `/api/devices/{id}/write-off` | Owner/accountant; `{idempotency_key, period_id, memo}` from `available`/`return_hold`; Dr opex Cr inventory |
+| POST | `/api/devices/{id}/write-off` | Owner/accountant; `{idempotency_key, period_id, memo?}` from `available`/`return_hold`; Dr opex Cr inventory |
 | GET | `/api/device-warranties` | Staff; legacy snapshot list capped at 200 |
 | GET | `/api/device-warranties/page?search=&status=&cursor=&limit=` | Staff; `{items: [{snapshot, device: {id, identifiers}}], next_cursor}`; `status` `none\|active\|expired\|voided`; literal case-insensitive search ≤200 bytes; no costs |
 | GET | `/api/device-warranties/{id}` | Staff; one saved warranty in the page row shape `{snapshot, device: {id, identifiers}}`; `404 not_found` when it is not in the business |
 | GET/POST | `/api/warranty-policies` | Staff read; owner/accountant create |
 | GET/POST | `/api/warranty-claims` | Staff; create `{warranty_id, notes}` → status `open`; legacy list capped at 200 |
 | GET | `/api/warranty-claims/page?search=&status=&cursor=&limit=` | Staff; `{items, next_cursor}` newest first with snapshot and identifiers; default 50, max 100 |
-| GET/PATCH | `/api/warranty-claims/{id}` | Staff; PATCH `{status: open\|noted\|closed, notes}` |
+| GET/PATCH | `/api/warranty-claims/{id}` | Staff; PATCH `{expected_version?, status?: open\|noted\|closed, notes?}` (notes ≤4000 bytes; stale version 409) |
+
+Every `DeviceView` carries its current catalog names: `product_name`, `product_brand`, `variant_name` and `sku`. A closed warranty claim cannot be reopened (409); its notes stay editable.
 
 Warranties are configurable terms only: not a workshop and not legal guidance. Cursor routes: pass the returned cursor with unchanged filters and reset it when filters change; invalid status, cursor or limit is `400`.
 

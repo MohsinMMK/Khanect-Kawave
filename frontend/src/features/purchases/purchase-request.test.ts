@@ -63,4 +63,23 @@ describe("buildPurchaseRequest", () => {
       BUYBACK_BASE
     )
   })
+
+  it("sends a trimmed note only when one was typed", () => {
+    const input = {
+      dateInput: {},
+      idempotencyKey: "po-note-1",
+      periodId: "period-1",
+      partyId: "party-1",
+      source: "supplier",
+      devices: [] as DeviceIntake[],
+      accessories: [...ACCESSORIES],
+      settlement: { ...EMPTY_SETTLEMENT, on_account: "31.00" },
+    }
+    expect(buildPurchaseRequest({ ...input, memo: "  " })).not.toHaveProperty(
+      "memo"
+    )
+    expect(
+      buildPurchaseRequest({ ...input, memo: " Invoice 88 from supplier " })
+    ).toMatchObject({ memo: "Invoice 88 from supplier" })
+  })
 })

@@ -4,7 +4,7 @@
  * newest first, any activity, no open sheet) stay out of the URL. The list
  * is not paged, so views, search and sort apply in the browser.
  */
-import type { StatusTone } from "@/components/register-cells"
+import type { StatusTone } from "@/lib/status-tones"
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
 
 import { isWaitingForApproval, type ConsoleShop } from "./console-api"

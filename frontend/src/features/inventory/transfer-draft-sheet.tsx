@@ -9,8 +9,7 @@ import {
 import { useQuery } from "@tanstack/react-query"
 
 import { AppSelect } from "@/components/app-select"
-import { FormSheet } from "@/components/form-sheet"
-import { IconTile } from "@/components/icon-tile"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { ErrorAlert } from "@/components/query-state"
 import {
   RecordFieldRow,
@@ -119,26 +118,12 @@ export function TransferDraftSheet({
       : {}
 
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={DeliveryReturn01Icon}
       open={open}
       onOpenChange={onOpenChange}
       onCloseComplete={reset}
       title="New transfer"
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="sm" className="size-8">
-          <HugeiconsIcon
-            icon={DeliveryReturn01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
       dirty={dirty}
       // An unconfirmed save holds the sheet open for the identical retry.
       pending={pending}
@@ -158,14 +143,11 @@ export function TransferDraftSheet({
         },
       }}
       footer={
-        <div className="flex w-full min-w-0 items-center justify-between gap-3">
-          <span className="min-w-0 truncate text-sm text-muted-foreground">
-            Saving moves no stock.
-          </span>
+        <RecordAddFooter summary="Saving moves no stock.">
           <Button type="submit" disabled={saving || blocked}>
             {saving ? "Saving…" : uncertain ? "Try again" : "Save transfer"}
           </Button>
-        </div>
+        </RecordAddFooter>
       }
     >
       <RecordSections>
@@ -297,6 +279,6 @@ export function TransferDraftSheet({
           </RecordFieldSection>
         </fieldset>
       </RecordSections>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

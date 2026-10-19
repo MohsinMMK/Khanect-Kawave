@@ -34,11 +34,11 @@ import { ApiRequestError } from "@/lib/http"
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
+import { characterCount } from "@/lib/profile-api"
 import type { ShopSettings } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import {
-  characterCount,
   DOCUMENT_TEXT_LIMITS,
   documentSettingsDraft,
   documentSettingsErrors,

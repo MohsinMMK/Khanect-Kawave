@@ -6,7 +6,6 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { ArrowTurnBackwardIcon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
@@ -16,11 +15,10 @@ import {
   blockRetainedPosting,
   useRetainedPostingGuard,
 } from "@/components/command-palette/retained-posting-guard"
-import { FormSheet } from "@/components/form-sheet"
-import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { RecordFieldSection, RecordSections } from "@/components/record-profile"
 import { SettlementFields } from "@/components/settlement-fields"
 import { Button } from "@/components/ui/button"
@@ -71,7 +69,7 @@ import type { LineIdentityView } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
-import { qatarToday } from "./invoice-terms"
+import { qatarToday } from "@/lib/qatar"
 
 type SaleReturnCommand = {
   idempotency_key: string
@@ -593,8 +591,16 @@ export function SaleReturnSheet({
     </ul>
   )
 
+  // Closing drops the selection (reopening starts afresh), so it asks first.
+  const dirty =
+    selectedDevices.length > 0 ||
+    selectedServices.length > 0 ||
+    Object.values(accQty).some((quantity) => quantity.trim() !== "") ||
+    JSON.stringify(settlement) !== JSON.stringify(EMPTY_SETTLEMENT)
+
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={ArrowTurnBackwardIcon}
       open={open}
       onOpenChange={(next) => {
         // A save that is pending or unconfirmed keeps the sheet open.
@@ -603,28 +609,16 @@ export function SaleReturnSheet({
       }}
       title={`Return for ${original.data?.doc_number ?? "invoice"}`}
       description="Items coming back"
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="sm" className="size-8">
-          <HugeiconsIcon
-            icon={ArrowTurnBackwardIcon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      size="profile"
       keepMounted
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
+      dirty={dirty}
       pending={postingLocked}
       form={{ onSubmit: submitReturn, noValidate: true }}
       footer={
-        <div className="flex w-full min-w-0 items-center justify-between gap-3">
-          <span className="min-w-0 truncate text-sm text-muted-foreground">
-            Refund {returnNet ? <MoneyText value={returnNet} /> : "—"}
-          </span>
+        <RecordAddFooter
+          summary={
+            <>Refund {returnNet ? <MoneyText value={returnNet} /> : "—"}</>
+          }
+        >
           <Button type="submit" disabled={mutation.isPending}>
             {mutation.isPending ? (
               <>
@@ -637,7 +631,7 @@ export function SaleReturnSheet({
               "Save return"
             )}
           </Button>
-        </div>
+        </RecordAddFooter>
       }
     >
       <fieldset disabled={postingLocked} className="m-0 min-w-0 border-0 p-0">
@@ -730,6 +724,6 @@ export function SaleReturnSheet({
           {mutation.error ? <ErrorAlert error={mutation.error} /> : null}
         </RecordSections>
       </fieldset>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

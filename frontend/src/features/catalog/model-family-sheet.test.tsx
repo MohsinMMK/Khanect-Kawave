@@ -18,7 +18,9 @@ describe("ModelFamilySheet", () => {
   it("checks and saves the chosen items in one step without an invented price, and saves nothing on catalog problems", async () => {
     const previews: unknown[] = []
     const commits: unknown[] = []
-    const onCommitted = vi.fn(async () => {})
+    const onCommitted = vi.fn(
+      async (_saved: { brandId: string; productName: string }) => {}
+    )
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
@@ -108,6 +110,10 @@ describe("ModelFamilySheet", () => {
       rows: (previews[0] as { rows: unknown[] }).rows,
     })
     expect(onCommitted).toHaveBeenCalledTimes(1)
+    expect(onCommitted).toHaveBeenCalledWith({
+      brandId: "apple",
+      productName: "iPhone 16",
+    })
 
     cleanup()
     const problemCommits: unknown[] = []

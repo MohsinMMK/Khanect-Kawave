@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import { FormSheet } from "@/components/form-sheet"
+import { RecordAddSheet } from "@/components/record-add-sheet"
 import type { Product } from "@/lib/types"
 
 import {
@@ -54,18 +54,13 @@ export function AddItemSheet({
     onDone: () => onOpenChange(false),
   })
   return (
-    <FormSheet
+    <RecordAddSheet
       {...add.sheet}
       motion="layered"
       open={open}
       onOpenChange={onOpenChange}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
     >
       {add.body}
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

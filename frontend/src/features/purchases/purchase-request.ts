@@ -10,6 +10,8 @@ type PurchaseRequestInput = {
   devices: DeviceIntake[]
   accessories: AccessoryIntake[]
   settlement: SettlementDraft
+  /** Internal note; sent only when it has text so blank bodies keep their bytes. */
+  memo?: string
 }
 
 /**
@@ -26,5 +28,6 @@ export function buildPurchaseRequest(input: PurchaseRequestInput) {
     devices: input.devices,
     accessories: input.accessories,
     settlements: buildSettlements(input.settlement, true),
+    ...(input.memo?.trim() ? { memo: input.memo.trim() } : {}),
   }
 }

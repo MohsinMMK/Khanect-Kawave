@@ -26,6 +26,7 @@ import { useIdempotencyKey } from "@/lib/idempotency"
 import { isDefiniteRejection } from "@/lib/http"
 import { BusinessScopeChangedError } from "@/lib/business-scope"
 import { sessionRuntime } from "@/lib/session-runtime"
+import { isRecord } from "@/lib/utils"
 import {
   addMoney,
   isMoneyString,
@@ -73,10 +74,6 @@ type JournalAttempt = Readonly<{
   uncertain: boolean
   posted: boolean
 }>
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
 
 function assertPostedJournal(
   value: unknown,
@@ -311,7 +308,7 @@ export function JournalPanel({
       setUncertain(false)
       journalKey.rotate()
       setPostedJournalId(journal.id)
-      toast.success(`Journal ${journal.id}`)
+      toast.success("Journal saved.")
       // Reports, statements and Home totals now include the journal.
       void refreshAfterPosting(queryClient).then((refreshed) => {
         if (!refreshed)

@@ -129,6 +129,7 @@ import {
 import { invoiceActivityQueryKey } from "./invoice-followup-keys"
 import { viewCustomerLink } from "./invoice-links"
 import {
+  correctionChanged,
   registerPartyName,
   useCorrection,
   usePanelDocument,
@@ -142,9 +143,9 @@ import {
 } from "./invoice-panel-model"
 import type { PayableInvoice } from "./invoice-payment"
 import { InvoicePaymentSheet } from "./invoice-payment-sheet"
-import { formatBusinessDate } from "./invoice-register"
+import { formatBusinessDate, qatarToday } from "@/lib/qatar"
 import { copySupportReference } from "./invoice-support-reference"
-import { deriveInvoicePaymentState, qatarToday } from "./invoice-terms"
+import { deriveInvoicePaymentState } from "./invoice-terms"
 import { SendReminderDialog } from "./send-reminder-dialog"
 import { ShareLinkDialog } from "./share-link-dialog"
 import { useDuplicateInvoiceDraft } from "./use-duplicate-invoice"
@@ -281,7 +282,7 @@ export function InvoiceSidePanel({
       headerLayout="record"
       descriptionFit="yield"
       titleLeading={
-        <IconTile size="sm" className="size-8">
+        <IconTile size="drawer">
           <HugeiconsIcon
             icon={
               docType === "sale_return" ? ArrowTurnBackwardIcon : Invoice01Icon
@@ -318,6 +319,8 @@ export function InvoiceSidePanel({
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
       footerDensity="band"
+      dirty={correctionChanged(correction, document.data)}
+      onDiscard={correction.cancel}
       footer={
         shown && (correction.draft || docType === "sale") ? (
           <InvoiceFooter

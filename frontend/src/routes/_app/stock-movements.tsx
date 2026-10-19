@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import {
   MOVEMENT_VIEW_VALUES,
   type StockMovementsSearch,
-} from "@/features/inventory/stock-movement-model"
+} from "@/features/inventory/inventory-search"
 import { StockMovementsWorkspace } from "@/features/inventory/stock-movements-workspace"
 import {
   optionalSearchChoice,

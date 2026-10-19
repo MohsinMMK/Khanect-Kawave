@@ -1,6 +1,14 @@
 import { useCallback, useMemo } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Task01Icon } from "@hugeicons/core-free-icons"
+import {
+  CancelCircleIcon,
+  CheckmarkCircle02Icon,
+  Clock01Icon,
+  LeftToRightListBulletIcon,
+  PackageReceiveIcon,
+  PencilEdit02Icon,
+  Task01Icon,
+} from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { IconTile } from "@/components/icon-tile"
@@ -22,7 +30,10 @@ import {
   type RegisterColumnOption,
   type RegisterSortOption,
 } from "@/components/register-display-menu"
-import { RegisterViewTabs } from "@/components/register-view-tabs"
+import {
+  RegisterViewTabs,
+  type RegisterViewDefinition,
+} from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
@@ -38,20 +49,68 @@ import type { Party, PurchaseOrderSummary } from "@/lib/types"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 
 import {
-  DEFAULT_ORDER_TABS,
-  ORDER_TABS_STORAGE_KEY,
-  ORDER_VIEWS,
   type OrderRegisterView,
   type OrderSortKey,
   type OrderSort,
   DEFAULT_ORDER_SORT,
   type PurchaseOrdersSearch,
-  tableSort,
   orderStatusLabel,
-  orderStatusTone,
   receivingLabel,
-  receivingTone,
 } from "./purchase-order-search"
+import { splitSort } from "@/lib/register-state"
+import { statusTone } from "@/lib/status-tones"
+
+/* ------------------------------------------------------------------------ */
+/* Views                                                                     */
+/* ------------------------------------------------------------------------ */
+
+const ORDER_VIEWS: readonly RegisterViewDefinition<OrderRegisterView>[] = [
+  {
+    value: "all",
+    label: "All orders",
+    description: "Every purchase order",
+    icon: LeftToRightListBulletIcon,
+  },
+  {
+    value: "draft",
+    label: "Drafts",
+    description: "Orders still being prepared",
+    icon: PencilEdit02Icon,
+  },
+  {
+    value: "confirmed",
+    label: "Confirmed",
+    description: "Confirmed with the supplier, received or not",
+    icon: Clock01Icon,
+  },
+  {
+    value: "partial",
+    label: "Partly received",
+    description: "Some of the stock has arrived",
+    icon: PackageReceiveIcon,
+  },
+  {
+    value: "received",
+    label: "Received",
+    description: "All of the stock has arrived",
+    icon: CheckmarkCircle02Icon,
+  },
+  {
+    value: "cancelled",
+    label: "Cancelled",
+    description: "Orders that will not be received",
+    icon: CancelCircleIcon,
+  },
+]
+
+const DEFAULT_ORDER_TABS: readonly OrderRegisterView[] = [
+  "all",
+  "draft",
+  "confirmed",
+  "received",
+]
+
+const ORDER_TABS_STORAGE_KEY = "kawave.purchase-orders.view-tabs"
 
 /* ------------------------------------------------------------------------ */
 /* Sort and columns                                                          */
@@ -191,7 +250,7 @@ export function PurchaseOrderRegister({
   )
 
   const sort = search.sort ?? DEFAULT_ORDER_SORT
-  const { key: sortKey, direction } = tableSort(sort)
+  const { key: sortKey, direction } = splitSort(sort)
   // The server already searches, filters and sorts.
   const rows = orders
   // The status view is a tab, not a filter: Clear filters keeps it.
@@ -510,7 +569,7 @@ function orderColumns(
       kind: "status",
       hideable: true,
       cell: (row) => (
-        <StatusDot tone={orderStatusTone(row.status)}>
+        <StatusDot tone={statusTone("order", row.status)}>
           {orderStatusLabel(row.status)}
         </StatusDot>
       ),
@@ -523,7 +582,7 @@ function orderColumns(
       hideOnMobile: true,
       cell: (row) =>
         row.status === "confirmed" || row.receipt_status !== "not_received" ? (
-          <StatusDot tone={receivingTone(row.receipt_status)}>
+          <StatusDot tone={statusTone("receiving", row.receipt_status)}>
             {receivingLabel(row.receipt_status)}
           </StatusDot>
         ) : (

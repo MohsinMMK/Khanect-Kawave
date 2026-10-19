@@ -117,6 +117,47 @@ async fn device_pages_batch_related_rows_and_preserve_role_redaction() {
     assert_eq!(page_body["items"].as_array().unwrap().len(), 10);
     assert_eq!(page_body["next_cursor"], "page-device-0010");
     assert_eq!(page_body["items"][0]["acquisition_cost"], "100.00");
+    assert_eq!(page_body["items"][0]["product_name"], "Phone");
+    assert_eq!(page_body["items"][0]["product_brand"], "Acme");
+    assert_eq!(page_body["items"][0]["variant_name"], "Phone");
+    assert_eq!(page_body["items"][0]["sku"], "PAGE-PHONE");
+
+    let noted = send(
+        router.clone(),
+        json_request(
+            Method::PATCH,
+            "/api/devices/page-device-0001",
+            serde_json::json!({"notes": "  Small scratch on the back  "}),
+            Some(&cookies),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(noted.status(), StatusCode::OK);
+    let noted_body = json_body(noted).await;
+    assert_eq!(noted_body["notes"], "Small scratch on the back");
+    assert_eq!(noted_body["status"], "sold", "notes never touch the status");
+    assert_eq!(noted_body["current_cost"], "0.00");
+    let audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_events
+         WHERE action = 'device.notes_update' AND entity_id = 'page-device-0001'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("notes audit");
+    assert_eq!(audit_count, 1);
+    let unknown_field = send(
+        router.clone(),
+        json_request(
+            Method::PATCH,
+            "/api/devices/page-device-0001",
+            serde_json::json!({"status": "available"}),
+            Some(&cookies),
+            true,
+        ),
+    )
+    .await;
+    assert!(unknown_field.status().is_client_error());
 
     let invalid_response =
         get_authed(router.clone(), "/api/devices/page?limit=101", &cookies).await;
@@ -158,4 +199,16 @@ async fn device_pages_batch_related_rows_and_preserve_role_redaction() {
     .await;
     assert!(cashier_page["items"][0]["acquisition_cost"].is_null());
     assert!(cashier_page["items"][0]["current_cost"].is_null());
+    let cashier_note = send(
+        router.clone(),
+        json_request(
+            Method::PATCH,
+            "/api/devices/page-device-0001",
+            serde_json::json!({"notes": "Cashier note"}),
+            Some(&cashier_cookies),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(cashier_note.status(), StatusCode::FORBIDDEN);
 }

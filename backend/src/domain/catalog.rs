@@ -190,6 +190,13 @@ pub struct CatalogCategoryWrite {
     pub name: String,
 }
 
+/// Rename a category. Categories are labels only, so a rename never touches
+/// products or history.
+#[derive(Debug, Deserialize)]
+pub struct CatalogCategoryPatch {
+    pub name: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct CatalogBaseUnit {
     pub id: String,
@@ -204,9 +211,14 @@ pub struct CatalogBaseUnitCreate {
     pub symbol: String,
 }
 
+/// Partial unit change: a missing field keeps its value. Name and symbol
+/// change only while no item uses the unit, so recorded quantities keep
+/// their meaning.
 #[derive(Debug, Deserialize)]
 pub struct CatalogBaseUnitPatch {
-    pub is_active: bool,
+    pub name: Option<String>,
+    pub symbol: Option<String>,
+    pub is_active: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -244,6 +256,26 @@ pub struct VariantWrite {
     pub is_active: Option<bool>,
 }
 
+/// Partial item change: a missing field keeps its current value, so a patch
+/// never clears a barcode or turns an item back on by omission. Send `null`
+/// to clear a nullable field.
+#[derive(Debug, Default, Deserialize)]
+pub struct VariantPatch {
+    pub sku: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable")]
+    pub barcode: Option<Option<String>>,
+    pub name: Option<String>,
+    pub tracking_mode: Option<String>,
+    pub condition_default: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable")]
+    pub required_identifier_kind: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable")]
+    pub base_unit_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable")]
+    pub trim_id: Option<Option<String>>,
+    pub is_active: Option<bool>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct VariantBaseUnitWrite {
     pub base_unit_id: Option<String>,
@@ -261,6 +293,13 @@ pub struct Service {
 #[derive(Debug, Deserialize)]
 pub struct ServiceWrite {
     pub name: String,
+    pub notes: Option<String>,
+}
+
+/// Partial service change: a missing field keeps its current value.
+#[derive(Debug, Default, Deserialize)]
+pub struct ServicePatch {
+    pub name: Option<String>,
     pub notes: Option<String>,
     pub is_active: Option<bool>,
 }
@@ -501,6 +540,24 @@ pub async fn create_category(
     get_category(pool, &id).await
 }
 
+pub async fn update_category(
+    pool: &PgPool,
+    id: &str,
+    patch: CatalogCategoryPatch,
+) -> Result<CatalogCategory, AppError> {
+    require_name(&patch.name, "category name")?;
+    let result =
+        sqlx::query("UPDATE catalog_categories SET name = $2, updated_at = now() WHERE id = $1")
+            .bind(id)
+            .bind(patch.name.trim())
+            .execute(pool)
+            .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::not_found("Category not found."));
+    }
+    get_category(pool, id).await
+}
+
 async fn get_category(pool: &PgPool, id: &str) -> Result<CatalogCategory, AppError> {
     let row = sqlx::query("SELECT id, name, is_active FROM catalog_categories WHERE id = $1")
         .bind(id)
@@ -568,29 +625,52 @@ pub async fn update_base_unit(
     id: &str,
     write: CatalogBaseUnitPatch,
 ) -> Result<CatalogBaseUnit, AppError> {
-    if !write.is_active {
+    if let Some(name) = write.name.as_deref() {
+        require_base_unit_value(name, "unit name", 80)?;
+    }
+    if let Some(symbol) = write.symbol.as_deref() {
+        require_base_unit_value(symbol, "unit symbol", 20)?;
+    }
+    let current = get_base_unit(pool, id).await?;
+    let renames = write
+        .name
+        .as_deref()
+        .is_some_and(|name| name.trim() != current.name)
+        || write
+            .symbol
+            .as_deref()
+            .is_some_and(|symbol| symbol.trim() != current.symbol);
+    let turns_off = write.is_active == Some(false) && current.is_active;
+    if renames || turns_off {
         let referenced = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (SELECT 1 FROM variants WHERE base_unit_id = $1)",
         )
         .bind(id)
         .fetch_one(pool)
         .await?;
-        if referenced {
+        if referenced && turns_off {
             return Err(AppError::conflict(
                 "A unit that items use cannot be turned off.",
             ));
         }
+        if referenced && renames {
+            return Err(AppError::conflict(
+                "A unit that items use cannot be renamed. Add a new unit instead.",
+            ));
+        }
     }
-    let result = sqlx::query(
-        "UPDATE catalog_base_units SET is_active = $2, updated_at = now() WHERE id = $1",
+    sqlx::query(
+        "UPDATE catalog_base_units
+         SET name = COALESCE($2, name), symbol = COALESCE($3, symbol),
+             is_active = COALESCE($4, is_active), updated_at = now()
+         WHERE id = $1",
     )
     .bind(id)
+    .bind(write.name.as_deref().map(str::trim))
+    .bind(write.symbol.as_deref().map(str::trim))
     .bind(write.is_active)
     .execute(pool)
     .await?;
-    if result.rows_affected() == 0 {
-        return Err(AppError::not_found("Unit not found."));
-    }
     get_base_unit(pool, id).await
 }
 
@@ -747,8 +827,9 @@ pub async fn get_variant_by_barcode(pool: &PgPool, barcode: &str) -> Result<Vari
 pub async fn update_variant(
     pool: &PgPool,
     id: &str,
-    write: VariantWrite,
+    patch: VariantPatch,
 ) -> Result<Variant, AppError> {
+    let write = merge_variant_patch(get_variant(pool, id).await?, patch);
     let (tracking_mode, required_kind) = validate_variant(&write)?;
     let current = sqlx::query("SELECT tracking_mode, base_unit_id FROM variants WHERE id = $1")
         .bind(id)
@@ -830,6 +911,31 @@ pub async fn update_variant(
         return Err(AppError::not_found("Item not found."));
     }
     get_variant(pool, id).await
+}
+
+/// Fill every field the patch leaves out from the stored item. A missing
+/// identifier kind keeps the stored one only while the tracking mode stays
+/// the same; switching mode without one falls back to the mode's default.
+fn merge_variant_patch(current: Variant, patch: VariantPatch) -> VariantWrite {
+    let tracking_mode = patch
+        .tracking_mode
+        .unwrap_or_else(|| current.tracking_mode.clone());
+    let required_identifier_kind = match patch.required_identifier_kind {
+        Some(kind) => kind,
+        None if tracking_mode == current.tracking_mode => current.required_identifier_kind,
+        None => None,
+    };
+    VariantWrite {
+        sku: patch.sku.unwrap_or(current.sku),
+        barcode: patch.barcode.unwrap_or(current.barcode),
+        name: patch.name.unwrap_or(current.name),
+        tracking_mode,
+        condition_default: patch.condition_default.unwrap_or(current.condition_default),
+        required_identifier_kind,
+        base_unit_id: patch.base_unit_id,
+        trim_id: patch.trim_id,
+        is_active: Some(patch.is_active.unwrap_or(current.is_active)),
+    }
 }
 
 pub async fn assign_variant_base_unit(
@@ -958,16 +1064,21 @@ pub async fn get_service(pool: &PgPool, id: &str) -> Result<Service, AppError> {
 pub async fn update_service(
     pool: &PgPool,
     id: &str,
-    write: ServiceWrite,
+    patch: ServicePatch,
 ) -> Result<Service, AppError> {
-    require_name(&write.name, "name")?;
+    if let Some(name) = patch.name.as_deref() {
+        require_name(name, "name")?;
+    }
     let result = sqlx::query(
-        "UPDATE services SET name = $2, notes = $3, is_active = $4, updated_at = now() WHERE id = $1",
+        "UPDATE services
+         SET name = COALESCE($2, name), notes = COALESCE($3, notes),
+             is_active = COALESCE($4, is_active), updated_at = now()
+         WHERE id = $1",
     )
     .bind(id)
-    .bind(write.name.trim())
-    .bind(write.notes.as_deref().unwrap_or(""))
-    .bind(write.is_active.unwrap_or(true))
+    .bind(patch.name.as_deref().map(str::trim))
+    .bind(patch.notes.as_deref())
+    .bind(patch.is_active)
     .execute(pool)
     .await?;
     if result.rows_affected() == 0 {
@@ -1217,7 +1328,63 @@ fn map_service(row: sqlx::postgres::PgRow) -> Result<Service, AppError> {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_barcode;
+    use super::{Variant, VariantPatch, merge_variant_patch, normalize_barcode};
+
+    fn stored_variant() -> Variant {
+        Variant {
+            id: "v1".into(),
+            product_id: "p1".into(),
+            trim_id: Some("t1".into()),
+            trim_name: Some("Trim".into()),
+            sku: "SKU-1".into(),
+            barcode: Some("0012".into()),
+            name: "Stored".into(),
+            tracking_mode: "serialized".into(),
+            condition_default: "used".into(),
+            required_identifier_kind: Some("serial".into()),
+            base_unit_id: None,
+            base_unit_name: None,
+            base_unit_symbol: None,
+            base_selling_price: None,
+            is_active: false,
+        }
+    }
+
+    #[test]
+    fn variant_patch_keeps_every_missing_field() {
+        let patch: VariantPatch = serde_json::from_value(serde_json::json!({"name": "Renamed"}))
+            .expect("name-only patch");
+        let write = merge_variant_patch(stored_variant(), patch);
+        assert_eq!(write.name, "Renamed");
+        assert_eq!(write.sku, "SKU-1");
+        assert_eq!(write.barcode.as_deref(), Some("0012"));
+        assert_eq!(write.condition_default, "used");
+        assert_eq!(write.required_identifier_kind.as_deref(), Some("serial"));
+        assert_eq!(write.is_active, Some(false), "omission never reactivates");
+        assert_eq!(write.base_unit_id, None, "unit untouched");
+        assert_eq!(write.trim_id, None, "trim untouched");
+    }
+
+    #[test]
+    fn variant_patch_null_clears_only_the_named_field() {
+        let patch: VariantPatch =
+            serde_json::from_value(serde_json::json!({"barcode": null, "is_active": true}))
+                .expect("clearing patch");
+        let write = merge_variant_patch(stored_variant(), patch);
+        assert_eq!(write.barcode, None);
+        assert_eq!(write.is_active, Some(true));
+        assert_eq!(write.required_identifier_kind.as_deref(), Some("serial"));
+    }
+
+    #[test]
+    fn variant_patch_mode_change_drops_the_old_identifier_kind() {
+        let patch: VariantPatch =
+            serde_json::from_value(serde_json::json!({"tracking_mode": "quantity"}))
+                .expect("mode patch");
+        let write = merge_variant_patch(stored_variant(), patch);
+        assert_eq!(write.tracking_mode, "quantity");
+        assert_eq!(write.required_identifier_kind, None);
+    }
 
     #[test]
     fn barcode_normalization_preserves_leading_zeroes() {

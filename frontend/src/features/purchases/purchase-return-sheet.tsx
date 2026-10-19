@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent } from "react"
 import { DeliveryReturn01Icon, Invoice01Icon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -10,8 +9,7 @@ import {
   blockRetainedPosting,
   useRetainedPostingGuard,
 } from "@/components/command-palette/retained-posting-guard"
-import { FormSheet } from "@/components/form-sheet"
-import { IconTile } from "@/components/icon-tile"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"
 import { ErrorAlert } from "@/components/query-state"
@@ -64,7 +62,7 @@ import {
   remainingPurchaseAccessories,
   remainingPurchaseDevices,
 } from "@/lib/purchase-return"
-import { utcToQatarWall } from "@/lib/qatar"
+import { qatarToday } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { selectedPurchaseReturnTotal } from "@/lib/return-preview"
 import {
@@ -114,7 +112,7 @@ export function SupplierReturnSheet({
     queryFn: fetchOpenPeriods,
   })
   // A supplier return posts at today's Qatar date; the date row says so.
-  const [today] = useState(() => utcToQatarWall(new Date()).slice(0, 10))
+  const [today] = useState(qatarToday)
   const transactionDate = useTransactionDate(periodId, {})
   const attemptedCommand = useRef<{
     idempotency_key: string
@@ -228,14 +226,37 @@ export function SupplierReturnSheet({
   })
 
   const postingLocked = mutation.isPending || uncertain
-  const { markTouched: markPeriodTouched, isDefault: periodIsDefault } =
-    useDefaultPeriod({
-      periods: periods.data,
-      effectiveDate: today,
-      value: periodId,
-      onChange: setPeriodId,
-      locked: postingLocked,
-    })
+  const {
+    markTouched: markPeriodTouched,
+    reset: resetPeriod,
+    isDefault: periodIsDefault,
+  } = useDefaultPeriod({
+    periods: periods.data,
+    effectiveDate: today,
+    value: periodId,
+    onChange: setPeriodId,
+    locked: postingLocked,
+  })
+  // The preselected purchase and automatic period are not edits. A save
+  // that is pending or unconfirmed is held by the close guard instead.
+  const dirty = Boolean(
+    !postingLocked &&
+    (originalId !== initialOriginalId ||
+      selectedDevices.length > 0 ||
+      Object.values(accQty).some((quantity) => quantity.trim()) ||
+      JSON.stringify(settlement) !== JSON.stringify(EMPTY_SETTLEMENT) ||
+      (periodId && !periodIsDefault))
+  )
+  const discardDraft = () => {
+    setPeriodId("")
+    resetPeriod()
+    setOriginalId(initialOriginalId)
+    setSelectedDevices([])
+    setAccQty({})
+    setSettlement(EMPTY_SETTLEMENT)
+    setSubmitted(false)
+    mutation.reset()
+  }
 
   const tenderTotal = settlementsDraftTotal(settlement, true)
   const selectedAccessoryCount = remaining.filter((line) =>
@@ -667,7 +688,8 @@ export function SupplierReturnSheet({
   )
 
   return (
-    <FormSheet
+    <RecordAddSheet
+      icon={DeliveryReturn01Icon}
       open={open}
       onOpenChange={(next) => {
         // A save that is pending or unconfirmed keeps the sheet open.
@@ -676,29 +698,17 @@ export function SupplierReturnSheet({
       }}
       title="Supplier return"
       description="Stock going back"
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="sm" className="size-8">
-          <HugeiconsIcon
-            icon={DeliveryReturn01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      size="profile"
-      contentSizing="fill"
       keepMounted
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
+      dirty={dirty}
+      onDiscard={discardDraft}
       pending={mutation.isPending}
       form={{ onSubmit: submitReturn, noValidate: true }}
       footer={
-        <div className="flex w-full min-w-0 items-center justify-between gap-3">
-          <span className="min-w-0 truncate text-sm text-muted-foreground">
-            Total {returnTotal ? <MoneyText value={returnTotal} /> : "—"}
-          </span>
+        <RecordAddFooter
+          summary={
+            <>Total {returnTotal ? <MoneyText value={returnTotal} /> : "—"}</>
+          }
+        >
           <Button type="submit" disabled={mutation.isPending}>
             {mutation.isPending ? (
               <>
@@ -711,10 +721,10 @@ export function SupplierReturnSheet({
               "Save return"
             )}
           </Button>
-        </div>
+        </RecordAddFooter>
       }
     >
       {formBody}
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

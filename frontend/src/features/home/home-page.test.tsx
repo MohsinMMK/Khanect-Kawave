@@ -85,6 +85,8 @@ const zeroSummary = {
   sales_total: "0.00",
   transactions: 0,
   available_devices: 0,
+  catalog_empty: false,
+  parties_empty: false,
 }
 
 function renderHome() {
@@ -118,6 +120,8 @@ describe("HomePage", () => {
             sales_total: "2840.00",
             transactions: 18,
             available_devices: 126,
+            catalog_empty: false,
+            parties_empty: false,
           })
         }
         if (url.includes("/api/operational-alerts")) {
@@ -226,9 +230,12 @@ describe("HomePage", () => {
           }
           if (url.includes("/api/periods")) return json([])
           if (url.includes("/api/cash-sessions")) return json([])
-          if (url.includes("/api/products")) return json([])
-          if (url.includes("/api/parties")) return json([])
-          if (url.includes("/api/home-summary")) return json(zeroSummary)
+          if (url.includes("/api/home-summary"))
+            return json({
+              ...zeroSummary,
+              catalog_empty: true,
+              parties_empty: true,
+            })
           if (url.includes("/api/operational-alerts")) return json([])
           return json({ error: { code: "not_found", message: url } }, 404)
         })

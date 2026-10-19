@@ -17,6 +17,29 @@ export function blankLine(): DraftLine {
   }
 }
 
+/** The order form's editable values. */
+export type OrderDraft = {
+  supplierId: string
+  supplierReference: string
+  memo: string
+  lines: DraftLine[]
+}
+
+/** Compares two drafts by what saving would send, ignoring row keys. */
+export function orderDraftSignature(draft: OrderDraft) {
+  return JSON.stringify([
+    draft.supplierId,
+    draft.supplierReference.trim(),
+    draft.memo.trim(),
+    draft.lines.map((line) => [
+      line.variant_id,
+      line.quantity.trim(),
+      line.unit_cost.trim(),
+      line.pack_version_id ?? "",
+    ]),
+  ])
+}
+
 export function lineAmount(line: DraftLine) {
   const money = parseStaffMoney(line.unit_cost)
   if (!money || !quantityPositive(line.quantity)) return null

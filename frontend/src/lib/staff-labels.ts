@@ -78,8 +78,8 @@ export function formatIdentifier(item: {
   manufacturer_scope?: string | null
 }): string {
   const kind = staffLabel(item.identifier_type)
-  const scope = item.manufacturer_scope ? ` (${item.manufacturer_scope})` : ""
-  return `${kind} ${item.value}${scope}`
+  const scope = item.manufacturer_scope?.trim()
+  return `${kind} ${item.value}${scope ? ` (${scope})` : ""}`
 }
 
 export function deviceIdentityLabel(device: {

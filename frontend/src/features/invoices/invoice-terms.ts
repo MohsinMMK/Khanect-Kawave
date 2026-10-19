@@ -1,7 +1,6 @@
 import type { DocumentBalances } from "@/lib/document-balances"
 import type { PaymentState } from "@/lib/document-status"
 import { moneyAtLeast, moneyEqual, sumMoney } from "@/lib/money"
-import { QATAR_ZONE } from "@/lib/qatar"
 import type { RenderDocument } from "@/lib/render-document"
 
 const SHORT_MONTHS = [
@@ -29,16 +28,6 @@ export function formatDueDate(value: string | null | undefined): string | null {
   const day = Number(match[3])
   if (!month || day < 1 || day > 31) return null
   return `${day} ${month} ${match[1]}`
-}
-
-/** Today's calendar date in Asia/Qatar as YYYY-MM-DD. */
-export function qatarToday(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: QATAR_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now)
 }
 
 /**

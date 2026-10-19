@@ -1,4 +1,3 @@
-import type { StatusTone } from "@/components/register-cells"
 import { sumMoney } from "@/lib/money"
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
 import { staffLabel } from "@/lib/staff-labels"
@@ -69,26 +68,6 @@ export function purchaseView(search: PurchasesSearch): PurchaseView {
 /* Shared bill words                                                         */
 /* ------------------------------------------------------------------------ */
 
-export function qatarDay(value: string) {
-  if (!Number.isFinite(Date.parse(value))) return ""
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Qatar",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(value))
-}
-
-export function formatQatarShortDay(value: string | null) {
-  if (!value || !Number.isFinite(Date.parse(value))) return "—"
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Qatar",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(value))
-}
-
 export function partyName(
   document: Pick<DocumentListRow, "party_id"> & { party_name?: string | null },
   parties: Party[]
@@ -109,13 +88,6 @@ export function billTypeLabel(docType: string) {
 
 export function isPurchaseBill(docType: string) {
   return docType === "supplier_purchase" || docType === "customer_purchase"
-}
-
-export function billStatusTone(status: string): StatusTone {
-  if (status === "posted") return "success"
-  if (status === "reversed" || status === "voided" || status === "void")
-    return "destructive"
-  return "muted"
 }
 
 export function documentTotal(

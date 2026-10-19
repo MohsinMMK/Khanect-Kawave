@@ -1,48 +1,54 @@
 import { useState } from "react"
 import { Folder01Icon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
-import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
+import { RecordAddSheet } from "@/components/record-add-sheet"
 import {
   RecordFieldRow,
   RecordFieldSection,
   RecordSections,
 } from "@/components/record-profile"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { createCatalogCategory } from "@/lib/api"
+import { createCatalogCategory, updateCatalogCategory } from "@/lib/api"
 import type { CatalogCategory } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 /**
  * Add category as a record sheet, like Add brand: one Name row, Save
  * category in the footer band, and the name's error only after the first
- * save. Categories have no profile, so a saved one closes the sheet.
+ * save. With `category` the same sheet renames it. Categories have no
+ * profile, so a saved one closes the sheet.
  */
 export function CatalogCategorySheet({
   open,
   onOpenChange,
-  onCreated,
+  category,
+  onSaved,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onCreated: (category: CatalogCategory) => Promise<void>
+  /** The category to rename; a new one when left out. */
+  category?: CatalogCategory
+  onSaved: (category: CatalogCategory) => Promise<void>
 }) {
-  const [name, setName] = useState("")
+  const savedName = category?.name ?? ""
+  const [name, setName] = useState(savedName)
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const nameProblem =
     submitted && !name.trim() ? "Enter the category name." : null
   const create = useMutation({
-    mutationFn: () => createCatalogCategory({ name: name.trim() }),
-    onSuccess: async (category) => {
+    mutationFn: () =>
+      category
+        ? updateCatalogCategory(category.id, { name: name.trim() })
+        : createCatalogCategory({ name: name.trim() }),
+    onSuccess: async (saved) => {
       toast.success("Category saved.")
-      await onCreated(category)
+      await onSaved(saved)
       reset()
       onOpenChange(false)
     },
@@ -50,30 +56,18 @@ export function CatalogCategorySheet({
   })
 
   function reset() {
-    setName("")
+    setName(savedName)
     setSubmitted(false)
     setError(null)
   }
 
   return (
-    <FormSheet
+    <RecordAddSheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Add category"
-      headerLayout="record"
-      titleLeading={
-        <Avatar>
-          <AvatarFallback>
-            <HugeiconsIcon icon={Folder01Icon} aria-hidden="true" />
-          </AvatarFallback>
-        </Avatar>
-      }
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
-      dirty={Boolean(name.trim())}
+      title={category ? "Rename category" : "Add category"}
+      icon={Folder01Icon}
+      dirty={name.trim() !== savedName}
       pending={create.isPending}
       onDiscard={reset}
       form={{
@@ -82,7 +76,8 @@ export function CatalogCategorySheet({
           event.preventDefault()
           setSubmitted(true)
           setError(null)
-          if (name.trim() && !create.isPending) create.mutate()
+          if (category && name.trim() === savedName) onOpenChange(false)
+          else if (name.trim() && !create.isPending) create.mutate()
         },
       }}
       footer={
@@ -126,6 +121,6 @@ export function CatalogCategorySheet({
           </Alert>
         ) : null}
       </RecordSections>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

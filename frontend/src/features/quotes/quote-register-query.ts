@@ -1,19 +1,9 @@
-import { useMemo } from "react"
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useQuery,
-} from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 
 import { fetchSalesWorkPage, fetchSalesWorkSummary } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
-import { uniqueRows } from "@/lib/register-state"
-import type {
-  SalesWorkKind,
-  SalesWorkPage,
-  SalesWorkSort,
-  SalesWorkStage,
-} from "@/lib/types"
+import { useRegisterPages } from "@/lib/register-state"
+import type { SalesWorkKind, SalesWorkSort, SalesWorkStage } from "@/lib/types"
 
 /** One server query behind a quote register view. */
 export type QuoteRegisterQuery = {
@@ -25,48 +15,28 @@ export type QuoteRegisterQuery = {
   limit: number
 }
 
-export const QUOTE_PAGE_SIZE = 50
-
 /**
  * Pages of the quote register for one query, in the chosen server order.
- * Views that show the same query share the cache entry (List, Cards). A new
- * sort, filter or search keeps the current rows on screen until its own rows
- * arrive.
+ * Views that show the same query share the cache entry (List, Cards).
  */
 export function useQuotePages(query: QuoteRegisterQuery) {
-  const pages = useInfiniteQuery({
+  return useRegisterPages({
     queryKey: keys.salesWorkPages(
       JSON.stringify({ register: "quotes", ...query })
     ),
-    placeholderData: keepPreviousData,
-    initialPageParam: 0,
-    getNextPageParam: (lastPage: SalesWorkPage, all: SalesWorkPage[]) =>
-      lastPage.has_more
-        ? all.reduce((count, page) => count + page.items.length, 0)
-        : undefined,
-    queryFn: ({ pageParam, signal }) =>
+    fetchPage: (offset, signal) =>
       fetchSalesWorkPage(
         {
           search: query.settledSearch || undefined,
           kind: query.kind,
           stage: query.stage,
           sort: query.sort,
-          offset: pageParam,
+          offset,
           limit: query.limit,
         },
         signal
-      ),
+      ).then((page) => ({ ...page, rows: page.items })),
   })
-  const rows = useMemo(
-    () => uniqueRows(pages.data?.pages.flatMap((page) => page.items) ?? []),
-    [pages.data]
-  )
-  // Load more belongs to the query on screen, not the one being replaced.
-  return {
-    pages,
-    rows,
-    hasMore: Boolean(pages.hasNextPage) && !pages.isPlaceholderData,
-  }
 }
 
 /** Server counts and totals per stage for the register's search and type. */

@@ -44,6 +44,7 @@ import {
 import {
   ACTION_PICKER_WORDS,
   type SheetLayoutChoice,
+  useRecordAddMode,
 } from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
 import { StatusDot } from "@/components/register-cells"
@@ -72,12 +73,8 @@ import { formatQatar } from "@/lib/qatar"
 import { keys } from "@/lib/query-keys"
 import type { PurchaseOrder, PurchaseOrderSummary } from "@/lib/types"
 
-import {
-  orderStatusLabel,
-  orderStatusTone,
-  receivingLabel,
-  receivingTone,
-} from "./purchase-order-search"
+import { orderStatusLabel, receivingLabel } from "./purchase-order-search"
+import { statusTone } from "@/lib/status-tones"
 
 type OrderSection = "details" | "items" | "history"
 
@@ -158,12 +155,9 @@ export function PurchaseOrderSheet({
   /** The full page's Back; closes the order when left out. */
   onBack?: () => void
 }) {
-  const open = Boolean(orderId)
   const page = presentation === "page"
   // A closing sheet keeps the order it showed until it has slid away.
-  const [shownId, setShownId] = useState(orderId)
-  if (orderId && orderId !== shownId) setShownId(orderId)
-  const viewId = orderId ?? shownId
+  const { open, viewId } = useRecordAddMode({ recordId: orderId })
   const detail = useQuery({
     queryKey: keys.purchaseOrder(viewId ?? ""),
     queryFn: () => fetchPurchaseOrder(viewId ?? ""),
@@ -496,13 +490,13 @@ function OrderDetails({ order }: { order: PurchaseOrder }) {
           </Link>
         </RecordRow>
         <RecordRow icon={UserCircleIcon} label="Status">
-          <StatusDot tone={orderStatusTone(order.status)}>
+          <StatusDot tone={statusTone("order", order.status)}>
             {orderStatusLabel(order.status)}
           </StatusDot>
         </RecordRow>
         {order.status === "confirmed" || order.receipts.length > 0 ? (
           <RecordRow icon={PackageReceive01Icon} label="Receiving">
-            <StatusDot tone={receivingTone(order.receipt_status)}>
+            <StatusDot tone={statusTone("receiving", order.receipt_status)}>
               {receivingLabel(order.receipt_status)}
             </StatusDot>
           </RecordRow>

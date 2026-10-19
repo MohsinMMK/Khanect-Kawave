@@ -85,6 +85,10 @@ function devicePage(items: unknown[], nextCursor: string | null = null) {
 const device = {
   id: "dev-1",
   variant_id: "var-1",
+  product_name: "iPhone 15",
+  product_brand: "Apple",
+  variant_name: "128GB Black",
+  sku: "IP15-128-BLK",
   condition_at_acquisition: "new",
   status: "available",
   acquisition_cost: "100.00",
@@ -525,6 +529,12 @@ describe("DevicesWorkspace", () => {
           url.includes("/api/devices/page") && url.includes("variant_id=var-1")
       )
     ).toBe(true)
+    // The rows carry their catalog names; the register loads no catalog.
+    expect(
+      fetchCalls.some(
+        (url) => url.includes("/api/products") || url.includes("/api/variants")
+      )
+    ).toBe(false)
     await user.click(
       await screen.findByRole("button", {
         name: "Clear item filter: Apple iPhone 15 128GB Black",
@@ -692,10 +702,15 @@ describe("DevicesWorkspace", () => {
         name: "Correct IMEI or serial number",
       })
     )
+    // The sheet opens on the current number, ready to fix.
+    expect(await screen.findByLabelText("New value")).toHaveValue(
+      "111111111111111"
+    )
     await user.click(await screen.findByLabelText("IMEI or serial number"))
     await user.click(
       await screen.findByRole("option", { name: /IMEI 111111111111111/ })
     )
+    await user.clear(screen.getByLabelText("New value"))
     await user.type(screen.getByLabelText("New value"), "999999999999999")
     await user.type(screen.getByLabelText("Reason"), "typo")
     await user.click(screen.getByRole("button", { name: "Save correction" }))
@@ -705,6 +720,49 @@ describe("DevicesWorkspace", () => {
       new_value: "999999999999999",
     })
     expect(JSON.stringify(posted[0])).not.toContain("111111111111111")
+
+    // Opening it again starts from the current value, not the last draft.
+    await user.click(
+      await screen.findByRole("button", { name: "More device actions" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: "Correct IMEI or serial number",
+      })
+    )
+    expect(await screen.findByLabelText("New value")).toHaveValue(
+      "111111111111111"
+    )
+    expect(screen.getByLabelText("Reason")).toHaveValue("")
+  })
+
+  it("lets an owner add a device note, saved through the device PATCH", async () => {
+    auth.role = "owner"
+    const patched: unknown[] = []
+    let current = device
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = String(input)
+        if (url.includes("/api/devices/dev-1") && init?.method === "PATCH") {
+          const body =
+            typeof init.body === "string" ? JSON.parse(init.body) : {}
+          patched.push(body)
+          current = { ...device, notes: body.notes }
+          return json(current)
+        }
+        if (url.includes("/api/devices/dev-1")) return json(current)
+        if (url.includes("/api/periods")) return json([])
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderPage(<DevicePage deviceId="dev-1" />)
+    await user.click(await screen.findByRole("button", { name: "Add a note" }))
+    await user.type(screen.getByRole("textbox", { name: "Notes" }), "Box kept")
+    await user.click(screen.getByRole("button", { name: "Save notes" }))
+    await waitFor(() => expect(patched).toEqual([{ notes: "Box kept" }]))
+    expect(await screen.findByText("Box kept")).toBeInTheDocument()
   })
 
   it("keeps the write-off idempotency key after a failed post", async () => {
@@ -757,11 +815,13 @@ describe("DevicesWorkspace", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Write off" }))
     await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /Open month/ }))
+    await user.type(screen.getByLabelText("Note (optional)"), "Water damage")
     await user.click(screen.getByRole("button", { name: "Write off" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("Till closed")
     await user.click(screen.getByRole("button", { name: "Write off" }))
     await waitFor(() => expect(posted).toHaveLength(2))
     expect(posted[0]?.idempotency_key).toBe(posted[1]?.idempotency_key)
     expect(posted[0]?.period_id).toBe("per-1")
+    expect(posted[1]).toMatchObject({ memo: "Water damage" })
   })
 })

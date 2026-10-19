@@ -38,7 +38,7 @@ import { useAuth } from "@/lib/auth"
 import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
-import type { Brand, Product, Variant } from "@/lib/types"
+import type { Brand, CatalogCategory, Product, Variant } from "@/lib/types"
 
 import { type AddItemRequest } from "./add-item-model"
 import { CatalogBaseUnitsSheet } from "./catalog-base-units-sheet"
@@ -51,6 +51,7 @@ import { brandTemplate } from "./catalog-brand-model"
 import { CatalogImportSheet } from "./catalog-import-sheet"
 import { CatalogLabelPrint } from "./catalog-label-print"
 import { CatalogPricingSheet } from "./catalog-pricing-sheet"
+import { CatalogServiceSheet } from "./catalog-service-sheet"
 import {
   CatalogProductSheet,
   PRODUCT_LAYOUT_STORAGE_KEY,
@@ -87,7 +88,6 @@ import {
 import type { CatalogFilters, CatalogRecords } from "./catalog-search"
 import { CatalogToolbar } from "./catalog-toolbar"
 import { CATALOG_VIEWS, type CatalogTab } from "./catalog-views"
-import { variantWrite } from "./catalog-utils"
 import {
   CatalogItemSheet,
   ITEM_LAYOUT_STORAGE_KEY,
@@ -309,6 +309,9 @@ export function CatalogWorkspace({
   const [categorySheetOpen, setCategorySheetOpen] = useState(false)
   // A saved category has no profile; its row stays selected instead.
   const [addedCategoryId, setAddedCategoryId] = useState<string | undefined>()
+  const [renamingCategory, setRenamingCategory] =
+    useState<CatalogCategory | null>(null)
+  const [openServiceId, setOpenServiceId] = useState<string | undefined>()
   const [labelProductId, setLabelProductId] = useState<string | null>(null)
   const [labelVariantId, setLabelVariantId] = useState<string | null>(null)
   // Remounts the label dialog so each opening starts from its own item.
@@ -544,7 +547,7 @@ export function CatalogWorkspace({
   const brandCols = brandColumns((row) => openBrand(row.id))
   const categoryCols = categoryColumns((row) => showCategoryProducts(row.id))
   const itemCols = itemColumns((row) => openItem(row.id))
-  const serviceCols = serviceColumns()
+  const serviceCols = serviceColumns((row) => setOpenServiceId(row.id))
 
   function showCategoryProducts(categoryId: string) {
     changeFilters({ view: undefined, category: categoryId })
@@ -557,7 +560,6 @@ export function CatalogWorkspace({
     try {
       await businessAction(() =>
         updateProduct(product.id, {
-          name: product.name,
           is_active: !product.is_active,
         })
       )
@@ -577,10 +579,7 @@ export function CatalogWorkspace({
     statusChangePending.current = true
     try {
       await businessAction(() =>
-        updateVariant(variant.id, {
-          ...variantWrite(variant),
-          is_active: !variant.is_active,
-        })
+        updateVariant(variant.id, { is_active: !variant.is_active })
       )
       await queryClient.invalidateQueries({ queryKey: keys.variants })
       toast.success(variant.is_active ? "Item archived." : "Item restored.")
@@ -1052,7 +1051,32 @@ export function CatalogWorkspace({
                   caption="Categories"
                   rows={categoryRows}
                   selectedRowId={addedCategoryId}
-                  columns={pick(categoryLayout.shownIds, categoryCols)}
+                  columns={[
+                    ...pick(categoryLayout.shownIds, categoryCols),
+                    ...(canWrite
+                      ? [
+                          {
+                            id: "rename",
+                            header: "Actions",
+                            kind: "actions" as const,
+                            cell: (row: (typeof categoryRows)[number]) => (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Rename ${row.category.name}`}
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  setRenamingCategory(row.category)
+                                }}
+                              >
+                                Rename
+                              </Button>
+                            ),
+                          },
+                        ]
+                      : []),
+                  ]}
                   sort={categoryLayout.sort}
                   columnMenu={categoryLayout.columnMenu}
                   onRowClick={(row) => showCategoryProducts(row.id)}
@@ -1132,6 +1156,8 @@ export function CatalogWorkspace({
                   pinFirstColumn
                   caption="Services"
                   rows={serviceRows}
+                  selectedRowId={openServiceId}
+                  onRowClick={(row) => setOpenServiceId(row.id)}
                   columns={pick(serviceLayout.shownIds, serviceCols)}
                   sort={serviceLayout.sort}
                   columnMenu={serviceLayout.columnMenu}
@@ -1142,6 +1168,16 @@ export function CatalogWorkspace({
           </section>
         </TabsContent>
       </Tabs>
+      <CatalogServiceSheet
+        serviceId={openServiceId}
+        services={services.data ?? []}
+        canWrite={canWrite}
+        onClose={() => setOpenServiceId(undefined)}
+        onManagePricing={() => {
+          setOpenServiceId(undefined)
+          openPricing(null)
+        }}
+      />
       {pageLevel === null ? (
         <>
           {brandSheet}
@@ -1166,7 +1202,7 @@ export function CatalogWorkspace({
           <CatalogCategorySheet
             open={categorySheetOpen}
             onOpenChange={setCategorySheetOpen}
-            onCreated={async (category) => {
+            onSaved={async (category) => {
               await queryClient.invalidateQueries({
                 queryKey: keys.catalogCategories,
               })
@@ -1174,6 +1210,24 @@ export function CatalogWorkspace({
               changeTab("categories")
             }}
           />
+          {renamingCategory ? (
+            <CatalogCategorySheet
+              key={renamingCategory.id}
+              open
+              onOpenChange={(next) => {
+                if (!next) setRenamingCategory(null)
+              }}
+              category={renamingCategory}
+              onSaved={async () => {
+                await Promise.all([
+                  queryClient.invalidateQueries({
+                    queryKey: keys.catalogCategories,
+                  }),
+                  queryClient.invalidateQueries({ queryKey: keys.products }),
+                ])
+              }}
+            />
+          ) : null}
           <CatalogBaseUnitsSheet
             open={baseUnitsSheetOpen}
             onOpenChange={setBaseUnitsSheetOpen}
@@ -1208,11 +1262,21 @@ export function CatalogWorkspace({
             open={modelFamilyOpen}
             onOpenChange={setModelFamilyOpen}
             canWrite={canWrite}
-            onCommitted={async () => {
+            onCommitted={async ({ brandId, productName }) => {
               await Promise.all([
                 queryClient.invalidateQueries({ queryKey: keys.products }),
                 queryClient.invalidateQueries({ queryKey: keys.variants }),
               ])
+              // Opens the saved model, where Add item is the next step.
+              const saved = queryClient
+                .getQueryData<Product[]>(keys.products)
+                ?.find(
+                  (product) =>
+                    product.brand_id === brandId &&
+                    product.name.toLocaleLowerCase() ===
+                      productName.toLocaleLowerCase()
+                )
+              if (saved) openProduct(saved.id)
             }}
           />
           <CatalogPricingSheet

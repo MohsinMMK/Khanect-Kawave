@@ -1,4 +1,9 @@
 import { useMemo } from "react"
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  type QueryKey,
+} from "@tanstack/react-query"
 
 import type { RecordsTableColumnMenu } from "@/components/records-table"
 import { announceHiddenColumn } from "@/components/records-table-notices"
@@ -12,10 +17,13 @@ import {
 } from "@/lib/register-preferences"
 
 /**
- * Column and sort state shared by the registers on the Customers standard
- * (Inventory, Money and Trade-ins): stored column choices with the
+ * Paging, column and sort state shared by the registers on the Customers
+ * standard: server pages with Load more, stored column choices with the
  * "hidden" undo toast, and sort values kept in the URL.
  */
+
+/** Rows per server page. */
+export const REGISTER_PAGE_SIZE = 50
 
 /**
  * Rows in order, each record once: with offset paging a row that moved
@@ -30,6 +38,48 @@ export function uniquePageRows<R extends { id: string }>(
   pages: readonly { rows: readonly R[] }[] | undefined
 ): R[] {
   return uniqueRows((pages ?? []).flatMap((page) => page.rows))
+}
+
+/** One offset page of a register. */
+export type RegisterPage<R> = { rows: R[]; has_more: boolean; total?: number }
+
+/**
+ * Pages of one register query with Load more. A new sort, filter or search
+ * keeps the current rows on screen until its own rows arrive (unless
+ * `keepRows` is false), so the table never blanks between orders. Each
+ * register keeps its own query key, so the refreshes that reach it today
+ * still do.
+ */
+export function useRegisterPages<R extends { id: string }>({
+  queryKey,
+  enabled = true,
+  keepRows = true,
+  fetchPage,
+}: {
+  queryKey: QueryKey
+  enabled?: boolean
+  keepRows?: boolean
+  fetchPage: (offset: number, signal: AbortSignal) => Promise<RegisterPage<R>>
+}) {
+  const pages = useInfiniteQuery({
+    queryKey,
+    placeholderData: keepRows ? keepPreviousData : undefined,
+    initialPageParam: 0,
+    enabled,
+    getNextPageParam: (lastPage: RegisterPage<R>, all: RegisterPage<R>[]) =>
+      lastPage.has_more
+        ? all.reduce((count, page) => count + page.rows.length, 0)
+        : undefined,
+    queryFn: ({ pageParam, signal }) => fetchPage(pageParam, signal),
+  })
+  const rows = useMemo(() => uniquePageRows(pages.data?.pages), [pages.data])
+  return {
+    pages,
+    rows,
+    total: pages.data?.pages[0]?.total ?? rows.length,
+    // Load more belongs to the query on screen, not the one being replaced.
+    hasMore: Boolean(pages.hasNextPage) && !pages.isPlaceholderData,
+  }
 }
 
 /**
@@ -103,6 +153,15 @@ export function readSort<K extends string>(
       : null
   }
   return (value ? pick(value) : null) ?? pick(fallback)!
+}
+
+/** A valid sort value as `RecordsTable` reads it: its key and direction. */
+export function splitSort<K extends string>(
+  sort: RegisterSort<K>
+): { key: K; direction: SortDirection } {
+  const cut = sort.lastIndexOf("_")
+  const direction = sort.slice(cut + 1) as SortDirection
+  return { key: sort.slice(0, cut) as K, direction }
 }
 
 /** Every `key_asc` / `key_desc` pair, for a route's `validateSearch`. */

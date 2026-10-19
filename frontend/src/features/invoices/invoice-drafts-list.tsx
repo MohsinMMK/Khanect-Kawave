@@ -1,3 +1,4 @@
+import { formatQatar } from "@/lib/qatar"
 import { useEffect, useState } from "react"
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
@@ -36,17 +37,6 @@ import { invoiceDraftLink } from "./invoice-links"
 
 const PAGE_SIZE = 50
 const SEARCH_DEBOUNCE_MS = 250
-
-const updatedFormat = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Asia/Qatar",
-})
-
-function updatedLabel(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? "—" : updatedFormat.format(date)
-}
 
 /**
  * Open invoice drafts, newest save first: search by customer, reference or
@@ -218,7 +208,7 @@ export function InvoiceDraftsList({
                 hideOnMobile: true,
                 cell: (draft) => (
                   <time dateTime={draft.updated_at}>
-                    {updatedLabel(draft.updated_at)}
+                    {formatQatar(draft.updated_at)}
                   </time>
                 ),
               },

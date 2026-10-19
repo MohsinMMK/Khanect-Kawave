@@ -45,12 +45,10 @@ import { cn } from "@/lib/utils"
 import { PaymentStatusDot } from "@/features/sales-documents/document-status-dots"
 import { payableFromRow, type PayableInvoice } from "./invoice-payment"
 import { InvoicePaymentSheet } from "./invoice-payment-sheet"
-import { formatBusinessDate, registerCustomerName } from "./invoice-register"
-import {
-  REGISTER_PAGE_SIZE,
-  useRegisterPages,
-  type RegisterQuery,
-} from "./invoice-register-query"
+import { registerCustomerName } from "./invoice-register"
+import { formatBusinessDate } from "@/lib/qatar"
+import { useInvoicePages, type RegisterQuery } from "./invoice-register-query"
+import { REGISTER_PAGE_SIZE } from "@/lib/register-state"
 import {
   INVOICE_PAYMENT_FILTERS,
   invoiceTableSort,
@@ -314,7 +312,7 @@ function BoardColumn({
   onDragEnd: () => void
   onDrop: () => void
 }) {
-  const { pages, rows, hasMore } = useRegisterPages({
+  const { pages, rows, hasMore } = useInvoicePages({
     ...query,
     payment: [group.value],
     limit: 20,
@@ -430,7 +428,7 @@ export function InvoiceCardsView({
   onOpen,
   empty,
 }: RegisterViewProps & { empty: ReactNode }) {
-  const { pages, rows, hasMore } = useRegisterPages({
+  const { pages, rows, hasMore } = useInvoicePages({
     ...query,
     payment,
     limit: REGISTER_PAGE_SIZE,
@@ -517,7 +515,7 @@ function GroupedSection({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const { pages, rows, hasMore } = useRegisterPages({
+  const { pages, rows, hasMore } = useInvoicePages({
     ...query,
     payment: [group.value],
     limit: 25,
@@ -624,7 +622,7 @@ export function InvoiceShortList({
   selectedId: string | undefined
   onOpen: (row: DocumentSummary) => void
 }) {
-  const { pages, rows } = useRegisterPages({
+  const { pages, rows } = useInvoicePages({
     ...query,
     payment,
     sort,

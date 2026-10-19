@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Invoice01Icon,
   Money01Icon,
+  Note01Icon,
   Store01Icon,
   UserCircleIcon,
 } from "@hugeicons/core-free-icons"
@@ -51,13 +52,14 @@ import type { DocumentView } from "@/lib/types"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 
-import { MoneyTaskFooter, MoneyTaskSheet } from "./money-task-sheet"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 
 export type MoneyFormPayload = TransactionDateInput & {
   period_id: string
   party_id: string
   settlements: ReturnType<typeof buildSettlements>
   allocations: { document_id: string; amount: string }[]
+  memo?: string
   idempotency_key: string
 }
 
@@ -118,6 +120,7 @@ export function MoneyForm({
   const [partyId, setPartyId] = useState(initialPartyId ?? "")
   const [allocDoc, setAllocDoc] = useState("")
   const [allocAmt, setAllocAmt] = useState("")
+  const [memo, setMemo] = useState("")
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
   const [submitted, setSubmitted] = useState(false)
@@ -178,6 +181,7 @@ export function MoneyForm({
     partyId !== (initialPartyId ?? "") ||
     allocDoc ||
     allocAmt ||
+    memo.trim() ||
     JSON.stringify(settlement) !== JSON.stringify(EMPTY_SETTLEMENT)
   )
 
@@ -337,6 +341,7 @@ export function MoneyForm({
                 },
               ]
             : [],
+        ...(memo.trim() ? { memo: memo.trim() } : {}),
         idempotency_key: moneyKey.key,
       }
       command.settlements.forEach(Object.freeze)
@@ -364,6 +369,7 @@ export function MoneyForm({
       setPartyId(initialPartyId ?? "")
       setAllocDoc("")
       setAllocAmt("")
+      setMemo("")
       setSettlement(EMPTY_SETTLEMENT)
       moneyKey.rotate()
       let cacheUpdated = true
@@ -424,6 +430,7 @@ export function MoneyForm({
     setPartyId(initialPartyId ?? "")
     setAllocDoc("")
     setAllocAmt("")
+    setMemo("")
     setSettlement(EMPTY_SETTLEMENT)
     setSubmitted(false)
     setError(null)
@@ -439,7 +446,7 @@ export function MoneyForm({
     .map((party) => ({ value: party.id, label: party.display_name }))
 
   return (
-    <MoneyTaskSheet
+    <RecordAddSheet
       icon={icon}
       title={title}
       open={open}
@@ -452,7 +459,7 @@ export function MoneyForm({
       onDiscard={discardDraft}
       form={{ onSubmit: handleSubmit, noValidate: true }}
       footer={
-        <MoneyTaskFooter summary={footerSummary}>
+        <RecordAddFooter summary={footerSummary}>
           <Button type="submit" disabled={pending}>
             {pending ? (
               <>
@@ -463,7 +470,7 @@ export function MoneyForm({
               submitLabel
             )}
           </Button>
-        </MoneyTaskFooter>
+        </RecordAddFooter>
       }
     >
       <fieldset disabled={locked} className="contents">
@@ -545,6 +552,23 @@ export function MoneyForm({
             {paymentMissing ? (
               <FieldError>Enter a payment above zero.</FieldError>
             ) : null}
+            <RecordFieldRow
+              icon={Note01Icon}
+              label="Note"
+              htmlFor={`${fieldId}-memo`}
+              labelWidth="wide"
+            >
+              <Input
+                id={`${fieldId}-memo`}
+                value={memo}
+                onChange={(event) => {
+                  if (!editsLocked()) setMemo(event.target.value)
+                }}
+                autoComplete="off"
+                maxLength={500}
+                placeholder="Optional"
+              />
+            </RecordFieldRow>
           </RecordFieldSection>
 
           {allowAllocations ? (
@@ -655,6 +679,6 @@ export function MoneyForm({
           </RecordFieldSection>
         </RecordSections>
       </fieldset>
-    </MoneyTaskSheet>
+    </RecordAddSheet>
   )
 }

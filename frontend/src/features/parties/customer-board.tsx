@@ -5,7 +5,7 @@ import {
   Clock01Icon,
 } from "@hugeicons/core-free-icons"
 
-import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { formatBusinessDate } from "@/lib/qatar"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
@@ -118,7 +118,7 @@ function BoardColumn({
             {label}
           </SectionTitle>
         </span>
-        <Badge variant="outline">{total ?? rows.length}</Badge>
+        <Badge variant="outline">{total}</Badge>
       </div>
       <QueryGate
         isPending={pages.isPending}
