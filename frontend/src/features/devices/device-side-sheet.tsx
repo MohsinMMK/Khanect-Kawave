@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   BarCode02Icon,
@@ -24,10 +24,11 @@ import { IconTile } from "@/components/icon-tile"
 import { FormSheet } from "@/components/form-sheet"
 import { MoneyText } from "@/components/money-text"
 import { useNavMemory, useRecordRecent } from "@/components/nav-memory"
-import { ErrorAlert, QueryGate } from "@/components/query-state"
+import { QueryGate } from "@/components/query-state"
+import { RecordPageTabs, StaleRecordAlert } from "@/components/record-page"
+import { useOpenRecordPage } from "@/components/record-page-model"
 import {
   NotAdded,
-  RecordProfileColumns,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -40,8 +41,8 @@ import {
 } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
-  useSheetLayout,
   type SheetLayout,
+  type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { StatusDot } from "@/components/register-cells"
 import { type RegisterViewDefinition } from "@/components/register-view-tabs"
@@ -53,6 +54,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { fetchDevice } from "@/lib/api"
 import { locationLabel } from "@/lib/location-label"
 import { keys } from "@/lib/query-keys"
@@ -64,6 +66,7 @@ import {
   ReleaseHoldDialog,
   WriteOffDialog,
 } from "./device-actions"
+import type { CatalogIdentity } from "./device-identity"
 import { deviceStatusLabel, deviceStatusTone } from "./device-register-search"
 
 type DeviceSection = "details" | "warranty"
@@ -92,9 +95,11 @@ const DEFAULT_DEVICE_ACTIONS: readonly DeviceAction[] = DEVICE_ACTIONS.map(
 
 const ACTIONS_STORAGE_KEY = "kawave.devices.sheet-actions"
 
-const LAYOUT_STORAGE_KEY = "kawave.devices.sheet-layout"
+/** The viewer's Drawer or Full page choice for devices. */
+export const DEVICE_LAYOUT_STORAGE_KEY = "kawave.devices.sheet-layout"
 
-type DeviceDialog = "correct" | "release" | "write-off"
+/** A device dialog the sheet or the full page has open. */
+export type DeviceDialog = "correct" | "release" | "write-off"
 
 function identifierLabels(identifiers: IdentifierView[]) {
   const imeiCount = identifiers.filter(
@@ -126,27 +131,28 @@ async function copyIdentifier(label: string, value: string) {
  * Device profile over the register (`device=<id>`), laid out like the
  * customer sheet: the phone icon and item name in the header with the status
  * after it, then one-tap actions for the owner and accountant (correct an
- * IMEI or serial number, release a returned device for sale). Details hold
- * the IMEI and serial numbers, the item, condition, location and cost;
- * Warranty lists the device's warranties. The header switches between a
- * drawer and a full-width page that keeps the details on the left; phones
- * always get a tall bottom drawer. More pins the device to the sidebar,
- * opens its own page or writes it off.
+ * IMEI or serial number, release a returned device for sale), then the
+ * Details and Warranty tabs. The header can switch to the device's full page
+ * (`/devices/<id>`), which the viewer's choice (`sheetLayout`, read once by
+ * the register) then opens instead of this sheet. More pins the device to
+ * the sidebar, copies its link or writes it off.
  */
 export function DeviceSideSheet({
   deviceId,
   row,
   identify,
   canBooks,
+  sheetLayout,
   onClose,
 }: {
   deviceId: string | undefined
   /** The register row when it is loaded: shows at once, before the fetch. */
   row: DeviceView | undefined
   /** The catalog name and item code of a device ("Unknown item" when missing). */
-  identify: (device: DeviceView) => { name: string; context: string }
+  identify: (device: DeviceView) => CatalogIdentity
   /** Owner and accountant: costs and the correct, release and write-off actions. */
   canBooks: boolean
+  sheetLayout: SheetLayoutChoice
   onClose: () => void
 }) {
   const open = Boolean(deviceId)
@@ -154,34 +160,33 @@ export function DeviceSideSheet({
   const [shownId, setShownId] = useState(deviceId)
   if (deviceId && deviceId !== shownId) setShownId(deviceId)
   const viewId = deviceId ?? shownId
-  const sheetLayout = useSheetLayout(LAYOUT_STORAGE_KEY)
-  const fullPage = sheetLayout.fullPage
-  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  // The Full page choice opens the device's own page instead of the sheet.
+  const openPage = sheetLayout.fullPage ? deviceId : undefined
+  useOpenRecordPage(openPage, {
+    leaveRegister: () =>
+      void navigate({
+        from: "/devices/",
+        to: "/devices",
+        search: (previous) => ({ ...previous, device: undefined }),
+        replace: true,
+      }),
+    openPage: (id) =>
+      void navigate({ to: "/devices/$deviceId", params: { deviceId: id } }),
+  })
   const [dialog, setDialog] = useState<DeviceDialog | null>(null)
   const device = useQuery({
     queryKey: keys.device(viewId ?? ""),
     queryFn: () => fetchDevice(viewId ?? ""),
-    enabled: open && Boolean(viewId),
+    enabled: open && Boolean(viewId) && !openPage,
   })
   const shown: DeviceView | undefined =
     device.data ?? (row?.id === viewId ? row : undefined)
   const identity = shown ? identify(shown) : null
 
-  async function refreshDevice() {
-    if (!viewId) return
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: keys.device(viewId) }),
-      queryClient.invalidateQueries({ queryKey: keys.devices("pages") }),
-    ])
-  }
-
-  function closeDialog(next: boolean) {
-    if (!next) setDialog(null)
-  }
-
   return (
     <FormSheet
-      open={open}
+      open={open && !openPage}
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
@@ -197,22 +202,19 @@ export function DeviceSideSheet({
         </IconTile>
       }
       description={shown ? deviceStatusLabel(shown.status) : undefined}
+      descriptionFit="yield"
       headerRow={
         shown && canBooks ? (
-          <DeviceActionChips
-            device={shown}
-            onCorrect={() => setDialog("correct")}
-            onRelease={() => setDialog("release")}
-          />
+          <DeviceActionChips device={shown} onOpenDialog={setDialog} />
         ) : undefined
       }
-      size={fullPage ? "full" : "profile"}
+      size="profile"
       contentSizing="fill"
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
       headerActions={
         shown ? (
-          <SheetHeaderActions
+          <DeviceHeaderActions
             device={shown}
             canBooks={canBooks}
             layout={sheetLayout.layout}
@@ -234,75 +236,92 @@ export function DeviceSideSheet({
         >
           {shown ? (
             <div className="flex min-w-0 flex-col gap-4">
-              {/* A failed refresh keeps the last known details, and says so. */}
-              {device.isError ? (
-                <ErrorAlert
-                  error={device.error}
-                  title="Device details may be out of date"
-                  onRetry={() => void device.refetch()}
-                  isRetrying={device.isFetching}
-                  recovery="This device could not be refreshed. Check the connection and try again."
-                />
-              ) : null}
-              <SheetBody
+              <StaleRecordAlert query={device} noun="device" />
+              <DeviceSections
                 key={shown.id}
                 device={shown}
                 sku={identity?.context ?? ""}
                 canBooks={canBooks}
-                fullPage={fullPage}
+                layout="sheet"
               />
             </div>
           ) : null}
         </QueryGate>
       ) : null}
       {shown && canBooks ? (
-        <>
-          <CorrectIdentifierSheet
-            device={shown}
-            open={dialog === "correct"}
-            onOpenChange={closeDialog}
-            onSaved={async () => {
-              void refreshDevice()
-              setDialog(null)
-            }}
-          />
-          <ReleaseHoldDialog
-            device={shown}
-            open={dialog === "release"}
-            onOpenChange={closeDialog}
-            onSaved={async () => {
-              void refreshDevice()
-              setDialog(null)
-            }}
-          />
-          <WriteOffDialog
-            device={shown}
-            open={dialog === "write-off"}
-            onOpenChange={closeDialog}
-            onSaved={async () => {
-              void refreshDevice()
-              setDialog(null)
-            }}
-          />
-        </>
+        <DeviceDialogs
+          device={shown}
+          dialog={dialog}
+          onDialogChange={setDialog}
+        />
       ) : null}
     </FormSheet>
   )
 }
 
 /**
- * The header's second row: correct an IMEI or serial number, and release a
- * device that a customer returned. Release leaves its chip out unless the
- * device is awaiting inspection.
+ * The owner's and accountant's device dialogs (correct an IMEI or serial
+ * number, release for sale, write off), shared by the sheet and the full
+ * page. A saved change refreshes the device and the register.
  */
-function DeviceActionChips({
+export function DeviceDialogs({
   device,
-  onCorrect,
-  onRelease,
+  dialog,
+  onDialogChange,
 }: {
   device: DeviceView
-  onCorrect: () => void
-  onRelease: () => void
+  dialog: DeviceDialog | null
+  onDialogChange: (dialog: DeviceDialog | null) => void
+}) {
+  const queryClient = useQueryClient()
+  function closeDialog(next: boolean) {
+    if (!next) onDialogChange(null)
+  }
+  async function saved() {
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: keys.device(device.id) }),
+      queryClient.invalidateQueries({ queryKey: keys.devices("pages") }),
+    ])
+    onDialogChange(null)
+  }
+  return (
+    <>
+      <CorrectIdentifierSheet
+        device={device}
+        open={dialog === "correct"}
+        onOpenChange={closeDialog}
+        onSaved={saved}
+      />
+      <ReleaseHoldDialog
+        device={device}
+        open={dialog === "release"}
+        onOpenChange={closeDialog}
+        onSaved={saved}
+      />
+      <WriteOffDialog
+        device={device}
+        open={dialog === "write-off"}
+        onOpenChange={closeDialog}
+        onSaved={saved}
+      />
+    </>
+  )
+}
+
+/**
+ * The one-tap actions: correct an IMEI or serial number, and release a
+ * device that a customer returned. Release leaves its chip out unless the
+ * device is awaiting inspection. `rows` lets them wrap in the full page's
+ * left column.
+ */
+export function DeviceActionChips({
+  device,
+  onOpenDialog,
+  rows = false,
+}: {
+  device: DeviceView
+  onOpenDialog: (dialog: DeviceDialog) => void
+  rows?: boolean
 }) {
   function chip(action: DeviceAction): ReactNode {
     switch (action) {
@@ -313,7 +332,7 @@ function DeviceActionChips({
             variant="view-chip"
             size="view-chip"
             aria-label="Correct IMEI or serial number"
-            onClick={onCorrect}
+            onClick={() => onOpenDialog("correct")}
           >
             <ActionChipLabel icon={Edit02Icon} label="Correct" />
           </Button>
@@ -325,7 +344,7 @@ function DeviceActionChips({
             variant="view-chip"
             size="view-chip"
             aria-label="Release for sale"
-            onClick={onRelease}
+            onClick={() => onOpenDialog("release")}
           >
             <ActionChipLabel
               icon={CheckmarkCircle02Icon}
@@ -344,16 +363,17 @@ function DeviceActionChips({
       storageKey={ACTIONS_STORAGE_KEY}
       words={ACTION_PICKER_WORDS}
       chip={chip}
+      rows={rows}
     />
   )
 }
 
 /**
- * Header controls beside the close button: the Drawer or Full page switch
- * (tablets and desktops) and a More menu to pin the device, open its own
- * page or write it off.
+ * Header controls beside the close button or Back: the Drawer or Full page
+ * switch and a More menu to open the device's page (from the drawer), copy
+ * its link, pin it to the sidebar or write it off.
  */
-function SheetHeaderActions({
+export function DeviceHeaderActions({
   device,
   canBooks,
   layout,
@@ -386,19 +406,27 @@ function SheetHeaderActions({
       ) : null}
       <SheetMoreMenu label="More device actions">
         <DropdownMenuGroup>
+          {layout === "page" ? null : (
+            <DropdownMenuItem
+              render={
+                <Link
+                  to="/devices/$deviceId"
+                  params={{ deviceId: device.id }}
+                />
+              }
+            >
+              Open device page
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onClick={() => void copyRecordLink(navEntry.href)}>
+            Copy link
+          </DropdownMenuItem>
           <DropdownMenuItem
             onClick={() =>
               pinned ? navMemory.unpin(navEntry.href) : navMemory.pin(navEntry)
             }
           >
             {pinned ? "Unpin from sidebar" : "Pin to sidebar"}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            render={
-              <Link to="/devices/$deviceId" params={{ deviceId: device.id }} />
-            }
-          >
-            Open profile page
           </DropdownMenuItem>
         </DropdownMenuGroup>
         {canBooks ? (
@@ -416,98 +444,105 @@ function SheetHeaderActions({
   )
 }
 
-function SheetBody({
+/**
+ * The device's section tabs. The sheet starts on Details; the full page
+ * keeps details in its left column, so its tabs start at Warranty.
+ */
+export function DeviceSections({
   device,
   sku,
   canBooks,
-  fullPage,
+  layout,
 }: {
   device: DeviceView
   sku: string
   canBooks: boolean
-  fullPage: boolean
+  layout: "sheet" | "page"
 }) {
+  const fullPage = layout === "page"
   const [section, setSection] = useState<DeviceSection>("details")
-  // Details sit in the left column on the full page, so its tabs start at
-  // Warranty.
   const shownSection: DeviceSection =
     fullPage && section === "details" ? "warranty" : section
-  const details = (
-    <DeviceDetails device={device} sku={sku} canBooks={canBooks} />
-  )
+  const content = fullPage ? "mt-0" : "mt-2"
   const warranties = device.warranties ?? []
 
-  const tabs = (
+  const list = (
+    <TabsList variant="bar" aria-label="Device sections">
+      {fullPage ? null : (
+        <TabsTrigger value="details">
+          <HugeiconsIcon icon={SmartPhone01Icon} aria-hidden="true" />
+          Details
+        </TabsTrigger>
+      )}
+      <TabsTrigger value="warranty">
+        <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
+        Warranty
+      </TabsTrigger>
+    </TabsList>
+  )
+
+  return (
     <Tabs
       value={shownSection}
       onValueChange={(value) => setSection(value as DeviceSection)}
       className="min-w-0"
     >
-      <TabsList variant="bar" aria-label="Device sections">
+      <RecordPageTabs layout={layout} list={list}>
         {fullPage ? null : (
-          <TabsTrigger value="details">
-            <HugeiconsIcon icon={SmartPhone01Icon} aria-hidden="true" />
-            Details
-          </TabsTrigger>
+          <TabsContent value="details" className="mt-2">
+            <DeviceDetails device={device} sku={sku} canBooks={canBooks} />
+          </TabsContent>
         )}
-        <TabsTrigger value="warranty">
-          <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
-          Warranty
-        </TabsTrigger>
-      </TabsList>
-      {fullPage ? null : (
-        <TabsContent value="details" className="mt-2">
-          {details}
+        <TabsContent value="warranty" className={content}>
+          {warranties.length === 0 ? (
+            <p className="py-3 text-sm text-muted-foreground">
+              No warranty yet.
+            </p>
+          ) : (
+            <RecordSections>
+              {warranties.map((warranty, index) => (
+                <RecordSection
+                  key={warranty.id}
+                  title={
+                    warranties.length > 1 ? `Warranty ${index + 1}` : "Warranty"
+                  }
+                  oneLine
+                >
+                  <RecordRow icon={InformationCircleIcon} label="Status">
+                    <StatusDot
+                      tone={warranty.status === "active" ? "success" : "muted"}
+                    >
+                      {staffLabel(warranty.status)}
+                    </StatusDot>
+                  </RecordRow>
+                  <RecordRow icon={Shield01Icon} label="Covered">
+                    <span dir="ltr">
+                      {formatBusinessDate(warranty.starts_on)} –{" "}
+                      {formatBusinessDate(warranty.ends_on)}
+                    </span>
+                  </RecordRow>
+                  <RecordRow icon={Note01Icon} label="Coverage">
+                    {warranty.coverage_text.trim() ? (
+                      warranty.coverage_text
+                    ) : (
+                      <NotAdded />
+                    )}
+                  </RecordRow>
+                </RecordSection>
+              ))}
+            </RecordSections>
+          )}
         </TabsContent>
-      )}
-      <TabsContent value="warranty" className="mt-2">
-        {warranties.length === 0 ? (
-          <p className="py-3 text-sm text-muted-foreground">No warranty yet.</p>
-        ) : (
-          <RecordSections>
-            {warranties.map((warranty, index) => (
-              <RecordSection
-                key={warranty.id}
-                title={
-                  warranties.length > 1 ? `Warranty ${index + 1}` : "Warranty"
-                }
-              >
-                <RecordRow icon={InformationCircleIcon} label="Status">
-                  <StatusDot
-                    tone={warranty.status === "active" ? "success" : "muted"}
-                  >
-                    {staffLabel(warranty.status)}
-                  </StatusDot>
-                </RecordRow>
-                <RecordRow icon={Shield01Icon} label="Covered">
-                  <span dir="ltr">
-                    {formatBusinessDate(warranty.starts_on)} –{" "}
-                    {formatBusinessDate(warranty.ends_on)}
-                  </span>
-                </RecordRow>
-                <RecordRow icon={Note01Icon} label="Coverage">
-                  {warranty.coverage_text.trim() ? (
-                    warranty.coverage_text
-                  ) : (
-                    <NotAdded />
-                  )}
-                </RecordRow>
-              </RecordSection>
-            ))}
-          </RecordSections>
-        )}
-      </TabsContent>
+      </RecordPageTabs>
     </Tabs>
-  )
-
-  return fullPage ? (
-    <RecordProfileColumns details={details}>{tabs}</RecordProfileColumns>
-  ) : (
-    tabs
   )
 }
 
-function DeviceDetails({
+/**
+ * The device's details: IMEI and serial numbers to copy, the item,
+ * condition, location and status, and for the owner and accountant its cost.
+ */
+export function DeviceDetails({
   device,
   sku,
   canBooks,
@@ -522,7 +557,7 @@ function DeviceDetails({
   )
   return (
     <RecordSections>
-      <RecordSection title="IMEI and serial numbers">
+      <RecordSection title="IMEI and serial numbers" oneLine>
         {device.identifiers.length === 0 ? (
           <RecordRow icon={BarCode02Icon} label="IMEI or serial">
             <NotAdded>Not recorded</NotAdded>
@@ -555,7 +590,7 @@ function DeviceDetails({
           })
         )}
       </RecordSection>
-      <RecordSection title="Product details">
+      <RecordSection title="Product details" oneLine>
         <RecordRow icon={Tag01Icon} label="Item code">
           {sku ? (
             <bdi className="break-all">{sku}</bdi>
@@ -589,7 +624,7 @@ function DeviceDetails({
         ) : null}
       </RecordSection>
       {canBooks ? (
-        <RecordSection title="Inventory value">
+        <RecordSection title="Inventory value" oneLine>
           <RecordRow icon={Money03Icon} label="Current cost">
             {device.current_cost !== null ? (
               <MoneyText value={device.current_cost} />

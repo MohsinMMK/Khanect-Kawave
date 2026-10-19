@@ -33,7 +33,12 @@ function CatalogRoute() {
     <CatalogWorkspace
       createRequested={create}
       records={{ brand, product, item }}
-      onRecordsChange={writeSearch}
+      onRecordsChange={(patch, options) => {
+        // A record opening on its full page gets its own history entry.
+        if (options?.push)
+          void navigate({ search: (current) => ({ ...current, ...patch }) })
+        else writeSearch(patch)
+      }}
       filters={{ view, q, brands, category, status }}
       onFiltersChange={writeSearch}
     />

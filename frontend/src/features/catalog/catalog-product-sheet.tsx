@@ -17,8 +17,13 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { FormSheet } from "@/components/form-sheet"
 import { MoneyText } from "@/components/money-text"
 import {
+  RecordPage,
+  RecordPageDetails,
+  RecordPageIdentity,
+  RecordPageTabs,
+} from "@/components/record-page"
+import {
   NotAdded,
-  RecordProfileColumns,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -31,7 +36,7 @@ import {
 } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
-  useSheetLayout,
+  type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
 import { StatusDot } from "@/components/register-cells"
@@ -93,10 +98,16 @@ const DEFAULT_PRODUCT_ACTIONS: readonly ProductAction[] = PRODUCT_ACTIONS.map(
   (action) => action.value
 )
 
+/** The viewer's Drawer or Full page choice for products. */
+export const PRODUCT_LAYOUT_STORAGE_KEY = "kawave.catalog.product-sheet-layout"
+
 /**
  * A product (brand and model) as a record sheet: its items to open, then
  * its details. `nested` renders an item profile opened from Items over
- * this sheet; `layered` sets this sheet over a brand profile.
+ * this sheet; `layered` sets this sheet over a brand profile. With
+ * `presentation="page"` the same record fills the catalog page in place of
+ * the register, laid out like the customer's full page (`RecordPage`):
+ * details on the left, Items on the right, Back to `onBack`.
  */
 export function CatalogProductSheet({
   productId,
@@ -108,6 +119,9 @@ export function CatalogProductSheet({
   onAddItem,
   onPrintLabels,
   onChangeStatus,
+  sheetLayout,
+  presentation = "drawer",
+  onBack,
   layered = false,
   nested,
 }: {
@@ -120,20 +134,29 @@ export function CatalogProductSheet({
   onAddItem: (productId: string) => void
   onPrintLabels: (productId: string) => void
   onChangeStatus: (product: Product) => void
+  sheetLayout: SheetLayoutChoice
+  presentation?: "drawer" | "page"
+  /** The full page's Back; the drawer closes instead. */
+  onBack?: () => void
   layered?: boolean
   nested?: ReactNode
 }) {
+  const client = useQueryClient()
+  const page = presentation === "page"
   const open = Boolean(productId)
   const [shownId, setShownId] = useState(productId)
   if (productId && productId !== shownId) setShownId(productId)
   const viewId = productId ?? shownId
-  const sheetLayout = useSheetLayout("kawave.catalog.product-sheet-layout")
-  const fullPage = sheetLayout.fullPage
   const summary = viewId
     ? products.find((entry) => entry.id === viewId)
     : undefined
   const product = summary?.product
   const [editing, setEditing] = useState(false)
+  const categories = useQuery({
+    queryKey: keys.catalogCategories,
+    queryFn: fetchCatalogCategories,
+    enabled: open && canWrite,
+  })
 
   function chip(action: ProductAction): ReactNode {
     if (!product) return null
@@ -194,6 +217,146 @@ export function CatalogProductSheet({
     }
   }
 
+  function chips(rows: boolean) {
+    return product ? (
+      <RecordActionChips
+        label="Product actions"
+        actions={PRODUCT_ACTIONS}
+        defaults={DEFAULT_PRODUCT_ACTIONS}
+        storageKey="kawave.catalog.product-sheet-actions"
+        words={ACTION_PICKER_WORDS}
+        chip={chip}
+        rows={rows}
+      />
+    ) : undefined
+  }
+
+  const description = product
+    ? [
+        productBrandName(product),
+        product.category_name,
+        product.is_active ? "" : "Archived",
+      ]
+        .filter(Boolean)
+        .join(" · ") || undefined
+    : undefined
+
+  const headerActions = product ? (
+    <>
+      {sheetLayout.showMenu ? (
+        <SheetLayoutMenu
+          layout={page ? "page" : "drawer"}
+          onLayoutChange={sheetLayout.setLayout}
+        />
+      ) : null}
+      <SheetMoreMenu label="More product actions">
+        <DropdownMenuGroup>
+          {summary?.items.length ? (
+            <DropdownMenuItem onClick={() => onPrintLabels(product.id)}>
+              Print labels
+            </DropdownMenuItem>
+          ) : null}
+          {canWrite && product.is_active ? (
+            <DropdownMenuItem onClick={() => onAddItem(product.id)}>
+              Add item
+            </DropdownMenuItem>
+          ) : null}
+          {canWrite ? (
+            <DropdownMenuItem onClick={() => setEditing(true)}>
+              Edit product information
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuGroup>
+        {canWrite ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => onChangeStatus(product)}>
+                {product.is_active ? "Archive product" : "Restore product"}
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </>
+        ) : null}
+      </SheetMoreMenu>
+    </>
+  ) : undefined
+
+  const missing =
+    viewId && loading ? (
+      <p role="status" className="text-sm text-foreground/70">
+        Loading product…
+      </p>
+    ) : viewId ? (
+      <p role="alert" className="text-sm text-foreground/70">
+        This product could not be found. It may have been removed.
+      </p>
+    ) : null
+
+  const editor =
+    canWrite && editing && product ? (
+      <ProductEditSheet
+        key={product.id}
+        product={product}
+        canWrite
+        categoryOptions={(categories.data ?? []).map((category) => ({
+          value: category.id,
+          label: category.name,
+        }))}
+        onOpenChange={(next) => {
+          if (!next) setEditing(false)
+        }}
+        onUpdated={async () => {
+          await client.invalidateQueries({ queryKey: keys.products })
+        }}
+      />
+    ) : null
+
+  if (page)
+    return (
+      <RecordPage
+        label="Product"
+        onBack={onBack ?? onClose}
+        headerActions={headerActions}
+        aside={
+          summary ? (
+            <ProductSections
+              key={summary.id}
+              summary={summary}
+              layout="page"
+              canWrite={canWrite}
+              onOpenItem={onOpenItem}
+              onAddItem={onAddItem}
+            />
+          ) : undefined
+        }
+      >
+        {summary && product ? (
+          <>
+            <RecordPageIdentity
+              leading={
+                <CatalogProductTile
+                  product={product}
+                  serialized={summary.serialized}
+                  size="hero"
+                />
+              }
+              title={<bdi dir="auto">{product.name}</bdi>}
+              description={description}
+            >
+              {chips(true)}
+            </RecordPageIdentity>
+            <RecordPageDetails>
+              <ProductDetails summary={summary} canWrite={canWrite} />
+            </RecordPageDetails>
+          </>
+        ) : (
+          <div className="px-4 py-6 sm:px-6">{missing}</div>
+        )}
+        {editor}
+        {nested}
+      </RecordPage>
+    )
+
   return (
     <FormSheet
       open={open}
@@ -213,137 +376,45 @@ export function CatalogProductSheet({
           />
         ) : undefined
       }
-      description={
-        product
-          ? [
-              productBrandName(product),
-              product.category_name,
-              product.is_active ? "" : "Archived",
-            ]
-              .filter(Boolean)
-              .join(" · ") || undefined
-          : undefined
-      }
-      headerRow={
-        product ? (
-          <RecordActionChips
-            label="Product actions"
-            actions={PRODUCT_ACTIONS}
-            defaults={DEFAULT_PRODUCT_ACTIONS}
-            storageKey="kawave.catalog.product-sheet-actions"
-            words={ACTION_PICKER_WORDS}
-            chip={chip}
-          />
-        ) : undefined
-      }
-      size={fullPage ? "full" : "profile"}
+      description={description}
+      headerRow={chips(false)}
+      size="profile"
       contentSizing="fill"
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
-      headerActions={
-        product ? (
-          <>
-            {sheetLayout.showMenu ? (
-              <SheetLayoutMenu
-                layout={sheetLayout.layout}
-                onLayoutChange={sheetLayout.setLayout}
-              />
-            ) : null}
-            <SheetMoreMenu label="More product actions">
-              <DropdownMenuGroup>
-                {summary?.items.length ? (
-                  <DropdownMenuItem onClick={() => onPrintLabels(product.id)}>
-                    Print labels
-                  </DropdownMenuItem>
-                ) : null}
-                {canWrite && product.is_active ? (
-                  <DropdownMenuItem onClick={() => onAddItem(product.id)}>
-                    Add item
-                  </DropdownMenuItem>
-                ) : null}
-                {canWrite ? (
-                  <DropdownMenuItem onClick={() => setEditing(true)}>
-                    Edit product information
-                  </DropdownMenuItem>
-                ) : null}
-              </DropdownMenuGroup>
-              {canWrite ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem onClick={() => onChangeStatus(product)}>
-                      {product.is_active
-                        ? "Archive product"
-                        : "Restore product"}
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
-                </>
-              ) : null}
-            </SheetMoreMenu>
-          </>
-        ) : null
-      }
+      headerActions={headerActions ?? null}
       footer={null}
     >
       {summary ? (
-        <ProductBody
+        <ProductSections
           key={summary.id}
           summary={summary}
-          open={open}
-          fullPage={fullPage}
+          layout="sheet"
           canWrite={canWrite}
-          editing={editing}
-          onEditingChange={setEditing}
           onOpenItem={onOpenItem}
           onAddItem={onAddItem}
         />
-      ) : viewId && loading ? (
-        <p role="status" className="text-sm text-foreground/70">
-          Loading product…
-        </p>
-      ) : viewId ? (
-        <p role="alert" className="text-sm text-foreground/70">
-          This product could not be found. It may have been removed.
-        </p>
-      ) : null}
+      ) : (
+        missing
+      )}
+      {editor}
       {nested}
     </FormSheet>
   )
 }
 
-function ProductBody({
+/** The product's name, brand, category, status and specifications. */
+function ProductDetails({
   summary,
-  open,
-  fullPage,
   canWrite,
-  editing,
-  onEditingChange,
-  onOpenItem,
-  onAddItem,
 }: {
   summary: ProductSummary
-  open: boolean
-  fullPage: boolean
   canWrite: boolean
-  editing: boolean
-  onEditingChange: (editing: boolean) => void
-  onOpenItem: (variantId: string) => void
-  onAddItem: (productId: string) => void
 }) {
   const client = useQueryClient()
   const businessAction = useBusinessAction()
   const product = summary.product
-  const [section, setSection] = useState<ProductSection>("items")
-  const categories = useQuery({
-    queryKey: keys.catalogCategories,
-    queryFn: fetchCatalogCategories,
-    enabled: open && canWrite,
-  })
-  const items = [...summary.items].sort((left, right) =>
-    catalogCollator.compare(left.name, right.name)
-  )
-
-  const details = (
+  return (
     <RecordSections>
       <RecordSection title="Product">
         <CatalogInlineField
@@ -401,6 +472,31 @@ function ProductBody({
         ) : null}
       </RecordSection>
     </RecordSections>
+  )
+}
+
+/**
+ * The product's section tabs. The sheet has Items and Details; the full
+ * page keeps details in its left column, so only Items is left.
+ */
+function ProductSections({
+  summary,
+  layout,
+  canWrite,
+  onOpenItem,
+  onAddItem,
+}: {
+  summary: ProductSummary
+  layout: "sheet" | "page"
+  canWrite: boolean
+  onOpenItem: (variantId: string) => void
+  onAddItem: (productId: string) => void
+}) {
+  const fullPage = layout === "page"
+  const product = summary.product
+  const [section, setSection] = useState<ProductSection>("items")
+  const items = [...summary.items].sort((left, right) =>
+    catalogCollator.compare(left.name, right.name)
   )
 
   const itemsTable = (
@@ -480,59 +576,37 @@ function ProductBody({
     />
   )
 
-  const tabs = (
+  const list = (
+    <TabsList variant="bar" aria-label="Product sections">
+      <TabsTrigger value="items">
+        <HugeiconsIcon icon={Layers01Icon} aria-hidden="true" />
+        Items
+      </TabsTrigger>
+      {fullPage ? null : (
+        <TabsTrigger value="details">
+          <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
+          Details
+        </TabsTrigger>
+      )}
+    </TabsList>
+  )
+
+  return (
     <Tabs
       value={fullPage ? "items" : section}
       onValueChange={(value) => setSection(value as ProductSection)}
       className="min-w-0"
     >
-      <TabsList variant="bar" aria-label="Product sections">
-        <TabsTrigger value="items">
-          <HugeiconsIcon icon={Layers01Icon} aria-hidden="true" />
-          Items
-        </TabsTrigger>
-        {fullPage ? null : (
-          <TabsTrigger value="details">
-            <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
-            Details
-          </TabsTrigger>
-        )}
-      </TabsList>
-      <TabsContent value="items" className="mt-2">
-        {itemsTable}
-      </TabsContent>
-      {fullPage ? null : (
-        <TabsContent value="details" className="mt-2">
-          {details}
+      <RecordPageTabs layout={layout} list={list}>
+        <TabsContent value="items" className={fullPage ? "mt-0" : "mt-2"}>
+          {itemsTable}
         </TabsContent>
-      )}
+        {fullPage ? null : (
+          <TabsContent value="details" className="mt-2">
+            <ProductDetails summary={summary} canWrite={canWrite} />
+          </TabsContent>
+        )}
+      </RecordPageTabs>
     </Tabs>
-  )
-
-  return (
-    <>
-      {fullPage ? (
-        <RecordProfileColumns details={details}>{tabs}</RecordProfileColumns>
-      ) : (
-        tabs
-      )}
-      {canWrite && editing ? (
-        <ProductEditSheet
-          key={product.id}
-          product={product}
-          canWrite
-          categoryOptions={(categories.data ?? []).map((category) => ({
-            value: category.id,
-            label: category.name,
-          }))}
-          onOpenChange={(next) => {
-            if (!next) onEditingChange(false)
-          }}
-          onUpdated={async () => {
-            await client.invalidateQueries({ queryKey: keys.products })
-          }}
-        />
-      ) : null}
-    </>
   )
 }

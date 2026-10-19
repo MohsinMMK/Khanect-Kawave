@@ -4,23 +4,17 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
-import { Link, useParams } from "@tanstack/react-router"
+import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  ArrowLeft01Icon,
-  Package01Icon,
-  SmartPhone01Icon,
-} from "@hugeicons/core-free-icons"
+import { Package01Icon, SmartPhone01Icon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
-import { CopyableId } from "@/components/copyable-id"
-import { DeviceIdentifierValue } from "@/components/device-identifier-input"
 import { IconTile } from "@/components/icon-tile"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
-import { useRecordRecent } from "@/components/nav-memory"
-import { PermissionAlert, QueryGate } from "@/components/query-state"
+import { useSheetLayout } from "@/components/record-sheet-model"
+import { QueryGate } from "@/components/query-state"
 import {
   RecordsTable,
   type RecordsTableColumn,
@@ -29,8 +23,7 @@ import {
 import { StatusDot, TextCell } from "@/components/register-cells"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
-import { StatusBadge } from "@/components/staff-status"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import {
   Empty,
   EmptyContent,
@@ -42,12 +35,7 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import {
-  fetchDevice,
-  fetchDevicePage,
-  fetchProducts,
-  fetchVariants,
-} from "@/lib/api"
+import { fetchDevicePage, fetchProducts, fetchVariants } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { locationLabel } from "@/lib/location-label"
 import { can } from "@/lib/permissions"
@@ -63,13 +51,8 @@ import {
   formatIdentifier,
   staffLabel,
 } from "@/lib/staff-labels"
-import type { DevicePage, DeviceView, Product, Variant } from "@/lib/types"
+import type { DevicePage, DeviceView } from "@/lib/types"
 
-import {
-  CorrectIdentifierSheet,
-  ReleaseHoldDialog,
-  WriteOffDialog,
-} from "./device-actions"
 import {
   DEFAULT_DEVICE_TABS,
   DEVICE_COLUMN_ORDER_STORAGE_KEY,
@@ -85,7 +68,8 @@ import {
 } from "./device-register-search"
 import { NewPurchaseSheet } from "@/features/purchases/purchase-new-sheet"
 
-import { DeviceSideSheet } from "./device-side-sheet"
+import { catalogIdentity, type CatalogIdentity } from "./device-identity"
+import { DEVICE_LAYOUT_STORAGE_KEY, DeviceSideSheet } from "./device-side-sheet"
 
 type IdentifierKind = "imei" | "serial"
 
@@ -107,35 +91,6 @@ const DEVICE_COLUMN_IDS: readonly DeviceColumn[] = [
   "status",
   "cost",
 ]
-
-type CatalogIdentity = { name: string; context: string }
-
-function catalogIdentity(
-  device: DeviceView,
-  variantsById: Map<string, Variant>,
-  productsById: Map<string, Product>
-): CatalogIdentity {
-  const variant = variantsById.get(device.variant_id)
-  const product = variant ? productsById.get(variant.product_id) : undefined
-  if (!variant || !product) {
-    return {
-      name: "Unknown item",
-      context: "",
-    }
-  }
-  const itemName = [product.name, variant.name]
-    .filter((part, index, parts) => part && parts.indexOf(part) === index)
-    .join(" ")
-  const brand = product.brand.trim()
-  return {
-    name:
-      brand &&
-      !itemName.toLocaleLowerCase().startsWith(brand.toLocaleLowerCase())
-        ? `${brand} ${itemName}`
-        : itemName,
-    context: variant.sku,
-  }
-}
 
 function deviceColumns({
   identify,
@@ -275,6 +230,9 @@ export function DevicesListPage({
 }) {
   const { user } = useAuth()
   const canBooks = user ? isBooksRole(user.role) : false
+  const sheetLayout = useSheetLayout(DEVICE_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
   // Receiving a device records a purchase, so it follows that permission.
   const canReceive = canBooks && can(user, "purchase_record")
   const queryClient = useQueryClient()
@@ -604,6 +562,7 @@ export function DevicesListPage({
         row={sheetRow}
         identify={identify}
         canBooks={canBooks}
+        sheetLayout={sheetLayout}
         onClose={() => onSearchChange({ device: undefined })}
       />
       {receiveOpened ? (
@@ -617,177 +576,6 @@ export function DevicesListPage({
           }
         />
       ) : null}
-    </div>
-  )
-}
-
-export function DeviceDetailPage() {
-  const { deviceId } = useParams({ from: "/_app/devices/$deviceId" })
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const device = useQuery({
-    queryKey: keys.device(deviceId),
-    queryFn: () => fetchDevice(deviceId),
-  })
-  const canBooks = user ? isBooksRole(user.role) : false
-  const [correctOpen, setCorrectOpen] = useState(false)
-  const [holdOpen, setHoldOpen] = useState(false)
-  const [writeOffOpen, setWriteOffOpen] = useState(false)
-  // An opened device joins the sidebar's Recent list once it has loaded.
-  useRecordRecent(
-    device.data
-      ? {
-          href: `/devices/${device.data.id}`,
-          label: deviceIdentityLabel(device.data),
-          kind: "device",
-        }
-      : null
-  )
-
-  return (
-    <div className="flex flex-col gap-6">
-      <WorkspaceToolbar
-        title={device.data ? deviceIdentityLabel(device.data) : "Device"}
-        titleProps={{ compact: true, wrapOnPhone: true }}
-        leading={
-          <Link
-            to="/devices"
-            aria-label="Back to devices"
-            className={buttonVariants({ variant: "ghost", size: "icon" })}
-          >
-            <HugeiconsIcon
-              icon={ArrowLeft01Icon}
-              aria-hidden="true"
-              className="rtl:rotate-180"
-            />
-          </Link>
-        }
-        primaryAction={
-          canBooks && device.data
-            ? {
-                label: "Correct IMEI or serial number",
-                onClick: () => setCorrectOpen(true),
-              }
-            : null
-        }
-        moreActions={
-          canBooks && device.data
-            ? [
-                ...(device.data.status === "return_hold"
-                  ? [
-                      {
-                        label: "Release for sale",
-                        onSelect: () => setHoldOpen(true),
-                      },
-                    ]
-                  : []),
-                {
-                  label: "Write off",
-                  onSelect: () => setWriteOffOpen(true),
-                },
-              ]
-            : []
-        }
-      />
-      <QueryGate isPending={device.isPending} error={device.error}>
-        {device.data ? (
-          <>
-            <div className="flex flex-wrap gap-2">
-              <StatusBadge value={device.data.status} />
-              <StatusBadge value={device.data.condition_at_acquisition} />
-            </div>
-            {canBooks ? (
-              <p className="text-sm">
-                Current cost{" "}
-                {device.data.current_cost ? (
-                  <MoneyText value={device.data.current_cost} />
-                ) : (
-                  "—"
-                )}
-                . Acquisition{" "}
-                {device.data.acquisition_cost ? (
-                  <MoneyText value={device.data.acquisition_cost} />
-                ) : (
-                  "—"
-                )}
-                .
-              </p>
-            ) : null}
-            <ul className="list-disc ps-4 text-sm">
-              {device.data.identifiers.map((item) => (
-                <li key={item.id}>
-                  <span>
-                    {item.identifier_type === "imei" ? "IMEI" : "Serial"}:{" "}
-                  </span>
-                  <DeviceIdentifierValue
-                    value={item.value}
-                    label={`${item.identifier_type === "imei" ? "IMEI" : "serial"} ${item.value}`}
-                  />
-                  {item.manufacturer_scope
-                    ? ` (${item.manufacturer_scope})`
-                    : null}
-                </li>
-              ))}
-            </ul>
-            <CopyableId value={device.data.id} label="Support reference" />
-            <div className="text-sm">
-              <p className="font-medium">Warranty history</p>
-              {(device.data.warranties ?? []).length === 0 ? (
-                <p className="text-muted-foreground">No warranty yet.</p>
-              ) : (
-                <ul className="list-disc ps-4">
-                  {(device.data.warranties ?? []).map((row) => (
-                    <li key={row.id}>
-                      <StatusBadge value={row.status} /> {row.starts_on ?? "—"}–
-                      {row.ends_on ?? "—"}
-                      <CopyableId value={row.id} label="Support reference" />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-            {canBooks ? (
-              <>
-                <CorrectIdentifierSheet
-                  device={device.data}
-                  open={correctOpen}
-                  onOpenChange={setCorrectOpen}
-                  onSaved={async () => {
-                    void queryClient.invalidateQueries({
-                      queryKey: keys.device(deviceId),
-                    })
-                    setCorrectOpen(false)
-                  }}
-                />
-                <ReleaseHoldDialog
-                  device={device.data}
-                  open={holdOpen}
-                  onOpenChange={setHoldOpen}
-                  onSaved={async () => {
-                    void queryClient.invalidateQueries({
-                      queryKey: keys.device(deviceId),
-                    })
-                    setHoldOpen(false)
-                  }}
-                />
-                <WriteOffDialog
-                  device={device.data}
-                  open={writeOffOpen}
-                  onOpenChange={setWriteOffOpen}
-                  onSaved={async () => {
-                    void queryClient.invalidateQueries({
-                      queryKey: keys.device(deviceId),
-                    })
-                    setWriteOffOpen(false)
-                  }}
-                />
-              </>
-            ) : (
-              <PermissionAlert action="correct IMEI or serial numbers or write off" />
-            )}
-          </>
-        ) : null}
-      </QueryGate>
     </div>
   )
 }

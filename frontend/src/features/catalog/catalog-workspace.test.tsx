@@ -441,6 +441,52 @@ describe("CatalogWorkspace", () => {
     expect(item).toHaveTextContent("IP15-128-BLK")
   })
 
+  it("opens a product on its full page with item drawers, and Back returns to the register", async () => {
+    window.localStorage.setItem("kawave.catalog.product-sheet-layout", "page")
+    stubCatalog({ products: withManagedBrands(), brands: managedBrands })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await user.click(
+      await screen.findByRole("button", { name: "Show iPhone 15" })
+    )
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "iPhone 15" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("table", { name: "Products" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("navigation", { name: "Product actions" })
+    ).toBeInTheDocument()
+    // The details sit in the left column, so the tabs start at Items.
+    expect(screen.getByRole("tab", { name: "Items" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    expect(
+      screen.queryByRole("tab", { name: "Details" })
+    ).not.toBeInTheDocument()
+
+    const items = screen.getByRole("table", { name: "iPhone 15 items" })
+    await user.click(
+      within(items).getByRole("button", { name: "Show 128 GB Black" })
+    )
+    const item = await screen.findByRole("dialog", { name: "128 GB Black" })
+    expect(item).toHaveTextContent("IP15-128-BLK")
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(await screen.findByRole("table", { name: "Products" })).toBeVisible()
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "iPhone 15" })
+    ).not.toBeInTheDocument()
+  })
+
   it("creates a product, item, price and shop barcode, then shows its profile", async () => {
     const writes = stubCatalog({ brands: [managedBrands[0]] })
     const user = userEvent.setup()

@@ -44,7 +44,7 @@ export function CatalogBrandTile({
   brandId: string | null | undefined
   hasLogo: boolean | undefined
   name: string
-  size?: "sm" | "default"
+  size?: "sm" | "default" | "hero"
 }) {
   return (
     <IconTile size={size} aria-hidden="true">
@@ -71,7 +71,7 @@ export function CatalogProductTile({
 }: {
   product: Product
   serialized: boolean
-  size?: "sm" | "default"
+  size?: "sm" | "default" | "hero"
 }) {
   return (
     <IconTile size={size} aria-hidden="true">

@@ -20,6 +20,7 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
+import { useSheetLayout } from "@/components/record-sheet-model"
 import {
   fetchCatalogCategories,
   fetchCatalogBaseUnits,
@@ -39,13 +40,19 @@ import type { Brand, Product, Variant } from "@/lib/types"
 
 import { type AddItemRequest } from "./add-item-model"
 import { CatalogBaseUnitsSheet } from "./catalog-base-units-sheet"
-import { CatalogBrandSheet } from "./catalog-brand-sheet"
+import {
+  BRAND_LAYOUT_STORAGE_KEY,
+  CatalogBrandSheet,
+} from "./catalog-brand-sheet"
 import { CatalogCategorySheet } from "./catalog-category-sheet"
 import { brandTemplate } from "./catalog-brand-model"
 import { CatalogImportSheet } from "./catalog-import-sheet"
 import { CatalogLabelPrint } from "./catalog-label-print"
 import { CatalogPricingSheet } from "./catalog-pricing-sheet"
-import { CatalogProductSheet } from "./catalog-product-sheet"
+import {
+  CatalogProductSheet,
+  PRODUCT_LAYOUT_STORAGE_KEY,
+} from "./catalog-product-sheet"
 import {
   brandColumns,
   categoryColumns,
@@ -79,7 +86,10 @@ import type { CatalogFilters, CatalogRecords } from "./catalog-search"
 import { CatalogToolbar } from "./catalog-toolbar"
 import type { CatalogTab } from "./catalog-views"
 import { variantWrite } from "./catalog-utils"
-import { CatalogItemSheet } from "./catalog-variant-details"
+import {
+  CatalogItemSheet,
+  ITEM_LAYOUT_STORAGE_KEY,
+} from "./catalog-variant-details"
 import { ModelFamilySheet } from "./model-family-sheet"
 
 /** Brand filter value for a product, matching the Brand filter options. */
@@ -195,7 +205,11 @@ export function CatalogWorkspace({
   createRequested?: boolean
   /** The open record sheets, from the URL. */
   records?: CatalogRecords
-  onRecordsChange?: (patch: Partial<CatalogRecords>) => void
+  /** `push` adds a history entry, so browser Back leaves a full page. */
+  onRecordsChange?: (
+    patch: Partial<CatalogRecords>,
+    options?: { push?: boolean }
+  ) => void
   /** The view tab, search and filters, from the URL. */
   filters?: CatalogFilters
   onFiltersChange?: (patch: Partial<CatalogFilters>) => void
@@ -228,6 +242,29 @@ export function CatalogWorkspace({
   function changeRecords(patch: Partial<CatalogRecords>) {
     if (onRecordsChange) onRecordsChange(patch)
     else setLocalRecords((current) => ({ ...current, ...patch }))
+  }
+  // Brand, product and item each open as a drawer or a full page, the
+  // viewer's choice; phones offer both, like customers.
+  const brandSheetLayout = useSheetLayout(BRAND_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const productSheetLayout = useSheetLayout(PRODUCT_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const itemSheetLayout = useSheetLayout(ITEM_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  // The records each full page was opened with, as its own history entry:
+  // its Back returns through history to where it was opened from.
+  const [pushedRecords, setPushedRecords] = useState<readonly CatalogRecords[]>(
+    []
+  )
+  /** Opens records; one opening on a full page gets its own history entry. */
+  function openRecords(patch: Partial<CatalogRecords>, fullPage: boolean) {
+    if (fullPage && onRecordsChange) {
+      setPushedRecords((current) => [...current, { ...records, ...patch }])
+      onRecordsChange(patch, { push: true })
+    } else changeRecords(patch)
   }
 
   const [localFilters, setLocalFilters] = useState<CatalogFilters>({})
@@ -469,19 +506,28 @@ export function CatalogWorkspace({
   function openProduct(productId: string) {
     setAddingItem(false)
     setAddedItemId(undefined)
-    changeRecords({ product: productId, item: undefined, brand: undefined })
+    openRecords(
+      { product: productId, item: undefined, brand: undefined },
+      productSheetLayout.fullPage
+    )
   }
   function openItem(itemId: string) {
     setAddingItem(false)
     setAddedItemId(undefined)
-    changeRecords({ item: itemId, product: undefined, brand: undefined })
+    openRecords(
+      { item: itemId, product: undefined, brand: undefined },
+      itemSheetLayout.fullPage
+    )
   }
   function openBrand(brandId: string) {
     setAddingBrand(false)
     setAddedBrandId(undefined)
     setAddingItem(false)
     setAddedItemId(undefined)
-    changeRecords({ brand: brandId, product: undefined, item: undefined })
+    openRecords(
+      { brand: brandId, product: undefined, item: undefined },
+      brandSheetLayout.fullPage
+    )
   }
   function closeAllRecords() {
     setAddingItem(false)
@@ -656,6 +702,45 @@ export function CatalogWorkspace({
   const brandHost = Boolean(brandSheetId)
   const productHost = Boolean(records.product)
   const itemSheetId = records.item ?? addedItemId
+  // The deepest open record whose layout is Full page fills the catalog in
+  // place of the register; records above it close, deeper ones open as
+  // drawers over it.
+  const pageLevel =
+    itemSheetId && itemSheetLayout.fullPage
+      ? "item"
+      : productHost && productSheetLayout.fullPage
+        ? "product"
+        : brandHost && brandSheetLayout.fullPage
+          ? "brand"
+          : null
+  const brandDrawer = brandHost && pageLevel === null
+  const productDrawer =
+    productHost && (pageLevel === null || pageLevel === "brand")
+
+  function closeItem() {
+    setAddingItem(false)
+    setAddedItemId(undefined)
+    changeRecords({ item: undefined })
+  }
+  function closeProduct() {
+    changeRecords({ product: undefined, item: undefined })
+  }
+  /**
+   * A full page's Back: through history when this page was opened as its
+   * own entry, otherwise up to the record or register beneath it.
+   */
+  function pageBack(up: () => void) {
+    const pushed = pushedRecords.at(-1)
+    if (
+      pushed &&
+      pushed.brand === records.brand &&
+      pushed.product === records.product &&
+      pushed.item === records.item
+    ) {
+      setPushedRecords((current) => current.slice(0, -1))
+      window.history.back()
+    } else up()
+  }
 
   const itemSheet = (
     <CatalogItemSheet
@@ -663,11 +748,7 @@ export function CatalogWorkspace({
       variants={variantList}
       products={productList}
       loading={catalogLoading}
-      onClose={() => {
-        setAddingItem(false)
-        setAddedItemId(undefined)
-        changeRecords({ item: undefined })
-      }}
+      onClose={closeItem}
       adding={canWrite && addingItem}
       addRequest={addRequest}
       onAdded={(saved) => {
@@ -688,7 +769,10 @@ export function CatalogWorkspace({
         openLabels({ productId, variantId })
       }
       onChangeStatus={(variant) => void changeVariantStatus(variant)}
-      layered={productHost || brandHost}
+      sheetLayout={itemSheetLayout}
+      presentation={pageLevel === "item" ? "page" : "drawer"}
+      onBack={() => pageBack(closeItem)}
+      layered={productDrawer || brandDrawer}
     />
   )
   const productSheet = (
@@ -696,24 +780,71 @@ export function CatalogWorkspace({
       productId={records.product}
       products={productSummaries}
       loading={catalogLoading}
-      onClose={() => changeRecords({ product: undefined, item: undefined })}
+      onClose={closeProduct}
       canWrite={canWrite}
       onOpenItem={(itemId) => {
         setAddingItem(false)
         setAddedItemId(undefined)
-        changeRecords({ item: itemId })
+        openRecords({ item: itemId }, itemSheetLayout.fullPage)
       }}
       onAddItem={(productId) => requestAdd({ productId })}
       onPrintLabels={(productId) => openLabels({ productId })}
       onChangeStatus={(product) => void changeProductStatus(product)}
-      layered={brandHost}
-      nested={productHost ? itemSheet : null}
+      sheetLayout={productSheetLayout}
+      presentation={pageLevel === "product" ? "page" : "drawer"}
+      onBack={() => pageBack(closeProduct)}
+      layered={brandDrawer}
+      nested={productHost && pageLevel !== "item" ? itemSheet : null}
+    />
+  )
+  const brandSheet = (
+    <CatalogBrandSheet
+      brandId={brandSheetId}
+      brands={brands.data ?? []}
+      products={productSummaries}
+      loading={brands.isPending || catalogLoading}
+      onClose={closeAllRecords}
+      adding={canWrite && addingBrand}
+      onAdded={(brand: Brand) => {
+        setAddingBrand(false)
+        setAddedBrandId(brand.id)
+        changeRecords({ brand: brand.id })
+      }}
+      canWrite={canWrite}
+      onOpenProduct={(productId) => {
+        setAddingItem(false)
+        setAddedItemId(undefined)
+        openRecords(
+          { product: productId, item: undefined },
+          productSheetLayout.fullPage
+        )
+      }}
+      onAddProduct={(brand) => requestAdd({ brand: brandTemplate(brand) })}
+      sheetLayout={brandSheetLayout}
+      presentation={pageLevel === "brand" ? "page" : "drawer"}
+      onBack={() => pageBack(closeAllRecords)}
+      nested={
+        brandHost && pageLevel !== "product" && pageLevel !== "item" ? (
+          <>
+            {productSheet}
+            {productHost ? null : itemSheet}
+          </>
+        ) : null
+      }
     />
   )
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
+      {pageLevel === "item"
+        ? itemSheet
+        : pageLevel === "product"
+          ? productSheet
+          : pageLevel === "brand"
+            ? brandSheet
+            : null}
       <Tabs
+        hidden={pageLevel !== null}
         value={activeTab}
         onValueChange={(value) => changeTab(value as CatalogTab)}
       >
@@ -1002,36 +1133,13 @@ export function CatalogWorkspace({
           </section>
         </TabsContent>
       </Tabs>
-      <CatalogBrandSheet
-        brandId={brandSheetId}
-        brands={brands.data ?? []}
-        products={productSummaries}
-        loading={brands.isPending || catalogLoading}
-        onClose={closeAllRecords}
-        adding={canWrite && addingBrand}
-        onAdded={(brand: Brand) => {
-          setAddingBrand(false)
-          setAddedBrandId(brand.id)
-          changeRecords({ brand: brand.id })
-        }}
-        canWrite={canWrite}
-        onOpenProduct={(productId) => {
-          setAddingItem(false)
-          setAddedItemId(undefined)
-          changeRecords({ product: productId, item: undefined })
-        }}
-        onAddProduct={(brand) => requestAdd({ brand: brandTemplate(brand) })}
-        nested={
-          brandHost ? (
-            <>
-              {productSheet}
-              {productHost ? null : itemSheet}
-            </>
-          ) : null
-        }
-      />
-      {brandHost ? null : productSheet}
-      {brandHost || productHost ? null : itemSheet}
+      {pageLevel === null ? (
+        <>
+          {brandSheet}
+          {brandHost ? null : productSheet}
+          {brandHost || productHost ? null : itemSheet}
+        </>
+      ) : null}
       <CatalogLabelPrint
         key={labelKey}
         initialVariantId={labelVariantId ?? undefined}

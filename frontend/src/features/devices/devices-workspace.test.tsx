@@ -11,12 +11,14 @@ import {
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { DeviceDetailPage, DevicesListPage } from "./devices-workspace"
+import { DevicePage } from "./device-page"
+import { DevicesListPage } from "./devices-workspace"
 import type { DevicesSearch } from "./device-register-search"
 import { keys } from "@/lib/query-keys"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 
 const auth = { role: "cashier" }
+const router = vi.hoisted(() => ({ navigate: vi.fn() }))
 const originalViewportWidth = window.innerWidth
 
 vi.mock("@/lib/auth", () => ({
@@ -36,7 +38,11 @@ vi.mock("@/components/ui/sidebar", () => ({
 }))
 
 vi.mock("@tanstack/react-router", () => ({
-  useParams: () => ({ deviceId: "dev-1" }),
+  useNavigate: () => router.navigate,
+  useCanGoBack: () => false,
+  useRouter: () => ({
+    history: { back: vi.fn(), flush: vi.fn(), subscribe: () => () => {} },
+  }),
   Link: ({
     children,
     to,
@@ -57,6 +63,7 @@ vi.mock("@tanstack/react-router", () => ({
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  router.navigate.mockReset()
   auth.role = "cashier"
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
@@ -184,10 +191,8 @@ describe("DevicesWorkspace", () => {
     )
     const user = userEvent.setup()
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue()
-    renderPage(<DeviceDetailPage />)
-    await user.click(
-      await screen.findByRole("button", { name: "Copy IMEI 001234567890123" })
-    )
+    renderPage(<DevicePage deviceId="dev-1" />)
+    await user.click(await screen.findByRole("button", { name: "Copy IMEI" }))
     expect(write).toHaveBeenCalledWith("001234567890123")
     expect(screen.queryByText(/Cost/)).not.toBeInTheDocument()
     write.mockRestore()
@@ -325,8 +330,8 @@ describe("DevicesWorkspace", () => {
       within(cashierSheet).queryByRole("navigation", { name: "Device actions" })
     ).toBeNull()
     cleanup()
-    renderPage(<DeviceDetailPage />)
-    expect(await screen.findByText(/IMEI 111111111111111/)).toBeInTheDocument()
+    renderPage(<DevicePage deviceId="dev-1" />)
+    expect(await screen.findByText("111111111111111")).toBeInTheDocument()
     expect(screen.queryByText(/Acquisition/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Cost/)).not.toBeInTheDocument()
     cleanup()
@@ -527,6 +532,44 @@ describe("DevicesWorkspace", () => {
     ).toBeInTheDocument()
   })
 
+  it("shows a device on its full page, with Back and Drawer returning to the register", async () => {
+    auth.role = "owner"
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        const catalog = catalogResponse(url)
+        if (catalog) return catalog
+        if (url.includes("/api/devices/dev-1")) return json(device)
+        if (url.includes("/api/periods")) return json([])
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderPage(<DevicePage deviceId="dev-1" />)
+    expect(
+      await screen.findByRole("heading", { level: 1, name: sheetName })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("navigation", { name: "Device actions" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Warranty" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(router.navigate).toHaveBeenLastCalledWith({ to: "/devices" })
+    await user.click(screen.getByRole("button", { name: "Layout" }))
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: "Drawer" })
+    )
+    expect(router.navigate).toHaveBeenLastCalledWith({
+      to: "/devices",
+      search: { device: "dev-1" },
+      replace: true,
+    })
+  })
+
   it("corrects the selected identifier id from a labeled picker", async () => {
     auth.role = "owner"
     const posted: { identifier_id?: string; new_value?: string }[] = []
@@ -552,7 +595,7 @@ describe("DevicesWorkspace", () => {
       })
     )
     const user = userEvent.setup()
-    renderPage(<DeviceDetailPage />)
+    renderPage(<DevicePage deviceId="dev-1" />)
     await user.click(
       await screen.findByRole("button", {
         name: "Correct IMEI or serial number",
@@ -616,8 +659,10 @@ describe("DevicesWorkspace", () => {
       })
     )
     const user = userEvent.setup()
-    renderPage(<DeviceDetailPage />)
-    await user.click(await screen.findByRole("button", { name: "More" }))
+    renderPage(<DevicePage deviceId="dev-1" />)
+    await user.click(
+      await screen.findByRole("button", { name: "More device actions" })
+    )
     await user.click(await screen.findByRole("menuitem", { name: "Write off" }))
     await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /Open month/ }))

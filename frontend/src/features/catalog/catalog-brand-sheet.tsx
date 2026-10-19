@@ -16,10 +16,15 @@ import { toast } from "sonner"
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
 import {
+  RecordPage,
+  RecordPageDetails,
+  RecordPageIdentity,
+  RecordPageTabs,
+} from "@/components/record-page"
+import {
   NotAdded,
   RecordFieldRow,
   RecordFieldSection,
-  RecordProfileColumns,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -32,7 +37,7 @@ import {
 } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
-  useSheetLayout,
+  type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
 import { StatusDot } from "@/components/register-cells"
@@ -58,6 +63,9 @@ import { catalogCollator, type ProductSummary } from "./catalog-register-model"
 import { CatalogInlineField } from "./catalog-variant-details"
 
 type BrandSection = "products" | "details"
+
+/** The viewer's Drawer or Full page choice for brands. */
+export const BRAND_LAYOUT_STORAGE_KEY = "kawave.catalog.brand-sheet-layout"
 
 type BrandAction = "add" | "logo" | "status"
 
@@ -104,7 +112,9 @@ function useBrandSave() {
  * header, one-tap actions, then Products and Details. With `adding` and no
  * brand yet, the same sheet holds the add form; once saved it becomes that
  * brand's profile without closing. `nested` renders a product profile
- * opened from the Products tab over this sheet.
+ * opened from the Products tab over this sheet. With `presentation="page"`
+ * the brand fills the catalog page in place of the register, laid out like
+ * the customer's full page: details on the left, Products on the right.
  */
 export function CatalogBrandSheet({
   brandId,
@@ -117,6 +127,9 @@ export function CatalogBrandSheet({
   canWrite,
   onOpenProduct,
   onAddProduct,
+  sheetLayout,
+  presentation = "drawer",
+  onBack,
   nested,
 }: {
   brandId: string | undefined
@@ -130,6 +143,10 @@ export function CatalogBrandSheet({
   canWrite: boolean
   onOpenProduct: (productId: string) => void
   onAddProduct: (brand: Brand) => void
+  sheetLayout: SheetLayoutChoice
+  presentation?: "drawer" | "page"
+  /** The full page's Back; the drawer closes instead. */
+  onBack?: () => void
   nested?: ReactNode
 }) {
   const addMode = adding && !brandId
@@ -140,8 +157,7 @@ export function CatalogBrandSheet({
   if (addMode && !addShown) setAddShown(true)
   if (brandId && addShown) setAddShown(false)
   const viewId = brandId ?? shownId
-  const sheetLayout = useSheetLayout("kawave.catalog.brand-sheet-layout")
-  const fullPage = sheetLayout.fullPage
+  const page = presentation === "page" && !addMode
   const brand = viewId ? brands.find((entry) => entry.id === viewId) : undefined
   const save = useBrandSave()
   const logoInput = useRef<HTMLInputElement>(null)
@@ -370,6 +386,131 @@ export function CatalogBrandSheet({
     />
   ) : null
 
+  const description = brand
+    ? [
+        `${owned.length.toLocaleString("en")} ${owned.length === 1 ? "product" : "products"}`,
+        brand.is_active ? "" : "Inactive",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : undefined
+
+  function chips(rows: boolean) {
+    return brand && canWrite ? (
+      <RecordActionChips
+        label="Brand actions"
+        actions={BRAND_ACTIONS}
+        defaults={DEFAULT_BRAND_ACTIONS}
+        storageKey="kawave.catalog.brand-sheet-actions"
+        words={ACTION_PICKER_WORDS}
+        chip={chip}
+        rows={rows}
+      />
+    ) : undefined
+  }
+
+  const headerActions = brand ? (
+    <>
+      {sheetLayout.showMenu ? (
+        <SheetLayoutMenu
+          layout={page ? "page" : "drawer"}
+          onLayoutChange={sheetLayout.setLayout}
+        />
+      ) : null}
+      {canWrite ? (
+        <SheetMoreMenu label="More brand actions">
+          <DropdownMenuGroup>
+            {brand.is_active ? (
+              <DropdownMenuItem onClick={() => onAddProduct(brand)}>
+                Add product
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem onClick={() => logoInput.current?.click()}>
+              {brand.has_logo ? "Change logo" : "Upload logo"}
+            </DropdownMenuItem>
+            {brand.has_logo ? (
+              <DropdownMenuItem onClick={() => void removeLogo()}>
+                Remove logo
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem onClick={() => void changeStatus()}>
+              {brand.is_active ? "Deactivate brand" : "Activate brand"}
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </SheetMoreMenu>
+      ) : null}
+    </>
+  ) : undefined
+
+  const missing =
+    viewId && loading ? (
+      <p role="status" className="text-sm text-foreground/70">
+        Loading brand…
+      </p>
+    ) : viewId ? (
+      <p role="alert" className="text-sm text-foreground/70">
+        This brand could not be found. It may have been removed.
+      </p>
+    ) : null
+
+  const logoFile = canWrite ? (
+    <input
+      ref={logoInput}
+      type="file"
+      accept={logoTypes.join(",")}
+      aria-label="Brand logo file"
+      className="sr-only"
+      tabIndex={-1}
+      onChange={(event) => void changeLogo(event.target.files?.[0])}
+    />
+  ) : null
+
+  if (page)
+    return (
+      <RecordPage
+        label="Brand"
+        onBack={onBack ?? onClose}
+        headerActions={headerActions}
+        aside={
+          brand ? (
+            <BrandSections
+              key={brand.id}
+              layout="page"
+              details={details}
+              products={productsTable}
+            />
+          ) : undefined
+        }
+      >
+        {brand ? (
+          <>
+            <RecordPageIdentity
+              leading={
+                <CatalogBrandTile
+                  brandId={brand.id}
+                  hasLogo={brand.has_logo}
+                  name={brand.name}
+                  size="hero"
+                />
+              }
+              title={<bdi dir="auto">{brand.name}</bdi>}
+              description={description}
+            >
+              {chips(true)}
+            </RecordPageIdentity>
+            <RecordPageDetails>{details}</RecordPageDetails>
+          </>
+        ) : (
+          <div className="px-4 py-6 sm:px-6">{missing}</div>
+        )}
+        {logoFile}
+        {nested}
+      </RecordPage>
+    )
+
   return (
     <FormSheet
       open={open}
@@ -388,145 +529,82 @@ export function CatalogBrandSheet({
           />
         ) : undefined
       }
-      description={
-        brand
-          ? [
-              `${owned.length.toLocaleString("en")} ${owned.length === 1 ? "product" : "products"}`,
-              brand.is_active ? "" : "Inactive",
-            ]
-              .filter(Boolean)
-              .join(" · ")
-          : undefined
-      }
-      headerRow={
-        brand && canWrite ? (
-          <RecordActionChips
-            label="Brand actions"
-            actions={BRAND_ACTIONS}
-            defaults={DEFAULT_BRAND_ACTIONS}
-            storageKey="kawave.catalog.brand-sheet-actions"
-            words={ACTION_PICKER_WORDS}
-            chip={chip}
-          />
-        ) : undefined
-      }
-      size={fullPage ? "full" : "profile"}
+      description={description}
+      headerRow={chips(false)}
+      size="profile"
       contentSizing="fill"
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
-      headerActions={
-        brand ? (
-          <>
-            {sheetLayout.showMenu ? (
-              <SheetLayoutMenu
-                layout={sheetLayout.layout}
-                onLayoutChange={sheetLayout.setLayout}
-              />
-            ) : null}
-            {canWrite ? (
-              <SheetMoreMenu label="More brand actions">
-                <DropdownMenuGroup>
-                  {brand.is_active ? (
-                    <DropdownMenuItem onClick={() => onAddProduct(brand)}>
-                      Add product
-                    </DropdownMenuItem>
-                  ) : null}
-                  <DropdownMenuItem onClick={() => logoInput.current?.click()}>
-                    {brand.has_logo ? "Change logo" : "Upload logo"}
-                  </DropdownMenuItem>
-                  {brand.has_logo ? (
-                    <DropdownMenuItem onClick={() => void removeLogo()}>
-                      Remove logo
-                    </DropdownMenuItem>
-                  ) : null}
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuItem onClick={() => void changeStatus()}>
-                    {brand.is_active ? "Deactivate brand" : "Activate brand"}
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-              </SheetMoreMenu>
-            ) : null}
-          </>
-        ) : null
-      }
+      headerActions={headerActions ?? null}
       footer={null}
     >
       {brand ? (
-        <BrandBody
+        <BrandSections
           key={brand.id}
-          fullPage={fullPage}
+          layout="sheet"
           details={details}
           products={productsTable}
         />
-      ) : viewId && loading ? (
-        <p role="status" className="text-sm text-foreground/70">
-          Loading brand…
-        </p>
-      ) : viewId ? (
-        <p role="alert" className="text-sm text-foreground/70">
-          This brand could not be found. It may have been removed.
-        </p>
-      ) : null}
-      {canWrite ? (
-        <input
-          ref={logoInput}
-          type="file"
-          accept={logoTypes.join(",")}
-          aria-label="Brand logo file"
-          className="sr-only"
-          tabIndex={-1}
-          onChange={(event) => void changeLogo(event.target.files?.[0])}
-        />
-      ) : null}
+      ) : (
+        missing
+      )}
+      {logoFile}
       {nested}
     </FormSheet>
   )
 }
 
-function BrandBody({
-  fullPage,
+/**
+ * The brand's tabs: Products, plus Details in the drawer (the full page
+ * shows the details in its left column).
+ */
+function BrandSections({
+  layout,
   details,
   products,
 }: {
-  fullPage: boolean
+  layout: "sheet" | "page"
   details: ReactNode
   products: ReactNode
 }) {
+  const fullPage = layout === "page"
   const [section, setSection] = useState<BrandSection>("products")
-  const tabs = (
+  return (
     <Tabs
       value={fullPage ? "products" : section}
       onValueChange={(value) => setSection(value as BrandSection)}
       className="min-w-0"
     >
-      <TabsList variant="bar" aria-label="Brand sections">
-        <TabsTrigger value="products">
-          <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
-          Products
-        </TabsTrigger>
-        {fullPage ? null : (
-          <TabsTrigger value="details">
-            <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
-            Details
-          </TabsTrigger>
-        )}
-      </TabsList>
-      <TabsContent value="products" className="mt-2">
-        {products}
-      </TabsContent>
-      {fullPage ? null : (
-        <TabsContent value="details" className="mt-2">
-          {details}
+      <RecordPageTabs
+        layout={layout}
+        list={
+          <TabsList variant="bar" aria-label="Brand sections">
+            <TabsTrigger value="products">
+              <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
+              Products
+            </TabsTrigger>
+            {fullPage ? null : (
+              <TabsTrigger value="details">
+                <HugeiconsIcon
+                  icon={InformationCircleIcon}
+                  aria-hidden="true"
+                />
+                Details
+              </TabsTrigger>
+            )}
+          </TabsList>
+        }
+      >
+        <TabsContent value="products" className={fullPage ? "mt-0" : "mt-2"}>
+          {products}
         </TabsContent>
-      )}
+        {fullPage ? null : (
+          <TabsContent value="details" className="mt-2">
+            {details}
+          </TabsContent>
+        )}
+      </RecordPageTabs>
     </Tabs>
-  )
-  return fullPage ? (
-    <RecordProfileColumns details={details}>{tabs}</RecordProfileColumns>
-  ) : (
-    tabs
   )
 }
 

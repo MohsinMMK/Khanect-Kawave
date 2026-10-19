@@ -41,8 +41,13 @@ import { errorMessage } from "@/components/form-utils"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import {
+  RecordPage,
+  RecordPageDetails,
+  RecordPageIdentity,
+  RecordPageTabs,
+} from "@/components/record-page"
+import {
   NotAdded,
-  RecordProfileColumns,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -56,7 +61,7 @@ import {
 import {
   ACTION_CHIP_CLASS,
   ACTION_PICKER_WORDS,
-  useSheetLayout,
+  type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { StatusDot } from "@/components/register-cells"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
@@ -144,7 +149,8 @@ const DEFAULT_ITEM_ACTIONS: readonly ItemAction[] = ITEM_ACTIONS.map(
 
 const ACTIONS_STORAGE_KEY = "kawave.catalog.sheet-actions"
 
-const LAYOUT_STORAGE_KEY = "kawave.catalog.sheet-layout"
+/** The viewer's Drawer or Full page choice for catalog items. */
+export const ITEM_LAYOUT_STORAGE_KEY = "kawave.catalog.sheet-layout"
 
 type ItemEditor = "product" | "variant" | "images"
 
@@ -166,7 +172,7 @@ export function CatalogItemTile({
   product: Product | undefined
   /** The item's own photo, when the sheet has loaded it. */
   photoUrl?: string
-  size?: "sm" | "default"
+  size?: "sm" | "default" | "hero"
 }) {
   return (
     <IconTile size={size}>
@@ -201,6 +207,9 @@ export function CatalogItemTile({
  * place; the rest of the item and its product keep their editors, opened
  * over the profile. With `adding` and no item yet, the same sheet holds the
  * add form; once saved it becomes that item's profile without closing.
+ * With `presentation="page"` the item fills the catalog page in place of
+ * the register, laid out like the customer's full page (`RecordPage`):
+ * details on the left, Photos, Stock and Suppliers on the right.
  */
 export function CatalogItemSheet({
   itemId,
@@ -219,6 +228,9 @@ export function CatalogItemSheet({
   onAddVariant,
   onPrintLabels,
   onChangeStatus,
+  sheetLayout,
+  presentation = "drawer",
+  onBack,
   layered = false,
 }: {
   itemId: string | undefined
@@ -243,6 +255,10 @@ export function CatalogItemSheet({
   onAddVariant: (productId: string) => void
   onPrintLabels: (productId: string, variantId: string) => void
   onChangeStatus: (variant: Variant) => void
+  sheetLayout: SheetLayoutChoice
+  presentation?: "drawer" | "page"
+  /** The full page's Back; the drawer closes instead. */
+  onBack?: () => void
   /** Opened over another record sheet (a product or brand profile). */
   layered?: boolean
 }) {
@@ -263,8 +279,7 @@ export function CatalogItemSheet({
   if (addMode && !addShown) setAddShown(true)
   if (itemId && addShown) setAddShown(false)
   const viewId = itemId ?? shownId
-  const sheetLayout = useSheetLayout(LAYOUT_STORAGE_KEY)
-  const fullPage = sheetLayout.fullPage
+  const page = presentation === "page" && !addMode
   const variant = viewId
     ? variants.find((entry) => entry.id === viewId)
     : undefined
@@ -308,6 +323,158 @@ export function CatalogItemSheet({
 
   const brand = brandOf(product)
   const primaryImage = visibleImages[0]
+  const photoUrl =
+    variant && primaryImage
+      ? variantImageUrl(variant.id, primaryImage.id)
+      : undefined
+  const description = variant
+    ? [brand, product?.name, variant.is_active ? "" : "Archived"]
+        .filter(Boolean)
+        .join(" · ") || undefined
+    : undefined
+
+  function chips(rows: boolean) {
+    return variant ? (
+      <ItemActionChips
+        variant={variant}
+        product={product}
+        canWrite={canWrite}
+        canReceiveStock={canReceiveStock}
+        onManagePricing={onManagePricing}
+        onAddVariant={onAddVariant}
+        onPrintLabels={onPrintLabels}
+        rows={rows}
+      />
+    ) : undefined
+  }
+
+  const headerActions = variant ? (
+    <>
+      {sheetLayout.showMenu ? (
+        <SheetLayoutMenu
+          layout={page ? "page" : "drawer"}
+          onLayoutChange={sheetLayout.setLayout}
+        />
+      ) : null}
+      <SheetMoreMenu label="More item actions">
+        <DropdownMenuGroup>
+          <DropdownMenuItem onClick={() => void copyCatalogText(variant.sku)}>
+            Copy item code
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!variant.barcode}
+            onClick={() =>
+              variant.barcode && void copyCatalogText(variant.barcode)
+            }
+          >
+            Copy barcode
+          </DropdownMenuItem>
+          {product ? (
+            <DropdownMenuItem
+              onClick={() => onPrintLabels(product.id, variant.id)}
+            >
+              Print labels
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuGroup>
+        {canWrite ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => setEditor("variant")}>
+                Edit item & IMEI or serial rule
+              </DropdownMenuItem>
+              {product ? (
+                <DropdownMenuItem onClick={() => setEditor("product")}>
+                  Edit product information
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem onClick={() => setEditor("images")}>
+                Manage photos
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onManagePricing(variant.id)}>
+                Manage pricing
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => onChangeStatus(variant)}>
+                {variant.is_active ? "Archive item" : "Restore item"}
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </>
+        ) : null}
+      </SheetMoreMenu>
+    </>
+  ) : undefined
+
+  const missing =
+    viewId && loading ? (
+      <p role="status" className="text-sm text-foreground/70">
+        Loading item…
+      </p>
+    ) : viewId ? (
+      <p role="alert" className="text-sm text-foreground/70">
+        This item could not be found. It may have been removed.
+      </p>
+    ) : null
+
+  function sections(layout: "sheet" | "page") {
+    return variant ? (
+      <SheetBody
+        key={variant.id}
+        variant={variant}
+        product={product}
+        open={open}
+        layout={layout}
+        canWrite={canWrite}
+        canViewSuppliers={canViewSuppliers}
+        images={images}
+        visibleImages={visibleImages}
+        editor={editor}
+        onEditorChange={setEditor}
+      />
+    ) : null
+  }
+
+  if (page)
+    return (
+      <RecordPage
+        label="Item"
+        onBack={onBack ?? onClose}
+        headerActions={headerActions}
+        aside={sections("page") ?? undefined}
+      >
+        {variant ? (
+          <>
+            <RecordPageIdentity
+              leading={
+                <CatalogItemTile
+                  variant={variant}
+                  product={product}
+                  size="hero"
+                  photoUrl={photoUrl}
+                />
+              }
+              title={<bdi dir="auto">{variant.name}</bdi>}
+              description={description}
+            >
+              {chips(true)}
+            </RecordPageIdentity>
+            <RecordPageDetails>
+              <ItemDetails
+                variant={variant}
+                product={product}
+                canWrite={canWrite}
+              />
+            </RecordPageDetails>
+          </>
+        ) : (
+          <div className="px-4 py-6 sm:px-6">{missing}</div>
+        )}
+      </RecordPage>
+    )
+
   return (
     <FormSheet
       open={open}
@@ -324,128 +491,20 @@ export function CatalogItemSheet({
             variant={variant}
             product={product}
             size="default"
-            photoUrl={
-              primaryImage
-                ? variantImageUrl(variant.id, primaryImage.id)
-                : undefined
-            }
+            photoUrl={photoUrl}
           />
         ) : undefined
       }
-      description={
-        variant
-          ? [brand, product?.name, variant.is_active ? "" : "Archived"]
-              .filter(Boolean)
-              .join(" · ") || undefined
-          : undefined
-      }
-      headerRow={
-        variant ? (
-          <ItemActionChips
-            variant={variant}
-            product={product}
-            canWrite={canWrite}
-            canReceiveStock={canReceiveStock}
-            onManagePricing={onManagePricing}
-            onAddVariant={onAddVariant}
-            onPrintLabels={onPrintLabels}
-          />
-        ) : undefined
-      }
-      size={fullPage ? "full" : "profile"}
+      description={description}
+      headerRow={chips(false)}
+      size="profile"
       contentSizing="fill"
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
-      headerActions={
-        variant ? (
-          <>
-            {sheetLayout.showMenu ? (
-              <SheetLayoutMenu
-                layout={sheetLayout.layout}
-                onLayoutChange={sheetLayout.setLayout}
-              />
-            ) : null}
-            <SheetMoreMenu label="More item actions">
-              <DropdownMenuGroup>
-                <DropdownMenuItem
-                  onClick={() => void copyCatalogText(variant.sku)}
-                >
-                  Copy item code
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  disabled={!variant.barcode}
-                  onClick={() =>
-                    variant.barcode && void copyCatalogText(variant.barcode)
-                  }
-                >
-                  Copy barcode
-                </DropdownMenuItem>
-                {product ? (
-                  <DropdownMenuItem
-                    onClick={() => onPrintLabels(product.id, variant.id)}
-                  >
-                    Print labels
-                  </DropdownMenuItem>
-                ) : null}
-              </DropdownMenuGroup>
-              {canWrite ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem onClick={() => setEditor("variant")}>
-                      Edit item & IMEI or serial rule
-                    </DropdownMenuItem>
-                    {product ? (
-                      <DropdownMenuItem onClick={() => setEditor("product")}>
-                        Edit product information
-                      </DropdownMenuItem>
-                    ) : null}
-                    <DropdownMenuItem onClick={() => setEditor("images")}>
-                      Manage photos
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => onManagePricing(variant.id)}
-                    >
-                      Manage pricing
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem onClick={() => onChangeStatus(variant)}>
-                      {variant.is_active ? "Archive item" : "Restore item"}
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
-                </>
-              ) : null}
-            </SheetMoreMenu>
-          </>
-        ) : null
-      }
+      headerActions={headerActions ?? null}
       footer={null}
     >
-      {variant ? (
-        <SheetBody
-          key={variant.id}
-          variant={variant}
-          product={product}
-          open={open}
-          fullPage={fullPage}
-          canWrite={canWrite}
-          canViewSuppliers={canViewSuppliers}
-          images={images}
-          visibleImages={visibleImages}
-          editor={editor}
-          onEditorChange={setEditor}
-        />
-      ) : viewId && loading ? (
-        <p role="status" className="text-sm text-foreground/70">
-          Loading item…
-        </p>
-      ) : viewId ? (
-        <p role="alert" className="text-sm text-foreground/70">
-          This item could not be found. It may have been removed.
-        </p>
-      ) : null}
+      {sections("sheet") ?? missing}
     </FormSheet>
   )
 }
@@ -463,6 +522,7 @@ function ItemActionChips({
   onManagePricing,
   onAddVariant,
   onPrintLabels,
+  rows = false,
 }: {
   variant: Variant
   product: Product | undefined
@@ -471,6 +531,8 @@ function ItemActionChips({
   onManagePricing: (variantId: string) => void
   onAddVariant: (productId: string) => void
   onPrintLabels: (productId: string, variantId: string) => void
+  /** Wrap in the full page's left column. */
+  rows?: boolean
 }) {
   function chip(action: ItemAction): ReactNode {
     switch (action) {
@@ -553,6 +615,7 @@ function ItemActionChips({
       storageKey={ACTIONS_STORAGE_KEY}
       words={ACTION_PICKER_WORDS}
       chip={chip}
+      rows={rows}
     />
   )
 }
@@ -561,7 +624,7 @@ function SheetBody({
   variant,
   product,
   open,
-  fullPage,
+  layout,
   canWrite,
   canViewSuppliers,
   images,
@@ -572,7 +635,7 @@ function SheetBody({
   variant: Variant
   product: Product | undefined
   open: boolean
-  fullPage: boolean
+  layout: "sheet" | "page"
   canWrite: boolean
   canViewSuppliers: boolean
   images: { isPending: boolean; isError: boolean; refetch: () => unknown }
@@ -581,6 +644,8 @@ function SheetBody({
   onEditorChange: (editor: ItemEditor | null) => void
 }) {
   const client = useQueryClient()
+  const fullPage = layout === "page"
+  const content = fullPage ? "mt-0" : "mt-2"
   const [section, setSection] = useState<ItemSection>("details")
   const categories = useQuery({
     queryKey: keys.catalogCategories,
@@ -592,8 +657,29 @@ function SheetBody({
   const shownSection: ItemSection =
     fullPage && section === "details" ? "photos" : section
 
-  const details = (
-    <ItemDetails variant={variant} product={product} canWrite={canWrite} />
+  const list = (
+    <TabsList variant="bar" aria-label="Item sections">
+      {fullPage ? null : (
+        <TabsTrigger value="details">
+          <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
+          Details
+        </TabsTrigger>
+      )}
+      <TabsTrigger value="photos">
+        <HugeiconsIcon icon={Image01Icon} aria-hidden="true" />
+        Photos
+      </TabsTrigger>
+      <TabsTrigger value="stock">
+        <HugeiconsIcon icon={Layers01Icon} aria-hidden="true" />
+        Stock
+      </TabsTrigger>
+      {canViewSuppliers ? (
+        <TabsTrigger value="suppliers">
+          <HugeiconsIcon icon={Store01Icon} aria-hidden="true" />
+          Suppliers
+        </TabsTrigger>
+      ) : null}
+    </TabsList>
   )
 
   const tabs = (
@@ -602,76 +688,56 @@ function SheetBody({
       onValueChange={(value) => setSection(value as ItemSection)}
       className="min-w-0"
     >
-      <TabsList variant="bar" aria-label="Item sections">
+      <RecordPageTabs layout={layout} list={list}>
         {fullPage ? null : (
-          <TabsTrigger value="details">
-            <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
-            Details
-          </TabsTrigger>
+          <TabsContent value="details" className="mt-2">
+            <ItemDetails
+              variant={variant}
+              product={product}
+              canWrite={canWrite}
+            />
+          </TabsContent>
         )}
-        <TabsTrigger value="photos">
-          <HugeiconsIcon icon={Image01Icon} aria-hidden="true" />
-          Photos
-        </TabsTrigger>
-        <TabsTrigger value="stock">
-          <HugeiconsIcon icon={Layers01Icon} aria-hidden="true" />
-          Stock
-        </TabsTrigger>
+        <TabsContent value="photos" className={content}>
+          <ItemPhotos
+            variant={variant}
+            product={product}
+            images={images}
+            visibleImages={visibleImages}
+            canWrite={canWrite}
+            onManage={() => onEditorChange("images")}
+          />
+        </TabsContent>
+        <TabsContent value="stock" className={content}>
+          {variant.tracking_mode === "quantity" ? (
+            <CatalogVariantStock variantId={variant.id} enabled={open} />
+          ) : (
+            <div className="flex min-w-0 flex-col items-start gap-3 py-2 text-sm">
+              <p className="text-foreground/70">
+                Each device of this item is kept by its{" "}
+                {variant.required_identifier_kind === "serial"
+                  ? "serial number"
+                  : "IMEI or serial number"}
+                .
+              </p>
+              <a href="/devices" className={ACTION_CHIP_CLASS}>
+                <ActionChipLabel icon={SmartPhone01Icon} label="View devices" />
+              </a>
+            </div>
+          )}
+        </TabsContent>
         {canViewSuppliers ? (
-          <TabsTrigger value="suppliers">
-            <HugeiconsIcon icon={Store01Icon} aria-hidden="true" />
-            Suppliers
-          </TabsTrigger>
+          <TabsContent value="suppliers" className={content}>
+            <ItemSuppliers variantId={variant.id} enabled={open} />
+          </TabsContent>
         ) : null}
-      </TabsList>
-      {fullPage ? null : (
-        <TabsContent value="details" className="mt-2">
-          {details}
-        </TabsContent>
-      )}
-      <TabsContent value="photos" className="mt-2">
-        <ItemPhotos
-          variant={variant}
-          product={product}
-          images={images}
-          visibleImages={visibleImages}
-          canWrite={canWrite}
-          onManage={() => onEditorChange("images")}
-        />
-      </TabsContent>
-      <TabsContent value="stock" className="mt-2">
-        {variant.tracking_mode === "quantity" ? (
-          <CatalogVariantStock variantId={variant.id} enabled={open} />
-        ) : (
-          <div className="flex min-w-0 flex-col items-start gap-3 py-2 text-sm">
-            <p className="text-foreground/70">
-              Each device of this item is kept by its{" "}
-              {variant.required_identifier_kind === "serial"
-                ? "serial number"
-                : "IMEI or serial number"}
-              .
-            </p>
-            <a href="/devices" className={ACTION_CHIP_CLASS}>
-              <ActionChipLabel icon={SmartPhone01Icon} label="View devices" />
-            </a>
-          </div>
-        )}
-      </TabsContent>
-      {canViewSuppliers ? (
-        <TabsContent value="suppliers" className="mt-2">
-          <ItemSuppliers variantId={variant.id} enabled={open} />
-        </TabsContent>
-      ) : null}
+      </RecordPageTabs>
     </Tabs>
   )
 
   return (
     <>
-      {fullPage ? (
-        <RecordProfileColumns details={details}>{tabs}</RecordProfileColumns>
-      ) : (
-        tabs
-      )}
+      {tabs}
       {/* Editors open over the profile, so closing one comes back here. */}
       {canWrite && editor === "product" && product ? (
         <ProductEditSheet
