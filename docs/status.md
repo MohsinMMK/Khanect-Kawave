@@ -117,7 +117,6 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | FU-12 | Add item no longer sets product attributes (set them in product editing), and Trade-in has no New item |
 | FU-13 | Customer profile does not yet list the customer's devices under warranty; supplier contact person is only under More details in Add supplier |
 | RED-1 | The one-sheet redesigns of Cash & payments, Catalog, Reports, stock pages (batches, counts, corrections, transfers, history), purchasing, trade-ins and Warranties, the shared register footer and column menu, the sidebar opening customer and supplier record sheets, and the Customers full page and drawer on every record sheet outside Settings are built but not released. Release them through the push gate with CUS-1 |
-| REC-1 | Purchase orders and the Console shop still switch to the older full-size sheet (`RecordProfileColumns`) instead of the record full page; `ReadOnlyDetailDrawer` is no longer used by any screen and can be removed |
 | RPT-1 | Report period presets work out Qatar's today from the device clock (`report-period.ts`); give them the server's Qatar business date so a wrong device clock cannot shift them |
 | CAT-1 | Catalog: decide whether adding a product or item still shows a success panel or simply opens the new record's sheet |
 | STK-1 | Stock counts start at the current location only; letting staff choose the location needs an API change and owner approval |

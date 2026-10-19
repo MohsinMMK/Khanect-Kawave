@@ -9,6 +9,11 @@ import { useState, type ReactNode } from "react"
 
 import { FormSheet } from "@/components/form-sheet"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import {
+  RecordPage,
+  RecordPageDetails,
+  RecordPageIdentity,
+} from "@/components/record-page"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import {
   ActionChipLabel,
@@ -19,7 +24,7 @@ import {
 import {
   ACTION_CHIP_CLASS,
   ACTION_PICKER_WORDS,
-  useSheetLayout,
+  type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { Button } from "@/components/ui/button"
 import {
@@ -38,14 +43,12 @@ import {
   type ConsoleShopDetail,
 } from "./console-api"
 import { useConsoleWords, type ConsoleWords } from "./console-format"
-import {
-  CONSOLE_ACTIONS_STORAGE_KEY,
-  CONSOLE_LAYOUT_STORAGE_KEY,
-} from "./console-register"
+import { CONSOLE_ACTIONS_STORAGE_KEY } from "./console-register"
 import {
   ConsoleUnavailable,
   ShopApproval,
-  ShopProfileBody,
+  ShopDetails,
+  ShopSections,
   ShopStatus,
   ShopTile,
 } from "./console-shop-profile"
@@ -82,28 +85,37 @@ function shopActions({
  * One shop over the Console list, as a record sheet: the shop's icon, name
  * and status in the header, one-tap actions (Approve while it waits, Email
  * the owner, Call the shop), the Drawer or Full page switch and More, then
- * Details and Users. The row's facts show at once; the shop's detail is
- * reread every 30 seconds while the sheet is open, as the shop page does.
+ * Details and Users. With `presentation="page"` (the viewer chose Full page,
+ * or `/console/$businessId` was opened) the shop fills the page instead:
+ * chips and details on the left, Users on the right. The row's facts show
+ * at once; the shop's detail is reread every 30 seconds while it is open.
  */
 export function ConsoleShopSheet({
   businessId,
   row,
   onClose,
+  sheetLayout,
+  presentation = "drawer",
+  onBack,
 }: {
   businessId: string | undefined
   /** The list row when it is loaded: shows at once, before the fetch. */
   row: ConsoleShop | undefined
   onClose: () => void
+  /** The viewer's Drawer or Full page choice, held by the caller. */
+  sheetLayout: SheetLayoutChoice
+  presentation?: "drawer" | "page"
+  /** The full page's Back; closes the shop when left out. */
+  onBack?: () => void
 }) {
   const { t } = useConsoleWords()
   const open = Boolean(businessId)
+  const page = presentation === "page"
   // A closing sheet keeps what it showed until it has slid away.
   const [shownId, setShownId] = useState(businessId)
   if (businessId && businessId !== shownId) setShownId(businessId)
   const viewId = businessId ?? shownId
   const [approving, setApproving] = useState(false)
-  const sheetLayout = useSheetLayout(CONSOLE_LAYOUT_STORAGE_KEY)
-  const fullPage = sheetLayout.fullPage
   const detail = useQuery({
     queryKey: consoleKeys.shop(viewId ?? ""),
     queryFn: ({ signal }) => fetchConsoleShop(viewId ?? "", signal),
@@ -118,6 +130,133 @@ export function ConsoleShopSheet({
   const shown: ConsoleShop | undefined =
     data?.shop ?? (row && row.business_id === viewId ? row : undefined)
   const gone = consoleGone(detail.error)
+  const error = detail.isError ? detail.error : null
+  const retry = () => void detail.refetch()
+  // The detail failed to load: only the row's facts are known.
+  const failed = !data && Boolean(error)
+
+  // A shop is never deleted, so a 404 after the shop loaded means the
+  // Console itself is gone; on the first load it may also be a wrong id.
+  const state = gone ? (
+    data ? (
+      <ConsoleUnavailable />
+    ) : (
+      <Empty variant="compact" kind="no-results">
+        <EmptyHeader>
+          <EmptyTitle>{t("console.detail.notFound")}</EmptyTitle>
+        </EmptyHeader>
+      </Empty>
+    )
+  ) : !shown ? (
+    detail.isPending ? (
+      <LoadingBlock label={t("console.detail.loading")} />
+    ) : (
+      <ErrorAlert
+        error={error}
+        title={t("console.detail.loadFailed")}
+        onRetry={retry}
+        isRetrying={detail.isFetching}
+      />
+    )
+  ) : null
+  // A failed refresh keeps the last known details, and says so.
+  const refreshAlert = error ? (
+    <ErrorAlert
+      error={error}
+      title={t(
+        data ? "console.detail.refreshFailed" : "console.detail.loadFailed"
+      )}
+      onRetry={retry}
+      isRetrying={detail.isFetching}
+    />
+  ) : null
+  const details = shown ? (
+    <ShopDetails shop={shown} setup={data?.setup} failed={failed} />
+  ) : null
+  const chips = (rows: boolean) =>
+    shown && !gone ? (
+      <ShopActionChips
+        shop={shown}
+        phone={data?.setup?.business_phone ?? null}
+        onApprove={() => setApproving(true)}
+        rows={rows}
+      />
+    ) : undefined
+  const headerActions =
+    shown && !(page && gone) ? (
+      <>
+        {sheetLayout.showMenu ? (
+          <SheetLayoutMenu
+            layout={page ? "page" : "drawer"}
+            onLayoutChange={sheetLayout.setLayout}
+          />
+        ) : null}
+        <SheetMoreMenu label={t("console.shop.more")}>
+          <DropdownMenuGroup>
+            {isWaitingForApproval(shown) && !gone ? (
+              <DropdownMenuItem onClick={() => setApproving(true)}>
+                {t("console.approveShop")}
+              </DropdownMenuItem>
+            ) : null}
+            {/* The full page is the shop page. */}
+            {page ? null : (
+              <DropdownMenuItem
+                render={
+                  <Link
+                    to="/console/$businessId"
+                    params={{ businessId: shown.business_id }}
+                  />
+                }
+              >
+                {t("console.shop.openPage")}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuGroup>
+        </SheetMoreMenu>
+      </>
+    ) : undefined
+  const approval = shown ? (
+    <ShopApproval shop={shown} open={approving} onOpenChange={setApproving} />
+  ) : null
+
+  if (page)
+    return (
+      <RecordPage
+        label={t("console.detail.shop")}
+        backLabel={t("console.shop.back")}
+        onBack={onBack ?? onClose}
+        headerActions={headerActions}
+        aside={
+          shown && !state && !failed ? (
+            <ShopSections
+              key={shown.business_id}
+              layout="page"
+              details={details}
+              members={data?.members}
+            />
+          ) : undefined
+        }
+      >
+        {shown && !state ? (
+          <>
+            <RecordPageIdentity
+              leading={<ShopTile size="hero" />}
+              title={shown.shop_name}
+              description={<ShopStatus shop={shown} />}
+            >
+              {chips(true)}
+            </RecordPageIdentity>
+            <RecordPageDetails>
+              {refreshAlert}
+              {details}
+            </RecordPageDetails>
+          </>
+        ) : (
+          <div className="px-4 py-6 sm:px-6">{state}</div>
+        )}
+        {approval}
+      </RecordPage>
+    )
 
   return (
     <FormSheet
@@ -129,140 +268,33 @@ export function ConsoleShopSheet({
       headerLayout="record"
       titleLeading={shown ? <ShopTile size="header" /> : undefined}
       description={shown ? <ShopStatus shop={shown} /> : undefined}
-      headerRow={
-        shown && !gone ? (
-          <ShopActionChips
-            shop={shown}
-            phone={data?.setup?.business_phone ?? null}
-            onApprove={() => setApproving(true)}
-          />
-        ) : undefined
-      }
-      headerActions={
-        shown ? (
-          <>
-            {sheetLayout.showMenu ? (
-              <SheetLayoutMenu
-                layout={sheetLayout.layout}
-                onLayoutChange={sheetLayout.setLayout}
-              />
-            ) : null}
-            <SheetMoreMenu label={t("console.shop.more")}>
-              <DropdownMenuGroup>
-                {isWaitingForApproval(shown) && !gone ? (
-                  <DropdownMenuItem onClick={() => setApproving(true)}>
-                    {t("console.approveShop")}
-                  </DropdownMenuItem>
-                ) : null}
-                <DropdownMenuItem
-                  render={
-                    <Link
-                      to="/console/$businessId"
-                      params={{ businessId: shown.business_id }}
-                    />
-                  }
-                >
-                  {t("console.shop.openPage")}
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-            </SheetMoreMenu>
-          </>
-        ) : null
-      }
-      size={fullPage ? "full" : "profile"}
+      headerRow={chips(false)}
+      headerActions={headerActions ?? null}
+      size="profile"
       contentSizing="fill"
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
       footer={null}
     >
-      {viewId ? (
-        <SheetContent
-          shown={shown}
-          data={data}
-          gone={gone}
-          pending={detail.isPending}
-          error={detail.isError ? detail.error : null}
-          onRetry={() => void detail.refetch()}
-          retrying={detail.isFetching}
-          fullPage={fullPage}
-        />
-      ) : null}
-      {shown ? (
-        <ShopApproval
-          shop={shown}
-          open={approving}
-          onOpenChange={setApproving}
-        />
-      ) : null}
+      {viewId
+        ? (state ?? (
+            <div className="flex min-w-0 flex-col gap-4">
+              {refreshAlert}
+              {failed ? (
+                details
+              ) : shown ? (
+                <ShopSections
+                  key={shown.business_id}
+                  layout="sheet"
+                  details={details}
+                  members={data?.members}
+                />
+              ) : null}
+            </div>
+          ))
+        : null}
+      {approval}
     </FormSheet>
-  )
-}
-
-function SheetContent({
-  shown,
-  data,
-  gone,
-  pending,
-  error,
-  onRetry,
-  retrying,
-  fullPage,
-}: {
-  shown: ConsoleShop | undefined
-  data: ConsoleShopDetail | undefined
-  gone: boolean
-  pending: boolean
-  error: Error | null
-  onRetry: () => void
-  retrying: boolean
-  fullPage: boolean
-}) {
-  const { t } = useConsoleWords()
-  // A shop is never deleted, so a 404 after the shop loaded means the
-  // Console itself is gone; on the first load it may also be a wrong id.
-  if (gone)
-    return data ? (
-      <ConsoleUnavailable />
-    ) : (
-      <Empty variant="compact" kind="no-results">
-        <EmptyHeader>
-          <EmptyTitle>{t("console.detail.notFound")}</EmptyTitle>
-        </EmptyHeader>
-      </Empty>
-    )
-  if (!shown)
-    return pending ? (
-      <LoadingBlock label={t("console.detail.loading")} />
-    ) : (
-      <ErrorAlert
-        error={error}
-        title={t("console.detail.loadFailed")}
-        onRetry={onRetry}
-        isRetrying={retrying}
-      />
-    )
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {/* A failed refresh keeps the last known details, and says so. */}
-      {error ? (
-        <ErrorAlert
-          error={error}
-          title={t(
-            data ? "console.detail.refreshFailed" : "console.detail.loadFailed"
-          )}
-          onRetry={onRetry}
-          isRetrying={retrying}
-        />
-      ) : null}
-      <ShopProfileBody
-        key={shown.business_id}
-        shop={shown}
-        setup={data?.setup}
-        members={data?.members}
-        fullPage={fullPage}
-        failed={!data && Boolean(error)}
-      />
-    </div>
   )
 }
 
@@ -275,10 +307,13 @@ function ShopActionChips({
   shop,
   phone,
   onApprove,
+  rows,
 }: {
   shop: ConsoleShop
   phone: string | null
   onApprove: () => void
+  /** The full page lays the chips out in rows. */
+  rows: boolean
 }) {
   const words = useConsoleWords()
   const { t } = words
@@ -335,6 +370,7 @@ function ShopActionChips({
       defaults={DEFAULT_SHOP_ACTIONS}
       storageKey={CONSOLE_ACTIONS_STORAGE_KEY}
       words={ACTION_PICKER_WORDS}
+      rows={rows}
       chip={chip}
     />
   )

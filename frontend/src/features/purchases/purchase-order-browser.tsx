@@ -170,6 +170,7 @@ export function PurchaseOrderRegister({
   orders,
   search,
   onSearchChange,
+  onOpenOrder,
   onNew,
   onPlanning,
   pending,
@@ -180,6 +181,8 @@ export function PurchaseOrderRegister({
   orders: PurchaseOrderSummary[] | undefined
   search: PurchaseOrdersSearch
   onSearchChange: (patch: Partial<PurchaseOrdersSearch>) => void
+  /** Opens an order: its sheet, or its full page when the viewer chose it. */
+  onOpenOrder: (id: string) => void
   /** Absent when the person may not record purchases. */
   onNew?: () => void
   onPlanning: () => void
@@ -246,8 +249,8 @@ export function PurchaseOrderRegister({
     : null
 
   const openRow = useCallback(
-    (row: PurchaseOrderSummary) => onSearchChange({ order: row.id }),
-    [onSearchChange]
+    (row: PurchaseOrderSummary) => onOpenOrder(row.id),
+    [onOpenOrder]
   )
 
   function setSort(next: OrderSort) {

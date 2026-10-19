@@ -9,7 +9,8 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
 
 /**
  * `/console`: the shops register. Defaults stay out of the URL; `shop`
- * opens that shop's record sheet over the list.
+ * opens that shop's record sheet over the list, or its full page in place
+ * of the list.
  */
 export const Route = createFileRoute("/console/")({
   validateSearch: validateConsoleSearch,
@@ -26,5 +27,13 @@ function ConsoleHomeRoute() {
         replace: true,
       })
   )
-  return <ConsoleHome search={search} onSearchChange={writeSearch} />
+  return (
+    <ConsoleHome
+      search={search}
+      onSearchChange={writeSearch}
+      onSearchPush={(patch) =>
+        void navigate({ search: (previous) => ({ ...previous, ...patch }) })
+      }
+    />
+  )
 }

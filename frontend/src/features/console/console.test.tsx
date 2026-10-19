@@ -174,6 +174,8 @@ function renderConsole(path: string, client = new QueryClient()) {
             replace: true,
           })
       )
+      // No `onSearchPush`: the memory history has no window history for
+      // the full page's Back to return through, so Back closes in place.
       return <ConsoleHome search={search} onSearchChange={writeSearch} />
     },
   })
@@ -294,6 +296,36 @@ describe("ConsoleHome", () => {
     ).toBeInTheDocument()
     // Opening the dialog approves nothing by itself.
     expect(calls.some((call) => call.method === "POST")).toBe(false)
+  })
+
+  it("opens a shop as a full page in place of the list when the viewer chose Full page", async () => {
+    window.localStorage.setItem("kawave.console.shop-layout", "page")
+    const user = userEvent.setup()
+    mockApi({
+      "GET /api/console/shops": () => json({ shops: SHOPS }),
+      "GET /api/console/shops/b-1": () => json(detail()),
+    })
+    const router = renderConsole("/console")
+    await user.click(
+      await screen.findByRole("button", { name: "Review Corner Mobiles" })
+    )
+    const [page] = await screen.findAllByRole("region", { name: "Shop" })
+    expect(router.state.location.search).toMatchObject({ shop: "b-1" })
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.queryByRole("table", { name: "All shops" })).toBeNull()
+    expect(
+      within(page).getByRole("heading", { level: 1, name: "Corner Mobiles" })
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole("region", { name: "Users" })
+    ).toBeInTheDocument()
+
+    await user.click(within(page).getByRole("button", { name: "Back" }))
+    expect(
+      await screen.findByRole("table", { name: "All shops" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Shop" })).toBeNull()
+    expect(router.state.location.search).not.toHaveProperty("shop")
   })
 
   it("shows only the row's facts when the shop's detail cannot load", async () => {
@@ -475,7 +507,8 @@ describe("ConsoleShopDetailPage", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Corner Mobiles" })
     ).toBeInTheDocument()
-    const facts = screen.getByRole("region", { name: "Shop" })
+    // The page's left column is named Shop too; the facts sit inside it.
+    const [, facts] = screen.getAllByRole("region", { name: "Shop" })
     expect(
       within(facts).getByText("Sara Ali · sara@example.test")
     ).toBeInTheDocument()
@@ -535,6 +568,33 @@ describe("ConsoleShopDetailPage", () => {
       expect(screen.queryByRole("button", { name: "Approve shop" })).toBeNull()
     )
     expect(screen.getAllByText("Approved").length).toBeGreaterThan(0)
+  })
+
+  it("goes back to the shops when opened directly, and to the list's sheet when Drawer is chosen", async () => {
+    const user = userEvent.setup()
+    mockApi({
+      "GET /api/console/shops": () => json({ shops: SHOPS }),
+      "GET /api/console/shops/b-1": () => json(detail()),
+    })
+    const router = renderConsole("/console/b-1")
+    const [page] = await screen.findAllByRole("region", { name: "Shop" })
+    await user.click(within(page).getByRole("button", { name: "Back" }))
+    expect(
+      await screen.findByRole("table", { name: "All shops" })
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/console")
+    cleanup()
+
+    renderConsole("/console/b-1")
+    await screen.findByRole("heading", { level: 1, name: "Corner Mobiles" })
+    const [again] = screen.getAllByRole("region", { name: "Shop" })
+    await user.click(within(again).getByRole("button", { name: "Layout" }))
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: /Drawer/ })
+    )
+    expect(
+      await screen.findByRole("dialog", { name: "Corner Mobiles" })
+    ).toBeInTheDocument()
   })
 
   it("says the shop was already approved when the server says so", async () => {

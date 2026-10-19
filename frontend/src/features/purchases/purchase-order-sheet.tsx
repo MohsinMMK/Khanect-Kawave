@@ -23,8 +23,13 @@ import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import {
+  RecordPage,
+  RecordPageDetails,
+  RecordPageIdentity,
+  RecordPageTabs,
+} from "@/components/record-page"
+import {
   NotAdded,
-  RecordProfileColumns,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -37,7 +42,7 @@ import {
 } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
-  useSheetLayout,
+  type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
 import { StatusDot } from "@/components/register-cells"
@@ -88,7 +93,8 @@ const DEFAULT_ORDER_ACTIONS: readonly OrderAction[] = ORDER_ACTIONS.map(
 )
 
 const ACTIONS_STORAGE_KEY = "kawave.purchase-orders.sheet-actions"
-const LAYOUT_STORAGE_KEY = "kawave.purchase-orders.sheet-layout"
+export const PURCHASE_ORDER_LAYOUT_STORAGE_KEY =
+  "kawave.purchase-orders.sheet-layout"
 
 function canReceiveOrder(order: PurchaseOrder): boolean {
   return (
@@ -105,8 +111,9 @@ function canCancelOrder(order: PurchaseOrder): boolean {
  * customer sheet: the order number and supplier in the header, Receive and
  * Edit as one-tap actions, then Details, Items and History. Cancelling or
  * discarding sits in More. Receiving and editing open their own task
- * sheets. The header can switch between a drawer and a full-width page that
- * keeps the details on the left; phones always get a tall bottom drawer.
+ * sheets. With `presentation="page"` (the viewer chose Full page) the order
+ * fills the page in place of the register: chips and details on the left,
+ * Items and History on the right.
  */
 export function PurchaseOrderSheet({
   orderId,
@@ -118,6 +125,9 @@ export function PurchaseOrderSheet({
   cancelPending,
   cancelError,
   labels,
+  sheetLayout,
+  presentation = "drawer",
+  onBack,
 }: {
   orderId: string | undefined
   /** The register row when it is loaded: shows the header at once. */
@@ -131,14 +141,18 @@ export function PurchaseOrderSheet({
   cancelError: unknown
   /** Labels to print after a receipt, shown above the sections. */
   labels?: ReactNode
+  /** The viewer's Drawer or Full page choice, held by the workspace. */
+  sheetLayout: SheetLayoutChoice
+  presentation?: "drawer" | "page"
+  /** The full page's Back; closes the order when left out. */
+  onBack?: () => void
 }) {
   const open = Boolean(orderId)
+  const page = presentation === "page"
   // A closing sheet keeps the order it showed until it has slid away.
   const [shownId, setShownId] = useState(orderId)
   if (orderId && orderId !== shownId) setShownId(orderId)
   const viewId = orderId ?? shownId
-  const sheetLayout = useSheetLayout(LAYOUT_STORAGE_KEY)
-  const fullPage = sheetLayout.fullPage
   const detail = useQuery({
     queryKey: keys.purchaseOrder(viewId ?? ""),
     queryFn: () => fetchPurchaseOrder(viewId ?? ""),
@@ -146,13 +160,127 @@ export function PurchaseOrderSheet({
   })
   const order = detail.data?.id === viewId ? detail.data : undefined
   const header = order ?? (row?.id === viewId ? row : undefined)
+  const title = header?.order_number ?? "Purchase order"
+
+  const chips = (rows: boolean) =>
+    order ? (
+      <OrderActionChips
+        order={order}
+        onEdit={onEdit}
+        onReceive={onReceive}
+        rows={rows}
+      />
+    ) : undefined
+  const headerActions = (
+    <>
+      {sheetLayout.showMenu ? (
+        <SheetLayoutMenu
+          layout={page ? "page" : "drawer"}
+          onLayoutChange={sheetLayout.setLayout}
+        />
+      ) : null}
+      <SheetMoreMenu label="More order actions">
+        <DropdownMenuGroup>
+          <DropdownMenuItem render={<Link to="/purchases" />}>
+            View purchases
+          </DropdownMenuItem>
+          {order ? (
+            <DropdownMenuItem
+              render={
+                <Link
+                  to="/suppliers"
+                  search={{ supplier: order.supplier_id }}
+                />
+              }
+            >
+              Open supplier
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuGroup>
+        {order && onCancel && canCancelOrder(order) ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={cancelPending}
+                onClick={() => onCancel(order)}
+              >
+                {order.status === "draft" ? "Discard draft" : "Cancel order"}
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </>
+        ) : null}
+      </SheetMoreMenu>
+    </>
+  )
+  const alerts = (
+    <>
+      {cancelError ? (
+        <ErrorAlert
+          error={cancelError}
+          title="Could not cancel purchase order"
+          recovery="Reload the order before trying again if someone else changed it. Orders with saved receipts cannot be cancelled."
+        />
+      ) : null}
+      {labels}
+    </>
+  )
+  const loading = viewId ? (
+    <QueryGate
+      isPending={!order && detail.isPending}
+      error={order ? null : detail.error}
+      onRetry={() => void detail.refetch()}
+      isRetrying={detail.isFetching}
+      errorTitle="Could not load order details"
+    >
+      {null}
+    </QueryGate>
+  ) : null
+
+  if (page)
+    return (
+      <RecordPage
+        label="Purchase order"
+        onBack={onBack ?? onClose}
+        headerActions={headerActions}
+        aside={
+          order ? (
+            <OrderSections key={order.id} layout="page" order={order} />
+          ) : undefined
+        }
+      >
+        <RecordPageIdentity
+          leading={
+            <IconTile size="hero">
+              <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
+            </IconTile>
+          }
+          title={title}
+          description={header?.supplier_name}
+        >
+          {chips(true)}
+        </RecordPageIdentity>
+        <RecordPageDetails>
+          {order ? (
+            <>
+              {alerts}
+              <OrderDetails order={order} />
+            </>
+          ) : (
+            loading
+          )}
+        </RecordPageDetails>
+      </RecordPage>
+    )
+
   return (
     <FormSheet
       open={open}
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
-      title={header?.order_number ?? "Purchase order"}
+      title={title}
       headerLayout="record"
       titleLeading={
         <IconTile size="sm">
@@ -160,89 +288,23 @@ export function PurchaseOrderSheet({
         </IconTile>
       }
       description={header?.supplier_name}
-      headerRow={
-        order ? (
-          <OrderActionChips
-            order={order}
-            onEdit={onEdit}
-            onReceive={onReceive}
-          />
-        ) : undefined
-      }
-      headerActions={
-        <>
-          {sheetLayout.showMenu ? (
-            <SheetLayoutMenu
-              layout={sheetLayout.layout}
-              onLayoutChange={sheetLayout.setLayout}
-            />
-          ) : null}
-          <SheetMoreMenu label="More order actions">
-            <DropdownMenuGroup>
-              <DropdownMenuItem render={<Link to="/purchases" />}>
-                View purchases
-              </DropdownMenuItem>
-              {order ? (
-                <DropdownMenuItem
-                  render={
-                    <Link
-                      to="/suppliers"
-                      search={{ supplier: order.supplier_id }}
-                    />
-                  }
-                >
-                  Open supplier
-                </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuGroup>
-            {order && onCancel && canCancelOrder(order) ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuItem
-                    variant="destructive"
-                    disabled={cancelPending}
-                    onClick={() => onCancel(order)}
-                  >
-                    {order.status === "draft"
-                      ? "Discard draft"
-                      : "Cancel order"}
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-              </>
-            ) : null}
-          </SheetMoreMenu>
-        </>
-      }
-      size={fullPage ? "full" : "profile"}
+      descriptionFit="yield"
+      headerRow={chips(false)}
+      headerActions={headerActions}
+      size="profile"
       contentSizing="fill"
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
       footer={null}
     >
-      {viewId ? (
-        <QueryGate
-          isPending={!order && detail.isPending}
-          error={order ? null : detail.error}
-          onRetry={() => void detail.refetch()}
-          isRetrying={detail.isFetching}
-          errorTitle="Could not load order details"
-        >
-          {order ? (
-            <div className="flex min-w-0 flex-col gap-4">
-              {cancelError ? (
-                <ErrorAlert
-                  error={cancelError}
-                  title="Could not cancel purchase order"
-                  recovery="Reload the order before trying again if someone else changed it. Orders with saved receipts cannot be cancelled."
-                />
-              ) : null}
-              {labels}
-              <SheetBody key={order.id} order={order} fullPage={fullPage} />
-            </div>
-          ) : null}
-        </QueryGate>
-      ) : null}
+      {order ? (
+        <div className="flex min-w-0 flex-col gap-4">
+          {alerts}
+          <OrderSections key={order.id} layout="sheet" order={order} />
+        </div>
+      ) : (
+        loading
+      )}
     </FormSheet>
   )
 }
@@ -256,10 +318,13 @@ function OrderActionChips({
   order,
   onEdit,
   onReceive,
+  rows,
 }: {
   order: PurchaseOrder
   onEdit?: (order: PurchaseOrder) => void
   onReceive?: (order: PurchaseOrder) => void
+  /** The full page lays the chips out in rows. */
+  rows: boolean
 }) {
   function chip(action: OrderAction): ReactNode {
     switch (action) {
@@ -296,63 +361,74 @@ function OrderActionChips({
       defaults={DEFAULT_ORDER_ACTIONS}
       storageKey={ACTIONS_STORAGE_KEY}
       words={ACTION_PICKER_WORDS}
+      rows={rows}
       chip={chip}
     />
   )
 }
 
-function SheetBody({
+/**
+ * The order's tabs: Details, Items and History in the drawer; Items and
+ * History on the full page, which shows the details in its left column.
+ */
+function OrderSections({
+  layout,
   order,
-  fullPage,
 }: {
+  layout: "sheet" | "page"
   order: PurchaseOrder
-  fullPage: boolean
 }) {
+  const fullPage = layout === "page"
   const [section, setSection] = useState<OrderSection>("details")
-  // Details sit in the left column on the full page, so its tabs start at
-  // Items.
   const shownSection: OrderSection =
     fullPage && section === "details" ? "items" : section
-  const details = <OrderDetails order={order} />
-  const tabs = (
+  const panelClass = fullPage ? "mt-0" : "mt-2"
+  return (
     <Tabs
       value={shownSection}
       onValueChange={(value) => setSection(value as OrderSection)}
       className="min-w-0"
     >
-      <TabsList variant="bar" aria-label="Purchase order sections">
+      <RecordPageTabs
+        layout={layout}
+        list={
+          <TabsList variant="bar" aria-label="Purchase order sections">
+            {fullPage ? null : (
+              <TabsTrigger value="details">
+                <HugeiconsIcon
+                  icon={InformationCircleIcon}
+                  aria-hidden="true"
+                />
+                Details
+              </TabsTrigger>
+            )}
+            <TabsTrigger value="items">
+              <HugeiconsIcon
+                icon={LeftToRightListBulletIcon}
+                aria-hidden="true"
+              />
+              Items
+            </TabsTrigger>
+            <TabsTrigger value="history">
+              <HugeiconsIcon icon={Activity01Icon} aria-hidden="true" />
+              History
+            </TabsTrigger>
+          </TabsList>
+        }
+      >
         {fullPage ? null : (
-          <TabsTrigger value="details">
-            <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
-            Details
-          </TabsTrigger>
+          <TabsContent value="details" className="mt-2">
+            <OrderDetails order={order} />
+          </TabsContent>
         )}
-        <TabsTrigger value="items">
-          <HugeiconsIcon icon={LeftToRightListBulletIcon} aria-hidden="true" />
-          Items
-        </TabsTrigger>
-        <TabsTrigger value="history">
-          <HugeiconsIcon icon={Activity01Icon} aria-hidden="true" />
-          History
-        </TabsTrigger>
-      </TabsList>
-      {fullPage ? null : (
-        <TabsContent value="details" className="mt-2">
-          {details}
+        <TabsContent value="items" className={panelClass}>
+          <OrderLines order={order} />
         </TabsContent>
-      )}
-      <TabsContent value="items" className="mt-2">
-        <OrderLines order={order} />
-      </TabsContent>
-      <TabsContent value="history" className="mt-2">
-        <OrderHistory order={order} />
-      </TabsContent>
+        <TabsContent value="history" className={panelClass}>
+          <OrderHistory order={order} />
+        </TabsContent>
+      </RecordPageTabs>
     </Tabs>
-  )
-  return fullPage ? (
-    <RecordProfileColumns details={details}>{tabs}</RecordProfileColumns>
-  ) : (
-    tabs
   )
 }
 

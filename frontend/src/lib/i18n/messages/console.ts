@@ -139,6 +139,7 @@ export const consoleEn = {
   "console.shop.openPage": "Open shop page",
   "console.shop.sections": "Shop sections",
   "console.shop.details": "Details",
+  "console.shop.back": "Back",
 }
 
 export const consoleAr: Record<keyof typeof consoleEn, string> = {
@@ -279,4 +280,5 @@ export const consoleAr: Record<keyof typeof consoleEn, string> = {
   "console.shop.openPage": "فتح صفحة المتجر",
   "console.shop.sections": "أقسام المتجر",
   "console.shop.details": "التفاصيل",
+  "console.shop.back": "رجوع",
 }

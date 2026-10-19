@@ -739,6 +739,71 @@ describe("PurchaseOrdersWorkspace", () => {
     )
   })
 
+  it("opens an order as a full page in place of the register when the viewer chose Full page", async () => {
+    const order = receivedOrder(1, 2)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET"
+        if (input.endsWith("/api/purchase-orders") && method === "GET")
+          return json([
+            {
+              id: order.id,
+              order_number: order.order_number,
+              supplier_id: order.supplier_id,
+              supplier_name: order.supplier_name,
+              supplier_reference: order.supplier_reference,
+              status: order.status,
+              version: order.version,
+              total: order.total,
+              line_count: order.lines.length,
+              receipt_status: order.receipt_status,
+              updated_at: order.updated_at,
+            },
+          ])
+        if (input.endsWith("/api/purchase-orders/order-1")) return json(order)
+        const choice = choiceResponse(input, method)
+        return (
+          choice ?? json({ error: { code: "not_found", message: input } }, 404)
+        )
+      })
+    )
+    window.localStorage.setItem("kawave.purchase-orders.sheet-layout", "page")
+    try {
+      const user = userEvent.setup()
+      renderWorkspace()
+      await user.click(
+        await screen.findByRole("button", { name: "Show ORD-000001" })
+      )
+      const page = await screen.findByRole("region", {
+        name: "Purchase order",
+      })
+      expect(screen.queryByRole("dialog")).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Show ORD-000001" })
+      ).toBeNull()
+      expect(
+        await within(page).findByRole("heading", {
+          level: 1,
+          name: "ORD-000001",
+        })
+      ).toBeInTheDocument()
+      // Details are the left column; the sections are tabs on the right.
+      expect(screen.queryByRole("tab", { name: "Details" })).toBeNull()
+      expect(screen.getByRole("tab", { name: "Items" })).toBeInTheDocument()
+
+      await user.click(within(page).getByRole("button", { name: "Back" }))
+      expect(
+        await screen.findByRole("button", { name: "Show ORD-000001" })
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("region", { name: "Purchase order" })
+      ).toBeNull()
+    } finally {
+      window.localStorage.removeItem("kawave.purchase-orders.sheet-layout")
+    }
+  })
+
   it("edits a reorder policy and creates an explicit-cost draft from its suggestion", async () => {
     const requests: { method: string; url: string; body?: unknown }[] = []
     vi.stubGlobal(

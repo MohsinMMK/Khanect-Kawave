@@ -27,6 +27,7 @@ export const RECORD_PAGE_RULE = "border-sidebar dark:border-border"
  */
 export function RecordPage({
   label,
+  backLabel = "Back",
   onBack,
   headerActions,
   aside,
@@ -34,6 +35,8 @@ export function RecordPage({
 }: {
   /** What is open, for example "Customer". Names the left column too. */
   label: string
+  /** Back in the page's language; translated pages (the Console) pass it. */
+  backLabel?: string
   onBack: () => void
   /** The layout and More menus; left out while the record loads. */
   headerActions?: ReactNode
@@ -51,7 +54,7 @@ export function RecordPage({
           className={`flex h-16 items-center gap-3 border-b ${RECORD_PAGE_RULE} px-4 sm:px-6 md:h-14`}
         >
           <Button type="button" variant="outline" onClick={onBack}>
-            Back
+            {backLabel}
           </Button>
           <p className="font-heading text-lg font-medium">{label}</p>
           {headerActions ? (

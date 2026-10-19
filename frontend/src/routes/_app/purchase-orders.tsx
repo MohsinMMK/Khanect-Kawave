@@ -10,7 +10,7 @@ import { prefetchPosWorkspace } from "@/lib/prefetch"
 
 /**
  * `/purchase-orders`: the order register. Search, status and sort stay in
- * the URL without their defaults; `order` opens that order's sheet and
+ * the URL without their defaults; `order` opens that order's sheet or full page and
  * `create` opens a new order.
  */
 export const Route = createFileRoute("/_app/purchase-orders")({
@@ -30,6 +30,12 @@ function PurchaseOrdersRoute() {
       })
   )
   return (
-    <PurchaseOrdersWorkspace search={search} onSearchChange={writeSearch} />
+    <PurchaseOrdersWorkspace
+      search={search}
+      onSearchChange={writeSearch}
+      onSearchPush={(patch) =>
+        void navigate({ search: (previous) => ({ ...previous, ...patch }) })
+      }
+    />
   )
 }

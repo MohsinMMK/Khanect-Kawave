@@ -18,6 +18,8 @@ import {
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
+import { useInPlaceRecordPage } from "@/components/record-page-model"
+import { useSheetLayout } from "@/components/record-sheet-model"
 import { announceHiddenColumn } from "@/components/records-table-notices"
 import { TextCell } from "@/components/register-cells"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
@@ -65,6 +67,7 @@ import {
   CONSOLE_COLUMN_IDS,
   CONSOLE_COLUMN_ORDER_STORAGE_KEY,
   CONSOLE_COLUMNS_STORAGE_KEY,
+  CONSOLE_LAYOUT_STORAGE_KEY,
   CONSOLE_TABS_STORAGE_KEY,
   DEFAULT_CONSOLE_SORT,
   DEFAULT_CONSOLE_TABS,
@@ -161,17 +164,28 @@ function columnLabel(id: OptionalConsoleColumn, { t }: ConsoleWords): string {
  * search, the activity filter, sort and the open shop live in the URL
  * (defaults omitted). The list is reread every 30 seconds and on window
  * focus; the shell keeps the waiting count for the account menu on its own
- * poll. A shop opens in a record sheet over the list; `/console/$id` stays
- * as the shop's own page. Shops sign up themselves, so there is no Add.
+ * poll. A shop opens in a record sheet over the list, or (when the viewer
+ * chose Full page) its full page in place of the list; `/console/$id` shows
+ * the same full page for links. Shops sign up themselves, so there is no
+ * Add.
  */
 export function ConsoleHome({
   search,
   onSearchChange,
+  onSearchPush,
 }: {
   search: ConsoleSearch
   /** Writes changed register state to the URL, replacing history. */
   onSearchChange: (patch: Partial<ConsoleSearch>) => void
+  /** Opens a shop's full page as a new history entry, so Back returns. */
+  onSearchPush?: (patch: Partial<ConsoleSearch>) => void
 }) {
+  const shopLayout = useSheetLayout(CONSOLE_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const shopPage = useInPlaceRecordPage(search.shop)
+  // With Full page chosen, the open shop replaces the register.
+  const pageOpen = shopLayout.fullPage && Boolean(search.shop)
   const words = useConsoleWords()
   const { t } = words
   const now = useNow()
@@ -225,9 +239,16 @@ export function ConsoleHome({
     initial: initialConsoleDirection(key),
   }))
 
+  const fullPage = shopLayout.fullPage
+  const { opened: openedShopPage } = shopPage
   const openRow = useCallback(
-    (row: ShopRow) => onSearchChange({ shop: row.business_id }),
-    [onSearchChange]
+    (row: ShopRow) => {
+      if (fullPage && onSearchPush) {
+        openedShopPage(row.business_id)
+        onSearchPush({ shop: row.business_id })
+      } else onSearchChange({ shop: row.business_id })
+    },
+    [fullPage, onSearchChange, onSearchPush, openedShopPage]
   )
 
   const filtered = Boolean(settledSearch || search.activity)
@@ -299,9 +320,23 @@ export function ConsoleHome({
   const retry = () => void shops.refetch()
   const total = rows.length
 
+  const closeShop = () => onSearchChange({ shop: undefined })
+  const shopSheet = (
+    <ConsoleShopSheet
+      businessId={search.shop}
+      row={sheetRow}
+      onClose={closeShop}
+      sheetLayout={shopLayout}
+      presentation={pageOpen ? "page" : "drawer"}
+      onBack={() => shopPage.back(closeShop)}
+    />
+  )
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
+      {pageOpen ? shopSheet : null}
       <Tabs
+        hidden={pageOpen}
         value={view}
         onValueChange={(value) =>
           onSearchChange({
@@ -462,11 +497,7 @@ export function ConsoleHome({
           )}
         </section>
       </Tabs>
-      <ConsoleShopSheet
-        businessId={search.shop}
-        row={sheetRow}
-        onClose={() => onSearchChange({ shop: undefined })}
-      />
+      {pageOpen ? null : shopSheet}
     </div>
   )
 }

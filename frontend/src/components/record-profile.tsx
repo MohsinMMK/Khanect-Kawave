@@ -6,9 +6,9 @@ import { SectionTitle } from "@/components/workspace-heading"
 /**
  * The record profile's building blocks, from the customer sheet: titled
  * sections of one-line rows (icon and label, then the value and its
- * actions), the same rows for an add form, and the full-page two-column
- * layout. Every record sheet (customer, supplier, catalog item, device,
- * warranty claim) uses these, so rows line up on the same 44px step.
+ * actions) and the same rows for an add form. Every record sheet
+ * (customer, supplier, catalog item, device, warranty claim) uses these,
+ * so rows line up on the same 44px step.
  */
 
 /** The sections of a profile tab or add form, stacked with room between. */
@@ -164,25 +164,6 @@ export function RecordFieldRow({
         <span className="truncate">{label}</span>
       </label>
       <div className="flex min-w-0 flex-col gap-1">{children}</div>
-    </div>
-  )
-}
-
-/**
- * A profile switched to Full page: details in a 32rem column on the start
- * side, the section tabs beside it.
- */
-export function RecordProfileColumns({
-  details,
-  children,
-}: {
-  details: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,32rem)_minmax(0,1fr)] gap-8">
-      <div className="min-w-0 border-e border-border pe-8">{details}</div>
-      <div className="min-w-0">{children}</div>
     </div>
   )
 }

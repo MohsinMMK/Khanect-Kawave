@@ -16,14 +16,14 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
 
 import { IconTile } from "@/components/icon-tile"
 import { LoadingBlock } from "@/components/query-state"
+import { RecordPageTabs } from "@/components/record-page"
 import {
   NotAdded,
-  RecordProfileColumns,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -100,8 +100,17 @@ export function ShopStatus({ shop }: { shop: ConsoleShop }) {
   )
 }
 
-/** The shop's kind icon in its muted tile, sized for a table row or a header. */
-export function ShopTile({ size }: { size: "row" | "header" }) {
+/**
+ * The shop's kind icon in its muted tile, sized for a table row, a sheet
+ * header or the full page.
+ */
+export function ShopTile({ size }: { size: "row" | "header" | "hero" }) {
+  if (size === "hero")
+    return (
+      <IconTile size="hero">
+        <HugeiconsIcon icon={Store01Icon} aria-hidden="true" />
+      </IconTile>
+    )
   return (
     <IconTile size="sm" className={size === "row" ? "size-6" : "size-8"}>
       <HugeiconsIcon
@@ -154,87 +163,92 @@ export function ShopApproval({
 type ShopSection = "details" | "users"
 
 /**
- * One shop's profile, shared by the record sheet and the `/console/$id`
- * page: Details (the shop and how it was set up) and Users. Full page keeps
- * Details in the start column with Users beside it. Until the detail arrives
- * the list row's facts show and setup and users wait; when the detail could
- * not be loaded only the row's facts show, under the caller's error.
+ * The shop and how it was set up: the sheet's Details tab and the full
+ * page's left column. Until the detail arrives the list row's facts show and
+ * setup waits; when the detail could not be loaded only the row's facts
+ * show, under the caller's error.
  */
-export function ShopProfileBody({
+export function ShopDetails({
   shop,
   setup,
-  members,
-  fullPage,
   failed = false,
 }: {
   shop: ConsoleShop
   /** `undefined` while the shop's detail is still loading. */
   setup: ConsoleShopSetup | null | undefined
-  members: ConsoleMember[] | undefined
-  fullPage: boolean
-  /** The shop's detail failed to load: setup and users are unknown. */
+  /** The shop's detail failed to load: setup is unknown. */
   failed?: boolean
 }) {
   const words = useConsoleWords()
-  const { t } = words
   const now = useNow()
-  const [section, setSection] = useState<ShopSection>("details")
-  // Details sit in the start column on the full page, so its tabs start at
-  // Users.
-  const shownSection: ShopSection =
-    fullPage && section === "details" ? "users" : section
-  const loading = <LoadingBlock label={t("console.detail.loading")} />
-
-  const details = (
+  return (
     <RecordSections>
       <ShopFacts shop={shop} now={now} words={words} />
       {failed ? null : setup === undefined ? (
-        loading
+        <LoadingBlock label={words.t("console.detail.loading")} />
       ) : (
         <SetupDetails setup={setup} words={words} />
       )}
     </RecordSections>
   )
+}
 
-  if (failed) return details
-
-  const tabs = (
+/**
+ * One shop's tabs: Details (`details`, the `ShopDetails`) and Users in the
+ * sheet; Users alone on the full page, which shows the details in its left
+ * column. Users wait while the shop's detail loads.
+ */
+export function ShopSections({
+  layout,
+  details,
+  members,
+}: {
+  layout: "sheet" | "page"
+  details: ReactNode
+  members: ConsoleMember[] | undefined
+}) {
+  const words = useConsoleWords()
+  const { t } = words
+  const now = useNow()
+  const fullPage = layout === "page"
+  const [section, setSection] = useState<ShopSection>("details")
+  return (
     <Tabs
-      value={shownSection}
+      value={fullPage ? "users" : section}
       onValueChange={(value) => setSection(value as ShopSection)}
       className="min-w-0"
     >
-      <TabsList variant="bar" aria-label={t("console.shop.sections")}>
+      <RecordPageTabs
+        layout={layout}
+        list={
+          <TabsList variant="bar" aria-label={t("console.shop.sections")}>
+            {fullPage ? null : (
+              <TabsTrigger value="details">
+                <HugeiconsIcon icon={UserCircleIcon} aria-hidden="true" />
+                {t("console.shop.details")}
+              </TabsTrigger>
+            )}
+            <TabsTrigger value="users">
+              <HugeiconsIcon icon={UserMultipleIcon} aria-hidden="true" />
+              {t("console.detail.users")}
+            </TabsTrigger>
+          </TabsList>
+        }
+      >
         {fullPage ? null : (
-          <TabsTrigger value="details">
-            <HugeiconsIcon icon={UserCircleIcon} aria-hidden="true" />
-            {t("console.shop.details")}
-          </TabsTrigger>
+          <TabsContent value="details" className="mt-2">
+            {details}
+          </TabsContent>
         )}
-        <TabsTrigger value="users">
-          <HugeiconsIcon icon={UserMultipleIcon} aria-hidden="true" />
-          {t("console.detail.users")}
-        </TabsTrigger>
-      </TabsList>
-      {fullPage ? null : (
-        <TabsContent value="details" className="mt-2">
-          {details}
+        <TabsContent value="users" className={fullPage ? "mt-0" : "mt-2"}>
+          {members === undefined ? (
+            <LoadingBlock label={t("console.detail.loading")} />
+          ) : (
+            <ShopUsers members={members} now={now} words={words} />
+          )}
         </TabsContent>
-      )}
-      <TabsContent value="users" className="mt-2">
-        {members === undefined ? (
-          loading
-        ) : (
-          <ShopUsers members={members} now={now} words={words} />
-        )}
-      </TabsContent>
+      </RecordPageTabs>
     </Tabs>
-  )
-
-  return fullPage ? (
-    <RecordProfileColumns details={details}>{tabs}</RecordProfileColumns>
-  ) : (
-    tabs
   )
 }
 
