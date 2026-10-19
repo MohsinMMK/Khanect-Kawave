@@ -8,6 +8,7 @@ import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { RecordsTable } from "@/components/records-table"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterPagination } from "@/components/register-pagination"
+import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/empty"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Tabs } from "@/components/ui/tabs"
 import {
   WorkspaceToolbar,
   type WorkspaceToolbarChip,
@@ -40,6 +42,7 @@ import type {
   StockMovementFilters,
   Variant,
 } from "@/lib/types"
+import { useRegisterTabs } from "@/lib/register-preferences"
 import { useRegisterColumns } from "@/lib/register-state"
 
 import { movementColumns } from "./stock-movement-columns"
@@ -48,12 +51,15 @@ import {
   StockMovementSheet,
 } from "./stock-movement-details"
 import { useSheetLayout } from "@/components/record-sheet-model"
-import { EVENT_KINDS } from "./stock-movement-display"
 import {
+  DEFAULT_MOVEMENT_TABS,
   MOVEMENT_COLUMN_IDS,
+  MOVEMENT_TABS_STORAGE_KEY,
+  MOVEMENT_VIEWS,
   OPTIONAL_MOVEMENT_COLUMNS,
   movementMatches,
   type MovementColumn,
+  type MovementView,
   type OptionalMovementColumn,
 } from "./stock-movement-model"
 
@@ -144,17 +150,6 @@ function FilterFields({
         />
       </Field>
       <Field className="min-w-0">
-        <FieldLabel htmlFor={`${idPrefix}-kind`}>Type</FieldLabel>
-        <AppSelect
-          id={`${idPrefix}-kind`}
-          value={draft.event_kind ?? ""}
-          onChange={(value) => onUpdate("event_kind", value)}
-          placeholder="All types"
-          clearLabel="All types"
-          options={EVENT_KINDS}
-        />
-      </Field>
-      <Field className="min-w-0">
         <FieldLabel htmlFor={`${idPrefix}-variant`}>Item</FieldLabel>
         <AppSelect
           id={`${idPrefix}-variant`}
@@ -197,8 +192,26 @@ function FilterFields({
   )
 }
 
-export function StockMovementsWorkspace() {
+/**
+ * `/stock-movements`: every stock entry, newest first. The open view (one
+ * kind of entry) lives in the URL when the route passes `view`; filters stay
+ * on the page.
+ */
+export function StockMovementsWorkspace({
+  view: routeView,
+  onViewChange,
+}: {
+  view?: MovementView
+  onViewChange?: (view: MovementView) => void
+} = {}) {
   const { user } = useAuth()
+  const [localView, setLocalView] = useState<MovementView>("all")
+  const view = routeView ?? localView
+  const tabs = useRegisterTabs(
+    MOVEMENT_TABS_STORAGE_KEY,
+    MOVEMENT_VIEWS,
+    DEFAULT_MOVEMENT_TABS
+  )
   const [draft, setDraft] = useState<StockMovementFilters>(emptyFilters)
   const [applied, setApplied] = useState<StockMovementFilters>(emptyFilters)
   const [cursor, setCursor] = useState<string | undefined>()
@@ -265,7 +278,13 @@ export function StockMovementsWorkspace() {
     })
     return registerColumns.shownIds.map((id) => byId[id])
   }, [deviceLabel, registerColumns.shownIds])
-  const requestFilters = { ...applied, cursor, limit: 50 }
+  const eventKind = view === "all" ? undefined : view
+  const requestFilters = {
+    ...applied,
+    event_kind: eventKind,
+    cursor,
+    limit: 50,
+  }
   const movements = useQuery({
     queryKey: keys.stockMovements(requestFilters),
     queryFn: () => fetchStockMovements(requestFilters),
@@ -295,6 +314,12 @@ export function StockMovementsWorkspace() {
     : undefined
   const pageOpen = movementLayout.fullPage && Boolean(selectedMovement)
   const activeFilterCount = Object.values(applied).filter(Boolean).length
+  const setView = (next: MovementView) => {
+    if (onViewChange) onViewChange(next)
+    else setLocalView(next)
+    setCursor(undefined)
+    setSelectedMovementId(null)
+  }
   const filtered = activeFilterCount > 0 || settledSearch !== ""
   const filterFields = {
     draft,
@@ -438,17 +463,6 @@ export function StockMovementsWorkspace() {
           onClear: () => clearFilterKey("location_id"),
         }
       : null,
-    applied.event_kind
-      ? {
-          key: "type",
-          kind: "Type",
-          label:
-            EVENT_KINDS.find((item) => item.value === applied.event_kind)
-              ?.label ?? applied.event_kind,
-          clearLabel: "Clear type filter",
-          onClear: () => clearFilterKey("event_kind"),
-        }
-      : null,
     applied.variant_id
       ? {
           key: "item",
@@ -477,7 +491,11 @@ export function StockMovementsWorkspace() {
     try {
       downloadCsv(
         "stock-history.csv",
-        await fetchStockMovementsCsv({ ...applied, limit: 100 })
+        await fetchStockMovementsCsv({
+          ...applied,
+          event_kind: eventKind,
+          limit: 100,
+        })
       )
     } catch (error) {
       setExportError(
@@ -503,11 +521,27 @@ export function StockMovementsWorkspace() {
   return (
     <>
       {pageOpen ? movementSheet : null}
-      <div hidden={pageOpen} className="flex min-w-0 flex-col gap-6">
+      <Tabs
+        hidden={pageOpen}
+        value={view}
+        onValueChange={(value) => setView(value as MovementView)}
+        className="flex min-w-0 flex-col gap-6"
+      >
         <WorkspaceToolbar
           title="Stock history"
           titleIcon={PackageReceive01Icon}
           viewRow
+          view={
+            <RegisterViewTabs
+              label="Stock history views"
+              views={MOVEMENT_VIEWS}
+              tabs={tabs.tabs}
+              active={view}
+              onOpen={setView}
+              onAdd={tabs.add}
+              onRemove={tabs.remove}
+            />
+          }
           search={{
             id: "stock-history-search",
             label: "Search stock history on this page",
@@ -592,7 +626,7 @@ export function StockMovementsWorkspace() {
                   filtered
                     ? settledSearch && rows.length > 0
                       ? "Nothing on this page matches. Try other words or the next page."
-                      : "Try another date range, location, type, item or device."
+                      : "Try another date range, location, item or device, or another view."
                     : "Sales, purchases, stock corrections and transfers appear here."
                 }
                 filtered={filtered}
@@ -636,7 +670,7 @@ export function StockMovementsWorkspace() {
           </QueryGate>
         </section>
         {pageOpen ? null : movementSheet}
-      </div>
+      </Tabs>
     </>
   )
 }

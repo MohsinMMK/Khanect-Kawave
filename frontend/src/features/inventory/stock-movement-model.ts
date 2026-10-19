@@ -1,7 +1,91 @@
+import {
+  ArrowTurnBackwardIcon,
+  DashboardSquare01Icon,
+  DeliveryReturn01Icon,
+  Package01Icon,
+  PackageReceive01Icon,
+  Settings02Icon,
+  ShoppingBag01Icon,
+} from "@hugeicons/core-free-icons"
+
+import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { staffLabel } from "@/lib/staff-labels"
 import type { StockMovement } from "@/lib/types"
 import { matchesSearch } from "./inventory-register"
 import { movementLabel, movementLocation } from "./stock-movement-display"
+
+/**
+ * Stock history's views: every entry, or one kind of entry (the API's
+ * `event_kind`). Transfer legs are stored as stock corrections, so they show
+ * under Corrections.
+ */
+export type MovementView =
+  | "all"
+  | "sale"
+  | "receipt"
+  | "adjustment"
+  | "return_in"
+  | "return_out"
+  | "opening"
+export const MOVEMENT_VIEW_VALUES = [
+  "sale",
+  "receipt",
+  "adjustment",
+  "return_in",
+  "return_out",
+  "opening",
+] as const satisfies readonly MovementView[]
+export const MOVEMENT_VIEWS: readonly RegisterViewDefinition<MovementView>[] = [
+  {
+    value: "all",
+    label: "All entries",
+    description: "Every stock entry, latest first.",
+    icon: DashboardSquare01Icon,
+  },
+  {
+    value: "sale",
+    label: "Sales",
+    description: "Stock that left with a sale.",
+    icon: ShoppingBag01Icon,
+  },
+  {
+    value: "receipt",
+    label: "Stock received",
+    description: "Stock received from suppliers.",
+    icon: PackageReceive01Icon,
+  },
+  {
+    value: "adjustment",
+    label: "Corrections",
+    description: "Stock corrections and transfers between locations.",
+    icon: Settings02Icon,
+  },
+  {
+    value: "return_in",
+    label: "Returns in",
+    description: "Customer returns and cancellations that add stock back.",
+    icon: ArrowTurnBackwardIcon,
+  },
+  {
+    value: "return_out",
+    label: "Returns out",
+    description: "Supplier returns and cancellations that take stock out.",
+    icon: DeliveryReturn01Icon,
+  },
+  {
+    value: "opening",
+    label: "Opening stock",
+    description: "Stock entered when the shop started.",
+    icon: Package01Icon,
+  },
+]
+export const DEFAULT_MOVEMENT_TABS: readonly MovementView[] = [
+  "all",
+  "sale",
+  "receipt",
+  "adjustment",
+]
+export const MOVEMENT_TABS_STORAGE_KEY = "kawave.stock-movements.tabs"
 
 /** Every Stock history List column, in its default order. */
 export type MovementColumn =
