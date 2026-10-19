@@ -48,6 +48,7 @@ import { Input } from "@/components/ui/input"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import type { InventoryTransfer } from "@/lib/types"
+import { displayQuantity } from "@/lib/money"
 import { formatQatar } from "@/lib/qatar"
 import { TransferStatus } from "./transfer-register"
 
@@ -78,7 +79,7 @@ function remaining(line: {
     Number(line.received_quantity) -
     Number(line.returned_quantity) -
     Number(line.lost_quantity)
-  return value.toFixed(4)
+  return displayQuantity(value.toFixed(4))
 }
 
 /** The transfer's sheet or full page around its details and items. */
@@ -347,10 +348,11 @@ export function TransferItems({
                     {row.device_id ? ` · ${deviceName(row.device_id)}` : ""}
                   </p>
                   <p>
-                    Asked for {row.requested_quantity} · Sent{" "}
-                    {row.dispatched_quantity} · Received {row.received_quantity}{" "}
-                    · Sent back {row.returned_quantity} · Lost{" "}
-                    {row.lost_quantity}
+                    Asked for {displayQuantity(row.requested_quantity)} · Sent{" "}
+                    {displayQuantity(row.dispatched_quantity)} · Received{" "}
+                    {displayQuantity(row.received_quantity)} · Sent back{" "}
+                    {displayQuantity(row.returned_quantity)} · Lost{" "}
+                    {displayQuantity(row.lost_quantity)}
                   </p>
                 </div>
               ),
@@ -364,7 +366,7 @@ export function TransferItems({
                 settled ? (
                   <span className="text-xs text-muted-foreground">Done</span>
                 ) : transfer.status === "draft" ? (
-                  <bdi dir="ltr">{row.requested_quantity}</bdi>
+                  <bdi dir="ltr">{displayQuantity(row.requested_quantity)}</bdi>
                 ) : (
                   <Input
                     disabled={locked}

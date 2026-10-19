@@ -92,6 +92,10 @@ import {
   useInventorySearch,
 } from "./inventory-register"
 import { ShortageLotEditor, type ShortageLotRow } from "./shortage-lot-editor"
+import {
+  useVariantTitle,
+  variantOptionLabel,
+} from "@/features/purchases/use-variant-title"
 
 const REASONS = [
   { value: "count_correction", label: "Counted stock was wrong" },
@@ -291,6 +295,7 @@ export function AdjustmentsWorkspace({
     queryFn: () => fetchVariants(),
     enabled: isOwner && open,
   })
+  const itemTitle = useVariantTitle(isOwner && open)
   const periods = useQuery({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
@@ -432,7 +437,10 @@ export function AdjustmentsWorkspace({
     variantOf(line)?.tracking_mode === "serialized"
   const itemOptions = (variants.data ?? [])
     .filter((item) => item.is_active)
-    .map((item) => ({ value: item.id, label: `${item.name} · ${item.sku}` }))
+    .map((item) => ({
+      value: item.id,
+      label: variantOptionLabel(itemTitle(item), item),
+    }))
 
   const locationOptions = (locations.data ?? [])
     .filter((location) => location.id !== "loc_transit")

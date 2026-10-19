@@ -61,6 +61,7 @@ import {
   sortRows,
   useInventorySearch,
 } from "./inventory-register"
+import { useVariantTitle } from "@/features/purchases/use-variant-title"
 import { TransferDraftSheet } from "./transfer-draft-sheet"
 import type { CreateTransferCommand } from "./transfer-draft-model"
 import {
@@ -251,6 +252,7 @@ export function TransfersWorkspace({
     queryFn: () => fetchVariants(),
     enabled: canUse && shownId !== undefined,
   })
+  const itemTitle = useVariantTitle(canUse && shownId !== undefined)
   const devices = useQuery({
     queryKey: businessQueryKey(["devices", "transfer-choices"]),
     queryFn: () => fetchDevices(),
@@ -275,6 +277,7 @@ export function TransfersWorkspace({
   // status; the wider refresh is not awaited, so controls unlock meanwhile.
   const refreshAfterMovement = (transfer: InventoryTransfer, what: string) => {
     queryClient.setQueryData(keys.transfer(transfer.id), transfer)
+    toast.success(what)
     void refreshAfterPosting(queryClient).then((refreshed) => {
       if (!refreshed)
         toast.warning(`${what} Reload the page to see the latest details.`)
@@ -359,14 +362,21 @@ export function TransfersWorkspace({
       if (!transfer?.id) throw new Error(UNCERTAIN_OUTCOME_MESSAGE)
       return transfer
     },
-    onSuccess: (transfer) => {
-      if (movementCommand.current?.action === "loss") clearLossEntry()
+    onSuccess: (transfer, command) => {
+      if (command.action === "loss") clearLossEntry()
       movementCommand.current = null
       setMovementUncertain(false)
       setRetainedAction(null)
       setActionError(null)
       setLegQty({})
-      refreshAfterMovement(transfer, "Transfer updated.")
+      refreshAfterMovement(
+        transfer,
+        command.action === "receive"
+          ? "Stock received."
+          : command.action === "return"
+            ? "Stock sent back."
+            : "Lost stock written off."
+      )
     },
     onError: (error) => {
       const command = movementCommand.current
@@ -463,9 +473,11 @@ export function TransfersWorkspace({
     const found = (locations.data ?? []).find((location) => location.id === id)
     return found ? locationLabel(found) : "Unknown location"
   }
-  const itemName = (variantId: string) =>
-    variants.data?.find((variant) => variant.id === variantId)?.name ??
-    (variants.isPending ? "Item" : "Unknown item")
+  const itemName = (variantId: string) => {
+    const variant = variants.data?.find((item) => item.id === variantId)
+    if (variant) return itemTitle(variant)
+    return variants.isPending ? "Item" : "Unknown item"
+  }
   const deviceName = (deviceId: string) =>
     devices.data
       ?.find((device) => device.id === deviceId)

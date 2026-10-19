@@ -284,8 +284,14 @@ pub async fn correct_identifier(
     device_id: &str,
     body: IdentifierCorrection,
 ) -> Result<DeviceView, AppError> {
-    if body.reason.trim().is_empty() || body.reason.trim().chars().count() > 500 {
+    let reason = body.reason.trim();
+    if reason.is_empty() {
         return Err(AppError::validation("Enter a reason."));
+    }
+    if reason.chars().count() > 500 {
+        return Err(AppError::validation(
+            "Keep the reason to 500 characters or fewer.",
+        ));
     }
     let new_value = body.new_value.trim();
     if new_value.is_empty() {

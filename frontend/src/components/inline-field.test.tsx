@@ -137,4 +137,34 @@ describe("InlineField", () => {
     expect(screen.queryByRole("textbox", { name: "Notes" })).toBeNull()
     expect(onSave).not.toHaveBeenCalled()
   })
+
+  it("puts focus back in the field when a save fails, so a retry works from the keyboard", async () => {
+    const user = userEvent.setup()
+    const onSave = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Someone else changed this customer."))
+      .mockResolvedValueOnce(undefined)
+    renderField(
+      <InlineField
+        icon={Note01Icon}
+        label="About"
+        value="Regular"
+        addLabel="Add about"
+        editor={{ kind: "multiline", maxLength: 4000 }}
+        canEdit
+        onSave={onSave}
+      />
+    )
+
+    await user.click(screen.getByRole("button", { name: /^Edit about/ }))
+    await user.type(screen.getByRole("textbox", { name: "About" }), " buyer")
+    await user.keyboard("{Meta>}{Enter}{/Meta}")
+    await screen.findByText("Someone else changed this customer.")
+    const field = screen.getByRole("textbox", { name: "About" })
+    await waitFor(() => expect(field).toHaveFocus())
+
+    await user.keyboard("{Meta>}{Enter}{/Meta}")
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2))
+    expect(onSave).toHaveBeenLastCalledWith("Regular buyer")
+  })
 })

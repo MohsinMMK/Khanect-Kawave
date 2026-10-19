@@ -362,12 +362,12 @@ describe("TransfersWorkspace", () => {
     expect(
       screen.queryByLabelText("Quantity to move for Cable")
     ).not.toBeInTheDocument()
-    const dispatchQuantity = screen.getByText("4.0000", { exact: true })
+    const dispatchQuantity = screen.getByText("4", { exact: true })
     expect(dispatchQuantity.tagName).toBe("BDI")
     expect(dispatchQuantity).toHaveAttribute("dir", "ltr")
     expect(
       screen.getByText(
-        "Asked for 4.0000 · Sent 0.0000 · Received 0.0000 · Sent back 0.0000 · Lost 0.0000"
+        "Asked for 4 · Sent 0 · Received 0 · Sent back 0 · Lost 0"
       )
     ).toBeInTheDocument()
     await user.click(
@@ -798,7 +798,7 @@ describe("TransfersWorkspace", () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        "Asked for 4.0000 · Sent 0.0000 · Received 0.0000 · Sent back 0.0000 · Lost 0.0000"
+        "Asked for 4 · Sent 0 · Received 0 · Sent back 0 · Lost 0"
       )
     ).toBeInTheDocument()
     expect(screen.queryByLabelText(/Move quantity/)).not.toBeInTheDocument()
@@ -867,7 +867,7 @@ describe("TransfersWorkspace", () => {
       )
       expect(quantity).toHaveAttribute(
         "placeholder",
-        status === "partially_received" ? "1.2500" : "4.0000"
+        status === "partially_received" ? "1.25" : "4"
       )
       expect(
         screen.queryByRole("button", { name: "Send transfer" })

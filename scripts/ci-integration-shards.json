@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 306.239,
+      "estimated_seconds": 309.716,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -314,12 +314,16 @@
         {
           "name": "live_tests_catalog_units::catalog_patches_are_partial_and_renames_respect_unit_use",
           "estimated_seconds": 3.5
+        },
+        {
+          "name": "domain::party::profile_tests::party_entity_type_http_roles_compatibility_and_explicit_unknown",
+          "estimated_seconds": 3.477
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 313.142,
+      "estimated_seconds": 309.665,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -340,10 +344,6 @@
         {
           "name": "domain::ledger::document_snapshot::tests::transaction_date_migration_preserves_seals_and_new_issue_provenance",
           "estimated_seconds": 2.748
-        },
-        {
-          "name": "domain::party::profile_tests::party_entity_type_http_roles_compatibility_and_explicit_unknown",
-          "estimated_seconds": 3.477
         },
         {
           "name": "domain::party::profile_tests::party_profile_http_roundtrip_clear_roles_and_legacy_migration",
@@ -645,7 +645,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 306.316,
+      "estimated_seconds": 309.467,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -970,12 +970,16 @@
         {
           "name": "email::live_tests::dispatch_local_success_sends_real_message_and_purges",
           "estimated_seconds": 1.723
+        },
+        {
+          "name": "live_tests_phase4_posting_transfers::zero_variance_approval_requires_open_period",
+          "estimated_seconds": 3.151
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 312.625,
+      "estimated_seconds": 309.474,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1156,10 +1160,6 @@
         {
           "name": "live_tests_phase4_posting_transfers::transfer_tiny_pool_never_over_allocates",
           "estimated_seconds": 3.198
-        },
-        {
-          "name": "live_tests_phase4_posting_transfers::zero_variance_approval_requires_open_period",
-          "estimated_seconds": 3.151
         },
         {
           "name": "live_tests_reservations::negative_adjustments_protect_reserved_sellable_lots",

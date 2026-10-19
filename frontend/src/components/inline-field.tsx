@@ -145,6 +145,18 @@ export function InlineField({
     },
   })
   const pending = save.isPending || remove.isPending
+  // The field is disabled while it saves, which drops focus; when the save or
+  // remove fails, put the person back in the field to fix it or try again.
+  const editorForm = useRef<HTMLFormElement>(null)
+  const failed = save.isError || remove.isError
+  useEffect(() => {
+    if (!editing || !failed) return
+    const fields =
+      editorForm.current?.querySelectorAll<HTMLElement>("[aria-labelledby]")
+    Array.from(fields ?? [])
+      .find((field) => field.getAttribute("aria-labelledby") === labelId)
+      ?.focus()
+  }, [editing, failed, labelId])
 
   function start() {
     setDraft(value)
@@ -244,6 +256,7 @@ export function InlineField({
         </dt>
         <dd className="min-w-0">
           <form
+            ref={editorForm}
             className="flex min-w-0 items-start gap-1"
             onSubmit={submit}
             onKeyDown={onKeyDown}

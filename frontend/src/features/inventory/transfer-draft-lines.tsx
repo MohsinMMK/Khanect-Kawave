@@ -13,6 +13,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import {
+  useVariantTitle,
+  variantOptionLabel,
+} from "@/features/purchases/use-variant-title"
 import { deviceStatusLabel } from "@/lib/staff-labels"
 import type { DeviceView, Variant } from "@/lib/types"
 import type { TransferDraftLine } from "./transfer-draft-model"
@@ -45,11 +49,12 @@ export function TransferDraftLinesTable({
   onChange: (localId: string, patch: Partial<TransferDraftLine>) => void
   onRemove: (localId: string) => void
 }) {
+  const itemTitle = useVariantTitle()
   const itemOptions = variants
     .filter((variant) => variant.is_active)
     .map((variant) => ({
       value: variant.id,
-      label: `${variant.name} · ${variant.sku}`,
+      label: variantOptionLabel(itemTitle(variant), variant),
     }))
   return (
     <div data-slot="transfer-lines" className="@container min-w-0">

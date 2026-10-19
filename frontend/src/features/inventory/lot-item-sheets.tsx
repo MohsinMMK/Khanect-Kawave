@@ -40,6 +40,10 @@ import { isQuantityString } from "@/lib/money"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys } from "@/lib/query-keys"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import {
+  useVariantTitle,
+  variantOptionLabel,
+} from "@/features/purchases/use-variant-title"
 import { UnbatchedStock } from "./lot-unbatched-stock"
 
 /**
@@ -56,11 +60,12 @@ function useQuantityItems(enabled: boolean) {
     queryFn: () => fetchVariants(),
     enabled,
   })
+  const itemTitle = useVariantTitle(enabled)
   const options = (variants.data ?? [])
     .filter((variant) => variant.tracking_mode === "quantity")
     .map((variant) => ({
       value: variant.id,
-      label: `${variant.name} · ${variant.sku}`,
+      label: variantOptionLabel(itemTitle(variant), variant),
     }))
   return { variants, options }
 }

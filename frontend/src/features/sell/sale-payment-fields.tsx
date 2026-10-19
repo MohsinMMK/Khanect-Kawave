@@ -156,7 +156,7 @@ export function SalePaymentFields({
           />
           <FieldDescription>
             In QAR, by {salePaymentLabels[method].toLowerCase()}. Starts with
-            the balance due; add it here, or continue to review to apply it.
+            the balance due. Lower it to split the payment.
           </FieldDescription>
           {invalidAmount ? (
             <FieldError>
