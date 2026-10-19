@@ -152,19 +152,22 @@ fn parse_request(request: &InvoiceCorrectionRequest) -> Result<Wanted, AppError>
     })
 }
 
-/// The request's facts for idempotency. The proof (password or Google
-/// confirmation) is left out, so a retry still has to prove it again.
-fn request_hash(document_id: &str, request: &InvoiceCorrectionRequest) -> String {
+/// The request's facts for idempotency, as parsed (trimmed and cleaned), so a
+/// retry that differs only in surrounding spaces is the same request. The
+/// proof (password or Google confirmation) is left out, so a retry still has
+/// to prove it again.
+fn request_hash(document_id: &str, expected_snapshot_version: i32, wanted: &Wanted) -> String {
+    let facts = &wanted.facts;
     hash_payload(&serde_json::json!({
         "route": "invoice_correction",
         "document_id": document_id,
-        "expected_snapshot_version": request.expected_snapshot_version,
-        "party_id": request.party_id,
-        "invoice_date": request.invoice_date,
-        "due_on": request.due_on,
-        "customer_reference": request.customer_reference,
-        "customer_notes": request.customer_notes,
-        "reason": request.reason,
+        "expected_snapshot_version": expected_snapshot_version,
+        "party_id": facts.party_id,
+        "invoice_date": facts.invoice_date.map(|date| date.to_string()),
+        "due_on": facts.due_on.map(|date| date.to_string()),
+        "customer_reference": facts.customer_reference,
+        "customer_notes": facts.customer_notes,
+        "reason": wanted.reason,
     }))
 }
 
@@ -785,7 +788,7 @@ async fn correct_once(
     request: &InvoiceCorrectionRequest,
     wanted: Wanted,
 ) -> Result<(), AppError> {
-    let hash = request_hash(document_id, request);
+    let hash = request_hash(document_id, request.expected_snapshot_version, &wanted);
     if lock_idempotency(tx, actor_user_id, &request.idempotency_key, &hash)
         .await?
         .is_some()
@@ -912,18 +915,20 @@ mod tests {
         let mut long = request();
         long.idempotency_key = "k".repeat(81);
         assert!(parse_request(&long).is_err());
+        let hash = |document_id: &str, request: &InvoiceCorrectionRequest| {
+            let wanted = parse_request(request).expect("valid request");
+            request_hash(document_id, request.expected_snapshot_version, &wanted)
+        };
         let first = request();
         let mut retried = request();
         retried.current_password = "secret".into();
         retried.google_confirmation = Some("google".into());
-        assert_eq!(
-            request_hash("doc-1", &first),
-            request_hash("doc-1", &retried)
-        );
-        assert_ne!(request_hash("doc-1", &first), request_hash("doc-2", &first));
+        retried.reason = format!("  {}  ", retried.reason);
+        assert_eq!(hash("doc-1", &first), hash("doc-1", &retried));
+        assert_ne!(hash("doc-1", &first), hash("doc-2", &first));
         let mut other = request();
         other.reason = "Another reason".into();
-        assert_ne!(request_hash("doc-1", &first), request_hash("doc-1", &other));
+        assert_ne!(hash("doc-1", &first), hash("doc-1", &other));
     }
 
     #[test]

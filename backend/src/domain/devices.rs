@@ -284,7 +284,7 @@ pub async fn correct_identifier(
     device_id: &str,
     body: IdentifierCorrection,
 ) -> Result<DeviceView, AppError> {
-    if body.reason.trim().is_empty() || body.reason.len() > 500 {
+    if body.reason.trim().is_empty() || body.reason.trim().chars().count() > 500 {
         return Err(AppError::validation("Enter a reason."));
     }
     let new_value = body.new_value.trim();
