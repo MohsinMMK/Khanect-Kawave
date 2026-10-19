@@ -14,6 +14,9 @@ import { buildPartyFieldPatch, type PartyFieldEdit } from "./party-request"
 /** Where this browser keeps the customer record's Drawer or Full page choice. */
 export const CUSTOMER_LAYOUT_STORAGE_KEY = "kawave.customers.sheet-layout"
 
+/** Where this browser keeps the supplier record's Drawer or Full page choice. */
+export const SUPPLIER_LAYOUT_STORAGE_KEY = "kawave.suppliers.sheet-layout"
+
 /**
  * Saves one changed field through the party update and refreshes the
  * customer or supplier everywhere it shows (profile, lists and registers).

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import {
   Activity01Icon,
@@ -12,6 +13,7 @@ import {
   Location01Icon,
   Mail01Icon,
   MapsLocation01Icon,
+  Note01Icon,
   SmartPhone01Icon,
   UserCircleIcon,
   UserIcon,
@@ -20,10 +22,11 @@ import {
 
 import { FormSheet } from "@/components/form-sheet"
 import { InlineField, type InlineEditor } from "@/components/inline-field"
-import { ErrorAlert, QueryGate } from "@/components/query-state"
+import { QueryGate } from "@/components/query-state"
+import { RecordPageTabs, StaleRecordAlert } from "@/components/record-page"
+import { useOpenRecordPage } from "@/components/record-page-model"
 import {
   NotAdded,
-  RecordProfileColumns,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -31,12 +34,13 @@ import {
 import { RecordActionChips } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
-  useSheetLayout,
+  type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { type RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { fetchParty } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import {
@@ -52,6 +56,7 @@ import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import type { Party, PartyEntityType } from "@/lib/types"
 
+import { PartyNotes } from "./customer-notes"
 import { PartyActivity } from "./party-activity"
 import { PartyAccount } from "./party-statement"
 import { PartySheetHeaderActions } from "./party-sheet-actions"
@@ -83,7 +88,7 @@ import {
 } from "./party-sheet-model"
 import { useSupplierAdd } from "./supplier-add-form"
 
-type SupplierSection = "details" | "activity" | "account"
+type SupplierSection = "details" | "notes" | "activity" | "account"
 
 type SupplierAction = "call" | "whatsapp" | "email"
 
@@ -119,22 +124,21 @@ const ROLE_OPTIONS: readonly { value: string; label: string }[] = [
 
 const ACTIONS_STORAGE_KEY = "kawave.suppliers.sheet-actions"
 
-const LAYOUT_STORAGE_KEY = "kawave.suppliers.sheet-layout"
-
 /**
  * Supplier profile over the register (`supplier=<id>`), laid out like the
  * customer sheet: the picture and name in the header, one-tap actions
- * (call, WhatsApp, email) under it, then Details, Activity and, for the
- * owner and accountant, Account. Each detail, payment terms and roles
- * included, is edited in place with a click, as on the customer sheet. The
- * header can switch between a drawer and a full-width
- * page that keeps the details on the left; phones always get a tall bottom
- * drawer. With `adding` and no supplier yet, the same sheet holds the add
- * form; once saved it becomes that supplier's profile without closing.
+ * (call, WhatsApp, email) under it, then the Details, Notes, Activity and
+ * Account tabs. Each detail, payment terms and roles included, is edited in
+ * place with a click. The header can switch to the supplier's full page
+ * (`/suppliers/<id>`), which the viewer's choice (`sheetLayout`, read once
+ * by the register) then opens instead of this sheet. With `adding` and no
+ * supplier yet, the same sheet holds the add form; once saved it becomes
+ * that supplier's profile without closing.
  */
 export function SupplierSideSheet({
   partyId,
   row,
+  sheetLayout,
   onClose,
   adding = false,
   onAdded,
@@ -142,6 +146,7 @@ export function SupplierSideSheet({
   partyId: string | undefined
   /** The register row when it is loaded: shows at once, before the fetch. */
   row: Party | undefined
+  sheetLayout: SheetLayoutChoice
   onClose: () => void
   /** Open on the add form while no supplier is shown. */
   adding?: boolean
@@ -163,8 +168,23 @@ export function SupplierSideSheet({
   if (partyId && addShown) setAddShown(false)
   const viewId = partyId ?? shownId
   const { user } = useAuth()
-  const sheetLayout = useSheetLayout(LAYOUT_STORAGE_KEY)
-  const fullPage = sheetLayout.fullPage
+  const navigate = useNavigate()
+  // The Full page choice opens the supplier's own page instead of the sheet.
+  const openPage = sheetLayout.fullPage ? partyId : undefined
+  useOpenRecordPage(openPage, {
+    leaveRegister: () =>
+      void navigate({
+        from: "/suppliers/",
+        to: "/suppliers",
+        search: (previous) => ({ ...previous, supplier: undefined }),
+        replace: true,
+      }),
+    openPage: (supplierId) =>
+      void navigate({
+        to: "/suppliers/$supplierId",
+        params: { supplierId },
+      }),
+  })
   const party = useQuery({
     queryKey: keys.party(viewId ?? ""),
     queryFn: () => fetchParty(viewId ?? ""),
@@ -196,7 +216,7 @@ export function SupplierSideSheet({
     )
   return (
     <FormSheet
-      open={open}
+      open={open && !openPage}
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
@@ -209,7 +229,7 @@ export function SupplierSideSheet({
       }
       description={shown && !shown.is_active ? "Archived" : undefined}
       headerRow={shown ? <SupplierActionChips party={shown} /> : undefined}
-      size={fullPage ? "full" : "profile"}
+      size="profile"
       contentSizing="fill"
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
@@ -236,17 +256,8 @@ export function SupplierSideSheet({
         >
           {shown ? (
             <div className="flex min-w-0 flex-col gap-4">
-              {/* A failed refresh keeps the last known details, and says so. */}
-              {party.isError ? (
-                <ErrorAlert
-                  error={party.error}
-                  title="Supplier details may be out of date"
-                  onRetry={() => void party.refetch()}
-                  isRetrying={party.isFetching}
-                  recovery="This supplier could not be refreshed. Check the connection and try again."
-                />
-              ) : null}
-              <SheetBody key={shown.id} party={shown} fullPage={fullPage} />
+              <StaleRecordAlert query={party} noun="supplier" />
+              <SupplierSections key={shown.id} party={shown} layout="sheet" />
             </div>
           ) : null}
         </QueryGate>
@@ -255,69 +266,82 @@ export function SupplierSideSheet({
   )
 }
 
-function SheetBody({ party, fullPage }: { party: Party; fullPage: boolean }) {
+/**
+ * The supplier's section tabs. The sheet starts on Details; the full page
+ * keeps details in its left column, so its tabs start at Notes and sit in a
+ * band level with the Back band.
+ */
+export function SupplierSections({
+  party,
+  layout,
+}: {
+  party: Party
+  layout: "sheet" | "page"
+}) {
+  const fullPage = layout === "page"
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
   const canEdit = can(user, "party_write")
   const [section, setSection] = useState<SupplierSection>("details")
-  // Details sit in the left column on the full page, so its tabs start at
-  // Activity.
   const shownSection: SupplierSection =
-    fullPage && section === "details" ? "activity" : section
+    fullPage && section === "details" ? "notes" : section
 
-  const details = (
-    <SupplierDetails party={party} books={books} canEdit={canEdit} />
+  const content = fullPage ? "mt-0" : "mt-2"
+  const list = (
+    <TabsList variant="bar" aria-label="Supplier sections">
+      {fullPage ? null : (
+        <TabsTrigger value="details">
+          <HugeiconsIcon icon={UserCircleIcon} aria-hidden="true" />
+          Details
+        </TabsTrigger>
+      )}
+      <TabsTrigger value="notes">
+        <HugeiconsIcon icon={Note01Icon} aria-hidden="true" />
+        Notes
+      </TabsTrigger>
+      <TabsTrigger value="activity">
+        <HugeiconsIcon icon={Activity01Icon} aria-hidden="true" />
+        Activity
+      </TabsTrigger>
+      <TabsTrigger value="account">
+        <HugeiconsIcon icon={Book02Icon} aria-hidden="true" />
+        Account
+      </TabsTrigger>
+    </TabsList>
   )
 
-  const tabs = (
+  return (
     <Tabs
       value={shownSection}
       onValueChange={(value) => setSection(value as SupplierSection)}
       className="min-w-0"
     >
-      <TabsList variant="bar" aria-label="Supplier sections">
+      <RecordPageTabs layout={layout} list={list}>
         {fullPage ? null : (
-          <TabsTrigger value="details">
-            <HugeiconsIcon icon={UserCircleIcon} aria-hidden="true" />
-            Details
-          </TabsTrigger>
+          <TabsContent value="details" className="mt-2">
+            <SupplierDetails party={party} books={books} canEdit={canEdit} />
+          </TabsContent>
         )}
-        <TabsTrigger value="activity">
-          <HugeiconsIcon icon={Activity01Icon} aria-hidden="true" />
-          Activity
-        </TabsTrigger>
-        <TabsTrigger value="account">
-          <HugeiconsIcon icon={Book02Icon} aria-hidden="true" />
-          Account
-        </TabsTrigger>
-      </TabsList>
-      {fullPage ? null : (
-        <TabsContent value="details" className="mt-2">
-          {details}
+        <TabsContent value="notes" className={content}>
+          <PartyNotes party={party} />
         </TabsContent>
-      )}
-      <TabsContent value="activity" className="mt-2">
-        <PartyActivity partyId={party.id} headingLevel={3} />
-      </TabsContent>
-      <TabsContent value="account" className="mt-2">
-        {books ? (
-          <PartyAccount party={party} />
-        ) : (
-          <Alert>
-            <AlertTitle>Account activity</AlertTitle>
-            <AlertDescription>
-              Account documents are for the owner and accountant.
-            </AlertDescription>
-          </Alert>
-        )}
-      </TabsContent>
+        <TabsContent value="activity" className={content}>
+          <PartyActivity partyId={party.id} headingLevel={3} />
+        </TabsContent>
+        <TabsContent value="account" className={content}>
+          {books ? (
+            <PartyAccount party={party} />
+          ) : (
+            <Alert>
+              <AlertTitle>Account activity</AlertTitle>
+              <AlertDescription>
+                Account documents are for the owner and accountant.
+              </AlertDescription>
+            </Alert>
+          )}
+        </TabsContent>
+      </RecordPageTabs>
     </Tabs>
-  )
-
-  return fullPage ? (
-    <RecordProfileColumns details={details}>{tabs}</RecordProfileColumns>
-  ) : (
-    tabs
   )
 }
 
@@ -327,7 +351,7 @@ function SheetBody({ party, fullPage }: { party: Party; fullPage: boolean }) {
  * contact person staff order from. The owner and accountant set the
  * supplier's own payment terms; blank uses the shop default.
  */
-function SupplierDetails({
+export function SupplierDetails({
   party,
   books,
   canEdit,
@@ -388,7 +412,7 @@ function SupplierDetails({
 
   return (
     <RecordSections>
-      <RecordSection title={company ? "Company" : "Contact"}>
+      <RecordSection title={company ? "Company" : "Contact"} oneLine>
         <InlineField
           icon={UserIcon}
           label="Name"
@@ -544,7 +568,7 @@ function SupplierDetails({
         </RecordRow>
       </RecordSection>
       {company || hasContactPerson ? (
-        <RecordSection title="Contact person">
+        <RecordSection title="Contact person" oneLine>
           {profileField("contact_name", {
             icon: UserIcon,
             label: "Name",
@@ -595,7 +619,15 @@ function SupplierDetails({
  * which show (kept in this browser). An action the supplier cannot take (no
  * mobile for Call, no email for Email) leaves its chip out.
  */
-function SupplierActionChips({ party }: { party: Party }) {
+export function SupplierActionChips({
+  party,
+  rows = false,
+}: {
+  party: Party
+  /** Two rows of chips (the full page's left column). */
+  rows?: boolean
+}) {
+  const isMobile = useIsMobile()
   // Every saved mobile and email, the contact person's included (a company
   // may only have those). With more than one, the chip asks which.
   const mobiles = partyPhoneChoices(party).map((choice) => ({
@@ -607,8 +639,10 @@ function SupplierActionChips({ party }: { party: Party }) {
 
   function chip(action: SupplierAction): ReactNode {
     switch (action) {
+      // Each chip that has nothing to reach is left out here, so the full
+      // page's rows count only the chips that show.
       case "call":
-        return (
+        return mobiles.length === 0 ? null : (
           <ContactChip
             choices={mobiles}
             icon={Call02Icon}
@@ -617,7 +651,7 @@ function SupplierActionChips({ party }: { party: Party }) {
           />
         )
       case "whatsapp":
-        return (
+        return chats.length === 0 ? null : (
           <ContactChip
             choices={chats}
             icon={WhatsappIcon}
@@ -627,7 +661,7 @@ function SupplierActionChips({ party }: { party: Party }) {
           />
         )
       case "email":
-        return <EmailChip choices={emails} />
+        return emails.length === 0 ? null : <EmailChip choices={emails} />
     }
   }
 
@@ -639,6 +673,11 @@ function SupplierActionChips({ party }: { party: Party }) {
       storageKey={ACTIONS_STORAGE_KEY}
       words={ACTION_PICKER_WORDS}
       chip={chip}
+      // Desktop always shows each chip's word, the sheet and the page
+      // wrapping onto more lines instead; phones fit the row like other
+      // records (icons alone when tight).
+      rows={rows || !isMobile}
+      keepLabels={!isMobile}
     />
   )
 }

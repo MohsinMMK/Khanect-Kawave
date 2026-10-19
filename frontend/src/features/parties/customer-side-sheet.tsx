@@ -77,7 +77,7 @@ import type {
   PartyEntityType,
   SalesWorkSummary,
 } from "@/lib/types"
-import { CustomerNotes } from "./customer-notes"
+import { PartyNotes } from "./customer-notes"
 import { PartySheetHeaderActions } from "./party-sheet-actions"
 import {
   followUpState,
@@ -423,7 +423,7 @@ export function CustomerSections({
         </TabsContent>
       )}
       <TabsContent value="notes" className={content}>
-        <CustomerNotes party={party} />
+        <PartyNotes party={party} />
       </TabsContent>
       <TabsContent value="documents" className={content}>
         <CustomerDocuments

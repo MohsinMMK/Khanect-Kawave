@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Archive02Icon,
@@ -11,6 +12,7 @@ import { toast } from "sonner"
 import { AppSelect } from "@/components/app-select"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { QueryGate } from "@/components/query-state"
+import { useSheetLayout } from "@/components/record-sheet-model"
 import {
   RecordsTable,
   type RecordsTableColumn,
@@ -65,6 +67,7 @@ import {
   type SupplierRegisterQuery,
   useSupplierRegisterPages,
 } from "./supplier-register-query"
+import { SUPPLIER_LAYOUT_STORAGE_KEY } from "./party-sheet-model"
 import { SupplierSideSheet } from "./supplier-side-sheet"
 import {
   type SupplierView,
@@ -238,12 +241,26 @@ export function SuppliersPage({
   const [openedRow, setOpenedRow] = useState<Party>()
   const sheetRow =
     openedRow && openedRow.id === search.supplier ? openedRow : undefined
+  // With the Full page layout a row opens the supplier's page as a new
+  // step, so Back returns to this register as it was left.
+  const navigate = useNavigate()
+  const sheetLayout = useSheetLayout(SUPPLIER_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const { fullPage } = sheetLayout
   const openRow = useCallback(
     (row: Party) => {
+      if (fullPage) {
+        void navigate({
+          to: "/suppliers/$supplierId",
+          params: { supplierId: row.id },
+        })
+        return
+      }
       setOpenedRow(row)
       onSearchChange({ supplier: row.id })
     },
-    [onSearchChange]
+    [fullPage, navigate, onSearchChange]
   )
 
   function openView(next: SupplierView) {
@@ -426,6 +443,7 @@ export function SuppliersPage({
       <SupplierSideSheet
         partyId={search.supplier ?? addedId ?? undefined}
         row={sheetRow}
+        sheetLayout={sheetLayout}
         onClose={() => {
           setAdding(false)
           setAddedId(null)

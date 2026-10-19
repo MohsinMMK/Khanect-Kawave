@@ -99,12 +99,13 @@ export function FollowUpBadge({
 }
 
 /**
- * Staff notes about a customer: open follow-ups soonest first, then every
- * other note newest first. The + beside the first heading (or Add note in the
- * empty state) opens a short form with an optional follow-up date. Each
- * note's menu edits or removes it. Notes never change the books.
+ * Staff notes about a customer or supplier: open follow-ups soonest first,
+ * then every other note newest first. The + beside the first heading (or
+ * Add note in the empty state) opens a short form with an optional
+ * follow-up date. Each note's menu edits or removes it. Notes never change
+ * the books.
  */
-export function CustomerNotes({ party }: { party: Party }) {
+export function PartyNotes({ party }: { party: Party }) {
   const { user } = useAuth()
   const [adding, setAdding] = useState(false)
   const canWrite = can(user, "party_write")
@@ -547,8 +548,7 @@ function NoteRow({
               <AlertDialogHeader>
                 <AlertDialogTitle>Delete this note?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  The note leaves this customer's notes for everyone on the
-                  team.
+                  The note is removed for everyone on the team.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               {remove.error ? (

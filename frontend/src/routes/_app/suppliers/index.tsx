@@ -12,7 +12,7 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
  * `supplier` opens that supplier's side sheet. The register pages its own
  * rows from the server, so the route prefetches no contact list.
  */
-export const Route = createFileRoute("/_app/suppliers")({
+export const Route = createFileRoute("/_app/suppliers/")({
   validateSearch: validateSuppliersSearch,
   component: SuppliersRoute,
 })

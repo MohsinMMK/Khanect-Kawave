@@ -29,7 +29,7 @@ export function openFollowUps(notes: PartyNote[]): PartyNote[] {
     .sort((a, b) => (a.follow_up_on ?? "").localeCompare(b.follow_up_on ?? ""))
 }
 
-/** Notes for one customer; the sheet header and tabs share this query. */
+/** Notes for one customer or supplier; the sheet header and tabs share this query. */
 export function usePartyNotes(partyId: string) {
   return useQuery({
     queryKey: keys.partyNotes(partyId),

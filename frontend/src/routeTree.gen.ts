@@ -38,7 +38,6 @@ import { Route as AppSalesPlanningRouteImport } from './routes/_app/sales-planni
 import { Route as AppSellRouteImport } from './routes/_app/sell'
 import { Route as AppStockMovementsRouteImport } from './routes/_app/stock-movements'
 import { Route as AppStocktakesRouteImport } from './routes/_app/stocktakes'
-import { Route as AppSuppliersRouteImport } from './routes/_app/suppliers'
 import { Route as AppTradeInsRouteImport } from './routes/_app/trade-ins'
 import { Route as AppTransfersRouteImport } from './routes/_app/transfers'
 import { Route as AppWarrantiesRouteImport } from './routes/_app/warranties'
@@ -58,6 +57,8 @@ import { Route as AppQuotesWorkIdRouteImport } from './routes/_app/quotes/$workI
 import { Route as AppQuotesNewRouteImport } from './routes/_app/quotes/new'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
 import { Route as AppSettingsSectionRouteImport } from './routes/_app/settings/$section'
+import { Route as AppSuppliersIndexRouteImport } from './routes/_app/suppliers/index'
+import { Route as AppSuppliersSupplierIdRouteImport } from './routes/_app/suppliers/$supplierId'
 import { Route as AuthGoogleDoneRouteImport } from './routes/auth.google.done'
 import { Route as IBusinessIdInvoiceIdRouteImport } from './routes/i.$businessId.$invoiceId'
 import { Route as QuotesBusinessIdQuoteIdRouteImport } from './routes/quotes.$businessId.$quoteId'
@@ -207,11 +208,6 @@ const AppStocktakesRoute = AppStocktakesRouteImport.update({
   path: '/stocktakes',
   getParentRoute: () => AppRoute,
 } as any)
-const AppSuppliersRoute = AppSuppliersRouteImport.update({
-  id: '/suppliers',
-  path: '/suppliers',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppTradeInsRoute = AppTradeInsRouteImport.update({
   id: '/trade-ins',
   path: '/trade-ins',
@@ -307,6 +303,16 @@ const AppSettingsSectionRoute = AppSettingsSectionRouteImport.update({
   path: '/settings/$section',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSuppliersIndexRoute = AppSuppliersIndexRouteImport.update({
+  id: '/suppliers/',
+  path: '/suppliers/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSuppliersSupplierIdRoute = AppSuppliersSupplierIdRouteImport.update({
+  id: '/suppliers/$supplierId',
+  path: '/suppliers/$supplierId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AuthGoogleDoneRoute = AuthGoogleDoneRouteImport.update({
   id: '/auth/google/done',
   path: '/auth/google/done',
@@ -358,7 +364,6 @@ export interface FileRoutesByFullPath {
   '/sell': typeof AppSellRoute
   '/stock-movements': typeof AppStockMovementsRoute
   '/stocktakes': typeof AppStocktakesRoute
-  '/suppliers': typeof AppSuppliersRoute
   '/trade-ins': typeof AppTradeInsRoute
   '/transfers': typeof AppTransfersRoute
   '/warranties': typeof AppWarrantiesRoute
@@ -372,6 +377,7 @@ export interface FileRoutesByFullPath {
   '/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/quotes/new': typeof AppQuotesNewRoute
   '/settings/$section': typeof AppSettingsSectionRoute
+  '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/auth/google/done': typeof AuthGoogleDoneRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
@@ -381,6 +387,7 @@ export interface FileRoutesByFullPath {
   '/parties/': typeof AppPartiesIndexRoute
   '/quotes/': typeof AppQuotesIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
+  '/suppliers/': typeof AppSuppliersIndexRoute
   '/invoices/drafts/$draftId': typeof AppInvoicesDraftsDraftIdRoute
 }
 export interface FileRoutesByTo {
@@ -411,7 +418,6 @@ export interface FileRoutesByTo {
   '/sell': typeof AppSellRoute
   '/stock-movements': typeof AppStockMovementsRoute
   '/stocktakes': typeof AppStocktakesRoute
-  '/suppliers': typeof AppSuppliersRoute
   '/trade-ins': typeof AppTradeInsRoute
   '/transfers': typeof AppTransfersRoute
   '/warranties': typeof AppWarrantiesRoute
@@ -425,6 +431,7 @@ export interface FileRoutesByTo {
   '/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/quotes/new': typeof AppQuotesNewRoute
   '/settings/$section': typeof AppSettingsSectionRoute
+  '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/auth/google/done': typeof AuthGoogleDoneRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
@@ -434,6 +441,7 @@ export interface FileRoutesByTo {
   '/parties': typeof AppPartiesIndexRoute
   '/quotes': typeof AppQuotesIndexRoute
   '/settings': typeof AppSettingsIndexRoute
+  '/suppliers': typeof AppSuppliersIndexRoute
   '/invoices/drafts/$draftId': typeof AppInvoicesDraftsDraftIdRoute
 }
 export interface FileRoutesById {
@@ -467,7 +475,6 @@ export interface FileRoutesById {
   '/_app/sell': typeof AppSellRoute
   '/_app/stock-movements': typeof AppStockMovementsRoute
   '/_app/stocktakes': typeof AppStocktakesRoute
-  '/_app/suppliers': typeof AppSuppliersRoute
   '/_app/trade-ins': typeof AppTradeInsRoute
   '/_app/transfers': typeof AppTransfersRoute
   '/_app/warranties': typeof AppWarrantiesRoute
@@ -481,6 +488,7 @@ export interface FileRoutesById {
   '/_app/quotes/$workId': typeof AppQuotesWorkIdRoute
   '/_app/quotes/new': typeof AppQuotesNewRoute
   '/_app/settings/$section': typeof AppSettingsSectionRoute
+  '/_app/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/auth/google/done': typeof AuthGoogleDoneRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
@@ -490,6 +498,7 @@ export interface FileRoutesById {
   '/_app/parties/': typeof AppPartiesIndexRoute
   '/_app/quotes/': typeof AppQuotesIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
+  '/_app/suppliers/': typeof AppSuppliersIndexRoute
   '/_app/invoices/drafts/$draftId': typeof AppInvoicesDraftsDraftIdRoute
 }
 export interface FileRouteTypes {
@@ -523,7 +532,6 @@ export interface FileRouteTypes {
     | '/sell'
     | '/stock-movements'
     | '/stocktakes'
-    | '/suppliers'
     | '/trade-ins'
     | '/transfers'
     | '/warranties'
@@ -537,6 +545,7 @@ export interface FileRouteTypes {
     | '/quotes/$workId'
     | '/quotes/new'
     | '/settings/$section'
+    | '/suppliers/$supplierId'
     | '/auth/google/done'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
@@ -546,6 +555,7 @@ export interface FileRouteTypes {
     | '/parties/'
     | '/quotes/'
     | '/settings/'
+    | '/suppliers/'
     | '/invoices/drafts/$draftId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -576,7 +586,6 @@ export interface FileRouteTypes {
     | '/sell'
     | '/stock-movements'
     | '/stocktakes'
-    | '/suppliers'
     | '/trade-ins'
     | '/transfers'
     | '/warranties'
@@ -590,6 +599,7 @@ export interface FileRouteTypes {
     | '/quotes/$workId'
     | '/quotes/new'
     | '/settings/$section'
+    | '/suppliers/$supplierId'
     | '/auth/google/done'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
@@ -599,6 +609,7 @@ export interface FileRouteTypes {
     | '/parties'
     | '/quotes'
     | '/settings'
+    | '/suppliers'
     | '/invoices/drafts/$draftId'
   id:
     | '__root__'
@@ -631,7 +642,6 @@ export interface FileRouteTypes {
     | '/_app/sell'
     | '/_app/stock-movements'
     | '/_app/stocktakes'
-    | '/_app/suppliers'
     | '/_app/trade-ins'
     | '/_app/transfers'
     | '/_app/warranties'
@@ -645,6 +655,7 @@ export interface FileRouteTypes {
     | '/_app/quotes/$workId'
     | '/_app/quotes/new'
     | '/_app/settings/$section'
+    | '/_app/suppliers/$supplierId'
     | '/auth/google/done'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
@@ -654,6 +665,7 @@ export interface FileRouteTypes {
     | '/_app/parties/'
     | '/_app/quotes/'
     | '/_app/settings/'
+    | '/_app/suppliers/'
     | '/_app/invoices/drafts/$draftId'
   fileRoutesById: FileRoutesById
 }
@@ -883,13 +895,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppStocktakesRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/suppliers': {
-      id: '/_app/suppliers'
-      path: '/suppliers'
-      fullPath: '/suppliers'
-      preLoaderRoute: typeof AppSuppliersRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/trade-ins': {
       id: '/_app/trade-ins'
       path: '/trade-ins'
@@ -1023,6 +1028,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsSectionRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/suppliers/': {
+      id: '/_app/suppliers/'
+      path: '/suppliers'
+      fullPath: '/suppliers/'
+      preLoaderRoute: typeof AppSuppliersIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/suppliers/$supplierId': {
+      id: '/_app/suppliers/$supplierId'
+      path: '/suppliers/$supplierId'
+      fullPath: '/suppliers/$supplierId'
+      preLoaderRoute: typeof AppSuppliersSupplierIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/auth/google/done': {
       id: '/auth/google/done'
       path: '/auth/google/done'
@@ -1069,7 +1088,6 @@ interface AppRouteChildren {
   AppSellRoute: typeof AppSellRoute
   AppStockMovementsRoute: typeof AppStockMovementsRoute
   AppStocktakesRoute: typeof AppStocktakesRoute
-  AppSuppliersRoute: typeof AppSuppliersRoute
   AppTradeInsRoute: typeof AppTradeInsRoute
   AppTransfersRoute: typeof AppTransfersRoute
   AppWarrantiesRoute: typeof AppWarrantiesRoute
@@ -1081,12 +1099,14 @@ interface AppRouteChildren {
   AppQuotesWorkIdRoute: typeof AppQuotesWorkIdRoute
   AppQuotesNewRoute: typeof AppQuotesNewRoute
   AppSettingsSectionRoute: typeof AppSettingsSectionRoute
+  AppSuppliersSupplierIdRoute: typeof AppSuppliersSupplierIdRoute
   AppCustomersIndexRoute: typeof AppCustomersIndexRoute
   AppDevicesIndexRoute: typeof AppDevicesIndexRoute
   AppInvoicesIndexRoute: typeof AppInvoicesIndexRoute
   AppPartiesIndexRoute: typeof AppPartiesIndexRoute
   AppQuotesIndexRoute: typeof AppQuotesIndexRoute
   AppSettingsIndexRoute: typeof AppSettingsIndexRoute
+  AppSuppliersIndexRoute: typeof AppSuppliersIndexRoute
   AppInvoicesDraftsDraftIdRoute: typeof AppInvoicesDraftsDraftIdRoute
 }
 
@@ -1105,7 +1125,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppSellRoute: AppSellRoute,
   AppStockMovementsRoute: AppStockMovementsRoute,
   AppStocktakesRoute: AppStocktakesRoute,
-  AppSuppliersRoute: AppSuppliersRoute,
   AppTradeInsRoute: AppTradeInsRoute,
   AppTransfersRoute: AppTransfersRoute,
   AppWarrantiesRoute: AppWarrantiesRoute,
@@ -1117,12 +1136,14 @@ const AppRouteChildren: AppRouteChildren = {
   AppQuotesWorkIdRoute: AppQuotesWorkIdRoute,
   AppQuotesNewRoute: AppQuotesNewRoute,
   AppSettingsSectionRoute: AppSettingsSectionRoute,
+  AppSuppliersSupplierIdRoute: AppSuppliersSupplierIdRoute,
   AppCustomersIndexRoute: AppCustomersIndexRoute,
   AppDevicesIndexRoute: AppDevicesIndexRoute,
   AppInvoicesIndexRoute: AppInvoicesIndexRoute,
   AppPartiesIndexRoute: AppPartiesIndexRoute,
   AppQuotesIndexRoute: AppQuotesIndexRoute,
   AppSettingsIndexRoute: AppSettingsIndexRoute,
+  AppSuppliersIndexRoute: AppSuppliersIndexRoute,
   AppInvoicesDraftsDraftIdRoute: AppInvoicesDraftsDraftIdRoute,
 }
 
