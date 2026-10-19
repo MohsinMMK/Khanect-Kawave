@@ -19,6 +19,7 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { FormSheet } from "@/components/form-sheet"
+import { InlineField, type InlineEditor } from "@/components/inline-field"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import {
   NotAdded,
@@ -68,12 +69,10 @@ import {
   EmailActions,
   EmailChip,
   ExtraContacts,
-  InlineField,
   MapActions,
   MapLinkText,
   MAX_EXTRA_CONTACTS,
   PhoneActions,
-  type InlineEditor,
 } from "./party-sheet-fields"
 import {
   ENTITY_OPTIONS,

@@ -1,36 +1,18 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type FormEvent,
-  type KeyboardEvent,
-  type ReactElement,
-  type ReactNode,
-} from "react"
+import { useRef, type ReactElement, type ReactNode } from "react"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import {
   Add01Icon,
-  Cancel01Icon,
   Copy01Icon,
-  Delete02Icon,
   GoogleIcon,
   Mail01Icon,
   MapsLocation01Icon,
   MoreHorizontalIcon,
-  PencilEdit02Icon,
   SmartPhone01Icon,
-  Tick02Icon,
   WhatsappIcon,
 } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
-import { errorMessage } from "@/components/form-utils"
-import {
-  NotAdded,
-  RecordRow,
-  STACKED_ROW_GRID,
-} from "@/components/record-profile"
+import { InlineField } from "@/components/inline-field"
 import { ActionChipLabel } from "@/components/record-sheet-parts"
 import { ACTION_CHIP_CLASS } from "@/components/record-sheet-model"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -46,12 +28,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { FieldError } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
-import { PhoneNumberInput } from "@/components/phone-number-input"
-import { Spinner } from "@/components/ui/spinner"
-import { Textarea } from "@/components/ui/textarea"
 import { useFitRowActions } from "@/hooks/use-fit-row-actions"
 import {
   partyEmailProblem as emailProblem,
@@ -59,7 +35,6 @@ import {
 } from "@/lib/party-profile"
 import { formatPhone, splitPhone } from "@/lib/phone-number"
 import type { Party } from "@/lib/types"
-import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { ContactChoiceText } from "./contact-choice-text"
 import {
   gmailComposeHref,
@@ -71,8 +46,8 @@ import type { PartyExtraContactField } from "./party-request"
 import { usePartyFieldSave } from "./party-sheet-model"
 
 /*
- * Contact and detail rows shared by the customer and supplier record sheets:
- * the in-place field, the more mobiles and emails under a main one, the
+ * Contact and detail rows shared by the customer and supplier record sheets
+ * (the in-place field itself is `components/inline-field`): the more mobiles and emails under a main one, the
  * header's contact chips and the call, WhatsApp, email, map and copy
  * shortcuts beside a saved value.
  */
@@ -271,294 +246,6 @@ function CopyButton({
     >
       <HugeiconsIcon icon={Copy01Icon} aria-hidden="true" />
     </Button>
-  )
-}
-
-export type InlineEditor =
-  | {
-      kind: "text"
-      type?: "text" | "tel" | "email" | "url"
-      maxLength?: number
-    }
-  | { kind: "multiline"; maxLength?: number }
-  | { kind: "select"; options: readonly { value: string; label: string }[] }
-  /** Country code (Qatar unless the number says otherwise) and number. */
-  | { kind: "phone" }
-
-/**
- * A detail that turns into its field with one click: Save (or Enter) keeps
- * it, Cancel (or Escape) puts the value back. Without edit rights it is
- * plain text.
- */
-export function InlineField({
-  icon,
-  label,
-  value,
-  display,
-  addLabel,
-  editor = { kind: "text" },
-  canEdit,
-  validate,
-  onSave,
-  actions,
-  startEditing = false,
-  onCancel,
-  onRemove,
-}: {
-  icon: IconSvgElement
-  label: string
-  /** The saved value the field starts from. */
-  value: string
-  /** How the saved value reads; the value itself when left out. */
-  display?: ReactNode
-  /** Shown in place of a blank value, for example "Add mobile". */
-  addLabel: string
-  editor?: InlineEditor
-  canEdit: boolean
-  /** A message when the value cannot be saved as typed. */
-  validate?: (value: string) => string | undefined
-  onSave: (value: string) => Promise<unknown>
-  /** Shortcuts beside the read value (WhatsApp, copy). */
-  actions?: ReactNode
-  /** Opens straight into its field, as a just-added extra mobile does. */
-  startEditing?: boolean
-  /** Called when editing ends without a save. */
-  onCancel?: () => void
-  /** Deletes the value; offered beside Save while editing (extras only). */
-  onRemove?: () => Promise<unknown>
-}) {
-  const labelId = useId()
-  const errorId = useId()
-  const [editing, setEditing] = useState(startEditing)
-  const [draft, setDraft] = useState(value)
-  const [problem, setProblem] = useState<string | null>(null)
-  // Leaving the field puts focus back on the value it edited, so a keyboard
-  // keeps its place in the list.
-  const editButton = useRef<HTMLButtonElement>(null)
-  const refocus = useRef(false)
-  useEffect(() => {
-    if (editing || !refocus.current) return
-    refocus.current = false
-    editButton.current?.focus()
-  }, [editing])
-  function stopEditing() {
-    refocus.current = true
-    setEditing(false)
-  }
-  const save = useMutation({
-    mutationFn: (next: string) => onSave(next),
-    onSuccess: () => {
-      stopEditing()
-      toast.success(`${label} saved.`)
-    },
-  })
-  const remove = useMutation({
-    mutationFn: () => (onRemove ? onRemove() : Promise.resolve()),
-    onSuccess: () => {
-      stopEditing()
-      toast.success(`${label} removed.`)
-    },
-  })
-  const pending = save.isPending || remove.isPending
-
-  function start() {
-    setDraft(value)
-    setProblem(null)
-    save.reset()
-    remove.reset()
-    setEditing(true)
-  }
-
-  function cancel() {
-    stopEditing()
-    setProblem(null)
-    save.reset()
-    remove.reset()
-    onCancel?.()
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (pending) return
-    if (draft.trim() === value.trim()) {
-      cancel()
-      return
-    }
-    const issue = validate?.(draft)
-    if (issue) {
-      setProblem(issue)
-      return
-    }
-    setProblem(null)
-    save.mutate(draft)
-  }
-
-  // Escape anywhere in the form (the field, Save, Cancel, Remove) leaves the
-  // field without closing the sheet around it.
-  function onKeyDown(event: KeyboardEvent<HTMLFormElement>) {
-    if (event.key !== "Escape") return
-    event.preventDefault()
-    event.stopPropagation()
-    cancel()
-  }
-
-  const failure =
-    problem ??
-    (save.error
-      ? errorMessage(save.error)
-      : remove.error
-        ? errorMessage(remove.error)
-        : null)
-  const blank = !value.trim()
-  const shown = blank ? null : (display ?? value)
-
-  if (editing) {
-    const fieldProps = {
-      "aria-labelledby": labelId,
-      "aria-invalid": failure ? true : undefined,
-      "aria-describedby": failure ? errorId : undefined,
-      disabled: pending,
-      autoFocus: true,
-    }
-    // The field takes the value's place in the same row, with Save and Cancel
-    // (and Remove for an extra) as icons beside it, so the row keeps its
-    // height and shape. A narrow column (phones) puts the field under its
-    // label even in a one-line section, so the number has room to type.
-    return (
-      <div className={STACKED_ROW_GRID}>
-        <dt
-          id={labelId}
-          className="flex min-w-0 items-center gap-2 text-foreground/70 @sm:h-9"
-        >
-          <HugeiconsIcon icon={icon} aria-hidden="true" className="shrink-0" />
-          <span className="truncate">{label}</span>
-        </dt>
-        <dd className="min-w-0">
-          <form
-            className="flex min-w-0 items-start gap-1"
-            onSubmit={submit}
-            onKeyDown={onKeyDown}
-          >
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              {editor.kind === "multiline" ? (
-                <Textarea
-                  {...fieldProps}
-                  dir="auto"
-                  value={draft}
-                  maxLength={editor.maxLength}
-                  onChange={(event) => setDraft(event.target.value)}
-                />
-              ) : editor.kind === "phone" ? (
-                <PhoneNumberInput
-                  {...fieldProps}
-                  value={draft}
-                  maxLength={28}
-                  onChange={setDraft}
-                />
-              ) : editor.kind === "select" ? (
-                <NativeSelect
-                  {...fieldProps}
-                  className="w-full"
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
-                >
-                  {editor.options.map((option) => (
-                    <NativeSelectOption key={option.value} value={option.value}>
-                      {option.label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              ) : (
-                <Input
-                  {...fieldProps}
-                  dir="auto"
-                  type={editor.type ?? "text"}
-                  value={draft}
-                  maxLength={editor.maxLength}
-                  onChange={(event) => setDraft(event.target.value)}
-                />
-              )}
-              {failure ? <FieldError id={errorId}>{failure}</FieldError> : null}
-            </div>
-            <Button
-              type="submit"
-              variant="ghost"
-              size="icon"
-              aria-label={
-                save.isPending ? "Saving" : `Save ${label.toLowerCase()}`
-              }
-              disabled={pending}
-            >
-              {save.isPending ? (
-                <Spinner aria-hidden="true" />
-              ) : (
-                <HugeiconsIcon icon={Tick02Icon} aria-hidden="true" />
-              )}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Cancel"
-              disabled={pending}
-              onClick={cancel}
-            >
-              <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
-            </Button>
-            {onRemove ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={
-                  remove.isPending
-                    ? "Removing"
-                    : `Remove ${label.toLowerCase()}`
-                }
-                disabled={pending}
-                onClick={() => remove.mutate()}
-              >
-                {remove.isPending ? (
-                  <Spinner aria-hidden="true" />
-                ) : (
-                  <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
-                )}
-              </Button>
-            ) : null}
-          </form>
-        </dd>
-      </div>
-    )
-  }
-
-  return (
-    <RecordRow icon={icon} label={label} actions={blank ? null : actions}>
-      {canEdit ? (
-        <Button
-          ref={editButton}
-          type="button"
-          variant="inline-edit-start"
-          size="inline-edit-start"
-          onClick={start}
-        >
-          {/* Read as "Edit mobile, 5555 1234", so the value is heard too. */}
-          {blank ? null : (
-            <span className="sr-only">Edit {label.toLowerCase()}, </span>
-          )}
-          <span className={blank ? "min-w-0 text-muted-foreground" : "min-w-0"}>
-            {shown ?? addLabel}
-          </span>
-          <HugeiconsIcon
-            icon={PencilEdit02Icon}
-            aria-hidden="true"
-            data-icon="inline-end"
-            className="text-muted-foreground"
-          />
-        </Button>
-      ) : (
-        (shown ?? <NotAdded />)
-      )}
-    </RecordRow>
   )
 }
 

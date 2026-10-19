@@ -1,6 +1,6 @@
-import { useContext, useEffect, useState, type ReactNode } from "react"
-import { useQuery, type UseQueryResult } from "@tanstack/react-query"
-import { Link, useNavigate, useRouter } from "@tanstack/react-router"
+import { useContext, useState, type ReactNode } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import {
   Book02Icon,
@@ -26,6 +26,9 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { FormSheet } from "@/components/form-sheet"
+import { RecordPageTabs, StaleRecordAlert } from "@/components/record-page"
+import { useOpenRecordPage } from "@/components/record-page-model"
+import { InlineField, type InlineEditor } from "@/components/inline-field"
 import { RecordSection, RecordSections } from "@/components/record-profile"
 import {
   ActionChipLabel,
@@ -95,12 +98,10 @@ import {
   EmailActions,
   EmailChip,
   ExtraContacts,
-  InlineField,
   MapActions,
   MapLinkText,
   MAX_EXTRA_CONTACTS,
   PhoneActions,
-  type InlineEditor,
 } from "./party-sheet-fields"
 import {
   ENTITY_OPTIONS,
@@ -174,9 +175,6 @@ type OpenDocument =
   | { kind: "invoice"; row: DocumentSummary }
   | { kind: "quote"; row: SalesWorkSummary }
 
-/** The full page's bands meet the frame's edges, like the register header. */
-export const PAGE_RULE = "border-sidebar dark:border-border"
-
 /**
  * Customer profile beside the register (`customer=<id>`), laid out like a
  * CRM contact: the picture and name in the header (the picture opens the
@@ -223,33 +221,22 @@ export function CustomerSideSheet({
   const viewId = partyId ?? shownId
   const { user } = useAuth()
   const navigate = useNavigate()
-  const router = useRouter()
-  // The Full page choice opens the customer's own page instead of the
-  // sheet: this entry becomes the register as it was, without the customer,
-  // and the page follows it, so the page's Back returns to the register.
-  // History merges writes made in one tick into a single push (and the
-  // shell's blocker delays each write a tick), so the page goes on top only
-  // once the register's replace is written, flushed first.
+  // The Full page choice opens the customer's own page instead of the sheet.
   const openPage = sheetLayout.fullPage ? partyId : undefined
-  useEffect(() => {
-    if (!openPage) return
-    const stop = router.history.subscribe(({ action }) => {
-      if (action.type !== "REPLACE") return
-      stop()
-      router.history.flush()
+  useOpenRecordPage(openPage, {
+    leaveRegister: () =>
+      void navigate({
+        from: "/customers/",
+        to: "/customers",
+        search: (previous) => ({ ...previous, customer: undefined }),
+        replace: true,
+      }),
+    openPage: (customerId) =>
       void navigate({
         to: "/customers/$customerId",
-        params: { customerId: openPage },
-      })
-    })
-    void navigate({
-      from: "/customers/",
-      to: "/customers",
-      search: (previous) => ({ ...previous, customer: undefined }),
-      replace: true,
-    })
-    return stop
-  }, [navigate, openPage, router])
+        params: { customerId },
+      }),
+  })
   const party = useQuery({
     queryKey: keys.party(viewId ?? ""),
     queryFn: () => fetchParty(viewId ?? ""),
@@ -323,7 +310,7 @@ export function CustomerSideSheet({
         >
           {shown ? (
             <div className="flex min-w-0 flex-col gap-4">
-              <StaleCustomerAlert party={party} />
+              <StaleRecordAlert query={party} noun="customer" />
               <CustomerSections
                 key={shown.id}
                 party={shown}
@@ -335,24 +322,6 @@ export function CustomerSideSheet({
         </QueryGate>
       ) : null}
     </FormSheet>
-  )
-}
-
-/** A failed refresh keeps the last known details, and says so. */
-export function StaleCustomerAlert({
-  party,
-}: {
-  party: UseQueryResult<Party>
-}) {
-  if (!party.isError) return null
-  return (
-    <ErrorAlert
-      error={party.error}
-      title="Customer details may be out of date"
-      onRetry={() => void party.refetch()}
-      isRetrying={party.isFetching}
-      recovery="This customer could not be refreshed. Check the connection and try again."
-    />
   )
 }
 
@@ -407,8 +376,6 @@ export function CustomerSections({
   const shownSection: CustomerSection =
     fullPage && section === "details" ? "notes" : section
 
-  // The full page's tabs fill a 56px band ruled like the Back band beside
-  // it, and their panels take the page's padding.
   const content = fullPage ? "mt-0" : "mt-2"
   const list = (
     <TabsList variant="bar" aria-label="Customer sections">
@@ -500,25 +467,9 @@ export function CustomerSections({
       onValueChange={(value) => setSection(value as CustomerSection)}
       className="min-w-0"
     >
-      {fullPage ? (
-        <>
-          <div
-            className={`flex h-14 items-end border-b ${PAGE_RULE} px-2 sm:px-4`}
-          >
-            {/* Packed at the start, as on a record page; phones share the
-                width as in the sheet. */}
-            <div className="min-w-0 max-sm:flex-1">{list}</div>
-          </div>
-          {/* With the tabs' own 8px gap, the panel starts 16px below the
-            line, like the details beside it. */}
-          <div className="px-4 pt-2 pb-6 sm:px-6">{panels}</div>
-        </>
-      ) : (
-        <>
-          {list}
-          {panels}
-        </>
-      )}
+      <RecordPageTabs layout={layout} list={list}>
+        {panels}
+      </RecordPageTabs>
     </Tabs>
   )
 
