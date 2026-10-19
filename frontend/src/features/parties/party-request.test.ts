@@ -111,6 +111,13 @@ describe("party field patch", () => {
       is_customer: false,
       is_supplier: true,
     })
+    expect(
+      buildPartyFieldPatch(party, { field: "is_supplier", value: true })
+    ).toEqual({
+      display_name: "Corner Store",
+      is_customer: true,
+      is_supplier: true,
+    })
 
     expect(
       buildPartyFieldPatch(party, {

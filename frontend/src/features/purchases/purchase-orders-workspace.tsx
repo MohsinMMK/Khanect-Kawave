@@ -5,6 +5,7 @@ import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import {
   Add01Icon,
@@ -90,6 +91,7 @@ import {
 } from "./purchase-order-draft"
 import { PurchaseOrderReceiptSheet } from "./purchase-order-receipt-sheet"
 import { PurchaseOrderLinesTable } from "./purchase-order-lines"
+import { useVariantTitle, variantOptionLabel } from "./use-variant-title"
 import {
   DEFAULT_ORDER_SORT,
   type PurchaseOrdersSearch,
@@ -235,6 +237,7 @@ export function PurchaseOrdersWorkspace({
     queryFn: () => fetchVariants(),
     enabled: canWrite,
   })
+  const itemTitle = useVariantTitle(canWrite)
   const reorderPlanning = useQuery({
     queryKey: keys.reorderPlanning,
     queryFn: fetchReorderPlanning,
@@ -341,7 +344,8 @@ export function PurchaseOrdersWorkspace({
       setLastSavedOrder(saved)
       return confirmPurchaseOrder(saved.id, saved.version)
     },
-    onSuccess: async (order) => {
+    onSuccess: async (order, { confirm }) => {
+      if (confirm) toast.success("Order confirmed.")
       if (!editing) createKey.rotate()
       await queryClient.invalidateQueries({ queryKey: keys.purchaseOrders })
       await queryClient.invalidateQueries({ queryKey: keys.reorderPlanning })
@@ -596,6 +600,7 @@ export function PurchaseOrdersWorkspace({
             <ReorderPlanning
               suggestions={reorderPlanning.data ?? []}
               variants={activeVariants}
+              itemTitle={itemTitle}
               suppliers={suppliers}
               isPending={reorderPlanning.isPending}
               error={reorderPlanning.error}
@@ -806,6 +811,7 @@ export function PurchaseOrdersWorkspace({
                 <PurchaseOrderLinesTable
                   lines={lines}
                   variants={activeVariants}
+                  itemTitle={itemTitle}
                   variantById={variantById}
                   profileByVariantId={profileByVariantId}
                   problems={lineProblems}
@@ -876,6 +882,7 @@ export function PurchaseOrdersWorkspace({
 function ReorderPlanning({
   suggestions,
   variants,
+  itemTitle,
   suppliers,
   isPending,
   error,
@@ -885,6 +892,8 @@ function ReorderPlanning({
 }: {
   suggestions: ReorderSuggestion[]
   variants: Variant[]
+  /** A variant's name with its product. */
+  itemTitle: (variant: Variant) => string
   suppliers: Party[]
   isPending: boolean
   error: Error | null
@@ -1003,7 +1012,7 @@ function ReorderPlanning({
                 placeholder="Select accessory"
                 options={quantityVariants.map((variant) => ({
                   value: variant.id,
-                  label: `${variant.sku} · ${variant.name}`,
+                  label: variantOptionLabel(itemTitle(variant), variant),
                 }))}
                 disabled={
                   savePolicy.isPending ||

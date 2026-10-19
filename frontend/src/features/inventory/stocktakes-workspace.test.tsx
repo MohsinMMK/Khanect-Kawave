@@ -15,6 +15,7 @@ import {
   within,
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { toast } from "sonner"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { AuthUser, StocktakeSession, StocktakeSummary } from "@/lib/types"
@@ -1117,6 +1118,7 @@ describe("StocktakesWorkspace", () => {
   })
 
   it("discards only unsaved counts after success and shows saved counts requiring recount", async () => {
+    const success = vi.spyOn(toast, "success")
     authMock.user = { id: "u1", username: "owner", role: "owner" }
     const saved = detail({
       stale: true,
@@ -1192,6 +1194,8 @@ describe("StocktakesWorkspace", () => {
     expect(
       await screen.findByText("Count again before saving")
     ).toBeInTheDocument()
+    expect(success).toHaveBeenCalledWith("Count refreshed.")
+    success.mockRestore()
     expect(
       screen.getByLabelText(
         "Counted quantity for Counter product · Quantity stock (QTY-1)"

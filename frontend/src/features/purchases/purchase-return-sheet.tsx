@@ -51,6 +51,7 @@ import { useOriginReturnDocuments } from "@/lib/document-list"
 import { isDefiniteRejection } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import {
+  displayQuantity,
   isQuantityString,
   isWholeQuantity,
   moneyEqual,
@@ -77,6 +78,12 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
+
+/** How much of a line can still go back, e.g. “2 pcs left to return”. */
+function leftToReturnText(remaining: string, unit: string | null | undefined) {
+  const quantity = displayQuantity(remaining)
+  return `${unit ? `${quantity} ${unit}` : quantity} left to return`
+}
 
 /**
  * A return to a supplier as one record sheet: the date, period and
@@ -509,7 +516,7 @@ export function SupplierReturnSheet({
                             </Label>
                             <Input
                               id={`pr-acc-${line.variant_id}`}
-                              aria-label={`Return quantity for ${name}, remaining ${line.remaining}`}
+                              aria-label={`Return quantity for ${name}, ${leftToReturnText(line.remaining, unit)}`}
                               aria-invalid={invalid}
                               aria-describedby={invalid ? errorId : undefined}
                               inputMode="decimal"
@@ -529,14 +536,13 @@ export function SupplierReturnSheet({
                                 isQuantityString(quantity.trim()) &&
                                 !isWholeQuantity(quantity.trim())
                                   ? "Use a whole quantity."
-                                  : `Enter a valid quantity up to ${line.remaining}.`}
+                                  : `Enter a quantity up to ${displayQuantity(line.remaining)}.`}
                               </FieldError>
                             ) : null}
                           </TableCell>
                           <TableCell variant="line-item-unit">
                             <span className="block">
-                              Remaining {line.remaining}
-                              {unit ? ` ${unit}` : ""}
+                              {leftToReturnText(line.remaining, unit)}
                             </span>
                           </TableCell>
                           <TableCell variant="line-item-amount">

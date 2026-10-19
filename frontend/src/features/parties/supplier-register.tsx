@@ -59,7 +59,10 @@ import {
   type SupplierRegisterQuery,
   useSupplierRegisterPages,
 } from "./supplier-register-query"
-import { SUPPLIER_LAYOUT_STORAGE_KEY } from "./party-sheet-model"
+import {
+  entityTypeLabel,
+  SUPPLIER_LAYOUT_STORAGE_KEY,
+} from "./party-sheet-model"
 import { SupplierSideSheet } from "./supplier-side-sheet"
 import {
   type SupplierView,
@@ -154,8 +157,9 @@ const TABS_STORAGE_KEY = "kawave.suppliers.tabs"
 const COLUMNS_STORAGE_KEY = "kawave.suppliers.hidden-columns"
 const COLUMN_ORDER_STORAGE_KEY = "kawave.suppliers.column-order"
 
+/** The supplier's Type, worded as on the supplier sheet. */
 function typeLabel(party: Party): string {
-  return partyEntityType(party) === "company" ? "Company" : "Person"
+  return entityTypeLabel(partyEntityType(party))
 }
 
 const TYPE_OPTIONS = SUPPLIER_TYPES.map((type) => ({

@@ -16,7 +16,6 @@ import {
   RecordSections,
 } from "@/components/record-profile"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
@@ -37,11 +36,6 @@ import {
 import { PartyAccount } from "./party-statement"
 
 type SupplierSection = "details" | "notes" | "activity" | "account"
-
-const ROLE_OPTIONS: readonly { value: string; label: string }[] = [
-  { value: "supplier", label: "Supplier only" },
-  { value: "customer", label: "Also a customer" },
-]
 
 /**
  * Supplier profile over the register (`supplier=<id>`), laid out like the
@@ -178,27 +172,7 @@ export function SupplierDetails({
         {fields.location}
         {fields.address}
         {fields.about}
-        <InlineField
-          icon={UserCircleIcon}
-          label="Also"
-          value={party.is_customer ? "customer" : "supplier"}
-          display={
-            party.is_customer ? (
-              <Badge variant="outline">Also a customer</Badge>
-            ) : (
-              "Supplier only"
-            )
-          }
-          addLabel="Supplier only"
-          canEdit={canEdit}
-          editor={{ kind: "select", options: ROLE_OPTIONS }}
-          onSave={(value) =>
-            fields.saveField({
-              field: "is_customer",
-              value: value === "customer",
-            })
-          }
-        />
+        {fields.alsoCustomer}
         {books ? (
           <InlineField
             icon={Calendar03Icon}

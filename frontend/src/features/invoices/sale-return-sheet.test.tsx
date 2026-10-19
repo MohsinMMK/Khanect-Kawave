@@ -358,10 +358,10 @@ describe("SaleReturnSheet", () => {
       name: "OLD-PHONE · Original phone 128GB · 000123456789012 / 000123456789013 / OLD-SERIAL (Original maker)",
     })
     const accessory = await screen.findByLabelText(
-      /OLD-CASE Original case Clear.*Up to 1\.5000 old-unit/
+      /OLD-CASE Original case Clear.*1\.5 old-unit left to return/
     )
     const service = await screen.findByRole("checkbox", {
-      name: "Original setup · 0.7500 remaining",
+      name: "Original setup · 0.75 left to return",
     })
     expect(
       screen.queryByLabelText(
@@ -370,7 +370,7 @@ describe("SaleReturnSheet", () => {
     ).not.toBeInTheDocument()
     await user.type(accessory, "1.5001")
     expect(
-      await screen.findByText(/Quantity is more than the remaining 1.5000/)
+      await screen.findByText(/Only 1\.5 can be returned/)
     ).toBeInTheDocument()
     await user.click(saveReturn())
     expect(posts).toHaveLength(0)
@@ -419,12 +419,12 @@ describe("SaleReturnSheet", () => {
     ).toBeInTheDocument()
     expect(
       await screen.findByLabelText(
-        /OLD-CASE Accessory name unavailable.*Up to 2\.0000 unit unavailable/
+        /OLD-CASE Accessory name unavailable.*2 left to return/
       )
     ).toBeInTheDocument()
     expect(
       await screen.findByRole("checkbox", {
-        name: "Service name unavailable · 1.0000 remaining",
+        name: "Service name unavailable · 1 left to return",
       })
     ).toBeInTheDocument()
     const dialog = within(
@@ -460,12 +460,12 @@ describe("SaleReturnSheet", () => {
       ).toBeInTheDocument()
       expect(
         await screen.findByLabelText(
-          /LIVE-CASE Current case.*Up to 2\.0000 live-unit/
+          /LIVE-CASE Current case.*2 live-unit left to return/
         )
       ).toBeInTheDocument()
       expect(
         await screen.findByRole("checkbox", {
-          name: "Current setup · 1.0000 remaining",
+          name: "Current setup · 1 left to return",
         })
       ).toBeInTheDocument()
       expect(
@@ -524,9 +524,7 @@ describe("SaleReturnSheet", () => {
     await user.clear(input)
     await user.type(input, "5")
     expect(
-      await screen.findByText(
-        /Quantity is more than the remaining 2.0000 for that accessory/
-      )
+      await screen.findByText(/Only 2 can be returned/)
     ).toBeInTheDocument()
     await user.clear(input)
     await user.type(input, "1")
@@ -576,7 +574,7 @@ describe("SaleReturnSheet", () => {
     renderReturn()
     await choosePeriod(user)
     const service = await screen.findByRole("checkbox", {
-      name: "Original setup · 1.0000 remaining",
+      name: "Original setup · 1 left to return",
     })
     await user.click(service)
     expect(
@@ -649,7 +647,7 @@ describe("SaleReturnSheet", () => {
     await choosePeriod(user)
     await user.click(
       await screen.findByRole("checkbox", {
-        name: "Original setup · 1.0000 remaining",
+        name: "Original setup · 1 left to return",
       })
     )
     await user.type(await screen.findByLabelText("Cash QAR"), "37.51")
@@ -718,7 +716,7 @@ describe("SaleReturnSheet", () => {
     await choosePeriod(user)
     await user.click(
       await screen.findByRole("checkbox", {
-        name: "Original setup · 1.0000 remaining",
+        name: "Original setup · 1 left to return",
       })
     )
     await user.type(screen.getByLabelText("Cash QAR"), "50")
@@ -733,7 +731,7 @@ describe("SaleReturnSheet", () => {
     ).toBeInTheDocument()
     expect(
       await screen.findByRole("checkbox", {
-        name: "Original setup · 1.0000 remaining",
+        name: "Original setup · 1 left to return",
       })
     ).not.toBeChecked()
     expect(screen.getByLabelText("Cash QAR")).toHaveValue("")
@@ -759,7 +757,7 @@ describe("SaleReturnSheet", () => {
     await choosePeriod(user)
     await user.click(
       await screen.findByRole("checkbox", {
-        name: "Original setup · 1.0000 remaining",
+        name: "Original setup · 1 left to return",
       })
     )
     await user.type(screen.getByLabelText("Cash QAR"), "37.51")
@@ -795,7 +793,7 @@ describe("SaleReturnSheet", () => {
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
     await choosePeriod(user)
     const service = await screen.findByRole("checkbox", {
-      name: "Original setup · 1.0000 remaining",
+      name: "Original setup · 1 left to return",
     })
     await user.click(service)
     await user.type(await screen.findByLabelText("Cash QAR"), "37.51")

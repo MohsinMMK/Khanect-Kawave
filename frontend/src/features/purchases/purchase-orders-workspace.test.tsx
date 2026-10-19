@@ -14,6 +14,7 @@ import {
   within,
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { toast } from "sonner"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type {
@@ -281,7 +282,9 @@ async function buildValidOrder(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("option", { name: "Gulf Supplier" }))
   await user.click(screen.getByRole("combobox", { name: "Item 1" }))
   await user.click(
-    await screen.findByRole("option", { name: "PHONE-128 · Phone 128 GB" })
+    await screen.findByRole("option", {
+      name: "Galaxy A55 · Phone 128 GB · PHONE-128",
+    })
   )
   await user.type(screen.getByLabelText("Unit cost"), "10")
   await user.type(screen.getByLabelText("Notes"), "Retained receiving plan")
@@ -324,6 +327,9 @@ function choiceResponse(input: string, method = "GET") {
         is_active: true,
       },
     ])
+  }
+  if (input.endsWith("/api/products")) {
+    return json([{ id: "product-1", name: "Galaxy A55" }])
   }
   if (isOrderPage(input, method)) return orderPage(input, [])
   return null
@@ -1211,6 +1217,7 @@ describe("PurchaseOrdersWorkspace", () => {
   })
 
   it("keeps entered values on one sheet, recovers save, then confirms and cancels", async () => {
+    const success = vi.spyOn(toast, "success")
     let createAttempts = 0
     const requests: { method: string; url: string; body?: unknown }[] = []
     vi.stubGlobal(
@@ -1291,7 +1298,7 @@ describe("PurchaseOrdersWorkspace", () => {
     )
     await user.click(screen.getByRole("combobox", { name: "Item 1" }))
     await user.click(
-      await screen.findByRole("option", { name: "PHONE-128 · Phone 128 GB" })
+      await screen.findByRole("option", { name: "Phone 128 GB · PHONE-128" })
     )
     await user.clear(screen.getByLabelText("Quantity"))
     await user.type(screen.getByLabelText("Quantity"), "2")
@@ -1312,6 +1319,8 @@ describe("PurchaseOrdersWorkspace", () => {
       await screen.findByRole("button", { name: "Confirm order" })
     )
     expect(await within(sheet).findByText("Confirmed")).toBeInTheDocument()
+    expect(success).toHaveBeenCalledWith("Order confirmed.")
+    success.mockRestore()
     await user.click(
       within(sheet).getByRole("button", { name: "More order actions" })
     )

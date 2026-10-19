@@ -14,6 +14,7 @@ import type {
   CustomerSortKey,
   PartyEntityType,
 } from "@/lib/types"
+import { entityTypeLabel } from "./party-sheet-model"
 import {
   initialCustomerDirection,
   type CustomerView,
@@ -142,9 +143,9 @@ export function customerBalanceLabel(state: CustomerBalance): string {
   return "Settled"
 }
 
-/** A customer not yet classified reads as a person, as on the sheet. */
+/** The customer's Type, worded as on the customer sheet. */
 export function customerTypeLabel(type: PartyEntityType): string {
-  return type === "company" ? "Company" : "Person"
+  return entityTypeLabel(type)
 }
 
 /** Up to two letters for the identity tile: first letters of the first two words. */

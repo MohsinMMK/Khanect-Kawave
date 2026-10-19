@@ -81,6 +81,15 @@ export const ENTITY_OPTIONS: readonly { value: string; label: string }[] = [
   { value: "company", label: "Company" },
 ]
 
+/**
+ * The Type as shop words, the same on the record and in the registers:
+ * an older party saved without one reads “Not classified”.
+ */
+export function entityTypeLabel(type: PartyEntityType): string {
+  if (type === "company") return "Company"
+  return type === "person" ? "Person" : "Not classified"
+}
+
 /** The Type field's saved value: blank while the party is not classified. */
 export function entityTypeValue(type: PartyEntityType): string {
   return type === "unknown" ? "" : type

@@ -102,6 +102,15 @@ export function partyText(row: TradeInRegisterRow) {
   return row.party_id ? "Customer unavailable" : "—"
 }
 
+/**
+ * The note typed when saving. Trade-ins saved without one used to store
+ * “trade-in offset”; that placeholder shows as no note.
+ */
+export function tradeInNote(row: Pick<TradeInRegisterRow, "memo">) {
+  const note = row.memo.trim()
+  return note.toLocaleLowerCase() === "trade-in offset" ? "" : note
+}
+
 export function itemsText(link: TradeInDocumentLink) {
   return link.items.join(", ")
 }
@@ -178,7 +187,7 @@ export function tradeInColumns(
       header: "Note",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => <TextCell value={row.memo} />,
+      cell: (row) => <TextCell value={tradeInNote(row)} />,
     },
     staff: {
       id: "staff",

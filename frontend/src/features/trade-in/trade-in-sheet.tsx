@@ -62,7 +62,7 @@ import { formatPostedOn } from "@/lib/posted-on"
 import { businessQueryKey } from "@/lib/session-runtime"
 import type { TradeInView } from "@/lib/types"
 import { useTradeInAdd } from "./trade-in-add-form"
-import { partyText, itemsText } from "./trade-in-register"
+import { partyText, itemsText, tradeInNote } from "./trade-in-register"
 
 type TradeInAction = "purchase" | "sale" | "document" | "customer"
 
@@ -452,7 +452,7 @@ function TradeInSummary({ row }: { row: TradeInRegisterRow }) {
         <MoneyText value={row.value} />
       </RecordRow>
       <RecordRow icon={Note01Icon} label="Note">
-        {row.memo.trim() ? row.memo : <NotAdded />}
+        {tradeInNote(row) || <NotAdded />}
       </RecordRow>
       <RecordRow icon={UserCircleIcon} label="Saved by">
         {[row.staff_name, formatPostedOn(row.posted_at)]

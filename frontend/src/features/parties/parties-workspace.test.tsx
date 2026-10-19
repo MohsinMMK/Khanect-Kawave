@@ -502,6 +502,8 @@ describe("Customers and Suppliers registers", () => {
     expect(
       within(customer).getByRole("button", { name: "Add email" })
     ).toBeInTheDocument()
+    // The customer sheet mirrors the supplier sheet's Also row.
+    expect(within(customer).getByText("Customer only")).toBeInTheDocument()
     expect(seen.map((request) => request.url)).toContain("/api/parties/fatima")
 
     // The sheet asks the register for this one customer's figures; a failed
@@ -712,7 +714,11 @@ describe("Customers and Suppliers registers", () => {
     await user.click(within(sheet).getByRole("button", { name: "Add note" }))
     await waitFor(() =>
       expect(posted).toEqual([
-        { body: "Prefers WhatsApp.", follow_up_on: null },
+        {
+          body: "Prefers WhatsApp.",
+          follow_up_on: null,
+          idempotency_key: expect.stringMatching(/^party-note-/),
+        },
       ])
     )
   })

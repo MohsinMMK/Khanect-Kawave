@@ -496,6 +496,7 @@ export function StocktakesWorkspace({
     mutationFn: (session: StocktakeSession) =>
       rebaseStocktake(session.id, { expected_version: session.version }),
     onSuccess: async (session) => {
+      toast.success("Count refreshed.")
       if (selectedIdRef.current !== session.id) {
         await invalidate(session.id)
         return
@@ -1369,6 +1370,13 @@ export function StocktakesWorkspace({
                           header: "Counted",
                           width: "compact",
                           cell: (row) => {
+                            // An applied count, or one this person may not
+                            // edit, reads as plain quantities.
+                            if (!editable) {
+                              return row.counted_quantity === null
+                                ? "—"
+                                : displayQuantity(row.counted_quantity)
+                            }
                             const key = `${row.variant_id}~${row.device_id ?? ""}`
                             return (
                               <CountCell
@@ -1379,9 +1387,7 @@ export function StocktakesWorkspace({
                                   counts[key] ?? row.counted_quantity ?? ""
                                 }
                                 disabled={
-                                  !editable ||
-                                  saveCounts.isPending ||
-                                  rebase.isPending
+                                  saveCounts.isPending || rebase.isPending
                                 }
                                 onChange={updateCount}
                               />

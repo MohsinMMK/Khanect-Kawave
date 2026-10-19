@@ -72,8 +72,11 @@ export type PartyFieldEdit =
       field: "customer_payment_terms_days" | "supplier_payment_terms_days"
       value: number | null
     }
-  /** Whether a supplier also buys from the shop. */
-  | { field: "is_customer"; value: boolean }
+  /**
+   * Whether a supplier also buys from the shop, or a customer also sells
+   * to it.
+   */
+  | { field: "is_customer" | "is_supplier"; value: boolean }
   /** The whole list as it should be saved; blanks are dropped. */
   | { field: PartyExtraContactField; value: readonly string[] }
 
@@ -115,7 +118,8 @@ export function buildPartyFieldPatch(
     case "supplier_payment_terms_days":
       return { ...base, [edit.field]: edit.value }
     case "is_customer":
-      return { ...base, is_customer: edit.value }
+    case "is_supplier":
+      return { ...base, [edit.field]: edit.value }
     case "extra_phones":
     case "extra_emails":
     case "contact_extra_phones":

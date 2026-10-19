@@ -144,10 +144,6 @@ export function TradeInCustomerPicker({
   )
 }
 
-function deviceName(variant: Variant | undefined) {
-  return variant ? `${variant.sku} · ${variant.name}` : "Device"
-}
-
 /**
  * The device the customer takes: one available device, found by model,
  * item code, IMEI or serial number.
@@ -158,6 +154,7 @@ export function TradeInDevicePicker({
   onChange,
   devices,
   variants,
+  itemTitle,
   disabled = false,
   invalid = false,
   describedBy,
@@ -168,6 +165,8 @@ export function TradeInDevicePicker({
   /** Devices in stock. */
   devices: readonly DeviceView[]
   variants: readonly Variant[]
+  /** A model's name with its product. */
+  itemTitle: (variant: Variant) => string
   disabled?: boolean
   invalid?: boolean
   describedBy?: string
@@ -175,6 +174,8 @@ export function TradeInDevicePicker({
   const items = useMemo(() => devices.map((device) => device.id), [devices])
   const variantOf = (device: DeviceView | undefined) =>
     variants.find((candidate) => candidate.id === device?.variant_id)
+  const deviceName = (variant: Variant | undefined) =>
+    variant ? `${itemTitle(variant)} · ${variant.sku}` : "Device"
 
   function labelFor(deviceId: string) {
     const device = devices.find((candidate) => candidate.id === deviceId)
@@ -195,6 +196,7 @@ export function TradeInDevicePicker({
         if (!device) return false
         const variant = variantOf(device)
         return [
+          variant ? itemTitle(variant) : null,
           variant?.sku,
           variant?.name,
           ...device.identifiers.map((identifier) => identifier.value),

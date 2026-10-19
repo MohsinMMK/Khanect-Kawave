@@ -91,6 +91,7 @@ import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 
 import { buildPurchaseRequest } from "./purchase-request"
+import { useVariantTitle, variantOptionLabel } from "./use-variant-title"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
 
 /** The purchase just saved, as the sheet and its host refer to it. */
@@ -145,6 +146,7 @@ export function NewPurchaseSheet({
     queryKey: keys.catalogUnitProfiles,
     queryFn: fetchVariantUnitProfiles,
   })
+  const itemTitle = useVariantTitle()
   const [submitted, setSubmitted] = useState(false)
   const [periodId, setPeriodId] = useState("")
   const [partyId, setPartyId] = useState("")
@@ -217,13 +219,21 @@ export function NewPurchaseSheet({
   )
   const deviceChoices = serialized.map((variant) => ({
     value: variant.id,
-    label: `${variant.sku} ${variant.name}`,
+    label: variantOptionLabel(itemTitle(variant), variant),
   }))
   if (deviceVariantUnavailable && selectedDeviceChoice) {
     deviceChoices.push({
       ...selectedDeviceChoice,
       label: `${selectedDeviceChoice.label} (unavailable)`,
     })
+  }
+  const lineTitle = (
+    choices: readonly Variant[],
+    lineVariantId: string,
+    fallback: string
+  ) => {
+    const variant = choices.find((choice) => choice.id === lineVariantId)
+    return variant ? itemTitle(variant) : fallback
   }
   const selectedAccProfile = (unitProfiles.data ?? []).find(
     (profile) => profile.variant_id === accVariant
@@ -451,7 +461,7 @@ export function NewPurchaseSheet({
       setVariantId(variant.id)
       setSelectedDeviceChoice({
         value: variant.id,
-        label: `${variant.sku} ${variant.name}`,
+        label: variantOptionLabel(itemTitle(variant), variant),
       })
       setIntakeError(null)
     } else {
@@ -998,7 +1008,7 @@ export function NewPurchaseSheet({
                         placeholder="Accessory"
                         options={quantity.map((variant) => ({
                           value: variant.id,
-                          label: `${variant.sku} ${variant.name}${variant.base_unit_symbol ? ` · per ${variant.base_unit_symbol}` : ""}`,
+                          label: `${itemTitle(variant)}${variant.base_unit_symbol ? ` · per ${variant.base_unit_symbol}` : ""} · ${variant.sku}`,
                         }))}
                       />
                     </div>
@@ -1139,9 +1149,7 @@ export function NewPurchaseSheet({
                   >
                     <div className="min-w-0">
                       <p className="truncate font-medium">
-                        {serialized.find(
-                          (variant) => variant.id === device.variant_id
-                        )?.name ?? "Device"}
+                        {lineTitle(serialized, device.variant_id, "Device")}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         Device · <MoneyText value={device.unit_cost} />
@@ -1179,9 +1187,7 @@ export function NewPurchaseSheet({
                   >
                     <div className="min-w-0">
                       <p className="truncate font-medium">
-                        {quantity.find(
-                          (variant) => variant.id === line.variant_id
-                        )?.name ?? "Accessory"}
+                        {lineTitle(quantity, line.variant_id, "Accessory")}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         Accessory · × {line.quantity}{" "}

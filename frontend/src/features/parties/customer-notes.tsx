@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react"
+import { useId, useRef, useState, type FormEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
@@ -65,6 +65,7 @@ import { can } from "@/lib/permissions"
 import { formatPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import type { Party, PartyNote } from "@/lib/types"
+import { newIdempotencyKey } from "@/lib/idempotency"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { followUpState, openFollowUps, usePartyNotes } from "./party-notes"
 
@@ -98,12 +99,13 @@ export function FollowUpBadge({
  * then every other note newest first. The + beside the first heading (or
  * Add note in the empty state) opens a short form with an optional
  * follow-up date. Each note's menu edits or removes it. Notes never change
- * the books.
+ * the books. An archived record shows its notes read-only.
  */
 export function PartyNotes({ party }: { party: Party }) {
   const { user } = useAuth()
   const [adding, setAdding] = useState(false)
-  const canWrite = can(user, "party_write")
+  // An archived customer or supplier keeps its notes read-only.
+  const canWrite = can(user, "party_write") && party.is_active
   const notes = usePartyNotes(party.id)
   const today = qatarToday()
   const rows = notes.data?.rows ?? []
@@ -258,10 +260,30 @@ function AddNote({
   onDone: () => void
 }) {
   const queryClient = useQueryClient()
+  // One key per note: a retry of the same text and date reuses it, so a lost
+  // reply never adds the note twice; any change makes a new note attempt.
+  const attempt = useRef<{
+    key: string
+    body: string
+    follow_up_on: string | null
+  } | null>(null)
   const create = useMutation({
-    mutationFn: (note: { body: string; follow_up_on: string | null }) =>
-      createPartyNote(partyId, note),
+    mutationFn: (note: { body: string; follow_up_on: string | null }) => {
+      const last = attempt.current
+      if (
+        !last ||
+        last.body !== note.body ||
+        last.follow_up_on !== note.follow_up_on
+      ) {
+        attempt.current = { ...note, key: newIdempotencyKey("party-note") }
+      }
+      return createPartyNote(partyId, {
+        ...note,
+        idempotency_key: attempt.current!.key,
+      })
+    },
     onSuccess: async (_saved, note) => {
+      attempt.current = null
       toast.success(
         note.follow_up_on ? "Note and follow-up added." : "Note added."
       )

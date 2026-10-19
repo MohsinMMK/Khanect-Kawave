@@ -170,10 +170,7 @@ pub async fn post_trade_in(
             originating_document_id: Some(sale.id.clone()),
             linked_document_id: Some(purchase.id.clone()),
             offset_amount: Some(offset),
-            memo: request
-                .memo
-                .clone()
-                .unwrap_or_else(|| "trade-in offset".into()),
+            memo: request.memo.clone().unwrap_or_default(),
             lines: vec![
                 debit(
                     ap_acct,

@@ -8,10 +8,12 @@ import {
   Mail01Icon,
   MapsLocation01Icon,
   SmartPhone01Icon,
+  UserCircleIcon,
   UserIcon,
 } from "@hugeicons/core-free-icons"
 
 import { InlineField, type InlineEditor } from "@/components/inline-field"
+import { Badge } from "@/components/ui/badge"
 import {
   partyEmailProblem as emailProblem,
   partyEntityType,
@@ -20,6 +22,16 @@ import {
 } from "@/lib/party-profile"
 import { formatPhone } from "@/lib/phone-number"
 import type { Party, PartyEntityType } from "@/lib/types"
+
+const SUPPLIER_ROLE_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: "only", label: "Supplier only" },
+  { value: "also", label: "Also a customer" },
+]
+
+const CUSTOMER_ROLE_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: "only", label: "Customer only" },
+  { value: "also", label: "Also a supplier" },
+]
 
 import { mapLinkLabel } from "./party-contact-links"
 import { type PartyExtraContactField } from "./party-request"
@@ -33,6 +45,7 @@ import {
 } from "./party-sheet-fields"
 import {
   ENTITY_OPTIONS,
+  entityTypeLabel,
   entityTypeValue,
   profileProblem,
   usePartyFieldSave,
@@ -100,6 +113,48 @@ export function usePartyDetailFields(party: Party, canEdit: boolean) {
     // A company's editor can add one; a saved contact person always shows,
     // even after the party becomes a person.
     showContactPerson: (company && canEdit) || hasContactPerson,
+    /** On the supplier sheet: whether they also buy from the shop. */
+    alsoCustomer: (
+      <InlineField
+        icon={UserCircleIcon}
+        label="Also"
+        value={party.is_customer ? "also" : "only"}
+        display={
+          party.is_customer ? (
+            <Badge variant="outline">Also a customer</Badge>
+          ) : (
+            "Supplier only"
+          )
+        }
+        addLabel="Supplier only"
+        canEdit={canEdit}
+        editor={{ kind: "select", options: SUPPLIER_ROLE_OPTIONS }}
+        onSave={(value) =>
+          saveField({ field: "is_customer", value: value === "also" })
+        }
+      />
+    ),
+    /** On the customer sheet: whether they also sell to the shop. */
+    alsoSupplier: (
+      <InlineField
+        icon={UserCircleIcon}
+        label="Also"
+        value={party.is_supplier ? "also" : "only"}
+        display={
+          party.is_supplier ? (
+            <Badge variant="outline">Also a supplier</Badge>
+          ) : (
+            "Customer only"
+          )
+        }
+        addLabel="Customer only"
+        canEdit={canEdit}
+        editor={{ kind: "select", options: CUSTOMER_ROLE_OPTIONS }}
+        onSave={(value) =>
+          saveField({ field: "is_supplier", value: value === "also" })
+        }
+      />
+    ),
     name: (
       <InlineField
         icon={UserIcon}
@@ -118,8 +173,8 @@ export function usePartyDetailFields(party: Party, canEdit: boolean) {
         label="Type"
         // Not yet classified stays blank, so choosing Person saves it too.
         value={entityTypeValue(partyEntityType(party))}
-        display={company ? "Company" : "Person"}
-        addLabel="Not classified"
+        display={entityTypeLabel(partyEntityType(party))}
+        addLabel={entityTypeLabel("unknown")}
         canEdit={canEdit}
         editor={{ kind: "select", options: ENTITY_OPTIONS }}
         onSave={(value) =>

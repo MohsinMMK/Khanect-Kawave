@@ -24,6 +24,7 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { TradeInsPage } from "./trade-ins-page"
+import { tradeInNote } from "./trade-in-register"
 import { validateTradeInsSearch, type TradeInsSearch } from "./trade-in-search"
 import { roleCapabilities } from "@/test/permission-fixtures"
 
@@ -174,6 +175,8 @@ function installTradeFixture({
             notes: "",
           },
         ])
+      if (url.endsWith("/api/products"))
+        return json([{ id: "product-1", name: "Pixel 9" }])
       if (url.endsWith("/api/variants") && gone.variants) return json([])
       if (url.endsWith("/api/variants"))
         return json([
@@ -337,6 +340,14 @@ afterEach(() => {
   vi.clearAllMocks()
   window.localStorage.clear()
   authState.user = { id: "books", username: "books", role: "accountant" }
+})
+
+describe("tradeInNote", () => {
+  it("shows the typed note and hides the old automatic text", () => {
+    expect(tradeInNote({ memo: " Cracked back " })).toBe("Cracked back")
+    expect(tradeInNote({ memo: "trade-in offset" })).toBe("")
+    expect(tradeInNote({ memo: "" })).toBe("")
+  })
 })
 
 describe("TradeInsPage", () => {
@@ -523,7 +534,7 @@ describe("New trade-in sheet", () => {
 
     // A chosen device or model that disappears blocks the save again.
     await chooseCustomer(user)
-    await chooseModel(user, /IMEI · Dual SIM Phone/)
+    await chooseModel(user, /Dual SIM Phone · IMEI/)
     await user.type(screen.getByLabelText("IMEI 1"), "IN-1")
     await user.type(screen.getByLabelText("Agreed value"), "100")
     await chooseSoldDevice(user)
@@ -560,7 +571,7 @@ describe("New trade-in sheet", () => {
     await user.click(
       await screen.findByRole("option", { name: /September 1999/ })
     )
-    await chooseModel(user, /IMEI · Dual SIM Phone/)
+    await chooseModel(user, /Dual SIM Phone · IMEI/)
     await user.type(screen.getByLabelText("IMEI 1"), "IN-1")
     await user.type(screen.getByLabelText("Agreed value"), "100")
     await chooseSoldDevice(user)
@@ -590,7 +601,7 @@ describe("New trade-in sheet", () => {
     await user.click(
       within(listbox).getByRole("option", { name: "Ahmed Hassan" })
     )
-    await chooseModel(user, /SER · Serial Phone/)
+    await chooseModel(user, /^Pixel 9 · Serial Phone · SER$/)
     await user.type(screen.getByLabelText("Serial number"), "SER-1")
     await user.type(screen.getByLabelText("Brand"), "Acme")
     await user.type(screen.getByLabelText("Agreed value"), "100")
@@ -664,7 +675,7 @@ describe("New trade-in sheet", () => {
 
     await openAddForm(user)
     await chooseCustomer(user)
-    await chooseModel(user, /IMEI · Dual SIM Phone/)
+    await chooseModel(user, /Dual SIM Phone · IMEI/)
     await user.type(screen.getByLabelText("IMEI 1"), "IN-1")
     await user.type(screen.getByLabelText("Agreed value"), "100")
     await chooseSoldDevice(user)

@@ -402,6 +402,7 @@ export function CustomerDetails({
           {fields.location}
           {fields.address}
           {fields.about}
+          {fields.alsoSupplier}
         </RecordSection>
       ) : (
         <RecordSection title="Contact" oneLine>
@@ -413,6 +414,7 @@ export function CustomerDetails({
           {fields.location}
           {fields.address}
           {fields.legalName}
+          {fields.alsoSupplier}
         </RecordSection>
       )}
       {fields.showContactPerson ? (

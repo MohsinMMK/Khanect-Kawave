@@ -59,6 +59,10 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
+import {
+  useVariantTitle,
+  variantOptionLabel,
+} from "@/features/purchases/use-variant-title"
 import { TradeInCustomerPicker, TradeInDevicePicker } from "./trade-in-pickers"
 
 function settlementTyped(draft: SettlementDraft) {
@@ -107,6 +111,7 @@ export function useTradeInAdd({
     queryFn: () => fetchVariants(),
     enabled: active,
   })
+  const itemTitle = useVariantTitle(active)
   const devices = useQuery({
     queryKey: keys.devices("available"),
     queryFn: () => fetchDevices({ status: "available" }),
@@ -529,7 +534,10 @@ export function useTradeInAdd({
                     placeholder={variants.isPending ? "Loading…" : "Device"}
                     options={serializedVariants.map((candidate) => ({
                       value: candidate.id,
-                      label: `${candidate.sku} · ${candidate.name}`,
+                      label: variantOptionLabel(
+                        itemTitle(candidate),
+                        candidate
+                      ),
                     }))}
                   />
                 ),
@@ -599,6 +607,7 @@ export function useTradeInAdd({
                   onChange={setSaleDeviceId}
                   devices={availableDevices}
                   variants={serializedVariants}
+                  itemTitle={itemTitle}
                   disabled={
                     field.disabled || devices.isPending || variants.isPending
                   }

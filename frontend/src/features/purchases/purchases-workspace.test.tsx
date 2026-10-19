@@ -362,7 +362,7 @@ describe("PurchasesWorkspace", () => {
     ).not.toBeInTheDocument()
     await user.click(await screen.findByRole("combobox", { name: "Device" }))
     await user.click(
-      await screen.findByRole("option", { name: "PHONE-A Original phone" })
+      await screen.findByRole("option", { name: "Original phone · PHONE-A" })
     )
     await user.type(screen.getByRole("textbox", { name: "Unit cost" }), "10.50")
     await user.type(screen.getByLabelText("IMEI 1"), "001234567890123")
@@ -418,7 +418,7 @@ describe("PurchasesWorkspace", () => {
     await waitFor(() => {
       expect(
         screen.getByRole("combobox", { name: "Device" })
-      ).toHaveTextContent("PHONE-A Original phone (unavailable)")
+      ).toHaveTextContent("Original phone · PHONE-A (unavailable)")
     })
     expect(screen.getByRole("combobox", { name: "Device" })).toHaveAttribute(
       "aria-invalid",
@@ -444,7 +444,7 @@ describe("PurchasesWorkspace", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", { name: "Device" })
-      ).toHaveTextContent("PHONE-A Original phone")
+      ).toHaveTextContent("Original phone · PHONE-A")
     )
     expect(
       screen.getByRole("combobox", { name: "Device" })
@@ -456,10 +456,10 @@ describe("PurchasesWorkspace", () => {
     await refreshVariants(unavailableVariants)
     await user.click(screen.getByRole("combobox", { name: "Device" }))
     await user.click(
-      await screen.findByRole("option", { name: "PHONE-B Replacement phone" })
+      await screen.findByRole("option", { name: "Replacement phone · PHONE-B" })
     )
     expect(screen.getByRole("combobox", { name: "Device" })).toHaveTextContent(
-      "PHONE-B Replacement phone"
+      "Replacement phone · PHONE-B"
     )
     expect(
       screen.queryByText(/This device variant is unavailable/)
@@ -585,7 +585,7 @@ describe("PurchasesWorkspace", () => {
     )
     await user.click(await screen.findByRole("combobox", { name: "Device" }))
     await user.click(
-      await screen.findByRole("option", { name: "PHONE-1 Phone" })
+      await screen.findByRole("option", { name: "Phone · PHONE-1" })
     )
     await user.type(
       screen.getAllByRole("textbox", { name: "Unit cost" })[0],
@@ -633,7 +633,7 @@ describe("PurchasesWorkspace", () => {
     ).not.toHaveTextContent("Device supplier")
     expect(
       screen.getByRole("combobox", { name: "Device" })
-    ).not.toHaveTextContent("PHONE-1 Phone")
+    ).not.toHaveTextContent("Phone · PHONE-1")
     expect(screen.getByText("No items yet")).toBeVisible()
     await user.click(screen.getByRole("button", { name: "Close" }))
     await waitFor(() =>
@@ -711,7 +711,7 @@ describe("PurchasesWorkspace", () => {
     )
     await user.click(await screen.findByRole("combobox", { name: "Device" }))
     await user.click(
-      await screen.findByRole("option", { name: "PHONE-1 Phone" })
+      await screen.findByRole("option", { name: "Phone · PHONE-1" })
     )
     await user.type(
       screen.getAllByRole("textbox", { name: "Unit cost" })[0],
@@ -991,13 +991,15 @@ describe("PurchasesWorkspace", () => {
     expect(await screen.findByLabelText("Original purchase")).toHaveTextContent(
       "PO-1"
     )
-    expect(screen.getAllByText("Remaining 2.0000 ea").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("2 ea left to return").length).toBeGreaterThan(0)
     await user.click(await screen.findByRole("combobox", { name: /period/i }))
     await user.click(await screen.findByRole("option", { name: /January/ }))
-    const qty = await screen.findByLabelText(/remaining 2.0000/i)
+    const qty = await screen.findByLabelText(/2 ea left to return/i)
     await user.type(qty, "3")
     expect(qty).toHaveAttribute("aria-invalid", "true")
-    expect(screen.getByRole("alert")).toHaveTextContent("up to 2.0000")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Enter a quantity up to 2."
+    )
     expect(posts).toHaveLength(0)
     await user.clear(qty)
     await user.type(qty, "0.5")
@@ -1611,7 +1613,9 @@ describe("PurchasesWorkspace", () => {
       "true"
     )
     await user.click(await screen.findByRole("combobox", { name: "Accessory" }))
-    await user.click(await screen.findByRole("option", { name: /QA-ACC Case/ }))
+    await user.click(
+      await screen.findByRole("option", { name: /Case.* · QA-ACC$/ })
+    )
     await user.click(screen.getByRole("combobox", { name: "Unit" }))
     await user.click(
       await screen.findByRole("option", { name: /Box \(box\) · 12\/1 ea/ })
@@ -1737,7 +1741,7 @@ describe("PurchasesWorkspace", () => {
     )
     await user.click(await screen.findByRole("combobox", { name: /period/i }))
     await user.click(await screen.findByRole("option", { name: /January/ }))
-    const returnQuantity = await screen.findByLabelText(/remaining 24.0000/i)
+    const returnQuantity = await screen.findByLabelText(/24 ea left to return/i)
     await user.type(returnQuantity, "12")
     await user.type(screen.getByLabelText("Cash QAR"), "100")
     await user.click(screen.getByRole("button", { name: "Save return" }))

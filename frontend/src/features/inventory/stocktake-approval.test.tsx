@@ -216,11 +216,12 @@ describe("Stocktake approval", () => {
     await queryClient.invalidateQueries()
     const sheet = screen.getByRole("dialog", { name: "Counter check" })
     expect((await within(sheet).findAllByText(/^Applied/))[0]).toBeVisible()
+    // Applied counts show plain quantities, not disabled fields.
     expect(
-      screen.getByLabelText(
+      screen.queryByLabelText(
         "Counted quantity for Counter product · Quantity stock (QTY-1)"
       )
-    ).toBeDisabled()
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Apply count" })
     ).not.toBeInTheDocument()

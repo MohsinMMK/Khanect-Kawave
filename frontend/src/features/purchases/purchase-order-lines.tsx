@@ -17,6 +17,7 @@ import {
 import type { Variant, VariantUnitProfile } from "@/lib/types"
 
 import { lineAmount, type DraftLine } from "./purchase-order-draft"
+import { variantOptionLabel } from "./use-variant-title"
 
 /**
  * The order's lines as one editable table: item, quantity, unit (for items
@@ -27,6 +28,7 @@ import { lineAmount, type DraftLine } from "./purchase-order-draft"
 export function PurchaseOrderLinesTable({
   lines,
   variants,
+  itemTitle,
   variantById,
   profileByVariantId,
   problems,
@@ -36,6 +38,8 @@ export function PurchaseOrderLinesTable({
 }: {
   lines: readonly DraftLine[]
   variants: readonly Variant[]
+  /** A variant's name with its product. */
+  itemTitle: (variant: Variant) => string
   variantById: ReadonlyMap<string, Variant>
   profileByVariantId: ReadonlyMap<string, VariantUnitProfile>
   /** A shown problem per line, keyed by `local_id`. */
@@ -46,7 +50,7 @@ export function PurchaseOrderLinesTable({
 }) {
   const itemOptions = variants.map((item) => ({
     value: item.id,
-    label: `${item.sku} · ${item.name}`,
+    label: variantOptionLabel(itemTitle(item), item),
   }))
   return (
     <div data-slot="purchase-order-lines" className="@container min-w-0">

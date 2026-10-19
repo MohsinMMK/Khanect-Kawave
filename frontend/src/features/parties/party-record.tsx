@@ -156,7 +156,8 @@ export function PartySideSheet({
         shown ? (
           <PartyProfileButton
             party={shown}
-            canEdit={can(user, "party_write")}
+            // An archived record's picture is read-only.
+            canEdit={can(user, "party_write") && shown.is_active}
           />
         ) : undefined
       }
@@ -308,7 +309,7 @@ export function PartyPage({
                 leading={
                   <PartyProfileButton
                     party={shown}
-                    canEdit={can(user, "party_write")}
+                    canEdit={can(user, "party_write") && shown.is_active}
                     size="hero"
                   />
                 }

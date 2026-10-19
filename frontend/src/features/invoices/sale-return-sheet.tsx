@@ -38,6 +38,7 @@ import {
 import { useOriginReturnDocuments } from "@/lib/document-list"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import {
+  displayQuantity,
   isQuantityString,
   isWholeQuantity,
   moneyEqual,
@@ -98,9 +99,15 @@ function accessoryQuantityError(
     return `${name}: This accessory was sold in whole units, so enter a whole number`
   }
   if (qtyExceedsRemaining(quantity, line.remaining)) {
-    return `${name}: Quantity is more than the remaining ${line.remaining} for that accessory`
+    return `${name}: Only ${displayQuantity(line.remaining)} can be returned`
   }
   return null
+}
+
+/** How much of a line can still come back, e.g. “2 pcs left to return”. */
+function leftToReturnText(remaining: string, unit: string | null | undefined) {
+  const quantity = displayQuantity(remaining)
+  return `${unit ? `${quantity} ${unit}` : quantity} left to return`
 }
 
 /** Enter in a quantity box never saves the return. */
@@ -517,9 +524,7 @@ export function SaleReturnSheet({
             ? `${variant.sku} ${variant.name}`
             : "Accessory"
         const unit = identity?.recorded_at_posting
-          ? identity.base_unit_symbol ||
-            identity.base_unit_name ||
-            "unit unavailable"
+          ? identity.base_unit_symbol || identity.base_unit_name
           : variant?.base_unit_symbol
         const inputId = `sr-acc-${line.variant_id}`
         const errorId = `${inputId}-error`
@@ -537,8 +542,7 @@ export function SaleReturnSheet({
               <label htmlFor={inputId} className="min-w-0 flex-1 text-sm">
                 <span className="block truncate">{name}</span>
                 <span className="block text-muted-foreground">
-                  Up to {line.remaining}
-                  {unit ? ` ${unit}` : ""}
+                  {leftToReturnText(line.remaining, unit)}
                 </span>
               </label>
               <Input
@@ -592,7 +596,7 @@ export function SaleReturnSheet({
               {identity?.recorded_at_posting
                 ? identity.service_name || "Service name unavailable"
                 : (service?.name ?? "Service")}{" "}
-              · {line.remaining} remaining
+              · {leftToReturnText(line.remaining, null)}
             </label>
           </li>
         )
