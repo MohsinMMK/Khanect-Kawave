@@ -206,7 +206,12 @@ export function TransferDraftSheet({
                 value={destId}
                 onChange={setDestId}
                 placeholder="Choose location"
-                options={locationOptions}
+                // Stock cannot move to where it already is; a To already
+                // chosen stays listed so its problem can be shown.
+                options={locationOptions.filter(
+                  (option) =>
+                    option.value !== sourceId || option.value === destId
+                )}
                 {...errorProps(ids.dest, problems.destId)}
               />
               {fieldError(ids.dest, problems.destId)}

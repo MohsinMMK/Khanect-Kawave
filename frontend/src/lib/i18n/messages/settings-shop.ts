@@ -130,7 +130,7 @@ export const settingsShopEn = {
   "settings.locations.step": "Step {step} of 2",
   "settings.locations.cancel": "Cancel",
   "settings.locations.back": "Back",
-  "settings.locations.added": "Location added",
+  "settings.locations.added": "Location added.",
   "settings.locations.done": "Done",
   "settings.locations.edit": "Edit",
   "settings.locations.editLabel": "Edit {name}",

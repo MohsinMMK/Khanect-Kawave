@@ -129,7 +129,7 @@ export const settingsShopAr: Record<keyof typeof settingsShopEn, string> = {
   "settings.locations.step": "الخطوة {step} من 2",
   "settings.locations.cancel": "إلغاء",
   "settings.locations.back": "رجوع",
-  "settings.locations.added": "تمت إضافة الموقع",
+  "settings.locations.added": "تمت إضافة الموقع.",
   "settings.locations.done": "تم",
   "settings.locations.edit": "تعديل",
   "settings.locations.editLabel": "تعديل {name}",
