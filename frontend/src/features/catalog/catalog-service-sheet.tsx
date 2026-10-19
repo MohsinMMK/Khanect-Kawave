@@ -14,6 +14,7 @@ import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
 import { IconTile } from "@/components/icon-tile"
 import { InlineField } from "@/components/inline-field"
+import { ErrorAlert } from "@/components/query-state"
 import { MoneyText } from "@/components/money-text"
 import {
   RecordPage,
@@ -52,6 +53,9 @@ export function CatalogServiceSheet({
   serviceId,
   services,
   loading = false,
+  loadError = null,
+  onRetryLoad,
+  retrying = false,
   canWrite,
   onClose,
   onManagePricing,
@@ -63,6 +67,10 @@ export function CatalogServiceSheet({
   services: readonly Service[]
   /** Services are still loading, so a linked service may yet appear. */
   loading?: boolean
+  /** Services could not load, so a linked service cannot be shown yet. */
+  loadError?: unknown
+  onRetryLoad?: () => void
+  retrying?: boolean
   canWrite: boolean
   onClose: () => void
   onManagePricing: () => void
@@ -181,6 +189,13 @@ export function CatalogServiceSheet({
       <p role="status" className="text-sm text-muted-foreground">
         Loading service…
       </p>
+    ) : viewId && loadError ? (
+      <ErrorAlert
+        error={loadError}
+        title="Services could not load"
+        onRetry={onRetryLoad}
+        isRetrying={retrying}
+      />
     ) : viewId ? (
       <p role="alert" className="text-sm text-foreground/70">
         This service could not be found. It may have been removed.

@@ -51,8 +51,8 @@ export function isStalePromotionPreview(error: unknown): boolean {
 export function isCreditLimitRejection(error: unknown): boolean {
   return (
     error instanceof ApiRequestError &&
-    (error.status === 400 || error.status === 409) &&
-    /credit limit/i.test(error.message)
+    (error.code === "credit_limit_exceeded" ||
+      error.code === "credit_reason_required")
   )
 }
 

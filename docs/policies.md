@@ -117,6 +117,7 @@ Owner decision of 18 October 2026:
 - Full depletion removes remaining pool cents. No historical recosting.
 - Physical lot/FEFO tracking does not replace financial costing.
 - Pack effective dates and workflow-specific pack allowlists are not authorized.
+- A unit in use may be renamed (name or symbol) but not turned off. A rename never converts quantities: recorded lines keep their frozen symbol and current stock reads in the new one.
 
 ## Internal transfers
 

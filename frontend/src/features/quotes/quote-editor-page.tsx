@@ -385,10 +385,17 @@ export function QuoteEditorPage({
     if (discrete) createIfReady(next, fromItemSearch)
   }
 
-  // A customer or type preselected from a link is not an edit.
+  // A customer or type preselected from a link is not an edit; an offer
+  // detail (Valid until, terms, reference) typed in is.
   const hasContent =
-    Boolean(draft.lines.length || draft.party_id || draft.memo.trim()) &&
-    JSON.stringify(payload) !== JSON.stringify(savedPayload)
+    Boolean(
+      draft.lines.length ||
+      draft.party_id ||
+      draft.memo.trim() ||
+      draft.valid_until ||
+      draft.terms?.trim() ||
+      draft.customer_reference?.trim()
+    ) && JSON.stringify(payload) !== JSON.stringify(savedPayload)
   const leaveGuard = useLeaveGuard({
     when:
       !leaving &&
@@ -1048,6 +1055,14 @@ export function QuoteEditorPage({
               label: policy.name,
             }))}
           />
+          {warranties.error ? (
+            <ErrorAlert
+              error={warranties.error}
+              title="Warranty terms could not load"
+              onRetry={() => void warranties.refetch()}
+              isRetrying={warranties.isFetching}
+            />
+          ) : null}
         </Field>
       ) : null}
       <Collapsible open={memoExpanded} onOpenChange={setMoreOpen}>

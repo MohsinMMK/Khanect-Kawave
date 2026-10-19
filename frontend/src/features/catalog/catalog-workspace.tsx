@@ -891,6 +891,9 @@ export function CatalogWorkspace({
       serviceId={records.service}
       services={services.data ?? []}
       loading={services.isPending}
+      loadError={services.error}
+      onRetryLoad={() => void services.refetch()}
+      retrying={services.isFetching}
       canWrite={canWrite}
       onClose={closeService}
       onManagePricing={() => {

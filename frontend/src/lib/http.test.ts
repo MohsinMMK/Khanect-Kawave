@@ -83,6 +83,15 @@ describe("http client", () => {
     }
   })
 
+  it("treats credit-limit refusals as definite rejections at their own status", () => {
+    const refusal = (status: number, code: string) =>
+      isDefiniteRejection(new ApiRequestError("over", status, code))
+    expect(refusal(409, "credit_limit_exceeded")).toBe(true)
+    expect(refusal(400, "credit_reason_required")).toBe(true)
+    expect(refusal(400, "credit_limit_exceeded")).toBe(false)
+    expect(refusal(409, "credit_reason_required")).toBe(false)
+  })
+
   it("normalizes 500 and 503 failures, hidden server codes and rejected fetch as retryable service outage", async () => {
     for (const status of [500, 503]) {
       vi.stubGlobal(

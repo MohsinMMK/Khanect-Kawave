@@ -1,3 +1,4 @@
+use axum::http::StatusCode;
 use rust_decimal::Decimal;
 use sqlx::{Postgres, Row, Transaction};
 
@@ -100,13 +101,19 @@ pub async fn decide(
     }
     if breached {
         if !can_override {
-            return Err(AppError::conflict(format!(
-                "This is over the customer's credit limit. Available credit is {}.",
-                money_string((limit.unwrap_or_default() - exposure).max(Decimal::ZERO))
-            )));
+            return Err(AppError::new(
+                StatusCode::CONFLICT,
+                "credit_limit_exceeded",
+                format!(
+                    "This is over the customer's credit limit. Available credit is {}.",
+                    money_string((limit.unwrap_or_default() - exposure).max(Decimal::ZERO))
+                ),
+            ));
         }
         if reason.is_none() {
-            return Err(AppError::validation(
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "credit_reason_required",
                 "Give a reason for going over the credit limit.",
             ));
         }

@@ -205,7 +205,7 @@ function LocationDetails({
         onSave={(value) => {
           const code = value.trim().toUpperCase()
           // "main" over "MAIN" is the code already stored: nothing to save.
-          if (code === location.code) return Promise.resolve()
+          if (code === location.code) return Promise.resolve(false)
           return onSave(location, { code })
         }}
       />

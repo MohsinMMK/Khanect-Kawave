@@ -561,7 +561,7 @@ describe("Sell simplified checkout", () => {
         return json(
           {
             error: {
-              code: "validation_failed",
+              code: "credit_reason_required",
               message: "Give a reason for going over the credit limit.",
             },
           },

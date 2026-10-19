@@ -84,6 +84,7 @@ export function InlineField({
   startEditing = false,
   onCancel,
   onRemove,
+  onUnsavedChange,
 }: {
   icon: IconSvgElement
   label: string
@@ -102,6 +103,7 @@ export function InlineField({
    * a role). Resolving false keeps the field open with the typed value.
    */
   confirm?: (value: string) => boolean | Promise<boolean>
+  /** Resolving false means nothing changed: the field closes quietly. */
   onSave: (value: string) => Promise<unknown>
   /** Shortcuts beside the read value (WhatsApp, copy). */
   actions?: ReactNode
@@ -111,6 +113,11 @@ export function InlineField({
   onCancel?: () => void
   /** Deletes the value; offered beside Save while editing (extras only). */
   onRemove?: () => Promise<unknown>
+  /**
+   * Told whether the open field holds a typed change not yet saved, so the
+   * sheet around it can ask before closing.
+   */
+  onUnsavedChange?: (unsaved: boolean) => void
 }) {
   const labelId = useId()
   const errorId = useId()
@@ -130,11 +137,20 @@ export function InlineField({
     refocus.current = true
     setEditing(false)
   }
+  const unsaved = editing && draft.trim() !== value.trim()
+  const reportUnsaved = useRef(onUnsavedChange)
+  useEffect(() => {
+    reportUnsaved.current = onUnsavedChange
+  })
+  useEffect(() => {
+    reportUnsaved.current?.(unsaved)
+  }, [unsaved])
+  useEffect(() => () => reportUnsaved.current?.(false), [])
   const save = useMutation({
     mutationFn: (next: string) => onSave(next),
-    onSuccess: () => {
+    onSuccess: (result) => {
       stopEditing()
-      toast.success(`${label} saved.`)
+      if (result !== false) toast.success(`${label} saved.`)
     },
   })
   const remove = useMutation({
@@ -146,11 +162,19 @@ export function InlineField({
   })
   const pending = save.isPending || remove.isPending
   // The field is disabled while it saves, which drops focus; when the save or
-  // remove fails, put the person back in the field to fix it or try again.
+  // remove fails, put the person back in the field to fix it or try again,
+  // unless they have already moved on to something else on the page.
   const editorForm = useRef<HTMLFormElement>(null)
   const failed = save.isError || remove.isError
   useEffect(() => {
     if (!editing || !failed) return
+    const active = document.activeElement
+    if (
+      active &&
+      active !== document.body &&
+      !editorForm.current?.contains(active)
+    )
+      return
     const fields =
       editorForm.current?.querySelectorAll<HTMLElement>("[aria-labelledby]")
     Array.from(fields ?? [])
@@ -174,10 +198,20 @@ export function InlineField({
     onCancel?.()
   }
 
+  // A second Enter while the confirm question is open must not save twice.
+  const confirming = useRef(false)
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending) return
+    if (pending || confirming.current) return
     if (draft.trim() === value.trim()) {
+      // A blank field kept blank still says what it needs (for example a
+      // unit when the shop has none yet) instead of closing silently.
+      const issue = draft.trim() ? undefined : validate?.(draft)
+      if (issue) {
+        setProblem(issue)
+        return
+      }
       cancel()
       return
     }
@@ -192,9 +226,14 @@ export function InlineField({
       return
     }
     const next = draft
-    void Promise.resolve(confirm(next)).then((confirmed) => {
-      if (confirmed) save.mutate(next)
-    })
+    confirming.current = true
+    void Promise.resolve(confirm(next))
+      .then((confirmed) => {
+        if (confirmed) save.mutate(next)
+      })
+      .finally(() => {
+        confirming.current = false
+      })
   }
 
   // Escape anywhere in the form (the field, Save, Cancel, Remove) leaves the

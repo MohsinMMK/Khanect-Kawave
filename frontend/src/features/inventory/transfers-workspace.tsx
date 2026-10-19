@@ -277,10 +277,14 @@ export function TransfersWorkspace({
   // status; the wider refresh is not awaited, so controls unlock meanwhile.
   const refreshAfterMovement = (transfer: InventoryTransfer, what: string) => {
     queryClient.setQueryData(keys.transfer(transfer.id), transfer)
-    toast.success(what)
+    // A failed refresh turns the same toast into the warning, so the action
+    // is announced once.
+    const announced = toast.success(what)
     void refreshAfterPosting(queryClient).then((refreshed) => {
       if (!refreshed)
-        toast.warning(`${what} Reload the page to see the latest details.`)
+        toast.warning(`${what} Reload the page to see the latest details.`, {
+          id: announced,
+        })
     })
   }
 

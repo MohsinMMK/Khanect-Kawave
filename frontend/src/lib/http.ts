@@ -51,6 +51,7 @@ export function isDefiniteRejection(
   if (!(error instanceof ApiRequestError)) return false
   switch (error.code) {
     case "validation_failed":
+    case "credit_reason_required":
       return error.status === 400
     case "unauthenticated":
       return error.status === 401
@@ -65,6 +66,7 @@ export function isDefiniteRejection(
     case "conflict":
     case "period_closed":
     case "version_conflict":
+    case "credit_limit_exceeded":
       return error.status === 409
     case "idempotency_mismatch":
       return false

@@ -101,6 +101,19 @@ export function CatalogBaseUnitsSheet({
     },
     onError: (cause) => setError(errorMessage(cause)),
   })
+  // Open renames with typed text count as unsaved work for the leave guard.
+  const [unsavedRenames, setUnsavedRenames] = useState<ReadonlySet<string>>(
+    () => new Set()
+  )
+  function markRename(field: string, unsaved: boolean) {
+    setUnsavedRenames((current) => {
+      if (current.has(field) === unsaved) return current
+      const next = new Set(current)
+      if (unsaved) next.add(field)
+      else next.delete(field)
+      return next
+    })
+  }
   /** Renames in place; items keep the unit and recorded lines keep their symbol. */
   async function renameUnit(
     unit: CatalogBaseUnit,
@@ -196,7 +209,12 @@ export function CatalogBaseUnitsSheet({
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
       dirty={Boolean(
-        name || symbol || profileChanged || packName || packSymbol
+        name ||
+        symbol ||
+        profileChanged ||
+        packName ||
+        packSymbol ||
+        unsavedRenames.size
       )}
       pending={pending}
       footer={null}
@@ -296,6 +314,9 @@ export function CatalogBaseUnitsSheet({
                       onSave={(value) =>
                         renameUnit(unit, { name: value.trim() })
                       }
+                      onUnsavedChange={(unsaved) =>
+                        markRename(`${unit.id}:name`, unsaved)
+                      }
                     />
                     <InlineField
                       icon={TextSquareIcon}
@@ -309,6 +330,9 @@ export function CatalogBaseUnitsSheet({
                       }
                       onSave={(value) =>
                         renameUnit(unit, { symbol: value.trim() })
+                      }
+                      onUnsavedChange={(unsaved) =>
+                        markRename(`${unit.id}:symbol`, unsaved)
                       }
                     />
                   </dl>

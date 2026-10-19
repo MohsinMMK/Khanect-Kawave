@@ -57,6 +57,8 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 | `idempotency_mismatch` | 409 | Same key, different payload |
 | `version_conflict` | 409 | Stale `expected_version` (`details.current_version` when known) |
 | `period_closed` | 409 | Posting into a closed period |
+| `credit_limit_exceeded` | 409 | A sale or a correction's new customer goes over the customer's credit limit (message gives the available credit) |
+| `credit_reason_required` | 400 | Over the credit limit by a user who may go over it, without `credit_override_reason` |
 | `party_archived` | 409 | Notes or picture of an archived customer or supplier |
 | `business_context_changed` | 409 | `X-Kawave-Business-Context` does not match the session |
 | `last_active_admin` | 409 | Change would remove the last usable admin |

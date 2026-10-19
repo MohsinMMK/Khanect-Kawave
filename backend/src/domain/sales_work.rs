@@ -259,9 +259,12 @@ fn parse_valid_until(value: Option<&str>) -> Result<Option<chrono::NaiveDate>, A
     let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
+    // Only the exact YYYY-MM-DD form, so a retry hashes the same as the day saved.
     chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        .ok()
+        .filter(|date| date.format("%Y-%m-%d").to_string() == value)
         .map(Some)
-        .map_err(|_| AppError::validation("Enter the Valid until day as a date."))
+        .ok_or_else(|| AppError::validation("Enter the Valid until day as a date."))
 }
 
 fn validate_draft_terms(value: Option<&str>) -> Result<Option<String>, AppError> {
@@ -2602,6 +2605,23 @@ mod tests {
         assert_eq!(
             parsed(update(json!("2026-10-31"))),
             Some(Some(chrono::NaiveDate::from_ymd_opt(2026, 10, 31).unwrap()))
+        );
+    }
+
+    #[test]
+    fn valid_until_accepts_only_the_exact_day_form() {
+        for loose in [
+            "2026-1-5",
+            "2026-01-5",
+            "26-01-05",
+            "2026/01/05",
+            "2026-02-30",
+        ] {
+            assert!(parse_valid_until(Some(loose)).is_err(), "{loose}");
+        }
+        assert_eq!(
+            parse_valid_until(Some(" 2026-01-05 ")).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 1, 5)
         );
     }
 

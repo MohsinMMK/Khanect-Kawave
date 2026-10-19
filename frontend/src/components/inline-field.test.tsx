@@ -138,6 +138,58 @@ describe("InlineField", () => {
     expect(onSave).not.toHaveBeenCalled()
   })
 
+  it("says what a blank field needs instead of closing when saved blank", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField
+        icon={UserIcon}
+        label="Unit"
+        value=""
+        addLabel="Add unit"
+        editor={{ kind: "select", options: [] }}
+        canEdit
+        validate={(value) =>
+          value ? undefined : "Add a unit under Units first."
+        }
+        onSave={onSave}
+      />
+    )
+    await user.click(screen.getByRole("button", { name: "Add unit" }))
+    await user.click(screen.getByRole("button", { name: "Save unit" }))
+    expect(
+      await screen.findByText("Add a unit under Units first.")
+    ).toBeInTheDocument()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("saves once when Enter is pressed again while the confirm question is open", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    let answer: (confirmed: boolean) => void = () => {}
+    const confirm = vi.fn(
+      () => new Promise<boolean>((resolve) => (answer = resolve))
+    )
+    renderField(
+      <InlineField
+        icon={UserIcon}
+        label="Name"
+        value="Ahmed"
+        addLabel="Add name"
+        canEdit
+        confirm={confirm}
+        onSave={onSave}
+      />
+    )
+    await user.click(screen.getByRole("button", { name: /^Edit name/ }))
+    const field = screen.getByRole("textbox", { name: "Name" })
+    await user.clear(field)
+    await user.type(field, "Aisha{Enter}{Enter}")
+    expect(confirm).toHaveBeenCalledTimes(1)
+    answer(true)
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+  })
+
   it("puts focus back in the field when a save fails, so a retry works from the keyboard", async () => {
     const user = userEvent.setup()
     const onSave = vi
