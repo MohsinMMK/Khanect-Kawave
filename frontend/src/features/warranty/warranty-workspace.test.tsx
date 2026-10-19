@@ -489,6 +489,18 @@ function installFetch(options?: {
         return json({ items, next_cursor: null })
       }
       if (url.endsWith("/api/warranty-claims")) return json(claims)
+      // A device warranty opened from a link, outside the loaded rows.
+      if (url.endsWith("/api/device-warranties"))
+        return json(orderedSnapshots.map(projectSnapshot))
+      const deviceMatch = url.match(/\/api\/devices\/([^/?]+)$/)
+      const linkedDevice = devices.find((item) => item.id === deviceMatch?.[1])
+      if (linkedDevice)
+        return json({
+          ...linkedDevice,
+          warranties: snapshots
+            .filter((snapshot) => snapshot.device_id === linkedDevice.id)
+            .map(projectSnapshot),
+        })
       return json({ error: { code: "not_found", message: url } }, 404)
     })
   )
@@ -721,6 +733,61 @@ describe("WarrantyWorkspace", () => {
       await screen.findByRole("button", { name: "Update status" })
     ).toBeInTheDocument()
     expect(legacyDeviceCalls(requested)).toHaveLength(0)
+  })
+
+  it("keeps the open device warranty in the address and shows it as a full page", async () => {
+    const { requested } = installFetch()
+    const user = userEvent.setup()
+    const first = renderWarrantyWorkspace("/warranties?tab=devices")
+    const openSearch = () =>
+      first.router.state.location.search as WarrantySearch
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: /^View .*OLD-ARCHIVE-777.* warranty$/,
+      })
+    )
+    const sheet = await screen.findByRole("dialog")
+    expect(
+      within(sheet).getByText("Deep archive active snapshot.")
+    ).toBeInTheDocument()
+    await waitFor(() => expect(openSearch().warranty).toBe("w-old"))
+    // The drawer offers the full page in its Layout menu.
+    expect(
+      within(sheet).getByRole("button", { name: /layout/i })
+    ).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(openSearch().warranty).toBeUndefined())
+    expect(legacyDeviceCalls(requested)).toHaveLength(0)
+    first.unmount()
+
+    // A link from another view finds the warranty and, with Full page
+    // chosen, shows it in place of the register.
+    window.localStorage.setItem("kawave.warranties.sheet-layout", "page")
+    try {
+      const linked = renderWarrantyWorkspace("/warranties?warranty=w-old")
+      expect(
+        await screen.findByRole("heading", { level: 1 })
+      ).toHaveTextContent("IMEI OLD-ARCHIVE-777")
+      expect(
+        screen.getByText("Deep archive active snapshot.")
+      ).toBeInTheDocument()
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("tab", { name: "Device warranties" })
+      ).not.toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "Back" }))
+      await waitFor(() =>
+        expect(
+          (linked.router.state.location.search as WarrantySearch).warranty
+        ).toBeUndefined()
+      )
+      expect(
+        await screen.findByRole("tab", { name: "Device warranties" })
+      ).toBeInTheDocument()
+    } finally {
+      window.localStorage.removeItem("kawave.warranties.sheet-layout")
+    }
   })
 
   it("finds old device warranties and picker choices by server search, without paging or costs", async () => {

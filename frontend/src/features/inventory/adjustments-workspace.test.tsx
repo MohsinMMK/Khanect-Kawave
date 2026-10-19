@@ -24,6 +24,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { AuthUser } from "@/lib/types"
+import type { AdjustmentSearch } from "./adjustment-register-model"
 import { AdjustmentsWorkspace } from "./adjustments-workspace"
 
 const authMock = vi.hoisted(() => ({
@@ -70,7 +71,7 @@ function TestPostingBoundary() {
   return <Outlet />
 }
 
-function renderWorkspace() {
+function renderWorkspace(search?: AdjustmentSearch) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -80,7 +81,11 @@ function renderWorkspace() {
     path: "/adjustments",
     component: () => (
       <QueryClientProvider client={queryClient}>
-        <AdjustmentsWorkspace />
+        {search ? (
+          <AdjustmentsWorkspace search={search} onSearchChange={() => {}} />
+        ) : (
+          <AdjustmentsWorkspace />
+        )}
       </QueryClientProvider>
     ),
   })
@@ -148,7 +153,64 @@ describe("AdjustmentsWorkspace", () => {
     expect(
       await screen.findByText(/Only the owner can make stock corrections/)
     ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Stock corrections" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Not permitted")).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("says so when a linked correction is not in the list, on the full page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/inventory/adjustments")) return json([])
+        if (input.endsWith("/api/inventory/locations")) return json([])
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    window.localStorage.setItem("kawave.adjustments.sheet-layout", "page")
+    try {
+      renderWorkspace({ adjustment: "adj-missing" })
+      const page = await screen.findByRole("region", {
+        name: "Stock correction",
+      })
+      expect(
+        await within(page).findByText(
+          "This stock correction is not in your saved corrections."
+        )
+      ).toBeInTheDocument()
+      expect(within(page).getByRole("button", { name: "Back" })).toBeVisible()
+    } finally {
+      window.localStorage.removeItem("kawave.adjustments.sheet-layout")
+    }
+  })
+
+  it("names the view in its empty state without offering Clear filters", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/inventory/adjustments"))
+          return json([
+            {
+              id: "adj-1",
+              reason_code: "found_stock",
+              note: "",
+              location_id: "loc-main",
+              document_id: "doc-1",
+              line_count: 1,
+              value_total: "12.00",
+            },
+          ])
+        if (input.endsWith("/api/inventory/locations")) return json([])
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    renderWorkspace({ view: "removed" })
+    expect(
+      await screen.findByRole("heading", { name: "No stock removed yet" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull()
   })
 
   it("preselects the period that holds today, else asks for one before saving without sending anything", async () => {
@@ -640,9 +702,7 @@ describe("AdjustmentsWorkspace", () => {
     await chooseItem(user, 1, "Cable · CAB")
     await user.type(screen.getByLabelText("Quantity change row 1"), "-2")
     await user.click(screen.getByRole("button", { name: "Save correction" }))
-    expect(
-      await screen.findByText("Stock correction failed")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Not saved")).toBeInTheDocument()
     // The outcome is unconfirmed: the save may have committed, so the
     // sheet holds open and every field locks while the identical retry
     // stays available.
@@ -741,9 +801,7 @@ describe("AdjustmentsWorkspace", () => {
     await chooseItem(user, 1, "Cable · CAB")
     await user.type(screen.getByLabelText("Quantity change row 1"), "-2")
     await user.click(screen.getByRole("button", { name: "Save correction" }))
-    expect(
-      await screen.findByText("Stock correction failed")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Not saved")).toBeInTheDocument()
     // A definite rejection leaves the sheet open and editable.
     expect(screen.getByLabelText("Quantity change row 1")).toBeEnabled()
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument()

@@ -2,12 +2,22 @@ import { businessQueryKey } from "@/lib/session-runtime"
 import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Package01Icon, SmartPhone01Icon } from "@hugeicons/core-free-icons"
+import {
+  Calendar03Icon,
+  Package01Icon,
+  SmartPhone01Icon,
+  TextIcon,
+} from "@hugeicons/core-free-icons"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
+import {
+  RecordFieldRow,
+  RecordFieldSection,
+  RecordSections,
+} from "@/components/record-profile"
 import {
   RecordsTable,
   type RecordsTableColumn,
@@ -15,7 +25,6 @@ import {
 import { StatusDot, type StatusTone } from "@/components/register-cells"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   extendOrderReservation,
@@ -253,6 +262,19 @@ export function SalesReservationsPanel({
   if (!reservable) return null
   const holds = reservations.data ?? []
   const pending = reserve.isPending || release.isPending || extend.isPending
+  const activeHolds = holds.filter((hold) => hold.status === "active")
+  const stockLines = work.lines.filter((line) => line.kind !== "service")
+  const dirty =
+    Object.values(quantities).some((value) => value.trim() !== "") ||
+    expiresAt !== "" ||
+    reason.trim() !== ""
+
+  function resetForm() {
+    setQuantities({})
+    setExpiresAt("")
+    setReason("")
+    setActionError(null)
+  }
 
   return (
     <section
@@ -304,17 +326,36 @@ export function SalesReservationsPanel({
           open={sheetOpen}
           onOpenChange={setSheetOpen}
           title="Reserve stock"
-          description={`Set aside exact devices or quantities for ${work.work_number}.`}
-          // Fields plus the order's existing reservations to release or extend.
-          size="lg"
+          description={work.work_number}
+          descriptionFit="yield"
+          headerLayout="record"
+          titleLeading={
+            <IconTile size="sm" className="size-8">
+              <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
+            </IconTile>
+          }
+          size="profile"
+          contentSizing="fill"
+          mobileDrawerSize="tall"
+          mobileClosePlacement="header"
+          footerDensity="band"
+          dirty={dirty}
           pending={pending}
+          onDiscard={resetForm}
+          form={{
+            noValidate: true,
+            onSubmit: (event) => {
+              event.preventDefault()
+              if (!pending) reserve.mutate()
+            },
+          }}
           footer={
-            <Button disabled={pending} onClick={() => reserve.mutate()}>
+            <Button type="submit" disabled={pending}>
               {reserve.isPending ? "Reserving…" : "Reserve"}
             </Button>
           }
         >
-          <div className="flex flex-col gap-4">
+          <RecordSections>
             <Alert>
               <AlertTitle>Reserved stock stays aside until released</AlertTitle>
               <AlertDescription>
@@ -325,51 +366,31 @@ export function SalesReservationsPanel({
                 times are in Qatar time.
               </AlertDescription>
             </Alert>
-            {actionError ? <ErrorAlert error={actionError} /> : null}
-            {holds.some((hold) => hold.status === "active") ? (
-              <HoldsTable
-                holds={holds.filter((hold) => hold.status === "active")}
-                lines={work.lines}
-                caption="Active reservations"
-                actions={(hold) => (
-                  <span className="flex gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={pending || reason.trim() === ""}
-                      onClick={() => release.mutate(hold.id)}
-                    >
-                      Release
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={pending || reason.trim() === ""}
-                      onClick={() => extend.mutate(hold.id)}
-                    >
-                      Extend
-                    </Button>
-                  </span>
-                )}
-              />
-            ) : null}
-            <div className="grid gap-3">
-              {work.lines
-                .filter((line) => line.kind !== "service")
-                .map((line) => (
-                  <Field key={line.id}>
-                    <FieldLabel htmlFor={`reserve-${line.id}`}>
-                      {line.item_name} · remaining {line.remaining_quantity}{" "}
-                      {line.kind === "device"
-                        ? "(enter 1 to reserve this exact device)"
-                        : (line.base_unit_symbol ?? "")}
-                    </FieldLabel>
+            <RecordFieldSection title="Items">
+              {stockLines.map((line) => {
+                const remaining =
+                  line.kind === "device"
+                    ? "Enter 1 to reserve this exact device"
+                    : `Remaining ${line.remaining_quantity} ${line.base_unit_symbol ?? ""}`.trim()
+                return (
+                  <RecordFieldRow
+                    key={line.id}
+                    icon={
+                      line.kind === "device" ? SmartPhone01Icon : Package01Icon
+                    }
+                    label={line.item_name}
+                    htmlFor={`reserve-${line.id}`}
+                    labelWidth="wide"
+                  >
                     <Input
                       id={`reserve-${line.id}`}
+                      // The visible label is the item; the name also says
+                      // how much is left to reserve.
+                      aria-label={`${line.item_name} · remaining ${line.remaining_quantity} ${line.base_unit_symbol ?? ""}`.trim()}
                       inputMode="decimal"
                       disabled={pending}
                       placeholder={
-                        line.kind === "device" ? "1 to reserve" : "quantity"
+                        line.kind === "device" ? "1 to reserve" : "Quantity"
                       }
                       value={quantities[line.id] ?? ""}
                       onChange={(event) =>
@@ -379,34 +400,85 @@ export function SalesReservationsPanel({
                         }))
                       }
                     />
-                  </Field>
-                ))}
-            </div>
-            <Field>
-              <FieldLabel htmlFor="reserve-expires">
-                Expiry (optional, Qatar time)
-              </FieldLabel>
-              <Input
-                id="reserve-expires"
-                type="datetime-local"
-                disabled={pending}
-                value={expiresAt}
-                onChange={(event) => setExpiresAt(event.target.value)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="reserve-reason">
-                Reason (required to release or extend)
-              </FieldLabel>
-              <Input
-                id="reserve-reason"
-                disabled={pending}
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-                placeholder="Why is this reservation changing?"
-              />
-            </Field>
-          </div>
+                    <p className="text-xs text-muted-foreground">{remaining}</p>
+                  </RecordFieldRow>
+                )
+              })}
+            </RecordFieldSection>
+            <RecordFieldSection title="Hold">
+              <RecordFieldRow
+                icon={Calendar03Icon}
+                label="Expires"
+                htmlFor="reserve-expires"
+                labelWidth="wide"
+              >
+                <Input
+                  id="reserve-expires"
+                  aria-label="Expiry (optional, Qatar time)"
+                  type="datetime-local"
+                  disabled={pending}
+                  value={expiresAt}
+                  onChange={(event) => setExpiresAt(event.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Optional · Qatar time
+                </p>
+              </RecordFieldRow>
+              <RecordFieldRow
+                icon={TextIcon}
+                label="Reason"
+                htmlFor="reserve-reason"
+                labelWidth="wide"
+              >
+                <Input
+                  id="reserve-reason"
+                  disabled={pending}
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                  placeholder="Why is this reservation changing?"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Needed to release or extend
+                </p>
+              </RecordFieldRow>
+            </RecordFieldSection>
+            {activeHolds.length > 0 ? (
+              <RecordFieldSection title="Reserved now">
+                {/* A task list: each active hold can be released or extended
+                    with the reason (and expiry) above. */}
+                <HoldsTable
+                  holds={activeHolds}
+                  lines={work.lines}
+                  caption="Active reservations"
+                  actions={(hold) => (
+                    <span className="flex gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={pending || reason.trim() === ""}
+                        onClick={() => release.mutate(hold.id)}
+                      >
+                        Release
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={pending || reason.trim() === ""}
+                        onClick={() => extend.mutate(hold.id)}
+                      >
+                        Extend
+                      </Button>
+                    </span>
+                  )}
+                />
+              </RecordFieldSection>
+            ) : null}
+            {actionError ? (
+              <ErrorAlert error={actionError} title="Not saved" />
+            ) : null}
+          </RecordSections>
         </FormSheet>
       ) : null}
     </section>

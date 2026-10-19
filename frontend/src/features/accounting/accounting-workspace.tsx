@@ -1,242 +1,277 @@
-import {
-  Empty,
-  EmptyHeader,
-  EmptyTitle,
-  EmptyContent,
-} from "@/components/ui/empty"
-import { useCallback, useEffect, useRef, useState } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-  Invoice01Icon,
-} from "@hugeicons/core-free-icons"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { RecordPanel } from "@/components/ui/record-panel"
-import { SectionTitle } from "@/components/workspace-heading"
+import { useCallback, useLayoutEffect, useRef, useState } from "react"
+import { Invoice01Icon } from "@hugeicons/core-free-icons"
+
 import { PermissionAlert } from "@/components/query-state"
-import { Button } from "@/components/ui/button"
-import {
-  Item,
-  ItemGroup,
-  ItemMedia,
-  ItemContent,
-  ItemTitle,
-  ItemActions,
-} from "@/components/ui/item"
+import { useInPlaceRecordPage } from "@/components/record-page-model"
+import { useSheetLayout } from "@/components/record-sheet-model"
+import { RegisterViewTabs } from "@/components/register-view-tabs"
+import { Tabs } from "@/components/ui/tabs"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { useAuth } from "@/lib/auth"
+import { useRegisterTabs } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
-import { AccountsPanel } from "./accounting-accounts"
+import { useUrlSearchText } from "@/lib/use-url-search-text"
+
+import {
+  AccountSheet,
+  AccountsRegister,
+  NewAccountSheet,
+} from "./accounting-accounts"
 import { JournalPanel } from "./accounting-journal"
 import { OpeningPanel } from "./accounting-opening"
-import { PeriodsPanel } from "./accounting-periods"
+import {
+  NewPeriodSheet,
+  PeriodSheet,
+  PeriodsRegister,
+} from "./accounting-periods"
 import { ReportsPanel } from "./accounting-reports"
-import { REPORTS } from "./accounting-model"
+import {
+  ACCOUNT_LAYOUT_STORAGE_KEY,
+  ACCOUNTING_TABS_STORAGE_KEY,
+  ACCOUNTING_VIEWS,
+  DEFAULT_ACCOUNTING_TABS,
+  PERIOD_LAYOUT_STORAGE_KEY,
+  type AccountingSearch,
+  type AccountingView,
+} from "./accounting-views"
 
-type AccountingAction =
-  | "reports"
-  | "journal"
-  | "opening"
-  | "periods"
-  | "accounts"
-const groups: {
-  title: string
-  actions: { id: AccountingAction; label: string }[]
-}[] = [
-  {
-    title: "Reports",
-    actions: [{ id: "reports", label: "Financial reports" }],
-  },
-  {
-    title: "Entries",
-    actions: [
-      { id: "journal", label: "Manual journal" },
-      { id: "opening", label: "Opening balances" },
-    ],
-  },
-  {
-    title: "Setup",
-    actions: [
-      { id: "periods", label: "Accounting periods" },
-      { id: "accounts", label: "Chart of accounts" },
-    ],
-  },
-]
-
+/**
+ * Accounting on the register standard: one toolbar with view tabs for
+ * reports, the chart of accounts, periods, the manual journal and opening
+ * balances. Accounts and periods are registers whose rows open a record
+ * sheet or, by the layout choice, its full page in place; the journal and
+ * opening balances stay step-by-step tasks. While a task is saving, the
+ * view tabs stay put so nothing half-posted is left behind.
+ */
 export function AccountingWorkspace({
-  newPeriodOpen = false,
+  search,
+  onSearchChange,
+  onSearchPush,
 }: {
-  newPeriodOpen?: boolean
+  search: AccountingSearch
+  onSearchChange: (patch: Partial<AccountingSearch>) => void
+  onSearchPush?: (patch: Partial<AccountingSearch>) => void
 }) {
   const { user } = useAuth()
-  const [selected, setSelected] = useState<AccountingAction | null>(
-    newPeriodOpen ? "periods" : null
+  const requestedView: AccountingView =
+    search.task === "new-period"
+      ? "periods"
+      : search.task === "new-account"
+        ? "accounts"
+        : (search.view ?? "reports")
+  // While something saves, its view stays on screen even if a link (the
+  // account menu's Open books) asks for another; the request waits.
+  const [busyView, setBusyView] = useState<AccountingView | null>(null)
+  const view = busyView ?? requestedView
+  const viewRef = useRef(view)
+  useLayoutEffect(() => {
+    viewRef.current = view
+  })
+  const tabs = useRegisterTabs(
+    ACCOUNTING_TABS_STORAGE_KEY,
+    ACCOUNTING_VIEWS,
+    DEFAULT_ACCOUNTING_TABS
   )
-  const [search, setSearch] = useState("")
-  const [busy, setBusy] = useState(false)
+  const accountLayout = useSheetLayout(ACCOUNT_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const periodLayout = useSheetLayout(PERIOD_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const accountPage = useInPlaceRecordPage(search.account)
+  const periodPage = useInPlaceRecordPage(search.period)
+  const [searchText, setSearchText] = useUrlSearchText(search.q ?? "", (q) =>
+    onSearchChange({ q })
+  )
   const busyRef = useRef(false)
   const updateBusy = useCallback((nextBusy: boolean) => {
     busyRef.current = nextBusy
-    setBusy(nextBusy)
+    setBusyView(nextBusy ? viewRef.current : null)
   }, [])
-  const previousAction = useRef<AccountingAction | null>(null)
-  const title = groups
-    .flatMap((group) => group.actions)
-    .find((action) => action.id === selected)?.label
-  const report = selected === "reports"
-  const visibleGroups = groups
-    .map((group) => ({
-      ...group,
-      actions: group.actions.filter((action) =>
-        `${group.title} ${action.label} ${action.id === "reports" ? REPORTS.map((report) => report.label).join(" ") : ""}`
-          .toLocaleLowerCase()
-          .includes(search.trim().toLocaleLowerCase())
-      ),
-    }))
-    .filter((group) => group.actions.length)
-  useEffect(() => {
-    if (selected) {
-      const heading = document.getElementById("accounting-action-title")
-      heading?.focus()
-      heading?.scrollIntoView?.({ block: "start" })
-    } else if (previousAction.current)
-      document
-        .getElementById(`accounting-action-${previousAction.current}`)
-        ?.focus()
-  }, [selected])
-  return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <WorkspaceToolbar
-        title="Accounting"
-        titleIcon={Invoice01Icon}
-        search={
-          user && isBooksRole(user.role) && !selected
-            ? {
-                label: "Search accounting actions",
-                placeholder: "Search accounting actions…",
-                type: "search",
-                clearLabel: "Clear accounting search",
-                value: search,
-                onValueChange: setSearch,
-              }
-            : undefined
-        }
-      />
-      {!user || !isBooksRole(user.role) ? (
+  const busy = busyView !== null
+
+  const openView = (next: AccountingView) => {
+    if (busyRef.current || next === view) return
+    setSearchText("")
+    onSearchChange({
+      view: next === "reports" ? undefined : next,
+      q: undefined,
+      account: undefined,
+      period: undefined,
+      task: undefined,
+    })
+  }
+  const openAccount = (id: string) => {
+    if (accountLayout.fullPage && onSearchPush) {
+      accountPage.opened(id)
+      onSearchPush({ account: id })
+    } else onSearchChange({ account: id })
+  }
+  const openPeriod = (id: string) => {
+    if (periodLayout.fullPage && onSearchPush) {
+      periodPage.opened(id)
+      onSearchPush({ period: id })
+    } else onSearchChange({ period: id })
+  }
+  const closeAccount = () => onSearchChange({ account: undefined })
+  const closePeriod = () => onSearchChange({ period: undefined })
+  const clearSearch = () => {
+    setSearchText("")
+    onSearchChange({ q: undefined })
+  }
+
+  if (!user || !isBooksRole(user.role))
+    return (
+      <div className="flex min-w-0 flex-col gap-6">
+        <WorkspaceToolbar title="Accounting" titleIcon={Invoice01Icon} />
         <PermissionAlert action="view reports or post journals" />
-      ) : selected ? (
-        <section
-          className="flex min-w-0 flex-col gap-6"
-          aria-labelledby="accounting-action-title"
-        >
-          <header className="flex items-center gap-3">
-            <Button
-              variant="outline"
-              size="icon"
-              className="size-12 shrink-0 [&_svg]:size-6"
-              aria-label="Back to accounting actions"
-              disabled={busy}
-              onClick={() => {
-                if (busyRef.current) return
-                previousAction.current = selected
-                setSelected(null)
-              }}
-            >
-              <HugeiconsIcon
-                icon={ArrowLeft01Icon}
-                className="rtl:rotate-180"
-                aria-hidden="true"
+      </div>
+    )
+
+  const accountOpen = view === "accounts" && Boolean(search.account)
+  const periodOpen = view === "periods" && Boolean(search.period)
+  const accountPageOpen = accountLayout.fullPage && accountOpen
+  const periodPageOpen = periodLayout.fullPage && periodOpen
+  const pageOpen = accountPageOpen || periodPageOpen
+
+  const accountSheet =
+    view === "accounts" ? (
+      <AccountSheet
+        accountId={search.account}
+        onClose={closeAccount}
+        sheetLayout={accountLayout}
+        presentation={accountPageOpen ? "page" : "drawer"}
+        onBack={() => accountPage.back(closeAccount)}
+      />
+    ) : null
+  const periodSheet =
+    view === "periods" ? (
+      <PeriodSheet
+        periodId={search.period}
+        onClose={closePeriod}
+        sheetLayout={periodLayout}
+        presentation={periodPageOpen ? "page" : "drawer"}
+        onBack={() => periodPage.back(closePeriod)}
+        onBusyChange={updateBusy}
+      />
+    ) : null
+
+  const registerSearch =
+    view === "accounts" || view === "periods"
+      ? {
+          id: "accounting-search",
+          label: view === "accounts" ? "Search accounts" : "Search periods",
+          placeholder:
+            view === "accounts"
+              ? "Find code, name or purpose"
+              : "Find period name",
+          shortPlaceholder: "Search",
+          value: searchText,
+          onValueChange: setSearchText,
+        }
+      : undefined
+  const primaryAction =
+    view === "accounts"
+      ? {
+          label: "New account",
+          shortLabel: "New",
+          onClick: () => onSearchChange({ task: "new-account" }),
+        }
+      : view === "periods"
+        ? {
+            label: "Open books",
+            shortLabel: "Open books",
+            onClick: () => onSearchChange({ task: "new-period" }),
+          }
+        : null
+
+  return (
+    <>
+      {accountPageOpen ? accountSheet : null}
+      {periodPageOpen ? periodSheet : null}
+      <Tabs
+        hidden={pageOpen}
+        value={view}
+        onValueChange={(value) => openView(value as AccountingView)}
+        className="min-w-0"
+      >
+        <div className="flex min-w-0 flex-col gap-6">
+          <WorkspaceToolbar
+            title="Accounting"
+            titleIcon={Invoice01Icon}
+            viewRow
+            view={
+              <RegisterViewTabs
+                label="Accounting views"
+                views={ACCOUNTING_VIEWS}
+                tabs={tabs.tabs}
+                active={view}
+                onOpen={openView}
+                onAdd={tabs.add}
+                onRemove={tabs.remove}
+                locked={busy}
               />
-            </Button>
-            <SectionTitle
-              id="accounting-action-title"
-              tabIndex={-1}
-              className="outline-none"
-            >
-              {report ? "Financial reports" : title}
-            </SectionTitle>
-          </header>
-          {report ? <ReportsPanel /> : null}
-          {selected === "periods" ? (
-            <PeriodsPanel
-              initialCreating={newPeriodOpen}
-              onBusyChange={updateBusy}
-            />
-          ) : null}
-          {selected === "journal" ? (
-            <JournalPanel onBusyChange={updateBusy} />
-          ) : null}
-          {selected === "opening" ? (
-            <OpeningPanel onBusyChange={updateBusy} />
-          ) : null}
-          {selected === "accounts" ? (
-            <AccountsPanel onBusyChange={updateBusy} />
-          ) : null}
-        </section>
-      ) : (
-        <section
-          aria-label="Accounting actions"
-          className="flex min-w-0 flex-col gap-6"
-        >
-          <div className="flex flex-col gap-6" aria-live="polite">
-            {visibleGroups.map((group) => (
-              <section
-                key={group.title}
-                aria-label={group.title}
-                className="p-3 sm:p-4"
-              >
-                <SectionTitle className="mb-2">{group.title}</SectionTitle>
-                <RecordPanel variant="muted" className="overflow-visible">
-                  <ItemGroup role="list">
-                    {group.actions.map((action) => (
-                      <div key={action.id} role="listitem">
-                        <Item
-                          size="sm"
-                          id={`accounting-action-${action.id}`}
-                          render={<button type="button" />}
-                          interactive="button"
-                          className="flex-nowrap text-start"
-                          onClick={() => setSelected(action.id)}
-                        >
-                          <ItemMedia variant="icon">
-                            <HugeiconsIcon
-                              icon={Invoice01Icon}
-                              aria-hidden="true"
-                            />
-                          </ItemMedia>
-                          <ItemContent>
-                            <ItemTitle>{action.label}</ItemTitle>
-                          </ItemContent>
-                          <ItemActions>
-                            <HugeiconsIcon
-                              icon={ArrowRight01Icon}
-                              className="text-muted-foreground rtl:rotate-180"
-                              size={16}
-                              aria-hidden="true"
-                            />
-                          </ItemActions>
-                        </Item>
-                      </div>
-                    ))}
-                  </ItemGroup>
-                </RecordPanel>
-              </section>
-            ))}
-            {!visibleGroups.length ? (
-              <Empty className="min-h-64">
-                <EmptyHeader>
-                  <EmptyTitle>No matching actions</EmptyTitle>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button variant="ghost" onClick={() => setSearch("")}>
-                    Clear search
-                  </Button>
-                </EmptyContent>
-              </Empty>
+            }
+            search={registerSearch}
+            primaryAction={primaryAction}
+          />
+
+          <section className="flex min-w-0 flex-col gap-4 pt-4">
+            {view === "reports" ? <ReportsPanel /> : null}
+            {view === "accounts" ? (
+              <AccountsRegister
+                search={searchText}
+                selectedId={search.account}
+                onOpen={openAccount}
+                onClearSearch={clearSearch}
+              />
             ) : null}
-          </div>
-        </section>
-      )}
-    </div>
+            {view === "periods" ? (
+              <PeriodsRegister
+                search={searchText}
+                selectedId={search.period}
+                onOpen={openPeriod}
+                onClearSearch={clearSearch}
+              />
+            ) : null}
+            {view === "journal" ? (
+              <JournalPanel onBusyChange={updateBusy} />
+            ) : null}
+            {view === "opening" ? (
+              <OpeningPanel onBusyChange={updateBusy} />
+            ) : null}
+          </section>
+
+          {accountPageOpen ? null : accountSheet}
+          {periodPageOpen ? null : periodSheet}
+        </div>
+      </Tabs>
+      {view === "accounts" ? (
+        <NewAccountSheet
+          open={search.task === "new-account"}
+          onOpenChange={(next) =>
+            onSearchChange(
+              next
+                ? { task: "new-account" }
+                : { view: "accounts", task: undefined }
+            )
+          }
+          onBusyChange={updateBusy}
+        />
+      ) : null}
+      {view === "periods" ? (
+        <NewPeriodSheet
+          open={search.task === "new-period"}
+          onOpenChange={(next) =>
+            onSearchChange(
+              next
+                ? { task: "new-period" }
+                : { view: "periods", task: undefined }
+            )
+          }
+          onBusyChange={updateBusy}
+        />
+      ) : null}
+    </>
   )
 }

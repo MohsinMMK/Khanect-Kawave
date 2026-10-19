@@ -404,9 +404,7 @@ export function TradeInsPage({
                 description={
                   filtered
                     ? "Try another number, customer, item or date."
-                    : cancelledView
-                      ? "Cancelled trade-ins appear here."
-                      : "Each trade-in you save appears here with what you bought and sold."
+                    : undefined
                 }
                 filtered={filtered}
                 onClearFilters={() => {

@@ -46,6 +46,7 @@ import {
 } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
 import type { OperationalReport, OperationalReportKind } from "@/lib/types"
+import { RegisterEmpty } from "@/features/money/register-parts"
 
 import { reportTableColumns } from "./report-columns"
 import {
@@ -131,7 +132,6 @@ export function OperationalReportsWorkspace({
   )
 
   function openKind(next: OperationalReportKind) {
-    setExportError(null)
     onSearchChange({
       kind: next === "sales" ? undefined : next,
       balance: next === "dues" ? search.balance : undefined,
@@ -174,13 +174,15 @@ export function OperationalReportsWorkspace({
     }),
     [dates, location, kind, books, entryKind]
   )
-  // Any change of scope, from here or from Back, starts at the first page.
+  // Any change of scope, from here or from Back, starts at the first page
+  // and drops an export failure that belonged to the old scope.
   const scopeKey = `${kind}:${JSON.stringify(scope)}`
   const [pagedScope, setPagedScope] = useState(scopeKey)
   if (pagedScope !== scopeKey) {
     setPagedScope(scopeKey)
     setCursor("")
     setCursorHistory([])
+    setExportError(null)
   }
   const filters = useMemo<OperationalReportFilters>(
     () => ({ ...scope, ...(cursor ? { cursor } : {}), limit: 50 }),
@@ -252,6 +254,16 @@ export function OperationalReportsWorkspace({
   }
 
   const payable = kind === "dues" && entryKind === "payable"
+  const filtered = period !== "all" || Boolean(location) || payable
+  function clearFilters() {
+    onSearchChange({
+      period: undefined,
+      from: undefined,
+      to: undefined,
+      location: undefined,
+      balance: undefined,
+    })
+  }
   const chips = [
     ...(period === "custom"
       ? [
@@ -361,14 +373,7 @@ export function OperationalReportsWorkspace({
               (period === "custom" ? 1 : 0) +
               (location ? 1 : 0) +
               (payable ? 1 : 0),
-            onClear: () =>
-              onSearchChange({
-                period: undefined,
-                from: undefined,
-                to: undefined,
-                location: undefined,
-                balance: undefined,
-              }),
+            onClear: clearFilters,
             children: (
               <FieldGroup>
                 <Field>
@@ -443,7 +448,7 @@ export function OperationalReportsWorkspace({
           ]}
         />
         <section
-          aria-label="Operational report results"
+          aria-label={view.label}
           aria-busy={report.isFetching}
           className="flex min-w-0 flex-col gap-4 pt-4"
         >
@@ -460,38 +465,51 @@ export function OperationalReportsWorkspace({
             />
           ) : data ? (
             <>
-              <RecordsTable
-                density="register"
-                dividers={false}
-                columnFit
-                pinFirstColumn
-                scrollHint
-                rows={data.rows}
-                columns={columns}
-                columnMenu={columnMenu}
-                caption={view.label}
-                emptyKind="no-results"
-                emptyTitle={
-                  data.availability === "unavailable"
-                    ? "Report unavailable"
-                    : "Nothing in this period"
-                }
-                emptyDescription={
-                  data.availability === "unavailable"
-                    ? data.definition
-                    : "Try another period or location."
-                }
-                rowLink={rowLink}
-                rowLinkColumn={
-                  kind === "stock_age"
-                    ? { header: "Details", label: () => "View device" }
-                    : {
-                        header: "Document",
-                        label: (row) => row.doc_number || "View document",
-                      }
-                }
-                footer={footer}
-              />
+              {data.rows.length === 0 ? (
+                <RegisterEmpty
+                  icon={view.icon}
+                  title={
+                    data.availability === "unavailable"
+                      ? "Report unavailable"
+                      : filtered
+                        ? "Nothing matches these filters"
+                        : `No ${view.unit} yet`
+                  }
+                  description={
+                    data.availability === "unavailable"
+                      ? data.definition
+                      : filtered
+                        ? "Try another period or location."
+                        : undefined
+                  }
+                  filtered={filtered && data.availability !== "unavailable"}
+                  onClearFilters={clearFilters}
+                />
+              ) : (
+                <RecordsTable
+                  density="register"
+                  dividers={false}
+                  columnFit
+                  pinFirstColumn
+                  scrollHint
+                  rows={data.rows}
+                  columns={columns}
+                  columnMenu={columnMenu}
+                  caption={view.label}
+                  emptyTitle={`No ${view.unit}`}
+                  emptyDescription=""
+                  rowLink={rowLink}
+                  rowLinkColumn={
+                    kind === "stock_age"
+                      ? { header: "Details", label: () => "View device" }
+                      : {
+                          header: "Document",
+                          label: (row) => row.doc_number || "View document",
+                        }
+                  }
+                  footer={footer}
+                />
+              )}
               <RegisterPagination
                 label="Report pages"
                 canPrevious={cursorHistory.length > 0}

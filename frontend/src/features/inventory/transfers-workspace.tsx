@@ -12,7 +12,6 @@ import { RegisterEmpty } from "@/features/money/register-parts"
 import {
   Empty,
   EmptyContent,
-  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -22,7 +21,7 @@ import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Tabs } from "@/components/ui/tabs"
 import { useRegisterTabs } from "@/lib/register-preferences"
 import { AppSelect } from "@/components/app-select"
-import { QueryGate } from "@/components/query-state"
+import { PermissionAlert, QueryGate } from "@/components/query-state"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
@@ -444,15 +443,10 @@ export function TransfersWorkspace({
 
   if (!canUse) {
     return (
-      <Empty kind="read-only" className="min-h-64">
-        <EmptyHeader>
-          <EmptyTitle>Transfers are restricted</EmptyTitle>
-          <EmptyDescription>
-            Owner or accountant access is required. Cashiers have no transfer
-            access.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <div className="flex min-w-0 flex-col gap-6">
+        <WorkspaceToolbar title="Transfers" titleIcon={DeliveryReturn01Icon} />
+        <PermissionAlert action="view transfers" />
+      </div>
     )
   }
 
@@ -634,206 +628,201 @@ export function TransfersWorkspace({
         onValueChange={(value) => openView(value as TransferView)}
         className="min-w-0"
       >
-        <div className="flex min-w-0 flex-col gap-6">
-          <WorkspaceToolbar
-            title="Transfers"
-            titleIcon={DeliveryReturn01Icon}
-            viewRow
-            view={
-              <RegisterViewTabs
-                label="Transfer views"
-                views={TRANSFER_VIEWS}
-                tabs={tabs.tabs}
-                active={view}
-                onOpen={openView}
-                onAdd={tabs.add}
-                onRemove={tabs.remove}
-              />
-            }
-            search={{
-              id: "transfer-search",
-              label: "Search transfers",
-              placeholder: "Find location or note",
-              shortPlaceholder: "Search",
-              value: searchText,
-              onValueChange: setSearchText,
-            }}
-            actions={
-              <RegisterDisplayMenu<TransferSortKey, OptionalTransferColumn>
-                sortKey={sort.key}
-                direction={sort.direction}
-                options={TRANSFER_SORT_OPTIONS}
-                onSortChange={setSort}
-                columns={OPTIONAL_TRANSFER_COLUMNS}
-                hiddenColumns={registerColumns.hidden}
-                onToggleColumn={registerColumns.toggle}
-              />
-            }
-            filters={{
-              appliedCount: search.location ? 1 : 0,
-              onClear: () => onSearchChange({ location: undefined }),
-              children: (
-                <FieldGroup>
-                  <Field>
-                    <FieldLabel htmlFor="transfer-location-filter">
-                      Location
-                    </FieldLabel>
-                    <AppSelect
-                      id="transfer-location-filter"
-                      placeholder="Any location"
-                      clearLabel="Any location"
-                      value={search.location ?? ""}
-                      onChange={(value) =>
-                        onSearchChange({ location: value || undefined })
-                      }
-                      options={locationOptions}
-                    />
-                  </Field>
-                </FieldGroup>
-              ),
-            }}
-            chips={chips}
-            moreLabel="More transfer actions"
-            moreActions={[
-              {
-                label: "Manage locations",
-                render: (
-                  <Link to="/settings" search={{ section: "locations" }} />
-                ),
-              },
-            ]}
-            primaryAction={
-              canManage && locations.isSuccess
-                ? {
-                    label: "New transfer",
-                    shortLabel: "New",
-                    onClick: () => setDraftOpen(true),
-                    disabled: needsSecondLocation,
-                    describedBy: needsSecondLocation
+        <WorkspaceToolbar
+          title="Transfers"
+          titleIcon={DeliveryReturn01Icon}
+          viewRow
+          view={
+            <RegisterViewTabs
+              label="Transfer views"
+              views={TRANSFER_VIEWS}
+              tabs={tabs.tabs}
+              active={view}
+              onOpen={openView}
+              onAdd={tabs.add}
+              onRemove={tabs.remove}
+            />
+          }
+          search={{
+            id: "transfer-search",
+            label: "Search transfers",
+            placeholder: "Find location or note",
+            shortPlaceholder: "Search",
+            value: searchText,
+            onValueChange: setSearchText,
+          }}
+          actions={
+            <RegisterDisplayMenu<TransferSortKey, OptionalTransferColumn>
+              sortKey={sort.key}
+              direction={sort.direction}
+              options={TRANSFER_SORT_OPTIONS}
+              onSortChange={setSort}
+              columns={OPTIONAL_TRANSFER_COLUMNS}
+              hiddenColumns={registerColumns.hidden}
+              onToggleColumn={registerColumns.toggle}
+            />
+          }
+          filters={{
+            appliedCount: search.location ? 1 : 0,
+            onClear: () => onSearchChange({ location: undefined }),
+            children: (
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor="transfer-location-filter">
+                    Location
+                  </FieldLabel>
+                  <AppSelect
+                    id="transfer-location-filter"
+                    placeholder="Any location"
+                    clearLabel="Any location"
+                    value={search.location ?? ""}
+                    onChange={(value) =>
+                      onSearchChange({ location: value || undefined })
+                    }
+                    options={locationOptions}
+                  />
+                </Field>
+              </FieldGroup>
+            ),
+          }}
+          chips={chips}
+          moreLabel="More transfer actions"
+          moreActions={[
+            {
+              label: "Manage locations",
+              render: <Link to="/settings" search={{ section: "locations" }} />,
+            },
+          ]}
+          primaryAction={
+            canManage && locations.isSuccess
+              ? {
+                  label: "New transfer",
+                  shortLabel: "New",
+                  onClick: () => setDraftOpen(true),
+                  disabled: needsSecondLocation,
+                  // The reason renders once the list has loaded.
+                  describedBy:
+                    needsSecondLocation && list.isSuccess
                       ? SECOND_LOCATION_REASON_ID
                       : undefined,
-                  }
-                : null
-            }
-          />
-
+                }
+              : null
+          }
+        />
+        <section
+          aria-label="Transfers"
+          // 16px clear of the view row's rule, as the Customers register.
+          className="flex min-w-0 flex-col gap-4 pt-4"
+        >
           {sheetOpen ? null : actionAlerts}
-
-          {canManage ? (
-            <TransferDraftSheet
-              // A ?create=true open waits for locations, so a one-location shop
-              // never sees the sheet flash open and vanish.
-              open={draftOpen && locations.isSuccess && !needsSecondLocation}
-              onOpenChange={(next) => {
-                setDraftOpen(next)
-                if (!next) setDraftError(null)
-              }}
-              locations={selectable}
-              saving={create.isPending}
-              uncertain={draftUncertain}
-              blocked={movement.isPending || movementUncertain}
-              error={draftError}
-              onSave={submitDraft}
-            />
-          ) : null}
-
-          <section
-            aria-label="Transfers"
-            className="flex min-w-0 flex-col gap-4 pt-4"
-          >
-            {needsSecondLocation && allRows.length > 0 ? (
-              <p
-                id={SECOND_LOCATION_REASON_ID}
-                className="text-sm text-muted-foreground"
-              >
-                {SECOND_LOCATION_REASON}
-              </p>
-            ) : null}
-            <QueryGate
-              isPending={list.isPending}
-              error={list.error}
-              onRetry={() => list.refetch()}
-              isRetrying={list.isFetching}
-              errorTitle="Could not load transfers"
+          {needsSecondLocation && allRows.length > 0 ? (
+            <p
+              id={SECOND_LOCATION_REASON_ID}
+              className="text-sm text-muted-foreground"
             >
-              {needsSecondLocation && allRows.length === 0 ? (
-                <Empty kind="nothing-yet" className="min-h-64">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <HugeiconsIcon
-                        icon={DeliveryReturn01Icon}
-                        aria-hidden="true"
-                      />
-                    </EmptyMedia>
-                    <EmptyTitle
-                      id={SECOND_LOCATION_REASON_ID}
-                      role="heading"
-                      aria-level={2}
-                    >
-                      {SECOND_LOCATION_REASON}
-                    </EmptyTitle>
-                  </EmptyHeader>
-                  <EmptyContent>
-                    <Link
-                      to="/settings"
-                      search={{ section: "locations" }}
-                      className={buttonVariants({ variant: "outline" })}
-                    >
-                      Manage locations
-                    </Link>
-                  </EmptyContent>
-                </Empty>
-              ) : rows.length === 0 ? (
-                <RegisterEmpty
-                  icon={DeliveryReturn01Icon}
-                  title={
-                    allRows.length === 0
-                      ? "No transfers yet"
-                      : filtered
-                        ? "No matching transfers"
-                        : view === "open"
-                          ? "No open transfers"
-                          : "No finished transfers yet"
-                  }
-                  description={
-                    allRows.length === 0
-                      ? "Draft a transfer between two active locations."
-                      : filtered
-                        ? "Try another location or note."
-                        : view === "open"
-                          ? "Drafts and transfers on their way appear here."
-                          : "Received and discarded transfers appear here."
-                  }
-                  filtered={allRows.length > 0 && filtered}
-                  onClearFilters={clearFilters}
-                />
-              ) : (
-                <RecordsTable
-                  density="register"
-                  dividers={false}
-                  rows={rows}
-                  columns={columns}
-                  caption="Transfers"
-                  emptyTitle="No transfers yet"
-                  emptyDescription="Draft a transfer between two active locations."
-                  onRowClick={(row) => openTransfer(row.id)}
-                  selectedRowId={selectedId ?? undefined}
-                  sort={sort}
-                  columnMenu={registerColumns.menu}
-                  columnFit
-                  pinFirstColumn
-                  footer={registerFooter(rows.length, {
-                    one: "transfer",
-                    many: "transfers",
-                  })}
-                />
-              )}
-            </QueryGate>
-          </section>
-
-          {pageOpen ? null : transferSheet}
-        </div>
+              {SECOND_LOCATION_REASON}
+            </p>
+          ) : null}
+          <QueryGate
+            isPending={list.isPending}
+            error={list.error}
+            onRetry={() => list.refetch()}
+            isRetrying={list.isFetching}
+            errorTitle="Could not load transfers"
+          >
+            {needsSecondLocation && allRows.length === 0 ? (
+              <Empty kind="nothing-yet" className="min-h-64">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <HugeiconsIcon
+                      icon={DeliveryReturn01Icon}
+                      aria-hidden="true"
+                    />
+                  </EmptyMedia>
+                  <EmptyTitle
+                    id={SECOND_LOCATION_REASON_ID}
+                    role="heading"
+                    aria-level={2}
+                  >
+                    {SECOND_LOCATION_REASON}
+                  </EmptyTitle>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Link
+                    to="/settings"
+                    search={{ section: "locations" }}
+                    className={buttonVariants({ variant: "outline" })}
+                  >
+                    Manage locations
+                  </Link>
+                </EmptyContent>
+              </Empty>
+            ) : rows.length === 0 ? (
+              <RegisterEmpty
+                icon={DeliveryReturn01Icon}
+                title={
+                  allRows.length === 0
+                    ? "No transfers yet"
+                    : filtered
+                      ? "No matching transfers"
+                      : view === "open"
+                        ? "No open transfers"
+                        : "No finished transfers yet"
+                }
+                description={
+                  allRows.length === 0
+                    ? "Draft a transfer between two active locations."
+                    : filtered
+                      ? "Try another location or note."
+                      : view === "open"
+                        ? "Drafts and transfers on their way appear here."
+                        : "Received and discarded transfers appear here."
+                }
+                filtered={allRows.length > 0 && filtered}
+                onClearFilters={clearFilters}
+              />
+            ) : (
+              <RecordsTable
+                density="register"
+                dividers={false}
+                rows={rows}
+                columns={columns}
+                caption="Transfers"
+                emptyTitle="No transfers"
+                emptyDescription=""
+                onRowClick={(row) => openTransfer(row.id)}
+                selectedRowId={selectedId ?? undefined}
+                sort={sort}
+                columnMenu={registerColumns.menu}
+                columnFit
+                pinFirstColumn
+                footer={registerFooter(rows.length, {
+                  one: "transfer",
+                  many: "transfers",
+                })}
+              />
+            )}
+          </QueryGate>
+        </section>
       </Tabs>
+      {canManage ? (
+        <TransferDraftSheet
+          // A ?create=true open waits for locations, so a one-location shop
+          // never sees the sheet flash open and vanish.
+          open={draftOpen && locations.isSuccess && !needsSecondLocation}
+          onOpenChange={(next) => {
+            setDraftOpen(next)
+            if (!next) setDraftError(null)
+          }}
+          locations={selectable}
+          saving={create.isPending}
+          uncertain={draftUncertain}
+          blocked={movement.isPending || movementUncertain}
+          error={draftError}
+          onSave={submitDraft}
+        />
+      ) : null}
+      {pageOpen ? null : transferSheet}
     </>
   )
 }

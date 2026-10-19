@@ -242,7 +242,7 @@ export function PaymentSheet({
           view ? (
             <RecordPageSection icon={Invoice01Icon} label="Paid for">
               <RecordSections>
-                <PaymentDocuments row={view} />
+                <PaymentDocuments row={view} headed={false} />
               </RecordSections>
             </RecordPageSection>
           ) : undefined
@@ -359,37 +359,48 @@ function PaymentSummary({ row }: { row: PaymentRegisterRow }) {
   )
 }
 
-function PaymentDocuments({ row }: { row: PaymentRegisterRow }) {
-  return (
-    <RecordSection title="Paid for">
-      {row.applied_to.length ? (
-        row.applied_to.map((applied) => (
-          <RecordRow
-            key={applied.document_id}
-            icon={Invoice01Icon}
-            label={staffLabel(applied.doc_type)}
+/**
+ * What the payment was set against. The full page's "Paid for" tab already
+ * names it, so there the rows go without their own heading.
+ */
+function PaymentDocuments({
+  row,
+  headed = true,
+}: {
+  row: PaymentRegisterRow
+  headed?: boolean
+}) {
+  const rows = row.applied_to.length ? (
+    row.applied_to.map((applied) => (
+      <RecordRow
+        key={applied.document_id}
+        icon={Invoice01Icon}
+        label={staffLabel(applied.doc_type)}
+      >
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
+          <Link
+            to="/documents/$documentId"
+            params={{ documentId: applied.document_id }}
+            className={buttonVariants({
+              variant: "link",
+              size: "text-link",
+            })}
+            aria-label={`Open ${applied.doc_number}`}
           >
-            <span className="flex min-w-0 flex-wrap items-center gap-2">
-              <Link
-                to="/documents/$documentId"
-                params={{ documentId: applied.document_id }}
-                className={buttonVariants({
-                  variant: "link",
-                  size: "text-link",
-                })}
-                aria-label={`Open ${applied.doc_number}`}
-              >
-                <bdi>{applied.doc_number}</bdi>
-              </Link>
-              <MoneyText value={applied.amount} />
-            </span>
-          </RecordRow>
-        ))
-      ) : (
-        <RecordRow icon={Invoice01Icon} label="Documents">
-          <NotAdded>Not set against a document</NotAdded>
-        </RecordRow>
-      )}
-    </RecordSection>
+            <bdi>{applied.doc_number}</bdi>
+          </Link>
+          <MoneyText value={applied.amount} />
+        </span>
+      </RecordRow>
+    ))
+  ) : (
+    <RecordRow icon={Invoice01Icon} label="Documents">
+      <NotAdded>Not set against a document</NotAdded>
+    </RecordRow>
+  )
+  return headed ? (
+    <RecordSection title="Paid for">{rows}</RecordSection>
+  ) : (
+    <dl className="@container text-sm">{rows}</dl>
   )
 }

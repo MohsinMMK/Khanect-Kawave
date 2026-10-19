@@ -181,7 +181,7 @@ export function PurchasesWorkspace({
         }
         pending={documentPages.isPending || parties.isPending}
         error={
-          (documentPages.isPending ? documentPages.error : null) ??
+          (documentPages.isFetchNextPageError ? null : documentPages.error) ??
           parties.error
         }
         onRetry={() => {

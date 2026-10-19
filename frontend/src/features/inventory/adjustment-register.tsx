@@ -13,6 +13,7 @@ import {
 import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
+import { QueryGate } from "@/components/query-state"
 import {
   NotAdded,
   RecordRow,
@@ -41,7 +42,8 @@ import type { AdjustmentSummary } from "@/lib/types"
 /**
  * The Stock corrections register's record sheet. A saved
  * correction has no detail endpoint, so the sheet shows the register row
- * (reason, location, lines, value, note) and opens its saved document.
+ * (reason, location, lines, value, note) and opens its saved document. A
+ * link to a correction the list does not hold says so.
  */
 
 type AdjustmentAction = "document"
@@ -68,7 +70,9 @@ export const ADJUSTMENT_LAYOUT_STORAGE_KEY = "kawave.adjustments.sheet-layout"
  * and their value on the right.
  */
 export function AdjustmentSheet({
+  adjustmentId,
   row,
+  list,
   reasonName,
   locationName,
   onClose,
@@ -76,7 +80,16 @@ export function AdjustmentSheet({
   presentation = "drawer",
   onBack,
 }: {
+  /** The open correction (`adjustment=<id>`). */
+  adjustmentId: string | undefined
+  /** Its register row, once the list holds it. */
   row: AdjustmentSummary | undefined
+  /** The register's list, for loading, retry and the missing state. */
+  list: {
+    isPending: boolean
+    error: unknown
+    refetch: () => unknown
+  }
   reasonName: (code: string) => string
   locationName: (id: string) => string
   onClose: () => void
@@ -86,11 +99,13 @@ export function AdjustmentSheet({
   /** The full page's Back; closes the correction when left out. */
   onBack?: () => void
 }) {
-  const open = Boolean(row)
+  const open = Boolean(adjustmentId)
   // A closing sheet keeps what it showed until it has slid away.
   const [shown, setShown] = useState(row)
   if (row && row !== shown) setShown(row)
-  const view = row ?? shown
+  // An open correction the list lacks shows the missing state, never the
+  // last one shown.
+  const view = row ?? (adjustmentId ? undefined : shown)
   const page = presentation === "page"
   const title = view ? reasonName(view.reason_code) : "Stock correction"
   const chips = (rows: boolean) =>
@@ -121,6 +136,19 @@ export function AdjustmentSheet({
         onLayoutChange={sheetLayout.setLayout}
       />
     ) : undefined
+
+  const missing = (
+    <QueryGate
+      isPending={list.isPending}
+      error={list.error}
+      onRetry={() => void list.refetch()}
+      recovery="Stock corrections could not be loaded. Check the connection and try again."
+    >
+      <NotAdded>
+        This stock correction is not in your saved corrections.
+      </NotAdded>
+    </QueryGate>
+  )
 
   if (page)
     return (
@@ -161,7 +189,9 @@ export function AdjustmentSheet({
               </RecordSections>
             </RecordPageDetails>
           </>
-        ) : null}
+        ) : (
+          <div className="px-4 py-6 sm:px-6">{missing}</div>
+        )}
       </RecordPage>
     )
 
@@ -200,7 +230,9 @@ export function AdjustmentSheet({
           />
           <AdjustmentLines row={view} />
         </RecordSections>
-      ) : null}
+      ) : (
+        missing
+      )}
     </FormSheet>
   )
 }

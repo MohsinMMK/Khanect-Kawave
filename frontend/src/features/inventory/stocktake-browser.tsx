@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowRight01Icon,
@@ -13,7 +13,7 @@ import {
 
 import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
-import { ErrorAlert } from "@/components/query-state"
+import { QueryGate } from "@/components/query-state"
 import {
   RecordRow,
   RecordSection,
@@ -394,17 +394,19 @@ export function StocktakeSheet({
         onLayoutChange={sheetLayout.setLayout}
       />
     ) : undefined
-  const loading = error ? (
-    <ErrorAlert
+  // Details and lines show once the count loads; until then the shared
+  // loading block, or the error with Try again.
+  const ready = !error && !pending && session !== null
+  const gate = (children: ReactNode) => (
+    <QueryGate
+      isPending={!error && !ready}
       error={error}
-      title="Could not load stock count details"
       onRetry={onRetry}
-    />
-  ) : pending || !session ? (
-    <p className="text-sm text-muted-foreground">
-      Loading stock count details…
-    </p>
-  ) : null
+      errorTitle="Could not load stock count details"
+    >
+      {children}
+    </QueryGate>
+  )
 
   if (page)
     return (
@@ -413,7 +415,7 @@ export function StocktakeSheet({
         onBack={onBack ?? onClose}
         headerActions={headerActions}
         aside={
-          session && !loading ? (
+          ready ? (
             <RecordPageSection icon={CheckListIcon} label="Lines">
               <LineReview
                 key={session.id}
@@ -437,7 +439,7 @@ export function StocktakeSheet({
           {chips(true)}
         </RecordPageIdentity>
         <RecordPageDetails>
-          {loading ?? (session ? <StocktakeDetails session={session} /> : null)}
+          {gate(session ? <StocktakeDetails session={session} /> : null)}
         </RecordPageDetails>
       </RecordPage>
     )
@@ -468,8 +470,8 @@ export function StocktakeSheet({
       headerActions={headerActions}
       footer={null}
     >
-      {loading ??
-        (session ? (
+      {gate(
+        session ? (
           <div className="flex min-w-0 flex-col gap-6">
             <StocktakeDetails session={session} />
             <LineReview
@@ -478,7 +480,8 @@ export function StocktakeSheet({
               deviceLabel={deviceLabel}
             />
           </div>
-        ) : null)}
+        ) : null
+      )}
     </FormSheet>
   )
 }

@@ -468,18 +468,19 @@ export function MoneyForm({
     >
       <fieldset disabled={locked} className="contents">
         <RecordSections>
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
           {uncertain ? (
             <Alert variant="warning">
               <AlertTitle>We couldn’t confirm the payment was saved</AlertTitle>
               <AlertDescription>
+                {error ? <span className="block">{error}</span> : null}
                 Editing and closing are locked. Use {submitLabel} to try again —
                 it won’t be saved twice.
               </AlertDescription>
+            </Alert>
+          ) : error ? (
+            <Alert variant="destructive">
+              <AlertTitle>Not saved</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
             </Alert>
           ) : null}
           <RecordFieldSection title={partyLabel}>

@@ -804,7 +804,7 @@ export function PurchaseOrderReceiptSheet({
         {mutation.error ? (
           <ErrorAlert
             error={mutation.error}
-            title="Could not save receipt"
+            title="Not saved"
             recovery="Your entries are still here. Fix the problem shown, or reload the order if the remaining quantity changed."
           />
         ) : null}
@@ -838,6 +838,7 @@ export function PurchaseOrderReceiptSheet({
         </IconTile>
       }
       size="profile"
+      contentSizing="fill"
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
       footerDensity="band"

@@ -643,7 +643,9 @@ export function useTradeInAdd({
           })}
         </RecordFieldSection>
 
-        {mutation.error ? <ErrorAlert error={mutation.error} /> : null}
+        {mutation.error ? (
+          <ErrorAlert error={mutation.error} title="Not saved" />
+        ) : null}
       </RecordSections>
     </div>
   )

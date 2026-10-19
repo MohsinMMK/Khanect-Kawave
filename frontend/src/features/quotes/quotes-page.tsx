@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import type { ReactNode } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { InboxIcon, FileDollarIcon } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { IconTile } from "@/components/icon-tile"
@@ -16,24 +15,21 @@ import {
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
+import {
+  announceHiddenColumn,
+  registerFooter,
+} from "@/components/records-table-notices"
 import { TextCell } from "@/components/register-cells"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import {
   WorkspaceToolbar,
   type WorkspaceToolbarChip,
 } from "@/components/workspace-toolbar"
+import { RegisterEmpty } from "@/features/money/register-parts"
 import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
 import { QuoteStatusDot } from "@/features/sales-documents/document-status-dots"
 import { useRegisterRow } from "@/features/sales-documents/use-register-row"
@@ -44,6 +40,7 @@ import {
   useStoredHiddenColumns,
 } from "@/lib/register-preferences"
 import { businessQueryKey } from "@/lib/session-runtime"
+import { useUrlSearchText } from "@/lib/use-url-search-text"
 import type {
   SalesWorkPage,
   SalesWorkSort,
@@ -124,25 +121,9 @@ export function QuotesPage({
   const settingsGroup = useDocumentSettingsActionGroup()
 
   const urlQuery = search.q ?? ""
-  const [text, setText] = useState(urlQuery)
-  const latest = useRef({ onSearchChange, urlQuery })
-  useEffect(() => {
-    latest.current = { onSearchChange, urlQuery }
-  })
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const next = text.trim()
-      if (next !== latest.current.urlQuery.trim())
-        latest.current.onSearchChange({ q: next || undefined })
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [text])
-  // Adopt a query changed from outside the page, such as plain /quotes.
-  const [previousUrlQuery, setPreviousUrlQuery] = useState(urlQuery)
-  if (previousUrlQuery !== urlQuery) {
-    setPreviousUrlQuery(urlQuery)
-    if (urlQuery.trim() !== text.trim()) setText(urlQuery)
-  }
+  const [text, setText] = useUrlSearchText(urlQuery, (q) =>
+    onSearchChange({ q })
+  )
 
   const settledSearch = urlQuery.trim()
   const kind = search.type
@@ -227,13 +208,7 @@ export function QuotesPage({
       const label =
         OPTIONAL_QUOTE_COLUMNS.find((item) => item.id === column)?.label ??
         "Column"
-      toast(`${label} hidden.`, {
-        description: "Show it again from Display.",
-        action: {
-          label: "Show again",
-          onClick: () => toggleColumn(column, true),
-        },
-      })
+      announceHiddenColumn(label, () => toggleColumn(column, true))
     },
   }
 
@@ -423,8 +398,20 @@ function QuoteViewContent({
   onClearFilters: () => void
   onShowStage: (stage: QuoteStage) => void
 }) {
+  // No records at all is a first-run invitation (the header's New quote is
+  // the action, so it is not repeated here); otherwise filters hide them all.
   const empty = (
-    <QuotesEmpty filtered={filtered} onClearFilters={onClearFilters} />
+    <RegisterEmpty
+      icon={InboxIcon}
+      title={filtered ? "No matching quotes" : "Create your first quote"}
+      description={
+        filtered
+          ? "Try another number, customer, type or stage."
+          : "Saved quotes appear here."
+      }
+      filtered={filtered}
+      onClearFilters={onClearFilters}
+    />
   )
   switch (view) {
     case "list":
@@ -471,9 +458,6 @@ function QuoteList({
     stage: stage ? quoteStageDefinition(stage).server : undefined,
     limit: QUOTE_PAGE_SIZE,
   })
-  // The register pages have no server count, so the footer counts the
-  // loaded rows and says "shown" while more pages wait.
-  const count = `${rows.length.toLocaleString("en")} ${rows.length === 1 ? "quote" : "quotes"}`
   return (
     <QueryGate
       isPending={pages.isPending}
@@ -498,7 +482,13 @@ function QuoteList({
           columnMenu={columnMenu}
           columnFit
           pinFirstColumn
-          footer={hasMore ? `${count} shown` : `Total: ${count}`}
+          // The register pages have no server count, so the footer counts
+          // the loaded rows while more pages wait.
+          footer={registerFooter(
+            rows.length,
+            { one: "quote", many: "quotes" },
+            hasMore
+          )}
         />
       )}
       <LoadMoreRecords
@@ -514,43 +504,6 @@ function QuoteList({
         </p>
       ) : null}
     </QueryGate>
-  )
-}
-
-/**
- * No records at all is a first-run invitation (the header's New quote is the
- * action, so it is not repeated here); otherwise filters hide every record.
- */
-function QuotesEmpty({
-  filtered,
-  onClearFilters,
-}: {
-  filtered: boolean
-  onClearFilters: () => void
-}) {
-  return (
-    <Empty className="min-h-64" kind={filtered ? "no-results" : "nothing-yet"}>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <HugeiconsIcon icon={InboxIcon} aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={2}>
-          {filtered ? "No matching quotes" : "Create your first quote"}
-        </EmptyTitle>
-        <EmptyDescription>
-          {filtered
-            ? "Try another number, customer, type or stage."
-            : "Saved quotes appear here."}
-        </EmptyDescription>
-      </EmptyHeader>
-      {filtered ? (
-        <EmptyContent>
-          <Button type="button" variant="outline" onClick={onClearFilters}>
-            Clear filters
-          </Button>
-        </EmptyContent>
-      ) : null}
-    </Empty>
   )
 }
 

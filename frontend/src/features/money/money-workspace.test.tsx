@@ -1,7 +1,7 @@
 import { hasRetainedPosting } from "@/components/command-palette/retained-posting-guard"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { sessionRuntime } from "@/lib/session-runtime"
-import { cleanup, screen, waitFor } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
@@ -481,7 +481,12 @@ describe("MoneyWorkspace", () => {
     renderMoney("expense-categories")
 
     expect(await screen.findByText("Utilities")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Edit" }))
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Utilities" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Edit Utilities" })
+    )
     const name = screen.getByRole("textbox", { name: "Name" })
     await user.clear(name)
     await user.type(name, "Shop utilities")
@@ -494,6 +499,62 @@ describe("MoneyWorkspace", () => {
       })
     )
     expect(toasts.success).toHaveBeenCalledWith("Expense category saved.")
+  })
+
+  it("confirms before deactivating an expense category and shows a rejection in the sheet", async () => {
+    const category = {
+      id: "cat-utilities",
+      name: "Utilities",
+      account_id: utilitiesAccount.id,
+      account_code: utilitiesAccount.code,
+      account_name: utilitiesAccount.name,
+      is_active: true,
+    }
+    const updates: Record<string, unknown>[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
+        if (input.endsWith("/api/cash-sessions")) return json([])
+        if (input.endsWith("/api/accounts")) return json([utilitiesAccount])
+        if (input.includes("/api/expense-categories?include_inactive=true"))
+          return json([category])
+        if (input.endsWith(`/api/expense-categories/${category.id}`)) {
+          if (typeof init?.body !== "string") {
+            throw new Error("expected serialized category body")
+          }
+          updates.push(JSON.parse(init.body) as Record<string, unknown>)
+          return json(
+            { error: { code: "validation", message: "Category is in use." } },
+            400
+          )
+        }
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderMoney("expense-categories")
+
+    expect(await screen.findByText("Utilities")).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Utilities" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Deactivate Utilities" })
+    )
+    const dialog = await screen.findByRole("alertdialog")
+    expect(dialog).toHaveTextContent("Deactivate Utilities?")
+    expect(updates).toHaveLength(0)
+    await user.click(within(dialog).getByRole("button", { name: "Deactivate" }))
+
+    await waitFor(() => expect(updates).toHaveLength(1))
+    expect(updates[0]).toMatchObject({ is_active: false })
+    const alert = await screen.findByText("Not saved")
+    expect(alert.closest("[role='alert']")).toHaveTextContent(
+      "Category is in use."
+    )
+    expect(toasts.error).not.toHaveBeenCalled()
   })
 
   it("locks an uncertain expense, retries its exact command after a rejection and rotates after success", async () => {

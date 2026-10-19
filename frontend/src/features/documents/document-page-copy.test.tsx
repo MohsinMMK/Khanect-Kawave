@@ -114,7 +114,7 @@ describe("DocumentPage reverse action", () => {
     await user.click(
       await screen.findByRole("button", { name: "More document actions" })
     )
-    await screen.findByRole("menuitem", { name: "View customer or supplier" })
+    await screen.findByRole("menuitem", { name: "Open customer" })
     expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
   })
 
@@ -153,9 +153,33 @@ describe("DocumentPage reverse action", () => {
       await screen.findByRole("button", { name: "More document actions" })
     )
     expect(
-      await screen.findByRole("menuitem", { name: "No additional actions" })
+      await screen.findByRole("menuitem", { name: "Copy link" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
+  })
+})
+
+describe("DocumentPage for a return", () => {
+  it("opens the return on the record page with Back, its tabs and the customer link", async () => {
+    const user = userEvent.setup()
+    renderDocument({
+      ...payment,
+      doc_type: "sale_return",
+      doc_number: "SR-1",
+      party_id: "party-1",
+      originating_document_id: "doc-0",
+    })
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "SR-1" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: /^Items/ })).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "More return actions" })
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "Open customer" })
+    ).toHaveAttribute("href", expect.stringContaining("/customers"))
   })
 })
 

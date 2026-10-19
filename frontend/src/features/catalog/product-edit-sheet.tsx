@@ -2,16 +2,25 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useState } from "react"
 import { toast } from "sonner"
 
+import { HugeiconsIcon } from "@hugeicons/react"
+import {
+  Folder01Icon,
+  Note01Icon,
+  PencilEdit02Icon,
+  TextIcon,
+} from "@hugeicons/core-free-icons"
+
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
-import { Button } from "@/components/ui/button"
+import { IconTile } from "@/components/icon-tile"
 import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
+  RecordFieldRow,
+  RecordFieldSection,
+  RecordSections,
+} from "@/components/record-profile"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { updateProduct } from "@/lib/api"
@@ -86,7 +95,9 @@ export function ProductEditSheet({
       JSON.stringify(attributes) !== JSON.stringify(product.attributes))
   )
   const invalidAttributes = attributeError(attributes)
-  const formId = `edit-product-${product?.id ?? "none"}`
+
+  const canSave =
+    dirty && Boolean(name.trim()) && Boolean(brandId) && !invalidAttributes
 
   return (
     <FormSheet
@@ -94,100 +105,101 @@ export function ProductEditSheet({
       open={Boolean(product)}
       onOpenChange={onOpenChange}
       title={product ? `Edit ${product.name}` : "Edit product"}
-      size="lg"
-      contentSizing="content"
-      desktopContentSizing="fill"
+      headerLayout="record"
+      titleLeading={
+        <IconTile size="sm" className="size-8">
+          <HugeiconsIcon
+            icon={PencilEdit02Icon}
+            aria-hidden="true"
+            className="size-5"
+          />
+        </IconTile>
+      }
+      size="profile"
+      contentSizing="fill"
+      mobileDrawerSize="tall"
       mobileClosePlacement="header"
+      footerDensity="band"
       dirty={dirty}
       pending={update.isPending}
-      footer={(requestClose) => (
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="flex-1"
-            onClick={requestClose}
-            disabled={update.isPending}
-          >
-            Back
-          </Button>
-          <Button
-            type="submit"
-            form={formId}
-            className="flex-1"
-            disabled={
-              !dirty ||
-              !name.trim() ||
-              !brandId ||
-              Boolean(invalidAttributes) ||
-              update.isPending
-            }
-          >
-            Save changes
-          </Button>
-        </div>
-      )}
       form={{
-        id: formId,
+        noValidate: true,
         onSubmit: (event) => {
           event.preventDefault()
-          if (
-            dirty &&
-            brandId &&
-            !update.isPending &&
-            name.trim() &&
-            !invalidAttributes
-          ) {
+          if (canSave && !update.isPending) {
             setError(null)
             update.mutate()
           }
         },
       }}
+      footer={
+        <Button type="submit" disabled={!canSave || update.isPending}>
+          {update.isPending ? "Saving…" : "Save changes"}
+        </Button>
+      }
     >
-      <FieldGroup>
-        <Field>
-          <FieldLabel htmlFor="edit-product-name">Name</FieldLabel>
-          <Input
-            id="edit-product-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
+      <RecordSections>
+        <RecordFieldSection title="Product">
+          <RecordFieldRow
+            icon={TextIcon}
+            label="Name"
+            htmlFor="edit-product-name"
+          >
+            <Input
+              id="edit-product-name"
+              value={name}
+              autoComplete="off"
+              onChange={(event) => setName(event.target.value)}
+            />
+          </RecordFieldRow>
+          <BrandPicker
+            id="edit-product-brand"
+            layout="row"
+            brandId={brandId}
+            brandName={brand}
+            canWrite={canWrite}
+            requiredBrand
+            onChange={(id, name) => {
+              setBrandId(id)
+              setBrand(name)
+            }}
           />
-        </Field>
-        <BrandPicker
-          id="edit-product-brand"
-          brandId={brandId}
-          brandName={brand}
-          canWrite={canWrite}
-          requiredBrand
-          onChange={(id, name) => {
-            setBrandId(id)
-            setBrand(name)
-          }}
-        />
-        <Field>
-          <FieldLabel htmlFor="edit-product-category">Category</FieldLabel>
-          <AppSelect
-            id="edit-product-category"
-            value={categoryId}
-            onChange={setCategoryId}
-            placeholder="No category"
-            options={categoryOptions}
-          />
-          <FieldDescription>
-            Clear the selection to remove the category.
-          </FieldDescription>
-          {categoryId ? (
-            <Button
-              type="button"
-              variant="link"
-              size="text-link"
-              className="self-start"
-              onClick={() => setCategoryId("")}
-            >
-              Remove category
-            </Button>
-          ) : null}
-        </Field>
+          <RecordFieldRow
+            icon={Folder01Icon}
+            label="Category"
+            htmlFor="edit-product-category"
+          >
+            <AppSelect
+              id="edit-product-category"
+              value={categoryId}
+              onChange={setCategoryId}
+              placeholder="No category"
+              options={categoryOptions}
+            />
+            {categoryId ? (
+              <Button
+                type="button"
+                variant="link"
+                size="text-link"
+                className="self-start"
+                onClick={() => setCategoryId("")}
+              >
+                Remove category
+              </Button>
+            ) : null}
+          </RecordFieldRow>
+          <RecordFieldRow
+            icon={Note01Icon}
+            label="Notes"
+            htmlFor="edit-product-notes"
+          >
+            <Textarea
+              id="edit-product-notes"
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+            />
+          </RecordFieldRow>
+        </RecordFieldSection>
         <ProductAttributesEditor
           value={attributes}
           onChange={setAttributes}
@@ -199,20 +211,13 @@ export function ProductEditSheet({
               : ["Material", "Connector", "Compatibility"]
           }
         />
-        <Field>
-          <FieldLabel htmlFor="edit-product-notes">Notes</FieldLabel>
-          <Textarea
-            id="edit-product-notes"
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-          />
-        </Field>
         {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         ) : null}
-      </FieldGroup>
+      </RecordSections>
     </FormSheet>
   )
 }

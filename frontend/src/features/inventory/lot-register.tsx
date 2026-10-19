@@ -12,6 +12,7 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { FormSheet } from "@/components/form-sheet"
+import { QueryGate } from "@/components/query-state"
 import { IconTile } from "@/components/icon-tile"
 import {
   NotAdded,
@@ -47,10 +48,14 @@ export const LOT_LAYOUT_STORAGE_KEY = "kawave.lots.sheet-layout"
  * the item's stock not in any batch. Batches change through stock posting;
  * More opens the item's batch tasks. With `presentation="page"` (the viewer
  * chose Full page) the batch fills the page in place of the register:
- * details on the left, stock on the right.
+ * details on the left, stock on the right. A linked batch outside the
+ * loaded pages opens on `batchId` while `lookup` fetches it, and says so when
+ * it fails or the batch no longer exists.
  */
 export function LotSheet({
   row,
+  batchId,
+  lookup,
   onClose,
   onTask,
   sheetLayout,
@@ -58,6 +63,10 @@ export function LotSheet({
   onBack,
 }: {
   row: LotRegisterRow | undefined
+  /** The batch in the URL; opens the sheet before its row has loaded. */
+  batchId?: string
+  /** The single-batch lookup for a batch outside the loaded pages. */
+  lookup?: { isLoading: boolean; error: unknown; onRetry: () => void }
   onClose: () => void
   onTask: (kind: "settings" | "assign", variantId: string) => void
   /** The viewer's Drawer or Full page choice, held by the workspace. */
@@ -66,7 +75,7 @@ export function LotSheet({
   /** The full page's Back; closes the batch when left out. */
   onBack?: () => void
 }) {
-  const open = Boolean(row)
+  const open = Boolean(row ?? batchId)
   // A closing sheet keeps what it showed until it has slid away.
   const [shown, setShown] = useState(row)
   if (row && row !== shown) setShown(row)
@@ -141,6 +150,19 @@ export function LotSheet({
       <UnbatchedStock variantId={view.variant_id} />
     </>
   ) : null
+  // Shown in place of the batch while it loads, fails or is missing.
+  const missing = (
+    <QueryGate
+      isPending={lookup?.isLoading ?? false}
+      error={lookup?.error}
+      onRetry={lookup?.onRetry}
+      recovery="This batch could not be loaded. Check the connection and try again."
+    >
+      <p role="alert" className="text-sm text-foreground/70">
+        This batch could not be found. It may have been removed.
+      </p>
+    </QueryGate>
+  )
   const headerActions = (
     <>
       {sheetLayout.showMenu ? (
@@ -196,12 +218,7 @@ export function LotSheet({
             </RecordPageDetails>
           </>
         ) : (
-          <p
-            role="status"
-            className="px-4 py-6 text-sm text-foreground/70 sm:px-6"
-          >
-            Loading batch…
-          </p>
+          <div className="px-4 py-6 sm:px-6">{missing}</div>
         )}
       </RecordPage>
     )
@@ -231,10 +248,14 @@ export function LotSheet({
       mobileClosePlacement="header"
       footer={null}
     >
-      <RecordSections>
-        {details}
-        {stock}
-      </RecordSections>
+      {view ? (
+        <RecordSections>
+          {details}
+          {stock}
+        </RecordSections>
+      ) : (
+        missing
+      )}
     </FormSheet>
   )
 }

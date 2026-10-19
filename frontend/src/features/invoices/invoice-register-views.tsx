@@ -22,12 +22,14 @@ import {
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
+import { registerFooter } from "@/components/records-table-notices"
 import { Badge } from "@/components/ui/badge"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import { useAuth } from "@/lib/auth"
@@ -576,11 +578,18 @@ function GroupedSection({
                 columnMenu={columnMenu}
                 columnFit
                 pinFirstColumn
+                footer={registerFooter(
+                  rows.length,
+                  { one: "invoice", many: "invoices" },
+                  hasMore
+                )}
               />
             ) : (
-              <p className="flex min-h-11 items-center px-4 text-sm text-muted-foreground md:min-h-11">
-                {group.empty}
-              </p>
+              <Empty variant="compact">
+                <EmptyHeader>
+                  <EmptyDescription>{group.empty}</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
             )}
             <LoadMoreRecords
               hasMore={hasMore}

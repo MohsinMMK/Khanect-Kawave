@@ -9,6 +9,7 @@ import {
   SmartPhone01Icon,
 } from "@hugeicons/core-free-icons"
 
+import { IconTile } from "@/components/icon-tile"
 import { NotAdded, RecordRow, RecordSection } from "@/components/record-profile"
 import { StatusDot, type StatusTone } from "@/components/register-cells"
 import { Button } from "@/components/ui/button"
@@ -53,6 +54,26 @@ export function WarrantyStatusDot({ value }: { value: string }) {
     <StatusDot tone={value === "active" ? "success" : "muted"}>
       {warrantyStatusLabel(value)}
     </StatusDot>
+  )
+}
+
+/**
+ * A claim note's or device warranty's picture: the small tile in the record
+ * header, the hero tile on its full page.
+ */
+export function WarrantyTile({ size }: { size: "sm" | "hero" }) {
+  return size === "hero" ? (
+    <IconTile size="hero">
+      <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
+    </IconTile>
+  ) : (
+    <IconTile size="sm" className="size-8">
+      <HugeiconsIcon
+        icon={Shield01Icon}
+        aria-hidden="true"
+        className="size-5"
+      />
+    </IconTile>
   )
 }
 

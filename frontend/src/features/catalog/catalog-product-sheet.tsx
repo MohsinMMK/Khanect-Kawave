@@ -15,6 +15,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { FormSheet } from "@/components/form-sheet"
+import { InlineField } from "@/components/inline-field"
 import { MoneyText } from "@/components/money-text"
 import {
   RecordPage,
@@ -60,7 +61,7 @@ import {
   productBrandName,
   type ProductSummary,
 } from "./catalog-register-model"
-import { CatalogInlineField, CatalogItemTile } from "./catalog-variant-details"
+import { CatalogItemTile } from "./catalog-variant-details"
 import { ProductEditSheet } from "./product-edit-sheet"
 
 type ProductSection = "items" | "details"
@@ -417,12 +418,12 @@ function ProductDetails({
   return (
     <RecordSections>
       <RecordSection title="Product">
-        <CatalogInlineField
+        <InlineField
           icon={TextIcon}
           label="Name"
           value={product.name}
           addLabel="Add name"
-          maxLength={200}
+          editor={{ kind: "text", maxLength: 200 }}
           canEdit={canWrite}
           validate={(value) =>
             value.trim() ? undefined : "Enter the product name."

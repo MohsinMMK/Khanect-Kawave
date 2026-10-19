@@ -18,6 +18,7 @@ import {
   RecordSections,
 } from "@/components/record-profile"
 import { ChoiceTiles, type ChoiceTile } from "@/components/record-sheet-parts"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
@@ -331,9 +332,10 @@ export function useSupplierAdd({
           </p>
         ) : null}
         {failure ? (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(failure)}
-          </p>
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>{errorMessage(failure)}</AlertDescription>
+          </Alert>
         ) : null}
       </RecordSections>
     )

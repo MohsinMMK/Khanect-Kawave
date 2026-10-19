@@ -51,6 +51,7 @@ export function RegisterViewTabs<V extends string>({
   onRemove,
   badges,
   tabActions,
+  locked = false,
 }: {
   /** Accessible name of the tab list, for example "Customer views". */
   label: string
@@ -67,6 +68,11 @@ export function RegisterViewTabs<V extends string>({
   badges?: Partial<Record<V, { node: ReactNode; label: string }>>
   /** A small button right after a tab (for example + beside Notes). */
   tabActions?: Partial<Record<V, ReactNode>>
+  /**
+   * While the open view is saving (a journal being posted), every other
+   * tab and the picker are disabled so nothing half-saved is left behind.
+   */
+  locked?: boolean
 }) {
   const listRef = useRef<HTMLDivElement>(null)
   const focusAfterRemove = useRef<V | null>(null)
@@ -108,13 +114,14 @@ export function RegisterViewTabs<V extends string>({
       <TabsList ref={listRef} variant="views" aria-label={label}>
         {shown.map((value) => {
           const view = definition(value)
-          const removable = tabs.includes(value) && tabs.length > 1
+          const removable = !locked && tabs.includes(value) && tabs.length > 1
           const badge = badges?.[value]
           return (
             <Fragment key={value}>
               <TabsTrigger
                 value={value}
                 data-view={value}
+                disabled={locked && value !== active}
                 aria-label={
                   badge ? `${view.label}, ${badge.label}` : view.label
                 }
@@ -154,6 +161,7 @@ export function RegisterViewTabs<V extends string>({
         items={views}
         added={tabs}
         words={VIEW_PICKER_WORDS}
+        disabled={locked}
         onPick={(value, added) => {
           if (!added) onAdd(value)
           onOpen(value)
@@ -211,6 +219,7 @@ export function RegisterItemPicker<V extends string>({
   onPick,
   onRemove,
   chip = false,
+  disabled = false,
 }: {
   items: readonly RegisterViewDefinition<V>[]
   added: readonly V[]
@@ -224,6 +233,7 @@ export function RegisterItemPicker<V extends string>({
    * record page, when that alone keeps the chips to fewer lines).
    */
   chip?: boolean
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
@@ -248,6 +258,7 @@ export function RegisterItemPicker<V extends string>({
             type="button"
             variant="quiet"
             size={chip ? "view-chip" : "sm"}
+            disabled={disabled}
             aria-label={words.buttonLabel}
           />
         }

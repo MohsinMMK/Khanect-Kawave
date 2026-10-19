@@ -26,7 +26,6 @@ import { QueryGate } from "@/components/query-state"
 import { RecordPageTabs, StaleRecordAlert } from "@/components/record-page"
 import { useOpenRecordPage } from "@/components/record-page-model"
 import {
-  NotAdded,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -519,7 +518,7 @@ export function SupplierDetails({
             party.is_customer ? (
               <Badge variant="outline">Also a customer</Badge>
             ) : (
-              <NotAdded>Supplier only</NotAdded>
+              "Supplier only"
             )
           }
           addLabel="Supplier only"

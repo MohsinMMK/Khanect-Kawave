@@ -95,7 +95,9 @@ describe("held list scope, paging and history-safe discard", () => {
     expect(time.tagName).toBe("TIME")
     expect(time).toHaveAttribute("datetime", cart.created_at)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole("button", { name: "Load more" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Load more held sales" })
+    )
     expect(await screen.findByText("Second customer")).toBeInTheDocument()
     expect(screen.getByRole("cell", { name: "Customer" })).toBeInTheDocument()
     expect(fetchPosHeldCartPage).toHaveBeenLastCalledWith("next")

@@ -96,6 +96,7 @@ import {
   POLICY_COLUMN_ORDER_STORAGE_KEY,
   POLICY_COLUMNS_STORAGE_KEY,
   POLICY_SORT_OPTIONS,
+  SNAPSHOT_LAYOUT_STORAGE_KEY,
   WARRANTY_TABS_STORAGE_KEY,
   WARRANTY_VIEWS,
   type ClaimColumn,
@@ -121,6 +122,7 @@ import {
   type ClaimRecord,
   type WarrantyTab,
 } from "./warranty-shared-model"
+import { useWarrantySnapshotLookup } from "./warranty-snapshot-lookup"
 import { WarrantySnapshotSheet } from "./warranty-snapshot-sheet"
 
 type ClaimRow = ClaimRecord & { id: string }
@@ -393,10 +395,10 @@ export function WarrantyWorkspace({
   onSearchChange,
   onSearchPush,
 }: {
-  /** The page's URL state: view, search, status and the open claim. */
+  /** The page's URL state: view, search, status and the open record. */
   search: WarrantySearch
   onSearchChange: (patch: Partial<WarrantySearch>) => void
-  /** The same change as a new history entry (a claim's full page). */
+  /** The same change as a new history entry (a record's full page). */
   onSearchPush?: (patch: Partial<WarrantySearch>) => void
 }) {
   const { user } = useAuth()
@@ -439,8 +441,18 @@ export function WarrantyWorkspace({
   })
   const claimPage = useInPlaceRecordPage(claimId)
   const claimPageOpen = claimLayout.fullPage && Boolean(sheetClaimId)
+  // A device warranty opens the same way from its id in the URL; the row
+  // clicked is held so it shows at once while the register refetches.
+  const warrantyId = search.warranty
   const [openedSnapshot, setOpenedSnapshot] =
     useState<WarrantySnapshotPageRecord | null>(null)
+  const snapshotLayout = useSheetLayout(SNAPSHOT_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const snapshotPage = useInPlaceRecordPage(warrantyId)
+  const snapshotPageOpen =
+    snapshotLayout.fullPage && Boolean(warrantyId) && !claimPageOpen
+  const pageOpen = claimPageOpen || snapshotPageOpen
 
   const [claimDirection, setClaimDirection] = useState<SortDirection>("desc")
   const [deviceSort, setDeviceSort] = useState<{
@@ -575,6 +587,17 @@ export function WarrantyWorkspace({
     )
   }, [policies.data, searchText, status, policySort])
 
+  const snapshotRecord =
+    deviceRows.find((row) => row.id === warrantyId) ??
+    (openedSnapshot?.snapshot.id === warrantyId ? openedSnapshot : undefined)
+  // A warranty outside the loaded rows (a link or a reload) is looked up
+  // once the device register has answered, or at once from another view.
+  const snapshotLookup = useWarrantySnapshotLookup(
+    warrantyId,
+    !snapshotRecord && !(activeTab === "devices" && warrantyPages.isPending)
+  )
+  const shownSnapshot = snapshotRecord ?? snapshotLookup.data
+
   const sheetRecord =
     claimRows.find((row) => row.id === sheetClaimId) ??
     (savedRecord && savedRecord.claim.id === sheetClaimId
@@ -589,6 +612,15 @@ export function WarrantyWorkspace({
       onSearchPush({ claim: row.id })
     } else setClaimId(row.id)
   }
+  const openSnapshot = (row: WarrantySnapshotPageRecord) => {
+    setOpenedSnapshot(row)
+    // A full page gets its own history entry, so its Back returns here.
+    if (snapshotLayout.fullPage && onSearchPush) {
+      snapshotPage.opened(row.snapshot.id)
+      onSearchPush({ warranty: row.snapshot.id })
+    } else onSearchChange({ warranty: row.snapshot.id })
+  }
+  const closeSnapshot = () => onSearchChange({ warranty: undefined })
   const claimShownIds = useMemo(
     () =>
       claimOrder.order.filter(
@@ -614,7 +646,7 @@ export function WarrantyWorkspace({
     (id) => claimColumns(openClaim)[id]
   )
   const deviceTableColumns = deviceShownIds.map(
-    (id) => deviceColumns(setOpenedSnapshot)[id]
+    (id) => deviceColumns(openSnapshot)[id]
   )
   const policyTableColumns = policyShownIds.map((id) => policyColumns()[id])
 
@@ -804,11 +836,29 @@ export function WarrantyWorkspace({
     />
   )
 
+  const snapshotSheet = (
+    <WarrantySnapshotSheet
+      sheetLayout={snapshotLayout}
+      presentation={snapshotPageOpen ? "page" : "drawer"}
+      onBack={() => snapshotPage.back(closeSnapshot)}
+      warrantyId={warrantyId}
+      record={shownSnapshot}
+      lookup={snapshotLookup}
+      onClose={closeSnapshot}
+      onRecordClaim={(record) => {
+        setAddStart(record)
+        onSearchChange({ warranty: undefined, claim: undefined })
+        setAdding(true)
+      }}
+    />
+  )
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {claimPageOpen ? claimSheet : null}
+      {snapshotPageOpen ? snapshotSheet : null}
       <Tabs
-        hidden={claimPageOpen}
+        hidden={pageOpen}
         value={activeTab}
         onValueChange={(value) => openTab(value as WarrantyTab)}
       >
@@ -982,8 +1032,8 @@ export function WarrantyWorkspace({
                     caption="Device warranties"
                     emptyTitle="No device warranties"
                     emptyDescription=""
-                    onRowClick={setOpenedSnapshot}
-                    selectedRowId={openedSnapshot?.snapshot.id}
+                    onRowClick={openSnapshot}
+                    selectedRowId={warrantyId}
                     sort={deviceSort}
                     columnMenu={deviceColumnMenu}
                     columnFit
@@ -1022,19 +1072,19 @@ export function WarrantyWorkspace({
                   }
                 />
               )}
+              <LoadMoreRecords
+                hasMore={devicesHaveMore}
+                pending={warrantyPages.isFetchingNextPage}
+                onLoad={() => void warrantyPages.fetchNextPage()}
+                label="Load more warranties"
+                pendingLabel="Loading warranties…"
+              />
+              {warrantyPages.isFetchNextPageError ? (
+                <p role="alert" className="text-sm text-destructive">
+                  More warranties could not be loaded.
+                </p>
+              ) : null}
             </QueryGate>
-            <LoadMoreRecords
-              hasMore={devicesHaveMore}
-              pending={warrantyPages.isFetchingNextPage}
-              onLoad={() => void warrantyPages.fetchNextPage()}
-              label="Load more warranties"
-              pendingLabel="Loading warranties…"
-            />
-            {warrantyPages.isFetchNextPageError ? (
-              <p role="alert" className="text-sm text-destructive">
-                More warranties could not be loaded.
-              </p>
-            ) : null}
           </section>
         ) : null}
         {activeTab === "policies" ? (
@@ -1102,16 +1152,7 @@ export function WarrantyWorkspace({
         ) : null}
       </Tabs>
       {claimPageOpen ? null : claimSheet}
-      <WarrantySnapshotSheet
-        record={openedSnapshot}
-        onClose={() => setOpenedSnapshot(null)}
-        onRecordClaim={(record) => {
-          setOpenedSnapshot(null)
-          setAddStart(record)
-          setClaimId(undefined)
-          setAdding(true)
-        }}
-      />
+      {snapshotPageOpen ? null : snapshotSheet}
       {books ? (
         <WarrantyPolicySheet open={policyOpen} onOpenChange={setPolicyOpen} />
       ) : null}

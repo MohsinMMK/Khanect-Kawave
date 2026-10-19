@@ -4,19 +4,35 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useState } from "react"
 import { toast } from "sonner"
 
+import { HugeiconsIcon } from "@hugeicons/react"
+import {
+  Award01Icon,
+  BarCode01Icon,
+  BarCode02Icon,
+  CheckmarkCircle02Icon,
+  DeliveryBox01Icon,
+  FingerPrintIcon,
+  HardDriveIcon,
+  PaintBoardIcon,
+  PencilEdit02Icon,
+  RulerIcon,
+  Tag01Icon,
+  TextIcon,
+} from "@hugeicons/core-free-icons"
+
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
+import { IconTile } from "@/components/icon-tile"
+import {
+  RecordFieldRow,
+  RecordFieldSection,
+  RecordSections,
+} from "@/components/record-profile"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from "@/components/ui/field"
+import { FieldDescription } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   fetchCatalogBaseUnits,
@@ -85,7 +101,11 @@ export function VariantEditSheet({
     },
     onError: (cause) => setError(errorMessage(cause)),
   })
-  const formId = `edit-variant-${variant.id}`
+  const canSave =
+    dirty &&
+    Boolean(draft.name.trim()) &&
+    Boolean(draft.sku.trim()) &&
+    !invalidCapacity
   return (
     <FormSheet
       motion="layered"
@@ -94,160 +114,168 @@ export function VariantEditSheet({
         if (!open) onClose()
       }}
       title="Edit item"
-      size="lg"
-      contentSizing="content"
-      desktopContentSizing="fill"
+      headerLayout="record"
+      titleLeading={
+        <IconTile size="sm" className="size-8">
+          <HugeiconsIcon
+            icon={PencilEdit02Icon}
+            aria-hidden="true"
+            className="size-5"
+          />
+        </IconTile>
+      }
+      size="profile"
+      contentSizing="fill"
+      mobileDrawerSize="tall"
       mobileClosePlacement="header"
+      footerDensity="band"
       dirty={dirty}
       pending={save.isPending}
       form={{
-        id: formId,
+        noValidate: true,
         onSubmit: (event) => {
           event.preventDefault()
-          if (
-            dirty &&
-            !save.isPending &&
-            draft.name.trim() &&
-            draft.sku.trim() &&
-            !invalidCapacity
-          ) {
+          if (canSave && !save.isPending) {
             setError(null)
             save.mutate()
           }
         },
       }}
-      footer={(requestClose) => (
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            className="flex-1"
-            onClick={requestClose}
-            disabled={save.isPending}
-          >
-            Back to profile
-          </Button>
-          <Button
-            form={formId}
-            type="submit"
-            className="flex-1"
-            disabled={
-              !dirty ||
-              !draft.name.trim() ||
-              !draft.sku.trim() ||
-              invalidCapacity ||
-              save.isPending
-            }
-          >
-            Save item
-          </Button>
-        </div>
-      )}
+      footer={
+        <Button type="submit" disabled={!canSave || save.isPending}>
+          {save.isPending ? "Saving…" : "Save item"}
+        </Button>
+      }
     >
-      <FieldGroup>
-        <FieldSet>
-          <FieldLegend>Item</FieldLegend>
-          <FieldDescription>
-            Color and capacity belong to this item. Product specifications are
-            shared across its items.
-          </FieldDescription>
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="variant-edit-name">Item name</FieldLabel>
-              <Input
-                id="variant-edit-name"
-                value={draft.name}
-                onChange={(event) =>
-                  setDraft({ ...draft, name: event.target.value })
-                }
-                placeholder="256 GB · Black"
-              />
-            </Field>
-            {variant.required_identifier_kind === "imei" || optionParts ? (
-              <FieldGroup layout="responsive-two-column">
-                <Field>
-                  <FieldLabel htmlFor="variant-edit-color">Color</FieldLabel>
+      <RecordSections>
+        <RecordFieldSection title="Item">
+          <RecordFieldRow
+            icon={TextIcon}
+            label="Item name"
+            htmlFor="variant-edit-name"
+            labelWidth="wide"
+          >
+            <Input
+              id="variant-edit-name"
+              value={draft.name}
+              autoComplete="off"
+              aria-describedby="variant-edit-name-hint"
+              onChange={(event) =>
+                setDraft({ ...draft, name: event.target.value })
+              }
+              placeholder="256 GB · Black"
+            />
+            <FieldDescription id="variant-edit-name-hint">
+              Color and capacity belong to this item. Product specifications are
+              shared across its items.
+            </FieldDescription>
+          </RecordFieldRow>
+          {variant.required_identifier_kind === "imei" || optionParts ? (
+            <>
+              <RecordFieldRow
+                icon={PaintBoardIcon}
+                label="Color"
+                htmlFor="variant-edit-color"
+                labelWidth="wide"
+              >
+                <Input
+                  id="variant-edit-color"
+                  value={color}
+                  autoComplete="off"
+                  onChange={(event) => {
+                    setColor(event.target.value)
+                    setOptionName(event.target.value, capacity, capacityUnit)
+                  }}
+                />
+              </RecordFieldRow>
+              <RecordFieldRow
+                icon={HardDriveIcon}
+                label="Storage"
+                htmlFor="variant-edit-storage"
+                labelWidth="wide"
+                invalid={invalidCapacity}
+              >
+                <div className="flex gap-2">
                   <Input
-                    id="variant-edit-color"
-                    value={color}
+                    id="variant-edit-storage"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    aria-invalid={invalidCapacity}
+                    value={capacity}
                     onChange={(event) => {
-                      setColor(event.target.value)
-                      setOptionName(event.target.value, capacity, capacityUnit)
+                      setCapacity(event.target.value)
+                      setOptionName(color, event.target.value, capacityUnit)
                     }}
                   />
-                </Field>
-                <Field data-invalid={invalidCapacity}>
-                  <FieldLabel htmlFor="variant-edit-storage">
-                    Storage
-                  </FieldLabel>
-                  <FieldLabel
+                  <label
                     htmlFor="variant-edit-storage-unit"
                     className="sr-only"
                   >
                     Storage unit
-                  </FieldLabel>
-                  <div className="flex gap-2">
-                    <Input
-                      id="variant-edit-storage"
-                      inputMode="decimal"
-                      aria-invalid={invalidCapacity}
-                      value={capacity}
-                      onChange={(event) => {
-                        setCapacity(event.target.value)
-                        setOptionName(color, event.target.value, capacityUnit)
-                      }}
-                    />
-                    <AppSelect
-                      id="variant-edit-storage-unit"
-                      placeholder="Unit"
-                      value={capacityUnit}
-                      onChange={(value) => {
-                        setCapacityUnit(value)
-                        setOptionName(color, capacity, value)
-                      }}
-                      options={[
-                        { value: "GB", label: "GB" },
-                        { value: "TB", label: "TB" },
-                      ]}
-                    />
-                  </div>
-                </Field>
-              </FieldGroup>
+                  </label>
+                  <AppSelect
+                    id="variant-edit-storage-unit"
+                    placeholder="Unit"
+                    value={capacityUnit}
+                    onChange={(value) => {
+                      setCapacityUnit(value)
+                      setOptionName(color, capacity, value)
+                    }}
+                    options={[
+                      { value: "GB", label: "GB" },
+                      { value: "TB", label: "TB" },
+                    ]}
+                  />
+                </div>
+              </RecordFieldRow>
+            </>
+          ) : null}
+          <RecordFieldRow
+            icon={Award01Icon}
+            label="Edition"
+            htmlFor="variant-edit-edition"
+            labelWidth="wide"
+          >
+            <AppSelect
+              id="variant-edit-edition"
+              placeholder="Choose edition"
+              value={draft.trim_id ?? "none"}
+              onChange={(value) =>
+                setDraft({
+                  ...draft,
+                  trim_id: value === "none" ? null : value,
+                })
+              }
+              options={[
+                { value: "none", label: "No edition" },
+                ...(trims.data ?? [])
+                  .filter(
+                    (trim) => trim.is_active || trim.id === variant.trim_id
+                  )
+                  .map((trim) => ({ value: trim.id, label: trim.name })),
+              ]}
+            />
+            {trims.isError ? (
+              <FieldDescription role="alert">
+                Editions unavailable.{" "}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void trims.refetch()}
+                >
+                  Retry editions
+                </Button>
+              </FieldDescription>
             ) : null}
-            <Field>
-              <FieldLabel htmlFor="variant-edit-edition">Edition</FieldLabel>
-              <AppSelect
-                id="variant-edit-edition"
-                placeholder="Choose edition"
-                value={draft.trim_id ?? "none"}
-                onChange={(value) =>
-                  setDraft({
-                    ...draft,
-                    trim_id: value === "none" ? null : value,
-                  })
-                }
-                options={[
-                  { value: "none", label: "No edition" },
-                  ...(trims.data ?? [])
-                    .filter(
-                      (trim) => trim.is_active || trim.id === variant.trim_id
-                    )
-                    .map((trim) => ({ value: trim.id, label: trim.name })),
-                ]}
-              />
-              {trims.isError ? (
-                <FieldDescription role="alert">
-                  Editions unavailable.{" "}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void trims.refetch()}
-                  >
-                    Retry editions
-                  </Button>
-                </FieldDescription>
-              ) : null}
-            </Field>
-            <Field orientation="horizontal">
+          </RecordFieldRow>
+          <RecordFieldRow
+            icon={CheckmarkCircle02Icon}
+            label="Available in Catalog"
+            htmlFor="variant-edit-active"
+            labelWidth="wide"
+          >
+            <span className="flex min-h-9 items-center">
               <Checkbox
                 id="variant-edit-active"
                 checked={draft.is_active}
@@ -255,142 +283,162 @@ export function VariantEditSheet({
                   setDraft({ ...draft, is_active: Boolean(checked) })
                 }
               />
-              <FieldLabel htmlFor="variant-edit-active">
-                Available in Catalog
-              </FieldLabel>
-            </Field>
-          </FieldGroup>
-        </FieldSet>
-        <FieldSet>
-          <FieldLegend>Codes</FieldLegend>
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="variant-edit-sku">Item code</FieldLabel>
-              <Input
-                id="variant-edit-sku"
-                value={draft.sku}
-                onChange={(event) =>
-                  setDraft({ ...draft, sku: event.target.value })
-                }
-              />
-              <FieldDescription>
-                Your own unique code for this item.
-              </FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="variant-edit-barcode">Barcode</FieldLabel>
-              <Input
-                id="variant-edit-barcode"
-                value={draft.barcode ?? ""}
-                onChange={(event) =>
-                  setDraft({ ...draft, barcode: event.target.value })
-                }
-              />
-              <FieldDescription>
-                Use the packaging barcode or a unique internal label. Each
-                device's IMEI is recorded under Devices.
-              </FieldDescription>
-            </Field>
-          </FieldGroup>
-        </FieldSet>
-        <FieldSet>
-          <FieldLegend>Stock rules</FieldLegend>
-          <FieldDescription>
+            </span>
+          </RecordFieldRow>
+        </RecordFieldSection>
+        <RecordFieldSection title="Codes">
+          <RecordFieldRow
+            icon={BarCode02Icon}
+            label="Item code"
+            htmlFor="variant-edit-sku"
+            labelWidth="wide"
+          >
+            <Input
+              id="variant-edit-sku"
+              value={draft.sku}
+              dir="ltr"
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby="variant-edit-sku-hint"
+              onChange={(event) =>
+                setDraft({ ...draft, sku: event.target.value })
+              }
+            />
+            <FieldDescription id="variant-edit-sku-hint">
+              Your own unique code for this item.
+            </FieldDescription>
+          </RecordFieldRow>
+          <RecordFieldRow
+            icon={BarCode01Icon}
+            label="Barcode"
+            htmlFor="variant-edit-barcode"
+            labelWidth="wide"
+          >
+            <Input
+              id="variant-edit-barcode"
+              value={draft.barcode ?? ""}
+              dir="ltr"
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby="variant-edit-barcode-hint"
+              onChange={(event) =>
+                setDraft({ ...draft, barcode: event.target.value })
+              }
+            />
+            <FieldDescription id="variant-edit-barcode-hint">
+              Use the packaging barcode or a unique internal label. Each
+              device's IMEI is recorded under Devices.
+            </FieldDescription>
+          </RecordFieldRow>
+        </RecordFieldSection>
+        <RecordFieldSection title="Stock rules">
+          <p className="pb-1 text-muted-foreground">
             Changes to tracking and units can be blocked when stock or document
             history exists.
-          </FieldDescription>
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="variant-edit-tracking">Tracking</FieldLabel>
+          </p>
+          <RecordFieldRow
+            icon={DeliveryBox01Icon}
+            label="Tracking"
+            htmlFor="variant-edit-tracking"
+            labelWidth="wide"
+          >
+            <AppSelect
+              id="variant-edit-tracking"
+              placeholder="Choose tracking"
+              value={draft.tracking_mode}
+              onChange={(value) =>
+                setDraft({
+                  ...draft,
+                  tracking_mode: value,
+                  required_identifier_kind:
+                    value === "serialized" ? "imei" : null,
+                  base_unit_id:
+                    value === "serialized" ? null : draft.base_unit_id,
+                })
+              }
+              options={[
+                { value: "serialized", label: "Device (IMEI or serial)" },
+                { value: "quantity", label: "Quantity" },
+              ]}
+            />
+          </RecordFieldRow>
+          {draft.tracking_mode === "serialized" ? (
+            <RecordFieldRow
+              icon={FingerPrintIcon}
+              label="IMEI or serial number needed"
+              htmlFor="variant-edit-identifier"
+              labelWidth="wide"
+            >
               <AppSelect
-                id="variant-edit-tracking"
-                placeholder="Choose tracking"
-                value={draft.tracking_mode}
+                id="variant-edit-identifier"
+                placeholder="Choose IMEI or serial number"
+                value={draft.required_identifier_kind ?? "imei"}
+                onChange={(value) =>
+                  setDraft({ ...draft, required_identifier_kind: value })
+                }
+                options={[
+                  { value: "imei", label: "IMEI" },
+                  { value: "serial", label: "Serial number" },
+                ]}
+              />
+            </RecordFieldRow>
+          ) : (
+            <RecordFieldRow
+              icon={RulerIcon}
+              label="Unit"
+              htmlFor="variant-edit-unit"
+              labelWidth="wide"
+            >
+              <AppSelect
+                id="variant-edit-unit"
+                placeholder="Choose unit"
+                value={draft.base_unit_id ?? "none"}
                 onChange={(value) =>
                   setDraft({
                     ...draft,
-                    tracking_mode: value,
-                    required_identifier_kind:
-                      value === "serialized" ? "imei" : null,
-                    base_unit_id:
-                      value === "serialized" ? null : draft.base_unit_id,
+                    base_unit_id: value === "none" ? null : value,
                   })
                 }
                 options={[
-                  { value: "serialized", label: "Device (IMEI or serial)" },
-                  { value: "quantity", label: "Quantity" },
+                  { value: "none", label: "Not configured" },
+                  ...(baseUnits.data ?? [])
+                    .filter(
+                      (unit) =>
+                        unit.is_active || unit.id === variant.base_unit_id
+                    )
+                    .map((unit) => ({ value: unit.id, label: unit.name })),
                 ]}
               />
-            </Field>
-            {draft.tracking_mode === "serialized" ? (
-              <Field>
-                <FieldLabel htmlFor="variant-edit-identifier">
-                  IMEI or serial number needed
-                </FieldLabel>
-                <AppSelect
-                  id="variant-edit-identifier"
-                  placeholder="Choose IMEI or serial number"
-                  value={draft.required_identifier_kind ?? "imei"}
-                  onChange={(value) =>
-                    setDraft({ ...draft, required_identifier_kind: value })
-                  }
-                  options={[
-                    { value: "imei", label: "IMEI" },
-                    { value: "serial", label: "Serial number" },
-                  ]}
-                />
-              </Field>
-            ) : (
-              <Field>
-                <FieldLabel htmlFor="variant-edit-unit">Unit</FieldLabel>
-                <AppSelect
-                  id="variant-edit-unit"
-                  placeholder="Choose unit"
-                  value={draft.base_unit_id ?? "none"}
-                  onChange={(value) =>
-                    setDraft({
-                      ...draft,
-                      base_unit_id: value === "none" ? null : value,
-                    })
-                  }
-                  options={[
-                    { value: "none", label: "Not configured" },
-                    ...(baseUnits.data ?? [])
-                      .filter(
-                        (unit) =>
-                          unit.is_active || unit.id === variant.base_unit_id
-                      )
-                      .map((unit) => ({ value: unit.id, label: unit.name })),
-                  ]}
-                />
-              </Field>
-            )}
-            <Field>
-              <FieldLabel htmlFor="variant-edit-condition">
-                Default condition
-              </FieldLabel>
-              <AppSelect
-                id="variant-edit-condition"
-                placeholder="Choose condition"
-                value={draft.condition_default}
-                onChange={(value) =>
-                  setDraft({ ...draft, condition_default: value })
-                }
-                options={[
-                  { value: "new", label: "New" },
-                  { value: "used", label: "Used" },
-                  { value: "refurbished", label: "Refurbished" },
-                ]}
-              />
-            </Field>
-          </FieldGroup>
-        </FieldSet>
+            </RecordFieldRow>
+          )}
+          <RecordFieldRow
+            icon={Tag01Icon}
+            label="Default condition"
+            htmlFor="variant-edit-condition"
+            labelWidth="wide"
+          >
+            <AppSelect
+              id="variant-edit-condition"
+              placeholder="Choose condition"
+              value={draft.condition_default}
+              onChange={(value) =>
+                setDraft({ ...draft, condition_default: value })
+              }
+              options={[
+                { value: "new", label: "New" },
+                { value: "used", label: "Used" },
+                { value: "refurbished", label: "Refurbished" },
+              ]}
+            />
+          </RecordFieldRow>
+        </RecordFieldSection>
         {error ? (
-          <p role="alert" className="text-destructive">
-            {error}
-          </p>
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         ) : null}
-      </FieldGroup>
+      </RecordSections>
     </FormSheet>
   )
 }

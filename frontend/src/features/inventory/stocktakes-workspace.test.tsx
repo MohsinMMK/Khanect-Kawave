@@ -186,13 +186,17 @@ describe("StocktakesWorkspace", () => {
     renderWorkspace()
     await openCount(user)
     const count = await screen.findByLabelText(
-      "Counted quantity for variant-q~"
+      "Counted quantity for Counter product · Quantity stock (QTY-1)"
     )
     await user.click(count)
     await user.keyboard("12.375")
     expect(count).toHaveFocus()
     expect(count).toHaveValue("12.375")
-    expect(screen.getByLabelText("Counted quantity for variant-q~")).toBe(count)
+    expect(
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      )
+    ).toBe(count)
     await user.click(screen.getByRole("button", { name: "Save counts" }))
     await waitFor(() => expect(puts).toHaveLength(1))
     expect(JSON.parse(puts[0]).lines).toEqual([
@@ -214,6 +218,7 @@ describe("StocktakesWorkspace", () => {
           ...detail().lines[0],
           id: "variant-2~",
           variant_id: "variant-2",
+          sku: "QTY-2",
           variant_name: "Spare stock",
           counted_quantity: "11",
           variance_quantity: "1",
@@ -315,12 +320,14 @@ describe("StocktakesWorkspace", () => {
     renderWorkspace()
     await openCount(user)
     const count = await screen.findByLabelText(
-      "Counted quantity for variant-q~"
+      "Counted quantity for Counter product · Quantity stock (QTY-1)"
     )
     expect(count).toHaveValue("8")
     await user.clear(count)
     await user.type(
-      screen.getByLabelText("Counted quantity for variant-q~"),
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      ),
       edited
     )
     // Leaving the count and opening it again keeps the unsaved entry.
@@ -331,7 +338,9 @@ describe("StocktakesWorkspace", () => {
     )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
     expect(
-      screen.getByLabelText("Counted quantity for variant-q~")
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      )
     ).toHaveValue(edited)
     const approve = screen.getByRole("button", { name: "Apply count" })
     expect(approve).toBeDisabled()
@@ -348,7 +357,13 @@ describe("StocktakesWorkspace", () => {
           counted_quantity: "8",
           variance_quantity: "-2",
         },
-        { ...detail().lines[0], id: "variant-2~", variant_id: "variant-2" },
+        {
+          ...detail().lines[0],
+          id: "variant-2~",
+          variant_id: "variant-2",
+          sku: "QTY-2",
+          variant_name: "Spare stock",
+        },
       ],
     })
     const puts: unknown[] = []
@@ -368,10 +383,14 @@ describe("StocktakesWorkspace", () => {
     renderWorkspace()
     await openCount(user)
     await user.clear(
-      await screen.findByLabelText("Counted quantity for variant-q~")
+      await screen.findByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      )
     )
     await user.type(
-      screen.getByLabelText("Counted quantity for variant-2~"),
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Spare stock (QTY-2)"
+      ),
       "9"
     )
     await user.click(screen.getByRole("button", { name: "Save counts" }))
@@ -382,14 +401,20 @@ describe("StocktakesWorkspace", () => {
     ).toBeInTheDocument()
     expect(puts).toHaveLength(0)
     expect(
-      screen.getByLabelText("Counted quantity for variant-q~")
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      )
     ).toHaveValue("")
     expect(
-      screen.getByLabelText("Counted quantity for variant-2~")
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Spare stock (QTY-2)"
+      )
     ).toHaveValue("9")
     expect(screen.getByRole("button", { name: "Apply count" })).toBeDisabled()
     await user.type(
-      screen.getByLabelText("Counted quantity for variant-q~"),
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      ),
       "0"
     )
     await user.click(screen.getByRole("button", { name: "Save counts" }))
@@ -413,6 +438,7 @@ describe("StocktakesWorkspace", () => {
           ...detail().lines[0],
           id: "variant-2~",
           variant_id: "variant-2",
+          sku: "QTY-2",
           variant_name: "Spare stock",
           counted_quantity: "11",
           variance_quantity: "1",
@@ -724,14 +750,22 @@ describe("StocktakesWorkspace", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await openCount(user)
-    await screen.findByLabelText("Counted quantity for variant-q~")
+    await screen.findByLabelText(
+      "Counted quantity for Counter product · Quantity stock (QTY-1)"
+    )
     await user.click(
       screen.getByRole("combobox", { name: "Accounting period" })
     )
     await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-    await user.clear(screen.getByLabelText("Counted quantity for variant-q~"))
+    await user.clear(
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      )
+    )
     await user.type(
-      screen.getByLabelText("Counted quantity for variant-q~"),
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      ),
       "10"
     )
     const approve = screen.getByRole("button", { name: "Apply count" })
@@ -746,7 +780,9 @@ describe("StocktakesWorkspace", () => {
     finishSave?.()
     await waitFor(() => expect(approve).toBeEnabled())
     expect(
-      screen.getByLabelText("Counted quantity for variant-q~")
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      )
     ).toHaveValue("10")
     await confirmApply(user)
     await waitFor(() => expect(approvals).toHaveLength(1))
@@ -758,8 +794,9 @@ describe("StocktakesWorkspace", () => {
     const fetchMock = vi.fn(async () => json([]))
     vi.stubGlobal("fetch", fetchMock)
     renderWorkspace()
+    expect(await screen.findByText("Not permitted")).toBeInTheDocument()
     expect(
-      await screen.findByText(/Cashiers have no stock count/)
+      screen.getByText(/can't view or start stock counts/)
     ).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
   })
@@ -852,7 +889,9 @@ describe("StocktakesWorkspace", () => {
 
     // Touch only the first row; the untouched row must not be submitted.
     await user.type(
-      screen.getByLabelText("Counted quantity for variant-q~"),
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      ),
       "9"
     )
     await user.click(screen.getByRole("button", { name: /Save counts/ }))
@@ -867,7 +906,9 @@ describe("StocktakesWorkspace", () => {
 
     // Explicit checkbox state is forwarded verbatim, never forced true.
     await user.type(
-      screen.getByLabelText("Counted quantity for variant-q~"),
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      ),
       "9"
     )
     await user.click(
@@ -895,6 +936,8 @@ describe("StocktakesWorkspace", () => {
           ...detail().lines[0],
           id: "variant-other~",
           variant_id: "variant-other",
+          sku: "QTY-9",
+          variant_name: "Other stock",
           variance_quantity: "1",
         },
       ],
@@ -919,12 +962,14 @@ describe("StocktakesWorkspace", () => {
     renderWorkspace()
     await openCount(user)
     const count = await screen.findByLabelText(
-      "Counted quantity for variant-q~"
+      "Counted quantity for Counter product · Quantity stock (QTY-1)"
     )
     await user.clear(count)
     await user.type(count, "9.375")
     await user.type(
-      screen.getByLabelText("Counted quantity for variant-other~"),
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Other stock (QTY-9)"
+      ),
       "0"
     )
     await user.click(
@@ -977,7 +1022,9 @@ describe("StocktakesWorkspace", () => {
     )
     expect(count).toHaveValue("9.375")
     expect(
-      screen.getByLabelText("Counted quantity for variant-other~")
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Other stock (QTY-9)"
+      )
     ).toHaveValue("0")
     expect(
       screen.getByRole("checkbox", {
@@ -1045,6 +1092,8 @@ describe("StocktakesWorkspace", () => {
           ...detail().lines[0],
           id: "variant-other~",
           variant_id: "variant-other",
+          sku: "QTY-9",
+          variant_name: "Other stock",
           variance_quantity: "1",
         },
       ],
@@ -1078,12 +1127,14 @@ describe("StocktakesWorkspace", () => {
     renderWorkspace()
     await openCount(user)
     const count = await screen.findByLabelText(
-      "Counted quantity for variant-q~"
+      "Counted quantity for Counter product · Quantity stock (QTY-1)"
     )
     await user.clear(count)
     await user.type(count, "9.375")
     await user.type(
-      screen.getByLabelText("Counted quantity for variant-other~"),
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Other stock (QTY-9)"
+      ),
       "0"
     )
     await user.click(
@@ -1103,10 +1154,14 @@ describe("StocktakesWorkspace", () => {
       await screen.findByText("Count again before saving")
     ).toBeInTheDocument()
     expect(
-      screen.getByLabelText("Counted quantity for variant-q~")
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      )
     ).toHaveValue("8.0000")
     expect(
-      screen.getByLabelText("Counted quantity for variant-other~")
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Other stock (QTY-9)"
+      )
     ).toHaveValue("")
     expect(
       screen.getByRole("checkbox", {
@@ -1149,7 +1204,9 @@ describe("StocktakesWorkspace", () => {
     renderWorkspace()
     await openCount(user)
     await user.type(
-      await screen.findByLabelText("Counted quantity for variant-q~"),
+      await screen.findByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      ),
       "9.375"
     )
     const recounted = {
@@ -1165,7 +1222,9 @@ describe("StocktakesWorkspace", () => {
     window.dispatchEvent(new Event("online"))
     await waitFor(() =>
       expect(
-        screen.getByLabelText("Counted quantity for variant-q~")
+        screen.getByLabelText(
+          "Counted quantity for Counter product · Quantity stock (QTY-1)"
+        )
       ).toHaveAttribute("data-session-version", "2")
     )
     expect(
@@ -1182,7 +1241,9 @@ describe("StocktakesWorkspace", () => {
     expect(rebases).toHaveLength(1)
     expect(JSON.parse(rebases[0])).toEqual({ expected_version: 1 })
     expect(
-      screen.getByLabelText("Counted quantity for variant-q~")
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      )
     ).toHaveValue("9.375")
     // The newer draft revokes the pending confirmation and blocks saving.
     expect(screen.getByRole("checkbox", recounted)).not.toBeChecked()

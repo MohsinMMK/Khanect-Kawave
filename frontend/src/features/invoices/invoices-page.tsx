@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react"
+import { useCallback, useMemo, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -13,7 +6,6 @@ import {
   ArrowTurnBackwardIcon,
   Invoice01Icon,
 } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { IconTile } from "@/components/icon-tile"
@@ -26,6 +18,10 @@ import {
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
+import {
+  announceHiddenColumn,
+  registerFooter,
+} from "@/components/records-table-notices"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { TextCell } from "@/components/register-cells"
@@ -41,6 +37,7 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { RegisterEmpty } from "@/features/money/register-parts"
 import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
 import {
   DocumentStatusDot,
@@ -57,6 +54,7 @@ import {
   useStoredHiddenColumns,
 } from "@/lib/register-preferences"
 import { businessQueryKey } from "@/lib/session-runtime"
+import { useUrlSearchText } from "@/lib/use-url-search-text"
 import type {
   DocumentPage,
   DocumentSummary,
@@ -172,25 +170,9 @@ export function InvoicesPage({
   )
 
   const urlQuery = search.q ?? ""
-  const [text, setText] = useState(urlQuery)
-  const latest = useRef({ onSearchChange, urlQuery })
-  useEffect(() => {
-    latest.current = { onSearchChange, urlQuery }
-  })
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const next = text.trim()
-      if (next !== latest.current.urlQuery.trim())
-        latest.current.onSearchChange({ q: next || undefined })
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [text])
-  // Adopt a query changed from outside the page, such as a plain /invoices link.
-  const [previousUrlQuery, setPreviousUrlQuery] = useState(urlQuery)
-  if (previousUrlQuery !== urlQuery) {
-    setPreviousUrlQuery(urlQuery)
-    if (urlQuery.trim() !== text.trim()) setText(urlQuery)
-  }
+  const [text, setText] = useUrlSearchText(urlQuery, (q) =>
+    onSearchChange({ q })
+  )
   // Drafts have their own server search; it lives on the page so the shared
   // header's search field serves every view.
   const [draftsText, setDraftsText] = useState("")
@@ -316,13 +298,7 @@ export function InvoicesPage({
       const label =
         OPTIONAL_INVOICE_COLUMNS.find((item) => item.id === column)?.label ??
         "Column"
-      toast(`${label} hidden.`, {
-        description: "Show it again from Display.",
-        action: {
-          label: "Show again",
-          onClick: () => toggleColumn(column, true),
-        },
-      })
+      announceHiddenColumn(label, () => toggleColumn(column, true))
     },
   }
 
@@ -384,6 +360,7 @@ export function InvoicesPage({
                   id: "invoice-drafts-search",
                   label: "Search drafts",
                   placeholder: "Find customer, customer reference or staff",
+                  shortPlaceholder: "Search",
                   value: draftsText,
                   onValueChange: setDraftsText,
                 }
@@ -591,9 +568,6 @@ function RegisterList({
   })
   const noun = invoices ? "invoices" : "returns"
   const one = invoices ? "invoice" : "return"
-  // The register pages have no server count, so the footer counts the
-  // loaded rows and says "shown" while more pages wait.
-  const count = `${rows.length.toLocaleString("en")} ${rows.length === 1 ? one : noun}`
   return (
     <QueryGate
       isPending={pages.isPending}
@@ -618,7 +592,9 @@ function RegisterList({
           columnMenu={props.columnMenu}
           columnFit
           pinFirstColumn
-          footer={hasMore ? `${count} shown` : `Total: ${count}`}
+          // The register pages have no server count, so the footer counts
+          // the loaded rows while more pages wait.
+          footer={registerFooter(rows.length, { one, many: noun }, hasMore)}
         />
       )}
       <LoadMoreRecords
@@ -700,38 +676,46 @@ function RegisterEmptyState({
   onBrowseInvoices: () => void
 }) {
   const noun = invoices ? "invoices" : "returns"
-  const paymentText = payment
-    .map((state) => paymentFilterLabel(state).toLocaleLowerCase())
-    .join(" or ")
+  if (filtered) {
+    const paymentText = payment
+      .map((state) => paymentFilterLabel(state).toLocaleLowerCase())
+      .join(" or ")
+    return (
+      <RegisterEmpty
+        icon={Invoice01Icon}
+        title={
+          payment.length ? `No ${paymentText} invoices` : `No matching ${noun}`
+        }
+        description={
+          payment.length
+            ? "No invoice matches this payment status."
+            : "Try another invoice number, customer or date."
+        }
+        filtered
+        onClearFilters={onClearFilters}
+      />
+    )
+  }
+  // A first-use register offers a next step the shared empty state has no
+  // slot for: New invoice is the header's primary action, so Invoices offers
+  // the secondary counter sale and Returns points back to the invoices.
   return (
-    <RegisterEmpty
-      kind={filtered || payment.length ? "no-results" : "nothing-yet"}
-      title={
-        payment.length
-          ? `No ${paymentText} invoices`
-          : filtered
-            ? `No matching ${noun}`
-            : invoices
-              ? "No invoices yet"
-              : "No returns yet"
-      }
-      description={
-        payment.length
-          ? "No invoice matches this payment status."
-          : filtered
-            ? "Try another invoice number, customer or date."
-            : invoices
-              ? "Saved invoices appear here."
-              : "Returns start from a saved invoice."
-      }
-      action={
-        filtered ? (
-          <Button type="button" variant="outline" onClick={onClearFilters}>
-            Clear filters
-          </Button>
-        ) : invoices ? (
-          // New invoice is the header's primary action, so the empty
-          // state offers the secondary counter sale instead of repeating it.
+    <Empty className="min-h-64" kind="nothing-yet">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <HugeiconsIcon icon={Invoice01Icon} aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle role="heading" aria-level={2}>
+          {invoices ? "No invoices yet" : "No returns yet"}
+        </EmptyTitle>
+        <EmptyDescription>
+          {invoices
+            ? "Saved invoices appear here."
+            : "Returns start from a saved invoice."}
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        {invoices ? (
           <Button type="button" variant="outline" onClick={onNewSale}>
             New sale
           </Button>
@@ -739,36 +723,8 @@ function RegisterEmptyState({
           <Button type="button" variant="outline" onClick={onBrowseInvoices}>
             Browse invoices
           </Button>
-        )
-      }
-    />
-  )
-}
-
-function RegisterEmpty({
-  kind,
-  title,
-  description,
-  action,
-}: {
-  /** `no-results` while a search or filter narrows the register. */
-  kind: "nothing-yet" | "no-results"
-  title: string
-  description: string
-  action?: ReactNode
-}) {
-  return (
-    <Empty className="min-h-64" kind={kind}>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <HugeiconsIcon icon={Invoice01Icon} aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={2}>
-          {title}
-        </EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
-      </EmptyHeader>
-      {action ? <EmptyContent>{action}</EmptyContent> : null}
+        )}
+      </EmptyContent>
     </Empty>
   )
 }

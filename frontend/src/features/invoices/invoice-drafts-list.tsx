@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react"
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { Invoice01Icon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
+import { IconTile } from "@/components/icon-tile"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { RecordsTable } from "@/components/records-table"
+import { registerFooter } from "@/components/records-table-notices"
 import { SearchField } from "@/components/search-field"
 import {
   AlertDialog,
@@ -19,6 +23,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { RegisterEmpty } from "@/features/money/register-parts"
 import {
   discardInvoiceDraft,
   fetchInvoiceDraftPage,
@@ -47,8 +52,9 @@ function updatedLabel(value: string): string {
  * Open invoice drafts, newest save first: search by customer, reference or
  * creator, cursor paging, and a guarded discard. Owner and accountant see
  * every open draft; a cashier sees only their own (the server decides).
- * Rows open the draft in the invoice editor. The Invoices page passes the
- * search from its shared header; alone, the list shows its own field.
+ * A row opens the draft in the invoice editor. The Invoices page passes the
+ * search from its shared header and lays the list out in its register
+ * section; alone, the list shows its own field.
  */
 export function InvoiceDraftsList({
   search: controlledSearch,
@@ -58,6 +64,7 @@ export function InvoiceDraftsList({
   onSearchChange?: (value: string) => void
 }) {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const [ownSearch, setOwnSearch] = useState("")
   const search = controlledSearch ?? ownSearch
   const setSearch = onSearchChange ?? setOwnSearch
@@ -83,6 +90,8 @@ export function InvoiceDraftsList({
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
   })
   const rows = drafts.data?.pages.flatMap((page) => page.items) ?? []
+  const hasMore = Boolean(drafts.hasNextPage)
+  const filtered = Boolean(debouncedSearch)
 
   const discard = useMutation({
     mutationFn: (draft: InvoiceDraftSummary) =>
@@ -101,9 +110,9 @@ export function InvoiceDraftsList({
   })
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <>
       {controlledSearch === undefined ? (
-        <div className="no-print">
+        <div className="no-print pb-4">
           <SearchField
             aria-label="Search drafts"
             placeholder="Find customer, customer reference or staff"
@@ -119,41 +128,56 @@ export function InvoiceDraftsList({
         isRetrying={drafts.isFetching}
         errorTitle="Could not load drafts"
       >
-        <section
-          aria-label="Invoice drafts"
-          className="min-w-0 overflow-x-auto"
-        >
+        {rows.length === 0 ? (
+          <RegisterEmpty
+            icon={Invoice01Icon}
+            title={filtered ? "No matching drafts" : "No drafts"}
+            description={
+              filtered
+                ? "Try another customer, customer reference or staff name."
+                : "Unfinished invoices save here automatically."
+            }
+            filtered={filtered}
+            onClearFilters={() => setSearch("")}
+          />
+        ) : (
           <RecordsTable
             density="register"
             dividers={false}
             rows={rows}
             caption="Open invoice drafts, newest save first"
-            emptyKind={debouncedSearch ? "no-results" : "nothing-yet"}
-            emptyTitle={debouncedSearch ? "No matching drafts" : "No drafts"}
-            emptyDescription={
-              debouncedSearch
-                ? "Try another customer, customer reference or staff name."
-                : "Drafts save automatically while you build an invoice. Any you leave unfinished wait here."
-            }
-            emptyAction={
-              debouncedSearch ? (
-                <Button variant="outline" onClick={() => setSearch("")}>
-                  Clear search
-                </Button>
-              ) : undefined
-            }
+            emptyTitle="No drafts"
+            emptyDescription=""
+            onRowClick={(draft) => void navigate(invoiceDraftLink(draft.id))}
+            columnFit
+            pinFirstColumn
+            // Draft pages have no server count, so the footer counts the
+            // loaded rows while more pages wait.
+            footer={registerFooter(
+              rows.length,
+              { one: "draft", many: "drafts" },
+              hasMore
+            )}
             columns={[
               {
                 id: "customer",
                 header: "Customer",
-                width: "identity",
                 cell: (draft) => (
-                  <Link
-                    {...invoiceDraftLink(draft.id)}
-                    className="font-medium underline-offset-4 hover:underline"
-                  >
-                    <bdi>{draft.party_name ?? "Walk-in customer"}</bdi>
-                  </Link>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <IconTile size="sm" className="size-6">
+                      <HugeiconsIcon
+                        icon={Invoice01Icon}
+                        aria-hidden="true"
+                        className="size-4"
+                      />
+                    </IconTile>
+                    <Link
+                      {...invoiceDraftLink(draft.id)}
+                      className="font-medium whitespace-nowrap underline-offset-4 hover:underline"
+                    >
+                      <bdi>{draft.party_name ?? "Walk-in customer"}</bdi>
+                    </Link>
+                  </span>
                 ),
               },
               {
@@ -169,7 +193,6 @@ export function InvoiceDraftsList({
               {
                 id: "lines",
                 header: "Items",
-                width: "compact",
                 hideOnMobile: true,
                 numeric: true,
                 cell: (draft) => draft.line_count,
@@ -177,7 +200,6 @@ export function InvoiceDraftsList({
               {
                 id: "gross",
                 header: "Estimated total",
-                width: "money",
                 numeric: true,
                 cell: (draft) =>
                   draft.estimated_gross ? (
@@ -218,20 +240,22 @@ export function InvoiceDraftsList({
               </Button>
             )}
           />
-          {drafts.isFetchNextPageError ? (
-            <ErrorAlert
-              error={drafts.error}
-              title="More drafts unavailable"
-              onRetry={() => void drafts.fetchNextPage()}
-            />
-          ) : (
-            <LoadMoreRecords
-              hasMore={Boolean(drafts.hasNextPage)}
-              pending={drafts.isFetchingNextPage}
-              onLoad={() => void drafts.fetchNextPage()}
-            />
-          )}
-        </section>
+        )}
+        {drafts.isFetchNextPageError ? (
+          <ErrorAlert
+            error={drafts.error}
+            title="More drafts unavailable"
+            onRetry={() => void drafts.fetchNextPage()}
+          />
+        ) : (
+          <LoadMoreRecords
+            hasMore={hasMore}
+            pending={drafts.isFetchingNextPage}
+            onLoad={() => void drafts.fetchNextPage()}
+            label="Load more drafts"
+            pendingLabel="Loading drafts…"
+          />
+        )}
       </QueryGate>
       <AlertDialog
         open={discarding !== null}
@@ -270,6 +294,6 @@ export function InvoiceDraftsList({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   )
 }

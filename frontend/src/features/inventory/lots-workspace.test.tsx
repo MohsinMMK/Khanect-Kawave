@@ -295,6 +295,18 @@ describe("Batches & expiry register", () => {
     }
   })
 
+  it("says a linked batch could not be found", async () => {
+    installFetch([], { listed: false })
+    renderLots({ batch: "lot-gone" })
+
+    const sheet = await screen.findByRole("dialog")
+    expect(
+      await within(sheet).findByText(
+        "This batch could not be found. It may have been removed."
+      )
+    ).toBeInTheDocument()
+  })
+
   it("fetches a linked batch that is not on the loaded page and asks for an owner or accountant", async () => {
     const requests = installFetch(
       [lot({ id: "lot-7", supplier_lot_code: "LOT-Z" })],
@@ -303,7 +315,9 @@ describe("Batches & expiry register", () => {
     renderLots({ batch: "lot-7" })
 
     const sheet = await screen.findByRole("dialog")
-    expect(within(sheet).getAllByText("LOT-Z").length).toBeGreaterThan(0)
+    expect((await within(sheet).findAllByText("LOT-Z")).length).toBeGreaterThan(
+      0
+    )
     const linked = registerUrls(requests).find((url) =>
       url.searchParams.has("id")
     )

@@ -215,16 +215,21 @@ export function LotsWorkspace({
       : view === "expired"
         ? "No expired batches"
         : "No batches yet"
+  // A first-use empty state is the title alone.
   const emptyDescription = filtered
     ? "Try another item, batch number or supplier."
-    : view === "all"
-      ? "Batches appear here when you receive batch-tracked stock."
-      : undefined
+    : undefined
 
   const closeLot = () => onSearchChange({ batch: undefined })
   const lotSheet = (
     <LotSheet
       row={sheetRow}
+      batchId={search.batch}
+      lookup={{
+        isLoading: linkedBatch.isLoading,
+        error: linkedBatch.error,
+        onRetry: () => void linkedBatch.refetch(),
+      }}
       onClose={closeLot}
       onTask={(kind, variantId) => {
         closeLot()

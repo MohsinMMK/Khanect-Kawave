@@ -17,7 +17,6 @@ import {
   InformationCircleIcon,
   Invoice01Icon,
   Note01Icon,
-  Package01Icon,
   Search01Icon,
   Shield01Icon,
   SmartPhone01Icon,
@@ -30,7 +29,6 @@ import { toast } from "sonner"
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
-import { IconTile } from "@/components/icon-tile"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import {
@@ -60,6 +58,7 @@ import {
 } from "@/components/record-sheet-model"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { SearchField } from "@/components/search-field"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -97,6 +96,7 @@ import {
   ClaimStatusDot,
   CoverageSection,
   DeviceSection,
+  WarrantyTile,
 } from "./warranty-shared"
 import {
   CLAIM_STATUSES,
@@ -138,11 +138,12 @@ const DEFAULT_CLAIM_ACTIONS: readonly ClaimAction[] = [
   "device",
 ]
 
+/** The add form's picture: an icon Avatar in place of the claim's tile. */
 function ClaimAvatar() {
   return (
     <Avatar>
       <AvatarFallback>
-        <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
+        <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
       </AvatarFallback>
     </Avatar>
   )
@@ -365,9 +366,10 @@ function useClaimAdd({
         </RecordFieldRow>
       </RecordFieldSection>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Not saved</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
     </RecordSections>
   )
@@ -614,11 +616,7 @@ export function WarrantyClaimSheet({
         {claim ? (
           <>
             <RecordPageIdentity
-              leading={
-                <IconTile size="hero">
-                  <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
-                </IconTile>
-              }
+              leading={<WarrantyTile size="hero" />}
               title={title}
               description={description}
             >
@@ -640,7 +638,7 @@ export function WarrantyClaimSheet({
       }}
       title={title}
       headerLayout="record"
-      titleLeading={<ClaimAvatar />}
+      titleLeading={<WarrantyTile size="sm" />}
       description={description}
       headerRow={chips(false)}
       size="profile"

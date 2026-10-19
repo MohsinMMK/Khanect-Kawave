@@ -20,17 +20,10 @@ import {
 } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { RegisterEmpty } from "@/features/money/register-parts"
 import { moneyAtLeast, moneyEqual } from "@/lib/money"
 import { formatPostedOn } from "@/lib/posted-on"
 import {
@@ -230,7 +223,8 @@ export function PurchaseOrderRegister({
       )
       .sort(compareOrders(sort))
   }, [orders, urlQuery, search.status, search.supplier, sort])
-  const filtered = Boolean(urlQuery.trim() || search.status || search.supplier)
+  // The status view is a tab, not a filter: Clear filters keeps it.
+  const filtered = Boolean(urlQuery.trim() || search.supplier)
   // Suppliers named on the loaded orders, for the Supplier filter.
   const suppliers = useMemo(() => {
     const byId = new Map<string, string>()
@@ -263,7 +257,7 @@ export function PurchaseOrderRegister({
 
   function clearFilters() {
     setText("")
-    onSearchChange({ q: undefined, status: undefined, supplier: undefined })
+    onSearchChange({ q: undefined, supplier: undefined })
   }
 
   const { hidden, toggle: toggleColumn } = columnsState
@@ -296,7 +290,11 @@ export function PurchaseOrderRegister({
 
   const table =
     rows.length === 0 ? (
-      <OrdersEmpty filtered={filtered} onClearFilters={clearFilters} />
+      <OrdersEmpty
+        view={view}
+        filtered={filtered}
+        onClearFilters={clearFilters}
+      />
     ) : (
       <RecordsTable
         density="register"
@@ -417,37 +415,61 @@ export function PurchaseOrderRegister({
   )
 }
 
+/** Each view's own empty words, so an empty tab never reads as a search miss. */
+const EMPTY_VIEW_WORDS: Record<
+  OrderRegisterView,
+  { title: string; description: string }
+> = {
+  all: {
+    title: "No purchase orders yet",
+    description: "Create a draft to plan an order from a supplier.",
+  },
+  draft: {
+    title: "No drafts",
+    description: "Orders still being prepared appear here.",
+  },
+  confirmed: {
+    title: "No open orders",
+    description: "Confirmed orders waiting for stock appear here.",
+  },
+  partial: {
+    title: "No partly received orders",
+    description: "Orders with some stock received appear here.",
+  },
+  received: {
+    title: "No received orders",
+    description: "Orders with all stock received appear here.",
+  },
+  cancelled: {
+    title: "No cancelled orders",
+    description: "Cancelled orders appear here.",
+  },
+}
+
 function OrdersEmpty({
+  view,
   filtered,
   onClearFilters,
 }: {
+  view: OrderRegisterView
   filtered: boolean
   onClearFilters: () => void
 }) {
+  const words = filtered
+    ? {
+        title: "No matching orders",
+        description: "Try another search or supplier.",
+      }
+    : EMPTY_VIEW_WORDS[view]
   // New purchase order stays the header's one primary action.
   return (
-    <Empty className="min-h-64" kind={filtered ? "no-results" : "nothing-yet"}>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={2}>
-          {filtered ? "No matching orders" : "No purchase orders yet"}
-        </EmptyTitle>
-        <EmptyDescription>
-          {filtered
-            ? "Try another search, view or supplier."
-            : "Create a draft to plan an order from a supplier."}
-        </EmptyDescription>
-      </EmptyHeader>
-      {filtered ? (
-        <EmptyContent>
-          <Button type="button" variant="outline" onClick={onClearFilters}>
-            Clear filters
-          </Button>
-        </EmptyContent>
-      ) : null}
-    </Empty>
+    <RegisterEmpty
+      icon={Task01Icon}
+      title={words.title}
+      description={words.description}
+      filtered={filtered}
+      onClearFilters={onClearFilters}
+    />
   )
 }
 

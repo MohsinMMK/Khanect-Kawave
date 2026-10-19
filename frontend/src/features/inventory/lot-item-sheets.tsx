@@ -22,6 +22,7 @@ import {
   RecordFieldSection,
   RecordSections,
 } from "@/components/record-profile"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -150,6 +151,13 @@ export function LotSettingsSheet({
     },
   })
   const ready = variantId !== "" && settings.isSuccess
+  // Unsaved when the switches or window differ from the item's saved settings.
+  const saved = ready ? settings.data : undefined
+  const dirty =
+    saved !== undefined &&
+    (draft.lotTracking !== saved.lot_tracking ||
+      draft.expiryTracking !== saved.expiry_tracking ||
+      draft.alertWindow.trim() !== String(saved.alert_window_days))
   function reset() {
     setVariantId("")
     setDraft(DEFAULT_SETTINGS)
@@ -173,6 +181,7 @@ export function LotSettingsSheet({
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
       footerDensity="band"
+      dirty={dirty}
       pending={save.isPending}
       form={{
         noValidate: true,
@@ -293,7 +302,12 @@ export function LotSettingsSheet({
           </RecordFieldSection>
         ) : null}
         {save.isError ? (
-          <FieldError>{errorMessage(save.error, "Could not save.")}</FieldError>
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>
+              {errorMessage(save.error, "Could not save.")}
+            </AlertDescription>
+          </Alert>
         ) : null}
       </RecordSections>
     </FormSheet>
@@ -609,9 +623,12 @@ export function LotAssignSheet({
           <FieldError>{errorMessage(choicesError)}</FieldError>
         ) : null}
         {assign.isError ? (
-          <FieldError>
-            {errorMessage(assign.error, "Could not assign the batch.")}
-          </FieldError>
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>
+              {errorMessage(assign.error, "Could not assign the batch.")}
+            </AlertDescription>
+          </Alert>
         ) : null}
       </RecordSections>
     </FormSheet>

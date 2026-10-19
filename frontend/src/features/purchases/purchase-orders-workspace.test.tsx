@@ -697,6 +697,15 @@ describe("PurchaseOrdersWorkspace", () => {
     )
     expect(await screen.findByText("No matching orders")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    // An empty view is not a search miss: it has its own words and no
+    // Clear filters.
+    await user.click(screen.getByRole("tab", { name: "Drafts" }))
+    expect(await screen.findByText("No drafts")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Clear filters" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "All orders" }))
+    await screen.findByRole("button", { name: "Show ORD-000001" })
 
     const sheet = await openOrder(user)
     expect(await within(sheet).findByText("PO-RECEIPT-1")).toBeInTheDocument()
@@ -716,7 +725,7 @@ describe("PurchaseOrdersWorkspace", () => {
       within(sheet).getByText("Purchase PO-RECEIPT-1 saved")
     ).toBeInTheDocument()
     expect(
-      within(sheet).getByRole("link", { name: "View purchase" })
+      within(sheet).getByRole("link", { name: "View purchase PO-RECEIPT-1" })
     ).toHaveAttribute("href", "/documents/document-1")
     await user.click(
       within(sheet).getByRole("button", { name: "More order actions" })
@@ -1082,9 +1091,7 @@ describe("PurchaseOrdersWorkspace", () => {
     expect(screen.getAllByText("QAR 20.00")).toHaveLength(2)
 
     await user.click(screen.getByRole("button", { name: "Save draft" }))
-    expect(
-      await screen.findByText("Could not save purchase order")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Not saved")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save draft" }))
     const sheet = await screen.findByRole("dialog", { name: "ORD-000001" })
     expect(await within(sheet).findByText("Draft")).toBeInTheDocument()
@@ -1099,6 +1106,16 @@ describe("PurchaseOrdersWorkspace", () => {
     )
     await user.click(
       await screen.findByRole("menuitem", { name: "Cancel order" })
+    )
+    // Cancelling asks first; nothing is sent until it is confirmed.
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Cancel order ORD-000001?",
+    })
+    expect(requests.some((request) => request.url.endsWith("/cancel"))).toBe(
+      false
+    )
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel order" })
     )
     expect(await within(sheet).findByText("Cancelled")).toBeInTheDocument()
 

@@ -170,7 +170,9 @@ export function RecordsTable<T extends { id: string }>({
       density={density}
       scrollHint={scrollHint}
       columnFit={columnFit}
-      pinStart={pinFirstColumn}
+      // Pinning needs the first column to lead; with a row link column in
+      // front nothing pins, so keep the phone edge fade instead.
+      pinStart={pinFirstColumn === true && !rowLink}
       className="min-w-full"
     >
       {caption ? <caption className="sr-only">{caption}</caption> : null}

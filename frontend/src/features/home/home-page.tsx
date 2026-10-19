@@ -14,6 +14,9 @@ import {
   Alert02Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
+  Calendar03Icon,
+  CashierIcon,
+  Coins01Icon,
   Home01Icon,
   Invoice01Icon,
   Money01Icon,
@@ -24,12 +27,20 @@ import {
   ShoppingCart01Icon,
   SmartPhone01Icon,
   Store01Icon,
+  TaxesIcon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { FormSheet } from "@/components/form-sheet"
-import { Button } from "@/components/ui/button"
+import { IconTile } from "@/components/icon-tile"
+import {
+  NotAdded,
+  RecordRow,
+  RecordSection,
+  RecordSections,
+} from "@/components/record-profile"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
   Popover,
@@ -53,7 +64,44 @@ import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import { formatQar } from "@/lib/money"
-import { utcToQatarWall } from "@/lib/qatar"
+import { formatQatar, utcToQatarWall } from "@/lib/qatar"
+import { formatBusinessDate } from "@/features/invoices/invoice-register"
+import { readinessTarget } from "@/features/settings/settings-model"
+
+/**
+ * A Things-to-do action. Server hrefs are in-app paths with a query string,
+ * so they go through the router; anything else stays a plain link.
+ */
+function AlertActionLink({ href, label }: { href: string; label: string }) {
+  const className = `${buttonVariants({ variant: "link", size: "text-link" })} self-start`
+  if (!href.startsWith("/") || href.startsWith("//")) {
+    return (
+      <a href={href} className={className}>
+        {label}
+      </a>
+    )
+  }
+  const target = readinessTarget(href)
+  return (
+    <Link
+      // Server hrefs are internal app paths; the route types are dynamic.
+      to={target.to as never}
+      search={target.search as never}
+      className={className}
+    >
+      {label}
+    </Link>
+  )
+}
+
+/** The small kind tile in an info drawer's record header. */
+function SheetTile({ icon }: { icon: typeof Store01Icon }) {
+  return (
+    <IconTile size="sm" className="size-8">
+      <HugeiconsIcon icon={icon} aria-hidden="true" className="size-5" />
+    </IconTile>
+  )
+}
 
 function TaskLink({
   title,
@@ -162,14 +210,9 @@ export function HomePage() {
   const partiesEmpty = parties.isSuccess && parties.data.length === 0
   // oxlint-disable-next-line react/purity -- Today's date label; a re-render that moves to a new day should show it.
   const today = new Date()
-  const dateLabel = new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "Asia/Qatar",
-  }).format(today)
   // Books matter on Home only when no open period covers today in Qatar.
   const todayDate = utcToQatarWall(today).slice(0, 10)
+  const dateLabel = formatBusinessDate(todayDate)
   const todayPeriod = periods.data?.find(
     (period) => period.starts_on <= todayDate && todayDate <= period.ends_on
   )
@@ -262,19 +305,14 @@ export function HomePage() {
     ? {
         label: t("home.period.checking"),
         shortLabel: t("home.action.wait"),
-        render: <button type="button" disabled />,
+        disabled: true,
       }
     : periods.isError
       ? {
           label: t("home.action.retryPeriod"),
           shortLabel: t("home.action.retry"),
-          render: (
-            <button
-              type="button"
-              disabled={periods.isFetching}
-              onClick={() => void periods.refetch()}
-            />
-          ),
+          pending: periods.isFetching,
+          onClick: () => void periods.refetch(),
         }
       : !todayPeriod && books && closedTodayPeriod
         ? {
@@ -282,7 +320,12 @@ export function HomePage() {
               name: closedTodayPeriod.name,
             }),
             shortLabel: t("home.action.openPeriodShort"),
-            render: <Link to="/accounting" search={{ task: undefined }} />,
+            render: (
+              <Link
+                to="/accounting"
+                search={{ view: "periods", period: closedTodayPeriod.id }}
+              />
+            ),
           }
         : !todayPeriod && books
           ? {
@@ -298,19 +341,14 @@ export function HomePage() {
               ? {
                   label: t("home.till.checking"),
                   shortLabel: t("home.action.wait"),
-                  render: <button type="button" disabled />,
+                  disabled: true,
                 }
               : cash.isError
                 ? {
                     label: t("home.action.retryTill"),
                     shortLabel: t("home.action.retry"),
-                    render: (
-                      <button
-                        type="button"
-                        disabled={cash.isFetching}
-                        onClick={() => void cash.refetch()}
-                      />
-                    ),
+                    pending: cash.isFetching,
+                    onClick: () => void cash.refetch(),
                   }
                 : openTill
                   ? {
@@ -337,7 +375,11 @@ export function HomePage() {
         title={t("nav.home")}
         titleIcon={Home01Icon}
         meta={
-          <time dir="ltr" className="text-sm text-muted-foreground">
+          <time
+            dir="ltr"
+            dateTime={todayDate}
+            className="text-sm text-muted-foreground"
+          >
             {dateLabel}
           </time>
         }
@@ -691,6 +733,13 @@ export function HomePage() {
         onOpenChange={setAlertsOpen}
         title={t("home.alerts.title")}
         description={t("home.alerts.description")}
+        descriptionFit="yield"
+        headerLayout="record"
+        titleLeading={<SheetTile icon={Alert02Icon} />}
+        size="profile"
+        contentSizing="fill"
+        mobileDrawerSize="tall"
+        mobileClosePlacement="header"
         footer={null}
       >
         {operationalAlerts.isPending ? (
@@ -702,33 +751,40 @@ export function HomePage() {
             <p>{t("home.alerts.loadFailed")}</p>
             <Button
               variant="outline"
+              className="self-start"
               onClick={() => void operationalAlerts.refetch()}
             >
               {t("home.tryAgain")}
             </Button>
           </div>
         ) : operationalAlerts.data.length ? (
-          <ul className="flex flex-col gap-4">
+          // Each alert is a task (server title, sentence and action), not a
+          // label and value, so it keeps the section shape without rows.
+          <RecordSections>
             {operationalAlerts.data.map((alert) => (
-              <li key={alert.id} className="flex flex-col gap-2">
+              <section
+                key={alert.id}
+                aria-labelledby={`home-alert-${alert.id}`}
+                className="flex min-w-0 flex-col gap-1 text-sm"
+              >
                 <div className="flex items-start justify-between gap-3">
-                  <SectionTitle level={3} size="sm">
+                  <SectionTitle
+                    id={`home-alert-${alert.id}`}
+                    level={3}
+                    size="sm"
+                  >
                     {alert.title}
                   </SectionTitle>
                   <Badge variant="outline">{alert.count}</Badge>
                 </div>
-                <p className="text-sm text-muted-foreground">
-                  {alert.description}
-                </p>
-                <a
+                <p className="text-foreground/70">{alert.description}</p>
+                <AlertActionLink
                   href={alert.action_href}
-                  className="inline-block text-sm font-medium underline underline-offset-4"
-                >
-                  {alert.action_label}
-                </a>
-              </li>
+                  label={alert.action_label}
+                />
+              </section>
             ))}
-          </ul>
+          </RecordSections>
         ) : (
           <p className="text-sm text-muted-foreground">
             {t("home.alerts.empty")}
@@ -740,46 +796,55 @@ export function HomePage() {
         open={detailsOpen}
         onOpenChange={setDetailsOpen}
         title={t("home.shopDetails")}
-        description={settings.data?.shop_name ?? "Khanect Kawave"}
+        description={settings.data?.shop_name || undefined}
+        descriptionFit="yield"
+        headerLayout="record"
+        titleLeading={<SheetTile icon={Store01Icon} />}
+        size="profile"
+        contentSizing="fill"
+        mobileDrawerSize="tall"
+        mobileClosePlacement="header"
         footer={null}
       >
-        <dl className="flex flex-col gap-6 text-sm">
-          <div>
-            <dt className="text-foreground/70">{t("home.accountingPeriod")}</dt>
-            <dd className="mt-2 font-medium">{periodLabel}</dd>
-          </div>
-          <div>
-            <dt className="text-foreground/70">{t("home.till")}</dt>
-            <dd className="mt-2 font-medium">{tillLabel}</dd>
-            {openTill ? (
-              <dd className="mt-1 text-foreground/70">
-                {t("home.details.tillOpened", {
-                  date: new Intl.DateTimeFormat("en-GB", {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                    timeZone: "Asia/Qatar",
-                  }).format(new Date(openTill.opened_at)),
-                })}
-              </dd>
-            ) : null}
-          </div>
-          <div>
-            <dt className="text-foreground/70">{t("home.details.currency")}</dt>
-            <dd className="mt-2 font-medium">
-              {settings.data?.base_currency ?? t("home.unavailable")}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-foreground/70">{t("home.details.tax")}</dt>
-            <dd className="mt-2">
-              <Badge variant="outline">
-                {settings.isPending
-                  ? t("home.details.checkingStatus")
-                  : (taxLabel ?? t("home.unavailable"))}
-              </Badge>
-            </dd>
-          </div>
-        </dl>
+        <RecordSections>
+          <RecordSection title={t("home.status.title")} oneLine>
+            <RecordRow icon={Calendar03Icon} label={t("home.accountingPeriod")}>
+              {periodLabel}
+            </RecordRow>
+            <RecordRow icon={CashierIcon} label={t("home.till")}>
+              <span className="flex min-w-0 flex-col">
+                <span>{tillLabel}</span>
+                {openTill ? (
+                  <span className="text-foreground/70">
+                    {t("home.details.tillOpened", {
+                      date: formatQatar(openTill.opened_at),
+                    })}
+                  </span>
+                ) : null}
+              </span>
+            </RecordRow>
+            <RecordRow icon={Coins01Icon} label={t("home.details.currency")}>
+              {settings.data?.base_currency ?? (
+                <NotAdded>
+                  {settings.isPending
+                    ? t("home.details.checkingStatus")
+                    : t("home.unavailable")}
+                </NotAdded>
+              )}
+            </RecordRow>
+            <RecordRow icon={TaxesIcon} label={t("home.details.tax")}>
+              {settings.isPending || !taxLabel ? (
+                <NotAdded>
+                  {settings.isPending
+                    ? t("home.details.checkingStatus")
+                    : t("home.unavailable")}
+                </NotAdded>
+              ) : (
+                <Badge variant="outline">{taxLabel}</Badge>
+              )}
+            </RecordRow>
+          </RecordSection>
+        </RecordSections>
       </FormSheet>
     </div>
   )

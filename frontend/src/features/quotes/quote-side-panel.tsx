@@ -156,7 +156,7 @@ export function QuoteSidePanel({
         headerLayout="record"
         descriptionFit="yield"
         titleLeading={
-          <IconTile size="sm">
+          <IconTile size="sm" className="size-8">
             <HugeiconsIcon icon={FileDollarIcon} aria-hidden="true" />
           </IconTile>
         }

@@ -14,9 +14,14 @@ import {
 
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
+import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"
-import { ErrorAlert, QueryGate } from "@/components/query-state"
+import {
+  ErrorAlert,
+  PermissionAlert,
+  QueryGate,
+} from "@/components/query-state"
 import {
   RecordFieldRow,
   RecordFieldSection,
@@ -38,23 +43,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs } from "@/components/ui/tabs"
 import { SectionTitle } from "@/components/workspace-heading"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { RegisterEmpty } from "@/features/money/register-parts"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import {
   approveStocktake,
@@ -211,12 +208,15 @@ function extraStockItems(session: StocktakeSession): ExtraStockItem[] {
 function CountCell({
   session,
   lineKey,
+  label,
   initial,
   disabled,
   onChange,
 }: {
   session: StocktakeSession
   lineKey: string
+  /** The item's name and code (and IMEI or serial), never record IDs. */
+  label: string
   initial: string
   disabled: boolean
   onChange: (key: string, value: string) => void
@@ -224,7 +224,7 @@ function CountCell({
   return (
     <Input
       key={`${session.id}~${session.version}~${lineKey}`}
-      aria-label={`Counted quantity for ${lineKey}`}
+      aria-label={`Counted quantity for ${label}`}
       defaultValue={initial}
       disabled={disabled}
       inputMode="decimal"
@@ -234,13 +234,11 @@ function CountCell({
   )
 }
 
-function CountAvatar() {
+function CountTile() {
   return (
-    <Avatar>
-      <AvatarFallback>
-        <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
-      </AvatarFallback>
-    </Avatar>
+    <IconTile size="sm" className="size-8">
+      <HugeiconsIcon icon={Task01Icon} aria-hidden="true" className="size-5" />
+    </IconTile>
   )
 }
 
@@ -405,6 +403,12 @@ export function StocktakesWorkspace({
       "No IMEI or serial number"
     )
   }
+
+  /** Names a count line for screen readers: item, item code and unit. */
+  const countLineLabel = (line: StocktakeLine) =>
+    `${lineItemName(line)} (${line.sku})${
+      line.device_id ? ` · ${deviceLabel(line.device_id)}` : ""
+    }`
 
   const invalidate = async (id?: string) => {
     await queryClient.invalidateQueries({ queryKey: keys.stocktakes })
@@ -846,18 +850,10 @@ export function StocktakesWorkspace({
 
   if (user?.role === "cashier") {
     return (
-      <Empty kind="read-only" className="min-h-64">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
-          </EmptyMedia>
-          <EmptyTitle>Stock counts are restricted</EmptyTitle>
-          <EmptyDescription>
-            Owner or accountant access is required. Cashiers have no stock count
-            access.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <div className="flex min-w-0 flex-col gap-6">
+        <WorkspaceToolbar title="Stock counts" titleIcon={Task01Icon} />
+        <PermissionAlert action="view or start stock counts" />
+      </div>
     )
   }
 
@@ -1050,7 +1046,7 @@ export function StocktakesWorkspace({
             onOpenChange={setCreateOpen}
             title="Start stock count"
             headerLayout="record"
-            titleLeading={<CountAvatar />}
+            titleLeading={<CountTile />}
             size="profile"
             contentSizing="fill"
             mobileDrawerSize="tall"
@@ -1107,9 +1103,10 @@ export function StocktakesWorkspace({
                 </RecordFieldRow>
               </RecordFieldSection>
               {formError ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {formError}
-                </p>
+                <Alert variant="destructive">
+                  <AlertTitle>Not saved</AlertTitle>
+                  <AlertDescription>{formError}</AlertDescription>
+                </Alert>
               ) : null}
             </RecordSections>
           </FormSheet>
@@ -1133,45 +1130,29 @@ export function StocktakesWorkspace({
               errorTitle="Could not load stock counts"
             >
               {rows.length === 0 ? (
-                <Empty
-                  kind={allRows.length > 0 ? "no-results" : "nothing-yet"}
-                  className="min-h-64"
-                >
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
-                    </EmptyMedia>
-                    <EmptyTitle>
-                      {allRows.length === 0
-                        ? "No stock counts yet"
-                        : filtered
-                          ? "No matching stock counts"
-                          : view === "open"
-                            ? "No open stock counts"
-                            : "No applied stock counts yet"}
-                    </EmptyTitle>
-                    <EmptyDescription>
-                      {allRows.length === 0
-                        ? "Start a stock count, then record what you count."
-                        : filtered
-                          ? "Try another note, location or status."
-                          : view === "open"
-                            ? "Drafts still being counted appear here."
-                            : "Counts the owner has applied appear here."}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                  {allRows.length > 0 && filtered ? (
-                    <EmptyContent>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={clearFilters}
-                      >
-                        Clear filters
-                      </Button>
-                    </EmptyContent>
-                  ) : null}
-                </Empty>
+                <RegisterEmpty
+                  icon={Task01Icon}
+                  title={
+                    allRows.length === 0
+                      ? "No stock counts yet"
+                      : filtered
+                        ? "No matching stock counts"
+                        : view === "open"
+                          ? "No open stock counts"
+                          : "No applied stock counts yet"
+                  }
+                  description={
+                    allRows.length === 0
+                      ? "Start a stock count, then record what you count."
+                      : filtered
+                        ? "Try another note, location or status."
+                        : view === "open"
+                          ? "Drafts still being counted appear here."
+                          : "Counts the owner has applied appear here."
+                  }
+                  filtered={allRows.length > 0 && filtered}
+                  onClearFilters={clearFilters}
+                />
               ) : (
                 <RecordsTable
                   density="register"
@@ -1214,7 +1195,7 @@ export function StocktakesWorkspace({
               session ? `Stock count at ${sessionLocation(session)}` : undefined
             }
             headerLayout="record"
-            titleLeading={<CountAvatar />}
+            titleLeading={<CountTile />}
             headerRow={session ? <StocktakeStatus session={session} /> : null}
             size="full"
             contentSizing="fill"
@@ -1389,6 +1370,7 @@ export function StocktakesWorkspace({
                               <CountCell
                                 session={session}
                                 lineKey={key}
+                                label={countLineLabel(row)}
                                 initial={
                                   counts[key] ?? row.counted_quantity ?? ""
                                 }

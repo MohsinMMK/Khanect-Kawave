@@ -548,4 +548,39 @@ describe("OperationalReportsWorkspace", () => {
     ).not.toBeInTheDocument()
     expect(screen.queryByText("QAR 12.50")).not.toBeInTheDocument()
   })
+
+  it("shows a first-use empty state, and Clear filters when filters hide every row", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("/api/inventory/locations"))
+          return json([MAIN_LOCATION])
+        return json({ ...report(null), rows: [] })
+      })
+    )
+    const user = userEvent.setup()
+    const router = renderWorkspace("/")
+
+    expect(
+      await screen.findByRole("heading", { name: "No sale lines yet" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Clear filters" })
+    ).not.toBeInTheDocument()
+
+    await router.navigate({
+      to: "/",
+      search: { location: "loc-main" } as never,
+    })
+    expect(
+      await screen.findByRole("heading", {
+        name: "Nothing matches these filters",
+      })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(
+      await screen.findByRole("heading", { name: "No sale lines yet" })
+    ).toBeInTheDocument()
+    expect(router.state.location.search).toEqual({})
+  })
 })

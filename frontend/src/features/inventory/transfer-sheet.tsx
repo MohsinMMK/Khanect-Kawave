@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Calendar03Icon,
@@ -10,6 +10,7 @@ import {
   PackageIcon,
 } from "@hugeicons/core-free-icons"
 import type { UseQueryResult } from "@tanstack/react-query"
+import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
@@ -31,6 +32,17 @@ import {
 import type { SheetLayoutChoice } from "@/components/record-sheet-model"
 import { SheetLayoutMenu } from "@/components/record-sheet-parts"
 import { RecordsTable } from "@/components/records-table"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -132,7 +144,10 @@ export function TransferSheet({
       <RecordPage
         label="Transfer"
         onBack={() => {
-          if (!locked) (onBack ?? onClose)()
+          // The shared Back cannot be disabled, so say why it waits.
+          if (locked)
+            toast.info("Wait for this transfer to save before going back.")
+          else (onBack ?? onClose)()
         }}
         headerActions={headerActions}
         aside={
@@ -193,7 +208,12 @@ export function TransferSheet({
           loaded ? (
             <RecordSections>
               {details}
-              {items}
+              <div className="flex min-w-0 flex-col gap-4">
+                <SectionTitle size="sm" level={3}>
+                  Items
+                </SectionTitle>
+                {items}
+              </div>
             </RecordSections>
           ) : null
         )}
@@ -254,7 +274,8 @@ export type TransferLossFields = {
 }
 
 /**
- * The transfer's lines with the quantity to move, then what can happen next:
+ * The transfer's lines with the quantity to move, then what can happen next
+ * (the sheet or full page names the section):
  * send or discard a draft, receive or send back the rest, and (owner only)
  * write off stock lost on the way.
  */
@@ -297,15 +318,13 @@ export function TransferItems({
   writingOff: boolean
   onWriteOff: () => void
 }) {
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   const settled =
     transfer.status === "received" ||
     transfer.status === "closed" ||
     transfer.status === "cancelled"
   return (
     <section aria-label="Items" className="flex min-w-0 flex-col gap-4">
-      <SectionTitle size="sm" level={3}>
-        Items
-      </SectionTitle>
       <div className="min-w-0 overflow-x-auto">
         <RecordsTable
           rows={transfer.lines}
@@ -377,14 +396,39 @@ export function TransferItems({
                   >
                     {sending ? "Sending" : "Send transfer"}
                   </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={onDiscard}
-                    disabled={discarding || locked}
+                  <AlertDialog
+                    open={confirmDiscard}
+                    onOpenChange={setConfirmDiscard}
                   >
-                    Discard draft
-                  </Button>
+                    <AlertDialogTrigger
+                      disabled={discarding || locked}
+                      render={<Button type="button" variant="outline" />}
+                    >
+                      Discard draft
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Discard this draft?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          No stock moves. The transfer stays in Done as
+                          discarded and can't be sent.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Keep draft</AlertDialogCancel>
+                        <AlertDialogAction
+                          type="button"
+                          variant="destructive"
+                          onClick={() => {
+                            setConfirmDiscard(false)
+                            onDiscard()
+                          }}
+                        >
+                          Discard draft
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
                 </>
               ) : (
                 <>

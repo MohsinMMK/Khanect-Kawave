@@ -20,18 +20,11 @@ import {
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
+import { registerFooter } from "@/components/records-table-notices"
 import { StatusDot, TextCell } from "@/components/register-cells"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
@@ -66,6 +59,7 @@ import {
   type OptionalDeviceColumn,
   type DevicesSearch,
 } from "./device-register-search"
+import { RegisterEmpty } from "@/features/money/register-parts"
 import { NewPurchaseSheet } from "@/features/purchases/purchase-new-sheet"
 
 import { catalogIdentity, type CatalogIdentity } from "./device-identity"
@@ -303,7 +297,8 @@ export function DevicesListPage({
   const sheetRow = search.device
     ? visibleDevices.find((device) => device.id === search.device)
     : undefined
-  const isFiltered = Boolean(normalizedIdentifier || status)
+  // The view is not a filter: an empty Sold view is simply empty.
+  const isFiltered = Boolean(normalizedIdentifier)
   const catalogIsPending =
     visibleDevices.length > 0 && (products.isPending || variants.isPending)
   const catalogUnavailable = Boolean(products.error || variants.error)
@@ -319,7 +314,6 @@ export function DevicesListPage({
 
   function clearFilters() {
     setIdentifier("")
-    onSearchChange({ status: undefined })
   }
 
   const { order, move: moveColumn } = columnOrder
@@ -486,37 +480,17 @@ export function DevicesListPage({
             recovery="Devices could not be loaded. Check the connection and try again."
           >
             {visibleDevices.length === 0 ? (
-              <Empty
-                className="min-h-64"
-                kind={isFiltered ? "no-results" : "nothing-yet"}
-              >
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyTitle>
-                    {isFiltered ? "No matching devices" : "No devices"}
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    {isFiltered
-                      ? "Try another exact IMEI or serial number, or status."
-                      : canReceive
-                        ? "Use Receive device to add devices to stock. Search an IMEI or serial number to find one device."
-                        : "Devices enter stock through Purchases. Search an IMEI or serial number to find one device."}
-                  </EmptyDescription>
-                </EmptyHeader>
-                {isFiltered ? (
-                  <EmptyContent>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={clearFilters}
-                    >
-                      Clear filters
-                    </Button>
-                  </EmptyContent>
-                ) : null}
-              </Empty>
+              <RegisterEmpty
+                icon={Package01Icon}
+                title={isFiltered ? "No matching devices" : "No devices"}
+                description={
+                  isFiltered
+                    ? "Try another exact IMEI or serial number."
+                    : undefined
+                }
+                filtered={isFiltered}
+                onClearFilters={clearFilters}
+              />
             ) : (
               <>
                 {catalogUnavailable ? (
@@ -537,7 +511,11 @@ export function DevicesListPage({
                   columnMenu={columnMenu}
                   columnFit
                   pinFirstColumn
-                  footer={`${total.toLocaleString("en")} loaded ${total === 1 ? "device" : "devices"}`}
+                  footer={registerFooter(
+                    total,
+                    { one: "device", many: "devices" },
+                    Boolean(devices.hasNextPage)
+                  )}
                 />
               </>
             )}

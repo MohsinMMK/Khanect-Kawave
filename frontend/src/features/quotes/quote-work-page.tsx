@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { useNavigate } from "@tanstack/react-router"
 
 import { useRecordRecent } from "@/components/nav-memory"
-import { ErrorAlert, LoadingBlock } from "@/components/query-state"
-import { buttonVariants } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { QueryGate } from "@/components/query-state"
+import { RecordPage } from "@/components/record-page"
+import { useRecordPageBack } from "@/components/record-page-model"
 import { fetchSalesWorkItem } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { QuoteEditorPage } from "./quote-editor-page"
@@ -14,6 +13,8 @@ import { QuotePage } from "./quote-page"
 /**
  * `/quotes/$workId`: loads the full saved record, then shows the editor for
  * a draft and the record's full page once issued, accepted or closed.
+ * While it loads, or when it cannot, the full page's frame shows with Back
+ * under a neutral label, since the kind is not known yet.
  */
 export function QuoteWorkPage({
   workId,
@@ -24,6 +25,10 @@ export function QuoteWorkPage({
   done?: "issued" | "accepted"
   onClearDone?: () => void
 }) {
+  const navigate = useNavigate()
+  const goBack = useRecordPageBack(() => {
+    void navigate({ to: "/quotes" })
+  })
   const work = useQuery({
     queryKey: keys.salesWorkItem(workId),
     queryFn: () => fetchSalesWorkItem(workId),
@@ -53,25 +58,19 @@ export function QuoteWorkPage({
       />
     )
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <WorkspaceToolbar title="Quote" titleProps={{ compact: true }} />
-      {work.isError ? (
-        <>
-          <ErrorAlert
-            error={work.error}
-            title="Could not open this quote"
-            onRetry={() => void work.refetch()}
-          />
-          <Link
-            to="/quotes"
-            className={cn(buttonVariants({ variant: "outline" }), "self-start")}
-          >
-            Back to quotes
-          </Link>
-        </>
-      ) : (
-        <LoadingBlock label="Loading quote" />
-      )}
-    </div>
+    // The kind (quote, sales order) is not known until the record loads.
+    <RecordPage label="Quote or order" onBack={goBack}>
+      <div className="px-4 py-6 sm:px-6">
+        <QueryGate
+          isPending={work.isPending}
+          error={work.error}
+          errorTitle="Could not open this quote"
+          onRetry={() => void work.refetch()}
+          isRetrying={work.isFetching}
+        >
+          {null}
+        </QueryGate>
+      </div>
+    </RecordPage>
   )
 }

@@ -281,7 +281,7 @@ export function InvoiceSidePanel({
       headerLayout="record"
       descriptionFit="yield"
       titleLeading={
-        <IconTile size="sm">
+        <IconTile size="sm" className="size-8">
           <HugeiconsIcon
             icon={
               docType === "sale_return" ? ArrowTurnBackwardIcon : Invoice01Icon

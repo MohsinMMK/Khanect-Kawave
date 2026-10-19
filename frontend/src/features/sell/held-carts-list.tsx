@@ -212,6 +212,7 @@ export function HeldCartsList({
       <LoadMoreRecords
         hasMore={Boolean(pages.hasNextPage)}
         pending={pages.isFetchingNextPage}
+        label="Load more held sales"
         onLoad={() => void pages.fetchNextPage()}
       />
       <AlertDialog

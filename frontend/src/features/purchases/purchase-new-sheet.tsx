@@ -1207,7 +1207,9 @@ export function NewPurchaseSheet({
           ) : null}
         </RecordFieldSection>
 
-        {mutation.error ? <ErrorAlert error={mutation.error} /> : null}
+        {mutation.error ? (
+          <ErrorAlert error={mutation.error} title="Not saved" />
+        ) : null}
       </RecordSections>
     </fieldset>
   )
@@ -1234,6 +1236,7 @@ export function NewPurchaseSheet({
         </IconTile>
       }
       size="profile"
+      contentSizing="fill"
       keepMounted
       mobileDrawerSize="tall"
       mobileClosePlacement="header"

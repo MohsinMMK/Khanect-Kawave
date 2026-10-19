@@ -29,17 +29,10 @@ import {
   type RegisterViewDefinition,
 } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { RegisterEmpty } from "@/features/money/register-parts"
 import { formatQatarPostedOn } from "@/lib/posted-on"
 import {
   useRegisterTabs,
@@ -73,50 +66,6 @@ function itemCount(document: DocumentListRow) {
     document.item_count ??
     document.lines?.filter((line) => line.line_kind !== "account").length
   )
-}
-
-function searchText(document: DocumentListRow, parties: Party[]) {
-  if (document.search_text) {
-    return [
-      document.doc_number,
-      partyName(document, parties),
-      document.search_text,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLocaleLowerCase()
-  }
-  const identities = (document.lines ?? []).flatMap((line) => {
-    const identity = line.identity
-    if (!identity) return []
-    return [
-      identity.product_name,
-      identity.variant_name,
-      identity.sku,
-      ...identity.imeis,
-      identity.serial,
-    ]
-  })
-  return [document.doc_number, partyName(document, parties), ...identities]
-    .filter(Boolean)
-    .join(" ")
-    .toLocaleLowerCase()
-}
-
-function dateMatches(
-  postedAt: string | null,
-  dateRange: PurchaseDateRange | undefined
-) {
-  if (!dateRange) return true
-  if (!postedAt) return false
-  const documentDay = qatarDay(postedAt)
-  const today = qatarDay(new Date().toISOString())
-  if (!documentDay || !today) return false
-  if (dateRange === "today") return documentDay === today
-  const days = dateRange === "last-7" ? 6 : 29
-  const earliest = new Date()
-  earliest.setUTCDate(earliest.getUTCDate() - days)
-  return documentDay >= qatarDay(earliest.toISOString()) && documentDay <= today
 }
 
 /* ------------------------------------------------------------------------ */
@@ -250,20 +199,20 @@ export function PurchaseBillRegister({
     onSearchChange({ q })
   )
 
-  // The server already filters and sorts; this keeps rows from a page
-  // fetched under the previous filters out while the new one loads.
-  const rows = useMemo(() => {
-    const term = urlQuery.trim().toLocaleLowerCase()
-    return bills.filter(
-      (bill) =>
-        (view === "returns"
-          ? bill.doc_type === "purchase_return"
-          : isPurchaseBill(bill.doc_type)) &&
-        (!term || searchText(bill, parties).includes(term)) &&
-        (!search.type || bill.doc_type === search.type) &&
-        dateMatches(bill.posted_at, search.date)
-    )
-  }, [bills, parties, search.date, search.type, urlQuery, view])
+  // The server already searches, filters by date and sorts; this only keeps
+  // rows from a page fetched under another view or type out while the new
+  // one loads.
+  const rows = useMemo(
+    () =>
+      bills.filter(
+        (bill) =>
+          (view === "returns"
+            ? bill.doc_type === "purchase_return"
+            : isPurchaseBill(bill.doc_type)) &&
+          (!search.type || bill.doc_type === search.type)
+      ),
+    [bills, search.type, view]
+  )
   const filtered = Boolean(urlQuery.trim() || search.type || search.date)
 
   const openRow = useCallback(
@@ -348,134 +297,132 @@ export function PurchaseBillRegister({
     : undefined
 
   return (
-    <>
-      <Tabs
-        value={view}
-        onValueChange={(value) => openView(value as PurchaseView)}
-      >
-        <WorkspaceToolbar
-          title="Purchases"
-          titleIcon={ShoppingBag01Icon}
-          viewRow
-          view={
-            <RegisterViewTabs
-              label="Purchase views"
-              views={PURCHASE_VIEWS}
-              tabs={tabs.tabs}
-              active={view}
-              onOpen={openView}
-              onAdd={tabs.add}
-              onRemove={tabs.remove}
-            />
-          }
-          search={{
-            id: "purchase-search",
-            label: "Search purchase, supplier, IMEI or serial",
-            placeholder: "Search purchase, supplier, product or IMEI",
-            shortPlaceholder: "Search",
-            value: text,
-            onValueChange: setText,
-          }}
-          actions={
-            <RegisterDisplayMenu<BillSortKey, OptionalBillColumn>
-              sortKey="date"
-              direction={direction}
-              options={BILL_SORT_OPTIONS}
-              onSortChange={(_key, next) => setSort(next)}
-              columns={OPTIONAL_BILL_COLUMNS}
-              hiddenColumns={hidden}
-              onToggleColumn={toggleColumn}
-            />
-          }
-          filters={{
-            appliedCount: (search.type ? 1 : 0) + (search.date ? 1 : 0),
-            onClear: () => onSearchChange({ type: undefined, date: undefined }),
-            children: (
-              <FieldGroup>
-                {view === "purchases" ? (
-                  <Field>
-                    <FieldLabel htmlFor="purchase-type-filter">
-                      Purchase type
-                    </FieldLabel>
-                    <AppSelect
-                      id="purchase-type-filter"
-                      placeholder="All types"
-                      clearLabel="All types"
-                      value={search.type ?? ""}
-                      onChange={(value) =>
-                        onSearchChange({
-                          type: PURCHASE_TYPES.find((type) => type === value),
-                        })
-                      }
-                      options={TYPE_OPTIONS}
-                    />
-                  </Field>
-                ) : null}
+    <Tabs
+      value={view}
+      onValueChange={(value) => openView(value as PurchaseView)}
+    >
+      <WorkspaceToolbar
+        title="Purchases"
+        titleIcon={ShoppingBag01Icon}
+        viewRow
+        view={
+          <RegisterViewTabs
+            label="Purchase views"
+            views={PURCHASE_VIEWS}
+            tabs={tabs.tabs}
+            active={view}
+            onOpen={openView}
+            onAdd={tabs.add}
+            onRemove={tabs.remove}
+          />
+        }
+        search={{
+          id: "purchase-search",
+          label: "Search purchase, supplier, IMEI or serial",
+          placeholder: "Search purchase, supplier, product or IMEI",
+          shortPlaceholder: "Search",
+          value: text,
+          onValueChange: setText,
+        }}
+        actions={
+          <RegisterDisplayMenu<BillSortKey, OptionalBillColumn>
+            sortKey="date"
+            direction={direction}
+            options={BILL_SORT_OPTIONS}
+            onSortChange={(_key, next) => setSort(next)}
+            columns={OPTIONAL_BILL_COLUMNS}
+            hiddenColumns={hidden}
+            onToggleColumn={toggleColumn}
+          />
+        }
+        filters={{
+          appliedCount: (search.type ? 1 : 0) + (search.date ? 1 : 0),
+          onClear: () => onSearchChange({ type: undefined, date: undefined }),
+          children: (
+            <FieldGroup>
+              {view === "purchases" ? (
                 <Field>
-                  <FieldLabel htmlFor="purchase-date-filter">
-                    Date (Qatar time)
+                  <FieldLabel htmlFor="purchase-type-filter">
+                    Purchase type
                   </FieldLabel>
                   <AppSelect
-                    id="purchase-date-filter"
-                    placeholder="All dates"
-                    clearLabel="All dates"
-                    value={search.date ?? ""}
+                    id="purchase-type-filter"
+                    placeholder="All types"
+                    clearLabel="All types"
+                    value={search.type ?? ""}
                     onChange={(value) =>
                       onSearchChange({
-                        date: PURCHASE_DATE_RANGES.find(
-                          (range) => range === value
-                        ),
+                        type: PURCHASE_TYPES.find((type) => type === value),
                       })
                     }
-                    options={DATE_OPTIONS}
+                    options={TYPE_OPTIONS}
                   />
                 </Field>
-              </FieldGroup>
-            ),
-          }}
-          chips={[
-            ...(typeLabel
-              ? [
-                  {
-                    key: "type",
-                    kind: "Type",
-                    label: typeLabel,
-                    clearLabel: "Clear type filter",
-                    onClear: () => onSearchChange({ type: undefined }),
-                  },
-                ]
-              : []),
-            ...(dateLabel
-              ? [
-                  {
-                    key: "date",
-                    kind: "Date",
-                    label: dateLabel,
-                    clearLabel: "Clear date filter",
-                    onClear: () => onSearchChange({ date: undefined }),
-                  },
-                ]
-              : []),
-          ]}
-          moreLabel="More purchase actions"
-          moreActions={[
-            {
-              label: "Download CSV",
-              disabled: rows.length === 0,
-              onSelect: exportCsv,
-            },
-            {
-              label: "Purchase orders",
-              render: <Link to="/purchase-orders" />,
-            },
-          ]}
-          primaryAction={
-            onNew
-              ? { label: "New purchase", shortLabel: "New", onClick: onNew }
-              : null
-          }
-        />
-      </Tabs>
+              ) : null}
+              <Field>
+                <FieldLabel htmlFor="purchase-date-filter">
+                  Date (Qatar time)
+                </FieldLabel>
+                <AppSelect
+                  id="purchase-date-filter"
+                  placeholder="All dates"
+                  clearLabel="All dates"
+                  value={search.date ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({
+                      date: PURCHASE_DATE_RANGES.find(
+                        (range) => range === value
+                      ),
+                    })
+                  }
+                  options={DATE_OPTIONS}
+                />
+              </Field>
+            </FieldGroup>
+          ),
+        }}
+        chips={[
+          ...(typeLabel
+            ? [
+                {
+                  key: "type",
+                  kind: "Type",
+                  label: typeLabel,
+                  clearLabel: "Clear type filter",
+                  onClear: () => onSearchChange({ type: undefined }),
+                },
+              ]
+            : []),
+          ...(dateLabel
+            ? [
+                {
+                  key: "date",
+                  kind: "Date",
+                  label: dateLabel,
+                  clearLabel: "Clear date filter",
+                  onClear: () => onSearchChange({ date: undefined }),
+                },
+              ]
+            : []),
+        ]}
+        moreLabel="More purchase actions"
+        moreActions={[
+          {
+            label: "Download CSV",
+            disabled: rows.length === 0,
+            onSelect: exportCsv,
+          },
+          {
+            label: "Purchase orders",
+            render: <Link to="/purchase-orders" />,
+          },
+        ]}
+        primaryAction={
+          onNew
+            ? { label: "New purchase", shortLabel: "New", onClick: onNew }
+            : null
+        }
+      />
       <section
         aria-label={view === "returns" ? "Returns" : "Purchases"}
         className="no-print flex min-w-0 flex-col gap-4 pt-4"
@@ -490,7 +437,7 @@ export function PurchaseBillRegister({
           {rows.length === 0 ? (
             <BillsEmpty
               view={view}
-              filtered={filtered || bills.length > 0}
+              filtered={filtered}
               onClearFilters={clearFilters}
             />
           ) : (
@@ -517,15 +464,21 @@ export function PurchaseBillRegister({
             onLoad={onLoadMore}
           />
           {loadMoreError ? (
-            <div className="flex justify-center">
-              <Button type="button" variant="outline" onClick={onLoadMore}>
-                Retry loading more
-              </Button>
-            </div>
+            <>
+              <div className="flex justify-center">
+                <Button type="button" variant="outline" onClick={onLoadMore}>
+                  Retry loading more
+                </Button>
+              </div>
+              <p role="alert" className="text-sm text-destructive">
+                More {noun}s could not be loaded. Use Retry loading more to
+                retry.
+              </p>
+            </>
           ) : null}
         </QueryGate>
       </section>
-    </>
+    </Tabs>
   )
 }
 
@@ -540,37 +493,27 @@ function BillsEmpty({
 }) {
   // New purchase stays the header's one primary action.
   return (
-    <Empty className="min-h-64" kind={filtered ? "no-results" : "nothing-yet"}>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <HugeiconsIcon
-            icon={view === "returns" ? DeliveryReturn01Icon : ShoppingBag01Icon}
-            aria-hidden="true"
-          />
-        </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={2}>
-          {filtered
-            ? "No matching purchases"
-            : view === "purchases"
-              ? "No purchases yet"
-              : "No returns yet"}
-        </EmptyTitle>
-        <EmptyDescription>
-          {filtered
-            ? "Try another purchase number, supplier, IMEI or serial number, type or date."
-            : view === "purchases"
-              ? "Your first purchase from a supplier or customer will appear here."
-              : "Start a return from a saved purchase."}
-        </EmptyDescription>
-      </EmptyHeader>
-      {filtered ? (
-        <EmptyContent>
-          <Button type="button" variant="outline" onClick={onClearFilters}>
-            Clear filters
-          </Button>
-        </EmptyContent>
-      ) : null}
-    </Empty>
+    <RegisterEmpty
+      icon={view === "returns" ? DeliveryReturn01Icon : ShoppingBag01Icon}
+      title={
+        filtered
+          ? view === "returns"
+            ? "No matching returns"
+            : "No matching purchases"
+          : view === "purchases"
+            ? "No purchases yet"
+            : "No returns yet"
+      }
+      description={
+        filtered
+          ? "Try another purchase number, supplier, IMEI or serial number, type or date."
+          : view === "purchases"
+            ? "Your first purchase from a supplier or customer will appear here."
+            : "Start a return from a saved purchase."
+      }
+      filtered={filtered}
+      onClearFilters={onClearFilters}
+    />
   )
 }
 

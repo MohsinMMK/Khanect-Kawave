@@ -1,6 +1,6 @@
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import {
   fireEvent,
   act,
@@ -17,6 +17,7 @@ import { AccountingWorkspace } from "./accounting-workspace"
 import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
 import { SessionWorkspaceBoundary } from "@/lib/session-workspace"
 import { keys } from "@/lib/query-keys"
+import type { AccountingSearch } from "./accounting-views"
 
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
@@ -51,18 +52,36 @@ const balance = {
   balance: "100.00",
 }
 
-function renderAccounting(newPeriodOpen = false) {
+/** The route's search params, kept in state as the router would. */
+function AccountingHarness({ initial = {} }: { initial?: AccountingSearch }) {
+  const [search, setSearch] = useState<AccountingSearch>(initial)
+  const patch = (next: Partial<AccountingSearch>) =>
+    setSearch((current) => ({ ...current, ...next }))
+  return (
+    <AccountingWorkspace
+      search={search}
+      onSearchChange={patch}
+      onSearchPush={patch}
+    />
+  )
+}
+
+function renderAccounting(initial: AccountingSearch = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   const view = render(
     <QueryClientProvider client={queryClient}>
       <SidebarProvider>
-        <AccountingWorkspace newPeriodOpen={newPeriodOpen} />
+        <AccountingHarness initial={initial} />
       </SidebarProvider>
     </QueryClientProvider>
   )
   return { ...view, queryClient }
+}
+
+function viewTab(name: string) {
+  return screen.getByRole("tab", { name, hidden: true })
 }
 
 function mockBooksApi(
@@ -172,7 +191,7 @@ function mockBooksApi(
 }
 
 describe("AccountingWorkspace", () => {
-  it("locks accounting Back during period creation and restores it after rejection", async () => {
+  it("locks the view tabs during period creation and frees them after rejection", async () => {
     let resolveCreate: ((response: Response) => void) | undefined
     const createResponse = new Promise<Response>((resolve) => {
       resolveCreate = resolve
@@ -183,38 +202,34 @@ describe("AccountingWorkspace", () => {
         : null
     )
     const user = userEvent.setup()
-    renderAccounting(true)
-    const nameInput = await screen.findByLabelText("Name")
+    renderAccounting({ task: "new-period" })
+    const sheet = await screen.findByRole("dialog", { name: "Open books" })
+    const nameInput = within(sheet).getByLabelText("Name")
     await waitFor(() => expect(nameInput).not.toHaveValue(""))
     await user.clear(nameInput)
     await user.type(nameInput, "February")
-    fireEvent.change(screen.getByLabelText("Starts"), {
+    fireEvent.change(within(sheet).getByLabelText("Starts"), {
       target: { value: "2026-02-01" },
     })
-    fireEvent.change(screen.getByLabelText("Ends"), {
+    fireEvent.change(within(sheet).getByLabelText("Ends"), {
       target: { value: "2026-02-28" },
     })
-    await user.click(screen.getByRole("button", { name: "Open the books" }))
-    const back = screen.getByRole("button", {
-      name: "Back to accounting actions",
-    })
-    expect(back).toBeDisabled()
-    expect(screen.getByLabelText("Name")).toBeDisabled()
-    await user.click(back)
-    expect(
-      screen.getByRole("heading", { name: "Open books" })
-    ).toBeInTheDocument()
+    await user.click(
+      within(sheet).getByRole("button", { name: "Open the books" })
+    )
+    expect(viewTab("Accounts")).toHaveAttribute("aria-disabled", "true")
+    expect(within(sheet).getByLabelText("Name")).toBeDisabled()
     if (!resolveCreate) throw new Error("Period response resolver missing")
     resolveCreate(
       json({ error: { code: "overlap", message: "Date range overlaps" } }, 409)
     )
-    expect(await screen.findByText("Date range overlaps")).toBeInTheDocument()
-    expect(screen.getByLabelText("Name")).toHaveValue("February")
-    await waitFor(() => expect(back).toBeEnabled())
-    await user.click(back)
     expect(
-      screen.getByRole("searchbox", { name: "Search accounting actions" })
+      await within(sheet).findByText("Date range overlaps")
     ).toBeInTheDocument()
+    expect(within(sheet).getByLabelText("Name")).toHaveValue("February")
+    await waitFor(() =>
+      expect(viewTab("Accounts")).not.toHaveAttribute("aria-disabled", "true")
+    )
   })
 
   it("loads only the selected report and switches statement canvases", async () => {
@@ -225,9 +240,6 @@ describe("AccountingWorkspace", () => {
     })
     const user = userEvent.setup()
     renderAccounting()
-    await userEvent.click(
-      screen.getByRole("button", { name: "Financial reports" })
-    )
 
     expect(
       await screen.findByText("Debits and credits match")
@@ -268,9 +280,6 @@ describe("AccountingWorkspace", () => {
       return null
     })
     renderAccounting()
-    await userEvent.click(
-      screen.getByRole("button", { name: "Financial reports" })
-    )
 
     expect(
       await screen.findByText("Report data is unavailable")
@@ -289,9 +298,6 @@ describe("AccountingWorkspace", () => {
     })
     const user = userEvent.setup()
     renderAccounting()
-    await userEvent.click(
-      screen.getByRole("button", { name: "Financial reports" })
-    )
 
     await user.click(await screen.findByLabelText("Report"))
     await user.click(
@@ -357,16 +363,17 @@ describe("AccountingWorkspace", () => {
     })
     const user = userEvent.setup()
     renderAccounting()
-    await user.click(
-      await screen.findByRole("button", { name: "Chart of accounts" })
-    )
+    await user.click(viewTab("Accounts"))
     expect(await screen.findByText("opex")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "New account" }))
-    expect(screen.getByText(/Use a unique purpose/i)).toBeInTheDocument()
-    await user.type(await screen.findByLabelText("Code"), "6110")
-    await user.type(screen.getByLabelText("Name"), "Utilities")
-    await user.type(screen.getByLabelText("Purpose"), "utilities")
-    await user.click(screen.getByRole("button", { name: "Create account" }))
+    const sheet = await screen.findByRole("dialog", { name: "New account" })
+    expect(within(sheet).getByText(/Use a unique purpose/i)).toBeInTheDocument()
+    await user.type(within(sheet).getByLabelText("Code"), "6110")
+    await user.type(within(sheet).getByLabelText("Name"), "Utilities")
+    await user.type(within(sheet).getByLabelText("Purpose"), "utilities")
+    await user.click(
+      within(sheet).getByRole("button", { name: "Create account" })
+    )
     await waitFor(() => expect(created).toHaveLength(1))
     expect(created[0]).toMatchObject({
       code: "6110",
@@ -455,9 +462,7 @@ describe("AccountingWorkspace", () => {
     const user = userEvent.setup()
     const { queryClient } = renderAccounting()
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
-    await user.click(
-      await screen.findByRole("button", { name: "Opening balances" })
-    )
+    await user.click(viewTab("Opening balances"))
     await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /January/ }))
     await user.click(screen.getByLabelText("Opening accessory"))
@@ -509,9 +514,7 @@ describe("AccountingWorkspace", () => {
       screen.getByText(/We couldn.t confirm this was saved/)
     ).toBeInTheDocument()
     // The attempt cannot be abandoned or edited while its outcome is unknown.
-    expect(
-      screen.getByRole("button", { name: "Back to accounting actions" })
-    ).toBeDisabled()
+    expect(viewTab("Reports")).toHaveAttribute("aria-disabled", "true")
     await user.click(retry)
     await waitFor(() => expect(openings).toHaveLength(2))
     expect(openings[1]).toEqual(openings[0])
@@ -532,9 +535,6 @@ describe("AccountingWorkspace", () => {
     })
     const user = userEvent.setup()
     renderAccounting()
-    await userEvent.click(
-      screen.getByRole("button", { name: "Financial reports" })
-    )
     await user.click(await screen.findByLabelText("Report"))
     await user.click(
       await screen.findByRole("option", { name: "General ledger" })
@@ -613,9 +613,7 @@ async function prepareJournal(
   user: ReturnType<typeof userEvent.setup>,
   amount = "100.01"
 ) {
-  await user.click(
-    await screen.findByRole("button", { name: "Manual journal" })
-  )
+  await user.click(await screen.findByRole("tab", { name: "Manual journal" }))
   await user.click(await screen.findByLabelText("Accounting period"))
   await user.click(await screen.findByRole("option", { name: /January/ }))
   for (const label of ["Account 1", "Account 2"]) {
@@ -639,9 +637,7 @@ async function prepareJournal(
 
 function expectJournalLocked() {
   expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-  expect(
-    screen.getByRole("button", { name: "Back to accounting actions" })
-  ).toBeDisabled()
+  expect(viewTab("Reports")).toHaveAttribute("aria-disabled", "true")
   expect(screen.getByRole("heading", { name: "Review journal" })).toBeVisible()
   expect(screen.queryByLabelText("Debit 1")).not.toBeInTheDocument()
 }
@@ -656,7 +652,7 @@ function JournalSessionObserver({
   useEffect(() => onObserve(client), [client, onObserve])
   return (
     <SidebarProvider>
-      <AccountingWorkspace />
+      <AccountingHarness />
     </SidebarProvider>
   )
 }
@@ -764,9 +760,7 @@ describe("Manual journal retained command recovery", () => {
     await prepareJournal(user)
     const post = screen.getByRole("button", { name: "Post journal" })
     const stepBack = screen.getByRole("button", { name: "Back" })
-    const rootBack = screen.getByRole("button", {
-      name: "Back to accounting actions",
-    })
+    const rootBack = viewTab("Reports")
     act(() => {
       post.click()
       stepBack.click()
@@ -815,9 +809,7 @@ describe("Manual journal retained command recovery", () => {
     expectJournalLocked()
     expect(screen.getByText("Kept journal")).toBeVisible()
     await user.click(screen.getByRole("button", { name: "Back" }))
-    await user.click(
-      screen.getByRole("button", { name: "Back to accounting actions" })
-    )
+    await user.click(viewTab("Reports"))
     expectJournalLocked()
     const retry = screen.getByRole("button", { name: "Try again" })
     act(() => {
@@ -904,9 +896,7 @@ describe("Manual journal retained command recovery", () => {
     expect(
       screen.getByText(new RegExp("Journal rejected by server"))
     ).toBeVisible()
-    expect(
-      screen.getByRole("button", { name: "Back to accounting actions" })
-    ).toBeEnabled()
+    expect(viewTab("Reports")).not.toHaveAttribute("aria-disabled", "true")
     await user.click(screen.getByRole("button", { name: "Back" }))
     expect(screen.getByLabelText("Memo")).toHaveValue("Kept journal")
     fireEvent.change(screen.getByLabelText("Memo"), {
@@ -1042,9 +1032,7 @@ describe("Manual journal retained command recovery", () => {
       await waitFor(() => expect(ledger.posts).toHaveLength(1))
       act(() => sessionRuntime.adopt(ownerB, true))
       expect(
-        await screen.findByRole("searchbox", {
-          name: "Search accounting actions",
-        })
+        await screen.findByRole("tab", { name: "Reports", selected: true })
       ).toBeVisible()
       await prepareJournal(user, "22.02")
       await user.click(screen.getByRole("button", { name: "Post journal" }))
@@ -1076,9 +1064,7 @@ describe("Manual journal retained command recovery", () => {
               .map((query) => query.state.data)
           )
         ).not.toContain("retired-a-journal")
-      await user.click(
-        screen.getByRole("button", { name: "Back to accounting actions" })
-      )
+      await user.click(viewTab("Reports"))
       expectJournalLocked()
       await act(async () =>
         ledger.gates[1].resolve(

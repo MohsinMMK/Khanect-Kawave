@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { Money03Icon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { toast } from "sonner"
@@ -6,7 +8,9 @@ import { toast } from "sonner"
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
+import { IconTile } from "@/components/icon-tile"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -228,27 +232,56 @@ export function CatalogPricingSheet({
 
   const pending =
     savePricing.isPending || addGroup.isPending || editGroup.isPending
+  // The price group fields have their own buttons: Enter in them must not
+  // save the item's pricing through the sheet's form.
+  function keepEnterInGroups(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Enter" && event.target instanceof HTMLInputElement)
+      event.preventDefault()
+  }
 
   return (
     <FormSheet
       open={open}
       onOpenChange={onOpenChange}
       title="Pricing"
-      description="Save a base price and optional group prices. Customer group price first, then default group price, then base price."
+      headerLayout="record"
+      titleLeading={
+        <IconTile size="sm" className="size-8">
+          <HugeiconsIcon
+            icon={Money03Icon}
+            aria-hidden="true"
+            className="size-5"
+          />
+        </IconTile>
+      }
       size="lg"
+      mobileDrawerSize="tall"
+      mobileClosePlacement="header"
+      footerDensity="band"
       dirty={dirty}
       pending={pending}
+      form={{
+        noValidate: true,
+        onSubmit: (event) => {
+          event.preventDefault()
+          if (!selected || itemPricing.isPending || pending) return
+          savePricing.mutate()
+        },
+      }}
       footer={
         <Button
-          type="button"
+          type="submit"
           disabled={!selected || itemPricing.isPending || pending}
-          onClick={() => savePricing.mutate()}
         >
           Save item pricing
         </Button>
       }
     >
       <div className="flex flex-col gap-6">
+        <p className="text-sm text-muted-foreground">
+          Save a base price and optional group prices. Customer group price
+          first, then default group price, then base price.
+        </p>
         <FieldGroup>
           <Field>
             <FieldLabel htmlFor="pricing-item">Catalog item</FieldLabel>
@@ -339,7 +372,7 @@ export function CatalogPricingSheet({
           </FieldGroup>
         ) : null}
 
-        <div className="border-t pt-6">
+        <div className="border-t pt-6" onKeyDown={keepEnterInGroups}>
           <FieldSet>
             <FieldLegend>Add price group</FieldLegend>
             <FieldDescription>
@@ -383,7 +416,7 @@ export function CatalogPricingSheet({
         </div>
 
         {(priceGroups.data ?? []).length ? (
-          <div className="border-t pt-6">
+          <div className="border-t pt-6" onKeyDown={keepEnterInGroups}>
             <FieldSet>
               <FieldLegend>Edit price group</FieldLegend>
               <FieldDescription>
@@ -469,9 +502,10 @@ export function CatalogPricingSheet({
         ) : null}
 
         {formError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {formError}
-          </p>
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>{formError}</AlertDescription>
+          </Alert>
         ) : null}
       </div>
     </FormSheet>

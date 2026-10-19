@@ -1,17 +1,10 @@
-import {
-  useId,
-  useState,
-  type FormEvent,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react"
+import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Add01Icon,
   Award01Icon,
   BarCode01Icon,
   BarCode02Icon,
-  Cancel01Icon,
   CheckmarkCircle02Icon,
   Copy01Icon,
   DeliveryBox01Icon,
@@ -24,20 +17,17 @@ import {
   Note01Icon,
   Package01Icon,
   PackageReceiveIcon,
-  PencilEdit02Icon,
   PrinterIcon,
   RulerIcon,
   SmartPhone01Icon,
   Store01Icon,
   Tag01Icon,
   TextIcon,
-  Tick02Icon,
 } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
-import { toast } from "sonner"
+import { HugeiconsIcon } from "@hugeicons/react"
 
 import { FormSheet } from "@/components/form-sheet"
-import { errorMessage } from "@/components/form-utils"
+import { InlineField } from "@/components/inline-field"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import {
@@ -71,9 +61,6 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
-import { FieldError } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   brandLogoUrl,
@@ -87,7 +74,6 @@ import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
 import type { Product, Variant, VariantImage } from "@/lib/types"
-import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { type AddItemRequest, type SavedItem } from "./add-item-model"
 import { useAddItem } from "./use-add-item"
@@ -822,12 +808,12 @@ function ItemDetails({
   return (
     <RecordSections>
       <RecordSection title="Item">
-        <CatalogInlineField
+        <InlineField
           icon={TextIcon}
           label="Name"
           value={variant.name}
           addLabel="Add name"
-          maxLength={200}
+          editor={{ kind: "text", maxLength: 200 }}
           canEdit={canWrite}
           validate={(value) =>
             value.trim() ? undefined : "Enter the item name."
@@ -866,26 +852,26 @@ function ItemDetails({
         </RecordRow>
       </RecordSection>
       <RecordSection title="Codes and tracking">
-        <CatalogInlineField
+        <InlineField
           icon={BarCode02Icon}
           label="Item code"
           value={variant.sku}
           addLabel="Add item code"
-          maxLength={200}
-          ltr
+          editor={{ kind: "text", maxLength: 200 }}
+          display={<bdi dir="ltr">{variant.sku}</bdi>}
           canEdit={canWrite}
           validate={(value) =>
             value.trim() ? undefined : "Enter an item code."
           }
           onSave={(value) => save({ sku: value.trim() })}
         />
-        <CatalogInlineField
+        <InlineField
           icon={BarCode01Icon}
           label="Barcode"
           value={variant.barcode ?? ""}
           addLabel="Add barcode"
-          maxLength={80}
-          ltr
+          editor={{ kind: "text", maxLength: 80 }}
+          display={<bdi dir="ltr">{variant.barcode}</bdi>}
           canEdit={canWrite}
           validate={(value) => barcodeProblem(value.trim())}
           onSave={(value) => save({ barcode: value.trim() || null })}
@@ -1083,171 +1069,5 @@ function ItemSuppliers({
         </RecordRow>
       ))}
     </RecordSection>
-  )
-}
-
-/**
- * An item detail that turns into its field with one click, as on the
- * customer profile: Save (or Enter) keeps it, Cancel (or Escape) puts the
- * value back. Without edit rights it is plain text.
- */
-export function CatalogInlineField({
-  icon,
-  label,
-  value,
-  addLabel,
-  maxLength,
-  ltr = false,
-  canEdit,
-  validate,
-  onSave,
-}: {
-  icon: IconSvgElement
-  label: string
-  value: string
-  addLabel: string
-  maxLength?: number
-  /** Codes read left to right whatever the page direction. */
-  ltr?: boolean
-  canEdit: boolean
-  validate?: (value: string) => string | undefined
-  onSave: (value: string) => Promise<unknown>
-}) {
-  const labelId = useId()
-  const errorId = useId()
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(value)
-  const [problem, setProblem] = useState<string | null>(null)
-  const save = useMutation({
-    mutationFn: (next: string) => onSave(next),
-    onSuccess: () => {
-      setEditing(false)
-      toast.success(`${label} saved.`)
-    },
-  })
-
-  function start() {
-    setDraft(value)
-    setProblem(null)
-    save.reset()
-    setEditing(true)
-  }
-
-  function cancel() {
-    setEditing(false)
-    setProblem(null)
-    save.reset()
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (save.isPending) return
-    if (draft.trim() === value.trim()) {
-      cancel()
-      return
-    }
-    const issue = validate?.(draft)
-    if (issue) {
-      setProblem(issue)
-      return
-    }
-    setProblem(null)
-    save.mutate(draft)
-  }
-
-  // Escape leaves the field without closing the sheet around it.
-  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.key !== "Escape") return
-    event.preventDefault()
-    event.stopPropagation()
-    cancel()
-  }
-
-  const failure = problem ?? (save.error ? errorMessage(save.error) : null)
-  const blank = !value.trim()
-
-  if (editing)
-    return (
-      <div className="grid min-h-11 grid-cols-1 gap-1 py-1 @sm:grid-cols-[minmax(0,7rem)_minmax(0,1fr)] @sm:gap-3">
-        <dt
-          id={labelId}
-          className="flex min-w-0 items-center gap-2 text-foreground/70 @sm:h-9"
-        >
-          <HugeiconsIcon icon={icon} aria-hidden="true" className="shrink-0" />
-          <span className="truncate">{label}</span>
-        </dt>
-        <dd className="min-w-0">
-          <form className="flex min-w-0 items-start gap-1" onSubmit={submit}>
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <Input
-                aria-labelledby={labelId}
-                aria-invalid={failure ? true : undefined}
-                aria-describedby={failure ? errorId : undefined}
-                disabled={save.isPending}
-                autoFocus
-                onKeyDown={onKeyDown}
-                dir={ltr ? "ltr" : "auto"}
-                spellCheck={ltr ? false : undefined}
-                value={draft}
-                maxLength={maxLength}
-                onChange={(event) => setDraft(event.target.value)}
-              />
-              {failure ? <FieldError id={errorId}>{failure}</FieldError> : null}
-            </div>
-            <Button
-              type="submit"
-              variant="ghost"
-              size="icon"
-              aria-label={
-                save.isPending ? "Saving" : `Save ${label.toLowerCase()}`
-              }
-              disabled={save.isPending}
-            >
-              {save.isPending ? (
-                <Spinner aria-hidden="true" />
-              ) : (
-                <HugeiconsIcon icon={Tick02Icon} aria-hidden="true" />
-              )}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Cancel"
-              disabled={save.isPending}
-              onClick={cancel}
-            >
-              <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
-            </Button>
-          </form>
-        </dd>
-      </div>
-    )
-
-  const shown = blank ? null : ltr ? <bdi dir="ltr">{value}</bdi> : value
-  return (
-    <RecordRow icon={icon} label={label}>
-      {canEdit ? (
-        <Button
-          type="button"
-          variant="inline-edit-start"
-          size="inline-edit-start"
-          aria-label={blank ? addLabel : `Edit ${label.toLowerCase()}`}
-          onClick={start}
-        >
-          <span className={blank ? "min-w-0 text-muted-foreground" : "min-w-0"}>
-            {shown ?? addLabel}
-          </span>
-          <HugeiconsIcon
-            icon={PencilEdit02Icon}
-            aria-hidden="true"
-            data-icon="inline-end"
-            className="text-muted-foreground"
-          />
-        </Button>
-      ) : (
-        (shown ?? <NotAdded />)
-      )}
-    </RecordRow>
   )
 }

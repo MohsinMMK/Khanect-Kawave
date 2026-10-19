@@ -36,7 +36,7 @@ import {
   SheetLayoutMenu,
   SheetMoreMenu,
 } from "@/components/record-sheet-parts"
-import { RecordPageTabs } from "@/components/record-page"
+import { RecordPageTabs, StaleRecordAlert } from "@/components/record-page"
 import { useOpenRecordPage } from "@/components/record-page-model"
 import {
   ACTION_PICKER_WORDS,
@@ -249,13 +249,19 @@ export function PurchaseBillSheet({
             errorTitle="Could not load this purchase"
           >
             {bill ? (
-              <PurchaseSections
-                key={bill.id}
-                bill={bill}
-                party={party ?? ""}
-                layout="sheet"
-                onOpenBill={onOpenBill}
-              />
+              <div className="flex min-w-0 flex-col gap-4">
+                <StaleRecordAlert
+                  query={detail}
+                  noun={isReturn ? "return" : "purchase"}
+                />
+                <PurchaseSections
+                  key={bill.id}
+                  bill={bill}
+                  party={party ?? ""}
+                  layout="sheet"
+                  onOpenBill={onOpenBill}
+                />
+              </div>
             ) : null}
           </QueryGate>
         ) : null}

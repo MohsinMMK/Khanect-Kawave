@@ -172,7 +172,7 @@ export function ExpenseSheet({
           view ? (
             <RecordPageSection icon={Wallet01Icon} label="Payment">
               <RecordSections>
-                <ExpensePayment row={view} />
+                <ExpensePayment row={view} headed={false} />
               </RecordSections>
             </RecordPageSection>
           ) : undefined
@@ -220,7 +220,7 @@ export function ExpenseSheet({
           />
         </IconTile>
       }
-      description={view?.category_name ?? "Expense"}
+      description={view ? (view.category_name ?? "Expense") : undefined}
       headerRow={chips(false)}
       size="profile"
       contentSizing="fill"
@@ -268,10 +268,20 @@ function ExpenseSummary({ row }: { row: ExpenseRegisterRow }) {
   )
 }
 
-/** The account the expense was booked to and how it was paid. */
-function ExpensePayment({ row }: { row: ExpenseRegisterRow }) {
-  return (
-    <RecordSection title="Payment">
+/**
+ * The account the expense was booked to and how it was paid. The full
+ * page's "Payment" tab already names it, so there the rows go without their
+ * own heading.
+ */
+function ExpensePayment({
+  row,
+  headed = true,
+}: {
+  row: ExpenseRegisterRow
+  headed?: boolean
+}) {
+  const rows = (
+    <>
       <RecordRow icon={BookOpen01Icon} label="Account">
         {accountText(row) || <NotAdded>Unavailable</NotAdded>}
       </RecordRow>
@@ -282,6 +292,11 @@ function ExpensePayment({ row }: { row: ExpenseRegisterRow }) {
           <NotAdded>Nothing paid</NotAdded>
         )}
       </RecordRow>
-    </RecordSection>
+    </>
+  )
+  return headed ? (
+    <RecordSection title="Payment">{rows}</RecordSection>
+  ) : (
+    <dl className="@container text-sm">{rows}</dl>
   )
 }

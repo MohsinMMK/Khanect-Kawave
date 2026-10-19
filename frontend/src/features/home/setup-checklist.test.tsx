@@ -236,7 +236,7 @@ describe("SetupChecklist", () => {
     await userEvent.setup().click(stock)
     expect(await screen.findByText("Accounting page")).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/accounting")
-    expect(router.state.location.search).toEqual({})
+    expect(router.state.location.search).toEqual({ view: "opening" })
   })
 
   it("hides the card from a cashier and an accountant and does not request readiness", async () => {

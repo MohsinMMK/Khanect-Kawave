@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { Package01Icon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -20,6 +21,7 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
+import { RegisterEmpty } from "@/features/money/register-parts"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import {
   fetchCatalogCategories,
@@ -84,7 +86,7 @@ import {
 } from "./catalog-register-model"
 import type { CatalogFilters, CatalogRecords } from "./catalog-search"
 import { CatalogToolbar } from "./catalog-toolbar"
-import type { CatalogTab } from "./catalog-views"
+import { CATALOG_VIEWS, type CatalogTab } from "./catalog-views"
 import { variantWrite } from "./catalog-utils"
 import {
   CatalogItemSheet,
@@ -689,12 +691,41 @@ export function CatalogWorkspace({
     services: serviceLayout.display,
   }
 
-  function emptyAction() {
-    return query ? (
-      <Button type="button" variant="outline" onClick={clearSearch}>
-        Clear search
-      </Button>
-    ) : undefined
+  // Search and every filter on the view narrow the register; Clear filters
+  // puts all of them back.
+  const narrowed =
+    Boolean(query) ||
+    statusFilter !== "" ||
+    (filtersProducts && (brandFilter.length > 0 || categoryFilter !== ""))
+  function clearFilters() {
+    setSearch("")
+    changeFilters({
+      q: undefined,
+      brands: undefined,
+      category: undefined,
+      status: undefined,
+    })
+  }
+  /** The view's empty state: first use (title only) or no matches. */
+  function registerEmpty(
+    tab: CatalogTab,
+    total: number,
+    titles: { none: string; noMatch: string },
+    tryAnother: string
+  ) {
+    const filtered = narrowed && total > 0
+    return (
+      <RegisterEmpty
+        icon={
+          CATALOG_VIEWS.find((view) => view.value === tab)?.icon ??
+          Package01Icon
+        }
+        title={filtered ? titles.noMatch : titles.none}
+        description={filtered ? tryAnother : undefined}
+        filtered={filtered}
+        onClearFilters={clearFilters}
+      />
+    )
   }
 
   const catalogLoading = products.isPending || variants.isPending
@@ -915,38 +946,31 @@ export function CatalogWorkspace({
               errorTitle="Could not load catalog"
               recovery="We couldn’t load products and items. Try again to continue."
             >
-              <RecordsTable
-                density="register"
-                dividers={false}
-                columnFit
-                pinFirstColumn
-                caption="Products"
-                rows={productRows}
-                columns={pick(productLayout.shownIds, productCols)}
-                sort={productLayout.sort}
-                columnMenu={productLayout.columnMenu}
-                selectedRowId={records.product}
-                onRowClick={(row) => openProduct(row.id)}
-                footer={totalLabel("products", productRows.length)}
-                emptyKind={
-                  productList.length
-                    ? "no-results"
-                    : canWrite
-                      ? "nothing-yet"
-                      : "read-only"
-                }
-                emptyTitle={
-                  productList.length
-                    ? "No matching products"
-                    : "No products yet"
-                }
-                emptyDescription={
-                  productList.length
-                    ? "Try another product, brand, item code or filter."
-                    : ""
-                }
-                emptyAction={emptyAction()}
-              />
+              {productRows.length === 0 ? (
+                registerEmpty(
+                  "products",
+                  productList.length,
+                  { none: "No products yet", noMatch: "No matching products" },
+                  "Try another product, brand, item code or filter."
+                )
+              ) : (
+                <RecordsTable
+                  density="register"
+                  dividers={false}
+                  columnFit
+                  pinFirstColumn
+                  caption="Products"
+                  rows={productRows}
+                  columns={pick(productLayout.shownIds, productCols)}
+                  sort={productLayout.sort}
+                  columnMenu={productLayout.columnMenu}
+                  selectedRowId={records.product}
+                  onRowClick={(row) => openProduct(row.id)}
+                  footer={totalLabel("products", productRows.length)}
+                  emptyTitle="No products yet"
+                  emptyDescription=""
+                />
+              )}
             </QueryGate>
             {canWrite ? null : <PermissionAlert action="write catalog" />}
           </section>
@@ -968,34 +992,31 @@ export function CatalogWorkspace({
               errorTitle="Could not load brands"
               recovery="We couldn’t load brands and their products. Try again to continue."
             >
-              <RecordsTable
-                density="register"
-                dividers={false}
-                columnFit
-                pinFirstColumn
-                caption="Brands"
-                rows={brandRows}
-                columns={pick(brandLayout.shownIds, brandCols)}
-                sort={brandLayout.sort}
-                columnMenu={brandLayout.columnMenu}
-                selectedRowId={brandSheetId}
-                onRowClick={(row) => openBrand(row.id)}
-                footer={totalLabel("brands", brandRows.length)}
-                emptyKind={
-                  (brands.data ?? []).length ? "no-results" : "nothing-yet"
-                }
-                emptyTitle={
-                  (brands.data ?? []).length
-                    ? "No matching brands"
-                    : "No brands yet"
-                }
-                emptyDescription={
-                  (brands.data ?? []).length
-                    ? "Try another brand name or status."
-                    : ""
-                }
-                emptyAction={emptyAction()}
-              />
+              {brandRows.length === 0 ? (
+                registerEmpty(
+                  "brands",
+                  (brands.data ?? []).length,
+                  { none: "No brands yet", noMatch: "No matching brands" },
+                  "Try another brand name or status."
+                )
+              ) : (
+                <RecordsTable
+                  density="register"
+                  dividers={false}
+                  columnFit
+                  pinFirstColumn
+                  caption="Brands"
+                  rows={brandRows}
+                  columns={pick(brandLayout.shownIds, brandCols)}
+                  sort={brandLayout.sort}
+                  columnMenu={brandLayout.columnMenu}
+                  selectedRowId={brandSheetId}
+                  onRowClick={(row) => openBrand(row.id)}
+                  footer={totalLabel("brands", brandRows.length)}
+                  emptyTitle="No brands yet"
+                  emptyDescription=""
+                />
+              )}
             </QueryGate>
           </section>
         </TabsContent>
@@ -1016,34 +1037,34 @@ export function CatalogWorkspace({
               errorTitle="Could not load categories"
               recovery="We couldn’t load categories. Try again to continue."
             >
-              <RecordsTable
-                density="register"
-                dividers={false}
-                columnFit
-                pinFirstColumn
-                caption="Categories"
-                rows={categoryRows}
-                selectedRowId={addedCategoryId}
-                columns={pick(categoryLayout.shownIds, categoryCols)}
-                sort={categoryLayout.sort}
-                columnMenu={categoryLayout.columnMenu}
-                onRowClick={(row) => showCategoryProducts(row.id)}
-                footer={totalLabel("categories", categoryRows.length)}
-                emptyKind={
-                  (categories.data ?? []).length ? "no-results" : "nothing-yet"
-                }
-                emptyTitle={
-                  (categories.data ?? []).length
-                    ? "No matching categories"
-                    : "No categories yet"
-                }
-                emptyDescription={
-                  (categories.data ?? []).length
-                    ? "Try another category name or status."
-                    : ""
-                }
-                emptyAction={emptyAction()}
-              />
+              {categoryRows.length === 0 ? (
+                registerEmpty(
+                  "categories",
+                  (categories.data ?? []).length,
+                  {
+                    none: "No categories yet",
+                    noMatch: "No matching categories",
+                  },
+                  "Try another category name or status."
+                )
+              ) : (
+                <RecordsTable
+                  density="register"
+                  dividers={false}
+                  columnFit
+                  pinFirstColumn
+                  caption="Categories"
+                  rows={categoryRows}
+                  selectedRowId={addedCategoryId}
+                  columns={pick(categoryLayout.shownIds, categoryCols)}
+                  sort={categoryLayout.sort}
+                  columnMenu={categoryLayout.columnMenu}
+                  onRowClick={(row) => showCategoryProducts(row.id)}
+                  footer={totalLabel("categories", categoryRows.length)}
+                  emptyTitle="No categories yet"
+                  emptyDescription=""
+                />
+              )}
             </QueryGate>
           </section>
         </TabsContent>
@@ -1063,30 +1084,31 @@ export function CatalogWorkspace({
               errorTitle="Could not load items"
               recovery="We couldn’t load items and their products. Try again to continue."
             >
-              <RecordsTable
-                density="register"
-                dividers={false}
-                columnFit
-                pinFirstColumn
-                caption="Items"
-                rows={itemRows}
-                columns={pick(itemLayout.shownIds, itemCols)}
-                sort={itemLayout.sort}
-                columnMenu={itemLayout.columnMenu}
-                selectedRowId={itemSheetId}
-                onRowClick={(row) => openItem(row.id)}
-                footer={totalLabel("variants", itemRows.length)}
-                emptyKind={variantList.length ? "no-results" : "nothing-yet"}
-                emptyTitle={
-                  variantList.length ? "No matching items" : "No items yet"
-                }
-                emptyDescription={
-                  variantList.length
-                    ? "Try another item name, product, brand, item code or tracking type."
-                    : ""
-                }
-                emptyAction={emptyAction()}
-              />
+              {itemRows.length === 0 ? (
+                registerEmpty(
+                  "variants",
+                  variantList.length,
+                  { none: "No items yet", noMatch: "No matching items" },
+                  "Try another item name, product, brand, item code or tracking type."
+                )
+              ) : (
+                <RecordsTable
+                  density="register"
+                  dividers={false}
+                  columnFit
+                  pinFirstColumn
+                  caption="Items"
+                  rows={itemRows}
+                  columns={pick(itemLayout.shownIds, itemCols)}
+                  sort={itemLayout.sort}
+                  columnMenu={itemLayout.columnMenu}
+                  selectedRowId={itemSheetId}
+                  onRowClick={(row) => openItem(row.id)}
+                  footer={totalLabel("variants", itemRows.length)}
+                  emptyTitle="No items yet"
+                  emptyDescription=""
+                />
+              )}
             </QueryGate>
           </section>
         </TabsContent>
@@ -1103,32 +1125,29 @@ export function CatalogWorkspace({
               errorTitle="Could not load services"
               recovery="We couldn’t load service fees. Try again to continue."
             >
-              <RecordsTable
-                density="register"
-                dividers={false}
-                columnFit
-                pinFirstColumn
-                caption="Services"
-                rows={serviceRows}
-                columns={pick(serviceLayout.shownIds, serviceCols)}
-                sort={serviceLayout.sort}
-                columnMenu={serviceLayout.columnMenu}
-                footer={totalLabel("services", serviceRows.length)}
-                emptyKind={
-                  (services.data ?? []).length ? "no-results" : "nothing-yet"
-                }
-                emptyTitle={
-                  (services.data ?? []).length
-                    ? "No matching services"
-                    : "No services yet"
-                }
-                emptyDescription={
-                  (services.data ?? []).length
-                    ? "Try another service name or note."
-                    : ""
-                }
-                emptyAction={emptyAction()}
-              />
+              {serviceRows.length === 0 ? (
+                registerEmpty(
+                  "services",
+                  (services.data ?? []).length,
+                  { none: "No services yet", noMatch: "No matching services" },
+                  "Try another service name or note."
+                )
+              ) : (
+                <RecordsTable
+                  density="register"
+                  dividers={false}
+                  columnFit
+                  pinFirstColumn
+                  caption="Services"
+                  rows={serviceRows}
+                  columns={pick(serviceLayout.shownIds, serviceCols)}
+                  sort={serviceLayout.sort}
+                  columnMenu={serviceLayout.columnMenu}
+                  footer={totalLabel("services", serviceRows.length)}
+                  emptyTitle="No services yet"
+                  emptyDescription=""
+                />
+              )}
             </QueryGate>
           </section>
         </TabsContent>

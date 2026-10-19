@@ -695,11 +695,7 @@ describe("CatalogWorkspace", () => {
 
     await user.type(search, " no-such-item")
     expect(await screen.findByText("No matching products")).toBeInTheDocument()
-    const clearSearch = screen
-      .getAllByRole("button", { name: "Clear search" })
-      .find((button) => button.textContent?.includes("Clear search"))
-    expect(clearSearch).toBeDefined()
-    await user.click(clearSearch!)
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
     expect(search).toHaveValue("")
     expect(
       await screen.findByRole("button", { name: "Show Galaxy S24" })

@@ -86,6 +86,8 @@ export function OpeningPanel({
   useEffect(() => {
     onBusyChange?.(pending || uncertain)
   }, [pending, uncertain, onBusyChange])
+  // Leaving mid-save must not leave the view tabs locked.
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange])
   const [postedOpeningNumber, setPostedOpeningNumber] = useState<string | null>(
     null
   )

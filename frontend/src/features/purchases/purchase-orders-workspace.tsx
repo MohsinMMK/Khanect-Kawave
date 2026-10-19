@@ -122,7 +122,7 @@ function saveFailure(error: unknown) {
     }
   }
   return {
-    title: "Could not save purchase order",
+    title: "Not saved",
     recovery: undefined,
     kind: "other" as const,
   }
@@ -614,10 +614,20 @@ export function PurchaseOrdersWorkspace({
             </IconTile>
           }
           size="profile"
+          contentSizing="fill"
           pending={saveMutation.isPending}
           mobileDrawerSize="tall"
           mobileClosePlacement="header"
           footerDensity="band"
+          form={{
+            noValidate: true,
+            onSubmit: (event) => {
+              event.preventDefault()
+              // A quick-add sheet's own form submits through this one in React.
+              if (event.target !== event.currentTarget) return
+              saveOrder(true)
+            },
+          }}
           footer={
             <div className="flex w-full min-w-0 items-center justify-between gap-3">
               <span className="min-w-0 truncate text-sm text-muted-foreground">
@@ -632,11 +642,7 @@ export function PurchaseOrdersWorkspace({
                 >
                   Save draft
                 </Button>
-                <Button
-                  type="button"
-                  onClick={() => saveOrder(true)}
-                  disabled={saveMutation.isPending}
-                >
+                <Button type="submit" disabled={saveMutation.isPending}>
                   {saveMutation.isPending ? (
                     <Spinner data-icon="inline-start" />
                   ) : null}

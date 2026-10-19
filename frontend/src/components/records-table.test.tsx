@@ -12,7 +12,9 @@ import { describe, expect, it, vi } from "vite-plus/test"
 
 import { RecordsTable } from "./records-table"
 
-function renderLinkedTable() {
+function renderLinkedTable(
+  options: { pinFirstColumn?: boolean; scrollHint?: boolean } = {}
+) {
   const rootRoute = createRootRoute({ component: () => <Outlet /> })
   const listRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -22,6 +24,8 @@ function renderLinkedTable() {
         rows={[{ id: "d1", doc_number: "SI-1" }]}
         emptyTitle="None"
         emptyDescription="Empty"
+        pinFirstColumn={options.pinFirstColumn}
+        scrollHint={options.scrollHint}
         rowLink={(row) => ({
           to: "/documents/$documentId",
           params: { documentId: row.id },
@@ -225,6 +229,18 @@ describe("RecordsTable", () => {
     link.focus()
     await user.keyboard("{Enter}")
     expect(await screen.findByText("Document page")).toBeInTheDocument()
+  })
+
+  it("keeps the phone edge fade when a row link stops the first column pinning", async () => {
+    const { container } = renderLinkedTable({
+      pinFirstColumn: true,
+      scrollHint: true,
+    })
+    await screen.findByRole("link", { name: "Open" })
+    const scroller = container.querySelector("[data-slot='table-container']")
+    expect(scroller).toHaveClass("max-md:scroll-fade-x")
+    expect(scroller).not.toHaveClass("scroll-fade-x")
+    expect(container.querySelector("[data-pinned]")).toBeNull()
   })
 
   it("keeps long identity cells recoverable and money cells aligned", () => {

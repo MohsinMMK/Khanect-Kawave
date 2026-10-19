@@ -445,10 +445,16 @@ describe("DevicesWorkspace", () => {
       await screen.findByRole("button", { name: rowName })
     ).toBeInTheDocument()
     await user.click(screen.getByRole("tab", { name: /Sold/ }))
-    expect(await screen.findByText("No matching devices")).toBeInTheDocument()
+    // The view is not a filter: an empty Sold view is simply empty.
+    expect(
+      await screen.findByRole("heading", { name: "No devices" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Clear filters" })
+    ).not.toBeInTheDocument()
     expect(searches.at(-1)).toMatchObject({ status: "sold" })
     expect(fetchCalls.some((url) => url.includes("status=sold"))).toBe(true)
-    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    await user.click(screen.getByRole("tab", { name: /All devices/ }))
     expect(
       await screen.findByRole("button", { name: rowName })
     ).toBeInTheDocument()

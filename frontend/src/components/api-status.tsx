@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { fetchHealth, fetchReady } from "@/lib/api"
 import { SectionTitle } from "@/components/workspace-heading"
@@ -43,7 +44,7 @@ export function ApiStatus() {
             {health.error instanceof Error
               ? health.error.message
               : "Health request failed"}
-            . Start the Rust API locally, then retry.
+            . Start the Rust API locally, then use Check again.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -70,6 +71,23 @@ export function ApiStatus() {
               : "Ready request failed"}
           </AlertDescription>
         </Alert>
+      ) : null}
+      {health.isError || ready.isError ? (
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={health.isFetching || ready.isFetching}
+            onClick={() => {
+              void health.refetch()
+              void ready.refetch()
+            }}
+          >
+            {health.isFetching || ready.isFetching
+              ? "Checking…"
+              : "Check again"}
+          </Button>
+        </div>
       ) : null}
       {ready.data ? (
         <Alert variant={ready.data.ready ? "default" : "destructive"}>

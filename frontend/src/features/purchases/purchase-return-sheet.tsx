@@ -659,7 +659,9 @@ export function SupplierReturnSheet({
             twice — before leaving.
           </p>
         ) : null}
-        {mutation.error ? <ErrorAlert error={mutation.error} /> : null}
+        {mutation.error ? (
+          <ErrorAlert error={mutation.error} title="Not saved" />
+        ) : null}
       </RecordSections>
     </fieldset>
   )
@@ -685,6 +687,7 @@ export function SupplierReturnSheet({
         </IconTile>
       }
       size="profile"
+      contentSizing="fill"
       keepMounted
       mobileDrawerSize="tall"
       mobileClosePlacement="header"

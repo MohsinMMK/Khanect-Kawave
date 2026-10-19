@@ -157,7 +157,9 @@ describe("Stocktake approval", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await openCount(user)
-    await screen.findByLabelText("Counted quantity for variant-q~")
+    await screen.findByLabelText(
+      "Counted quantity for Counter product · Quantity stock (QTY-1)"
+    )
     expect(screen.queryByLabelText("Apply count")).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Apply count" })
@@ -215,7 +217,9 @@ describe("Stocktake approval", () => {
     const sheet = screen.getByRole("dialog", { name: "Counter check" })
     expect((await within(sheet).findAllByText(/^Applied/))[0]).toBeVisible()
     expect(
-      screen.getByLabelText("Counted quantity for variant-q~")
+      screen.getByLabelText(
+        "Counted quantity for Counter product · Quantity stock (QTY-1)"
+      )
     ).toBeDisabled()
     expect(
       screen.queryByRole("button", { name: "Apply count" })
@@ -257,7 +261,9 @@ describe("Stocktake approval", () => {
     const user = userEvent.setup()
     renderWorkspace()
     await openCount(user)
-    await screen.findByLabelText("Counted quantity for variant-q~")
+    await screen.findByLabelText(
+      "Counted quantity for Counter product · Quantity stock (QTY-1)"
+    )
     // Blocked until a period is chosen, and the reason is visible.
     const apply = screen.getByRole("button", { name: "Apply count" })
     expect(apply).toBeDisabled()
@@ -324,7 +330,9 @@ describe("Stocktake approval", () => {
 
   async function openAndChoosePeriod(user: ReturnType<typeof userEvent.setup>) {
     await openCount(user)
-    await screen.findByLabelText("Counted quantity for variant-q~")
+    await screen.findByLabelText(
+      "Counted quantity for Counter product · Quantity stock (QTY-1)"
+    )
     await user.click(
       await screen.findByRole("combobox", { name: "Accounting period" })
     )

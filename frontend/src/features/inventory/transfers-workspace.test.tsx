@@ -187,7 +187,11 @@ describe("TransfersWorkspace", () => {
     const fetchMock = vi.fn(async () => json([]))
     vi.stubGlobal("fetch", fetchMock)
     renderWorkspace()
-    expect(await screen.findByText(/no transfer/)).toBeInTheDocument()
+    expect(
+      await screen.findByRole("heading", { name: "Transfers" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Not permitted")).toBeInTheDocument()
+    expect(screen.getByText(/can't view transfers/)).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -381,6 +385,63 @@ describe("TransfersWorkspace", () => {
     expect(await screen.findAllByText("On its way")).toHaveLength(2)
   })
 
+  it("asks before discarding a draft and discards only on confirm", async () => {
+    const posts: string[] = []
+    let current = draftTransfer()
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
+        if (input.endsWith("/api/devices")) return json([])
+        if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+        if (input.endsWith("/api/inventory/transfers/tr-1/cancel")) {
+          posts.push(input)
+          current = { ...current, status: "cancelled" }
+          return json(current)
+        }
+        if (input.endsWith("/api/inventory/transfers")) return json([current])
+        if (input.endsWith("/api/inventory/transfers/tr-1"))
+          return json(current)
+        if (init?.method === "POST") posts.push(input)
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(
+      await screen.findByRole("button", { name: /^Open transfer/ })
+    )
+    const sheet = await screen.findByRole("dialog", { name: /→/ })
+    // The section is named once, by the sheet.
+    expect(
+      within(sheet).getAllByRole("heading", { name: "Items" })
+    ).toHaveLength(1)
+    await user.click(
+      await within(sheet).findByRole("button", { name: "Discard draft" })
+    )
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Discard this draft?",
+    })
+    await user.click(
+      within(confirm).getByRole("button", { name: "Keep draft" })
+    )
+    expect(posts).toEqual([])
+
+    await user.click(
+      within(sheet).getByRole("button", { name: "Discard draft" })
+    )
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", { name: "Discard this draft?" })
+      ).getByRole("button", { name: "Discard draft" })
+    )
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatch(/\/tr-1\/cancel$/)
+    expect(
+      await screen.findByText("Draft discarded. No stock was moved.")
+    ).toBeInTheDocument()
+  })
+
   it("retains the exact loss movement through unknown and later rejected outcomes", async () => {
     const action = "loss"
     authMock.user = { id: "u1", username: "owner", role: "owner" }
@@ -529,7 +590,7 @@ describe("TransfersWorkspace", () => {
     )
     await fillDraft(user, "2")
     await user.click(screen.getByRole("button", { name: "Save transfer" }))
-    await screen.findByText("Transfer not saved")
+    await screen.findByText("Not saved")
     expect(JSON.parse(attempts[0])).toEqual({
       source_location_id: "loc-main",
       dest_location_id: "loc-branch",
@@ -862,11 +923,13 @@ describe("TransfersWorkspace", () => {
       expect(
         await within(page).findByRole("heading", { level: 1 })
       ).toBeInTheDocument()
-      // The items and their actions sit in the right column's one section.
+      // The items and their actions sit in the right column's one section,
+      // named once by its tab.
       expect(screen.getByRole("tab", { name: "Items" })).toHaveAttribute(
         "aria-selected",
         "true"
       )
+      expect(screen.queryByRole("heading", { name: "Items" })).toBeNull()
       expect(
         await screen.findByRole("button", { name: "Send transfer" })
       ).toBeInTheDocument()

@@ -9,13 +9,18 @@ import {
 import {
   ArrowUpDownIcon,
   BankIcon,
+  Cancel01Icon,
   CashierIcon,
+  CheckmarkCircle02Icon,
   Coins01Icon,
   CreditCardIcon,
   Money01Icon,
+  MoreHorizontalIcon,
   Note01Icon,
+  PencilEdit02Icon,
   Tag01Icon,
 } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import {
   useQuery,
   useQueryClient,
@@ -36,17 +41,38 @@ import {
   RecordSections,
 } from "@/components/record-profile"
 import { RecordsTable } from "@/components/records-table"
-import { StatusBadge } from "@/components/staff-status"
+import {
+  StatusDot,
+  TextCell,
+  type StatusTone,
+} from "@/components/register-cells"
 import { SettlementFields } from "@/components/settlement-fields"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -85,6 +111,7 @@ import {
 import { formatQatar } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
+import { staffLabel } from "@/lib/staff-labels"
 import { sessionRuntime } from "@/lib/session-runtime"
 import {
   buildSettlements,
@@ -94,11 +121,16 @@ import {
   type SettlementDraft,
 } from "@/lib/settlement"
 import { fetchTransactionDateReadiness } from "@/lib/transaction-date-api"
-import type { DailyReconciliation, OpenPeriod } from "@/lib/types"
+import type {
+  DailyReconciliation,
+  ExpenseCategory,
+  OpenPeriod,
+} from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
+import { formatBusinessDate } from "@/features/invoices/invoice-register"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
 
 import {
@@ -127,6 +159,17 @@ import {
 import { MoneyTaskFooter, MoneyTaskSheet } from "./money-task-sheet"
 
 const EXPENSE_ACCOUNT_GROUPS = ["operating_expense", "operating_expenses"]
+
+/** The due queue's status as a dot and a word. */
+const DUE_STATUS: Record<
+  "overdue" | "due_today" | "upcoming" | "unavailable",
+  { label: string; tone: StatusTone }
+> = {
+  overdue: { label: "Overdue", tone: "destructive" },
+  due_today: { label: "Due today", tone: "warning" },
+  upcoming: { label: "Upcoming", tone: "muted" },
+  unavailable: { label: "Unavailable", tone: "muted" },
+}
 
 type TillCommand =
   | { action: "move"; sessionId: string; body: Parameters<typeof moveCash>[1] }
@@ -253,6 +296,12 @@ export function MoneyWorkspace({
   const [categoryName, setCategoryName] = useState("")
   const [categoryAccount, setCategoryAccount] = useState("")
   const [categoryPending, setCategoryPending] = useState(false)
+  // A definite rejection: the sheet says "Not saved" and keeps the draft.
+  const [expenseError, setExpenseError] = useState<string | null>(null)
+  const [cardError, setCardError] = useState<string | null>(null)
+  const [categoryError, setCategoryError] = useState<string | null>(null)
+  const [categoryToDeactivate, setCategoryToDeactivate] =
+    useState<ExpenseCategory | null>(null)
   const moveKey = useIdempotencyKey("cm")
   const closeKey = useIdempotencyKey("cc")
   const expenseKey = useIdempotencyKey("ex")
@@ -711,6 +760,7 @@ export function MoneyWorkspace({
         resetMovePeriodDefault()
         break
       case "expense":
+        setExpenseError(null)
         setExpenseAmount("")
         setExpensePeriod("")
         resetExpensePeriodDefault()
@@ -719,6 +769,7 @@ export function MoneyWorkspace({
         setExpenseSettle(EMPTY_SETTLEMENT)
         break
       case "card-settlement":
+        setCardError(null)
         setCardClear("")
         setCardFee("0.00")
         setCardBank("")
@@ -748,6 +799,7 @@ export function MoneyWorkspace({
       settlements: buildSettlements(expenseSettle, false),
     }
     expenseCommand.current = command
+    setExpenseError(null)
     setExpensePending(true)
     try {
       const document = await businessAction(() => postExpense(command))
@@ -776,13 +828,14 @@ export function MoneyWorkspace({
     } catch (error) {
       const keepCommand = retrying || !isDefiniteRejection(error)
       setExpenseUncertain(keepCommand)
-      if (!keepCommand) {
+      const message =
+        error instanceof Error ? error.message : GENERIC_FAILURE_MESSAGE
+      if (keepCommand) toast.error(message)
+      else {
         expenseCommand.current = null
         expenseKey.rotate()
+        setExpenseError(message)
       }
-      toast.error(
-        error instanceof Error ? error.message : GENERIC_FAILURE_MESSAGE
-      )
     } finally {
       setExpensePending(false)
     }
@@ -804,6 +857,7 @@ export function MoneyWorkspace({
       terminal_reference: cardRef || null,
     }
     cardCommand.current = command
+    setCardError(null)
     setCardPending(true)
     try {
       const settlement = await businessAction(() => postCardSettlement(command))
@@ -830,13 +884,14 @@ export function MoneyWorkspace({
     } catch (error) {
       const keepCommand = retrying || !isDefiniteRejection(error)
       setCardUncertain(keepCommand)
-      if (!keepCommand) {
+      const message =
+        error instanceof Error ? error.message : GENERIC_FAILURE_MESSAGE
+      if (keepCommand) toast.error(message)
+      else {
         cardCommand.current = null
         cardKey.rotate()
+        setCardError(message)
       }
-      toast.error(
-        error instanceof Error ? error.message : GENERIC_FAILURE_MESSAGE
-      )
     } finally {
       setCardPending(false)
     }
@@ -1043,7 +1098,11 @@ export function MoneyWorkspace({
                 id: "status",
                 header: "Status",
                 kind: "status",
-                cell: (row) => <StatusBadge value={row.status} />,
+                cell: (row) => (
+                  <StatusDot tone={row.status === "open" ? "success" : "muted"}>
+                    {staffLabel(row.status)}
+                  </StatusDot>
+                ),
               },
               {
                 id: "open",
@@ -1291,11 +1350,14 @@ export function MoneyWorkspace({
               </RecordFieldRow>
             </RecordFieldSection>
             {openMut.error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {openMut.error instanceof Error
-                  ? openMut.error.message
-                  : GENERIC_FAILURE_MESSAGE}
-              </p>
+              <Alert variant="destructive">
+                <AlertTitle>Not saved</AlertTitle>
+                <AlertDescription>
+                  {openMut.error instanceof Error
+                    ? openMut.error.message
+                    : GENERIC_FAILURE_MESSAGE}
+                </AlertDescription>
+              </Alert>
             ) : null}
           </>
         )
@@ -1569,14 +1631,17 @@ export function MoneyWorkspace({
                 id: "status",
                 header: "Status",
                 kind: "status",
-                cell: (row) => (
-                  <StatusBadge value={row.due_status.replaceAll("_", " ")} />
-                ),
+                cell: (row) => {
+                  const due =
+                    DUE_STATUS[row.due_status] ?? DUE_STATUS.unavailable
+                  return <StatusDot tone={due.tone}>{due.label}</StatusDot>
+                },
               },
               {
                 id: "due",
                 header: "Due",
-                cell: (row) => row.due_on ?? "Unavailable",
+                cell: (row) =>
+                  row.due_on ? formatBusinessDate(row.due_on) : "Unavailable",
               },
             ]}
           />
@@ -1599,11 +1664,13 @@ export function MoneyWorkspace({
     )
   } else if (books && selectedAction.tab === "categories") {
     const clearCategoryDraft = () => {
+      setCategoryError(null)
       setCategoryEditId(null)
       setCategoryName("")
       setCategoryAccount("")
     }
     const saveCategory = async () => {
+      setCategoryError(null)
       setCategoryPending(true)
       try {
         if (categoryEditId) {
@@ -1627,19 +1694,15 @@ export function MoneyWorkspace({
           queryKey: keys.expenseCategories,
         })
       } catch (error) {
-        toast.error(
+        setCategoryError(
           errorMessage(error, "The category wasn't saved. Try again.")
         )
       } finally {
         setCategoryPending(false)
       }
     }
-    const toggleCategory = async (row: {
-      id: string
-      name: string
-      account_id: string
-      is_active: boolean
-    }) => {
+    const toggleCategory = async (row: ExpenseCategory) => {
+      setCategoryError(null)
       setCategoryPending(true)
       try {
         await businessAction(() =>
@@ -1658,7 +1721,7 @@ export function MoneyWorkspace({
             : "Expense category activated."
         )
       } catch (error) {
-        toast.error(
+        setCategoryError(
           errorMessage(error, "The category wasn't changed. Try again.")
         )
       } finally {
@@ -1667,6 +1730,12 @@ export function MoneyWorkspace({
     }
     body = (
       <>
+        {categoryError ? (
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>{categoryError}</AlertDescription>
+          </Alert>
+        ) : null}
         <RecordFieldSection
           title={categoryEditId ? "Edit category" : "New category"}
         >
@@ -1718,63 +1787,139 @@ export function MoneyWorkspace({
             isRetrying={categories.isFetching}
           >
             <RecordsTable
+              density="register"
+              dividers={false}
+              columnFit
               rows={categories.data ?? []}
+              caption="Expense categories"
               emptyTitle="No expense categories"
               emptyDescription=""
               columns={[
                 {
                   id: "name",
                   header: "Category",
-                  cell: (row) => row.name,
+                  width: "identity",
+                  cell: (row) => <TextCell value={row.name} />,
                 },
                 {
                   id: "account",
                   header: "Account",
-                  cell: (row) => `${row.account_code} ${row.account_name}`,
+                  hideOnMobile: true,
+                  cell: (row) => (
+                    <TextCell
+                      value={`${row.account_code} ${row.account_name}`}
+                    />
+                  ),
                 },
                 {
                   id: "status",
                   header: "Status",
                   kind: "status",
                   cell: (row) => (
-                    <StatusBadge
-                      value={row.is_active ? "active" : "inactive"}
-                    />
+                    <StatusDot tone={row.is_active ? "success" : "muted"}>
+                      {row.is_active ? "Active" : "Inactive"}
+                    </StatusDot>
                   ),
                 },
-                {
-                  id: "actions",
-                  header: "Actions",
-                  kind: "actions",
-                  cell: (row) => (
-                    <div className="flex flex-wrap gap-2">
+              ]}
+              rowActions={(row) => (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
                       <Button
                         type="button"
-                        size="sm"
-                        variant="outline"
+                        variant="ghost"
+                        size="icon-sm"
                         disabled={categoryPending}
+                        aria-label={`Actions for ${row.name}`}
+                      />
+                    }
+                  >
+                    <HugeiconsIcon
+                      icon={MoreHorizontalIcon}
+                      aria-hidden="true"
+                    />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuGroup>
+                      <DropdownMenuItem
+                        aria-label={`Edit ${row.name}`}
                         onClick={() => {
+                          setCategoryError(null)
                           setCategoryEditId(row.id)
                           setCategoryName(row.name)
                           setCategoryAccount(row.account_id)
                         }}
                       >
+                        <HugeiconsIcon
+                          icon={PencilEdit02Icon}
+                          aria-hidden="true"
+                        />
                         Edit
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={categoryPending}
-                        onClick={() => void toggleCategory(row)}
-                      >
-                        {row.is_active ? "Deactivate" : "Activate"}
-                      </Button>
-                    </div>
-                  ),
-                },
-              ]}
+                      </DropdownMenuItem>
+                      {row.is_active ? (
+                        <DropdownMenuItem
+                          variant="destructive"
+                          aria-label={`Deactivate ${row.name}`}
+                          onClick={() => setCategoryToDeactivate(row)}
+                        >
+                          <HugeiconsIcon
+                            icon={Cancel01Icon}
+                            aria-hidden="true"
+                          />
+                          Deactivate
+                        </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem
+                          aria-label={`Activate ${row.name}`}
+                          onClick={() => void toggleCategory(row)}
+                        >
+                          <HugeiconsIcon
+                            icon={CheckmarkCircle02Icon}
+                            aria-hidden="true"
+                          />
+                          Activate
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             />
+            <AlertDialog
+              open={categoryToDeactivate !== null}
+              onOpenChange={(next) => {
+                if (!next && !categoryPending) setCategoryToDeactivate(null)
+              }}
+            >
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    Deactivate {categoryToDeactivate?.name}?
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    It stops showing when you record an expense. Past expenses
+                    keep it, and you can activate it again.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={categoryPending}>
+                    Keep active
+                  </AlertDialogCancel>
+                  <AlertDialogAction
+                    variant="destructive"
+                    disabled={categoryPending}
+                    onClick={() => {
+                      const row = categoryToDeactivate
+                      setCategoryToDeactivate(null)
+                      if (row) void toggleCategory(row)
+                    }}
+                  >
+                    Deactivate
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </QueryGate>
         </RecordFieldSection>
       </>
@@ -1815,6 +1960,12 @@ export function MoneyWorkspace({
           : null
     body = (
       <>
+        {expenseError ? (
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>{expenseError}</AlertDescription>
+          </Alert>
+        ) : null}
         {expenseUncertain ? (
           <Alert variant="warning">
             <AlertTitle>We couldn’t confirm the expense was saved</AlertTitle>
@@ -1963,6 +2114,12 @@ export function MoneyWorkspace({
           : null
     body = (
       <>
+        {cardError ? (
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>{cardError}</AlertDescription>
+          </Alert>
+        ) : null}
         {cardUncertain ? (
           <Alert variant="warning">
             <AlertTitle>
@@ -2156,6 +2313,8 @@ function CardAmountRow({
   )
 }
 
+const DOCUMENT_LINK = buttonVariants({ variant: "link", size: "text-link" })
+
 /** What should be in the till, the shop-wide card totals and their records. */
 function TillReconciliation({
   reconciliation,
@@ -2194,7 +2353,9 @@ function TillReconciliation({
         className="mt-4 border-t pt-4"
         aria-label="Card money waiting for the bank"
       >
-        <h4 className="text-sm font-medium">Shop-wide card totals</h4>
+        <SectionTitle level={4} size="sm">
+          Shop-wide card totals
+        </SectionTitle>
         <dl className="mt-3 grid gap-3 sm:grid-cols-3">
           {(
             [
@@ -2220,7 +2381,9 @@ function TillReconciliation({
       </section>
       {reconciliation.sources.length > 0 ? (
         <div className="mt-4 border-t pt-4">
-          <h4 className="mb-2 text-sm font-medium">Records in this till</h4>
+          <SectionTitle level={4} size="sm" className="mb-2">
+            Records in this till
+          </SectionTitle>
           <RecordsTable
             rows={reconciliation.sources.map((row, index) => ({
               ...row,
@@ -2236,7 +2399,7 @@ function TillReconciliation({
                   <Link
                     to="/documents/$documentId"
                     params={{ documentId: row.document_id }}
-                    className="underline underline-offset-4"
+                    className={DOCUMENT_LINK}
                   >
                     {row.doc_number}
                   </Link>
@@ -2255,6 +2418,8 @@ function TillReconciliation({
               {
                 id: "amount",
                 header: "Amount",
+                numeric: true,
+                width: "money",
                 cell: (row) => <MoneyText value={row.amount} />,
               },
             ]}
@@ -2263,9 +2428,9 @@ function TillReconciliation({
       ) : null}
       {reconciliation.card_sources.length > 0 ? (
         <div className="mt-4 border-t pt-4">
-          <h4 className="mb-2 text-sm font-medium">
+          <SectionTitle level={4} size="sm" className="mb-2">
             Card payments, whole shop
-          </h4>
+          </SectionTitle>
           <RecordsTable
             rows={reconciliation.card_sources.map((row, index) => ({
               ...row,
@@ -2281,7 +2446,7 @@ function TillReconciliation({
                   <Link
                     to="/documents/$documentId"
                     params={{ documentId: row.document_id }}
-                    className="underline underline-offset-4"
+                    className={DOCUMENT_LINK}
                   >
                     {row.doc_number}
                   </Link>
@@ -2295,6 +2460,8 @@ function TillReconciliation({
               {
                 id: "amount",
                 header: "Amount",
+                numeric: true,
+                width: "money",
                 cell: (row) => <MoneyText value={row.amount} />,
               },
             ]}

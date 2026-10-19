@@ -171,7 +171,7 @@ export function TransferDraftSheet({
       <RecordSections>
         {error ? (
           <Alert variant="destructive">
-            <AlertTitle>Transfer not saved</AlertTitle>
+            <AlertTitle>Not saved</AlertTitle>
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         ) : null}

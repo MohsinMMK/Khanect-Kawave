@@ -14,6 +14,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
 import { FormSheet } from "@/components/form-sheet"
+import { InlineField } from "@/components/inline-field"
 import { errorMessage } from "@/components/form-utils"
 import {
   RecordPage,
@@ -60,7 +61,6 @@ import { useBusinessAction } from "@/lib/use-business-action"
 import { encodeLogo, logoTypes } from "./catalog-brand-model"
 import { CatalogBrandTile, CatalogProductTile } from "./catalog-registers"
 import { catalogCollator, type ProductSummary } from "./catalog-register-model"
-import { CatalogInlineField } from "./catalog-variant-details"
 
 type BrandSection = "products" | "details"
 
@@ -275,12 +275,12 @@ export function CatalogBrandSheet({
   const details = brand ? (
     <RecordSections>
       <RecordSection title="Brand">
-        <CatalogInlineField
+        <InlineField
           icon={TextIcon}
           label="Name"
           value={brand.name}
           addLabel="Add name"
-          maxLength={200}
+          editor={{ kind: "text", maxLength: 200 }}
           canEdit={canWrite}
           validate={(value) =>
             value.trim() ? undefined : "Enter the brand name."

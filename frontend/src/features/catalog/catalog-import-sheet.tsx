@@ -8,9 +8,12 @@ import {
 } from "@/components/ui/collapsible"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useRef, useState } from "react"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { Upload01Icon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { FormSheet } from "@/components/form-sheet"
+import { IconTile } from "@/components/icon-tile"
 import { errorMessage } from "@/components/form-utils"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -165,6 +168,10 @@ export function CatalogImportSheet({
   const pending =
     reading || previewMutation.isPending || commitMutation.isPending
   const canCommit = Boolean(preview && preview.error_count === 0)
+  const canSubmit =
+    !pending &&
+    (rows.length > 0 || services.length > 0) &&
+    (preview === null || canCommit)
 
   return (
     <FormSheet
@@ -174,34 +181,44 @@ export function CatalogImportSheet({
         onOpenChange(nextOpen)
       }}
       title="Import products"
-      description="Preview products, items, editions, prices and services before importing. Importing does not add stock."
+      description="Preview before importing"
+      headerLayout="record"
+      titleLeading={
+        <IconTile size="sm" className="size-8">
+          <HugeiconsIcon
+            icon={Upload01Icon}
+            aria-hidden="true"
+            className="size-5"
+          />
+        </IconTile>
+      }
       size="xl"
+      mobileDrawerSize="tall"
+      mobileClosePlacement="header"
+      footerDensity="band"
       dirty={rows.length > 0 || services.length > 0}
       pending={pending}
-      showMobileClose={false}
       onDiscard={reset}
-      footer={(requestClose) => (
-        <div className="flex w-full gap-3">
-          <Button variant="outline" disabled={pending} onClick={requestClose}>
-            Close
-          </Button>
-          <Button
-            className="flex-1"
-            disabled={
-              pending ||
-              (rows.length === 0 && services.length === 0) ||
-              (preview !== null && !canCommit)
-            }
-            onClick={() =>
-              preview ? commitMutation.mutate() : previewMutation.mutate()
-            }
-          >
-            {pending ? "Working…" : preview ? "Import" : "Preview import"}
-          </Button>
-        </div>
-      )}
+      form={{
+        noValidate: true,
+        onSubmit: (event) => {
+          event.preventDefault()
+          if (!canSubmit) return
+          if (preview) commitMutation.mutate()
+          else previewMutation.mutate()
+        },
+      }}
+      footer={
+        <Button type="submit" disabled={!canSubmit}>
+          {pending ? "Working…" : preview ? "Import" : "Preview import"}
+        </Button>
+      }
     >
       <div className="flex flex-col gap-6">
+        <p className="text-sm text-muted-foreground">
+          Preview products, items, editions, prices and services before
+          importing. Importing does not add stock.
+        </p>
         <div className="flex flex-col items-start gap-3">
           <Button type="button" variant="outline" onClick={downloadTemplate}>
             Download CSV template

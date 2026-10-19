@@ -153,6 +153,8 @@ export function JournalPanel({
       mounted.current = false
     }
   }, [])
+  // Leaving mid-post must not leave the view tabs locked.
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange])
   const isCurrent = useCallback(() => {
     if (!mounted.current) return false
     try {

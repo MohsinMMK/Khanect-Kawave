@@ -111,7 +111,7 @@ describe("VariantEditSheet", () => {
       await screen.findByRole("textbox", { name: "Item code" }),
       "-EDIT"
     )
-    await user.click(screen.getByRole("button", { name: "Back to profile" }))
+    await user.click(screen.getByRole("button", { name: "Close" }))
     expect(
       await screen.findByText("Discard unsaved changes?")
     ).toBeInTheDocument()

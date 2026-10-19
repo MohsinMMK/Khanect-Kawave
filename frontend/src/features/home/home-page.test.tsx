@@ -35,19 +35,34 @@ vi.mock("@/components/ui/sidebar", () => ({
   ),
 }))
 
+/** The mocked link's href: the route plus its defined search values. */
+function linkHref(
+  to: string,
+  search?: Record<string, string | number | undefined>
+): string {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(search ?? {})) {
+    if (value !== undefined) query.set(key, String(value))
+  }
+  const text = query.toString()
+  return text ? `${to}?${text}` : to
+}
+
 vi.mock("@tanstack/react-router", () => ({
   Link: ({
     children,
     to,
+    search,
     "aria-label": ariaLabel,
     className,
   }: {
     children: ReactNode
     to: string
+    search?: Record<string, string | number | undefined>
     "aria-label"?: string
     className?: string
   }) => (
-    <a href={to} aria-label={ariaLabel} className={className}>
+    <a href={linkHref(to, search)} aria-label={ariaLabel} className={className}>
       {children}
     </a>
   ),
@@ -114,7 +129,7 @@ describe("HomePage", () => {
               description: "Open till",
               count: 1,
               action_label: "Open till",
-              action_href: "/money",
+              action_href: "/money?task=cash-shift",
             },
             {
               id: "low-stock",
@@ -146,6 +161,11 @@ describe("HomePage", () => {
     expect(alerts.getByRole("link", { name: "View stock" })).toHaveAttribute(
       "href",
       "/devices"
+    )
+    // A server href's query string reaches the router as search values.
+    expect(alerts.getByRole("link", { name: "Open till" })).toHaveAttribute(
+      "href",
+      "/money?task=cash-shift"
     )
     expect(
       screen.queryByRole("region", { name: "Shop setup" })
@@ -221,7 +241,7 @@ describe("HomePage", () => {
       expect(nextAction.getAllByRole("link")).toHaveLength(1)
       expect(
         nextAction.getByRole("link", { name: /^Open the books for \d{4}$/ })
-      ).toHaveAttribute("href", "/accounting")
+      ).toHaveAttribute("href", "/accounting?task=new-period")
       expect(
         screen.queryByRole("button", { name: "Shop details" })
       ).not.toBeInTheDocument()
@@ -454,7 +474,7 @@ describe("HomePage", () => {
       } else {
         expect(nextAction.getByRole("link", { name: action })).toHaveAttribute(
           "href",
-          "/money"
+          "/money?task=cash"
         )
         expect(nextAction.getAllByRole("link")).toHaveLength(1)
         expect(nextAction.getAllByRole("button")).toHaveLength(1)
@@ -533,7 +553,7 @@ describe("HomePage", () => {
       await reopenAction.findByRole("link", {
         name: "Reopen the books for Closed year",
       })
-    ).toHaveAttribute("href", "/accounting")
+    ).toHaveAttribute("href", "/accounting?view=periods&period=p-closed")
     expect(
       reopenAction.queryByRole("link", { name: /^Open the books for/ })
     ).toBeNull()

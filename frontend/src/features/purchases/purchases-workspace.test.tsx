@@ -854,6 +854,35 @@ describe("PurchasesWorkspace", () => {
     ).toBeInTheDocument()
   })
 
+  it("shows a failed first page of purchases with Try again", async () => {
+    let pageCalls = 0
+    renderPurchases({
+      fetchImpl: async (url) => {
+        if (url.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
+        if (url.includes("/api/documents/page?")) {
+          pageCalls += 1
+          if (pageCalls === 1)
+            return json(
+              { error: { code: "internal", message: "Server unavailable" } },
+              500
+            )
+          return json({ rows: [{ ...purchase }], has_more: false })
+        }
+        if (url.endsWith("/api/parties")) return json([])
+        return json([])
+      },
+    })
+    expect(
+      await screen.findByText("Could not load purchases")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("No purchases yet")).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(
+      await screen.findByRole("button", { name: "Show PO-1" })
+    ).toBeInTheDocument()
+  })
+
   it("caps accessory return qty against remaining original quantity", async () => {
     const posts: unknown[] = []
     vi.stubGlobal(

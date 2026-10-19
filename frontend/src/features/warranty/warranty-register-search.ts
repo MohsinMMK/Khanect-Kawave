@@ -1,6 +1,6 @@
 /**
  * URL search contract for the Warranties page (`/warranties`). Defaults
- * (Claim notes, no search, every status, no open claim) stay out of the URL.
+ * (Claim notes, no search, every status, nothing open) stay out of the URL.
  */
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
 
@@ -26,6 +26,8 @@ export type WarrantySearch = {
   status?: string
   /** Shows this claim note in the record sheet. */
   claim?: string
+  /** Shows this device warranty in the record sheet. */
+  warranty?: string
 }
 
 /** The status choices of a view, in filter order. */
@@ -63,5 +65,6 @@ export function validateWarrantySearch(
       warrantyStatusOptions(tab ?? "claims").map((option) => option.value)
     ),
     claim: optionalSearchText(search.claim),
+    warranty: optionalSearchText(search.warranty),
   }
 }

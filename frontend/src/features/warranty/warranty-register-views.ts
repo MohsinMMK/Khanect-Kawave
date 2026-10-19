@@ -192,5 +192,6 @@ export const POLICY_SORT_OPTIONS: readonly RegisterSortOption<PolicySortKey>[] =
 
 export const CLAIM_ACTIONS_STORAGE_KEY = "kawave.warranty.claim-sheet-actions"
 export const CLAIM_LAYOUT_STORAGE_KEY = "kawave.warranty.claim-sheet-layout"
+export const SNAPSHOT_LAYOUT_STORAGE_KEY = "kawave.warranties.sheet-layout"
 export const SNAPSHOT_ACTIONS_STORAGE_KEY =
   "kawave.warranty.device-sheet-actions"

@@ -23,7 +23,7 @@ describe("CheckForm", () => {
     await user.click(screen.getByRole("button", { name: "Validate locally" }))
 
     expect(
-      await screen.findByText(/persisted=false. Not saved/i)
+      await screen.findByText(/The values are valid; nothing was saved/i)
     ).toBeInTheDocument()
   })
 })

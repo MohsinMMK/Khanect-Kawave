@@ -5,6 +5,7 @@ import {
   createRoute,
   createRouter,
   RouterProvider,
+  useNavigate,
 } from "@tanstack/react-router"
 import {
   cleanup,
@@ -16,7 +17,9 @@ import {
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { optionalSearchChoice } from "@/lib/route-search"
 import type { AuthUser, StockMovement } from "@/lib/types"
+import { MOVEMENT_VIEW_VALUES, type MovementView } from "./stock-movement-model"
 import { StockMovementsWorkspace } from "./stock-movements-workspace"
 
 const authMock = vi.hoisted(() => ({
@@ -75,6 +78,45 @@ function renderWorkspace() {
     history: createMemoryHistory({ initialEntries: ["/stock-movements"] }),
   })
   return render(<RouterProvider router={router} />)
+}
+
+/** Wires `view` to the URL the way `routes/_app/stock-movements.tsx` does. */
+function renderRoutedWorkspace() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const rootRoute = createRootRoute()
+  const pageRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/stock-movements",
+    validateSearch: (search: Record<string, unknown>) => ({
+      view: optionalSearchChoice(search.view, MOVEMENT_VIEW_VALUES),
+    }),
+    component: function RoutedWorkspace() {
+      // The route's own type is still being inferred here, so name it.
+      const search: { view?: MovementView } = pageRoute.useSearch()
+      const navigate = useNavigate({ from: "/stock-movements" })
+      return (
+        <QueryClientProvider client={queryClient}>
+          <StockMovementsWorkspace
+            view={search.view ?? "all"}
+            onViewChange={(next) =>
+              void navigate({
+                search: { view: next === "all" ? undefined : next },
+                replace: true,
+              })
+            }
+          />
+        </QueryClientProvider>
+      )
+    },
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([pageRoute]),
+    history: createMemoryHistory({ initialEntries: ["/stock-movements"] }),
+  })
+  render(<RouterProvider router={router} />)
+  return router
 }
 
 function movement(
@@ -223,6 +265,33 @@ describe("StockMovementsWorkspace", () => {
     )
   })
 
+  it("switches the view from its tabs, writes it to the URL and names an empty view", async () => {
+    mockDependencies(json({ rows: [], next_cursor: null, limit: 50 }))
+    const user = userEvent.setup()
+    const router = renderRoutedWorkspace()
+
+    expect(await screen.findByText("No stock history yet")).toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Sales" }))
+
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ view: "sale" })
+    )
+    await waitFor(() =>
+      expect(
+        requestedUrls().some((url) => url.includes("event_kind=sale"))
+      ).toBe(true)
+    )
+    expect(
+      await screen.findByRole("heading", { name: "No sales yet" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Clear filters" })
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("tab", { name: "All entries" }))
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
+  })
+
   it("shows empty and recoverable error states", async () => {
     let attempts = 0
     let locationAttempts = 0
@@ -337,13 +406,10 @@ describe("StockMovementsWorkspace", () => {
     renderWorkspace()
 
     expect(
-      await screen.findByText("Stock history is restricted")
+      await screen.findByRole("heading", { name: "Stock history" })
     ).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        "An owner or accountant can view inventory costs and values."
-      )
-    ).toBeInTheDocument()
+    expect(screen.getByText("Not permitted")).toBeInTheDocument()
+    expect(screen.getByText(/can't view stock history/)).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
 
     cleanup()

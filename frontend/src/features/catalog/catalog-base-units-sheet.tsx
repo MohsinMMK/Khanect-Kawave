@@ -1,12 +1,15 @@
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import { useMemo, useState } from "react"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { RulerIcon } from "@hugeicons/core-free-icons"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import { FormSheet } from "@/components/form-sheet"
+import { IconTile } from "@/components/icon-tile"
 import { StatusBadge } from "@/components/staff-status"
 import { Button } from "@/components/ui/button"
 import {
@@ -170,8 +173,19 @@ export function CatalogBaseUnitsSheet({
       open={open}
       onOpenChange={onOpenChange}
       title="Units"
-      description="Set the units items are counted in, how exact quantities are, and the packs you buy or sell."
+      headerLayout="record"
+      titleLeading={
+        <IconTile size="sm" className="size-8">
+          <HugeiconsIcon
+            icon={RulerIcon}
+            aria-hidden="true"
+            className="size-5"
+          />
+        </IconTile>
+      }
       size="lg"
+      mobileDrawerSize="tall"
+      mobileClosePlacement="header"
       dirty={Boolean(
         name || symbol || profileChanged || packName || packSymbol
       )}
@@ -179,6 +193,10 @@ export function CatalogBaseUnitsSheet({
       footer={null}
     >
       <div className="flex flex-col gap-6">
+        <p className="text-sm text-muted-foreground">
+          Set the units items are counted in, how exact quantities are, and the
+          packs you buy or sell.
+        </p>
         <section
           className="flex flex-col gap-4"
           aria-labelledby="unit-create-heading"

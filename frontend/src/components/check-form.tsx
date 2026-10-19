@@ -150,8 +150,8 @@ export function CheckForm() {
       </form>
       {lastSubmit ? (
         <p role="status" className="max-w-prose text-sm">
-          Checked {lastSubmit.sku} / {lastSubmit.name}. persisted=
-          {String(lastSubmit.persisted)}. Not saved.
+          Checked {lastSubmit.sku} / {lastSubmit.name}. The values are valid;
+          nothing was saved.
         </p>
       ) : null}
     </section>

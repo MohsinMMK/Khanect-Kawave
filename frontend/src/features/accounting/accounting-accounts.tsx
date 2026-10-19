@@ -1,233 +1,506 @@
-import { useBusinessAction } from "@/lib/use-business-action"
-import { SearchField } from "@/components/search-field"
 import { useEffect, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { HugeiconsIcon } from "@hugeicons/react"
+import {
+  BookOpen01Icon,
+  CheckmarkCircle02Icon,
+  Folder01Icon,
+  Note01Icon,
+  Tag01Icon,
+  TextIcon,
+  ToggleOnIcon,
+} from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
+import { FormSheet } from "@/components/form-sheet"
+import { errorMessage } from "@/components/form-utils"
+import { IconTile } from "@/components/icon-tile"
 import { QueryGate } from "@/components/query-state"
+import {
+  NotAdded,
+  RecordFieldRow,
+  RecordFieldSection,
+  RecordRow,
+  RecordSection,
+  RecordSections,
+} from "@/components/record-profile"
+import {
+  RecordPage,
+  RecordPageDetails,
+  RecordPageIdentity,
+  RecordPageSection,
+} from "@/components/record-page"
+import type { SheetLayoutChoice } from "@/components/record-sheet-model"
+import { SheetLayoutMenu } from "@/components/record-sheet-parts"
 import { RecordsTable } from "@/components/records-table"
-import { SectionTitle } from "@/components/workspace-heading"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { FieldDescription } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { RegisterEmpty } from "@/features/money/register-parts"
 import { createAccount, fetchAccounts } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
+import type { Account } from "@/lib/types"
+import { useBusinessAction } from "@/lib/use-business-action"
 
-export function AccountsPanel({
-  onBusyChange,
-}: { onBusyChange?: (busy: boolean) => void } = {}) {
-  const businessAction = useBusinessAction()
+const NATURES = ["asset", "liability", "equity", "revenue", "expense"] as const
 
-  const queryClient = useQueryClient()
+function natureLabel(nature: string) {
+  return nature.charAt(0).toUpperCase() + nature.slice(1)
+}
+
+function accountMatches(account: Account, search: string) {
+  const wanted = search.trim().toLocaleLowerCase()
+  return (
+    !wanted ||
+    [account.code, account.name, account.account_purpose].some((value) =>
+      value.toLocaleLowerCase().includes(wanted)
+    )
+  )
+}
+
+/**
+ * The chart of accounts as a register: code, name, purpose and whether the
+ * system keeps it. A row opens the account's sheet.
+ */
+export function AccountsRegister({
+  search,
+  selectedId,
+  onOpen,
+  onClearSearch,
+}: {
+  search: string
+  selectedId: string | undefined
+  onOpen: (id: string) => void
+  onClearSearch: () => void
+}) {
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: fetchAccounts })
-  const [search, setSearch] = useState("")
-  const [creating, setCreating] = useState(false)
+  const rows = (accounts.data ?? []).filter((account) =>
+    accountMatches(account, search)
+  )
+  const filtered = search.trim() !== ""
+  return (
+    <QueryGate
+      isPending={accounts.isPending}
+      error={accounts.error}
+      onRetry={() => void accounts.refetch()}
+      isRetrying={accounts.isFetching}
+      errorTitle="Could not load accounts"
+    >
+      {rows.length === 0 ? (
+        <RegisterEmpty
+          icon={BookOpen01Icon}
+          title={filtered ? "No matching accounts" : "No accounts"}
+          description={filtered ? "Try a different search." : undefined}
+          filtered={filtered}
+          onClearFilters={onClearSearch}
+        />
+      ) : (
+        <RecordsTable
+          density="register"
+          dividers={false}
+          columnFit
+          pinFirstColumn
+          rows={rows}
+          caption="Accounts"
+          onRowClick={(row) => onOpen(row.id)}
+          selectedRowId={selectedId}
+          footer={`Total: ${rows.length.toLocaleString("en")} ${rows.length === 1 ? "account" : "accounts"}`}
+          emptyTitle="No accounts"
+          emptyDescription=""
+          columns={[
+            {
+              id: "name",
+              header: "Name",
+              width: "identity",
+              cell: (row) => row.name,
+            },
+            {
+              id: "code",
+              header: "Code",
+              width: "compact",
+              cell: (row) => <bdi dir="ltr">{row.code}</bdi>,
+            },
+            {
+              id: "nature",
+              header: "Nature",
+              hideOnMobile: true,
+              cell: (row) => natureLabel(row.nature),
+            },
+            {
+              id: "purpose",
+              header: "Purpose",
+              hideOnMobile: true,
+              cell: (row) => row.account_purpose,
+            },
+            {
+              id: "control",
+              header: "Control",
+              hideOnMobile: true,
+              cell: (row) => (row.is_control ? "Yes" : "No"),
+            },
+          ]}
+        />
+      )}
+    </QueryGate>
+  )
+}
+
+/**
+ * New account as a record sheet: code, name, nature, report group and
+ * purpose, with Create account in the footer band.
+ */
+export function NewAccountSheet({
+  open,
+  onOpenChange,
+  onBusyChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onBusyChange?: (busy: boolean) => void
+}) {
+  const businessAction = useBusinessAction()
+  const queryClient = useQueryClient()
   const [code, setCode] = useState("")
   const [name, setName] = useState("")
   const [nature, setNature] = useState("expense")
   const [reportGroup, setReportGroup] = useState("operating_expense")
   const [purpose, setPurpose] = useState("")
   const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     onBusyChange?.(pending)
   }, [pending, onBusyChange])
-  const [error, setError] = useState<string | null>(null)
-  const normalizedSearch = search.trim().toLocaleLowerCase()
-  const accountRows = (accounts.data ?? []).filter((account) =>
-    [account.code, account.name, account.account_purpose].some((value) =>
-      value.toLocaleLowerCase().includes(normalizedSearch)
-    )
-  )
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange])
+
+  function reset() {
+    setCode("")
+    setName("")
+    setNature("expense")
+    setReportGroup("operating_expense")
+    setPurpose("")
+    setError(null)
+  }
+
+  async function submit() {
+    if (pending) return
+    setError(null)
+    setPending(true)
+    try {
+      await businessAction(() =>
+        createAccount({
+          code: code.trim(),
+          name: name.trim(),
+          nature,
+          report_group: reportGroup.trim(),
+          account_purpose: purpose.trim(),
+        })
+      )
+      toast.success("Account created")
+      void queryClient.invalidateQueries({ queryKey: keys.accounts })
+      reset()
+      onOpenChange(false)
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setPending(false)
+    }
+  }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-3">
-        <SearchField
-          className="flex-1"
-          id="account-search"
-          type="search"
-          aria-label="Search accounts"
-          placeholder="Search accounts"
-          value={search}
-          onValueChange={setSearch}
-        />
-        {!creating ? (
-          <Button
-            className="shrink-0"
-            type="button"
-            onClick={() => setCreating(true)}
-          >
-            New account
-          </Button>
-        ) : null}
-      </div>
-
-      {creating ? (
-        <section className="grid gap-3 sm:grid-cols-2">
-          <header className="flex flex-col gap-1 sm:col-span-full">
-            <SectionTitle>New account</SectionTitle>
-            <p className="text-sm text-muted-foreground">
-              New accounts can be used in manual journals. System control
-              accounts are managed automatically.
-            </p>
-          </header>
-          <Field>
-            <FieldLabel htmlFor="acc-code">Code</FieldLabel>
+    <FormSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="New account"
+      description="For manual journals"
+      descriptionFit="yield"
+      headerLayout="record"
+      titleLeading={
+        <IconTile size="sm" className="size-8">
+          <HugeiconsIcon
+            icon={BookOpen01Icon}
+            aria-hidden="true"
+            className="size-5"
+          />
+        </IconTile>
+      }
+      size="profile"
+      contentSizing="fill"
+      mobileDrawerSize="tall"
+      mobileClosePlacement="header"
+      footerDensity="band"
+      dirty={Boolean(code.trim() || name.trim() || purpose.trim())}
+      pending={pending}
+      onDiscard={reset}
+      form={{
+        noValidate: true,
+        onSubmit: (event) => {
+          event.preventDefault()
+          void submit()
+        },
+      }}
+      footer={
+        <Button type="submit" disabled={pending}>
+          {pending ? "Creating…" : "Create account"}
+        </Button>
+      }
+    >
+      <RecordSections>
+        <RecordFieldSection title="Account">
+          <RecordFieldRow icon={Tag01Icon} label="Code" htmlFor="acc-code">
             <Input
               id="acc-code"
               value={code}
+              dir="ltr"
+              autoComplete="off"
+              disabled={pending}
               onChange={(event) => setCode(event.target.value)}
             />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="acc-name">Name</FieldLabel>
+          </RecordFieldRow>
+          <RecordFieldRow icon={TextIcon} label="Name" htmlFor="acc-name">
             <Input
               id="acc-name"
               value={name}
+              dir="auto"
+              autoComplete="off"
+              disabled={pending}
               onChange={(event) => setName(event.target.value)}
             />
-          </Field>
-          <Field>
-            <FieldLabel id="acc-nature-label">Nature</FieldLabel>
+          </RecordFieldRow>
+          <RecordFieldRow
+            icon={BookOpen01Icon}
+            label="Nature"
+            htmlFor="acc-nature"
+            labelId="acc-nature-label"
+          >
             <ToggleGroup
+              id="acc-nature"
               variant="outline"
+              className="flex-wrap"
               aria-labelledby="acc-nature-label"
               value={[nature]}
+              disabled={pending}
               onValueChange={(next) => {
-                if (next.length > 0) {
-                  setNature(next[0])
-                }
+                if (next.length > 0) setNature(next[0])
               }}
             >
-              <ToggleGroupItem value="asset">asset</ToggleGroupItem>
-              <ToggleGroupItem value="liability">liability</ToggleGroupItem>
-              <ToggleGroupItem value="equity">equity</ToggleGroupItem>
-              <ToggleGroupItem value="revenue">revenue</ToggleGroupItem>
-              <ToggleGroupItem value="expense">expense</ToggleGroupItem>
+              {NATURES.map((value) => (
+                <ToggleGroupItem key={value} value={value}>
+                  {natureLabel(value)}
+                </ToggleGroupItem>
+              ))}
             </ToggleGroup>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="acc-group">Report group</FieldLabel>
+          </RecordFieldRow>
+          <RecordFieldRow
+            icon={Folder01Icon}
+            label="Report group"
+            htmlFor="acc-group"
+          >
             <Input
               id="acc-group"
               value={reportGroup}
+              dir="ltr"
+              autoComplete="off"
+              disabled={pending}
               onChange={(event) => setReportGroup(event.target.value)}
             />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="acc-purpose">Purpose</FieldLabel>
+          </RecordFieldRow>
+          <RecordFieldRow
+            icon={Note01Icon}
+            label="Purpose"
+            htmlFor="acc-purpose"
+          >
             <Input
               id="acc-purpose"
               value={purpose}
+              dir="ltr"
+              autoComplete="off"
+              disabled={pending}
+              aria-describedby="acc-purpose-hint"
               onChange={(event) => setPurpose(event.target.value)}
             />
-            <FieldDescription>
+            <FieldDescription id="acc-purpose-hint">
               Use a unique purpose, such as utilities. The purpose opex is
               already assigned to operating expenses.
             </FieldDescription>
-          </Field>
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
-          <Button
-            type="button"
-            disabled={pending}
-            onClick={async () => {
-              setError(null)
-              setPending(true)
-              try {
-                await businessAction(() =>
-                  createAccount({
-                    code: code.trim(),
-                    name: name.trim(),
-                    nature,
-                    report_group: reportGroup.trim(),
-                    account_purpose: purpose.trim(),
-                  })
-                )
-                toast.success("Account created")
-                setCode("")
-                setName("")
-                setPurpose("")
-                setCreating(false)
-                void queryClient.invalidateQueries({
-                  queryKey: keys.accounts,
-                })
-              } catch (err) {
-                setError(err instanceof Error ? err.message : "Failed")
-              } finally {
-                setPending(false)
+          </RecordFieldRow>
+        </RecordFieldSection>
+        {error ? (
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
+      </RecordSections>
+    </FormSheet>
+  )
+}
+
+/**
+ * One account over the register (`account=<id>`), read-only: accounts keep
+ * their code and purpose once saved. With `presentation="page"` it fills the
+ * page in place of the register: details on the left, how it posts on the
+ * right.
+ */
+export function AccountSheet({
+  accountId,
+  onClose,
+  sheetLayout,
+  presentation = "drawer",
+  onBack,
+}: {
+  accountId: string | undefined
+  onClose: () => void
+  sheetLayout: SheetLayoutChoice
+  presentation?: "drawer" | "page"
+  onBack?: () => void
+}) {
+  const accounts = useQuery({ queryKey: keys.accounts, queryFn: fetchAccounts })
+  const current = accountId
+    ? accounts.data?.find((account) => account.id === accountId)
+    : undefined
+  // A closing sheet keeps what it showed until it has slid away.
+  const [shown, setShown] = useState(current)
+  if (current && current !== shown) setShown(current)
+  // Only a closing sheet falls back; a missing record shows as missing.
+  const account = accountId ? current : shown
+  const page = presentation === "page"
+  const title = account?.name ?? "Account"
+  const description = account ? <bdi dir="ltr">{account.code}</bdi> : undefined
+  const headerActions =
+    account && sheetLayout.showMenu ? (
+      <SheetLayoutMenu
+        layout={page ? "page" : "drawer"}
+        onLayoutChange={sheetLayout.setLayout}
+      />
+    ) : null
+  const missing = (
+    <QueryGate
+      isPending={accounts.isPending}
+      error={accounts.error}
+      onRetry={() => void accounts.refetch()}
+      recovery="This account could not be loaded. Check the connection and try again."
+    >
+      <NotAdded>This account is not in the chart of accounts.</NotAdded>
+    </QueryGate>
+  )
+
+  if (page)
+    return (
+      <RecordPage
+        label="Account"
+        onBack={onBack ?? onClose}
+        headerActions={headerActions}
+        aside={
+          account ? (
+            <RecordPageSection icon={CheckmarkCircle02Icon} label="Posting">
+              <RecordSections>
+                <AccountPosting account={account} />
+              </RecordSections>
+            </RecordPageSection>
+          ) : undefined
+        }
+      >
+        {account ? (
+          <>
+            <RecordPageIdentity
+              leading={
+                <IconTile size="hero">
+                  <HugeiconsIcon icon={BookOpen01Icon} aria-hidden="true" />
+                </IconTile>
               }
-            }}
-          >
-            Create account
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setError(null)
-              setCreating(false)
-            }}
-          >
-            Cancel
-          </Button>
-        </section>
-      ) : null}
-      <div>
-        {" "}
-        <QueryGate isPending={accounts.isPending} error={accounts.error}>
-          <RecordsTable
-            density="register"
-            dividers={false}
-            columnFit
-            pinFirstColumn
-            rows={accountRows}
-            footer={
-              accountRows.length > 0
-                ? `Total: ${accountRows.length.toLocaleString("en")} ${accountRows.length === 1 ? "account" : "accounts"}`
-                : undefined
-            }
-            emptyTitle={
-              normalizedSearch ? "No matching accounts" : "No accounts"
-            }
-            emptyDescription={
-              normalizedSearch
-                ? "Try a different search."
-                : "No accounts are available."
-            }
-            columns={[
-              {
-                id: "code",
-                header: "Code",
-                width: "compact",
-                cell: (row) => row.code,
-              },
-              {
-                id: "name",
-                header: "Name",
-                width: "identity",
-                cell: (row) => row.name,
-              },
-              {
-                id: "purpose",
-                header: "Purpose",
-                hideOnMobile: true,
-                cell: (row) => row.account_purpose,
-              },
-              {
-                id: "control",
-                header: "Control",
-                hideOnMobile: true,
-                cell: (row) => (row.is_control ? "Yes" : "No"),
-              },
-            ]}
+              title={title}
+              description={description}
+            />
+            <RecordPageDetails>
+              <RecordSections>
+                <AccountDetails account={account} />
+              </RecordSections>
+            </RecordPageDetails>
+          </>
+        ) : (
+          <div className="px-4 py-6 sm:px-6">{missing}</div>
+        )}
+      </RecordPage>
+    )
+
+  return (
+    <FormSheet
+      open={Boolean(accountId)}
+      onOpenChange={(next) => {
+        if (!next) onClose()
+      }}
+      title={title}
+      headerLayout="record"
+      titleLeading={
+        <IconTile size="sm" className="size-8">
+          <HugeiconsIcon
+            icon={BookOpen01Icon}
+            aria-hidden="true"
+            className="size-5"
           />
-        </QueryGate>
-      </div>
-    </div>
+        </IconTile>
+      }
+      description={description}
+      size="profile"
+      contentSizing="fill"
+      mobileDrawerSize="tall"
+      mobileClosePlacement="header"
+      headerActions={headerActions}
+      footer={null}
+    >
+      {account ? (
+        <RecordSections>
+          <AccountDetails account={account} />
+          <AccountPosting account={account} />
+        </RecordSections>
+      ) : (
+        missing
+      )}
+    </FormSheet>
+  )
+}
+
+function AccountDetails({ account }: { account: Account }) {
+  return (
+    <RecordSection title="Details">
+      <RecordRow icon={Tag01Icon} label="Code">
+        <bdi dir="ltr">{account.code}</bdi>
+      </RecordRow>
+      <RecordRow icon={TextIcon} label="Name">
+        {account.name}
+      </RecordRow>
+      <RecordRow icon={BookOpen01Icon} label="Nature">
+        {natureLabel(account.nature)}
+      </RecordRow>
+      <RecordRow icon={Folder01Icon} label="Report group">
+        {account.report_group || <NotAdded />}
+      </RecordRow>
+      <RecordRow icon={Note01Icon} label="Purpose">
+        {account.account_purpose || <NotAdded />}
+      </RecordRow>
+    </RecordSection>
+  )
+}
+
+function AccountPosting({ account }: { account: Account }) {
+  return (
+    <RecordSection title="Posting">
+      <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+        {account.is_active ? "Active" : "Inactive"}
+      </RecordRow>
+      <RecordRow icon={ToggleOnIcon} label="Manual journals">
+        {account.manual_posting_allowed ? "Allowed" : "Not allowed"}
+      </RecordRow>
+      <RecordRow icon={BookOpen01Icon} label="Control account">
+        {account.is_control
+          ? "Yes, kept by the system from sales, purchases and payments"
+          : "No"}
+      </RecordRow>
+      <RecordRow icon={Folder01Icon} label="Created by">
+        {account.is_system ? "Kawave" : "Your shop"}
+      </RecordRow>
+    </RecordSection>
   )
 }

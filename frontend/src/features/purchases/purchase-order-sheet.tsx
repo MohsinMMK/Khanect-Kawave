@@ -27,6 +27,7 @@ import {
   RecordPageDetails,
   RecordPageIdentity,
   RecordPageTabs,
+  StaleRecordAlert,
 } from "@/components/record-page"
 import {
   NotAdded,
@@ -47,6 +48,16 @@ import {
 import { RecordsTable } from "@/components/records-table"
 import { StatusDot } from "@/components/register-cells"
 import { type RegisterViewDefinition } from "@/components/register-view-tabs"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenuGroup,
@@ -159,6 +170,7 @@ export function PurchaseOrderSheet({
     enabled: Boolean(viewId),
   })
   const order = detail.data?.id === viewId ? detail.data : undefined
+  const [confirmingCancel, setConfirmingCancel] = useState(false)
   const header = order ?? (row?.id === viewId ? row : undefined)
   const title = header?.order_number ?? "Purchase order"
 
@@ -171,6 +183,41 @@ export function PurchaseOrderSheet({
         rows={rows}
       />
     ) : undefined
+  const discarding = order?.status === "draft"
+  const cancelConfirm =
+    order && onCancel ? (
+      <AlertDialog open={confirmingCancel} onOpenChange={setConfirmingCancel}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {discarding
+                ? `Discard draft ${order.order_number}?`
+                : `Cancel order ${order.order_number}?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {discarding
+                ? "This draft can no longer be edited or confirmed."
+                : "This order can no longer be received. Stock does not change."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>
+              {discarding ? "Keep draft" : "Keep order"}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={cancelPending}
+              onClick={() => {
+                setConfirmingCancel(false)
+                onCancel(order)
+              }}
+            >
+              {discarding ? "Discard draft" : "Cancel order"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    ) : null
   const headerActions = (
     <>
       {sheetLayout.showMenu ? (
@@ -204,7 +251,7 @@ export function PurchaseOrderSheet({
               <DropdownMenuItem
                 variant="destructive"
                 disabled={cancelPending}
-                onClick={() => onCancel(order)}
+                onClick={() => setConfirmingCancel(true)}
               >
                 {order.status === "draft" ? "Discard draft" : "Cancel order"}
               </DropdownMenuItem>
@@ -212,10 +259,12 @@ export function PurchaseOrderSheet({
           </>
         ) : null}
       </SheetMoreMenu>
+      {cancelConfirm}
     </>
   )
   const alerts = (
     <>
+      <StaleRecordAlert query={detail} noun="purchase order" />
       {cancelError ? (
         <ErrorAlert
           error={cancelError}
@@ -614,6 +663,7 @@ function OrderHistory({ order }: { order: PurchaseOrder }) {
       at: receipt.posted_at,
       description: "Stock and supplier balance updated.",
       documentId: receipt.document_id,
+      documentNumber: receipt.document_number,
     })),
     ...(order.cancelled_at
       ? [
@@ -641,6 +691,7 @@ function OrderHistory({ order }: { order: PurchaseOrder }) {
             <Link
               to="/documents/$documentId"
               params={{ documentId: event.documentId }}
+              aria-label={`View purchase ${event.documentNumber}`}
               className="text-xs text-primary underline underline-offset-4"
             >
               View purchase

@@ -4,19 +4,17 @@ import { useMemo, useRef, useState } from "react"
 
 import { AppSelect } from "@/components/app-select"
 import { DatePickerField } from "@/components/date-picker-field"
-import { ErrorAlert, QueryGate } from "@/components/query-state"
+import {
+  ErrorAlert,
+  PermissionAlert,
+  QueryGate,
+} from "@/components/query-state"
 import { RecordsTable } from "@/components/records-table"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterPagination } from "@/components/register-pagination"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tabs } from "@/components/ui/tabs"
@@ -293,14 +291,13 @@ export function StockMovementsWorkspace({
 
   if (user?.role === "cashier") {
     return (
-      <Empty kind="read-only" className="min-h-64">
-        <EmptyHeader>
-          <EmptyTitle>Stock history is restricted</EmptyTitle>
-          <EmptyDescription>
-            An owner or accountant can view inventory costs and values.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <div className="flex min-w-0 flex-col gap-6">
+        <WorkspaceToolbar
+          title="Stock history"
+          titleIcon={PackageReceive01Icon}
+        />
+        <PermissionAlert action="view stock history" />
+      </div>
     )
   }
 
@@ -320,7 +317,10 @@ export function StockMovementsWorkspace({
     setCursor(undefined)
     setSelectedMovementId(null)
   }
+  // The view is not a filter: an empty view names itself instead.
   const filtered = activeFilterCount > 0 || settledSearch !== ""
+  const viewDefinition =
+    MOVEMENT_VIEWS.find((item) => item.value === view) ?? MOVEMENT_VIEWS[0]
   const filterFields = {
     draft,
     dateRangeInvalid,
@@ -525,7 +525,7 @@ export function StockMovementsWorkspace({
         hidden={pageOpen}
         value={view}
         onValueChange={(value) => setView(value as MovementView)}
-        className="flex min-w-0 flex-col gap-6"
+        className="min-w-0"
       >
         <WorkspaceToolbar
           title="Stock history"
@@ -596,17 +596,17 @@ export function StockMovementsWorkspace({
           ]}
         />
 
-        {exportError ? (
-          <Alert variant="destructive">
-            <AlertTitle>Export failed</AlertTitle>
-            <AlertDescription>{exportError}</AlertDescription>
-          </Alert>
-        ) : null}
-
         <section
           aria-label="Stock history"
+          // 16px clear of the view row's rule, as the Customers register.
           className="flex min-w-0 flex-col gap-4 pt-4"
         >
+          {exportError ? (
+            <Alert variant="destructive">
+              <AlertTitle>Export failed</AlertTitle>
+              <AlertDescription>{exportError}</AlertDescription>
+            </Alert>
+          ) : null}
           <QueryGate
             isPending={movements.isPending}
             error={movements.error}
@@ -620,14 +620,18 @@ export function StockMovementsWorkspace({
                 title={
                   filtered
                     ? "No matching stock history"
-                    : "No stock history yet"
+                    : view === "all"
+                      ? "No stock history yet"
+                      : `No ${viewDefinition.label.toLocaleLowerCase("en")} yet`
                 }
                 description={
                   filtered
                     ? settledSearch && rows.length > 0
                       ? "Nothing on this page matches. Try other words or the next page."
                       : "Try another date range, location, item or device, or another view."
-                    : "Sales, purchases, stock corrections and transfers appear here."
+                    : view === "all"
+                      ? "Sales, purchases, stock corrections and transfers appear here."
+                      : viewDefinition.description
                 }
                 filtered={filtered}
                 onClearFilters={clearFilters}
@@ -669,8 +673,8 @@ export function StockMovementsWorkspace({
             ) : null}
           </QueryGate>
         </section>
-        {pageOpen ? null : movementSheet}
       </Tabs>
+      {pageOpen ? null : movementSheet}
     </>
   )
 }

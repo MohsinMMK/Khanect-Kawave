@@ -16,6 +16,7 @@ import {
   RecordFieldSection,
   RecordSections,
 } from "@/components/record-profile"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
@@ -178,9 +179,10 @@ export function WarrantyPolicySheet({
           </RecordFieldRow>
         </RecordFieldSection>
         {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         ) : null}
       </RecordSections>
     </FormSheet>
