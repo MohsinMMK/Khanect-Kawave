@@ -90,7 +90,7 @@ type CenteredWorkspaceHeaderProps = Omit<
 /**
  * @deprecated Being replaced page by page by `WorkspaceToolbar`
  * (`components/workspace-toolbar.tsx`), the one page header for every
- * workspace except Settings (owner decision, 13 Oct 2026). Do not use it on
+ * workspace, Settings included. Do not use it on
  * new pages; see the migration guide in docs/workspaces.md.
  */
 export function CenteredWorkspaceHeader({

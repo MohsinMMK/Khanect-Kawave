@@ -27,22 +27,20 @@ import {
   partyNameLabel,
   partyProfileErrors,
 } from "@/lib/party-profile"
-import { keys } from "@/lib/query-keys"
-import type { Party } from "@/lib/types"
+import { keys, refreshPartyViews } from "@/lib/query-keys"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { PartyEntityFields, type PartyEntityType } from "./party-entity-fields"
 import { PartyProfileFields } from "./party-profile-fields"
+import {
+  findPossibleMatches,
+  hasKind,
+  type ExistingParty,
+  type PartyKind,
+} from "./party-matches"
 import { buildCreatePartyPayload } from "./party-request"
 
 type PartyOrigin = "sale" | "purchase" | "trade_in"
-/** Who is being added: a buyer, a seller, or a trade-in person who is both. */
-export type PartyKind = "customer" | "supplier" | "both"
-type ExistingParty = Pick<
-  Party,
-  "id" | "display_name" | "is_customer" | "is_active"
-> &
-  Partial<Pick<Party, "is_supplier" | "phone" | "email">>
 
 function parseTermsDays(value: string): {
   valid: boolean
@@ -52,12 +50,6 @@ function parseTermsDays(value: string): {
   if (!/^\d+$/.test(value.trim())) return { valid: false, value: null }
   const days = Number(value.trim())
   return { valid: days <= 3650, value: days <= 3650 ? days : null }
-}
-
-function hasKind(party: ExistingParty, kind: PartyKind): boolean {
-  const supplier = party.is_supplier === true
-  if (kind === "both") return party.is_customer && supplier
-  return kind === "customer" ? party.is_customer : supplier
 }
 
 const TITLES: Record<PartyKind, string> = {
@@ -128,18 +120,11 @@ export function PartyCreateSheet({
   const parsedCustomerTerms = parseTermsDays(customerTerms)
   const parsedSupplierTerms = parseTermsDays(supplierTerms)
 
-  const normalizedName = name.trim().toLocaleLowerCase()
-  const normalizedEmail = email.trim().toLocaleLowerCase()
-  const phoneDigits = phone.replace(/\D/g, "")
-  const possibleMatches = existingParties.filter(
-    (party) =>
-      (normalizedName !== "" &&
-        party.display_name.trim().toLocaleLowerCase() === normalizedName) ||
-      (normalizedEmail !== "" &&
-        party.email?.trim().toLocaleLowerCase() === normalizedEmail) ||
-      (phoneDigits !== "" && party.phone?.replace(/\D/g, "") === phoneDigits)
-  )
-  const activeMatches = possibleMatches.filter((party) => party.is_active)
+  const possibleMatches = findPossibleMatches(existingParties, {
+    name,
+    phone,
+    email,
+  })
 
   // More details holds everything past name, phone and email. It stays open
   // once a value or an error inside it needs to be seen.
@@ -157,10 +142,7 @@ export function PartyCreateSheet({
   const detailsExpanded = detailsOpen || detailsHaveValue || detailsHaveError
 
   async function finish(partyId: string) {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: keys.parties }),
-      queryClient.invalidateQueries({ queryKey: keys.sellCustomers }),
-    ])
+    await refreshPartyViews(queryClient)
     await onSelected(partyId)
     reset()
     onOpenChange(false)
@@ -314,58 +296,20 @@ export function PartyCreateSheet({
             }}
           />
         </Field>
-        {possibleMatches.length > 0 ? (
-          <RecordPanel
-            variant="muted"
-            padding="sm"
-            spacing="tight"
-            className="flex flex-col"
-          >
-            <p className="font-medium">Possible existing record</p>
-            <p className="text-foreground/70">
-              Review the match before creating another profile.
-            </p>
-            {activeMatches.map((party) => {
-              const ready = hasKind(party, kind)
-              return (
-                <Button
-                  key={party.id}
-                  type="button"
-                  variant="outline"
-                  className="w-full justify-start"
-                  disabled={pending || matchingParty?.id === party.id}
-                  onClick={async () => {
-                    setMatchingParty(party)
-                    if (ready) await finish(party.id)
-                    else addRole.mutate(party)
-                  }}
-                >
-                  {ready
-                    ? `Use ${party.display_name}`
-                    : kind === "supplier"
-                      ? `Use ${party.display_name} as a supplier too`
-                      : `Use ${party.display_name} as a customer too`}
-                </Button>
-              )
-            })}
-            {possibleMatches.some((party) => !party.is_active) ? (
-              <p className="text-foreground/70">
-                An archived match must be restored by an owner before reuse.
-              </p>
-            ) : null}
-            <Field orientation="horizontal">
-              <Checkbox
-                id="new-party-distinct"
-                checked={confirmedDistinct}
-                onCheckedChange={(checked) => setConfirmedDistinct(checked)}
-              />
-              <FieldLabel htmlFor="new-party-distinct">
-                This is a different person or business; create a separate
-                record.
-              </FieldLabel>
-            </Field>
-          </RecordPanel>
-        ) : null}
+        <PossibleMatches
+          idPrefix="new-party"
+          kind={kind}
+          matches={possibleMatches}
+          pending={pending}
+          usingId={matchingParty?.id}
+          confirmedDistinct={confirmedDistinct}
+          onConfirmedDistinctChange={setConfirmedDistinct}
+          onUse={async (party) => {
+            setMatchingParty(party)
+            if (hasKind(party, kind)) await finish(party.id)
+            else addRole.mutate(party)
+          }}
+        />
         <Collapsible open={detailsExpanded} onOpenChange={setDetailsOpen}>
           <CollapsibleTrigger
             render={<Button type="button" variant="ghost" size="sm" />}
@@ -477,5 +421,81 @@ export function PartyCreateSheet({
         ) : null}
       </FieldGroup>
     </FormSheet>
+  )
+}
+
+/**
+ * Possible existing records for what is being typed: each active one can be
+ * used instead (adding the missing role), and creating a separate record
+ * needs an explicit tick.
+ */
+export function PossibleMatches({
+  idPrefix,
+  kind,
+  matches,
+  pending,
+  usingId,
+  confirmedDistinct,
+  onConfirmedDistinctChange,
+  onUse,
+}: {
+  idPrefix: string
+  kind: PartyKind
+  matches: readonly ExistingParty[]
+  pending: boolean
+  /** The record being used, while that is saving. */
+  usingId?: string
+  confirmedDistinct: boolean
+  onConfirmedDistinctChange: (checked: boolean) => void
+  onUse: (party: ExistingParty) => void | Promise<void>
+}) {
+  if (!matches.length) return null
+  const activeMatches = matches.filter((party) => party.is_active)
+  return (
+    <RecordPanel
+      variant="muted"
+      padding="sm"
+      spacing="tight"
+      className="flex flex-col"
+    >
+      <p className="font-medium">Possible existing record</p>
+      <p className="text-foreground/70">
+        Review the match before creating another profile.
+      </p>
+      {activeMatches.map((party) => {
+        const ready = hasKind(party, kind)
+        return (
+          <Button
+            key={party.id}
+            type="button"
+            variant="outline"
+            className="w-full justify-start"
+            disabled={pending || usingId === party.id}
+            onClick={() => void onUse(party)}
+          >
+            {ready
+              ? `Use ${party.display_name}`
+              : kind === "supplier"
+                ? `Use ${party.display_name} as a supplier too`
+                : `Use ${party.display_name} as a customer too`}
+          </Button>
+        )
+      })}
+      {matches.some((party) => !party.is_active) ? (
+        <p className="text-foreground/70">
+          An archived match must be restored by an owner before reuse.
+        </p>
+      ) : null}
+      <Field orientation="horizontal">
+        <Checkbox
+          id={`${idPrefix}-distinct`}
+          checked={confirmedDistinct}
+          onCheckedChange={(checked) => onConfirmedDistinctChange(checked)}
+        />
+        <FieldLabel htmlFor={`${idPrefix}-distinct`}>
+          This is a different person or business; create a separate record.
+        </FieldLabel>
+      </Field>
+    </RecordPanel>
   )
 }

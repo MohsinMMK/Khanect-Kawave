@@ -700,16 +700,17 @@ export function CommandPalette({
                             onSelect={() =>
                               closeThenRun(
                                 () =>
-                                  void navigate({
-                                    to: "/parties/$partyId",
-                                    params: { partyId: party.id },
-                                    search: {
-                                      from:
-                                        party.is_supplier && !party.is_customer
-                                          ? "supplier"
-                                          : "customer",
-                                    },
-                                  })
+                                  void navigate(
+                                    party.is_supplier && !party.is_customer
+                                      ? {
+                                          to: "/suppliers",
+                                          search: { supplier: party.id },
+                                        }
+                                      : {
+                                          to: "/customers",
+                                          search: { customer: party.id },
+                                        }
+                                  )
                               )
                             }
                           >

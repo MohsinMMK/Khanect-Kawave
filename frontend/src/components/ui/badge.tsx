@@ -24,6 +24,9 @@ const badgeVariants = cva(
         // Count bubble on a control (applied filters); pops in when the number changes.
         count:
           "min-w-5 animate-in bg-primary px-1 text-primary-foreground duration-200 zoom-in-50",
+        // A small red dot that flags something waiting (a due follow-up on
+        // a tab); pair it with screen-reader text.
+        dot: "size-2 rounded-full border-0 bg-destructive p-0",
       },
     },
     defaultVariants: {

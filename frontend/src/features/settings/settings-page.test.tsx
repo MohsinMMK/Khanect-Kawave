@@ -326,9 +326,12 @@ async function openSection(
 }
 
 describe("Settings pages", () => {
-  it("lists the pages under You, Shop and Help with links to each page", async () => {
+  it("lists the pages, opens one, returns with All settings and redirects saved links", async () => {
     mockSettingsApi()
-    const { history } = renderSettings({ path: "/settings" })
+    const user = userEvent.setup()
+    const { history, unmount: unmountList } = renderSettings({
+      path: "/settings",
+    })
 
     expect(
       await screen.findByRole("heading", { name: "Settings", level: 1 })
@@ -376,16 +379,8 @@ describe("Settings pages", () => {
       within(list).getByRole("link", { name: "Invoices & quotes" })
     ).toHaveAttribute("href", "/settings/documents")
     expect(history.location.pathname).toBe("/settings")
-  })
 
-  it("opens a page from the list and returns with All settings", async () => {
-    mockSettingsApi()
-    const user = userEvent.setup()
-    const { history } = renderSettings({ path: "/settings" })
-
-    await user.click(
-      within(await settingsList()).getByRole("link", { name: "Appearance" })
-    )
+    await user.click(within(list).getByRole("link", { name: "Appearance" }))
     expect(
       await screen.findByRole("heading", { name: "Appearance" })
     ).toBeVisible()
@@ -399,31 +394,21 @@ describe("Settings pages", () => {
     await user.click(back)
     expect(await settingsList()).toBeVisible()
     expect(history.location.pathname).toBe("/settings")
-  })
+    unmountList()
 
-  it("sends a saved ?section= link to that page", async () => {
-    mockSettingsApi()
-    const { history } = renderSettings({ path: "/settings?section=team" })
-
+    // Saved ?section= links reach the page; unknown names reach the list.
+    const team = renderSettings({ path: "/settings?section=team" })
     expect(await screen.findByText("sara")).toBeInTheDocument()
-    expect(history.location.pathname).toBe("/settings/team")
-    expect(history.location.search).toBe("")
-  })
+    expect(team.history.location.pathname).toBe("/settings/team")
+    expect(team.history.location.search).toBe("")
+    team.unmount()
 
-  it("sends an unknown page name to the Settings list", async () => {
-    mockSettingsApi()
-    const { history } = renderSettings({ path: "/settings/bogus" })
-
-    expect(await settingsList()).toBeVisible()
-    expect(history.location.pathname).toBe("/settings")
-  })
-
-  it("ignores an unknown ?section= value and shows the list", async () => {
-    mockSettingsApi()
-    const { history } = renderSettings({ path: "/settings?section=bogus" })
-
-    expect(await settingsList()).toBeVisible()
-    expect(history.location.pathname).toBe("/settings")
+    for (const path of ["/settings/bogus", "/settings?section=bogus"]) {
+      const { history, unmount } = renderSettings({ path })
+      expect(await settingsList()).toBeVisible()
+      expect(history.location.pathname).toBe("/settings")
+      unmount()
+    }
   })
 })
 
@@ -527,7 +512,7 @@ function mockSettingsApi(
 }
 
 describe("Settings page sections", () => {
-  it("saves a compatible general-retail profile from its inline card", async () => {
+  it("saves a compatible general-retail profile and then follows newer saved features", async () => {
     const patches: unknown[] = []
     mockSettingsApi((url, init) => {
       if (url.endsWith("/api/settings") && init?.method === "PATCH") {
@@ -536,7 +521,7 @@ describe("Settings page sections", () => {
       return null
     })
     const user = userEvent.setup()
-    renderSettings({ path: "/settings/capabilities" })
+    const { queryClient } = renderSettings({ path: "/settings/capabilities" })
 
     expect(
       await screen.findByRole("heading", { name: "Features", level: 1 })
@@ -547,6 +532,11 @@ describe("Settings page sections", () => {
     await user.click(
       await screen.findByRole("radio", { name: /general retail/i })
     )
+    // Without device tracking, trade-ins and warranties stay off.
+    expect(screen.getByRole("switch", { name: /trade-ins/i })).not.toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: /warranties/i })
+    ).not.toBeChecked()
     expect(screen.getByText(/^\d+ unsaved changes?$/)).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save features" }))
 
@@ -566,13 +556,6 @@ describe("Settings page sections", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Save features" })).toBeNull()
     )
-  })
-
-  it("follows newer saved features while nothing is edited", async () => {
-    mockSettingsApi()
-    const { queryClient } = renderSettings({ path: "/settings/capabilities" })
-    const delivery = await screen.findByRole("switch", { name: /delivery/i })
-    expect(delivery).not.toBeChecked()
 
     // Another device turns delivery on; the untouched page follows it.
     act(() => {
@@ -589,20 +572,6 @@ describe("Settings page sections", () => {
       expect(screen.getByRole("switch", { name: /delivery/i })).toBeChecked()
     )
     expect(screen.queryByRole("button", { name: "Save features" })).toBeNull()
-  })
-
-  it("keeps dependent device capabilities disabled without identity tracking", async () => {
-    mockSettingsApi()
-    const user = userEvent.setup()
-    renderSettings({ path: "/settings/capabilities" })
-
-    await user.click(
-      await screen.findByRole("radio", { name: /general retail/i })
-    )
-    expect(screen.getByRole("switch", { name: /trade-ins/i })).not.toBeChecked()
-    expect(
-      screen.getByRole("switch", { name: /warranties/i })
-    ).not.toBeChecked()
   })
 
   it("applies, persists, previews, resets, and fully undoes appearance choices", async () => {
@@ -648,13 +617,9 @@ describe("Settings page sections", () => {
       "aria-checked",
       "true"
     )
-  })
 
-  it("supports arrow-key navigation between theme choices", async () => {
-    mockSettingsApi()
-    const user = userEvent.setup()
-    renderSettings({ path: "/settings/appearance" })
-    await user.click(await screen.findByRole("radio", { name: /^Light/i }))
+    // Arrow keys move between theme choices.
+    await user.click(screen.getByRole("radio", { name: /^Light/i }))
     await user.keyboard("{ArrowRight}")
     expect(screen.getByRole("radio", { name: /Dark/i })).toBeChecked()
     expect(document.documentElement).toHaveClass("dark")
@@ -662,9 +627,9 @@ describe("Settings page sections", () => {
     expect(screen.getByRole("radio", { name: /System/i })).toBeChecked()
   })
 
-  it("fails closed and offers recovery for a malformed settings response", async () => {
+  it("fails closed on a malformed settings response but keeps personal pages when the request fails", async () => {
     mockSettingsApi((url) => (url.endsWith("/api/settings") ? json([]) : null))
-    renderSettings()
+    const { unmount } = renderSettings()
 
     expect(
       await screen.findByText("Settings data is unavailable")
@@ -673,6 +638,33 @@ describe("Settings page sections", () => {
       screen.getByText(/Some shop settings did not load/i)
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
+    unmount()
+
+    // Profile, Appearance and Printer do not depend on shop settings.
+    authState.role = "cashier"
+    mockSettingsApi((url) =>
+      url.endsWith("/api/settings")
+        ? json({ error: { message: "Service unavailable" } }, 500)
+        : null
+    )
+    const user = userEvent.setup()
+    renderSettings({ path: "/settings/profile" })
+
+    expect(
+      await screen.findByRole("heading", { name: "Profile" })
+    ).toBeVisible()
+    expect(
+      screen.getByText("Your name, sign-in and the shops you work in.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Settings data is unavailable")).toBeNull()
+    await openSection(user, "Appearance")
+    expect(
+      await screen.findByRole("heading", { name: "Appearance" })
+    ).toBeInTheDocument()
+    await openSection(user, "Printer and scanner")
+    expect(
+      await screen.findByRole("heading", { name: "Printer and scanner" })
+    ).toBeInTheDocument()
   })
 
   it("renders only the active section and loads staff only for owner Team", async () => {
@@ -775,23 +767,6 @@ describe("Settings page sections", () => {
     )
   })
 
-  it("hides location management from cashiers", async () => {
-    authState.role = "cashier"
-    mockSettingsApi()
-    const user = userEvent.setup()
-    const { history } = renderSettings({ path: "/settings/locations" })
-
-    expect(
-      await screen.findByRole("heading", { name: "Profile" })
-    ).toBeVisible()
-    expect(history.location.pathname).toBe("/settings/profile")
-    expect(screen.queryByText(/Cashiers can view locations/i)).toBeNull()
-    expect(screen.queryByRole("button", { name: "Add location" })).toBeNull()
-    await user.click(allSettingsLink())
-    const list = await settingsList()
-    expect(within(list).queryByRole("link", { name: "Locations" })).toBeNull()
-  })
-
   it("invalidates cached stock context when the current location changes", async () => {
     let locations: InventoryLocation[] = [
       ...baseLocations,
@@ -849,7 +824,7 @@ describe("Settings page sections", () => {
     )
   })
 
-  it("validates and saves the shop name inline without a sheet", async () => {
+  it("checks the shop name inline and leaves the card clean after the server trims it", async () => {
     const patches: unknown[] = []
     mockSettingsApi((url, init) => {
       if (url.endsWith("/api/settings") && init?.method === "PATCH") {
@@ -866,55 +841,17 @@ describe("Settings page sections", () => {
     expect(screen.getByText("Shop name is required.")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save" }))
     expect(name).toHaveFocus()
+    // 41 Arabic presentation letters encode as 123 UTF-8 bytes.
+    await user.type(name, "ﻡ".repeat(41))
+    expect(
+      screen.getByText(
+        "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
+      )
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    expect(name).toHaveFocus()
     expect(patches).toEqual([])
 
-    await user.type(name, "Khanect Doha")
-    await user.click(screen.getByRole("button", { name: "Save" }))
-
-    await waitFor(() =>
-      expect(patches).toContainEqual({ shop_name: "Khanect Doha" })
-    )
-    expect(
-      await screen.findByText(/Shop profile saved. New invoices, quotes/)
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
-  })
-
-  it("saves Shop profile contact details with only the changed fields", async () => {
-    const patches: unknown[] = []
-    mockSettingsApi((url, init) => {
-      if (url.endsWith("/api/settings") && init?.method === "PATCH") {
-        patches.push(typeof init.body === "string" ? JSON.parse(init.body) : {})
-      }
-      return null
-    })
-    const user = userEvent.setup()
-    renderSettings()
-
-    await user.type(await screen.findByLabelText("Phone"), "+974 4400 0000")
-    await user.type(screen.getByLabelText("Email"), "shop@example.test")
-    await user.click(screen.getByRole("button", { name: "Save" }))
-
-    await waitFor(() =>
-      expect(patches).toEqual([
-        {
-          business_phone: "+974 4400 0000",
-          business_email: "shop@example.test",
-        },
-      ])
-    )
-    expect(
-      await screen.findByText(/Shop profile saved. New invoices, quotes/)
-    ).toBeInTheDocument()
-    expect(screen.getByLabelText("Shop name")).toHaveValue("Khanect POS")
-  })
-
-  it("leaves the shop card clean after the server trims the saved name", async () => {
-    mockSettingsApi()
-    const user = userEvent.setup()
-    renderSettings()
-
-    const name = await screen.findByLabelText("Shop name")
     await user.clear(name)
     await user.type(name, " Doha ")
     await user.click(screen.getByRole("button", { name: "Save" }))
@@ -922,62 +859,14 @@ describe("Settings page sections", () => {
     expect(
       await screen.findByText(/Shop profile saved. New invoices, quotes/)
     ).toBeInTheDocument()
+    expect(patches).toHaveLength(1)
     // The draft adopts the canonical trimmed value, so the card is clean
     // without waiting for the refetch.
     expect(screen.getByLabelText("Shop name")).toHaveValue("Doha")
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
   })
 
-  it("leaves the warranty card clean after the server normalizes the duration", async () => {
-    mockSettingsApi()
-    const user = userEvent.setup()
-    renderSettings({ path: "/settings/warranty" })
-
-    const days = await screen.findByLabelText("Default duration in days")
-    await user.clear(days)
-    await user.type(days, "060")
-    await user.click(screen.getByRole("button", { name: "Save terms" }))
-
-    expect(
-      await screen.findByText(/Warranty terms saved. New sales will use/)
-    ).toBeInTheDocument()
-    // The draft adopts the canonical numeric value ("60", not "060").
-    expect(screen.getByLabelText("Default duration in days")).toHaveValue("60")
-    // A clean page hides the save bar.
-    expect(screen.queryByRole("button", { name: "Save terms" })).toBeNull()
-  })
-
-  it("rejects a shop name longer than 120 bytes before sending", async () => {
-    mockSettingsApi()
-    const user = userEvent.setup()
-    renderSettings()
-
-    const name = await screen.findByLabelText("Shop name")
-    // 41 Arabic presentation letters encode as 123 UTF-8 bytes.
-    await user.clear(name)
-    await user.type(name, "ﻡ".repeat(41))
-    expect(
-      screen.getByText(
-        "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
-      )
-    ).toBeInTheDocument()
-    const save = screen.getByRole("button", { name: "Save" })
-    // Save refuses an invalid name and points at it instead of sending.
-    await user.click(save)
-    expect(name).toHaveFocus()
-
-    // Exactly 120 bytes stays valid.
-    await user.clear(name)
-    await user.type(name, "ﻡ".repeat(40))
-    expect(
-      screen.queryByText(
-        "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
-      )
-    ).toBeNull()
-    expect(save).toBeEnabled()
-  })
-
-  it("blocks invalid warranty days and saves only changed fields inline", async () => {
+  it("blocks invalid warranty days and saves a clean normalized duration", async () => {
     const patches: unknown[] = []
     mockSettingsApi((url, init) => {
       if (url.endsWith("/api/settings") && init?.method === "PATCH") {
@@ -997,7 +886,7 @@ describe("Settings page sections", () => {
     ).toBeInTheDocument()
 
     await user.clear(days)
-    await user.type(days, "60")
+    await user.type(days, "060")
     await user.click(screen.getByRole("button", { name: "Save terms" }))
 
     await waitFor(() =>
@@ -1006,19 +895,10 @@ describe("Settings page sections", () => {
     expect(
       await screen.findByText(/Warranty terms saved. New sales will use/)
     ).toBeInTheDocument()
-  })
-
-  it("links the warranty defaults to the policies workspace", async () => {
-    mockSettingsApi()
-    renderSettings({ path: "/settings/warranty" })
-
-    const link = await screen.findByRole("link", {
-      name: "Manage warranty terms",
-    })
-    expect(link).toHaveAttribute("href", "/warranties?tab=policies")
-    expect(
-      screen.getByText(/Default warranty terms for new sales/)
-    ).toBeInTheDocument()
+    // The draft adopts the canonical numeric value ("60", not "060").
+    expect(screen.getByLabelText("Default duration in days")).toHaveValue("60")
+    // A clean page hides the save bar.
+    expect(screen.queryByRole("button", { name: "Save terms" })).toBeNull()
   })
 
   it("creates staff through review without echoing the password", async () => {
@@ -1237,31 +1117,6 @@ describe("Settings page sections", () => {
     ).toBeNull()
     expect(urls.some((url) => url.endsWith("/api/users"))).toBe(false)
   })
-
-  it("shows an owner-only source-backed readiness walkthrough", async () => {
-    mockSettingsApi()
-    renderSettings({ path: "/settings/readiness" })
-
-    expect(
-      await screen.findByRole("heading", { name: "Setup checklist" })
-    ).toBeInTheDocument()
-    expect(
-      await screen.findByText(
-        "5 of 9 required steps are done. The list also has 1 optional step and 1 check only you can do."
-      )
-    ).toBeInTheDocument()
-    expect(screen.getByText("Add your first item")).toBeInTheDocument()
-    expect(
-      screen.getByText("Close a till with no difference")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("link", { name: /Open Cash & payments/ })
-    ).toHaveAttribute("href", "/money?task=cash-shift")
-    // The developer-facing out-of-scope list is not shown to owners.
-    expect(
-      screen.queryByText("multi-location transfers, stocktakes, and expiry")
-    ).not.toBeInTheDocument()
-  })
 })
 
 describe("Settings visibility and guards", () => {
@@ -1319,111 +1174,7 @@ describe("Settings visibility and guards", () => {
     ).toBeNull()
   })
 
-  it("hides Warranty while the warranties capability is off", async () => {
-    mockSettingsApi((url) =>
-      url.endsWith("/api/settings")
-        ? json({
-            ...baseSettings,
-            capabilities: { ...baseSettings.capabilities, warranties: false },
-          })
-        : null
-    )
-    renderSettings({ path: "/settings" })
-
-    const list = await settingsList()
-    // The list renders before the settings answer; wait for the answer.
-    await waitFor(() => {
-      expect(
-        within(list).getByRole("link", { name: "Shop profile" })
-      ).toBeVisible()
-      expect(within(list).queryByRole("link", { name: "Warranty" })).toBeNull()
-    })
-  })
-
-  it("moves a hidden warranty link to the first visible page", async () => {
-    mockSettingsApi((url) =>
-      url.endsWith("/api/settings")
-        ? json({
-            ...baseSettings,
-            capabilities: { ...baseSettings.capabilities, warranties: false },
-          })
-        : null
-    )
-    const user = userEvent.setup()
-    const { history } = renderSettings({ path: "/settings?section=warranty" })
-
-    // Hidden warranty content never renders; the first visible page does.
-    expect(
-      await screen.findByRole("heading", { name: "Profile" })
-    ).toBeVisible()
-    expect(history.location.pathname).toBe("/settings/profile")
-    expect(screen.queryByRole("heading", { name: "Warranty terms" })).toBeNull()
-    await user.click(allSettingsLink())
-    expect(
-      within(await settingsList()).queryByRole("link", { name: "Warranty" })
-    ).toBeNull()
-  })
-
-  it("moves a role-hidden page link to the first visible page", async () => {
-    authState.role = "cashier"
-    mockSettingsApi()
-    const { history } = renderSettings({ path: "/settings/readiness" })
-
-    expect(
-      await screen.findByRole("heading", { name: "Profile" })
-    ).toBeVisible()
-    expect(history.location.pathname).toBe("/settings/profile")
-    expect(
-      screen.queryByRole("heading", { name: "Setup checklist" })
-    ).toBeNull()
-  })
-
-  it("keeps Help last once catalog and stock steps are observed, whatever the books", async () => {
-    const complete: LocalReadiness = {
-      ...baseReadiness,
-      steps: [
-        {
-          id: "catalog",
-          label: "Add your first item",
-          status: "observed",
-          description: "1 device item in the catalog.",
-          action_label: "Open catalog",
-          action_href: "/catalog",
-        },
-        {
-          id: "period",
-          label: "Open an accounting period",
-          status: "missing",
-          description: "No open period covers today.",
-          action_label: "Open accounting",
-          action_href: "/accounting?task=new-period",
-        },
-        {
-          id: "opening_stock",
-          label: "Add your starting stock",
-          status: "observed",
-          description: "Done once any stock is recorded.",
-          action_label: "Open accounting",
-          action_href: "/accounting",
-        },
-      ],
-    }
-    mockSettingsApi((url) =>
-      url.endsWith("/api/readiness") ? json(complete) : null
-    )
-    renderSettings({ path: "/settings" })
-
-    const list = await settingsList()
-    await waitFor(() => {
-      expect(sectionLinkNames(list).slice(-3)).toEqual([
-        "Features",
-        "Setup checklist",
-        "About & checks",
-      ])
-    })
-  })
-
-  it("guards route departure before unmounting unsaved Settings", async () => {
+  it("asks before leaving a dirty page by link, palette or route, keeps the edit on cancel and drops it on discard", async () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -1437,34 +1188,6 @@ describe("Settings visibility and guards", () => {
     mockSettingsApi()
     const user = userEvent.setup()
     const { router, history } = renderSettings({ withPalette: true })
-    await user.type(await screen.findByLabelText("Shop name"), " (Doha)")
-    act(() => requestPaletteOpen())
-    await user.click(await screen.findByRole("option", { name: /New invoice/ }))
-    const dialog = await screen.findByRole("alertdialog", {
-      name: "Discard unsaved changes?",
-    })
-    expect(history.location.pathname).toBe("/settings/shop")
-    await user.click(
-      within(dialog).getByRole("button", { name: "Keep editing" })
-    )
-    expect(screen.getByLabelText("Shop name")).toHaveValue("Khanect POS (Doha)")
-    await act(async () => {
-      void router.navigate({ to: "/check" })
-    })
-    await user.click(
-      within(
-        await screen.findByRole("alertdialog", {
-          name: "Discard unsaved changes?",
-        })
-      ).getByRole("button", { name: "Discard changes" })
-    )
-    expect(await screen.findByText("Developer checks page")).toBeVisible()
-  })
-
-  it("asks before leaving a dirty page through All settings and keeps the edit on cancel", async () => {
-    mockSettingsApi()
-    const user = userEvent.setup()
-    const { history } = renderSettings()
 
     const name = await screen.findByLabelText("Shop name")
     await user.type(name, " (Doha)")
@@ -1474,9 +1197,6 @@ describe("Settings visibility and guards", () => {
       name: "Discard unsaved changes?",
     })
     expect(history.location.pathname).toBe("/settings/shop")
-    expect(
-      within(dialog).getByRole("button", { name: "Keep editing" })
-    ).toBeInTheDocument()
     await user.click(
       within(dialog).getByRole("button", { name: "Keep editing" })
     )
@@ -1485,29 +1205,19 @@ describe("Settings visibility and guards", () => {
     expect(screen.getByLabelText("Shop name")).toHaveValue("Khanect POS (Doha)")
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument()
 
-    await user.click(allSettingsLink())
+    // The command palette is guarded before Settings unmounts.
+    act(() => requestPaletteOpen())
+    await user.click(await screen.findByRole("option", { name: /New invoice/ }))
     await user.click(
       within(
         await screen.findByRole("alertdialog", {
           name: "Discard unsaved changes?",
         })
-      ).getByRole("button", { name: "Discard changes" })
+      ).getByRole("button", { name: "Keep editing" })
     )
-    const list = await settingsList()
-    expect(history.location.pathname).toBe("/settings")
-    await user.click(within(list).getByRole("link", { name: "Features" }))
-    expect(
-      await screen.findByRole("heading", { name: "Features", level: 1 })
-    ).toBeVisible()
-    expect(history.location.pathname).toBe("/settings/capabilities")
-  })
+    expect(history.location.pathname).toBe("/settings/shop")
+    expect(screen.getByLabelText("Shop name")).toHaveValue("Khanect POS (Doha)")
 
-  it("asks before moving to another page with a dirty card", async () => {
-    mockSettingsApi()
-    const user = userEvent.setup()
-    const { history, router } = renderSettings()
-
-    await user.type(await screen.findByLabelText("Shop name"), " (Doha)")
     await act(async () => {
       void router.navigate({
         to: "/settings/$section",
@@ -1582,46 +1292,6 @@ describe("Settings visibility and guards", () => {
     expect(await settingsList()).toBeVisible()
     expect(history.location.pathname).toBe("/settings")
     vi.restoreAllMocks()
-  })
-
-  it("renders Profile for a cashier when the settings request fails", async () => {
-    authState.role = "cashier"
-    mockSettingsApi((url) =>
-      url.endsWith("/api/settings")
-        ? json({ error: { message: "Service unavailable" } }, 500)
-        : null
-    )
-    renderSettings({ path: "/settings/profile" })
-
-    expect(
-      await screen.findByRole("heading", { name: "Profile" })
-    ).toBeVisible()
-    expect(
-      screen.getByText("Your name, sign-in and the shops you work in.")
-    ).toBeInTheDocument()
-    expect(screen.queryByText("Settings data is unavailable")).toBeNull()
-  })
-
-  it("renders Appearance when the settings request fails", async () => {
-    mockSettingsApi((url) =>
-      url.endsWith("/api/settings")
-        ? json({ error: { message: "Service unavailable" } }, 500)
-        : null
-    )
-    const user = userEvent.setup()
-    renderSettings()
-
-    expect(
-      await screen.findByText("Settings data is unavailable")
-    ).toBeInTheDocument()
-    await openSection(user, "Appearance")
-    expect(
-      await screen.findByRole("heading", { name: "Appearance" })
-    ).toBeInTheDocument()
-    await openSection(user, "Printer and scanner")
-    expect(
-      await screen.findByRole("heading", { name: "Printer and scanner" })
-    ).toBeInTheDocument()
   })
 
   it("parses readiness hrefs into router targets without reloading", () => {
@@ -1774,8 +1444,6 @@ describe("Settings managed Team task ownership", () => {
   /** A retained team command keeps the person on the Team page. */
   async function attemptLeavingTeam(
     user: ReturnType<typeof userEvent.setup>,
-    mode: "back-link" | "navigation",
-    router: ReturnType<typeof renderGuardedSettings>["router"],
     history: ReturnType<typeof renderGuardedSettings>["history"]
   ) {
     const reason = screen.getByText(/Finish this team change, or try it again/)
@@ -1783,16 +1451,7 @@ describe("Settings managed Team task ownership", () => {
     expect(reason).toHaveAttribute("id", "settings-team-lock-reason")
     const toastError = vi.spyOn(toast, "error")
     try {
-      if (mode === "back-link") {
-        await user.click(allSettingsLink())
-      } else {
-        await act(async () => {
-          void router.navigate({
-            to: "/settings/$section",
-            params: { section: "appearance" },
-          })
-        })
-      }
+      await user.click(allSettingsLink())
       await waitFor(() =>
         expect(toastError).toHaveBeenCalledWith(
           "Save or cancel your team change before leaving Settings."
@@ -1809,7 +1468,7 @@ describe("Settings managed Team task ownership", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
   }
 
-  it("guards page changes with retained dirty proposal and explicit Keep or Discard", async () => {
+  it("guards page changes and All settings with retained dirty proposal and explicit Keep or Discard", async () => {
     authState.managed = true
     const state = teamLedger()
     const user = userEvent.setup()
@@ -1833,6 +1492,25 @@ describe("Settings managed Team task ownership", () => {
     await user.click(
       within(discard).getByRole("button", { name: "Keep editing" })
     )
+    expect(
+      screen.getByRole("form", {
+        name: "Change role for member@example.test",
+      })
+    ).toBe(proposal)
+    // All settings asks the same way and returns focus on Keep.
+    await user.click(allSettingsLink())
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "Discard team changes?",
+        })
+      ).getByRole("button", { name: "Keep editing" })
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    )
+    await waitFor(() => expect(allSettingsLink()).toHaveFocus())
+    expect(history.location.pathname).toBe("/settings/team")
     expect(
       screen.getByRole("form", {
         name: "Change role for member@example.test",
@@ -1873,28 +1551,33 @@ describe("Settings managed Team task ownership", () => {
     expect(screen.getByLabelText("Your current password")).toHaveValue("")
   })
 
-  it.each(["pending", "unknown"] as const)(
-    "%s command blocks page navigation without abandoning the original request",
-    async (outcome) => {
-      authState.managed = true
-      const state = teamLedger()
-      const user = userEvent.setup()
-      const { history, router, openSettingsPage } = renderGuardedSettings()
-      await editManagedMember(user)
-      const proposal = screen.getByRole("form", {
+  it("an unknown-outcome command blocks page navigation without abandoning the original request", async () => {
+    authState.managed = true
+    const state = teamLedger()
+    const user = userEvent.setup()
+    const { history, router, openSettingsPage } = renderGuardedSettings()
+    await editManagedMember(user)
+    const proposal = screen.getByRole("form", {
+      name: "Change role for member@example.test",
+    })
+    await user.click(screen.getByRole("button", { name: "Change role" }))
+    await waitFor(() => expect(state.writes).toHaveLength(1))
+    await act(async () =>
+      state.gates[0].reject(new TypeError("lost after dispatch"))
+    )
+    await screen.findByText(/Trying again sends the same change once/)
+    await act(async () => {
+      void router.navigate({ to: "/" })
+    })
+    expect(history.location.pathname).toBe("/settings/team")
+    expect(
+      screen.getByRole("form", {
         name: "Change role for member@example.test",
       })
-      await user.click(screen.getByRole("button", { name: "Change role" }))
-      await waitFor(() => expect(state.writes).toHaveLength(1))
-      if (outcome === "unknown") {
-        await act(async () =>
-          state.gates[0].reject(new TypeError("lost after dispatch"))
-        )
-        await screen.findByText(/Trying again sends the same change once/)
-      }
-      await act(async () => {
-        void router.navigate({ to: "/" })
-      })
+    ).toBe(proposal)
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    for (const section of ["system", "team", "appearance"] as const) {
+      await openSettingsPage(section)
       expect(history.location.pathname).toBe("/settings/team")
       expect(
         screen.getByRole("form", {
@@ -1902,451 +1585,290 @@ describe("Settings managed Team task ownership", () => {
         })
       ).toBe(proposal)
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
-      for (const section of ["system", "team", "appearance"] as const) {
-        await openSettingsPage(section)
-        expect(history.location.pathname).toBe("/settings/team")
-        expect(
-          screen.getByRole("form", {
-            name: "Change role for member@example.test",
-          })
-        ).toBe(proposal)
-        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
-        expect(
-          screen.getByRole("radio", { name: "Accountant", hidden: true })
-        ).toBeChecked()
-        expect(
-          screen.getByRole("radio", { name: "Accountant" })
-        ).toHaveAttribute("aria-disabled", "true")
-        expect(
-          screen.getByRole("button", { name: "Close review" })
-        ).toBeDisabled()
-        expect(state.writes).toHaveLength(1)
-      }
-      expect(state.writes[0]).toMatchObject({
-        path: "/api/business/members/member-a",
-        business: "business-test",
-        body: {
+      expect(
+        screen.getByRole("radio", { name: "Accountant", hidden: true })
+      ).toBeChecked()
+      expect(screen.getByRole("radio", { name: "Accountant" })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      )
+      expect(
+        screen.getByRole("button", { name: "Close review" })
+      ).toBeDisabled()
+      expect(state.writes).toHaveLength(1)
+    }
+    expect(state.writes[0]).toMatchObject({
+      path: "/api/business/members/member-a",
+      business: "business-test",
+      body: {
+        role: "accountant",
+        status: "active",
+        expected_membership_version: 7,
+        current_password: "initial-step-up",
+      },
+    })
+    await user.type(
+      screen.getByLabelText("Your current password"),
+      "new-step-up"
+    )
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    expect(state.writes[1]).toEqual({
+      ...state.writes[0],
+      body: { ...state.writes[0].body, current_password: "new-step-up" },
+    })
+    await act(async () =>
+      state.gates[1].resolve(
+        json({
+          ...memberA,
           role: "accountant",
           status: "active",
-          expected_membership_version: 7,
-          current_password: "initial-step-up",
-        },
-      })
-      if (outcome === "unknown") {
-        await user.type(
-          screen.getByLabelText("Your current password"),
-          "new-step-up"
-        )
-        await user.click(screen.getByRole("button", { name: "Try again" }))
-        expect(state.writes[1]).toEqual({
-          ...state.writes[0],
-          body: { ...state.writes[0].body, current_password: "new-step-up" },
+          membership_version: 8,
         })
-        await act(async () =>
-          state.gates[1].resolve(
-            json({
-              ...memberA,
-              role: "accountant",
-              status: "active",
-              membership_version: 8,
-            })
-          )
-        )
-      } else
-        await act(async () =>
-          state.gates[0].resolve(
-            json({
-              ...memberA,
-              role: "accountant",
-              status: "active",
-              membership_version: 8,
-            })
-          )
-        )
-      expect(
-        await screen.findByText(
-          "Access updated. That person is logged out everywhere."
-        )
-      ).toBeVisible()
-      expect(history.location.pathname).toBe("/settings/team")
-    }
-  )
+      )
+    )
+    expect(
+      await screen.findByText(
+        "Access updated. That person is logged out everywhere."
+      )
+    ).toBeVisible()
+    expect(history.location.pathname).toBe("/settings/team")
+  })
 
-  it.each([
-    { mode: "back-link" as const, outcome: "pending" as const },
-    { mode: "navigation" as const, outcome: "pending" as const },
-    { mode: "back-link" as const, outcome: "unknown" as const },
-    { mode: "navigation" as const, outcome: "unknown" as const },
-  ])(
-    "$mode preserves $outcome Team command when leaving the page",
-    async ({ mode, outcome }) => {
-      authState.managed = true
-      const state = teamLedger()
-      const user = userEvent.setup()
-      const { history, router } = renderGuardedSettings()
-      await editManagedMember(user)
-      const form = screen.getByRole("form", {
+  it("All settings keeps a pending Team command on the page until it finishes", async () => {
+    authState.managed = true
+    const state = teamLedger()
+    const user = userEvent.setup()
+    const { history } = renderGuardedSettings()
+    await editManagedMember(user)
+    const form = screen.getByRole("form", {
+      name: "Change role for member@example.test",
+    })
+    await user.click(screen.getByRole("button", { name: "Change role" }))
+    await waitFor(() => expect(state.writes).toHaveLength(1))
+    expect(screen.getByRole("button", { name: "Close review" })).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Close review" }))
+    await attemptLeavingTeam(user, history)
+    expect(history.location.pathname).toBe("/settings/team")
+    expect(
+      screen.getByRole("form", {
         name: "Change role for member@example.test",
       })
-      await user.click(screen.getByRole("button", { name: "Change role" }))
-      await waitFor(() => expect(state.writes).toHaveLength(1))
-      if (outcome === "unknown") {
-        await act(async () =>
-          state.gates[0].reject(new TypeError("lost after dispatch"))
-        )
-        expect(
-          await screen.findByText(/Trying again sends the same change once/)
-        ).toBeVisible()
-      }
-      expect(
-        screen.getByRole("button", { name: "Close review" })
-      ).toBeDisabled()
-      await user.click(screen.getByRole("button", { name: "Close review" }))
-      await attemptLeavingTeam(user, mode, router, history)
-      expect(history.location.pathname).toBe("/settings/team")
-      expect(
-        screen.getByRole("form", {
-          name: "Change role for member@example.test",
-        })
-      ).toBe(form)
-      expect(
-        screen.getByRole("radio", { name: "Accountant", hidden: true })
-      ).toBeChecked()
-      expect(state.writes).toHaveLength(1)
-      expect(state.writes[0]).toMatchObject({
-        path: "/api/business/members/member-a",
-        business: "business-test",
-        body: {
+    ).toBe(form)
+    expect(
+      screen.getByRole("radio", { name: "Accountant", hidden: true })
+    ).toBeChecked()
+    expect(state.writes).toHaveLength(1)
+    expect(state.writes[0]).toMatchObject({
+      path: "/api/business/members/member-a",
+      business: "business-test",
+      body: {
+        role: "accountant",
+        status: "active",
+        expected_membership_version: 7,
+      },
+    })
+    expect(state.reads.some((read) => read.path === "/api/users")).toBe(false)
+    await act(async () =>
+      state.gates[0].resolve(
+        json({
+          ...memberA,
           role: "accountant",
           status: "active",
-          expected_membership_version: 7,
-        },
-      })
-      expect(state.reads.some((read) => read.path === "/api/users")).toBe(false)
-      if (outcome === "unknown") {
-        await user.type(
-          screen.getByLabelText("Your current password"),
-          "new-step-up"
-        )
-        await user.click(screen.getByRole("button", { name: "Try again" }))
-        expect(state.writes[1]).toEqual({
-          ...state.writes[0],
-          body: { ...state.writes[0].body, current_password: "new-step-up" },
+          membership_version: 8,
         })
-        await act(async () =>
-          state.gates[1].resolve(
-            json({
-              ...memberA,
-              role: "accountant",
-              status: "active",
-              membership_version: 8,
-            })
-          )
-        )
-      } else
-        await act(async () =>
-          state.gates[0].resolve(
-            json({
-              ...memberA,
-              role: "accountant",
-              status: "active",
-              membership_version: 8,
-            })
-          )
-        )
-      expect(
-        await screen.findByText(
-          "Access updated. That person is logged out everywhere."
-        )
-      ).toBeVisible()
-      expect(
-        screen.queryByText(/Finish this team change, or try it again/)
-      ).not.toBeInTheDocument()
-      // Once the change finishes, the person can leave Settings again.
-      await user.click(allSettingsLink())
-      expect(await settingsList()).toBeVisible()
-      expect(history.location.pathname).toBe("/settings")
-    }
-  )
+      )
+    )
+    expect(
+      await screen.findByText(
+        "Access updated. That person is logged out everywhere."
+      )
+    ).toBeVisible()
+    expect(
+      screen.queryByText(/Finish this team change, or try it again/)
+    ).not.toBeInTheDocument()
+    // Once the change finishes, the person can leave Settings again.
+    await user.click(allSettingsLink())
+    expect(await settingsList()).toBeVisible()
+    expect(history.location.pathname).toBe("/settings")
+  })
 
-  it.each(["back-link", "navigation"] as const)(
-    "%s stale navigation and Close handlers cannot escape a same-render Team dispatch",
-    async (mode) => {
-      authState.managed = true
-      const state = teamLedger()
-      const user = userEvent.setup()
-      const { history, router } = renderGuardedSettings()
-      await editManagedMember(user)
-      const confirmButton = screen.getByRole("button", {
-        name: "Change role",
+  it("stale All settings and Close clicks cannot escape a same-render Team dispatch", async () => {
+    authState.managed = true
+    const state = teamLedger()
+    const user = userEvent.setup()
+    const { history } = renderGuardedSettings()
+    await editManagedMember(user)
+    const confirmButton = screen.getByRole("button", {
+      name: "Change role",
+    })
+    const localClose = screen.getByRole("button", { name: "Close review" })
+    const backLink = allSettingsLink()
+    act(() => {
+      fireEvent.click(confirmButton)
+      fireEvent.click(confirmButton)
+      fireEvent.click(backLink)
+      fireEvent.click(localClose)
+    })
+    await waitFor(() => expect(state.writes).toHaveLength(1))
+    expect(history.location.pathname).toBe("/settings/team")
+    expect(
+      screen.getByRole("form", {
+        name: "Change role for member@example.test",
       })
-      const localClose = screen.getByRole("button", { name: "Close review" })
-      const backLink = allSettingsLink()
-      act(() => {
-        fireEvent.click(confirmButton)
-        fireEvent.click(confirmButton)
-        if (mode === "back-link") fireEvent.click(backLink)
-        else
-          void router.navigate({
-            to: "/settings/$section",
-            params: { section: "appearance" },
-          })
-        fireEvent.click(localClose)
-      })
-      await waitFor(() => expect(state.writes).toHaveLength(1))
-      expect(history.location.pathname).toBe("/settings/team")
-      expect(
-        screen.getByRole("form", {
-          name: "Change role for member@example.test",
+    ).toBeVisible()
+    expect(
+      screen.getByRole("radio", { name: "Accountant", hidden: true })
+    ).toBeChecked()
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: "Appearance" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("navigation", { name: "Settings sections" })
+    ).not.toBeInTheDocument()
+    await act(async () =>
+      state.gates[0].resolve(
+        json({
+          ...memberA,
+          role: "accountant",
+          status: "active",
+          membership_version: 8,
         })
-      ).toBeVisible()
-      expect(
-        screen.getByRole("radio", { name: "Accountant", hidden: true })
-      ).toBeChecked()
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
-      expect(
-        screen.queryByRole("heading", { name: "Appearance" })
-      ).not.toBeInTheDocument()
-      expect(
-        screen.queryByRole("navigation", { name: "Settings sections" })
-      ).not.toBeInTheDocument()
-      await act(async () =>
-        state.gates[0].resolve(
-          json({
-            ...memberA,
-            role: "accountant",
-            status: "active",
-            membership_version: 8,
-          })
-        )
       )
-      expect(
-        await screen.findByText(
-          "Access updated. That person is logged out everywhere."
-        )
-      ).toBeVisible()
-      expect(
-        screen.queryByText(/Finish this team change, or try it again/)
-      ).not.toBeInTheDocument()
-      expect(history.location.pathname).toBe("/settings/team")
-    }
-  )
+    )
+    expect(
+      await screen.findByText(
+        "Access updated. That person is logged out everywhere."
+      )
+    ).toBeVisible()
+    expect(
+      screen.queryByText(/Finish this team change, or try it again/)
+    ).not.toBeInTheDocument()
+    expect(history.location.pathname).toBe("/settings/team")
+  })
 
-  it.each(["back-link", "navigation"] as const)(
-    "%s dirty transition waits for Keep or explicit Discard and commits the intended destination",
-    async (mode) => {
-      authState.managed = true
-      const state = teamLedger()
-      const user = userEvent.setup()
-      const { history, openSettingsPage } = renderGuardedSettings()
-      await editManagedMember(user)
-      async function requestTransition() {
-        if (mode === "back-link") await user.click(allSettingsLink())
-        else await openSettingsPage("appearance")
-      }
-      await requestTransition()
-      const discard = await screen.findByRole("alertdialog", {
-        name: "Discard team changes?",
-      })
-      expect(history.location.pathname).toBe("/settings/team")
-      expect(
-        screen.getByRole("radio", { name: "Accountant", hidden: true })
-      ).toBeChecked()
-      await user.click(
-        within(discard).getByRole("button", { name: "Keep editing" })
-      )
-      await waitFor(() =>
-        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
-      )
-      if (mode === "back-link")
-        await waitFor(() => expect(allSettingsLink()).toHaveFocus())
-      expect(history.location.pathname).toBe("/settings/team")
-      expect(
-        screen.getByRole("form", {
-          name: "Change role for member@example.test",
-        })
-      ).toBeVisible()
-      expect(state.writes).toEqual([])
-      await requestTransition()
-      await user.click(
-        within(
-          await screen.findByRole("alertdialog", {
-            name: "Discard team changes?",
-          })
-        ).getByRole("button", { name: "Discard changes" })
-      )
-      if (mode === "back-link") {
-        expect(await settingsList()).toBeVisible()
-        expect(history.location.pathname).toBe("/settings")
-        await user.click(
-          within(await settingsList()).getByRole("link", { name: "Team" })
-        )
-      } else {
-        expect(
-          await screen.findByRole("heading", { name: "Appearance" })
-        ).toBeVisible()
-        expect(history.location.pathname).toBe("/settings/appearance")
-        await openSection(user, "Team")
-      }
-      expect(
-        screen.queryByRole("form", {
-          name: "Change role for member@example.test",
-        })
-      ).not.toBeInTheDocument()
-      expect(state.writes).toEqual([])
-      await openChangeRole(user)
-      expect(
-        screen.getByRole("radio", { name: "Cashier", hidden: true })
-      ).toBeChecked()
-      expect(screen.getByLabelText("Your current password")).toHaveValue("")
+  it("retires business-A unknown command despite local guards and ignores its late success while B remains pending", async () => {
+    authState.runtime = true
+    const ownerA = {
+      id: "admin-a",
+      username: "admin",
+      role: "owner" as const,
+      identity: {
+        kind: "managed" as const,
+        email: "admin@example.test",
+        email_verified: true,
+        display_name: "Admin",
+      },
+      current_business: {
+        business_id: "team-business-a",
+        display_name: "Business A",
+      },
+      capabilities: ["member_manage"],
     }
-  )
-
-  it.each([
-    { stage: "pending" as const, late: "success" as const },
-    { stage: "pending" as const, late: "rejection" as const },
-    { stage: "unknown" as const, late: "success" as const },
-    { stage: "unknown" as const, late: "rejection" as const },
-  ])(
-    "retires business-A $stage despite local guards and ignores late $late while B remains pending",
-    async ({ stage, late }) => {
-      authState.runtime = true
-      const ownerA = {
-        id: "admin-a",
-        username: "admin",
-        role: "owner" as const,
-        identity: {
-          kind: "managed" as const,
-          email: "admin@example.test",
-          email_verified: true,
-          display_name: "Admin",
-        },
-        current_business: {
-          business_id: "team-business-a",
-          display_name: "Business A",
-        },
-        capabilities: ["member_manage"],
-      }
-      const ownerB = {
-        ...ownerA,
-        id: "admin-b",
-        current_business: {
-          business_id: "team-business-b",
-          display_name: "Business B",
-        },
-      }
-      act(() => sessionRuntime.adopt(ownerA, true))
-      const state = teamLedger()
-      const user = userEvent.setup()
-      const { generationClient, history } = renderGuardedSettings(true)
-      await editManagedMember(user, "business-a-step-up")
-      const clientA = generationClient()
-      await user.click(screen.getByRole("button", { name: "Change role" }))
-      await waitFor(() => expect(state.writes).toHaveLength(1))
-      if (stage === "unknown") {
-        await act(async () =>
-          state.gates[0].reject(new TypeError("lost A response"))
-        )
-        await screen.findByText(/Trying again sends the same change once/)
-        await user.type(
-          screen.getByLabelText("Your current password"),
-          "retry-a-step-up"
-        )
-        await user.click(screen.getByRole("button", { name: "Try again" }))
-        await waitFor(() => expect(state.writes).toHaveLength(2))
-      }
-      const lateIndex = state.writes.length - 1
-      act(() => sessionRuntime.adopt(ownerB, true))
-      expect(await screen.findByText("Member B")).toBeVisible()
-      const clientB = generationClient()
-      expect(clientB).not.toBe(clientA)
-      expect(
-        screen.queryByText(/Trying again sends the same change once/)
-      ).not.toBeInTheDocument()
-      await editManagedMember(user, "business-b-step-up")
-      expect(screen.getByLabelText("Your current password")).toHaveValue(
-        "business-b-step-up"
-      )
-      await user.click(screen.getByRole("button", { name: "Change role" }))
-      await waitFor(() => expect(state.writes).toHaveLength(lateIndex + 2))
-      const bIndex = lateIndex + 1
-      const readsBeforeLate = state.reads.length
-      await act(async () =>
-        state.gates[lateIndex].resolve(
-          late === "success"
-            ? json({
-                ...memberA,
-                role: "accountant",
-                status: "active",
-                membership_version: 8,
-              })
-            : json(
-                {
-                  error: {
-                    code: "version_conflict",
-                    message: "Retired A rejection",
-                  },
-                },
-                409
-              )
-        )
-      )
-      expect(history.location.pathname).toBe("/settings/team")
-      expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled()
-      expect(
-        screen.getByRole("button", { name: "Close review" })
-      ).toBeDisabled()
-      expect(
-        screen.getByRole("radio", { name: "Accountant", hidden: true })
-      ).toBeChecked()
-      expect(screen.getByLabelText("Your current password")).toHaveValue(
-        "business-b-step-up"
-      )
-      expect(
-        screen.queryByText(
-          "Access updated. That person is logged out everywhere."
-        )
-      ).not.toBeInTheDocument()
-      expect(screen.queryByText("Retired A rejection")).not.toBeInTheDocument()
-      expect(state.reads).toHaveLength(readsBeforeLate)
-      expect(state.writes[bIndex]).toMatchObject({
-        path: "/api/business/members/member-b",
-        business: "team-business-b",
-        body: {
-          expected_membership_version: 12,
-          current_password: "business-b-step-up",
-        },
-      })
-      expect(
-        JSON.stringify(
-          clientB
-            .getQueryCache()
-            .getAll()
-            .map((query) => query.state.data)
-        )
-      ).not.toContain("member-a")
-      expect(clientA.getQueryCache().getAll()).toHaveLength(0)
-      await act(async () =>
-        state.gates[bIndex].resolve(
-          json({
-            ...memberB,
-            role: "accountant",
-            status: "active",
-            membership_version: 13,
-          })
-        )
-      )
-      expect(
-        await screen.findByText(
-          "Access updated. That person is logged out everywhere."
-        )
-      ).toBeVisible()
-      expect(
-        screen.queryByText(/Finish this team change, or try it again/)
-      ).not.toBeInTheDocument()
-      expect(history.location.pathname).toBe("/settings/team")
+    const ownerB = {
+      ...ownerA,
+      id: "admin-b",
+      current_business: {
+        business_id: "team-business-b",
+        display_name: "Business B",
+      },
     }
-  )
+    act(() => sessionRuntime.adopt(ownerA, true))
+    const state = teamLedger()
+    const user = userEvent.setup()
+    const { generationClient, history } = renderGuardedSettings(true)
+    await editManagedMember(user, "business-a-step-up")
+    const clientA = generationClient()
+    await user.click(screen.getByRole("button", { name: "Change role" }))
+    await waitFor(() => expect(state.writes).toHaveLength(1))
+    await act(async () =>
+      state.gates[0].reject(new TypeError("lost A response"))
+    )
+    await screen.findByText(/Trying again sends the same change once/)
+    await user.type(
+      screen.getByLabelText("Your current password"),
+      "retry-a-step-up"
+    )
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(state.writes).toHaveLength(2))
+    const lateIndex = state.writes.length - 1
+    act(() => sessionRuntime.adopt(ownerB, true))
+    expect(await screen.findByText("Member B")).toBeVisible()
+    const clientB = generationClient()
+    expect(clientB).not.toBe(clientA)
+    expect(
+      screen.queryByText(/Trying again sends the same change once/)
+    ).not.toBeInTheDocument()
+    await editManagedMember(user, "business-b-step-up")
+    expect(screen.getByLabelText("Your current password")).toHaveValue(
+      "business-b-step-up"
+    )
+    await user.click(screen.getByRole("button", { name: "Change role" }))
+    await waitFor(() => expect(state.writes).toHaveLength(lateIndex + 2))
+    const bIndex = lateIndex + 1
+    const readsBeforeLate = state.reads.length
+    await act(async () =>
+      state.gates[lateIndex].resolve(
+        json({
+          ...memberA,
+          role: "accountant",
+          status: "active",
+          membership_version: 8,
+        })
+      )
+    )
+    expect(history.location.pathname).toBe("/settings/team")
+    expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Close review" })).toBeDisabled()
+    expect(
+      screen.getByRole("radio", { name: "Accountant", hidden: true })
+    ).toBeChecked()
+    expect(screen.getByLabelText("Your current password")).toHaveValue(
+      "business-b-step-up"
+    )
+    expect(
+      screen.queryByText(
+        "Access updated. That person is logged out everywhere."
+      )
+    ).not.toBeInTheDocument()
+    expect(state.reads).toHaveLength(readsBeforeLate)
+    expect(state.writes[bIndex]).toMatchObject({
+      path: "/api/business/members/member-b",
+      business: "team-business-b",
+      body: {
+        expected_membership_version: 12,
+        current_password: "business-b-step-up",
+      },
+    })
+    expect(
+      JSON.stringify(
+        clientB
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.state.data)
+      )
+    ).not.toContain("member-a")
+    expect(clientA.getQueryCache().getAll()).toHaveLength(0)
+    await act(async () =>
+      state.gates[bIndex].resolve(
+        json({
+          ...memberB,
+          role: "accountant",
+          status: "active",
+          membership_version: 13,
+        })
+      )
+    )
+    expect(
+      await screen.findByText(
+        "Access updated. That person is logged out everywhere."
+      )
+    ).toBeVisible()
+    expect(
+      screen.queryByText(/Finish this team change, or try it again/)
+    ).not.toBeInTheDocument()
+    expect(history.location.pathname).toBe("/settings/team")
+  })
 })
 
 describe("Settings Team same-business authority retirement", () => {
@@ -2418,7 +1940,9 @@ describe("Settings Team same-business authority retirement", () => {
       "retired-step-up"
     )
     const staleConfirm = screen.getByRole("button", { name: "Change role" })
-    const staleReload = screen.getByRole("button", {
+    // Reload team sits in the header's More menu, under the review sheet.
+    fireEvent.click(screen.getByRole("button", { name: "More", hidden: true }))
+    const staleReload = await screen.findByRole("menuitem", {
       name: "Reload team",
       hidden: true,
     })

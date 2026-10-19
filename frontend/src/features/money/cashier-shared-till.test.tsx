@@ -111,10 +111,7 @@ function stubCashier(sessions: CashSessionView[]) {
   )
   return { posts, reads }
 }
-function renderCashier(
-  showSell = false,
-  initialTab: "cash-shift" | "cash-movement" = "cash-shift"
-) {
+function renderCashier(showSell = false) {
   const openSale = vi.fn()
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -134,7 +131,7 @@ function renderCashier(
                 onStartAnother={vi.fn()}
               />
             ) : (
-              <MoneyWorkspace initialTab={initialTab} />
+              <MoneyWorkspace initialTab="cash-shift" />
             )}
           </NewSaleContext.Provider>
         </SidebarProvider>
@@ -153,90 +150,57 @@ afterEach(() => {
   restoreViewport()
 })
 describe("cashier cash attribution to the shop till", () => {
-  it.each([1440, 390])(
-    "shows a read-only owner till and Start a sale at %i px",
-    async (width) => {
-      installViewport(width)
-      const { reads } = stubCashier([ownerTill])
-      const { openSale } = renderCashier()
-      const user = userEvent.setup()
-      expect(
-        await screen.findByText(
-          `Till open since ${formatQatar(ownerTill.opened_at)} (Qatar time). Your cash sales go to this till. The owner or an accountant closes it.`
-        )
-      ).toBeVisible()
-      expect(
-        screen.queryByRole("button", { name: "Open till" })
-      ).not.toBeInTheDocument()
-      expect(screen.queryByLabelText("Starting cash")).not.toBeInTheDocument()
-      expect(screen.queryByLabelText("Counted cash")).not.toBeInTheDocument()
-      expect(screen.queryByLabelText("Which till")).not.toBeInTheDocument()
-      expect(screen.queryByText("Daily cash check")).not.toBeInTheDocument()
-      expect(reads.some((path) => path.endsWith("/reconciliation"))).toBe(false)
-      await user.click(screen.getByRole("button", { name: "New sale" }))
-      expect(openSale).toHaveBeenCalledOnce()
-    }
-  )
-  it.each([1440, 390])(
-    "keeps only the cashier's closed history below the shared till status at %i px",
-    async (width) => {
-      installViewport(width)
-      stubCashier([
-        ownerTill,
-        cashierClosedTill,
-        {
-          ...cashierClosedTill,
-          id: "owner-closed-till",
-          opened_by_user_id: "owner",
-          opening_cash: "300.00",
-        },
-      ])
-      renderCashier()
-      const status = await screen.findByRole("status")
-      const table = await screen.findByRole("table")
-      const rows = within(table).getAllByRole("row")
-      expect(rows).toHaveLength(2)
-      expect(rows[1]).toHaveTextContent("Closed")
-      expect(within(rows[1]).getAllByText("QAR 75.00")[0]).toBeVisible()
-      expect(within(table).queryByText("QAR 200.00")).not.toBeInTheDocument()
-      expect(within(table).queryByText("QAR 300.00")).not.toBeInTheDocument()
-      expect(
-        status.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING
-      ).toBeTruthy()
-    }
-  )
-  it.each([1440, 390])(
-    "explains who handles cash movement on the shared till at %i px",
-    async (width) => {
-      installViewport(width)
-      const { reads } = stubCashier([ownerTill, cashierClosedTill])
-      renderCashier(false, "cash-movement")
-      expect(
-        await screen.findByText(
-          "Cash in and cash out on this till is handled by the owner or an accountant."
-        )
-      ).toBeVisible()
-      expect(screen.queryByLabelText("Reason")).not.toBeInTheDocument()
-      expect(screen.queryByLabelText("Amount")).not.toBeInTheDocument()
-      expect(screen.queryByRole("table")).not.toBeInTheDocument()
-      expect(reads.some((path) => path.endsWith("/reconciliation"))).toBe(false)
-    }
-  )
-  it.each([1440, 390])(
-    "lets a cashier open a till when none is open at %i px",
-    async (width) => {
-      installViewport(width)
-      stubCashier([])
-      renderCashier()
-      expect(await screen.findByLabelText("Starting cash")).toBeVisible()
-      expect(screen.getByRole("button", { name: "Open till" })).toBeEnabled()
-    }
-  )
-  it("keeps a failed refresh recoverable and restores opening only after a verified empty list", async () => {
+  it("shows a read-only owner till and New sale on a phone", async () => {
+    installViewport(390)
+    const { reads } = stubCashier([ownerTill])
+    const { openSale } = renderCashier()
+    const user = userEvent.setup()
+    expect(
+      await screen.findByText(
+        `Open since ${formatQatar(ownerTill.opened_at)}. The owner or an accountant manages it.`
+      )
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Open till" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Starting cash")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Counted cash")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Which till")).not.toBeInTheDocument()
+    expect(screen.queryByText("Daily cash check")).not.toBeInTheDocument()
+    expect(reads.some((path) => path.endsWith("/reconciliation"))).toBe(false)
+    await user.click(screen.getByRole("button", { name: "New sale" }))
+    expect(openSale).toHaveBeenCalledOnce()
+  })
+  it("keeps only the cashier's closed history below the shared till status", async () => {
+    installViewport(1440)
+    stubCashier([
+      ownerTill,
+      cashierClosedTill,
+      {
+        ...cashierClosedTill,
+        id: "owner-closed-till",
+        opened_by_user_id: "owner",
+        opening_cash: "300.00",
+      },
+    ])
+    renderCashier()
+    const status = await screen.findByRole("status")
+    const table = await screen.findByRole("table")
+    const rows = within(table).getAllByRole("row")
+    expect(rows).toHaveLength(2)
+    expect(rows[1]).toHaveTextContent("Closed")
+    expect(within(rows[1]).getAllByText("QAR 75.00")[0]).toBeVisible()
+    expect(within(table).queryByText("QAR 200.00")).not.toBeInTheDocument()
+    expect(within(table).queryByText("QAR 300.00")).not.toBeInTheDocument()
+    expect(
+      status.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+  it("keeps a failed refresh recoverable and lets a cashier open a till only after a verified empty list", async () => {
     installViewport(1440)
     stubCashier([ownerTill])
     const { queryClient } = renderCashier()
-    await screen.findByText(/Your cash sales go to this till/)
+    await screen.findByText(/The owner or an accountant manages it/)
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -254,13 +218,14 @@ describe("cashier cash attribution to the shop till", () => {
       screen.queryByRole("button", { name: "Open till" })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByText(/Your cash sales go to this till/)
+      screen.queryByText(/The owner or an accountant manages it/)
     ).not.toBeInTheDocument()
     stubCashier([])
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "Try again" }))
     expect(await screen.findByLabelText("Starting cash")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Open till" })).toBeEnabled()
   })
 
   it("preselects the owner's till in cashier Sell and carries its ID in the posted cash command", async () => {

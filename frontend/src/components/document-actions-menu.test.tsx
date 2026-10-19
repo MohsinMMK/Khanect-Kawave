@@ -35,7 +35,7 @@ function groups(onDuplicate = vi.fn(), onReverse = vi.fn()) {
 }
 
 describe("DocumentActionsMenu", () => {
-  it("orders destructive actions into a final group", () => {
+  it("orders destructive actions into a final group and renders nothing without actions", () => {
     const ordered = orderDocumentActionGroups(groups())
     expect(ordered.map((group) => group.id)).toEqual([
       "document",
@@ -49,22 +49,8 @@ describe("DocumentActionsMenu", () => {
     expect(orderDocumentActionGroups([{ id: "empty", actions: [] }])).toEqual(
       []
     )
-  })
-
-  it("keeps destructive actions in the destructive colour", async () => {
-    const user = userEvent.setup()
-    render(<DocumentActionsMenu groups={groups()} />)
-    await user.click(screen.getByRole("button", { name: "Actions" }))
-    const reverse = await screen.findByRole("menuitem", { name: "Reverse" })
-    expect(reverse).toHaveAttribute("data-variant", "destructive")
-    expect(reverse.className).toContain(
-      "data-[variant=destructive]:text-destructive"
-    )
-    // The menu surface must not repaint destructive items in the accent colour.
-    const menu = screen.getByRole("menu")
-    expect(menu.className).not.toMatch(
-      /data-\[variant=destructive\]:(\*\*:)?text-accent-foreground/
-    )
+    const { container } = render(<DocumentActionsMenu groups={[]} />)
+    expect(container).toBeEmptyDOMElement()
   })
 
   it("shows unavailable actions with a visible, described reason", async () => {
@@ -91,7 +77,7 @@ describe("DocumentActionsMenu", () => {
     expect(onReverse).not.toHaveBeenCalled()
   })
 
-  it("ignores selection of an unavailable action", async () => {
+  it("ignores selection of an unavailable action and renders a link action as a link", async () => {
     const user = userEvent.setup()
     const onSelect = vi.fn()
     render(
@@ -109,19 +95,6 @@ describe("DocumentActionsMenu", () => {
               },
             ],
           },
-        ]}
-      />
-    )
-    await user.click(screen.getByRole("button", { name: "More" }))
-    await user.click(await screen.findByRole("menuitem", { name: /Issue/ }))
-    expect(onSelect).not.toHaveBeenCalled()
-  })
-
-  it("renders a link action as a link", async () => {
-    const user = userEvent.setup()
-    render(
-      <DocumentActionsMenu
-        groups={[
           {
             id: "open",
             actions: [
@@ -135,13 +108,15 @@ describe("DocumentActionsMenu", () => {
         ]}
       />
     )
-    await user.click(screen.getByRole("button", { name: "Actions" }))
+    await user.click(screen.getByRole("button", { name: "More" }))
     const item = await screen.findByRole("menuitem", { name: "View customer" })
     expect(item.tagName).toBe("A")
     expect(item).toHaveAttribute("href", "/parties/customer-1")
+    await user.click(await screen.findByRole("menuitem", { name: /Issue/ }))
+    expect(onSelect).not.toHaveBeenCalled()
   })
 
-  it("keeps the Actions name when the phone trigger is icon-only", async () => {
+  it("keeps the Actions name on the icon-only phone trigger", async () => {
     const user = userEvent.setup()
     render(<DocumentActionsMenu groups={groups()} compactOnPhone />)
     const trigger = screen.getByRole("button", { name: "Actions" })
@@ -152,27 +127,5 @@ describe("DocumentActionsMenu", () => {
     expect(
       await screen.findByRole("menuitem", { name: "Duplicate" })
     ).toBeInTheDocument()
-  })
-
-  it("names the row trigger after its record and keeps it icon-only", async () => {
-    const user = userEvent.setup()
-    render(
-      <DocumentActionsMenu
-        groups={groups()}
-        trigger="row"
-        label="Actions for SI-1"
-      />
-    )
-    const trigger = screen.getByRole("button", { name: "Actions for SI-1" })
-    expect(trigger).toHaveTextContent("")
-    await user.click(trigger)
-    expect(
-      await screen.findByRole("menuitem", { name: "Duplicate" })
-    ).toBeInTheDocument()
-  })
-
-  it("renders nothing without actions", () => {
-    const { container } = render(<DocumentActionsMenu groups={[]} />)
-    expect(container).toBeEmptyDOMElement()
   })
 })

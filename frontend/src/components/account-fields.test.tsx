@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vite-plus/test"
 
@@ -21,22 +21,7 @@ function PasswordExample() {
 }
 
 describe("Account field controls", () => {
-  it("reveals help on hover and dismisses on Escape", async () => {
-    const user = userEvent.setup()
-    render(
-      <AccountHelp label="About password">Use 12–200 characters.</AccountHelp>
-    )
-    await user.hover(screen.getByRole("button", { name: "About password" }))
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Use 12–200 characters."
-    )
-    await user.keyboard("{Escape}")
-    await waitFor(() =>
-      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument()
-    )
-  })
-
-  it("reveals help on keyboard focus and click, never submits its form", async () => {
+  it("reveals help on hover, focus and click without submitting, and toggles password visibility without changing the value", async () => {
     const user = userEvent.setup()
     let submitted = false
     render(
@@ -52,6 +37,16 @@ describe("Account field controls", () => {
         <input aria-label="Next field" />
       </form>
     )
+    const help = screen.getByRole("button", { name: "About invitations" })
+    await user.hover(help)
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Ask your business owner."
+    )
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument()
+    )
+    await user.unhover(help)
     await user.tab()
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
       "Ask your business owner."
@@ -63,10 +58,8 @@ describe("Account field controls", () => {
     await user.click(screen.getByRole("button", { name: "About invitations" }))
     expect(await screen.findByRole("tooltip")).toBeVisible()
     expect(submitted).toBe(false)
-  })
 
-  it("toggles password visibility inside input group without changing value", async () => {
-    const user = userEvent.setup()
+    cleanup()
     render(<PasswordExample />)
     await user.type(screen.getByLabelText("Password"), "Sample-password-2026!")
     await user.click(screen.getByRole("button", { name: "Show password" }))

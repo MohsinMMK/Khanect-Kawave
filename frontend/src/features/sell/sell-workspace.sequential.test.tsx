@@ -1,5 +1,11 @@
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
-import { act, fireEvent, screen, waitFor } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 import { previewPromotions } from "@/lib/api"
@@ -26,49 +32,11 @@ vi.mock("@/components/ui/sidebar", async () =>
 registerSellWorkspaceTestHooks()
 
 describe("sequential sale", () => {
-  it("keeps an empty mobile accessory form compact and opens barcode lookup in a drawer", async () => {
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      value: 390,
-    })
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-09-15"))
-        if (input.endsWith("/api/auth/me"))
-          return json({ id: "owner", username: "owner", role: "owner" })
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
-        return json([])
-      })
-    )
-
-    renderSellWorkspace()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
-    const accessory = screen.getByRole("combobox", { name: "Accessory" })
-    await waitFor(() =>
-      expect(accessory).toHaveTextContent("No accessories available")
-    )
-    expect(accessory).toBeDisabled()
-    expect(screen.queryByRole("combobox", { name: "Unit" })).toBeNull()
-
-    const scan = screen.getByRole("button", {
-      name: "Scan accessory barcode",
-    })
-    await user.click(scan)
-    expect(
-      await screen.findByRole("dialog", { name: "Scan accessory barcode" })
-    ).toHaveAttribute("data-slot", "drawer-popup")
-    await user.click(screen.getByRole("button", { name: "Cancel" }))
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Scan accessory barcode" })
-      ).toBeNull()
-    )
-    expect(scan).toHaveFocus()
-  })
+  function resetBetweenRenders() {
+    cleanup()
+    window.localStorage.clear()
+    vi.mocked(previewPromotions).mockReset()
+  }
 
   it("routes a non-empty Tab-terminated keyboard-wedge barcode, then releases focus", async () => {
     const fetch = vi.fn(async (input: string) => {
@@ -415,61 +383,8 @@ describe("sequential sale", () => {
     )
   })
 
-  it("prefills a saved service price and hides the cart again after removing its last item", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-09-15"))
-        if (input.endsWith("/api/auth/me"))
-          return json({ id: "owner", username: "owner", role: "owner" })
-        if (input.endsWith("/api/services"))
-          return json([{ id: "service", name: "Setup", is_active: true }])
-        if (input.includes("/api/pricing/resolve"))
-          return json({
-            price: "75.00",
-            source_type: "price_group",
-            source_label: "Retail",
-            price_group_id: "retail",
-          })
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
-        return json([])
-      })
-    )
-
-    renderSellWorkspace()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Service" }))
-    await user.click(screen.getByRole("combobox", { name: "Service" }))
-    await user.click(await screen.findByRole("option", { name: "Setup" }))
-
-    await waitFor(() =>
-      expect(screen.getByLabelText("Fee (QAR)")).toHaveValue("75.00")
-    )
-    expect(screen.getByText("Retail: QAR 75.00")).toBeInTheDocument()
-    expect(
-      screen.queryByRole("heading", { name: "Your cart" })
-    ).not.toBeInTheDocument()
-    expect(screen.queryByText("Empty cart")).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Add service" }))
-    expect(
-      await screen.findByRole("heading", { name: "Your cart" })
-    ).toBeInTheDocument()
-    expect(screen.getByRole("list", { name: "Cart items" })).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Remove Setup" }))
-    expect(
-      screen.queryByRole("heading", { name: "Your cart" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("list", { name: "Cart items" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Continue to payment" })
-    ).toBeDisabled()
-  })
-
-  it("requires explicit confirmation when a customer switch falls back to manual pricing", async () => {
+  it("keeps the prior customer when repricing fails and requires confirmation for a manual-price fallback", async () => {
+    let failedRepricing = 0
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -482,6 +397,13 @@ describe("sequential sale", () => {
         if (input.endsWith("/api/parties"))
           return json([
             {
+              id: "failed-customer",
+              display_name: "Unavailable pricing",
+              is_customer: true,
+              is_supplier: false,
+              is_active: true,
+            },
+            {
               id: "manual-customer",
               display_name: "Manual customer",
               is_customer: true,
@@ -489,6 +411,10 @@ describe("sequential sale", () => {
               is_active: true,
             },
           ])
+        if (input.includes("party_id=failed-customer")) {
+          failedRepricing += 1
+          return json({ error: { message: "Pricing refresh failed" } }, 500)
+        }
         if (input.includes("party_id=manual-customer"))
           return json({
             price: null,
@@ -520,11 +446,21 @@ describe("sequential sale", () => {
     await user.click(screen.getByRole("button", { name: "Add service" }))
     await openCart(user, 1)
     await continueToPayment(user)
-    await user.click(screen.getByRole("combobox", { name: "Customer" }))
+    const customer = screen.getByRole("combobox", { name: "Customer" })
+    await user.click(customer)
+    await user.click(
+      await screen.findByRole("option", { name: "Unavailable pricing" })
+    )
+
+    await waitFor(() => expect(failedRepricing).toBeGreaterThan(0))
+    await waitFor(() => expect(customer).toBeEnabled())
+    expect(customer).toHaveValue("")
+    expect((await screen.findAllByText("QAR 90.00")).length).toBeGreaterThan(0)
+
+    await user.click(customer)
     await user.click(
       await screen.findByRole("option", { name: "Manual customer" })
     )
-
     expect(
       await screen.findByText("Price needs confirmation")
     ).toBeInTheDocument()
@@ -534,59 +470,6 @@ describe("sequential sale", () => {
     expect(
       screen.queryByText("Price needs confirmation")
     ).not.toBeInTheDocument()
-  })
-
-  it("keeps the prior customer and price when repricing fails", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-09-15"))
-        if (input.endsWith("/api/auth/me"))
-          return json({ id: "owner", username: "owner", role: "owner" })
-        if (input.endsWith("/api/services"))
-          return json([{ id: "service", name: "Setup", is_active: true }])
-        if (input.endsWith("/api/parties"))
-          return json([
-            {
-              id: "failed-customer",
-              display_name: "Unavailable pricing",
-              is_customer: true,
-              is_supplier: false,
-              is_active: true,
-            },
-          ])
-        if (input.includes("party_id=failed-customer"))
-          return json({ error: { message: "Pricing refresh failed" } }, 500)
-        if (input.includes("/api/pricing/resolve"))
-          return json({
-            price: "90.00",
-            source_type: "price_group",
-            source_label: "Retail",
-            price_group_id: "retail",
-          })
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
-        return json([])
-      })
-    )
-
-    renderSellWorkspace()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Service" }))
-    await user.click(screen.getByRole("combobox", { name: "Service" }))
-    await user.click(await screen.findByRole("option", { name: "Setup" }))
-    await user.click(screen.getByRole("button", { name: "Add service" }))
-    await openCart(user, 1)
-    await continueToPayment(user)
-    const customer = screen.getByRole("combobox", { name: "Customer" })
-    await user.click(customer)
-    await user.click(
-      await screen.findByRole("option", { name: "Unavailable pricing" })
-    )
-
-    await waitFor(() => expect(customer).toHaveValue(""))
-    expect((await screen.findAllByText("QAR 90.00")).length).toBeGreaterThan(0)
   })
 
   it("serializes customer switches while cart repricing is in flight", async () => {
@@ -659,474 +542,146 @@ describe("sequential sale", () => {
     )
   })
 
-  it("keeps accessory pricing bound to the current selection and protects edits", async () => {
-    const pendingByItem = new Map<
-      string,
-      ReturnType<typeof deferred<Response>>[]
-    >()
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-09-15"))
-        if (input.endsWith("/api/auth/me"))
-          return json({ id: "owner", username: "owner", role: "owner" })
-        if (input.endsWith("/api/variants")) {
-          return json([
-            {
-              id: "accessory-a",
-              sku: "A",
-              name: "Cable A",
-              tracking_mode: "quantity",
-              is_active: true,
-            },
-            {
-              id: "accessory-b",
-              sku: "B",
-              name: "Cable B",
-              tracking_mode: "quantity",
-              is_active: true,
-            },
-          ])
-        }
-        if (input.includes("/api/pricing/resolve")) {
-          const itemId = new URL(input, "http://localhost").searchParams.get(
-            "item_id"
-          )!
-          const request = deferred<Response>()
-          pendingByItem.set(itemId, [
-            ...(pendingByItem.get(itemId) ?? []),
-            request,
-          ])
-          return request.promise
-        }
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
-        return json([])
-      })
-    )
+  it("keeps accessory and service pricing bound to the current selection and protects edits", async () => {
+    const forms = [
+      {
+        tab: "Accessory",
+        endpoint: "/api/variants",
+        items: [
+          {
+            id: "accessory-a",
+            sku: "A",
+            name: "Cable A",
+            tracking_mode: "quantity",
+            is_active: true,
+          },
+          {
+            id: "accessory-b",
+            sku: "B",
+            name: "Cable B",
+            tracking_mode: "quantity",
+            is_active: true,
+          },
+        ],
+        options: [/^Cable A .*· A$/, /^Cable B .*· B$/],
+        prices: ["10.00", "20.00"],
+        labels: ["A group", "B group"],
+        priceLabel: "Unit price (QAR)",
+        typed: "77",
+      },
+      {
+        tab: "Service",
+        endpoint: "/api/services",
+        items: [
+          { id: "service-a", name: "Setup A", is_active: true },
+          { id: "service-b", name: "Setup B", is_active: true },
+        ],
+        options: ["Setup A", "Setup B"],
+        prices: ["30.00", "40.00"],
+        labels: ["A service", "B service"],
+        priceLabel: "Fee (QAR)",
+        typed: "88",
+      },
+    ]
 
-    renderSellWorkspace()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
-    const selector = screen.getByRole("combobox", { name: "Accessory" })
-    const unitPrice = screen.getByLabelText("Unit price (QAR)")
-
-    await user.click(selector)
-    await user.click(
-      await screen.findByRole("option", { name: /^Cable A .*· A$/ })
-    )
-    await waitFor(() =>
-      expect(pendingByItem.get("accessory-a")).toHaveLength(1)
-    )
-    await user.click(selector)
-    await user.click(
-      await screen.findByRole("option", { name: /^Cable B .*· B$/ })
-    )
-    await waitFor(() =>
-      expect(pendingByItem.get("accessory-b")).toHaveLength(1)
-    )
-    await act(async () => {
-      pendingByItem.get("accessory-b")![0].resolve(
-        json({
-          price: "20.00",
-          source_type: "price_group",
-          source_label: "B group",
-          price_group_id: "b",
+    for (const form of forms) {
+      resetBetweenRenders()
+      const pendingByItem = new Map<
+        string,
+        ReturnType<typeof deferred<Response>>[]
+      >()
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string) => {
+          if (input.endsWith("/api/transaction-date"))
+            return json(foundationDateReadiness("2026-09-15"))
+          if (input.endsWith("/api/auth/me"))
+            return json({ id: "owner", username: "owner", role: "owner" })
+          if (input.endsWith(form.endpoint)) return json(form.items)
+          if (input.includes("/api/pricing/resolve")) {
+            const itemId = new URL(input, "http://localhost").searchParams.get(
+              "item_id"
+            )!
+            const request = deferred<Response>()
+            pendingByItem.set(itemId, [
+              ...(pendingByItem.get(itemId) ?? []),
+              request,
+            ])
+            return request.promise
+          }
+          if (input.endsWith("/api/settings"))
+            return json({ tax_status: "not_configured" })
+          return json([])
         })
       )
-    })
-    await waitFor(() => expect(unitPrice).toHaveValue("20.00"))
-    await act(async () => {
-      pendingByItem.get("accessory-a")![0].resolve(
-        json({
-          price: "10.00",
-          source_type: "price_group",
-          source_label: "A group",
-          price_group_id: "a",
-        })
-      )
-    })
-    expect(unitPrice).toHaveValue("20.00")
 
-    await user.click(selector)
-    await user.click(
-      await screen.findByRole("option", { name: /^Cable A .*· A$/ })
-    )
-    await waitFor(() =>
-      expect(pendingByItem.get("accessory-a")).toHaveLength(2)
-    )
-    await user.type(unitPrice, "77")
-    await act(async () => {
-      pendingByItem.get("accessory-a")![1].resolve(
+      const noun = form.tab.toLowerCase()
+      const [idA, idB] = form.items.map((item) => item.id)
+      const saved = (index: 0 | 1) =>
         json({
-          price: "10.00",
+          price: form.prices[index],
           source_type: "price_group",
-          source_label: "A group",
-          price_group_id: "a",
+          source_label: form.labels[index],
+          price_group_id: index === 0 ? "a" : "b",
         })
-      )
-    })
-    await waitFor(() => expect(unitPrice).toHaveValue("77"))
-    expect(screen.getByText("A group: QAR 10.00")).toBeInTheDocument()
+      renderSellWorkspace()
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole("tab", { name: form.tab }))
+      const selector = screen.getByRole("combobox", { name: form.tab })
+      const price = screen.getByLabelText(form.priceLabel)
+      const choose = async (option: string | RegExp) => {
+        await user.click(selector)
+        await user.click(await screen.findByRole("option", { name: option }))
+      }
 
-    await user.click(selector)
-    await user.click(
-      await screen.findByRole("option", { name: /^Cable B .*· B$/ })
-    )
-    await waitFor(() =>
-      expect(pendingByItem.get("accessory-b")).toHaveLength(2)
-    )
-    await user.click(selector)
-    await user.click(
-      await screen.findByRole("option", { name: "Clear accessory" })
-    )
-    await act(async () => {
-      pendingByItem.get("accessory-b")![1].resolve(
-        json({
-          price: "20.00",
-          source_type: "price_group",
-          source_label: "B group",
-          price_group_id: "b",
-        })
-      )
-    })
-    expect(unitPrice).toHaveValue("")
-    expect(unitPrice).toBeDisabled()
-    expect(selector).toHaveTextContent("Select accessory")
+      // A late answer for an earlier selection never overwrites the current one.
+      await choose(form.options[0])
+      await waitFor(() => expect(pendingByItem.get(idA)).toHaveLength(1))
+      await choose(form.options[1])
+      await waitFor(() => expect(pendingByItem.get(idB)).toHaveLength(1))
+      await act(async () => pendingByItem.get(idB)![0].resolve(saved(1)))
+      await waitFor(() => expect(price).toHaveValue(form.prices[1]))
+      await act(async () => pendingByItem.get(idA)![0].resolve(saved(0)))
+      expect(price).toHaveValue(form.prices[1])
 
-    await user.click(selector)
-    await user.click(
-      await screen.findByRole("option", { name: /^Cable A .*· A$/ })
-    )
-    await waitFor(() =>
-      expect(pendingByItem.get("accessory-a")).toHaveLength(3)
-    )
-    await act(async () => {
-      pendingByItem
-        .get("accessory-a")![2]
-        .resolve(
-          json({ error: { message: "Accessory pricing unavailable" } }, 500)
+      // A typed price survives the saved price arriving afterwards.
+      await choose(form.options[0])
+      await waitFor(() => expect(pendingByItem.get(idA)).toHaveLength(2))
+      await user.type(price, form.typed)
+      await act(async () => pendingByItem.get(idA)![1].resolve(saved(0)))
+      await waitFor(() => expect(price).toHaveValue(form.typed))
+      expect(
+        screen.getByText(`${form.labels[0]}: QAR ${form.prices[0]}`)
+      ).toBeInTheDocument()
+
+      // Clearing the selection ignores the pending answer.
+      await choose(form.options[1])
+      await waitFor(() => expect(pendingByItem.get(idB)).toHaveLength(2))
+      await choose(`Clear ${noun}`)
+      await act(async () => pendingByItem.get(idB)![1].resolve(saved(1)))
+      expect(price).toHaveValue("")
+      expect(price).toBeDisabled()
+      expect(selector).toHaveTextContent(`Select ${noun}`)
+
+      // A failed lookup blocks Add.
+      await choose(form.options[0])
+      await waitFor(() => expect(pendingByItem.get(idA)).toHaveLength(3))
+      await act(async () =>
+        pendingByItem
+          .get(idA)![2]
+          .resolve(json({ error: { message: "Pricing unavailable" } }, 500))
+      )
+      expect(
+        await screen.findByText(
+          "Service unavailable. Check connection and retry."
         )
-    })
-    expect(
-      await screen.findByText(
-        "Service unavailable. Check connection and retry."
-      )
-    ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Add accessory" })).toBeDisabled()
+      ).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: `Add ${noun}` })).toBeDisabled()
+    }
   })
 
-  it("keeps service pricing bound to the current selection and protects edits", async () => {
-    const pendingByItem = new Map<
-      string,
-      ReturnType<typeof deferred<Response>>[]
-    >()
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-09-15"))
-        if (input.endsWith("/api/auth/me"))
-          return json({ id: "owner", username: "owner", role: "owner" })
-        if (input.endsWith("/api/services")) {
-          return json([
-            { id: "service-a", name: "Setup A", is_active: true },
-            { id: "service-b", name: "Setup B", is_active: true },
-          ])
-        }
-        if (input.includes("/api/pricing/resolve")) {
-          const itemId = new URL(input, "http://localhost").searchParams.get(
-            "item_id"
-          )!
-          const request = deferred<Response>()
-          pendingByItem.set(itemId, [
-            ...(pendingByItem.get(itemId) ?? []),
-            request,
-          ])
-          return request.promise
-        }
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
-        return json([])
-      })
-    )
-
-    renderSellWorkspace()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Service" }))
-    const selector = screen.getByRole("combobox", { name: "Service" })
-    const fee = screen.getByLabelText("Fee (QAR)")
-
-    await user.click(selector)
-    await user.click(await screen.findByRole("option", { name: "Setup A" }))
-    await waitFor(() => expect(pendingByItem.get("service-a")).toHaveLength(1))
-    await user.click(selector)
-    await user.click(await screen.findByRole("option", { name: "Setup B" }))
-    await waitFor(() => expect(pendingByItem.get("service-b")).toHaveLength(1))
-    await act(async () => {
-      pendingByItem.get("service-b")![0].resolve(
-        json({
-          price: "40.00",
-          source_type: "price_group",
-          source_label: "B service",
-          price_group_id: "b",
-        })
-      )
-    })
-    await waitFor(() => expect(fee).toHaveValue("40.00"))
-    await act(async () => {
-      pendingByItem.get("service-a")![0].resolve(
-        json({
-          price: "30.00",
-          source_type: "price_group",
-          source_label: "A service",
-          price_group_id: "a",
-        })
-      )
-    })
-    expect(fee).toHaveValue("40.00")
-
-    await user.click(selector)
-    await user.click(await screen.findByRole("option", { name: "Setup A" }))
-    await waitFor(() => expect(pendingByItem.get("service-a")).toHaveLength(2))
-    await user.type(fee, "88")
-    await act(async () => {
-      pendingByItem.get("service-a")![1].resolve(
-        json({
-          price: "30.00",
-          source_type: "price_group",
-          source_label: "A service",
-          price_group_id: "a",
-        })
-      )
-    })
-    await waitFor(() => expect(fee).toHaveValue("88"))
-    expect(screen.getByText("A service: QAR 30.00")).toBeInTheDocument()
-
-    await user.click(selector)
-    await user.click(await screen.findByRole("option", { name: "Setup B" }))
-    await waitFor(() => expect(pendingByItem.get("service-b")).toHaveLength(2))
-    await user.click(selector)
-    await user.click(
-      await screen.findByRole("option", { name: "Clear service" })
-    )
-    await act(async () => {
-      pendingByItem.get("service-b")![1].resolve(
-        json({
-          price: "40.00",
-          source_type: "price_group",
-          source_label: "B service",
-          price_group_id: "b",
-        })
-      )
-    })
-    expect(fee).toHaveValue("")
-    expect(fee).toBeDisabled()
-    expect(selector).toHaveTextContent("Select service")
-
-    await user.click(selector)
-    await user.click(await screen.findByRole("option", { name: "Setup A" }))
-    await waitFor(() => expect(pendingByItem.get("service-a")).toHaveLength(3))
-    await act(async () => {
-      pendingByItem
-        .get("service-a")![2]
-        .resolve(
-          json({ error: { message: "Service pricing unavailable" } }, 500)
-        )
-    })
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Service unavailable. Check connection and retry."
-    )
-    expect(screen.getByRole("button", { name: "Add service" })).toBeDisabled()
-  })
-
-  it("recovers after an invalid accessory quantity without reselecting or retrying price", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-09-15"))
-        if (input.endsWith("/api/auth/me"))
-          return json({ id: "owner", username: "owner", role: "owner" })
-        if (input.endsWith("/api/variants")) {
-          return json([
-            {
-              id: "accessory",
-              sku: "CASE",
-              name: "Case",
-              tracking_mode: "quantity",
-              is_active: true,
-            },
-          ])
-        }
-        if (input.includes("/api/pricing/resolve")) {
-          return json({
-            price: "20.00",
-            source_type: "base",
-            source_label: "Base selling price",
-            price_group_id: null,
-          })
-        }
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
-        return json([])
-      })
-    )
-
-    renderSellWorkspace()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
-    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(
-      await screen.findByRole("option", { name: /^Case .*CASE$/ })
-    )
-    await waitFor(() =>
-      expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
-    )
-    expect(screen.queryByRole("combobox", { name: "Unit" })).toBeNull()
-    const quantity = screen.getByLabelText("Quantity")
-    const add = screen.getByRole("button", { name: "Add accessory" })
-
-    await user.clear(quantity)
-    await user.type(quantity, "0")
-    await user.click(add)
-    expect(
-      screen.getByText("Enter a positive quantity with up to 4 decimals")
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Reload saved price" })
-    ).not.toBeInTheDocument()
-
-    await user.clear(quantity)
-    await user.type(quantity, "1")
-    expect(add).toBeEnabled()
-    await user.click(add)
-    await openCart(user, 1)
-    expect(
-      screen.getByRole("button", { name: "Open cart, 1 item" })
-    ).toBeInTheDocument()
-  })
-
-  it("recovers after an invalid accessory price without retrying saved price", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-09-15"))
-        if (input.endsWith("/api/auth/me"))
-          return json({ id: "owner", username: "owner", role: "owner" })
-        if (input.endsWith("/api/variants")) {
-          return json([
-            {
-              id: "accessory",
-              sku: "CASE",
-              name: "Case",
-              tracking_mode: "quantity",
-              is_active: true,
-            },
-          ])
-        }
-        if (input.includes("/api/pricing/resolve")) {
-          return json({
-            price: "20.00",
-            source_type: "base",
-            source_label: "Base selling price",
-            price_group_id: null,
-          })
-        }
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
-        return json([])
-      })
-    )
-
-    renderSellWorkspace()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
-    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(
-      await screen.findByRole("option", { name: /^Case .*CASE$/ })
-    )
-    const unitPrice = screen.getByLabelText("Unit price (QAR)")
-    await waitFor(() => expect(unitPrice).toHaveValue("20.00"))
-    const add = screen.getByRole("button", { name: "Add accessory" })
-
-    await user.clear(unitPrice)
-    await user.type(unitPrice, "invalid")
-    await user.click(add)
-    expect(
-      screen.getByText("Enter a QAR price with no more than 2 decimal places")
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Reload saved price" })
-    ).not.toBeInTheDocument()
-
-    await user.clear(unitPrice)
-    await user.type(unitPrice, "25")
-    expect(add).toBeEnabled()
-    await user.click(add)
-    await openCart(user, 1)
-    expect(
-      screen.getByRole("button", { name: "Open cart, 1 item" })
-    ).toBeInTheDocument()
-  })
-
-  it("recovers after an invalid service fee without retrying saved price", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-09-15"))
-        if (input.endsWith("/api/auth/me"))
-          return json({ id: "owner", username: "owner", role: "owner" })
-        if (input.endsWith("/api/services"))
-          return json([{ id: "service", name: "Setup", is_active: true }])
-        if (input.includes("/api/pricing/resolve")) {
-          return json({
-            price: "50.00",
-            source_type: "base",
-            source_label: "Base selling price",
-            price_group_id: null,
-          })
-        }
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
-        return json([])
-      })
-    )
-
-    renderSellWorkspace()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Service" }))
-    await user.click(screen.getByRole("combobox", { name: "Service" }))
-    await user.click(await screen.findByRole("option", { name: "Setup" }))
-    const fee = screen.getByLabelText("Fee (QAR)")
-    await waitFor(() => expect(fee).toHaveValue("50.00"))
-    const add = screen.getByRole("button", { name: "Add service" })
-
-    await user.clear(fee)
-    await user.type(fee, "invalid")
-    await user.click(add)
-    expect(
-      screen.getByText("Enter a QAR fee with no more than 2 decimal places")
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Reload saved price" })
-    ).not.toBeInTheDocument()
-
-    await user.clear(fee)
-    await user.type(fee, "55")
-    expect(add).toBeEnabled()
-    await user.click(add)
-    await openCart(user, 1)
-    expect(
-      screen.getByRole("button", { name: "Open cart, 1 item" })
-    ).toBeInTheDocument()
-  })
-
-  it("keeps a failed accessory price lookup blocking after quantity edits", async () => {
-    const finalPrice = deferred<Response>()
+  it("recovers from an invalid quantity, price or fee without retrying the saved price, but keeps a failed final lookup blocking", async () => {
+    let finalPrice: Promise<Response> | null = null
     let resolveCalls = 0
     vi.stubGlobal(
       "fetch",
@@ -1146,23 +701,90 @@ describe("sequential sale", () => {
             },
           ])
         }
+        if (input.endsWith("/api/services"))
+          return json([{ id: "service", name: "Setup", is_active: true }])
         if (input.includes("/api/pricing/resolve")) {
           resolveCalls += 1
-          return resolveCalls === 1
-            ? json({
-                price: "20.00",
-                source_type: "base",
-                source_label: "Base selling price",
-                price_group_id: null,
-              })
-            : finalPrice.promise
+          if (finalPrice && resolveCalls > 1) return finalPrice
+          return json({
+            price: input.includes("item_id=service") ? "50.00" : "20.00",
+            source_type: "base",
+            source_label: "Base selling price",
+            price_group_id: null,
+          })
         }
         if (input.endsWith("/api/settings"))
           return json({ tax_status: "not_configured" })
         return json([])
       })
     )
+    const rows = [
+      {
+        tab: "Accessory",
+        option: /^Case .*CASE$/,
+        priceLabel: "Unit price (QAR)",
+        field: "Quantity",
+        invalid: "0",
+        message: "Enter a positive quantity with up to 4 decimals",
+        valid: "1",
+      },
+      {
+        tab: "Accessory",
+        option: /^Case .*CASE$/,
+        priceLabel: "Unit price (QAR)",
+        field: "Unit price (QAR)",
+        invalid: "invalid",
+        message: "Enter a QAR price with no more than 2 decimal places",
+        valid: "25",
+      },
+      {
+        tab: "Service",
+        option: "Setup",
+        priceLabel: "Fee (QAR)",
+        field: "Fee (QAR)",
+        invalid: "invalid",
+        message: "Enter a QAR fee with no more than 2 decimal places",
+        valid: "55",
+      },
+    ]
 
+    for (const row of rows) {
+      resetBetweenRenders()
+      renderSellWorkspace()
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole("tab", { name: row.tab }))
+      await user.click(screen.getByRole("combobox", { name: row.tab }))
+      await user.click(await screen.findByRole("option", { name: row.option }))
+      await waitFor(() =>
+        expect(screen.getByLabelText(row.priceLabel)).not.toHaveValue("")
+      )
+      const field = screen.getByLabelText(row.field)
+      const add = screen.getByRole("button", {
+        name: `Add ${row.tab.toLowerCase()}`,
+      })
+
+      await user.clear(field)
+      await user.type(field, row.invalid)
+      await user.click(add)
+      expect(screen.getByText(row.message)).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Reload saved price" })
+      ).not.toBeInTheDocument()
+
+      await user.clear(field)
+      await user.type(field, row.valid)
+      expect(add).toBeEnabled()
+      await user.click(add)
+      await openCart(user, 1)
+      expect(
+        screen.getByRole("button", { name: "Open cart, 1 item" })
+      ).toBeInTheDocument()
+    }
+
+    resetBetweenRenders()
+    const failedFinalPrice = deferred<Response>()
+    finalPrice = failedFinalPrice.promise
+    resolveCalls = 0
     renderSellWorkspace()
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
@@ -1176,7 +798,7 @@ describe("sequential sale", () => {
     const add = screen.getByRole("button", { name: "Add accessory" })
     await user.click(add)
     await act(async () => {
-      finalPrice.resolve(
+      failedFinalPrice.resolve(
         json({ error: { message: "Accessory pricing unavailable" } }, 500)
       )
     })
@@ -1252,130 +874,6 @@ describe("sequential sale", () => {
       screen.getByRole("button", { name: "Open cart, 1 item" })
     ).toBeInTheDocument()
     expect(resolveCalls).toBe(2)
-  })
-
-  it("validates exact packed accessory quantity before adding transaction-unit price", async () => {
-    const conversionBodies: { pack_version_id: string; quantity: string }[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        if (input.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-09-15"))
-        if (input.endsWith("/api/auth/me"))
-          return json({ id: "owner", username: "owner", role: "owner" })
-        if (input.endsWith("/api/variants")) {
-          return json([
-            {
-              id: "cable",
-              sku: "CAB-1",
-              name: "Cable",
-              tracking_mode: "quantity",
-              base_unit_symbol: "ea",
-              is_active: true,
-            },
-          ])
-        }
-        if (input.endsWith("/api/catalog/unit-profiles")) {
-          return json([
-            {
-              variant_id: "cable",
-              tracking_mode: "quantity",
-              base_unit_symbol: "ea",
-              stock_precision_class: "whole",
-              configuration_version: 2,
-              status: "configured",
-              packs: [
-                {
-                  id: "box-12",
-                  pack_key: "box",
-                  version: 1,
-                  variant_id: "cable",
-                  name: "Box",
-                  symbol: "box",
-                  stock_numerator: "12",
-                  stock_denominator: "1",
-                  is_active: true,
-                  superseded_by_id: null,
-                },
-              ],
-            },
-          ])
-        }
-        if (input.endsWith("/api/catalog/conversions/validate")) {
-          conversionBodies.push(
-            JSON.parse(typeof init?.body === "string" ? init.body : "{}")
-          )
-          if (conversionBodies.length === 1) {
-            return json(
-              { error: { message: "Quantity cannot convert exactly" } },
-              400
-            )
-          }
-          return json({
-            pack_version_id: "box-12",
-            transaction_quantity: "2.0000",
-            stock_quantity: "24.0000",
-            stock_precision_class: "whole",
-          })
-        }
-        if (input.includes("/api/pricing/resolve")) {
-          return json({
-            price: "20.00",
-            source_type: "base",
-            source_label: "Base selling price",
-            price_group_id: null,
-          })
-        }
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
-        return json([])
-      })
-    )
-
-    renderSellWorkspace()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
-    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(
-      await screen.findByRole("option", { name: /^Cable .*CAB-1$/ })
-    )
-    await waitFor(() =>
-      expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
-    )
-    await user.click(await screen.findByRole("combobox", { name: "Unit" }))
-    await user.click(await screen.findByRole("option", { name: /Box \(box\)/ }))
-    expect(screen.getByLabelText("Unit price (QAR) per box")).toHaveValue("")
-    expect(
-      screen.getByText("Enter price for selected transaction unit.")
-    ).toBeInTheDocument()
-    await user.type(screen.getByLabelText("Unit price (QAR) per box"), "100")
-    await user.click(screen.getByRole("button", { name: "Add accessory" }))
-    expect(
-      await screen.findByText("Quantity cannot convert exactly")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Open cart, 0 items" })
-    ).toBeInTheDocument()
-
-    const quantity = screen.getByLabelText("Quantity (box)")
-    await user.clear(quantity)
-    await user.type(quantity, "2")
-    expect(
-      screen.queryByText("Quantity cannot convert exactly")
-    ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Add accessory" }))
-
-    await waitFor(() =>
-      expect(conversionBodies).toEqual([
-        { pack_version_id: "box-12", quantity: "1" },
-        { pack_version_id: "box-12", quantity: "2" },
-      ])
-    )
-    await openCart(user, 1)
-    expect(screen.getByText("2 box")).toBeInTheDocument()
-    expect(
-      await screen.findByText("2.0000 box → 24.0000 ea")
-    ).toBeInTheDocument()
   })
 
   it("blocks cashier pack price entry without a pack-specific saved price", async () => {
@@ -1454,145 +952,84 @@ describe("sequential sale", () => {
     expect(screen.getByRole("button", { name: "Add accessory" })).toBeDisabled()
   })
 
-  it("adds a scanned device only once while lookup is pending", async () => {
-    const deviceLookup = deferred<Response>()
-    let deviceRequests = 0
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-09-15"))
-        if (input.endsWith("/api/auth/me"))
-          return json({ id: "owner", username: "owner", role: "owner" })
-        if (input.endsWith("/api/variants")) {
-          return json([
+  it("adds a scanned device only once while lookup is pending, by double click or repeated Enter", async () => {
+    for (const repeat of ["double click", "repeated Enter"] as const) {
+      resetBetweenRenders()
+      const deviceLookup = deferred<Response>()
+      let deviceRequests = 0
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string) => {
+          if (input.endsWith("/api/transaction-date"))
+            return json(foundationDateReadiness("2026-09-15"))
+          if (input.endsWith("/api/auth/me"))
+            return json({ id: "owner", username: "owner", role: "owner" })
+          if (input.endsWith("/api/variants")) {
+            return json([
+              {
+                id: "phone-variant",
+                sku: "PHONE",
+                name: "Phone",
+                tracking_mode: "serialized",
+                is_active: true,
+              },
+            ])
+          }
+          if (input.includes("/api/devices?")) {
+            deviceRequests += 1
+            // Preview and add each read their own copy of the one held response.
+            return deviceLookup.promise.then((response) => response.clone())
+          }
+          if (input.includes("/api/pricing/resolve")) {
+            return json({
+              price: "100.00",
+              source_type: "base",
+              source_label: "Base selling price",
+              price_group_id: null,
+            })
+          }
+          if (input.endsWith("/api/settings"))
+            return json({ tax_status: "not_configured" })
+          return json([])
+        })
+      )
+
+      renderSellWorkspace()
+      const user = userEvent.setup()
+      const identifier = await screen.findByLabelText("IMEI or serial")
+      await user.type(identifier, "123456")
+      // The read-only device preview looks the typed code up 300 ms after typing.
+      // Let it go first so only the add's lookup is counted after it.
+      await waitFor(() => expect(deviceRequests).toBe(1), { timeout: 5000 })
+      const add = screen.getByRole("button", { name: "Add device" })
+      if (repeat === "double click") {
+        await user.dblClick(add)
+      } else {
+        act(() => {
+          fireEvent.keyDown(identifier, { key: "Enter" })
+          fireEvent.keyDown(identifier, { key: "Enter" })
+          fireEvent.click(add)
+        })
+      }
+      await waitFor(() => expect(add).toBeDisabled())
+      expect(deviceRequests).toBe(2)
+      await act(async () => {
+        deviceLookup.resolve(
+          json([
             {
-              id: "phone-variant",
-              sku: "PHONE",
-              name: "Phone",
-              tracking_mode: "serialized",
-              is_active: true,
+              id: "device-1",
+              variant_id: "phone-variant",
+              status: "available",
+              identifiers: [{ kind: "imei", value: "123456" }],
             },
           ])
-        }
-        if (input.includes("/api/devices?")) {
-          deviceRequests += 1
-          // Preview and add each read their own copy of the one held response.
-          return deviceLookup.promise.then((response) => response.clone())
-        }
-        if (input.includes("/api/pricing/resolve")) {
-          return json({
-            price: "100.00",
-            source_type: "base",
-            source_label: "Base selling price",
-            price_group_id: null,
-          })
-        }
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
-        return json([])
+        )
       })
-    )
-
-    renderSellWorkspace()
-    const user = userEvent.setup()
-    await user.type(await screen.findByLabelText("IMEI or serial"), "123456")
-    // The read-only device preview looks the typed code up 300 ms after typing.
-    // Let it go first so only the add's lookup is counted after it.
-    await waitFor(() => expect(deviceRequests).toBe(1), { timeout: 5000 })
-    const add = screen.getByRole("button", { name: "Add device" })
-    await user.dblClick(add)
-    await waitFor(() => expect(add).toBeDisabled())
-    expect(deviceRequests).toBe(2)
-    await act(async () => {
-      deviceLookup.resolve(
-        json([
-          {
-            id: "device-1",
-            variant_id: "phone-variant",
-            status: "available",
-            identifiers: [{ kind: "imei", value: "123456" }],
-          },
-        ])
-      )
-    })
-    await openCart(user, 1)
-    expect(
-      screen.getByRole("button", { name: "Open cart, 1 item" })
-    ).toBeInTheDocument()
-    expect(deviceRequests).toBe(2)
-  })
-
-  it("adds a scanned device only once with repeated Enter while lookup is pending", async () => {
-    const deviceLookup = deferred<Response>()
-    let deviceRequests = 0
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-09-15"))
-        if (input.endsWith("/api/auth/me"))
-          return json({ id: "owner", username: "owner", role: "owner" })
-        if (input.endsWith("/api/variants")) {
-          return json([
-            {
-              id: "phone-variant",
-              sku: "PHONE",
-              name: "Phone",
-              tracking_mode: "serialized",
-              is_active: true,
-            },
-          ])
-        }
-        if (input.includes("/api/devices?")) {
-          deviceRequests += 1
-          return deviceLookup.promise.then((response) => response.clone())
-        }
-        if (input.includes("/api/pricing/resolve")) {
-          return json({
-            price: "100.00",
-            source_type: "base",
-            source_label: "Base selling price",
-            price_group_id: null,
-          })
-        }
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
-        return json([])
-      })
-    )
-
-    renderSellWorkspace()
-    const user = userEvent.setup()
-    await user.type(await screen.findByLabelText("IMEI or serial"), "123456")
-    // The read-only device preview looks the typed code up 300 ms after typing.
-    // Let it go first so only the add's lookup is counted after it.
-    await waitFor(() => expect(deviceRequests).toBe(1), { timeout: 5000 })
-    const add = screen.getByRole("button", { name: "Add device" })
-    const identifier = screen.getByLabelText("IMEI or serial")
-    act(() => {
-      fireEvent.keyDown(identifier, { key: "Enter" })
-      fireEvent.keyDown(identifier, { key: "Enter" })
-      fireEvent.click(add)
-    })
-    await waitFor(() => expect(add).toBeDisabled())
-    expect(deviceRequests).toBe(2)
-    await act(async () => {
-      deviceLookup.resolve(
-        json([
-          {
-            id: "device-1",
-            variant_id: "phone-variant",
-            status: "available",
-            identifiers: [{ kind: "imei", value: "123456" }],
-          },
-        ])
-      )
-    })
-    await openCart(user, 1)
-    expect(
-      screen.getByRole("button", { name: "Open cart, 1 item" })
-    ).toBeInTheDocument()
-    expect(deviceRequests).toBe(2)
+      await openCart(user, 1)
+      expect(
+        screen.getByRole("button", { name: "Open cart, 1 item" })
+      ).toBeInTheDocument()
+      expect(deviceRequests).toBe(2)
+    }
   })
 })

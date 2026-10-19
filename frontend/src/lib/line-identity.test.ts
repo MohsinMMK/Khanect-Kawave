@@ -53,11 +53,9 @@ describe("line identity conversion labels", () => {
     )
     expect(lineCatalogDetailLines(line({}))).toEqual([])
   })
-  it("keeps stock-only quantities on unconverted lines", () => {
+  it("keeps stock-only quantities on unconverted lines and labels an exact partial pack without inventing a rounded quantity", () => {
     expect(lineQuantityLabel(line({}))).toBe("24 ea")
-  })
 
-  it("labels an exact stock-only partial pack without inventing a rounded transaction quantity", () => {
     const partial = line(
       {
         pack_name: "Triple pack",

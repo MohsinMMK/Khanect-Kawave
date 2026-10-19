@@ -1,11 +1,17 @@
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vite-plus/test"
 
 import { ReceiptCode } from "./receipt-code"
 
 describe("ReceiptCode", () => {
-  it("opens an enlarged copy of the same QR and returns focus on close", async () => {
+  it("opens an enlarged copy of the same QR, returns focus on close and supports keyboard activation and Escape in the mobile drawer", async () => {
     const user = userEvent.setup()
     render(<ReceiptCode value="PO-123" />)
     const trigger = screen.getByRole("button", {
@@ -33,9 +39,8 @@ describe("ReceiptCode", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     )
     expect(trigger).toHaveFocus()
-  })
 
-  it("supports keyboard activation and Escape in the mobile drawer", async () => {
+    cleanup()
     const previousWidth = window.innerWidth
     Object.defineProperty(window, "innerWidth", {
       configurable: true,

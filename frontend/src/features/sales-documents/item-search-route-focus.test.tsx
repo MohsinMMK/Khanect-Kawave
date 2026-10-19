@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import type { QueryClient } from "@tanstack/react-query"
 import { RouterProvider } from "@tanstack/react-router"
 import userEvent from "@testing-library/user-event"
@@ -127,9 +127,8 @@ it("keeps a quote line scanned before the unit catalog loads and saves it once t
   )
 })
 
-it.each(["elsewhere", "tab"])(
-  "does not arm a quote handoff after focus leaves search during first save (%s)",
-  async (destination) => {
+it("does not arm a quote handoff after focus leaves search during first save", async () => {
+  for (const destination of ["elsewhere", "tab"]) {
     const api = stubQuoteFocus(true)
     const user = userEvent.setup()
     const { router, queryClient } = renderQuotes("/quotes/new")
@@ -152,12 +151,12 @@ it.each(["elsewhere", "tab"])(
     if (destination === "elsewhere")
       expect(screen.getByRole("textbox", { name: "Elsewhere" })).toHaveFocus()
     expect(screen.getByRole("combobox", { name: "Add item" })).not.toHaveFocus()
+    cleanup()
   }
-)
+})
 
-it.each([false, true])(
-  "does not hand focus to a different draft while the first save is pending (cached: %s)",
-  async (cached) => {
+it("does not hand focus to a different draft while the first save is pending, cached or not", async () => {
+  for (const cached of [false, true]) {
     const api = stubQuoteFocus(true)
     const user = userEvent.setup()
     const { router, queryClient, unmount } = renderQuotes("/quotes/new")
@@ -189,10 +188,11 @@ it.each([false, true])(
       api.saved.resolve(json(api.work))
       await api.saved.promise
     })
+    cleanup()
   }
-)
+})
 
-it("consumes a quote focus handoff even when the mount cannot focus, without replay on revisit", async () => {
+it("consumes a quote focus handoff even when the mount cannot focus or the quote unmounts, without replay", async () => {
   const api = stubQuoteFocus(true)
   const user = userEvent.setup()
   const { router, queryClient } = renderQuotes("/quotes/new")
@@ -241,26 +241,25 @@ it("consumes a quote focus handoff even when the mount cannot focus, without rep
   } finally {
     focus.mockRestore()
   }
-})
+  cleanup()
 
-it("cannot hand focus to a later editor after the new quote unmounts during save", async () => {
-  const api = stubQuoteFocus(true)
-  const user = userEvent.setup()
-  const { router, queryClient, unmount } = renderQuotes("/quotes/new")
-  await user.type(await loadedItemSearch(queryClient), "CABLE-1{Enter}")
-  await waitFor(() => expect(api.writes()).toBe(1))
-  unmount()
+  // A new quote that unmounts during its save hands focus to no later editor.
+  const unmounted = stubQuoteFocus(true)
+  const later = renderQuotes("/quotes/new")
+  await user.type(await loadedItemSearch(later.queryClient), "CABLE-1{Enter}")
+  await waitFor(() => expect(unmounted.writes()).toBe(1))
+  later.unmount()
   await act(async () => {
-    api.saved.resolve(json(api.work))
-    await api.saved.promise
+    unmounted.saved.resolve(json(unmounted.work))
+    await unmounted.saved.promise
   })
   await act(async () => {
-    void router.navigate({
+    void later.router.navigate({
       to: "/quotes/$workId",
       params: { workId: "work-2" },
     })
   })
-  render(<RouterProvider router={router} />)
+  render(<RouterProvider router={later.router} />)
   expect(
     await screen.findByRole("combobox", { name: "Add item" })
   ).not.toHaveFocus()

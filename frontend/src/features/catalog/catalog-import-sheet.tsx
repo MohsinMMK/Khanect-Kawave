@@ -73,7 +73,7 @@ export function CatalogImportSheet({
       }),
     onSuccess: async (result) => {
       toast.success(
-        `Imported ${result.variants_created} item${result.variants_created === 1 ? "" : "s"}, ${result.trims_created} edition${result.trims_created === 1 ? "" : "s"} and ${result.services_created} service${result.services_created === 1 ? "" : "s"}`
+        `Imported ${result.variants_created} item${result.variants_created === 1 ? "" : "s"}, ${result.trims_created} edition${result.trims_created === 1 ? "" : "s"} and ${result.services_created} service${result.services_created === 1 ? "" : "s"}.`
       )
       await onCommitted()
       reset()

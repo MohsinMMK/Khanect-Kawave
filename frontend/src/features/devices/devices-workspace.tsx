@@ -1,64 +1,36 @@
-import { IconTile } from "@/components/icon-tile"
-import { LoadMoreRecords } from "@/components/load-more-records"
-import { RecordPanel } from "@/components/ui/record-panel"
-import { SectionTitle } from "@/components/workspace-heading"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import {
-  ArrowDown01Icon,
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-  Package01Icon,
-  SmartPhone01Icon,
-} from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { useMemo, useState, useSyncExternalStore } from "react"
+import { useCallback, useMemo, useState } from "react"
 import {
   useInfiniteQuery,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
-import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { Link, useParams } from "@tanstack/react-router"
-
-import { useRecordRecent } from "@/components/nav-memory"
 import { toast } from "sonner"
+import { HugeiconsIcon } from "@hugeicons/react"
+import {
+  ArrowLeft01Icon,
+  Package01Icon,
+  SmartPhone01Icon,
+} from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { CopyableId } from "@/components/copyable-id"
 import { DeviceIdentifierValue } from "@/components/device-identifier-input"
-import { FormSheet } from "@/components/form-sheet"
-import { errorMessage } from "@/components/form-utils"
+import { IconTile } from "@/components/icon-tile"
+import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
-import { PeriodField } from "@/components/period-field"
+import { useRecordRecent } from "@/components/nav-memory"
 import { PermissionAlert, QueryGate } from "@/components/query-state"
+import {
+  RecordsTable,
+  type RecordsTableColumn,
+  type RecordsTableColumnMenu,
+} from "@/components/records-table"
+import { StatusDot, TextCell } from "@/components/register-cells"
+import { RegisterDisplayMenu } from "@/components/register-display-menu"
+import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { StatusBadge } from "@/components/staff-status"
-import {
-  deviceIdentityLabel,
-  formatIdentifier,
-  staffLabel,
-} from "@/lib/staff-labels"
-
-import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
 import {
   Empty,
   EmptyContent,
@@ -67,96 +39,82 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { Input } from "@/components/ui/input"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Field, FieldLabel } from "@/components/ui/field"
+import { Tabs } from "@/components/ui/tabs"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import {
-  correctIdentifier,
   fetchDevice,
   fetchDevicePage,
   fetchProducts,
   fetchVariants,
-  releaseDeviceHold,
-  writeOffDevice,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { useIdempotencyKey } from "@/lib/idempotency"
+import { locationLabel } from "@/lib/location-label"
+import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
+import {
+  useRegisterTabs,
+  useStoredColumnOrder,
+  useStoredHiddenColumns,
+} from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
+import {
+  deviceIdentityLabel,
+  formatIdentifier,
+  staffLabel,
+} from "@/lib/staff-labels"
 import type { DevicePage, DeviceView, Product, Variant } from "@/lib/types"
-import { cn } from "@/lib/utils"
 
-import { DeviceRegisterDetails } from "./device-register-details"
+import {
+  CorrectIdentifierSheet,
+  ReleaseHoldDialog,
+  WriteOffDialog,
+} from "./device-actions"
+import {
+  DEFAULT_DEVICE_TABS,
+  DEVICE_COLUMN_ORDER_STORAGE_KEY,
+  DEVICE_COLUMNS_STORAGE_KEY,
+  DEVICE_TABS_STORAGE_KEY,
+  DEVICE_VIEWS,
+  deviceStatusLabel,
+  deviceStatusTone,
+  OPTIONAL_DEVICE_COLUMNS,
+  type DeviceRegisterView,
+  type OptionalDeviceColumn,
+  type DevicesSearch,
+} from "./device-register-search"
+import { NewPurchaseSheet } from "@/features/purchases/purchase-new-sheet"
+
+import { DeviceSideSheet } from "./device-side-sheet"
 
 type IdentifierKind = "imei" | "serial"
 
-type DeviceStatusSection = {
-  value: string
-  label: string
-  description: string
-  indicatorClassName: string
-  defaultOpen: boolean
-}
+type DeviceColumn =
+  | "device"
+  | "identifiers"
+  | "sku"
+  | "condition"
+  | "location"
+  | "status"
+  | "cost"
 
-const DEVICE_STATUS_SECTIONS: DeviceStatusSection[] = [
-  {
-    value: "available",
-    label: "Available",
-    description: "Devices in stock and available for sale.",
-    indicatorClassName: "bg-success",
-    defaultOpen: true,
-  },
-  {
-    value: "return_hold",
-    label: "Awaiting inspection",
-    description: "Returned by a customer and waiting for checks.",
-    indicatorClassName: "bg-warning",
-    defaultOpen: true,
-  },
-  {
-    value: "sold",
-    label: "Sold",
-    description: "Devices that have been sold.",
-    indicatorClassName: "bg-muted-foreground",
-    defaultOpen: false,
-  },
-  {
-    value: "written_off",
-    label: "Written off",
-    description: "Devices no longer in use.",
-    indicatorClassName: "bg-destructive",
-    defaultOpen: false,
-  },
+const DEVICE_COLUMN_IDS: readonly DeviceColumn[] = [
+  "device",
+  "identifiers",
+  "sku",
+  "condition",
+  "location",
+  "status",
+  "cost",
 ]
 
-const DEFAULT_OPEN_DEVICE_STATUSES = new Set(
-  DEVICE_STATUS_SECTIONS.filter((section) => section.defaultOpen).map(
-    (section) => section.value
-  )
-)
-
-const DEVICE_DETAIL_PANE_BREAKPOINT = 1280
-
-function subscribeDeviceDetailPane(onChange: () => void) {
-  const query = window.matchMedia(
-    `(min-width: ${DEVICE_DETAIL_PANE_BREAKPOINT}px)`
-  )
-  query.addEventListener("change", onChange)
-  return () => query.removeEventListener("change", onChange)
-}
-
-function useHasDeviceDetailPane() {
-  return useSyncExternalStore(
-    subscribeDeviceDetailPane,
-    () => window.innerWidth >= DEVICE_DETAIL_PANE_BREAKPOINT,
-    () => false
-  )
-}
+type CatalogIdentity = { name: string; context: string }
 
 function catalogIdentity(
   device: DeviceView,
   variantsById: Map<string, Variant>,
   productsById: Map<string, Product>
-) {
+): CatalogIdentity {
   const variant = variantsById.get(device.variant_id)
   const product = variant ? productsById.get(variant.product_id) : undefined
   if (!variant || !product) {
@@ -179,22 +137,167 @@ function catalogIdentity(
   }
 }
 
-export function DevicesListPage() {
+function deviceColumns({
+  identify,
+  onOpen,
+}: {
+  identify: (device: DeviceView) => CatalogIdentity
+  onOpen: (device: DeviceView) => void
+}): Record<DeviceColumn, RecordsTableColumn<DeviceView>> {
+  // One line per device at every width, like the customer register: phones
+  // keep the item and its IMEI or serial number; the sheet holds the rest.
+  return {
+    device: {
+      id: "device",
+      header: "Device",
+      cell: (row) => {
+        const { name } = identify(row)
+        const identity =
+          row.identifiers.length > 0
+            ? deviceIdentityLabel(row)
+            : "No IMEI or serial number"
+        return (
+          <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
+            <IconTile size="sm" className="size-6">
+              <HugeiconsIcon
+                icon={SmartPhone01Icon}
+                aria-hidden="true"
+                className="size-4"
+              />
+            </IconTile>
+            <Button
+              type="button"
+              variant="link"
+              size="text-link"
+              className="max-w-full min-w-0 shrink whitespace-nowrap"
+              aria-label={`Show ${name}, ${identity}`}
+              title={name}
+              onClick={() => onOpen(row)}
+            >
+              <bdi className="min-w-0 truncate">{name}</bdi>
+            </Button>
+          </span>
+        )
+      },
+    },
+    identifiers: {
+      id: "identifiers",
+      header: "IMEI or serial",
+      cell: (row) =>
+        row.identifiers.length > 0 ? (
+          <span dir="ltr" className="block whitespace-nowrap tabular-nums">
+            {formatIdentifier(row.identifiers[0])}
+            {row.identifiers.length > 1 ? (
+              <span className="text-muted-foreground">
+                {" "}
+                +{row.identifiers.length - 1}
+              </span>
+            ) : null}
+          </span>
+        ) : (
+          "—"
+        ),
+    },
+    sku: {
+      id: "sku",
+      header: "Item code",
+      hideOnMobile: true,
+      hideable: true,
+      cell: (row) => <TextCell value={identify(row).context} />,
+    },
+    condition: {
+      id: "condition",
+      header: "Condition",
+      hideOnMobile: true,
+      hideable: true,
+      cell: (row) => staffLabel(row.condition_at_acquisition),
+    },
+    location: {
+      id: "location",
+      header: "Location",
+      hideOnMobile: true,
+      hideable: true,
+      cell: (row) => (
+        <TextCell
+          value={
+            row.location_id || row.location_code || row.location_name
+              ? locationLabel({
+                  id: row.location_id,
+                  code: row.location_code,
+                  name: row.location_name,
+                })
+              : null
+          }
+        />
+      ),
+    },
+    status: {
+      id: "status",
+      header: "Status",
+      kind: "status",
+      hideOnMobile: true,
+      cell: (row) => (
+        <StatusDot tone={deviceStatusTone(row.status)}>
+          {deviceStatusLabel(row.status)}
+        </StatusDot>
+      ),
+    },
+    cost: {
+      id: "cost",
+      header: "Cost",
+      numeric: true,
+      width: "money",
+      hideOnMobile: true,
+      hideable: true,
+      cell: (row) =>
+        row.current_cost !== null ? (
+          <MoneyText value={row.current_cost} />
+        ) : (
+          "—"
+        ),
+    },
+  }
+}
+
+/**
+ * `/devices`: every IMEI or serial-numbered device, like the customer
+ * register. Views filter by status (kept in the URL); the search finds one
+ * device by its full IMEI or serial number. A row opens the device's sheet
+ * over the register (`device=<id>`). Devices enter stock through a
+ * purchase; Receive device records one in a sheet here, without leaving.
+ */
+export function DevicesListPage({
+  search,
+  onSearchChange,
+}: {
+  search: DevicesSearch
+  onSearchChange: (patch: Partial<DevicesSearch>) => void
+}) {
   const { user } = useAuth()
   const canBooks = user ? isBooksRole(user.role) : false
-  const hasDetailPane = useHasDeviceDetailPane()
+  // Receiving a device records a purchase, so it follows that permission.
+  const canReceive = canBooks && can(user, "purchase_record")
+  const queryClient = useQueryClient()
+  // The purchase sheet mounts on first open and keeps its draft after.
+  const [receiveOpened, setReceiveOpened] = useState(false)
+  const [receiveOpen, setReceiveOpen] = useState(false)
   const [identifierKind, setIdentifierKind] = useState<IdentifierKind>("imei")
   const [identifier, setIdentifier] = useState("")
-  const [status, setStatus] = useState("")
-  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null)
-  const [compactSelection, setCompactSelection] = useState(false)
-  const [openStatuses, setOpenStatuses] = useState<Set<string>>(
-    () => new Set(DEFAULT_OPEN_DEVICE_STATUSES)
+  const status = search.status ?? ""
+  const view: DeviceRegisterView = search.status ?? "all"
+  const tabs = useRegisterTabs(
+    DEVICE_TABS_STORAGE_KEY,
+    DEVICE_VIEWS,
+    DEFAULT_DEVICE_TABS
   )
-  const [filteredDisclosure, setFilteredDisclosure] = useState<{
-    key: string
-    collapsedStatuses: Set<string>
-  }>(() => ({ key: "", collapsedStatuses: new Set() }))
+  const columnOrder = useStoredColumnOrder(
+    DEVICE_COLUMN_ORDER_STORAGE_KEY,
+    DEVICE_COLUMN_IDS
+  )
+  const columnsState = useStoredHiddenColumns(
+    DEVICE_COLUMNS_STORAGE_KEY,
+    OPTIONAL_DEVICE_COLUMNS.map((column) => column.id)
+  )
   const normalizedIdentifier = identifier.trim()
   const filter = `${identifierKind}|${normalizedIdentifier}|${status}`
   const devices = useInfiniteQuery({
@@ -231,162 +334,120 @@ export function DevicesListPage() {
       new Map((variants.data ?? []).map((variant) => [variant.id, variant])),
     [variants.data]
   )
+  const identify = useCallback(
+    (device: DeviceView) => catalogIdentity(device, variantsById, productsById),
+    [variantsById, productsById]
+  )
   const visibleDevices = useMemo(
     () => devices.data?.pages.flatMap((page: DevicePage) => page.items) ?? [],
     [devices.data]
   )
-  // An explicit selection resolves only that ID. When the selected record is
-  // absent from the current results the pane stays unavailable instead of
-  // falling back to another row. Only an untouched (null) selection keeps
-  // the wide initial first-row default.
-  const selectedDevice =
-    selectedDeviceId === null
-      ? hasDetailPane
-        ? (visibleDevices[0] ?? null)
-        : null
-      : hasDetailPane || compactSelection
-        ? (visibleDevices.find((device) => device.id === selectedDeviceId) ??
-          null)
-        : null
-  const explicitDeviceMissing =
-    hasDetailPane && selectedDeviceId !== null && selectedDevice === null
-  // Compact layouts have no unavailable pane, so a loaded result set without
-  // the selected record closes the sheet for good. A later refresh that
-  // returns the record must not reopen it without a fresh row tap.
-  if (
-    compactSelection &&
-    !hasDetailPane &&
-    devices.data !== undefined &&
-    selectedDevice === null
-  ) {
-    setCompactSelection(false)
-  }
-  const selectedIdentity = selectedDevice
-    ? catalogIdentity(selectedDevice, variantsById, productsById)
-    : null
-  const statusSections = useMemo(() => {
-    const rowsByStatus = new Map<string, DeviceView[]>()
-    for (const device of visibleDevices) {
-      const rows = rowsByStatus.get(device.status) ?? []
-      rows.push(device)
-      rowsByStatus.set(device.status, rows)
-    }
-    const knownValues = new Set(
-      DEVICE_STATUS_SECTIONS.map((section) => section.value)
-    )
-    const unknownSections = Array.from(rowsByStatus.keys())
-      .filter((value) => !knownValues.has(value))
-      .sort()
-      .map((value) => ({
-        value,
-        label: staffLabel(value),
-        description: "Devices with this status.",
-        indicatorClassName: "bg-muted-foreground",
-        defaultOpen: true,
-      }))
-    return [...DEVICE_STATUS_SECTIONS, ...unknownSections]
-      .map((section) => ({
-        ...section,
-        devices: rowsByStatus.get(section.value) ?? [],
-      }))
-      .filter(
-        (section) =>
-          section.devices.length > 0 ||
-          (!normalizedIdentifier && !status && !section.defaultOpen)
-      )
-  }, [visibleDevices, normalizedIdentifier, status])
+  const sheetRow = search.device
+    ? visibleDevices.find((device) => device.id === search.device)
+    : undefined
   const isFiltered = Boolean(normalizedIdentifier || status)
   const catalogIsPending =
     visibleDevices.length > 0 && (products.isPending || variants.isPending)
   const catalogUnavailable = Boolean(products.error || variants.error)
 
-  function isStatusOpen(value: string) {
-    if (isFiltered) {
-      return !(
-        filteredDisclosure.key === filter &&
-        filteredDisclosure.collapsedStatuses.has(value)
-      )
-    }
-    return (
-      openStatuses.has(value) ||
-      !DEVICE_STATUS_SECTIONS.some((section) => section.value === value)
-    )
-  }
+  const openRow = useCallback(
+    (device: DeviceView) => onSearchChange({ device: device.id }),
+    [onSearchChange]
+  )
 
-  function setStatusOpen(value: string, open: boolean) {
-    if (isFiltered) {
-      setFilteredDisclosure((current) => {
-        const collapsedStatuses = new Set(
-          current.key === filter ? current.collapsedStatuses : []
-        )
-        if (open) collapsedStatuses.delete(value)
-        else collapsedStatuses.add(value)
-        return { key: filter, collapsedStatuses }
-      })
-      return
-    }
-    setOpenStatuses((current) => {
-      const next = new Set(current)
-      if (open) next.add(value)
-      else next.delete(value)
-      return next
-    })
+  function openView(next: DeviceRegisterView) {
+    onSearchChange({ status: next === "all" ? undefined : next })
   }
 
   function clearFilters() {
     setIdentifier("")
-    setStatus("")
-    setSelectedDeviceId(null)
+    onSearchChange({ status: undefined })
   }
+
+  const { order, move: moveColumn } = columnOrder
+  const { hidden, toggle: toggleColumn } = columnsState
+  const shownIds = useMemo(
+    () =>
+      order.filter(
+        (id) =>
+          (canBooks || id !== "cost") &&
+          !hidden.includes(id as OptionalDeviceColumn)
+      ),
+    [order, canBooks, hidden]
+  )
+  const hideableColumns = useMemo(
+    () =>
+      OPTIONAL_DEVICE_COLUMNS.filter(
+        (column) => canBooks || column.id !== "cost"
+      ),
+    [canBooks]
+  )
+  const columns = useMemo(() => {
+    const byId = deviceColumns({ identify, onOpen: openRow })
+    return shownIds.map((id) => byId[id])
+  }, [identify, openRow, shownIds])
+  // The device list has no sort on the server, so columns only move and
+  // hide; Display brings a hidden column back.
+  const columnMenu: RecordsTableColumnMenu = {
+    onSort: () => {},
+    onMove: (id, offset) => moveColumn(id as DeviceColumn, offset, shownIds),
+    onHide: (id) => {
+      const column = id as OptionalDeviceColumn
+      toggleColumn(column, false)
+      const label =
+        OPTIONAL_DEVICE_COLUMNS.find((item) => item.id === column)?.label ??
+        "Column"
+      toast(`${label} hidden.`, {
+        description: "Show it again from Display.",
+        action: {
+          label: "Show again",
+          onClick: () => toggleColumn(column, true),
+        },
+      })
+    },
+  }
+  const total = visibleDevices.length
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <Tabs
-        value={status || "all"}
-        onValueChange={(value) => {
-          setStatus(value === "all" ? "" : String(value))
-          setSelectedDeviceId(null)
-        }}
+        value={view}
+        onValueChange={(value) => openView(value as DeviceRegisterView)}
       >
         <WorkspaceToolbar
           title="Devices"
-          meta={
-            <time dir="ltr" className="hidden 2xl:inline">
-              {new Intl.DateTimeFormat("en-GB", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-                timeZone: "Asia/Qatar",
-                // oxlint-disable-next-line react/purity -- Today's date label; a re-render that moves to a new day should show it.
-              }).format(new Date())}
-            </time>
-          }
+          titleIcon={SmartPhone01Icon}
+          viewRow
           view={
-            <TabsList variant="toolbar" aria-label="Filter devices by status">
-              <TabsTrigger value="all">All</TabsTrigger>
-              {DEVICE_STATUS_SECTIONS.map((section) => (
-                <TabsTrigger key={section.value} value={section.value}>
-                  {section.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
+            <RegisterViewTabs
+              label="Device views"
+              views={DEVICE_VIEWS}
+              tabs={tabs.tabs}
+              active={view}
+              onOpen={openView}
+              onAdd={tabs.add}
+              onRemove={tabs.remove}
+            />
           }
           search={{
             id: "device-identifier-search",
             label: "Search by IMEI or serial number",
             placeholder: `Search full ${identifierKind === "imei" ? "IMEI" : "serial"} number…`,
+            shortPlaceholder: "Search",
             value: identifier,
-            onValueChange: (value) => {
-              setIdentifier(value)
-              setSelectedDeviceId(null)
-            },
-            onClear: () => {
-              setIdentifier("")
-              setSelectedDeviceId(null)
-            },
+            onValueChange: setIdentifier,
+            onClear: () => setIdentifier(""),
           }}
+          actions={
+            <RegisterDisplayMenu<never, OptionalDeviceColumn>
+              columns={hideableColumns}
+              hiddenColumns={hidden}
+              onToggleColumn={toggleColumn}
+            />
+          }
           filters={{
-            appliedCount: 0,
+            appliedCount: identifierKind === "serial" ? 1 : 0,
+            onClear: () => setIdentifierKind("imei"),
             children: (
               <Field>
                 <FieldLabel htmlFor="device-identifier-kind">
@@ -395,10 +456,9 @@ export function DevicesListPage() {
                 <AppSelect
                   id="device-identifier-kind"
                   value={identifierKind}
-                  onChange={(value) => {
+                  onChange={(value) =>
                     setIdentifierKind(value === "serial" ? "serial" : "imei")
-                    setSelectedDeviceId(null)
-                  }}
+                  }
                   placeholder="Search by"
                   options={[
                     { value: "imei", label: "IMEI" },
@@ -408,276 +468,155 @@ export function DevicesListPage() {
               </Field>
             ),
           }}
+          chips={
+            identifierKind === "serial"
+              ? [
+                  {
+                    key: "search-by",
+                    kind: "Search by",
+                    label: "Serial",
+                    clearLabel: "Search by IMEI instead",
+                    onClear: () => setIdentifierKind("imei"),
+                  },
+                ]
+              : []
+          }
           primaryAction={
-            canBooks
+            canReceive
               ? {
                   label: "Receive device",
-                  render: <Link to="/purchases" search={{ create: true }} />,
+                  shortLabel: "Receive",
+                  onClick: () => {
+                    setReceiveOpened(true)
+                    setReceiveOpen(true)
+                  },
                 }
               : null
           }
+          moreActions={[
+            {
+              label:
+                identifierKind === "imei"
+                  ? "Search by serial number"
+                  : "Search by IMEI",
+              onSelect: () =>
+                setIdentifierKind(
+                  identifierKind === "imei" ? "serial" : "imei"
+                ),
+            },
+            ...(canBooks
+              ? [
+                  { label: "Purchases", render: <Link to="/purchases" /> },
+                  {
+                    label: "Purchase orders",
+                    render: <Link to="/purchase-orders" />,
+                  },
+                ]
+              : []),
+          ]}
         />
-        <QueryGate
-          isPending={devices.isPending || catalogIsPending}
-          error={devices.isFetchNextPageError ? null : devices.error}
-          onRetry={() => void devices.refetch()}
-          isRetrying={devices.isFetching}
-          errorTitle="Could not load devices"
-          recovery="Devices could not be loaded. Check the connection and try again."
+        <section
+          aria-label="Devices"
+          className="flex min-w-0 flex-col gap-4 pt-4"
         >
-          {visibleDevices.length === 0 ? (
-            <Empty
-              className="min-h-64"
-              kind={isFiltered ? "no-results" : "nothing-yet"}
-            >
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
-                </EmptyMedia>
-                <EmptyTitle>
-                  {isFiltered ? "No matching devices" : "No devices"}
-                </EmptyTitle>
-                <EmptyDescription>
-                  {isFiltered
-                    ? "Try another exact IMEI or serial number, or status."
-                    : "Devices enter stock through Purchases. Search an IMEI or serial number to find one device."}
-                </EmptyDescription>
-              </EmptyHeader>
-              {isFiltered ? (
-                <EmptyContent>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={clearFilters}
-                  >
-                    Clear filters
-                  </Button>
-                </EmptyContent>
-              ) : null}
-            </Empty>
-          ) : (
-            <div className="flex flex-col gap-4">
-              {catalogUnavailable ? (
-                <p className="text-sm text-muted-foreground" role="status">
-                  Item names could not be loaded. Reload the page to see them.
-                </p>
-              ) : null}
-              <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
-                <RecordPanel aria-label="Device register" className="min-w-0">
-                  <div className="hidden min-h-11 grid-cols-[minmax(0,1.2fr)_minmax(0,1.15fr)_minmax(0,.8fr)_minmax(0,.7fr)_1rem] items-center gap-3 border-b px-4 text-xs font-medium xl:grid">
-                    <span>Product / item</span>
-                    <span>IMEI / serial</span>
-                    <span>Item code</span>
-                    <span>{canBooks ? "Condition / cost" : "Condition"}</span>
-                    <span className="sr-only">Inspect</span>
-                  </div>
-                  {statusSections.map((section) => {
-                    const open = isStatusOpen(section.value)
-                    return (
-                      <Collapsible
-                        key={section.value}
-                        open={open}
-                        onOpenChange={(nextOpen) =>
-                          setStatusOpen(section.value, nextOpen)
-                        }
-                        variant="register-row"
-                      >
-                        <CollapsibleTrigger
-                          aria-label={`${open ? "Collapse" : "Expand"} ${section.label} (${section.devices.length})`}
-                          variant="register-row"
-                        >
-                          <HugeiconsIcon
-                            icon={ArrowDown01Icon}
-                            size={18}
-                            strokeWidth={2}
-                            className={cn(
-                              "shrink-0 transition-transform duration-200 motion-reduce:transition-none",
-                              !open && "-rotate-90 rtl:rotate-90"
-                            )}
-                            aria-hidden="true"
-                          />
-                          <span
-                            className={cn(
-                              "size-2.5 shrink-0 rounded-full",
-                              section.indicatorClassName
-                            )}
-                            aria-hidden="true"
-                          />
-                          <span className="text-sm font-medium sm:text-base">
-                            {section.label}
-                          </span>
-                          <Badge variant="outline">
-                            {section.devices.length}
-                          </Badge>
-                          <span className="ms-auto hidden text-xs text-muted-foreground lg:block">
-                            {section.description}
-                          </span>
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>
-                          <div>
-                            {section.devices.map((device) => {
-                              const identity = catalogIdentity(
-                                device,
-                                variantsById,
-                                productsById
-                              )
-                              const accessibleIdentifier =
-                                device.identifiers.length > 0
-                                  ? deviceIdentityLabel(device)
-                                  : "No IMEI or serial number"
-                              const active = selectedDevice?.id === device.id
-                              return (
-                                <button
-                                  key={device.id}
-                                  type="button"
-                                  aria-label={`Inspect ${identity.name}, ${accessibleIdentifier}`}
-                                  aria-pressed={active}
-                                  onClick={() => {
-                                    setSelectedDeviceId(device.id)
-                                    setCompactSelection(!hasDetailPane)
-                                  }}
-                                  className={cn(
-                                    "group/row grid w-full min-w-0 grid-cols-[minmax(0,1fr)_1rem] items-center gap-x-3 gap-y-1 border-t px-4 py-3 text-start transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.15fr)_minmax(0,.8fr)_minmax(0,.7fr)_1rem] xl:gap-y-0",
-                                    active && "bg-primary/8 hover:bg-primary/12"
-                                  )}
-                                >
-                                  <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-3 xl:col-auto xl:row-auto">
-                                    <IconTile size="sm">
-                                      <HugeiconsIcon
-                                        icon={SmartPhone01Icon}
-                                        size={20}
-                                        strokeWidth={1.6}
-                                        aria-hidden="true"
-                                      />
-                                    </IconTile>
-                                    <span
-                                      className="min-w-0 font-medium break-words"
-                                      dir="auto"
-                                    >
-                                      {identity.name}
-                                    </span>
-                                  </span>
-                                  <span className="col-start-1 row-start-2 min-w-0 ps-12 text-xs text-muted-foreground xl:col-auto xl:row-auto xl:ps-0 xl:text-sm">
-                                    {device.identifiers.length > 0
-                                      ? device.identifiers.map((identifier) => (
-                                          <span
-                                            key={identifier.id}
-                                            className="block break-words tabular-nums"
-                                            dir="ltr"
-                                          >
-                                            {formatIdentifier(identifier)}
-                                          </span>
-                                        ))
-                                      : "No IMEI or serial number recorded"}
-                                  </span>
-                                  <span className="col-start-1 row-start-3 min-w-0 ps-12 text-xs break-all text-muted-foreground xl:col-auto xl:row-auto xl:ps-0">
-                                    <span className="xl:hidden">
-                                      Item code:{" "}
-                                    </span>
-                                    <bdi>
-                                      {identity.context || "Unavailable"}
-                                    </bdi>
-                                  </span>
-                                  <span className="col-start-1 row-start-4 flex min-w-0 flex-wrap gap-x-2 ps-12 text-xs text-muted-foreground xl:col-auto xl:row-auto xl:block xl:ps-0 xl:text-sm">
-                                    <span>
-                                      {staffLabel(
-                                        device.condition_at_acquisition
-                                      )}
-                                    </span>
-                                    {canBooks ? (
-                                      <span className="tabular-nums xl:block xl:text-xs">
-                                        {device.current_cost !== null ? (
-                                          <MoneyText
-                                            value={device.current_cost}
-                                          />
-                                        ) : (
-                                          "Cost unavailable"
-                                        )}
-                                      </span>
-                                    ) : null}
-                                  </span>
-                                  <span
-                                    className="col-start-2 row-span-4 row-start-1 justify-self-end text-muted-foreground transition-transform group-hover/row:translate-x-0.5 xl:col-auto xl:row-auto rtl:group-hover/row:-translate-x-0.5"
-                                    aria-hidden="true"
-                                  >
-                                    <HugeiconsIcon
-                                      icon={ArrowRight01Icon}
-                                      size={18}
-                                      strokeWidth={1.8}
-                                      className="rtl:rotate-180"
-                                    />
-                                  </span>
-                                </button>
-                              )
-                            })}
-                          </div>
-                        </CollapsibleContent>
-                      </Collapsible>
-                    )
-                  })}
-                </RecordPanel>
-                <DeviceRegisterDetails
-                  device={selectedDevice}
-                  productName={selectedIdentity?.name ?? ""}
-                  sku={selectedIdentity?.context ?? ""}
-                  canViewCost={canBooks}
-                  wide={hasDetailPane}
-                  onClose={() => {
-                    setSelectedDeviceId(null)
-                    setCompactSelection(false)
-                  }}
-                />
-                {explicitDeviceMissing ? (
-                  <RecordPanel
-                    aria-label="Selected device details"
-                    render={<aside />}
-                    className="flex min-h-[30rem] min-w-0 flex-col"
-                  >
-                    <div className="shrink-0 border-b px-4 py-4 sm:px-6">
-                      <SectionTitle>Device details</SectionTitle>
-                    </div>
-                    <Empty>
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <HugeiconsIcon
-                            icon={SmartPhone01Icon}
-                            aria-hidden="true"
-                          />
-                        </EmptyMedia>
-                        <EmptyTitle>Selected device unavailable</EmptyTitle>
-                        <EmptyDescription>
-                          This device is no longer in the current results.
-                          Choose a listed record to inspect it.
-                        </EmptyDescription>
-                      </EmptyHeader>
-                    </Empty>
-                  </RecordPanel>
+          <QueryGate
+            isPending={devices.isPending || catalogIsPending}
+            error={devices.isFetchNextPageError ? null : devices.error}
+            onRetry={() => void devices.refetch()}
+            isRetrying={devices.isFetching}
+            errorTitle="Could not load devices"
+            recovery="Devices could not be loaded. Check the connection and try again."
+          >
+            {visibleDevices.length === 0 ? (
+              <Empty
+                className="min-h-64"
+                kind={isFiltered ? "no-results" : "nothing-yet"}
+              >
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
+                  </EmptyMedia>
+                  <EmptyTitle>
+                    {isFiltered ? "No matching devices" : "No devices"}
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    {isFiltered
+                      ? "Try another exact IMEI or serial number, or status."
+                      : canReceive
+                        ? "Use Receive device to add devices to stock. Search an IMEI or serial number to find one device."
+                        : "Devices enter stock through Purchases. Search an IMEI or serial number to find one device."}
+                  </EmptyDescription>
+                </EmptyHeader>
+                {isFiltered ? (
+                  <EmptyContent>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={clearFilters}
+                    >
+                      Clear filters
+                    </Button>
+                  </EmptyContent>
                 ) : null}
-              </div>
-              <footer className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-                <span>
-                  {visibleDevices.length} loaded{" "}
-                  {visibleDevices.length === 1 ? "device" : "devices"}
-                </span>
-                <LoadMoreRecords
-                  hasMore={Boolean(devices.hasNextPage)}
-                  pending={devices.isFetchingNextPage}
-                  onLoad={() => void devices.fetchNextPage()}
-                  label="Load more devices"
-                  pendingLabel="Loading devices…"
+              </Empty>
+            ) : (
+              <>
+                {catalogUnavailable ? (
+                  <p className="text-sm text-muted-foreground" role="status">
+                    Item names could not be loaded. Reload the page to see them.
+                  </p>
+                ) : null}
+                <RecordsTable
+                  density="register"
+                  dividers={false}
+                  rows={visibleDevices}
+                  columns={columns}
+                  caption="Devices"
+                  emptyTitle="No devices"
+                  emptyDescription=""
+                  onRowClick={openRow}
+                  selectedRowId={search.device}
+                  columnMenu={columnMenu}
+                  columnFit
+                  pinFirstColumn
+                  footer={`${total.toLocaleString("en")} loaded ${total === 1 ? "device" : "devices"}`}
                 />
-                <span>Devices enter stock through Purchases.</span>
-              </footer>
-              {devices.isFetchNextPageError ? (
-                <p role="alert" className="text-sm text-destructive">
-                  More devices could not be loaded. Use Load more devices to
-                  retry.
-                </p>
-              ) : null}
-            </div>
-          )}
-        </QueryGate>
+              </>
+            )}
+            <LoadMoreRecords
+              hasMore={Boolean(devices.hasNextPage)}
+              pending={devices.isFetchingNextPage}
+              onLoad={() => void devices.fetchNextPage()}
+              label="Load more devices"
+              pendingLabel="Loading devices…"
+            />
+            {devices.isFetchNextPageError ? (
+              <p role="alert" className="text-sm text-destructive">
+                More devices could not be loaded. Use Load more devices to
+                retry.
+              </p>
+            ) : null}
+          </QueryGate>
+        </section>
       </Tabs>
+      <DeviceSideSheet
+        deviceId={search.device}
+        row={sheetRow}
+        identify={identify}
+        canBooks={canBooks}
+        onClose={() => onSearchChange({ device: undefined })}
+      />
+      {receiveOpened ? (
+        <NewPurchaseSheet
+          open={receiveOpen}
+          onOpenChange={setReceiveOpen}
+          onSaved={() =>
+            void queryClient.invalidateQueries({
+              queryKey: keys.devicePages(filter),
+            })
+          }
+        />
+      ) : null}
     </div>
   )
 }
@@ -850,243 +789,5 @@ export function DeviceDetailPage() {
         ) : null}
       </QueryGate>
     </div>
-  )
-}
-
-function CorrectIdentifierSheet({
-  device,
-  open,
-  onOpenChange,
-  onSaved,
-}: {
-  device: DeviceView
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onSaved: () => Promise<void>
-}) {
-  const [identifierId, setIdentifierId] = useState("")
-  const [newValue, setNewValue] = useState("")
-  const [scope, setScope] = useState("")
-  const [reason, setReason] = useState("")
-  const correct = useMutation({
-    mutationFn: () =>
-      correctIdentifier(device.id, {
-        identifier_id: identifierId,
-        new_value: newValue,
-        manufacturer_scope: scope || null,
-        reason,
-      }),
-    onSuccess: async () => {
-      toast.success("IMEI or serial number corrected")
-      await onSaved()
-    },
-  })
-  const dirty = Boolean(identifierId || newValue || scope || reason)
-
-  return (
-    <FormSheet
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Correct IMEI or serial number"
-      description="This correction is recorded. Each IMEI must be unique; serial numbers must be unique per brand."
-      dirty={dirty}
-      pending={correct.isPending}
-      footer={
-        <Button
-          type="button"
-          disabled={correct.isPending}
-          onClick={() => correct.mutate()}
-        >
-          Save correction
-        </Button>
-      }
-    >
-      <FieldGroup>
-        <Field>
-          <FieldLabel htmlFor="ident-id">IMEI or serial number</FieldLabel>
-          <AppSelect
-            id="ident-id"
-            value={identifierId}
-            onChange={setIdentifierId}
-            placeholder="Select IMEI or serial number"
-            options={device.identifiers.map((item) => ({
-              value: item.id,
-              label: formatIdentifier(item),
-            }))}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="ident-new">New value</FieldLabel>
-          <Input
-            id="ident-new"
-            value={newValue}
-            onChange={(event) => setNewValue(event.target.value)}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="ident-scope">
-            Brand (for serial numbers)
-          </FieldLabel>
-          <Input
-            id="ident-scope"
-            value={scope}
-            onChange={(event) => setScope(event.target.value)}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="ident-reason">Reason</FieldLabel>
-          <Input
-            id="ident-reason"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-          />
-        </Field>
-        {correct.error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(correct.error)}
-          </p>
-        ) : null}
-      </FieldGroup>
-    </FormSheet>
-  )
-}
-
-function ReleaseHoldDialog({
-  device,
-  open,
-  onOpenChange,
-  onSaved,
-}: {
-  device: DeviceView
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onSaved: () => Promise<void>
-}) {
-  const release = useMutation({
-    mutationFn: () => releaseDeviceHold(device.id),
-    onSuccess: async () => {
-      toast.success("Device released for sale")
-      await onSaved()
-    },
-  })
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Release for sale</DialogTitle>
-          <DialogDescription>
-            {deviceIdentityLabel(device)} becomes available for sale. This is
-            not a write-off.
-          </DialogDescription>
-        </DialogHeader>
-        {release.error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(release.error)}
-          </p>
-        ) : null}
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-          >
-            Keep waiting
-          </Button>
-          <Button
-            type="button"
-            disabled={release.isPending}
-            onClick={() => release.mutate()}
-          >
-            Release for sale
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function WriteOffDialog({
-  device,
-  open,
-  onOpenChange,
-  onSaved,
-}: {
-  device: DeviceView
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onSaved: () => Promise<void>
-}) {
-  const [periodId, setPeriodId] = useState("")
-  const writeOffKey = useIdempotencyKey("wo")
-  const writeOff = useMutation({
-    mutationFn: () =>
-      writeOffDevice(device.id, {
-        idempotency_key: writeOffKey.key,
-        period_id: periodId,
-      }),
-    onSuccess: async (document) => {
-      toast.success(`Write-off ${document.doc_number}`)
-      writeOffKey.rotate()
-      await onSaved()
-    },
-  })
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (writeOff.isPending) {
-          return
-        }
-        onOpenChange(next)
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Write off device</DialogTitle>
-          <DialogDescription>
-            Writes off {deviceIdentityLabel(device)} as a shop expense. This is
-            not a customer return. The current cost is shown before you save.
-          </DialogDescription>
-        </DialogHeader>
-        <FieldGroup>
-          <p className="text-sm">
-            Current cost{" "}
-            {device.current_cost ? (
-              <MoneyText value={device.current_cost} />
-            ) : (
-              "—"
-            )}
-            .
-          </p>
-          <PeriodField id="wo-period" value={periodId} onChange={setPeriodId} />
-          <FieldDescription>
-            If it fails, try again — it won't be saved twice.
-          </FieldDescription>
-          {writeOff.error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {errorMessage(writeOff.error)}
-            </p>
-          ) : null}
-        </FieldGroup>
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={writeOff.isPending}
-            onClick={() => onOpenChange(false)}
-          >
-            Keep device
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={writeOff.isPending || !periodId}
-            onClick={() => writeOff.mutate()}
-          >
-            Write off
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }

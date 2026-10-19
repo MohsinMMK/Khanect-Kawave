@@ -117,37 +117,6 @@ export function ownerWithEmail(
     : `${name} · ${shop.owner_email}`
 }
 
-export function activeUsersLabel(shop: ConsoleShop, t: Translate): string {
-  return t("console.activeUsers", { count: shop.members_active })
-}
-
-export function userCountLabel(count: number, t: Translate): string {
-  return t(count === 1 ? "console.userCountOne" : "console.userCountMany", {
-    count,
-  })
-}
-
-export type ShopBadge = {
-  label: string
-  variant: "success" | "warning" | "secondary" | "destructive"
-}
-
-/** The words for where a shop stands: setup, approval and its own state. */
-export function shopBadges(shop: ConsoleShop, t: Translate): ShopBadge[] {
-  const badges: ShopBadge[] = []
-  if (shop.status === "failed")
-    badges.push({ label: t("console.badge.failed"), variant: "destructive" })
-  else if (shop.status === "suspended")
-    badges.push({ label: t("console.badge.suspended"), variant: "destructive" })
-  else if (shop.status === "provisioning" || !shop.setup_finished)
-    badges.push({ label: t("console.badge.settingUp"), variant: "secondary" })
-  if (shop.access_status === "approved")
-    badges.push({ label: t("console.badge.approved"), variant: "success" })
-  else if (shop.setup_finished && shop.status !== "failed")
-    badges.push({ label: t("console.badge.waiting"), variant: "warning" })
-  return badges
-}
-
 const MEMBER_ROLE_KEYS = {
   admin: "console.role.admin",
   accountant: "console.role.accountant",

@@ -70,6 +70,7 @@ export function DeviceInputSection() {
       className="flex min-w-0 flex-col gap-6"
     >
       <SectionHeader
+        section="devices"
         id="device-input-heading"
         title={t("settings.section.devices")}
         description={t("settings.devices.description")}

@@ -19,7 +19,7 @@ import type { Variant } from "@/lib/types"
 
 import { CatalogLabelPrint } from "./catalog-label-print"
 
-export type ReceivedLabel = { variant: Variant; count: number }
+type ReceivedLabel = { variant: Variant; count: number }
 
 /** One row per item: repeated lines add up and empty counts drop out. */
 function mergeEntries(entries: ReceivedLabel[]): ReceivedLabel[] {
@@ -64,14 +64,9 @@ export function ReceivedLabels({
       className="flex flex-col gap-3"
     >
       <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <SectionTitle level={3} size="sm" id="received-labels-title">
-            Labels for what arrived
-          </SectionTitle>
-          <p className="text-sm text-muted-foreground">
-            Print a label for each item before it goes on the shelf.
-          </p>
-        </div>
+        <SectionTitle level={3} size="sm" id="received-labels-title">
+          Labels for what arrived
+        </SectionTitle>
         {entries.length > 1 ? (
           <Button
             type="button"

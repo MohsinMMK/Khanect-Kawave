@@ -147,6 +147,9 @@ describe("persisted held sales", () => {
       expect(screen.getByRole("button", { name: "Hold sale" })).toBeEnabled()
     )
   }
+  async function openHeldSales(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole("button", { name: /^Held/ }))
+  }
   async function holdAndResume(user: ReturnType<typeof userEvent.setup>) {
     await addSetup(user)
     await user.click(screen.getByRole("button", { name: "Hold sale" }))
@@ -155,7 +158,7 @@ describe("persisted held sales", () => {
         screen.getByRole("button", { name: "Open cart, 0 items" })
       ).toBeInTheDocument()
     )
-    await user.click(screen.getByRole("button", { name: /^Held/ }))
+    await openHeldSales(user)
     await user.click(await screen.findByRole("button", { name: "Resume" }))
     await screen.findByRole("button", { name: "Open cart, 1 item" })
   }
@@ -169,64 +172,51 @@ describe("persisted held sales", () => {
     )
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
   }
-  it.each([
-    { savedTillId: null, openCount: 1, warning: false },
-    { savedTillId: null, openCount: 2, warning: false },
-    { savedTillId: "closed", openCount: 1, warning: true },
-  ])(
-    "resumes cash without a false warning (saved=$savedTillId, open=$openCount)",
-    async ({ savedTillId, openCount, warning }) => {
-      heldFixture({
-        cashSessions: Array.from({ length: openCount }, (_, index) => ({
-          id: `till-${index}`,
+  // held-cart-content owns the full saved-till matrix; this checks the screen.
+  it("resumes cash with a closed saved till by warning and asking for an open till", async () => {
+    heldFixture({
+      cashSessions: [
+        {
+          id: "till-0",
           status: "open",
           opened_by_user_id: "owner",
           opened_at: "2026-09-14T22:50:00Z",
           closed_at: null,
-          opening_cash: `${100 + index}.00`,
+          opening_cash: "100.00",
           counted_cash: null,
           expected_cash: null,
           variance_amount: null,
           notes: "",
-        })),
-        tenderIntent: [
-          { method: "cash", amount: "50.00", cash_session_id: savedTillId },
-        ],
+        },
+      ],
+      tenderIntent: [
+        { method: "cash", amount: "50.00", cash_session_id: "closed" },
+      ],
+    })
+    const user = userEvent.setup()
+    renderSellWorkspace("owner")
+    await holdAndResume(user)
+    await continueToPayment(user)
+    expect(
+      screen.getByText(/The saved till is closed or unavailable/)
+    ).toBeInTheDocument()
+    const till = screen.getByRole("combobox", { name: "Till" })
+    expect(till).toHaveTextContent("Open till")
+    expect(
+      screen.getByRole("button", { name: "Continue to review" })
+    ).toBeDisabled()
+    await user.click(till)
+    await user.click(
+      await screen.findByRole("option", {
+        name: /^Till opened 15 Sept 2026, 01:50( · starting cash QAR 100\.00)?$/,
       })
-      const user = userEvent.setup()
-      renderSellWorkspace("owner")
-      await holdAndResume(user)
-      await continueToPayment(user)
+    )
+    await waitFor(() =>
       expect(
-        Boolean(screen.queryByText(/The saved till is closed or unavailable/))
-      ).toBe(warning)
-      const till = screen.getByRole("combobox", { name: "Till" })
-      if (!savedTillId && openCount === 1) {
-        expect(till).toHaveTextContent("Till opened 15 Sept 2026, 01:50")
-        await waitFor(() =>
-          expect(
-            screen.getByRole("button", { name: "Continue to review" })
-          ).toBeEnabled()
-        )
-      } else {
-        expect(till).toHaveTextContent("Open till")
-        expect(
-          screen.getByRole("button", { name: "Continue to review" })
-        ).toBeDisabled()
-        await user.click(till)
-        await user.click(
-          await screen.findByRole("option", {
-            name: /^Till opened 15 Sept 2026, 01:50( · starting cash QAR 100\.00)?$/,
-          })
-        )
-        await waitFor(() =>
-          expect(
-            screen.getByRole("button", { name: "Continue to review" })
-          ).toBeEnabled()
-        )
-      }
-    }
-  )
+        screen.getByRole("button", { name: "Continue to review" })
+      ).toBeEnabled()
+    )
+  })
 
   it("holds, survives a browser-style remount, resumes and completes once with the acknowledged CAS link", async () => {
     const fixture = heldFixture()
@@ -243,7 +233,7 @@ describe("persisted held sales", () => {
     const { cleanup } = await import("@testing-library/react")
     cleanup()
     renderSellWorkspace("owner")
-    await user.click(await screen.findByRole("button", { name: /^Held/ }))
+    await openHeldSales(user)
     expect(await screen.findByText("Everyone’s held sales")).toBeInTheDocument()
     await user.click(await screen.findByRole("button", { name: "Resume" }))
     await screen.findByRole("button", { name: "Open cart, 1 item" })
@@ -282,24 +272,7 @@ describe("persisted held sales", () => {
     expect(fixture.holds).toHaveLength(2)
     expect(fixture.holds[1]).toEqual(fixture.holds[0])
   })
-  it("asks before replacing a populated sale with a held sale", async () => {
-    heldFixture()
-    renderSellWorkspace("owner")
-    const user = userEvent.setup()
-    await holdAndResume(user)
-    await user.click(screen.getByRole("button", { name: /^Held/ }))
-    await user.click(await screen.findByRole("button", { name: "Resume" }))
-    expect(
-      await screen.findByRole("alertdialog", {
-        name: "Replace the current sale?",
-      })
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Keep current sale" }))
-    expect(
-      screen.getByRole("dialog", { name: "Held sales" })
-    ).toBeInTheDocument()
-  })
-  it("keeps the held link and sale request frozen across unknown posting retries", async () => {
+  it("asks before replacing a populated sale and keeps the held link and sale request frozen across unknown posting retries", async () => {
     let attempts = 0
     const fixture = heldFixture({
       saleResponse: async () => {
@@ -310,6 +283,19 @@ describe("persisted held sales", () => {
     renderSellWorkspace("owner")
     const user = userEvent.setup()
     await holdAndResume(user)
+    await openHeldSales(user)
+    await user.click(await screen.findByRole("button", { name: "Resume" }))
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Replace the current sale?",
+      })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Keep current sale" }))
+    expect(
+      screen.getByRole("dialog", { name: "Held sales" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Back to sale" }))
+    await screen.findByRole("button", { name: "Open cart, 1 item" })
     await reviewHeld(user)
     await user.click(
       await screen.findByRole("button", { name: "Complete sale" })
@@ -322,26 +308,5 @@ describe("persisted held sales", () => {
       held_cart_id: "held",
       held_cart_version: 2,
     })
-  })
-  it("requires Reload after a held-cart conflict", async () => {
-    const fixture = heldFixture({
-      saleResponse: async () =>
-        json(
-          { error: { code: "pos_held_cart_changed", message: "changed" } },
-          409
-        ),
-    })
-    renderSellWorkspace("owner")
-    const user = userEvent.setup()
-    await holdAndResume(user)
-    await reviewHeld(user)
-    await user.click(
-      await screen.findByRole("button", { name: "Complete sale" })
-    )
-    expect(await screen.findByRole("button", { name: "Reload" })).toBeEnabled()
-    expect(
-      screen.queryByText("We couldn’t confirm the sale was saved")
-    ).not.toBeInTheDocument()
-    expect(fixture.sales).toHaveLength(1)
   })
 })

@@ -28,7 +28,6 @@ import { Route as AppAccountingRouteImport } from './routes/_app/accounting'
 import { Route as AppAdjustmentsRouteImport } from './routes/_app/adjustments'
 import { Route as AppCatalogRouteImport } from './routes/_app/catalog'
 import { Route as AppCheckRouteImport } from './routes/_app/check'
-import { Route as AppCustomersRouteImport } from './routes/_app/customers'
 import { Route as AppLotsRouteImport } from './routes/_app/lots'
 import { Route as AppMoneyRouteImport } from './routes/_app/money'
 import { Route as AppPurchaseOrdersRouteImport } from './routes/_app/purchase-orders'
@@ -45,6 +44,8 @@ import { Route as AppTransfersRouteImport } from './routes/_app/transfers'
 import { Route as AppWarrantiesRouteImport } from './routes/_app/warranties'
 import { Route as ConsoleIndexRouteImport } from './routes/console.index'
 import { Route as ConsoleBusinessIdRouteImport } from './routes/console.$businessId'
+import { Route as AppCustomersIndexRouteImport } from './routes/_app/customers/index'
+import { Route as AppCustomersCustomerIdRouteImport } from './routes/_app/customers/$customerId'
 import { Route as AppDevicesIndexRouteImport } from './routes/_app/devices/index'
 import { Route as AppDevicesDeviceIdRouteImport } from './routes/_app/devices/$deviceId'
 import { Route as AppDocumentsDocumentIdRouteImport } from './routes/_app/documents/$documentId'
@@ -156,11 +157,6 @@ const AppCheckRoute = AppCheckRouteImport.update({
   path: '/check',
   getParentRoute: () => AppRoute,
 } as any)
-const AppCustomersRoute = AppCustomersRouteImport.update({
-  id: '/customers',
-  path: '/customers',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppLotsRoute = AppLotsRouteImport.update({
   id: '/lots',
   path: '/lots',
@@ -240,6 +236,16 @@ const ConsoleBusinessIdRoute = ConsoleBusinessIdRouteImport.update({
   id: '/$businessId',
   path: '/$businessId',
   getParentRoute: () => ConsoleRoute,
+} as any)
+const AppCustomersIndexRoute = AppCustomersIndexRouteImport.update({
+  id: '/customers/',
+  path: '/customers/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCustomersCustomerIdRoute = AppCustomersCustomerIdRouteImport.update({
+  id: '/customers/$customerId',
+  path: '/customers/$customerId',
+  getParentRoute: () => AppRoute,
 } as any)
 const AppDevicesIndexRoute = AppDevicesIndexRouteImport.update({
   id: '/devices/',
@@ -342,7 +348,6 @@ export interface FileRoutesByFullPath {
   '/adjustments': typeof AppAdjustmentsRoute
   '/catalog': typeof AppCatalogRoute
   '/check': typeof AppCheckRoute
-  '/customers': typeof AppCustomersRoute
   '/lots': typeof AppLotsRoute
   '/money': typeof AppMoneyRoute
   '/purchase-orders': typeof AppPurchaseOrdersRoute
@@ -359,6 +364,7 @@ export interface FileRoutesByFullPath {
   '/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
   '/console/': typeof ConsoleIndexRoute
+  '/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/invoices/new': typeof AppInvoicesNewRoute
@@ -369,6 +375,7 @@ export interface FileRoutesByFullPath {
   '/auth/google/done': typeof AuthGoogleDoneRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
+  '/customers/': typeof AppCustomersIndexRoute
   '/devices/': typeof AppDevicesIndexRoute
   '/invoices/': typeof AppInvoicesIndexRoute
   '/parties/': typeof AppPartiesIndexRoute
@@ -394,7 +401,6 @@ export interface FileRoutesByTo {
   '/adjustments': typeof AppAdjustmentsRoute
   '/catalog': typeof AppCatalogRoute
   '/check': typeof AppCheckRoute
-  '/customers': typeof AppCustomersRoute
   '/lots': typeof AppLotsRoute
   '/money': typeof AppMoneyRoute
   '/purchase-orders': typeof AppPurchaseOrdersRoute
@@ -411,6 +417,7 @@ export interface FileRoutesByTo {
   '/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
   '/console': typeof ConsoleIndexRoute
+  '/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/invoices/new': typeof AppInvoicesNewRoute
@@ -421,6 +428,7 @@ export interface FileRoutesByTo {
   '/auth/google/done': typeof AuthGoogleDoneRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
+  '/customers': typeof AppCustomersIndexRoute
   '/devices': typeof AppDevicesIndexRoute
   '/invoices': typeof AppInvoicesIndexRoute
   '/parties': typeof AppPartiesIndexRoute
@@ -449,7 +457,6 @@ export interface FileRoutesById {
   '/_app/adjustments': typeof AppAdjustmentsRoute
   '/_app/catalog': typeof AppCatalogRoute
   '/_app/check': typeof AppCheckRoute
-  '/_app/customers': typeof AppCustomersRoute
   '/_app/lots': typeof AppLotsRoute
   '/_app/money': typeof AppMoneyRoute
   '/_app/purchase-orders': typeof AppPurchaseOrdersRoute
@@ -466,6 +473,7 @@ export interface FileRoutesById {
   '/_app/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
   '/console/': typeof ConsoleIndexRoute
+  '/_app/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/_app/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/_app/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/_app/invoices/new': typeof AppInvoicesNewRoute
@@ -476,6 +484,7 @@ export interface FileRoutesById {
   '/auth/google/done': typeof AuthGoogleDoneRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
+  '/_app/customers/': typeof AppCustomersIndexRoute
   '/_app/devices/': typeof AppDevicesIndexRoute
   '/_app/invoices/': typeof AppInvoicesIndexRoute
   '/_app/parties/': typeof AppPartiesIndexRoute
@@ -504,7 +513,6 @@ export interface FileRouteTypes {
     | '/adjustments'
     | '/catalog'
     | '/check'
-    | '/customers'
     | '/lots'
     | '/money'
     | '/purchase-orders'
@@ -521,6 +529,7 @@ export interface FileRouteTypes {
     | '/warranties'
     | '/console/$businessId'
     | '/console/'
+    | '/customers/$customerId'
     | '/devices/$deviceId'
     | '/documents/$documentId'
     | '/invoices/new'
@@ -531,6 +540,7 @@ export interface FileRouteTypes {
     | '/auth/google/done'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
+    | '/customers/'
     | '/devices/'
     | '/invoices/'
     | '/parties/'
@@ -556,7 +566,6 @@ export interface FileRouteTypes {
     | '/adjustments'
     | '/catalog'
     | '/check'
-    | '/customers'
     | '/lots'
     | '/money'
     | '/purchase-orders'
@@ -573,6 +582,7 @@ export interface FileRouteTypes {
     | '/warranties'
     | '/console/$businessId'
     | '/console'
+    | '/customers/$customerId'
     | '/devices/$deviceId'
     | '/documents/$documentId'
     | '/invoices/new'
@@ -583,6 +593,7 @@ export interface FileRouteTypes {
     | '/auth/google/done'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
+    | '/customers'
     | '/devices'
     | '/invoices'
     | '/parties'
@@ -610,7 +621,6 @@ export interface FileRouteTypes {
     | '/_app/adjustments'
     | '/_app/catalog'
     | '/_app/check'
-    | '/_app/customers'
     | '/_app/lots'
     | '/_app/money'
     | '/_app/purchase-orders'
@@ -627,6 +637,7 @@ export interface FileRouteTypes {
     | '/_app/warranties'
     | '/console/$businessId'
     | '/console/'
+    | '/_app/customers/$customerId'
     | '/_app/devices/$deviceId'
     | '/_app/documents/$documentId'
     | '/_app/invoices/new'
@@ -637,6 +648,7 @@ export interface FileRouteTypes {
     | '/auth/google/done'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
+    | '/_app/customers/'
     | '/_app/devices/'
     | '/_app/invoices/'
     | '/_app/parties/'
@@ -801,13 +813,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCheckRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/customers': {
-      id: '/_app/customers'
-      path: '/customers'
-      fullPath: '/customers'
-      preLoaderRoute: typeof AppCustomersRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/lots': {
       id: '/_app/lots'
       path: '/lots'
@@ -919,6 +924,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/console/$businessId'
       preLoaderRoute: typeof ConsoleBusinessIdRouteImport
       parentRoute: typeof ConsoleRoute
+    }
+    '/_app/customers/': {
+      id: '/_app/customers/'
+      path: '/customers'
+      fullPath: '/customers/'
+      preLoaderRoute: typeof AppCustomersIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/customers/$customerId': {
+      id: '/_app/customers/$customerId'
+      path: '/customers/$customerId'
+      fullPath: '/customers/$customerId'
+      preLoaderRoute: typeof AppCustomersCustomerIdRouteImport
+      parentRoute: typeof AppRoute
     }
     '/_app/devices/': {
       id: '/_app/devices/'
@@ -1040,7 +1059,6 @@ interface AppRouteChildren {
   AppAdjustmentsRoute: typeof AppAdjustmentsRoute
   AppCatalogRoute: typeof AppCatalogRoute
   AppCheckRoute: typeof AppCheckRoute
-  AppCustomersRoute: typeof AppCustomersRoute
   AppLotsRoute: typeof AppLotsRoute
   AppMoneyRoute: typeof AppMoneyRoute
   AppPurchaseOrdersRoute: typeof AppPurchaseOrdersRoute
@@ -1055,6 +1073,7 @@ interface AppRouteChildren {
   AppTradeInsRoute: typeof AppTradeInsRoute
   AppTransfersRoute: typeof AppTransfersRoute
   AppWarrantiesRoute: typeof AppWarrantiesRoute
+  AppCustomersCustomerIdRoute: typeof AppCustomersCustomerIdRoute
   AppDevicesDeviceIdRoute: typeof AppDevicesDeviceIdRoute
   AppDocumentsDocumentIdRoute: typeof AppDocumentsDocumentIdRoute
   AppInvoicesNewRoute: typeof AppInvoicesNewRoute
@@ -1062,6 +1081,7 @@ interface AppRouteChildren {
   AppQuotesWorkIdRoute: typeof AppQuotesWorkIdRoute
   AppQuotesNewRoute: typeof AppQuotesNewRoute
   AppSettingsSectionRoute: typeof AppSettingsSectionRoute
+  AppCustomersIndexRoute: typeof AppCustomersIndexRoute
   AppDevicesIndexRoute: typeof AppDevicesIndexRoute
   AppInvoicesIndexRoute: typeof AppInvoicesIndexRoute
   AppPartiesIndexRoute: typeof AppPartiesIndexRoute
@@ -1075,7 +1095,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppAdjustmentsRoute: AppAdjustmentsRoute,
   AppCatalogRoute: AppCatalogRoute,
   AppCheckRoute: AppCheckRoute,
-  AppCustomersRoute: AppCustomersRoute,
   AppLotsRoute: AppLotsRoute,
   AppMoneyRoute: AppMoneyRoute,
   AppPurchaseOrdersRoute: AppPurchaseOrdersRoute,
@@ -1090,6 +1109,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppTradeInsRoute: AppTradeInsRoute,
   AppTransfersRoute: AppTransfersRoute,
   AppWarrantiesRoute: AppWarrantiesRoute,
+  AppCustomersCustomerIdRoute: AppCustomersCustomerIdRoute,
   AppDevicesDeviceIdRoute: AppDevicesDeviceIdRoute,
   AppDocumentsDocumentIdRoute: AppDocumentsDocumentIdRoute,
   AppInvoicesNewRoute: AppInvoicesNewRoute,
@@ -1097,6 +1117,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppQuotesWorkIdRoute: AppQuotesWorkIdRoute,
   AppQuotesNewRoute: AppQuotesNewRoute,
   AppSettingsSectionRoute: AppSettingsSectionRoute,
+  AppCustomersIndexRoute: AppCustomersIndexRoute,
   AppDevicesIndexRoute: AppDevicesIndexRoute,
   AppInvoicesIndexRoute: AppInvoicesIndexRoute,
   AppPartiesIndexRoute: AppPartiesIndexRoute,

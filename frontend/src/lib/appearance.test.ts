@@ -9,7 +9,7 @@ import {
 } from "@/lib/appearance"
 
 describe("appearance preference storage", () => {
-  it("reads a complete persisted preference record", () => {
+  it("reads a complete persisted record and starts one from before the language choice in English", () => {
     const stored = {
       theme: "dark",
       language: "ar",
@@ -28,9 +28,7 @@ describe("appearance preference storage", () => {
       preferences: stored,
       storageAvailable: true,
     })
-  })
 
-  it("starts a saved record from before the language choice in English", () => {
     const legacy = {
       theme: "dark",
       direction: "rtl",
@@ -39,12 +37,12 @@ describe("appearance preference storage", () => {
       motion: "reduce",
       sidebar: "collapsed",
     }
-    const storage = {
+    const legacyStorage = {
       getItem: (key: string) =>
         key === APPEARANCE_STORAGE_KEY ? JSON.stringify(legacy) : null,
     }
 
-    expect(readAppearancePreferences(storage)).toEqual({
+    expect(readAppearancePreferences(legacyStorage)).toEqual({
       preferences: {
         theme: "dark",
         language: "en",
@@ -57,12 +55,10 @@ describe("appearance preference storage", () => {
     })
   })
 
-  it("maps each language to its layout direction", () => {
+  it("maps each language to its direction, fails safely for corrupt or unavailable storage and reports persistence failure without throwing", () => {
     expect(directionForLanguage("en")).toBe("ltr")
     expect(directionForLanguage("ar")).toBe("rtl")
-  })
 
-  it("fails safely for corrupt or unavailable storage", () => {
     expect(readAppearancePreferences({ getItem: () => "not-json" })).toEqual({
       preferences: DEFAULT_APPEARANCE_PREFERENCES,
       storageAvailable: true,
@@ -77,9 +73,7 @@ describe("appearance preference storage", () => {
       preferences: DEFAULT_APPEARANCE_PREFERENCES,
       storageAvailable: false,
     })
-  })
 
-  it("reports persistence failure without throwing", () => {
     expect(
       writeAppearancePreferences(DEFAULT_APPEARANCE_PREFERENCES, {
         setItem: () => {

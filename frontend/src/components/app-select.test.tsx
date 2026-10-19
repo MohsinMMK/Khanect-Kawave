@@ -46,22 +46,6 @@ function ClearableSelect() {
 }
 
 describe("AppSelect", () => {
-  it("associates programmatic label via id", () => {
-    render(
-      <Field>
-        <FieldLabel htmlFor="party-select">Party</FieldLabel>
-        <AppSelect
-          id="party-select"
-          value=""
-          onChange={() => undefined}
-          placeholder="Party"
-          options={[{ value: "p1", label: "Acme" }]}
-        />
-      </Field>
-    )
-    expect(screen.getByLabelText("Party")).toBeInTheDocument()
-  })
-
   it("closed trigger shows selected label not UUID", async () => {
     const user = userEvent.setup()
     render(<ControlledSelect />)

@@ -117,8 +117,12 @@ export function useTransactionDate(
               }
             : null,
           earliestAllowedDate: observed.earliest_transaction_date,
+          // Without a workflow the request carries no date, so the shared
+          // cache filled by another page must not unlock the picker.
           canBackdate:
-            observed.can_post_historical && observed.historical_posting_enabled,
+            Boolean(workflow) &&
+            observed.can_post_historical &&
+            observed.historical_posting_enabled,
           historicalUnsupportedReason: eligibilityError,
           reasonCharacterLimit: observed.reason_max_length,
         }

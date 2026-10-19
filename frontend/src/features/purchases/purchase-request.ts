@@ -1,7 +1,7 @@
 import { buildSettlements, type SettlementDraft } from "@/lib/settlement"
 import type { AccessoryIntake, DeviceIntake } from "@/lib/types"
 
-export type PurchaseRequestInput = {
+type PurchaseRequestInput = {
   dateInput: Record<string, unknown>
   idempotencyKey: string
   periodId: string

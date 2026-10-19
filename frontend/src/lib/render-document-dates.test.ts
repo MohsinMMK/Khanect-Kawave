@@ -33,22 +33,22 @@ describe("immutable document transaction-date presentation v1", () => {
       }).transactionDateNote
     ).toBe("Date (Qatar time) set when saved.")
   })
-  it.each([
-    { snapshot_version: 1, issued_at: recorded },
-    { ...snapshot, transaction_date: null, transaction_date_source: null },
-    { ...snapshot, snapshot_version: 0 },
-    { ...snapshot, transaction_date: "2026-02-29" },
-    { ...snapshot, transaction_date_source: null },
-  ])(
-    "does not enrich absent/invalid/legacy frozen effective dates %j",
-    (render_document) => {
+  it("does not enrich absent, invalid or legacy frozen dates or substitute a live posted timestamp for sealed null issue time", () => {
+    const renderDocuments = [
+      { snapshot_version: 1, issued_at: recorded },
+      { ...snapshot, transaction_date: null, transaction_date_source: null },
+      { ...snapshot, snapshot_version: 0 },
+      { ...snapshot, transaction_date: "2026-02-29" },
+      { ...snapshot, transaction_date_source: null },
+    ]
+    for (const render_document of renderDocuments) {
       expect(
         documentDateFacts({ render_document, posted_at: recorded })
-          .transactionDate
+          .transactionDate,
+        JSON.stringify(render_document)
       ).toBe("Original date unavailable")
     }
-  )
-  it("does not substitute a live posted timestamp for sealed null issue time", () => {
+
     expect(
       documentDateFacts({
         render_document: { ...snapshot, issued_at: null },
@@ -56,12 +56,11 @@ describe("immutable document transaction-date presentation v1", () => {
       }).recordedAt
     ).toBe("Saved time unavailable")
   })
-  it("shows the known actual posted instant for snapshot-less data without claiming an effective date", () => {
+  it("shows the known actual posted instant for snapshot-less data but never manufactures one from an issued calendar date", () => {
     const facts = documentDateFacts({ posted_at: recorded })
     expect(facts.transactionDate).toBe("Original date unavailable")
     expect(facts.recordedAt).toBe(formatQatarPostedOn(recorded))
-  })
-  it("does not manufacture an actual time from an issued calendar date", () => {
+
     expect(
       documentDateFacts({
         render_document: { ...snapshot, issued_at: "2026-06-01" },

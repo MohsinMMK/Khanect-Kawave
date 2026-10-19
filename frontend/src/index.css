@@ -20,6 +20,13 @@
   padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
 }
 
+/* A footer as tall as the record header band (4rem on phones), above the
+   home indicator. */
+@utility safe-area-footer-band {
+  min-height: calc(4rem + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
 :root {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
@@ -316,82 +323,7 @@ body {
   }
 }
 
-.purchase-detail-pane {
-  overscroll-behavior-y: contain;
-  scrollbar-gutter: stable;
-}
-.purchase-list-pane {
-  container-name: purchase-list;
-  container-type: inline-size;
-}
-.purchase-bill-columns {
-  grid-template-columns: minmax(0, 1fr) minmax(6rem, auto) 1rem;
-}
-.purchase-bill-type,
-.purchase-bill-count {
-  display: none;
-}
-.purchase-bill-header {
-  display: none;
-}
-@container purchase-list (min-width: 32rem) {
-  .purchase-bill-columns {
-    grid-template-columns: minmax(0, 1.6fr) minmax(6.5rem, 0.8fr) minmax(
-        3.5rem,
-        0.45fr
-      ) minmax(6rem, 0.7fr) 1rem;
-  }
-  .purchase-bill-type,
-  .purchase-bill-count {
-    display: block;
-  }
-  .purchase-bill-header {
-    display: grid;
-  }
-  .purchase-bill-meta {
-    display: none;
-  }
-}
-.purchase-receipt {
-  container-name: purchase-receipt;
-  container-type: inline-size;
-}
-.purchase-line-table {
-  display: none;
-}
-@container purchase-receipt (min-width: 36rem) {
-  .purchase-line-facts {
-    display: none;
-  }
-  .purchase-line-table {
-    display: block;
-  }
-}
-@media (min-width: 768px) {
-  .purchase-receipt[data-presentation="preview"] .purchase-line-facts {
-    display: none;
-  }
-  .purchase-receipt[data-presentation="preview"] .purchase-line-table {
-    display: block;
-  }
-}
-@media (min-width: 1280px) {
-  .purchase-reader-layout[data-reader-mode="split"],
-  .purchase-reader-layout[data-reader-mode="expanded"] {
-    block-size: max(20rem, calc(100dvh - 12rem));
-  }
-}
 @media print {
-  .purchase-reader-layout {
-    display: none;
-  }
-  .purchase-receipt {
-    border: 0;
-    color: black;
-    background: white;
-    padding: 0;
-  }
-  .purchase-screen-receipt,
   body:has(.purchase-browser) [data-slot="page-header"] {
     display: none !important;
   }
@@ -422,6 +354,60 @@ body {
   body:has(.purchase-browser) header[role="banner"],
   body:has(.purchase-browser) [data-slot="drawer-backdrop"] {
     display: none !important;
+  }
+}
+
+/*
+ * The near-side fade of a pinned table column (Table `pinStart`): the
+ * columns scrolling under the pinned one fade out just past its edge, like
+ * the table's far edge (`scroll-fade-x`), while the pinned cell itself stays
+ * crisp. The strip blends from the cell's own fill (`--pinned-fill`, which
+ * follows row hover and selection), is hidden at rest and fades in over the
+ * first few pixels scrolled (the container's `--table-scroll` timeline).
+ * Browsers without scroll timelines keep the column pinned without it.
+ * The cell's own background stays the square page colour; its fill is a
+ * layer under the content (`::before`), so a rounded fill never lets the
+ * scrolled columns show through its corners.
+ */
+@keyframes pinned-edge-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@utility pinned-edge {
+  --pinned-fill: var(--background);
+  background-color: var(--background);
+  &::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: var(--pinned-fill);
+  }
+  &::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 100%;
+    width: min(12vw, calc(var(--spacing) * 10));
+    background: linear-gradient(to right, var(--pinned-fill), transparent);
+    opacity: 0;
+  }
+  &:where([dir="rtl"] *)::after {
+    background: linear-gradient(to left, var(--pinned-fill), transparent);
+  }
+  @supports (animation-timeline: scroll()) {
+    &::after {
+      animation: pinned-edge-reveal linear both;
+      animation-timeline: --table-scroll;
+      animation-range: 0 calc(var(--spacing) * 6);
+    }
   }
 }
 

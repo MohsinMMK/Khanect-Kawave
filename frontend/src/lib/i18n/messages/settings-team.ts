@@ -10,6 +10,7 @@ export const settingsTeamEn = {
   // TeamSection (staff accounts)
   "settings.team.members.description": "Manage staff accounts and access.",
   "settings.team.members.add": "Add staff member",
+  "settings.team.members.addShort": "Add",
   "settings.team.members.ownerOnly":
     "Only the owner can list or manage staff accounts.",
   "settings.team.members.searchLabel": "Search staff",
@@ -103,6 +104,7 @@ export const settingsTeamEn = {
   "settings.team.business.description": "Staff and invitations for this shop.",
   "settings.team.business.reload": "Reload team",
   "settings.team.business.invite": "Invite teammate",
+  "settings.team.business.inviteShort": "Invite",
   "settings.team.business.ownerOnly":
     "Only an owner can view and manage this team.",
   "settings.team.business.loadFailed":
@@ -283,6 +285,7 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
   // TeamSection (staff accounts)
   "settings.team.members.description": "إدارة حسابات الموظفين وصلاحياتهم.",
   "settings.team.members.add": "إضافة موظف",
+  "settings.team.members.addShort": "إضافة",
   "settings.team.members.ownerOnly":
     "يمكن للمالك فقط عرض حسابات الموظفين وإدارتها.",
   "settings.team.members.searchLabel": "البحث في الموظفين",
@@ -374,6 +377,7 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
   "settings.team.business.description": "الموظفون والدعوات لهذا المتجر.",
   "settings.team.business.reload": "إعادة تحميل الفريق",
   "settings.team.business.invite": "دعوة زميل",
+  "settings.team.business.inviteShort": "دعوة",
   "settings.team.business.ownerOnly": "يمكن للمالك فقط عرض هذا الفريق وإدارته.",
   "settings.team.business.loadFailed":
     "تعذّر تحميل الفريق الحالي. أعد التحميل وحاول مرة أخرى.",

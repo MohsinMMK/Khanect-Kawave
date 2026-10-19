@@ -28,7 +28,7 @@ const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
 const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
-const SIDEBAR_WIDTH_ICON = "3rem"
+const SIDEBAR_WIDTH_ICON = "3.5rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
 type SidebarContextProps = {
@@ -417,10 +417,10 @@ function SidebarGroup({
       data-size={size}
       className={cn(
         "relative flex w-full min-w-0 flex-col p-2",
-        // Rows sit on the rail's step (40px rows, 4px gaps), so a heading is
+        // Rows sit on the rail's step (44px rows, 4px gaps), so a heading is
         // one row tall and the next group starts on the next step.
         size === "compact" &&
-          "gap-1 pt-0 pb-1 [&>[data-sidebar=group-label]]:h-10 max-md:[&>[data-sidebar=group-label]]:h-11",
+          "gap-1 pt-0 pb-1 [&>[data-sidebar=group-label]]:h-11",
         className
       )}
       {...props}
@@ -501,12 +501,12 @@ const sidebarMenuButtonVariants = cva(
       // current place stands out (owner direction, 18 Oct 2026). The large
       // account rows keep full contrast.
       size: {
-        default: "h-10 text-sm text-sidebar-foreground/65 max-md:h-11",
+        default: "h-11 text-sm text-sidebar-foreground/65",
         sm: "h-8 text-xs text-sidebar-foreground/65",
         lg: "h-14 px-3 text-sm group-data-[collapsible=icon]:p-0!",
         // Icon-only section buttons in a two-column sidebar's rail: the same
         // row height and 16px icons as the panel rows beside them.
-        rail: "size-10 justify-center p-0 text-sidebar-foreground/65 group-data-[collapsible=icon]:size-10! max-md:size-11",
+        rail: "size-11 justify-center p-0 text-sidebar-foreground/65 group-data-[collapsible=icon]:size-11!",
       },
     },
     defaultVariants: {

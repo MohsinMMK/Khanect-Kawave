@@ -62,9 +62,8 @@ const fields = {
   },
 }
 describe("held content boundaries and fresh resume", () => {
-  it.each([undefined, "1"])(
-    "round trips Sell's single service line with quantity %s",
-    async (quantity) => {
+  it("round trips Sell's single service line with or without a quantity", async () => {
+    for (const quantity of [undefined, "1"]) {
       vi.mocked(fetchVariants).mockResolvedValue([])
       vi.mocked(fetchVariantUnitProfiles).mockResolvedValue([])
       vi.mocked(fetchCashSessions).mockResolvedValue([])
@@ -95,53 +94,52 @@ describe("held content boundaries and fresh resume", () => {
         heldCartContent({ ...fields, lines: resumed.lines }).lines
       ).toEqual(heldCartContent(fields).lines)
     }
-  )
-  it.each([
-    {
-      savedId: null,
-      openIds: [],
-      selected: "",
-      needsSelection: false,
-      warning: false,
-    },
-    {
-      savedId: null,
-      openIds: ["one"],
-      selected: "one",
-      needsSelection: false,
-      warning: false,
-    },
-    {
-      savedId: null,
-      openIds: ["one", "two"],
-      selected: "",
-      needsSelection: true,
-      warning: false,
-    },
-    {
-      savedId: "two",
-      openIds: ["one", "two"],
-      selected: "two",
-      needsSelection: false,
-      warning: false,
-    },
-    {
-      savedId: "closed",
-      openIds: ["one"],
-      selected: "",
-      needsSelection: true,
-      warning: true,
-    },
-    {
-      savedId: "missing",
-      openIds: [],
-      selected: "",
-      needsSelection: true,
-      warning: true,
-    },
-  ])(
-    "handles till intent $savedId with open tills $openIds",
-    async ({ savedId, openIds, selected, needsSelection, warning }) => {
+  })
+  it("handles each saved till intent against the open tills", async () => {
+    for (const { savedId, openIds, selected, needsSelection, warning } of [
+      {
+        savedId: null,
+        openIds: [],
+        selected: "",
+        needsSelection: false,
+        warning: false,
+      },
+      {
+        savedId: null,
+        openIds: ["one"],
+        selected: "one",
+        needsSelection: false,
+        warning: false,
+      },
+      {
+        savedId: null,
+        openIds: ["one", "two"],
+        selected: "",
+        needsSelection: true,
+        warning: false,
+      },
+      {
+        savedId: "two",
+        openIds: ["one", "two"],
+        selected: "two",
+        needsSelection: false,
+        warning: false,
+      },
+      {
+        savedId: "closed",
+        openIds: ["one"],
+        selected: "",
+        needsSelection: true,
+        warning: true,
+      },
+      {
+        savedId: "missing",
+        openIds: [],
+        selected: "",
+        needsSelection: true,
+        warning: true,
+      },
+    ]) {
       vi.mocked(fetchVariants).mockResolvedValue([])
       vi.mocked(fetchServices).mockResolvedValue([])
       vi.mocked(fetchVariantUnitProfiles).mockResolvedValue([])
@@ -173,11 +171,10 @@ describe("held content boundaries and fresh resume", () => {
       expect(result.tillNeedsSelection).toBe(needsSelection)
       expect(result.savedTillUnavailable).toBe(warning)
     }
-  )
+  })
 
-  it.each([false, true])(
-    "restores the search label for a quantity line (pack=%s)",
-    async (pack) => {
+  it("restores the search label for a quantity line with or without a pack", async () => {
+    for (const pack of [false, true]) {
       const variant: Variant = {
         id: "cable",
         product_id: "product",
@@ -225,9 +222,9 @@ describe("held content boundaries and fresh resume", () => {
       expect(result.lines[0]).toMatchObject({ item_code: "DEMO-007" })
       if (pack) expect(validateCatalogConversion).not.toHaveBeenCalled()
     }
-  )
+  })
 
-  it("persists only allowed working state and incomplete planned intent", () => {
+  it("persists only allowed working state and flags a service saved twice", async () => {
     const content = heldCartContent({
       ...fields,
       plannedMethod: "bank",
@@ -266,6 +263,31 @@ describe("held content boundaries and fresh resume", () => {
       "credit_override_reason",
     ])
       expect(JSON.stringify(content)).not.toContain(forbidden)
+    vi.mocked(fetchVariants).mockResolvedValue([])
+    vi.mocked(fetchVariantUnitProfiles).mockResolvedValue([])
+    vi.mocked(fetchCashSessions).mockResolvedValue([])
+    vi.mocked(fetchServices).mockResolvedValue([
+      {
+        id: "setup",
+        name: "Setup",
+        is_active: true,
+        notes: "",
+        base_selling_price: "50.00",
+      },
+    ])
+    vi.mocked(resolvePrice).mockResolvedValue(line.price_source)
+    const twice = heldCartContent(fields)
+    twice.lines.push({ ...twice.lines[0]!, client_line_id: "service-2" })
+    const result = await resumeHeldCart(
+      { content: twice } as PosHeldCartView,
+      new QueryClient()
+    )
+    expect(result.lines).toHaveLength(2)
+    expect(result.lines[0]?.attention).toBeFalsy()
+    expect(result.lines[1]).toMatchObject({
+      attention: expect.stringContaining("more than once"),
+      repeated_attention: true,
+    })
   })
   it("keeps inactive and sold items visible and drops a closed till", async () => {
     vi.mocked(fetchVariants).mockResolvedValue([])
@@ -324,33 +346,6 @@ describe("held content boundaries and fresh resume", () => {
     expect(result.tillNeedsSelection).toBe(true)
     expect(result.payments).toHaveLength(2)
     expect(result.settlement).not.toHaveProperty("received")
-  })
-  it("flags a service saved twice so it cannot reach posting", async () => {
-    vi.mocked(fetchVariants).mockResolvedValue([])
-    vi.mocked(fetchVariantUnitProfiles).mockResolvedValue([])
-    vi.mocked(fetchCashSessions).mockResolvedValue([])
-    vi.mocked(fetchServices).mockResolvedValue([
-      {
-        id: "setup",
-        name: "Setup",
-        is_active: true,
-        notes: "",
-        base_selling_price: "50.00",
-      },
-    ])
-    vi.mocked(resolvePrice).mockResolvedValue(line.price_source)
-    const content = heldCartContent(fields)
-    content.lines.push({ ...content.lines[0]!, client_line_id: "service-2" })
-    const result = await resumeHeldCart(
-      { content } as PosHeldCartView,
-      new QueryClient()
-    )
-    expect(result.lines).toHaveLength(2)
-    expect(result.lines[0]?.attention).toBeFalsy()
-    expect(result.lines[1]).toMatchObject({
-      attention: expect.stringContaining("more than once"),
-      repeated_attention: true,
-    })
   })
   it("restores zero and absent intent as unapplied payments and keeps the intended method", async () => {
     vi.mocked(fetchVariants).mockResolvedValue([])

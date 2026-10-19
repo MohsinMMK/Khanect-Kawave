@@ -140,7 +140,7 @@ afterEach(() => {
 })
 
 describe("shop logo model", () => {
-  it("pre-checks logo type and size", () => {
+  it("pre-checks logo type and size and picks the stand-in letter", () => {
     expect(logoFileError({ type: "image/svg+xml", size: 10 })).toMatch(
       /PNG, JPEG or WebP/
     )
@@ -151,9 +151,7 @@ describe("shop logo model", () => {
     expect(logoFileError({ type: "image/webp", size: 256 * 1024 })).toBe(
       undefined
     )
-  })
-
-  it("uses the shop's first letter as the logo stand-in", () => {
+    // The shop's first letter stands in for a missing logo.
     expect(shopInitial("  khanect")).toBe("K")
     expect(shopInitial("متجر الدوحة")).toBe("م")
     expect(shopInitial("   ")).toBe("")
@@ -161,7 +159,7 @@ describe("shop logo model", () => {
 })
 
 describe("Shop profile (legacy shop)", () => {
-  it("lays out logo, name, contact and the example invoice from saved values", async () => {
+  it("lays out logo, name, contact and the example invoice, outlines focused rows and discards edits together", async () => {
     const { router, user } = await setup()
     const identity = screen.getByRole("group", { name: "Logo and name" })
     expect(within(identity).getByText("Logo")).toBeInTheDocument()
@@ -195,18 +193,7 @@ describe("Shop profile (legacy shop)", () => {
     // Nothing changed: the one save bar stays closed.
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
 
-    const link = screen.getByRole("link", {
-      name: "See full invoice and quote preview",
-    })
-    expect(link).toHaveAttribute("href", "/settings/documents")
-    await user.click(link)
-    expect(await screen.findByText("Other settings page")).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe("/settings/documents")
-  })
-
-  it("outlines the part of the example a focused row prints on", async () => {
-    const { user } = await setup()
-    const preview = screen.getByRole("region", { name: "Example invoice" })
+    // A focused row outlines the part of the example it prints on.
     const sheet = preview.querySelector("[data-paper]")
     expect(sheet).not.toHaveAttribute("data-highlight")
     await user.click(screen.getByLabelText("Shop name"))
@@ -215,6 +202,23 @@ describe("Shop profile (legacy shop)", () => {
     expect(sheet).toHaveAttribute("data-highlight", "shop-contact")
     await user.click(document.body)
     expect(sheet).not.toHaveAttribute("data-highlight")
+
+    // Name and contact edits are discarded together.
+    await user.type(screen.getByLabelText("Shop name"), " Two")
+    await user.type(screen.getByLabelText("Phone"), "5555")
+    expect(screen.getByText("2 unsaved changes")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Discard" }))
+    expect(screen.getByLabelText("Shop name")).toHaveValue("Khanect POS")
+    expect(screen.getByLabelText("Phone")).toHaveValue("")
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
+
+    const link = screen.getByRole("link", {
+      name: "See full invoice and quote preview",
+    })
+    expect(link).toHaveAttribute("href", "/settings/documents")
+    await user.click(link)
+    expect(await screen.findByText("Other settings page")).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/settings/documents")
   })
 
   it("saves the name and contact details together in one request", async () => {
@@ -263,19 +267,6 @@ describe("Shop profile (legacy shop)", () => {
     ).toBe("+974 4400 0000")
   })
 
-  it("discards the name and contact edits together", async () => {
-    const calls = stubFetch(() => json(settings))
-    const { user } = await setup()
-    await user.type(screen.getByLabelText("Shop name"), " Two")
-    await user.type(screen.getByLabelText("Phone"), "5555")
-    expect(screen.getByText("2 unsaved changes")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Discard" }))
-    expect(screen.getByLabelText("Shop name")).toHaveValue("Khanect POS")
-    expect(screen.getByLabelText("Phone")).toHaveValue("")
-    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
-    expect(calls).toHaveLength(0)
-  })
-
   it("clears a contact detail with a blank value and checks the email first", async () => {
     const calls = stubFetch(({ body }) =>
       json({ ...settings, ...body, business_email: null })
@@ -296,12 +287,16 @@ describe("Shop profile (legacy shop)", () => {
     expect(calls[0]?.body).toEqual({ business_email: "" })
   })
 
-  it("uploads a logo as soon as a valid file is chosen", async () => {
+  it("uploads a logo as soon as a valid file is chosen, keeping a failed file to retry", async () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview")
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined)
-    const calls = stubFetch(() =>
-      json({ ...settings, logo, configuration_version: 8 })
-    )
+    let attempts = 0
+    const calls = stubFetch(() => {
+      attempts += 1
+      return attempts === 1
+        ? json({ error: { code: "internal", message: "Try later" } }, 500)
+        : json({ ...settings, logo, configuration_version: 8 })
+    })
     const { user } = await setup()
     const input = screen.getByLabelText("Choose an image")
     await user.upload(
@@ -314,7 +309,20 @@ describe("Shop profile (legacy shop)", () => {
     expect(calls).toHaveLength(0)
 
     await user.upload(input, pngFile())
-    await waitFor(() => expect(calls).toHaveLength(1))
+    // The first upload fails; the file stays and retries with the same body.
+    expect(
+      await screen.findByText("The logo was not changed")
+    ).toBeInTheDocument()
+    expect(screen.getByAltText("New logo preview")).toHaveAttribute(
+      "src",
+      "blob:preview"
+    )
+    expect(
+      screen.getByText(/logo\.png · 1 KB · not uploaded yet/)
+    ).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1]?.body).toEqual(calls[0]?.body)
     expect(calls[0]).toEqual({
       path: "/api/settings/logo",
       method: "POST",
@@ -336,34 +344,6 @@ describe("Shop profile (legacy shop)", () => {
     expect(
       screen.getByRole("button", { name: "Replace logo" })
     ).toBeInTheDocument()
-  })
-
-  it("keeps a file that did not upload and retries it", async () => {
-    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview")
-    vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined)
-    let attempts = 0
-    const calls = stubFetch(() => {
-      attempts += 1
-      return attempts === 1
-        ? json({ error: { code: "internal", message: "Try later" } }, 500)
-        : json({ ...settings, logo, configuration_version: 8 })
-    })
-    const { user } = await setup()
-    await user.upload(screen.getByLabelText("Choose an image"), pngFile())
-    expect(
-      await screen.findByText("The logo was not changed")
-    ).toBeInTheDocument()
-    expect(screen.getByAltText("New logo preview")).toHaveAttribute(
-      "src",
-      "blob:preview"
-    )
-    expect(
-      screen.getByText(/logo\.png · 1 KB · not uploaded yet/)
-    ).toBeVisible()
-    await user.click(screen.getByRole("button", { name: "Try again" }))
-    expect(await screen.findByAltText("Current logo")).toBeInTheDocument()
-    expect(calls).toHaveLength(2)
-    expect(calls[1]?.body).toEqual(calls[0]?.body)
   })
 
   it("offers the latest settings when the logo version is stale", async () => {

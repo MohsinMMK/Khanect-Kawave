@@ -14,6 +14,7 @@ import {
   Alert02Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
+  Home01Icon,
   Invoice01Icon,
   Money01Icon,
   MoreHorizontalIcon,
@@ -314,6 +315,7 @@ export function HomePage() {
                 : openTill
                   ? {
                       label: t("shell.newSale"),
+                      shortLabel: t("shell.newSaleShort"),
                       onClick: () => openSale(),
                     }
                   : {
@@ -333,6 +335,7 @@ export function HomePage() {
         role="region"
         aria-label={t("home.header.region")}
         title={t("nav.home")}
+        titleIcon={Home01Icon}
         meta={
           <time dir="ltr" className="text-sm text-muted-foreground">
             {dateLabel}

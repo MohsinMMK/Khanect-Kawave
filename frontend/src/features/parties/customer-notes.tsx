@@ -1,10 +1,16 @@
-import { useState, type FormEvent } from "react"
+import { useId, useState, type FormEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Delete02Icon } from "@hugeicons/core-free-icons"
+import {
+  Add01Icon,
+  Delete02Icon,
+  MoreHorizontalIcon,
+  PencilEdit02Icon,
+} from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { DatePickerField } from "@/components/date-picker-field"
+import { RecordSections } from "@/components/record-profile"
 import { errorMessage } from "@/components/form-utils"
 import { QueryGate } from "@/components/query-state"
 import {
@@ -16,12 +22,23 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+} from "@/components/ui/empty"
 import {
   Field,
   FieldDescription,
@@ -30,9 +47,19 @@ import {
 } from "@/components/ui/field"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { SectionTitle } from "@/components/workspace-heading"
 import { formatBusinessDate } from "@/features/invoices/invoice-register"
-import { createPartyNote, removePartyNote, setPartyNoteDone } from "@/lib/api"
+import {
+  createPartyNote,
+  editPartyNote,
+  removePartyNote,
+  setPartyNoteDone,
+} from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import { formatPostedOn } from "@/lib/posted-on"
@@ -72,12 +99,14 @@ export function FollowUpBadge({
 }
 
 /**
- * Staff notes about a customer: the general note from the profile, a short
- * composer with an optional follow-up date, open follow-ups soonest first,
- * then every other note newest first. Notes never change the books.
+ * Staff notes about a customer: open follow-ups soonest first, then every
+ * other note newest first. The + beside the first heading (or Add note in the
+ * empty state) opens a short form with an optional follow-up date. Each
+ * note's menu edits or removes it. Notes never change the books.
  */
 export function CustomerNotes({ party }: { party: Party }) {
   const { user } = useAuth()
+  const [adding, setAdding] = useState(false)
   const canWrite = can(user, "party_write")
   const notes = usePartyNotes(party.id)
   const today = qatarToday()
@@ -85,36 +114,18 @@ export function CustomerNotes({ party }: { party: Party }) {
   const open = openFollowUps(rows)
   const openIds = new Set(open.map((note) => note.id))
   const others = rows.filter((note) => !openIds.has(note.id))
-  const canRemove = (note: PartyNote) =>
+  const canChange = (note: PartyNote) =>
     canWrite && (note.created_by_user_id === user?.id || user?.role === "owner")
 
   return (
-    <div className="flex min-w-0 flex-col gap-5">
-      {party.notes ? (
-        <RecordPanel
-          variant="muted"
-          padding="sm"
-          spacing="xs"
-          className="flex flex-col"
-        >
-          <SectionTitle size="sm" level={3}>
-            General note
-          </SectionTitle>
-          <p
-            dir="auto"
-            className="text-sm whitespace-pre-wrap text-foreground/80"
-          >
-            {party.notes}
-          </p>
-          {canWrite ? (
-            <p className="text-xs text-foreground/65">
-              Change it with Edit details.
-            </p>
-          ) : null}
-        </RecordPanel>
+    <RecordSections>
+      {canWrite && adding ? (
+        <AddNote
+          partyId={party.id}
+          today={today}
+          onDone={() => setAdding(false)}
+        />
       ) : null}
-
-      {canWrite ? <NoteComposer partyId={party.id} today={today} /> : null}
 
       <QueryGate
         isPending={notes.isPending}
@@ -123,14 +134,44 @@ export function CustomerNotes({ party }: { party: Party }) {
         isRetrying={notes.isFetching}
         recovery="Notes could not be loaded. Check the connection and try again."
       >
+        {rows.length === 0 ? (
+          adding ? null : (
+            <Empty variant="panel">
+              <EmptyHeader>
+                <EmptyDescription>
+                  {canWrite
+                    ? "No notes yet. Notes and follow-up dates you add show here for everyone on the team."
+                    : "No notes yet."}
+                </EmptyDescription>
+              </EmptyHeader>
+              {canWrite ? (
+                <EmptyContent>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setAdding(true)}
+                  >
+                    <HugeiconsIcon
+                      icon={Add01Icon}
+                      data-icon="inline-start"
+                      aria-hidden="true"
+                    />
+                    Add note
+                  </Button>
+                </EmptyContent>
+              ) : null}
+            </Empty>
+          )
+        ) : null}
         {open.length ? (
           <section
             aria-label="Follow-ups"
             className="flex min-w-0 flex-col gap-2"
           >
-            <SectionTitle size="sm" level={3}>
-              Follow-ups
-            </SectionTitle>
+            <NotesHeading
+              title="Follow-ups"
+              onAdd={canWrite && !adding ? () => setAdding(true) : undefined}
+            />
             <RecordPanel render={<ul />} divided>
               {open.map((note) => (
                 <NoteRow
@@ -139,70 +180,144 @@ export function CustomerNotes({ party }: { party: Party }) {
                   partyId={party.id}
                   today={today}
                   canWrite={canWrite}
-                  canRemove={canRemove(note)}
+                  canChange={canChange(note)}
                 />
               ))}
             </RecordPanel>
           </section>
         ) : null}
-        <section aria-label="Notes" className="flex min-w-0 flex-col gap-2">
-          <SectionTitle size="sm" level={3}>
-            {open.length ? "Other notes" : "Notes"}
-          </SectionTitle>
-          {others.length ? (
-            <RecordPanel render={<ul />} divided>
-              {others.map((note) => (
-                <NoteRow
-                  key={note.id}
-                  note={note}
-                  partyId={party.id}
-                  today={today}
-                  canWrite={canWrite}
-                  canRemove={canRemove(note)}
-                />
-              ))}
-            </RecordPanel>
-          ) : (
-            <Empty variant="compact">
-              <EmptyHeader>
-                <EmptyDescription>
-                  {open.length
-                    ? "No other notes."
-                    : canWrite
-                      ? "No notes yet. Notes and follow-up dates you add show here for everyone on the team."
-                      : "No notes yet."}
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          )}
-        </section>
+        {rows.length === 0 ? null : (
+          <section aria-label="Notes" className="flex min-w-0 flex-col gap-2">
+            <NotesHeading
+              title={open.length ? "Other notes" : "Notes"}
+              onAdd={
+                canWrite && !adding && !open.length
+                  ? () => setAdding(true)
+                  : undefined
+              }
+            />
+            {others.length ? (
+              <RecordPanel render={<ul />} divided>
+                {others.map((note) => (
+                  <NoteRow
+                    key={note.id}
+                    note={note}
+                    partyId={party.id}
+                    today={today}
+                    canWrite={canWrite}
+                    canChange={canChange(note)}
+                  />
+                ))}
+              </RecordPanel>
+            ) : (
+              <Empty variant="compact">
+                <EmptyHeader>
+                  <EmptyDescription>No other notes.</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )}
+          </section>
+        )}
       </QueryGate>
+    </RecordSections>
+  )
+}
+
+/** A notes section heading; the first one carries the + for a new note. */
+function NotesHeading({ title, onAdd }: { title: string; onAdd?: () => void }) {
+  return (
+    <div className="flex min-h-8 min-w-0 items-center justify-between gap-2">
+      <SectionTitle size="sm" level={3}>
+        {title}
+      </SectionTitle>
+      {onAdd ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="New note"
+                onClick={onAdd}
+              />
+            }
+          >
+            <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent>New note</TooltipContent>
+        </Tooltip>
+      ) : null}
     </div>
   )
 }
 
-function NoteComposer({ partyId, today }: { partyId: string; today: string }) {
+function AddNote({
+  partyId,
+  today,
+  onDone,
+}: {
+  partyId: string
+  today: string
+  onDone: () => void
+}) {
   const queryClient = useQueryClient()
-  const [body, setBody] = useState("")
-  const [followUpOn, setFollowUpOn] = useState("")
-  const [error, setError] = useState<string | null>(null)
   const create = useMutation({
-    mutationFn: () =>
-      createPartyNote(partyId, {
-        body: body.trim(),
-        follow_up_on: followUpOn || null,
-      }),
-    onSuccess: async () => {
-      setBody("")
-      setFollowUpOn("")
-      setError(null)
-      toast.success(followUpOn ? "Note and follow-up added." : "Note added.")
+    mutationFn: (note: { body: string; follow_up_on: string | null }) =>
+      createPartyNote(partyId, note),
+    onSuccess: async (_saved, note) => {
+      toast.success(
+        note.follow_up_on ? "Note and follow-up added." : "Note added."
+      )
+      onDone()
       await queryClient.invalidateQueries({
         queryKey: keys.partyNotes(partyId),
       })
     },
-    onError: (failure) => setError(errorMessage(failure)),
   })
+  return (
+    <NoteForm
+      label="New note"
+      submitLabel="Add note"
+      pendingLabel="Adding…"
+      today={today}
+      pending={create.isPending}
+      failure={create.error}
+      onSubmit={(note) => create.mutate(note)}
+      onCancel={onDone}
+    />
+  )
+}
+
+/** The note text and optional follow-up date, used to add and to edit. */
+function NoteForm({
+  label,
+  submitLabel,
+  pendingLabel,
+  today,
+  initialBody = "",
+  initialFollowUpOn = "",
+  pending,
+  failure,
+  onSubmit,
+  onCancel,
+}: {
+  label: string
+  submitLabel: string
+  pendingLabel: string
+  today: string
+  initialBody?: string
+  initialFollowUpOn?: string
+  pending: boolean
+  failure: unknown
+  onSubmit: (note: { body: string; follow_up_on: string | null }) => void
+  onCancel: () => void
+}) {
+  const id = useId()
+  const [body, setBody] = useState(initialBody)
+  const [followUpOn, setFollowUpOn] = useState(initialFollowUpOn)
+  const [error, setError] = useState<string | null>(null)
+  const shownError = error ?? (failure ? errorMessage(failure) : null)
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -211,55 +326,72 @@ function NoteComposer({ partyId, today }: { partyId: string; today: string }) {
       return
     }
     setError(null)
-    create.mutate()
+    onSubmit({ body: body.trim(), follow_up_on: followUpOn || null })
   }
 
   return (
     <form
-      aria-label="Add a note"
+      aria-label={label}
       onSubmit={submit}
       noValidate
       className="flex min-w-0 flex-col gap-3"
     >
-      <Field data-invalid={error ? true : undefined}>
-        <FieldLabel htmlFor="customer-note-body">New note</FieldLabel>
+      <Field data-invalid={shownError ? true : undefined}>
+        <FieldLabel htmlFor={`${id}-body`}>{label}</FieldLabel>
         <Textarea
-          id="customer-note-body"
+          id={`${id}-body`}
           rows={3}
           dir="auto"
+          autoFocus
           maxLength={MAX_NOTE_CHARS}
           value={body}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? "customer-note-error" : undefined}
+          aria-invalid={shownError ? true : undefined}
+          aria-describedby={shownError ? `${id}-error` : undefined}
           placeholder="What was agreed, what to remember, what to do next"
           onChange={(event) => {
             setBody(event.target.value)
             if (error) setError(null)
           }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !pending) {
+              event.stopPropagation()
+              onCancel()
+            }
+          }}
         />
-        {error ? (
-          <FieldError id="customer-note-error">{error}</FieldError>
+        {shownError ? (
+          <FieldError id={`${id}-error`}>{shownError}</FieldError>
         ) : null}
       </Field>
       <div className="flex min-w-0 flex-col gap-2">
-        <div className="flex min-w-0 flex-wrap items-end gap-3">
-          <DatePickerField
-            id="customer-note-follow-up"
-            label="Follow up on"
-            className="min-w-0 flex-1 basis-48"
-            value={followUpOn}
-            onChange={setFollowUpOn}
-            minDate={today}
-            placeholder="No follow-up"
-            aria-describedby="customer-note-follow-up-help"
-          />
-          <Button type="submit" disabled={create.isPending}>
-            {create.isPending ? "Adding…" : "Add note"}
-          </Button>
-        </div>
-        <FieldDescription id="customer-note-follow-up-help">
+        <DatePickerField
+          id={`${id}-follow-up`}
+          label="Follow up on"
+          className="min-w-0"
+          value={followUpOn}
+          onChange={setFollowUpOn}
+          minDate={
+            initialFollowUpOn && initialFollowUpOn < today ? undefined : today
+          }
+          placeholder="No follow-up"
+          aria-describedby={`${id}-follow-up-help`}
+        />
+        <FieldDescription id={`${id}-follow-up-help`}>
           Optional. The note shows as due on that day.
         </FieldDescription>
+      </div>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={pending}
+          onClick={onCancel}
+        >
+          Cancel
+        </Button>
+        <Button type="submit" disabled={pending}>
+          {pending ? pendingLabel : submitLabel}
+        </Button>
       </div>
     </form>
   )
@@ -270,15 +402,16 @@ function NoteRow({
   partyId,
   today,
   canWrite,
-  canRemove,
+  canChange,
 }: {
   note: PartyNote
   partyId: string
   today: string
   canWrite: boolean
-  canRemove: boolean
+  canChange: boolean
 }) {
   const queryClient = useQueryClient()
+  const [editing, setEditing] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: keys.partyNotes(partyId) })
@@ -290,17 +423,48 @@ function NoteRow({
     },
     onError: (failure) => toast.error(errorMessage(failure)),
   })
+  const edit = useMutation({
+    mutationFn: (next: { body: string; follow_up_on: string | null }) =>
+      editPartyNote(partyId, note.id, next),
+    onSuccess: async () => {
+      setEditing(false)
+      toast.success("Note updated.")
+      await refresh()
+    },
+  })
   const remove = useMutation({
     mutationFn: () => removePartyNote(partyId, note.id),
     onSuccess: async () => {
       setConfirmOpen(false)
-      toast.success("Note removed.")
+      toast.success("Note deleted.")
       await refresh()
     },
   })
   const done = Boolean(note.done_at)
   const summary =
     note.body.length > 40 ? `${note.body.slice(0, 40)}…` : note.body
+
+  if (editing) {
+    return (
+      <li className="min-w-0 px-4 py-3">
+        <NoteForm
+          label="Edit note"
+          submitLabel="Save note"
+          pendingLabel="Saving…"
+          today={today}
+          initialBody={note.body}
+          initialFollowUpOn={note.follow_up_on ?? ""}
+          pending={edit.isPending}
+          failure={edit.error}
+          onSubmit={(next) => edit.mutate(next)}
+          onCancel={() => {
+            edit.reset()
+            setEditing(false)
+          }}
+        />
+      </li>
+    )
+  }
 
   return (
     <li className="flex min-w-0 items-start gap-3 px-4 py-3 text-sm">
@@ -313,7 +477,7 @@ function NoteRow({
           onCheckedChange={(checked) => toggle.mutate(checked)}
         />
       ) : null}
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p
           dir="auto"
           className={
@@ -329,6 +493,7 @@ function NoteRow({
           <span>
             <bdi>{note.created_by_name}</bdi> ·{" "}
             {formatPostedOn(note.created_at)}
+            {note.edited_at ? " · Edited" : null}
             {done && note.done_by_name ? (
               <>
                 {" "}
@@ -338,53 +503,74 @@ function NoteRow({
           </span>
         </div>
       </div>
-      {canRemove ? (
-        <AlertDialog
-          open={confirmOpen}
-          onOpenChange={(next) => {
-            if (remove.isPending) return
-            setConfirmOpen(next)
-            if (!next) remove.reset()
-          }}
-        >
-          <AlertDialogTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={`Remove note: ${summary}`}
-              />
-            }
+      {canChange ? (
+        <>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="-me-2"
+                  aria-label={`Note actions: ${summary}`}
+                />
+              }
+            >
+              <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuGroup>
+                <DropdownMenuItem onClick={() => setEditing(true)}>
+                  <HugeiconsIcon icon={PencilEdit02Icon} aria-hidden="true" />
+                  Edit
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
+                  Delete
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <AlertDialog
+            open={confirmOpen}
+            onOpenChange={(next) => {
+              if (remove.isPending) return
+              setConfirmOpen(next)
+              if (!next) remove.reset()
+            }}
           >
-            <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Remove this note?</AlertDialogTitle>
-              <AlertDialogDescription>
-                The note leaves this customer's notes for everyone on the team.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            {remove.error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {errorMessage(remove.error)}
-              </p>
-            ) : null}
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={remove.isPending}>
-                Keep note
-              </AlertDialogCancel>
-              <AlertDialogAction
-                variant="destructive"
-                disabled={remove.isPending}
-                onClick={() => remove.mutate()}
-              >
-                {remove.isPending ? "Removing…" : "Remove note"}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete this note?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  The note leaves this customer's notes for everyone on the
+                  team.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              {remove.error ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {errorMessage(remove.error)}
+                </p>
+              ) : null}
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={remove.isPending}>
+                  Keep note
+                </AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate()}
+                >
+                  {remove.isPending ? "Deleting…" : "Delete note"}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </>
       ) : null}
     </li>
   )

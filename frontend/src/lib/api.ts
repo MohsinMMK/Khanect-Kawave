@@ -58,6 +58,8 @@ import type {
   TransferSummary,
   JournalView,
   LocalReadiness,
+  LotRegisterFilters,
+  LotRegisterPage,
   ItemPricing,
   InventoryLocation,
   LedgerLine,
@@ -103,6 +105,8 @@ import type {
   StocktakeSession,
   StocktakeSummary,
   StockValuation,
+  SupplierRegisterPage,
+  SupplierSort,
   TradeInView,
   TrialBalance,
   UserRecord,
@@ -709,22 +713,20 @@ export function attributeLot(
   )
 }
 
-export function fetchLotAlerts(locationId?: string) {
-  const query = locationId
-    ? `?location_id=${encodeURIComponent(locationId)}`
-    : ""
-  return apiRequest<
-    {
-      lot_id: string
-      variant_id: string
-      variant_sku: string | null
-      location_id: string
-      supplier_lot_code: string
-      expiry_date: string | null
-      quantity: string
-      status: string
-    }[]
-  >("GET", `/api/inventory/lot-alerts${query}`)
+/** One page of the Batches & expiry register (owner/accountant). */
+export function fetchLotRegister(
+  filters: LotRegisterFilters,
+  signal?: AbortSignal
+) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== "") params.set(key, String(value))
+  }
+  return apiRequest<LotRegisterPage>(
+    "GET",
+    `/api/inventory/lots?${params.toString()}`,
+    { signal }
+  )
 }
 
 export function fetchTransfers() {
@@ -885,6 +887,16 @@ export function fetchParty(id: string) {
   return apiRequest<Party>("GET", `/api/parties/${id}`)
 }
 
+function registerParams(filters: object): URLSearchParams {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value === undefined) continue
+    const text = Array.isArray(value) ? value.join(",") : String(value)
+    if (text !== "") params.set(key, text)
+  }
+  return params
+}
+
 /** One page of the Customers register, filtered and ordered by the server. */
 export function fetchCustomerRegister(
   filters: {
@@ -901,15 +913,30 @@ export function fetchCustomerRegister(
   },
   signal?: AbortSignal
 ) {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(filters)) {
-    if (value === undefined) continue
-    const text = Array.isArray(value) ? value.join(",") : String(value)
-    if (text !== "") params.set(key, text)
-  }
   return apiRequest<CustomerRegisterPage>(
     "GET",
-    `/api/parties/customers?${params}`,
+    `/api/parties/customers?${registerParams(filters)}`,
+    { signal }
+  )
+}
+
+/** One page of the Suppliers register, filtered and ordered by the server. */
+export function fetchSupplierRegister(
+  filters: {
+    status?: "active" | "archived"
+    search?: string
+    entity_type?: "person" | "company"
+    /** One supplier by id. */
+    id?: string
+    sort?: SupplierSort
+    offset?: number
+    limit?: number
+  },
+  signal?: AbortSignal
+) {
+  return apiRequest<SupplierRegisterPage>(
+    "GET",
+    `/api/parties/suppliers?${registerParams(filters)}`,
     { signal }
   )
 }
@@ -923,6 +950,10 @@ export function createParty(body: {
   contact_role?: string | null
   contact_phone?: string | null
   map_url?: string | null
+  extra_phones?: string[]
+  extra_emails?: string[]
+  contact_extra_phones?: string[]
+  contact_extra_emails?: string[]
   display_name: string
   is_customer: boolean
   is_supplier: boolean
@@ -949,6 +980,10 @@ export function updateParty(
     contact_role?: string | null
     contact_phone?: string | null
     map_url?: string | null
+    extra_phones?: string[]
+    extra_emails?: string[]
+    contact_extra_phones?: string[]
+    contact_extra_emails?: string[]
     display_name: string
     is_customer: boolean
     is_supplier: boolean
@@ -994,6 +1029,18 @@ export function setPartyNoteDone(id: string, noteId: string, done: boolean) {
   )
 }
 
+export function editPartyNote(
+  id: string,
+  noteId: string,
+  body: { body: string; follow_up_on: string | null }
+) {
+  return apiRequest<PartyNote>(
+    "POST",
+    `/api/parties/${id}/notes/${noteId}/edit`,
+    { body }
+  )
+}
+
 export function removePartyNote(id: string, noteId: string) {
   return apiRequest<void>("POST", `/api/parties/${id}/notes/${noteId}/remove`)
 }
@@ -1006,6 +1053,29 @@ export function archiveParty(id: string, expectedName: string, reason: string) {
 
 export function restoreParty(id: string) {
   return apiRequest<Party>("POST", `/api/parties/${id}/restore`)
+}
+
+/** The profile picture; `version` changes with it, so browsers re-fetch. */
+export function partyAvatarUrl(id: string, version: string) {
+  return `/api/parties/${encodeURIComponent(id)}/avatar?v=${encodeURIComponent(version)}`
+}
+
+export function setPartyAvatar(
+  id: string,
+  body: { bytes_base64: string; mime: string }
+) {
+  return apiRequest<Party>(
+    "POST",
+    `/api/parties/${encodeURIComponent(id)}/avatar`,
+    { body }
+  )
+}
+
+export function removePartyAvatar(id: string) {
+  return apiRequest<Party>(
+    "DELETE",
+    `/api/parties/${encodeURIComponent(id)}/avatar`
+  )
 }
 
 export function fetchPartyOpenDocuments(

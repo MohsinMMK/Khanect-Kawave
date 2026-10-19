@@ -28,6 +28,7 @@ import { sessionRuntime } from "@/lib/session-runtime"
 import type { DocumentView } from "@/lib/types"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { documentDeliveriesQueryKey } from "./document-query-keys"
+import { RecipientEmailInput } from "./recipient-email-input"
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -169,13 +170,12 @@ export function EmailDocumentDialog({
             <FieldLabel htmlFor="document-recipient">
               Recipient email
             </FieldLabel>
-            <Input
+            <RecipientEmailInput
               id="document-recipient"
-              type="email"
               value={email}
-              maxLength={254}
+              partyId={document.party_id}
               disabled={command.frozen}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={setEmail}
             />
           </Field>
           <Field>

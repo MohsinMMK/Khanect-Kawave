@@ -1,13 +1,7 @@
-import {
-  Children,
-  isValidElement,
-  useEffect,
-  type ComponentProps,
-  type ReactNode,
-} from "react"
+import { useEffect, type ComponentProps } from "react"
 
-import { SettlementFields } from "@/components/settlement-fields"
-import type * as StepFlowModule from "@/components/step-flow"
+import type * as AppSelectModule from "@/components/app-select"
+import type * as SettlementFieldsModule from "@/components/settlement-fields"
 import type * as MoneyFormModule from "./money-form"
 import type { MoneyFormProps } from "./money-form"
 
@@ -26,61 +20,57 @@ export function getObservedMoneySubmit(): MoneyFormProps["onSubmit"] {
   return submit
 }
 
-export let observedPaymentDraft: {
-  settlement: unknown
-  allocationDocumentId: unknown
-  allocationAmount: unknown
-} | null = null
-
-export function observeStepFlow(actual: typeof StepFlowModule) {
-  function ObservedStepFlow(props: ComponentProps<typeof actual.StepFlow>) {
-    useEffect(() => {
-      if (props.steps[0]?.title !== "Choose customer") return
-      // Inactive panels are intentionally unmounted. Observe the public child
-      // element props, before any party setter can clear allocation, without
-      // mounting hidden panels or bypassing the real flow's navigation guards.
-      const draft = {
-        settlement: undefined as unknown,
-        allocationDocumentId: undefined as unknown,
-        allocationAmount: undefined as unknown,
-      }
-      function inspect(children: ReactNode) {
-        Children.forEach(children, (child) => {
-          if (
-            !isValidElement<{
-              children?: ReactNode
-              id?: string
-              value?: unknown
-            }>(child)
-          )
-            return
-          if (child.type === SettlementFields)
-            draft.settlement = child.props.value
-          if (child.props.id?.endsWith("-adoc"))
-            draft.allocationDocumentId = child.props.value
-          if (child.props.id?.endsWith("-aamt"))
-            draft.allocationAmount = child.props.value
-          inspect(child.props.children)
-        })
-      }
-      inspect(props.children)
-      observedPaymentDraft = draft
-    }, [props.children, props.steps])
-    return <actual.StepFlow {...props} />
-  }
-  return { ...actual, StepFlow: ObservedStepFlow }
-}
-
 export function observeMoneyForm(actual: typeof MoneyFormModule) {
-  // Transparent observer: delegates everything unchanged to the real host
+  // Transparent observer: delegates everything unchanged to the real sheet
   // so the suite exercises the actual Money task composition and fence.
-  function ObservedMoneyFormTaskHost(
-    props: MoneyFormProps & { children: ReactNode }
-  ) {
+  function ObservedMoneyForm(props: MoneyFormProps) {
     useEffect(() => {
       if (!observedMoneySubmit) observedMoneySubmit = props.onSubmit
     }, [props.onSubmit])
-    return <actual.MoneyFormTaskHost {...props} />
+    return <actual.MoneyForm {...props} />
   }
-  return { ...actual, MoneyFormTaskHost: ObservedMoneyFormTaskHost }
+  return { ...actual, MoneyForm: ObservedMoneyForm }
+}
+
+let observedSettlement: unknown = undefined
+const observedSelects = new Map<string, unknown>()
+
+export function resetObservedPaymentDraft() {
+  observedSettlement = undefined
+  observedSelects.clear()
+}
+
+/** The payment sheet's committed field values, read from public props. */
+export function observedPaymentDraft() {
+  const amount = document.querySelector<HTMLInputElement>('input[id$="-aamt"]')
+  const documentId = [...observedSelects.entries()].find(([id]) =>
+    id.endsWith("-adoc")
+  )?.[1]
+  return {
+    settlement: observedSettlement,
+    allocationDocumentId: documentId,
+    allocationAmount: amount?.value,
+  }
+}
+
+export function observeSettlementFields(actual: typeof SettlementFieldsModule) {
+  function ObservedSettlementFields(
+    props: ComponentProps<typeof actual.SettlementFields>
+  ) {
+    useEffect(() => {
+      observedSettlement = props.value
+    }, [props.value])
+    return <actual.SettlementFields {...props} />
+  }
+  return { ...actual, SettlementFields: ObservedSettlementFields }
+}
+
+export function observeAppSelect(actual: typeof AppSelectModule) {
+  function ObservedAppSelect(props: ComponentProps<typeof actual.AppSelect>) {
+    useEffect(() => {
+      if (props.id) observedSelects.set(props.id, props.value)
+    }, [props.id, props.value])
+    return <actual.AppSelect {...props} />
+  }
+  return { ...actual, AppSelect: ObservedAppSelect }
 }

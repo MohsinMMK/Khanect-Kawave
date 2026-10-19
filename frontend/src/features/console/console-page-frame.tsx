@@ -11,9 +11,11 @@ import { useT } from "@/lib/i18n/i18n"
 
 /**
  * The Console is an account-style page outside the shop workspace: the same
- * edgeless header as the other account pages, with a way back to the app, and
- * one reading-width column. It brings its own `<main id="main">`, so the shell
- * adds only the skip link (`isConsolePage` in `lib/public-routes.ts`).
+ * edgeless header as the other account pages, with a way back to the app,
+ * then the shops register as wide as the site header. The inner padding
+ * matches the app shell's, so the shared workspace header lines up as it
+ * does in the shop workspace. It brings its own `<main id="main">`, so the
+ * shell adds only the skip link (`isConsolePage` in `lib/public-routes.ts`).
  */
 export function ConsolePageFrame({ children }: { children: ReactNode }) {
   const t = useT()
@@ -42,9 +44,11 @@ export function ConsolePageFrame({ children }: { children: ReactNode }) {
       <main
         id="main"
         tabIndex={-1}
-        className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-6 outline-none sm:px-6"
+        className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 py-6 outline-none sm:px-6"
       >
-        {children}
+        <div className="flex min-w-0 flex-1 flex-col gap-6 sm:py-2 xl:px-4">
+          {children}
+        </div>
       </main>
     </div>
   )

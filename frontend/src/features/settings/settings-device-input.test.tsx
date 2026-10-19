@@ -19,7 +19,7 @@ afterEach(() => {
 })
 
 describe("DeviceInputSection", () => {
-  it("stores only browser-local suffix and verifies a keyboard-wedge scan through exact barcode lookup", async () => {
+  it("stores only browser-local suffix and verifies a keyboard-wedge scan through exact barcode lookup, recovering from unknown codes", async () => {
     const fetch = vi.fn(async (input: string) => {
       if (input.endsWith("/api/catalog/barcodes/001234")) {
         return json({
@@ -67,19 +67,10 @@ describe("DeviceInputSection", () => {
         expect.anything()
       )
     )
-  })
 
-  it("keeps unsupported scanner input recoverable", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => json({}, 404))
-    )
-    render(<DeviceInputSection />)
-    const user = userEvent.setup()
-
-    await user.type(screen.getByLabelText("Test scan"), "missing")
+    // An unknown code stays recoverable.
+    await user.type(sample, "missing")
     await user.click(screen.getByRole("button", { name: "Test scanner" }))
-
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Barcode not found"
     )

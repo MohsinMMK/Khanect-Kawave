@@ -85,12 +85,15 @@ describe("serialized draft saves", () => {
     expect(attempts[2]?.value.memo).toBe("later edit")
     editor.dispose()
   })
-  it.each([
-    ["validation", new ApiRequestError("Bad price", 400, "validation_failed")],
-    ["forbidden", new ApiRequestError("Not allowed", 403, "forbidden")],
-  ])(
-    "releases a definitely rejected (%s) attempt so corrected content saves",
-    async (_label, rejection) => {
+  it("releases a definitely rejected (validation or forbidden) attempt so corrected content saves", async () => {
+    const rejections = [
+      [
+        "validation",
+        new ApiRequestError("Bad price", 400, "validation_failed"),
+      ],
+      ["forbidden", new ApiRequestError("Not allowed", 403, "forbidden")],
+    ] as const
+    for (const [label, rejection] of rejections) {
       const attempts: DraftSaveRequest<Draft>[] = []
       const save = vi.fn(async (request: DraftSaveRequest<Draft>) => {
         attempts.push(request)
@@ -103,26 +106,29 @@ describe("serialized draft saves", () => {
         save,
       })
       editor.update({ memo: "rejected" })
-      await expect(editor.flush()).rejects.toBe(rejection)
-      expect(editor.getSnapshot()).toEqual({
+      await expect(editor.flush(), label).rejects.toBe(rejection)
+      expect(editor.getSnapshot(), label).toEqual({
         status: "failed",
         error: rejection,
         retryRepeats: false,
       })
       vi.useFakeTimers()
       editor.update({ memo: "corrected" })
-      expect(editor.getSnapshot().status).toBe("unsaved")
+      expect(editor.getSnapshot().status, label).toBe("unsaved")
       await vi.advanceTimersByTimeAsync(600)
-      expect(attempts).toHaveLength(2)
-      expect(attempts[1]).toMatchObject({
+      expect(attempts, label).toHaveLength(2)
+      expect(attempts[1], label).toMatchObject({
         value: { memo: "corrected" },
         expectedVersion: 1,
       })
-      expect(attempts[1]?.idempotencyKey).not.toBe(attempts[0]?.idempotencyKey)
-      expect(editor.getSnapshot().status).toBe("saved")
+      expect(attempts[1]?.idempotencyKey, label).not.toBe(
+        attempts[0]?.idempotencyKey
+      )
+      expect(editor.getSnapshot().status, label).toBe("saved")
       editor.dispose()
+      vi.useRealTimers()
     }
-  )
+  })
   it("keeps an uncertain attempt for identical retry even after a later definite rejection", async () => {
     const attempts: DraftSaveRequest<Draft>[] = []
     const save = vi.fn(async (request: DraftSaveRequest<Draft>) => {

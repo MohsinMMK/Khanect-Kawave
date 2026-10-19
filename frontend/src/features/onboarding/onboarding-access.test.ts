@@ -65,48 +65,38 @@ afterEach(() => {
 })
 
 describe("onboarding access", () => {
-  it("keeps step in the onboarding search and drops anything else", () => {
-    expect(onboardingSearch({ step: "2" })).toEqual({ step: 2 })
-    expect(onboardingSearch({ step: 5, extra: "no" })).toEqual({ step: 5 })
-    expect(onboardingSearch({ step: 0 })).toEqual({})
-    expect(onboardingSearch({ step: "6" })).toEqual({})
-  })
-
-  it.each([
-    [
-      "managed incomplete owner",
-      user("owner", { managed: true, complete: false }),
-      "/onboarding",
-    ],
-    ["completed owner", user("owner", { managed: true, complete: true }), null],
-    ["legacy owner", user("owner", { managed: false, complete: false }), null],
-    ["owner without onboarding", user("owner"), null],
-    ["cashier", user("cashier", { managed: true, complete: false }), null],
-    ["accountant", user("accountant"), null],
-  ] as const)(
-    "shell stays put or redirects for %s",
-    (_label, session, expected) => {
+  it("keeps the shell for everyone but a managed owner still setting up, opens setup only for them and sends signed-out visits to login", () => {
+    const cases = [
+      [user("owner", { managed: true, complete: false }), "/onboarding"],
+      [user("owner", { managed: true, complete: true }), null],
+      [user("owner", { managed: false, complete: false }), null],
+      [user("owner"), null],
+      [user("cashier", { managed: true, complete: false }), null],
+      [user("accountant"), null],
+    ] as const
+    for (const [session, expected] of cases)
       expect(shellOnboardingRedirect(session)).toBe(expected)
-    }
-  )
 
-  it.each([
-    [
-      "managed incomplete owner",
-      user("owner", { managed: true, complete: false }),
-      null,
-    ],
-    ["completed owner", user("owner", { managed: true, complete: true }), "/"],
-    ["legacy owner", user("owner", { managed: false, complete: false }), null],
-    ["cashier", user("cashier", { managed: true, complete: false }), "/"],
-    ["accountant", user("accountant", { managed: true, complete: false }), "/"],
-  ] as const)("onboarding gate for %s", (_label, session, expected) => {
-    expect(onboardingGate(session)).toBe(expected)
-    expect(showsSetupWizard(session)).toBe(
-      expected === null &&
-        session.role === "owner" &&
-        session.onboarding?.managed === true
-    )
+    // Setup opens only for a managed owner still setting up.
+    const gateCases = [
+      [user("owner", { managed: true, complete: false }), null],
+      [user("owner", { managed: true, complete: true }), "/"],
+      [user("owner", { managed: false, complete: false }), null],
+      [user("cashier", { managed: true, complete: false }), "/"],
+      [user("accountant", { managed: true, complete: false }), "/"],
+    ] as const
+    for (const [session, expected] of gateCases) {
+      expect(onboardingGate(session)).toBe(expected)
+      expect(showsSetupWizard(session)).toBe(
+        expected === null &&
+          session.role === "owner" &&
+          session.onboarding?.managed === true
+      )
+    }
+
+    // A signed-out visit goes to login.
+    expect(onboardingGate(null)).toBe("/login")
+    expect(showsSetupWizard(null)).toBe(false)
   })
 
   it("keeps Done available only after this tab completes setup", () => {
@@ -195,12 +185,13 @@ describe("onboarding access", () => {
     expect(onboardingJustCompleted(completedA)).toBe(false)
   })
 
-  it("sends a signed-out visit to login", () => {
-    expect(onboardingGate(null)).toBe("/login")
-    expect(showsSetupWizard(null)).toBe(false)
-  })
-
   it("wires the shell and onboarding redirects without a loop", async () => {
+    // The onboarding search keeps only a valid step.
+    expect(onboardingSearch({ step: "2" })).toEqual({ step: 2 })
+    expect(onboardingSearch({ step: 5, extra: "no" })).toEqual({ step: 5 })
+    expect(onboardingSearch({ step: 0 })).toEqual({})
+    expect(onboardingSearch({ step: "6" })).toEqual({})
+
     const incomplete = user("owner", { managed: true, complete: false })
     const completed = user("owner", { managed: true, complete: true })
     const legacy = user("owner", { managed: false, complete: false })

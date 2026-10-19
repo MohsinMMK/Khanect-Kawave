@@ -5,7 +5,12 @@ const emptyVariants = cva(
   "flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 px-4 py-8 text-center text-balance md:px-8",
   {
     variants: {
-      variant: { default: "", compact: "p-4" },
+      variant: {
+        default: "",
+        compact: "p-4",
+        // Fills a record panel's tab, so the message sits mid-panel.
+        panel: "min-h-[45svh]",
+      },
       kind: {
         "nothing-yet": "gap-5 py-10",
         "no-results": "gap-3 py-6",

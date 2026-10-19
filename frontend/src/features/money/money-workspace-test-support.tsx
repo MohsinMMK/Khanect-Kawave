@@ -44,19 +44,27 @@ export type MoneyWorkspaceProps = NonNullable<
   ComponentProps<typeof MoneyWorkspace>
 >
 
-export function renderMoney(initialTab?: MoneyWorkspaceProps["initialTab"]) {
+export function renderMoney(
+  initialTab?: MoneyWorkspaceProps["initialTab"],
+  props: Omit<MoneyWorkspaceProps, "initialTab"> = {}
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  const tree = (next: Omit<MoneyWorkspaceProps, "initialTab">) => (
+    <QueryClientProvider client={queryClient}>
+      <SidebarProvider>
+        <MoneyWorkspace initialTab={initialTab} {...next} />
+      </SidebarProvider>
+    </QueryClientProvider>
+  )
+  const result = render(tree(props))
   return {
     queryClient,
-    ...render(
-      <QueryClientProvider client={queryClient}>
-        <SidebarProvider>
-          <MoneyWorkspace initialTab={initialTab} />
-        </SidebarProvider>
-      </QueryClientProvider>
-    ),
+    ...result,
+    /** Re-renders the same mounted task with new page-controlled props. */
+    rerenderMoney: (next: Omit<MoneyWorkspaceProps, "initialTab">) =>
+      result.rerender(tree(next)),
   }
 }
 

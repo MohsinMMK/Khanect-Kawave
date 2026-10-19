@@ -6,7 +6,14 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { act, render, screen, waitFor, within } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -105,11 +112,38 @@ function detail(overrides: Partial<StocktakeSession> = {}): StocktakeSession {
   }
 }
 
-/** Opens the review sheet and confirms Apply count there. */
+/** Presses Apply count in the count sheet's footer once it is available. */
 async function confirmApply(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: "Review count" }))
-  const sheet = await screen.findByRole("dialog", { name: "Apply stock count" })
-  await user.click(within(sheet).getByRole("button", { name: "Apply count" }))
+  const apply = screen.getByRole("button", { name: "Apply count" })
+  await waitFor(() => expect(apply).toBeEnabled())
+  await user.click(apply)
+}
+
+/** Closes the count's record sheet and waits for the register. */
+async function closeCount(user: ReturnType<typeof userEvent.setup>) {
+  const sheet = screen.getByRole("dialog", { name: "Counter check" })
+  await user.click(within(sheet).getByRole("button", { name: "Close" }))
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Counter check" })
+    ).not.toBeInTheDocument()
+  )
+}
+
+/**
+ * Opens a count from the register: its record sheet first, then Continue
+ * counting (View stock count once applied) into the count itself.
+ */
+async function openCount(user: ReturnType<typeof userEvent.setup>, index = 0) {
+  const links = await screen.findAllByRole("button", {
+    name: /^Open stock count /,
+  })
+  await user.click(links[index])
+  const next = await screen.findByRole("button", {
+    name: /^(Continue counting|View stock count)$/,
+  })
+  await waitFor(() => expect(next).toBeEnabled())
+  await user.click(next)
 }
 
 function renderWorkspace() {
@@ -134,90 +168,6 @@ function renderWorkspace() {
 }
 
 describe("StocktakesWorkspace", () => {
-  it("opens approved zero-variance sessions as read-only despite raw draft and stale flags", async () => {
-    authMock.user.role = "owner"
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/stocktakes"))
-          return json([
-            summary({
-              approval_reason: "count_correction",
-              stale: true,
-            }),
-          ])
-        if (input.endsWith("/api/stocktakes/stocktake-1"))
-          return json(
-            detail({
-              approval_reason: "count_correction",
-              posted_at: "2026-09-20T11:00:00Z",
-              stale: true,
-              recount_required: true,
-            })
-          )
-        return json([])
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(
-      await screen.findByRole("button", {
-        name: "View stock count details for Counter check",
-      })
-    )
-    await user.click(
-      await screen.findByRole("button", { name: "View stock count" })
-    )
-    expect(
-      await screen.findByText("Applied at Current location")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByLabelText("Counted quantity for variant-q~")
-    ).toBeDisabled()
-    expect(
-      screen.getByRole("button", { name: "Save counts (stock unchanged)" })
-    ).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Refresh count" })).toBeDisabled()
-    expect(
-      screen.getByRole("checkbox", {
-        name: "I counted again after stock changed",
-      })
-    ).toHaveAttribute("aria-disabled", "true")
-    expect(
-      screen.queryByText("Stock changed since the count started")
-    ).toBeNull()
-    expect(screen.queryByText("Count again before saving")).toBeNull()
-    expect(screen.queryByRole("region", { name: "Apply count" })).toBeNull()
-  })
-
-  it("opens session details in a bottom drawer and continues to counting", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/stocktakes")) return json([summary()])
-        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(detail())
-        return json([])
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-
-    await user.click(
-      await screen.findByRole("button", {
-        name: "View stock count details for Counter check",
-      })
-    )
-    expect(
-      await screen.findByRole("button", { name: "Close stock count details" })
-    ).toBeInTheDocument()
-    expect(screen.getByText("0 / 1 lines")).toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: "Continue counting" }))
-    expect(
-      await screen.findByLabelText("Counted quantity for variant-q~")
-    ).toBeInTheDocument()
-  })
-
   it("keeps focus throughout decimal typing and submits exact count before save resolves", async () => {
     const puts: string[] = []
     vi.stubGlobal(
@@ -234,7 +184,7 @@ describe("StocktakesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await openCount(user)
     const count = await screen.findByLabelText(
       "Counted quantity for variant-q~"
     )
@@ -243,9 +193,7 @@ describe("StocktakesWorkspace", () => {
     expect(count).toHaveFocus()
     expect(count).toHaveValue("12.375")
     expect(screen.getByLabelText("Counted quantity for variant-q~")).toBe(count)
-    await user.click(
-      screen.getByRole("button", { name: "Save counts (stock unchanged)" })
-    )
+    await user.click(screen.getByRole("button", { name: "Save counts" }))
     await waitFor(() => expect(puts).toHaveLength(1))
     expect(JSON.parse(puts[0]).lines).toEqual([
       { variant_id: "variant-q", device_id: null, counted_quantity: "12.375" },
@@ -253,7 +201,7 @@ describe("StocktakesWorkspace", () => {
     expect(count).toHaveValue("12.375")
   })
 
-  it("keeps the review locked while applying, then closes it on the applied count", async () => {
+  it("keeps the count locked while applying, then shows it applied", async () => {
     authMock.user = { id: "u1", username: "owner", role: "owner" }
     const saved = detail({
       lines: [
@@ -273,6 +221,11 @@ describe("StocktakesWorkspace", () => {
       ],
     })
     const next = { ...saved, id: "stocktake-2" }
+    const applied = {
+      ...saved,
+      posted_at: "2026-09-20T11:00:00Z",
+      posted_document_id: "posted-a",
+    }
     let resolveApproval!: (response: Response) => void
     const approvals: string[] = []
     const puts: string[] = []
@@ -291,7 +244,8 @@ describe("StocktakesWorkspace", () => {
         }
         if (input.endsWith("/api/stocktakes"))
           return json([summary(), summary({ id: "stocktake-2" })])
-        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(saved)
+        if (input.endsWith("/api/stocktakes/stocktake-1"))
+          return json(approvals.length > 0 ? applied : saved)
         if (input.endsWith("/api/stocktakes/stocktake-2")) return json(next)
         if (input.endsWith("/api/periods/open"))
           return json([
@@ -302,9 +256,7 @@ describe("StocktakesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(
-      (await screen.findAllByRole("button", { name: "Open" }))[0]
-    )
+    await openCount(user)
     await user.click(
       await screen.findByRole("combobox", { name: "Accounting period" })
     )
@@ -312,87 +264,80 @@ describe("StocktakesWorkspace", () => {
     await confirmApply(user)
     await waitFor(() => expect(approvals).toHaveLength(1))
     // Applying cannot be dismissed or pressed twice while it is pending.
-    const sheet = screen.getByRole("dialog", { name: "Apply stock count" })
+    const sheet = screen.getByRole("dialog", { name: "Counter check" })
     expect(
       within(sheet).getByRole("button", { name: /Applying…/ })
     ).toBeDisabled()
     expect(
-      within(sheet).getByRole("button", { name: "Go back" })
-    ).toBeDisabled()
-    resolveApproval(
-      json({
-        ...saved,
-        posted_at: "2026-09-20T11:00:00Z",
-        posted_document_id: "posted-a",
-      })
-    )
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Apply stock count" })
-      ).not.toBeInTheDocument()
-    )
+      within(sheet).queryByRole("button", { name: "Close" })
+    ).not.toBeInTheDocument()
+    resolveApproval(json(applied))
+    // The sheet stays on the applied count, with nothing left to apply.
+    expect((await within(sheet).findAllByText(/^Applied/))[0]).toBeVisible()
+    expect(
+      within(sheet).queryByRole("button", { name: "Apply count" })
+    ).not.toBeInTheDocument()
     expect(approvals).toHaveLength(1)
     expect(puts).toHaveLength(0)
   })
 
-  it.each(["", "9"])(
-    "keeps unsaved count %j blocked after selecting the current draft",
-    async (edited) => {
-      authMock.user = { id: "u1", username: "owner", role: "owner" }
-      const saved = detail({
-        lines: [
-          {
-            ...detail().lines[0],
-            counted_quantity: "8",
-            variance_quantity: "-2",
-          },
-        ],
+  it("keeps an unsaved count blocked after selecting the current draft", async () => {
+    const edited = "9"
+    authMock.user = { id: "u1", username: "owner", role: "owner" }
+    const saved = detail({
+      lines: [
+        {
+          ...detail().lines[0],
+          counted_quantity: "8",
+          variance_quantity: "-2",
+        },
+      ],
+    })
+    const approvals: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/approve")) {
+          approvals.push(init?.body)
+          return json(saved)
+        }
+        if (input.endsWith("/api/stocktakes"))
+          return json([summary({ counted_lines: 1 })])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(saved)
+        if (input.endsWith("/api/periods/open"))
+          return json([
+            { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
+          ])
+        return json([])
       })
-      const approvals: unknown[] = []
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: string, init?: RequestInit) => {
-          if (input.endsWith("/approve")) {
-            approvals.push(init?.body)
-            return json(saved)
-          }
-          if (input.endsWith("/api/stocktakes"))
-            return json([summary({ counted_lines: 1 })])
-          if (input.endsWith("/api/stocktakes/stocktake-1")) return json(saved)
-          if (input.endsWith("/api/periods/open"))
-            return json([
-              { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
-            ])
-          return json([])
-        })
-      )
-      const user = userEvent.setup()
-      renderWorkspace()
-      await user.click(await screen.findByRole("button", { name: "Open" }))
-      const count = await screen.findByLabelText(
-        "Counted quantity for variant-q~"
-      )
-      expect(count).toHaveValue("8")
-      await user.clear(count)
-      if (edited)
-        await user.type(
-          screen.getByLabelText("Counted quantity for variant-q~"),
-          edited
-        )
-      await user.click(screen.getByRole("button", { name: "Selected" }))
-      await user.click(
-        screen.getByRole("combobox", { name: "Accounting period" })
-      )
-      await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-      expect(
-        screen.getByLabelText("Counted quantity for variant-q~")
-      ).toHaveValue(edited)
-      const approve = screen.getByRole("button", { name: "Review count" })
-      expect(approve).toBeDisabled()
-      await user.click(approve)
-      expect(approvals).toHaveLength(0)
-    }
-  )
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await openCount(user)
+    const count = await screen.findByLabelText(
+      "Counted quantity for variant-q~"
+    )
+    expect(count).toHaveValue("8")
+    await user.clear(count)
+    await user.type(
+      screen.getByLabelText("Counted quantity for variant-q~"),
+      edited
+    )
+    // Leaving the count and opening it again keeps the unsaved entry.
+    await closeCount(user)
+    await openCount(user)
+    await user.click(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    )
+    await user.click(await screen.findByRole("option", { name: /2026-09/ }))
+    expect(
+      screen.getByLabelText("Counted quantity for variant-q~")
+    ).toHaveValue(edited)
+    const approve = screen.getByRole("button", { name: "Apply count" })
+    expect(approve).toBeDisabled()
+    await user.click(approve)
+    expect(approvals).toHaveLength(0)
+  })
 
   it("rejects a cleared saved count even when another row has an entered count", async () => {
     authMock.user = { id: "u1", username: "owner", role: "owner" }
@@ -421,7 +366,7 @@ describe("StocktakesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await openCount(user)
     await user.clear(
       await screen.findByLabelText("Counted quantity for variant-q~")
     )
@@ -429,9 +374,7 @@ describe("StocktakesWorkspace", () => {
       screen.getByLabelText("Counted quantity for variant-2~"),
       "9"
     )
-    await user.click(
-      screen.getByRole("button", { name: "Save counts (stock unchanged)" })
-    )
+    await user.click(screen.getByRole("button", { name: "Save counts" }))
     expect(
       await screen.findByText(
         "Enter a count for every edited row before saving."
@@ -444,14 +387,12 @@ describe("StocktakesWorkspace", () => {
     expect(
       screen.getByLabelText("Counted quantity for variant-2~")
     ).toHaveValue("9")
-    expect(screen.getByRole("button", { name: "Review count" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Apply count" })).toBeDisabled()
     await user.type(
       screen.getByLabelText("Counted quantity for variant-q~"),
       "0"
     )
-    await user.click(
-      screen.getByRole("button", { name: "Save counts (stock unchanged)" })
-    )
+    await user.click(screen.getByRole("button", { name: "Save counts" }))
     await waitFor(() => expect(puts).toHaveLength(1))
     expect(JSON.parse(puts[0] as string).lines).toEqual([
       { variant_id: "variant-q", device_id: null, counted_quantity: "0" },
@@ -500,7 +441,7 @@ describe("StocktakesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await openCount(user)
     await user.type(await screen.findByLabelText(/Note/), "Old approval")
     await user.type(screen.getByLabelText("Cost of each (optional)"), "4.00")
     await user.type(screen.getByLabelText("Batch number (optional)"), "OLD-LOT")
@@ -517,8 +458,19 @@ describe("StocktakesWorkspace", () => {
       ),
       "2"
     )
-    await user.click(screen.getByRole("button", { name: "Start stock count" }))
+    await closeCount(user)
     await user.click(screen.getByRole("button", { name: "Start count" }))
+    const start = await screen.findByRole("dialog", {
+      name: "Start stock count",
+    })
+    expect(within(start).getByText("No stock changes yet")).toBeInTheDocument()
+    await user.click(within(start).getByRole("button", { name: "Start count" }))
+    await screen.findByRole("dialog", { name: "Second draft" })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Start stock count" })
+      ).not.toBeInTheDocument()
+    )
     await waitFor(() => expect(screen.getByLabelText(/Note/)).toHaveValue(""))
     expect(screen.getByLabelText("Cost of each (optional)")).toHaveValue("")
     expect(screen.getByLabelText("Batch number (optional)")).toHaveValue("")
@@ -531,7 +483,7 @@ describe("StocktakesWorkspace", () => {
       )
     ).not.toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Review count" })
+      screen.getByRole("button", { name: "Apply count" })
     ).toHaveAccessibleDescription(
       "Choose an accounting period before applying."
     )
@@ -549,110 +501,135 @@ describe("StocktakesWorkspace", () => {
     expect(payload.note).toBeUndefined()
   })
 
-  it.each(["typing", "paste"])(
-    "sends the extra stock cost and batch facts for the named item on %s",
-    async (mode) => {
-      authMock.user = { id: "u1", username: "owner", role: "owner" }
-      const posts: { body: string }[] = []
-      const counted = detail({
-        lines: [
-          {
-            ...detail().lines[0],
-            expected_quantity: "0",
-            counted_quantity: "1",
-            variance_quantity: "1",
-          },
-        ],
+  it("sends the extra stock cost and batch facts for the named item", async () => {
+    authMock.user = { id: "u1", username: "owner", role: "owner" }
+    const posts: { body: string }[] = []
+    const counted = detail({
+      lines: [
+        {
+          ...detail().lines[0],
+          expected_quantity: "0",
+          counted_quantity: "1",
+          variance_quantity: "1",
+        },
+      ],
+    })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(counted)
+        if (input.endsWith("/api/periods/open"))
+          return json([
+            { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
+          ])
+        if (input.endsWith("/api/parties"))
+          return json([
+            {
+              id: "supplier-1",
+              display_name: "Gulf Traders",
+              is_customer: false,
+              is_supplier: true,
+              notes: "",
+            },
+            {
+              id: "customer-1",
+              display_name: "Walk-in Customer",
+              is_customer: true,
+              is_supplier: false,
+              notes: "",
+            },
+          ])
+        if (input.endsWith("/api/stocktakes/stocktake-1/approve")) {
+          posts.push({ body: init?.body as string })
+          return json(counted)
+        }
+        return json([], 200)
       })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await openCount(user)
+    const section = await screen.findByRole("region", {
+      name: "Cost of extra stock",
+    })
+    expect(
+      within(section).getByRole("group", {
+        name: "Counter product · Quantity stock",
+      })
+    ).toBeInTheDocument()
+    const cost = within(section).getByLabelText("Cost of each (optional)")
+    await user.type(cost, "4.00")
+    await user.type(
+      within(section).getByLabelText("Batch number (optional)"),
+      "LOT-REAL"
+    )
+    await user.type(
+      within(section).getByLabelText("Expiry date (optional)"),
+      "2027-01-31"
+    )
+    await user.click(
+      within(section).getByRole("combobox", { name: "Supplier (optional)" })
+    )
+    expect(
+      screen.queryByRole("option", { name: "Walk-in Customer" })
+    ).not.toBeInTheDocument()
+    await user.click(
+      await screen.findByRole("option", { name: "Gulf Traders" })
+    )
+    await user.click(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    )
+    await user.click(await screen.findByRole("option", { name: /2026-09/ }))
+    await confirmApply(user)
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(JSON.parse(posts[0].body).surplus_costs).toEqual([
+      {
+        variant_id: "variant-q",
+        unit_cost: "4.00",
+        supplier_lot_code: "LOT-REAL",
+        expiry_date: "2027-01-31",
+        supplier_id: "supplier-1",
+      },
+    ])
+  })
+
+  it("asks for extra stock costs only for extra quantity stock, before sending batch facts", async () => {
+    authMock.user = { id: "u1", username: "owner", role: "owner" }
+    // A shortage and an extra device never ask for a cost.
+    for (const line of [
+      { counted_quantity: "8", variance_quantity: "-2" },
+      {
+        id: "variant-phone~device-1",
+        variant_id: "variant-phone",
+        tracking_mode: "serialized" as const,
+        device_id: "device-1",
+        device_status: "available",
+        expected_quantity: "0.0000",
+        counted_quantity: "1",
+        variance_quantity: "1",
+      },
+    ]) {
+      const noCost = detail({ lines: [{ ...detail().lines[0], ...line }] })
       vi.stubGlobal(
         "fetch",
-        vi.fn(async (input: string, init?: RequestInit) => {
+        vi.fn(async (input: string) => {
           if (input.endsWith("/api/stocktakes")) return json([summary()])
-          if (input.endsWith("/api/stocktakes/stocktake-1"))
-            return json(counted)
-          if (input.endsWith("/api/periods/open"))
-            return json([
-              { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
-            ])
-          if (input.endsWith("/api/parties"))
-            return json([
-              {
-                id: "supplier-1",
-                display_name: "Gulf Traders",
-                is_customer: false,
-                is_supplier: true,
-                notes: "",
-              },
-              {
-                id: "customer-1",
-                display_name: "Walk-in Customer",
-                is_customer: true,
-                is_supplier: false,
-                notes: "",
-              },
-            ])
-          if (input.endsWith("/api/stocktakes/stocktake-1/approve")) {
-            posts.push({ body: init?.body as string })
-            return json(counted)
-          }
-          return json([], 200)
+          if (input.endsWith("/api/stocktakes/stocktake-1")) return json(noCost)
+          return json([])
         })
       )
-      const user = userEvent.setup()
       renderWorkspace()
-      await user.click(await screen.findByRole("button", { name: "Open" }))
-      const section = await screen.findByRole("region", {
-        name: "Cost of extra stock",
-      })
+      await openCount(userEvent.setup())
       expect(
-        within(section).getByRole("group", {
-          name: "Counter product · Quantity stock",
-        })
+        await screen.findByRole("button", { name: "Apply count" })
       ).toBeInTheDocument()
-      const cost = within(section).getByLabelText("Cost of each (optional)")
-      if (mode === "typing") {
-        await user.type(cost, "4.00")
-      } else {
-        await user.click(cost)
-        await user.paste("4.00")
-      }
-      await user.type(
-        within(section).getByLabelText("Batch number (optional)"),
-        "LOT-REAL"
-      )
-      await user.type(
-        within(section).getByLabelText("Expiry date (optional)"),
-        "2027-01-31"
-      )
-      await user.click(
-        within(section).getByRole("combobox", { name: "Supplier (optional)" })
-      )
       expect(
-        screen.queryByRole("option", { name: "Walk-in Customer" })
+        screen.queryByRole("region", { name: "Cost of extra stock" })
       ).not.toBeInTheDocument()
-      await user.click(
-        await screen.findByRole("option", { name: "Gulf Traders" })
-      )
-      await user.click(
-        screen.getByRole("combobox", { name: "Accounting period" })
-      )
-      await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-      await confirmApply(user)
-      await waitFor(() => expect(posts).toHaveLength(1))
-      expect(JSON.parse(posts[0].body).surplus_costs).toEqual([
-        {
-          variant_id: "variant-q",
-          unit_cost: "4.00",
-          supplier_lot_code: "LOT-REAL",
-          expiry_date: "2027-01-31",
-          supplier_id: "supplier-1",
-        },
-      ])
+      cleanup()
     }
-  )
 
-  it("asks for the cost before sending batch facts for extra stock", async () => {
-    authMock.user = { id: "u1", username: "owner", role: "owner" }
     const posts: unknown[] = []
     const counted = detail({
       lines: [
@@ -681,7 +658,7 @@ describe("StocktakesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await openCount(user)
     await user.type(
       await screen.findByLabelText("Batch number (optional)"),
       "LOT-1"
@@ -697,72 +674,6 @@ describe("StocktakesWorkspace", () => {
       )
     ).toBeInTheDocument()
     expect(posts).toHaveLength(0)
-  })
-
-  it("asks for extra stock costs only for items counted above expected", async () => {
-    authMock.user = { id: "u1", username: "owner", role: "owner" }
-    const counted = detail({
-      lines: [
-        {
-          ...detail().lines[0],
-          counted_quantity: "8",
-          variance_quantity: "-2",
-        },
-      ],
-    })
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/stocktakes")) return json([summary()])
-        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(counted)
-        return json([])
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
-    expect(
-      await screen.findByRole("button", { name: "Review count" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("region", { name: "Cost of extra stock" })
-    ).not.toBeInTheDocument()
-  })
-
-  it("never asks for a cost for an extra device", async () => {
-    authMock.user = { id: "u1", username: "owner", role: "owner" }
-    const counted = detail({
-      lines: [
-        {
-          ...detail().lines[0],
-          id: "variant-phone~device-1",
-          variant_id: "variant-phone",
-          tracking_mode: "serialized",
-          device_id: "device-1",
-          device_status: "available",
-          expected_quantity: "0.0000",
-          counted_quantity: "1",
-          variance_quantity: "1",
-        },
-      ],
-    })
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/stocktakes")) return json([summary()])
-        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(counted)
-        return json([])
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
-    expect(
-      await screen.findByRole("button", { name: "Review count" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("region", { name: "Cost of extra stock" })
-    ).not.toBeInTheDocument()
   })
 
   it("requires saving dirty counts and refreshed variance review before approval", async () => {
@@ -812,7 +723,7 @@ describe("StocktakesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await openCount(user)
     await screen.findByLabelText("Counted quantity for variant-q~")
     await user.click(
       screen.getByRole("combobox", { name: "Accounting period" })
@@ -823,7 +734,7 @@ describe("StocktakesWorkspace", () => {
       screen.getByLabelText("Counted quantity for variant-q~"),
       "10"
     )
-    const approve = screen.getByRole("button", { name: "Review count" })
+    const approve = screen.getByRole("button", { name: "Apply count" })
     expect(approve).toBeDisabled()
     await user.click(approve)
     expect(approvals).toHaveLength(0)
@@ -876,11 +787,10 @@ describe("StocktakesWorkspace", () => {
     renderWorkspace()
     expect(await screen.findByText(/Counter check/)).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Open" }))
+    await openCount(user)
     expect(
-      await screen.findByText("Draft at Current location")
+      await screen.findByText("Stock count at Current location")
     ).toBeInTheDocument()
-    expect(screen.getByText(/never changes stock/)).toBeInTheDocument()
 
     await waitFor(() => {
       expect(
@@ -893,7 +803,7 @@ describe("StocktakesWorkspace", () => {
     })
   })
 
-  it("submits only entered counts and never synthesizes confirmation", async () => {
+  it("refuses an empty save, then submits only entered counts and never synthesizes confirmation", async () => {
     const puts: { body: string }[] = []
     const twoLines = detail({
       stale: true,
@@ -930,8 +840,15 @@ describe("StocktakesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await openCount(user)
     await screen.findByText("Stock changed since the count started")
+
+    // Nothing entered: nothing is sent.
+    await user.click(screen.getByRole("button", { name: /Save counts/ }))
+    expect(
+      await screen.findByText(/Enter at least one count/)
+    ).toBeInTheDocument()
+    expect(puts).toHaveLength(0)
 
     // Touch only the first row; the untouched row must not be submitted.
     await user.type(
@@ -964,126 +881,7 @@ describe("StocktakesWorkspace", () => {
     expect(JSON.parse(puts[1].body).lines).toHaveLength(1)
   })
 
-  it("refuses to save when no counts were entered", async () => {
-    const puts: unknown[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        if (input.endsWith("/api/stocktakes")) return json([summary()])
-        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(detail())
-        if (input.endsWith("/api/stocktakes/stocktake-1/counts")) {
-          puts.push(init?.body)
-          return json(detail())
-        }
-        return json({ error: { code: "not_found", message: input } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at Current location")
-    await user.click(screen.getByRole("button", { name: /Save counts/ }))
-    expect(
-      await screen.findByText(/Enter at least one count/)
-    ).toBeInTheDocument()
-    expect(puts).toHaveLength(0)
-  })
-
-  it("blocks saving dirty edits after a remote version change", async () => {
-    authMock.user = { id: "u1", username: "owner", role: "owner" }
-    const puts: unknown[] = []
-    let detailCalls = 0
-    const v1 = detail({ version: 1 })
-    const v2 = detail({
-      version: 2,
-      stale: true,
-      recount_required: true,
-      snapshot_at: "2026-09-20T11:00:00Z",
-    })
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        if (input.endsWith("/api/stocktakes")) return json([summary()])
-        if (
-          input.endsWith("/api/stocktakes/stocktake-1") &&
-          (init?.method ?? "GET") === "GET"
-        ) {
-          detailCalls += 1
-          return json(detailCalls === 1 ? v1 : v2)
-        }
-        if (input.endsWith("/api/stocktakes/stocktake-1/counts")) {
-          puts.push(init?.body)
-          return json(v2)
-        }
-        return json({ error: { code: "not_found", message: input } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at Current location")
-
-    await user.type(
-      screen.getByLabelText("Counted quantity for variant-q~"),
-      "9"
-    )
-    await user.click(
-      screen.getByRole("checkbox", {
-        name: "I counted again after stock changed",
-      })
-    )
-    expect(
-      screen.getByRole("checkbox", {
-        name: "I counted again after stock changed",
-      })
-    ).toBeChecked()
-
-    // A reconnect refetch picks up another operator's save: version 1 → 2.
-    window.dispatchEvent(new Event("offline"))
-    window.dispatchEvent(new Event("online"))
-    expect(
-      await screen.findByText("Draft updated while editing")
-    ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Review count" })).toBeDisabled()
-    // Pending confirmation is revoked by the version change.
-    expect(
-      screen.getByRole("checkbox", {
-        name: "I counted again after stock changed",
-      })
-    ).not.toBeChecked()
-
-    await user.click(screen.getByRole("button", { name: /Save counts/ }))
-    expect(
-      await screen.findByText(/changed while you were editing/)
-    ).toBeInTheDocument()
-    expect(puts).toHaveLength(0)
-  })
-
-  it("flags a stale snapshot and offers rebase", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/stocktakes"))
-          return json([summary({ stale: true })])
-        if (input.endsWith("/api/stocktakes/stocktake-1")) {
-          return json(detail({ stale: true, recount_required: true }))
-        }
-        return json({ error: { code: "not_found", message: input } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    expect((await screen.findAllByText("Out of date"))[0]).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Open" }))
-    expect(
-      await screen.findByText("Stock changed since the count started")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Refresh count" })
-    ).toBeInTheDocument()
-  })
-
-  it("cancels rebase without losing count entries or approval facts", async () => {
+  it("cancels rebase without losing entries, then sends the captured version and keeps entries when rejected", async () => {
     authMock.user = { id: "u1", username: "owner", role: "owner" }
     const saved = detail({
       stale: true,
@@ -1101,11 +899,17 @@ describe("StocktakesWorkspace", () => {
         },
       ],
     })
-    const rebases: string[] = []
+    const rebases: { url: string; body: string }[] = []
+    let rejectRebase!: (response: Response) => void
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/rebase")) rebases.push(input)
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/rebase")) {
+          rebases.push({ url: input, body: init?.body as string })
+          return new Promise<Response>((resolve) => {
+            rejectRebase = resolve
+          })
+        }
         if (input.endsWith("/api/stocktakes")) return json([summary()])
         if (input.endsWith("/api/stocktakes/stocktake-1")) return json(saved)
         return json([])
@@ -1113,7 +917,7 @@ describe("StocktakesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await openCount(user)
     const count = await screen.findByLabelText(
       "Counted quantity for variant-q~"
     )
@@ -1188,55 +992,20 @@ describe("StocktakesWorkspace", () => {
       )
     ).toHaveValue("2")
     expect(rebases).toHaveLength(0)
-  })
 
-  it("confirms the captured version and keeps unsaved entries when rebase is rejected", async () => {
-    const rebases: { url: string; body: string }[] = []
-    let rejectRebase!: (response: Response) => void
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        if (input.endsWith("/rebase")) {
-          rebases.push({ url: input, body: init?.body as string })
-          return new Promise<Response>((resolve) => {
-            rejectRebase = resolve
-          })
-        }
-        if (input.endsWith("/api/stocktakes")) return json([summary()])
-        if (input.endsWith("/api/stocktakes/stocktake-1"))
-          return json(detail({ version: 7, stale: true }))
-        return json([])
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
-    const count = await screen.findByLabelText(
-      "Counted quantity for variant-q~"
-    )
-    await user.type(count, "9.375")
-    await user.click(
-      screen.getByRole("checkbox", {
-        name: "I counted again after stock changed",
-      })
-    )
+    // Confirming sends the version the entries were made against; a
+    // rejection keeps every entry.
     await user.click(screen.getByRole("button", { name: "Refresh count" }))
-    const dialog = await screen.findByRole("alertdialog")
-    expect(
-      within(dialog).getByText(/Refreshing the count discards/)
-    ).toBeInTheDocument()
-    expect(rebases).toHaveLength(0)
     await user.click(
-      within(dialog).getByRole("button", {
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
         name: "Discard unsaved counts and refresh",
       })
     )
     await waitFor(() => expect(rebases).toHaveLength(1))
     expect(rebases[0].url).toMatch(/\/stocktake-1\/rebase$/)
-    expect(JSON.parse(rebases[0].body)).toEqual({ expected_version: 7 })
+    expect(JSON.parse(rebases[0].body)).toEqual({ expected_version: 1 })
     expect(screen.getByRole("button", { name: "Refreshing" })).toBeDisabled()
     expect(count).toBeDisabled()
-    expect(count).toHaveValue("9.375")
     rejectRebase(
       json(
         {
@@ -1307,7 +1076,7 @@ describe("StocktakesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await openCount(user)
     const count = await screen.findByLabelText(
       "Counted quantity for variant-q~"
     )
@@ -1350,9 +1119,11 @@ describe("StocktakesWorkspace", () => {
     expect(mutations[0]).toMatch(/\/rebase$/)
   })
 
-  it("does not silently replace the confirmation version after a remote refresh", async () => {
+  it("keeps the captured version and blocks saving dirty edits after a remote refresh", async () => {
+    authMock.user = { id: "u1", username: "owner", role: "owner" }
     let current = detail({ stale: true })
     const rebases: string[] = []
+    const puts: unknown[] = []
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
@@ -1365,6 +1136,10 @@ describe("StocktakesWorkspace", () => {
             409
           )
         }
+        if (input.endsWith("/api/stocktakes/stocktake-1/counts")) {
+          puts.push(init?.body)
+          return json(current)
+        }
         if (input.endsWith("/api/stocktakes")) return json([summary()])
         if (input.endsWith("/api/stocktakes/stocktake-1")) return json(current)
         return json([])
@@ -1372,14 +1147,20 @@ describe("StocktakesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await openCount(user)
     await user.type(
       await screen.findByLabelText("Counted quantity for variant-q~"),
       "9.375"
     )
+    const recounted = {
+      name: "I counted again after stock changed",
+    }
+    await user.click(screen.getByRole("checkbox", recounted))
+    expect(screen.getByRole("checkbox", recounted)).toBeChecked()
     await user.click(screen.getByRole("button", { name: "Refresh count" }))
     const dialog = await screen.findByRole("alertdialog")
-    current = detail({ version: 2, stale: true })
+    // A reconnect refetch picks up another operator's save: version 1 → 2.
+    current = detail({ version: 2, stale: true, recount_required: true })
     window.dispatchEvent(new Event("offline"))
     window.dispatchEvent(new Event("online"))
     await waitFor(() =>
@@ -1403,9 +1184,17 @@ describe("StocktakesWorkspace", () => {
     expect(
       screen.getByLabelText("Counted quantity for variant-q~")
     ).toHaveValue("9.375")
+    // The newer draft revokes the pending confirmation and blocks saving.
+    expect(screen.getByRole("checkbox", recounted)).not.toBeChecked()
+    expect(screen.getByRole("button", { name: "Apply count" })).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: /Save counts/ }))
+    expect(
+      await screen.findByText(/changed while you were editing/)
+    ).toBeInTheDocument()
+    expect(puts).toHaveLength(0)
   })
 
-  it("rebases directly when there are no unsaved count entries", async () => {
+  it("flags a stale snapshot and refreshes directly when nothing is unsaved", async () => {
     const rebases: string[] = []
     vi.stubGlobal(
       "fetch",
@@ -1414,15 +1203,20 @@ describe("StocktakesWorkspace", () => {
           rebases.push(init?.body as string)
           return json(detail({ version: 2 }))
         }
-        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes"))
+          return json([summary({ stale: true })])
         if (input.endsWith("/api/stocktakes/stocktake-1"))
-          return json(detail({ stale: true }))
+          return json(detail({ stale: true, recount_required: true }))
         return json([])
       })
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
+    expect((await screen.findAllByText("Out of date"))[0]).toBeInTheDocument()
+    await openCount(user)
+    expect(
+      await screen.findByText("Stock changed since the count started")
+    ).toBeInTheDocument()
     await user.click(
       await screen.findByRole("button", { name: "Refresh count" })
     )

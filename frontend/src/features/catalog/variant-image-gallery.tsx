@@ -5,12 +5,7 @@ import { useState } from "react"
 
 import { errorMessage } from "@/components/form-utils"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/components/ui/empty"
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { RecordPanel } from "@/components/ui/record-panel"
 import {
@@ -159,11 +154,6 @@ export function VariantImageGallery({
         <Empty className="min-h-36">
           <EmptyHeader>
             <EmptyTitle>No images yet</EmptyTitle>
-            <EmptyDescription>
-              {canWrite
-                ? "Upload an image to show this item."
-                : "No images saved for this item."}
-            </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : null}

@@ -185,7 +185,7 @@ describe("document settings model", () => {
     ).toEqual({})
   })
 
-  it("sends only changed fields, clearing blanks and uppercasing prefixes", () => {
+  it("sends only changed fields, clearing blanks and uppercasing prefixes, and shows example numbers in the server's format", () => {
     const draft = {
       ...documentSettingsDraft(settings),
       quote_validity_days: "30",
@@ -202,9 +202,8 @@ describe("document settings model", () => {
       invoice_number_prefix: "INV",
       document_paper_default: "thermal",
     })
-  })
 
-  it("shows example numbers in the server's format", () => {
+    // Example numbers follow the server's format.
     expect(exampleDocumentNumber("invoice", "inv")).toBe("INV-00000042")
     expect(exampleDocumentNumber("invoice", "")).toBe("KW-SI-00000042")
     expect(exampleDocumentNumber("quote", "QUO")).toBe("QUO-000042")
@@ -267,11 +266,24 @@ describe("DocumentSettingsSection", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
   })
 
-  it("saves the default style and paper chosen in Look", async () => {
+  it("discards every unsaved change at once, then saves the default style and paper chosen in Look", async () => {
     const calls = stubFetch(({ body }) =>
       json({ ...settings, ...body, configuration_version: 8 })
     )
     const { user } = await setup()
+    const notes = screen.getByLabelText(
+      "Default invoice notes (shown to customer)"
+    )
+    await user.clear(notes)
+    await user.type(notes, "Changed")
+    await user.type(screen.getByLabelText("Quote number start"), "X")
+    expect(screen.getByText("2 unsaved changes")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Discard" }))
+    expect(notes).toHaveValue("Thank you for your business.")
+    expect(screen.getByLabelText("Quote number start")).toHaveValue("QUO")
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
+    expect(calls).toHaveLength(0)
+
     const style = screen.getByRole("group", { name: "Default style" })
     const paper = screen.getByRole("group", { name: "Default paper" })
     await user.click(
@@ -286,24 +298,6 @@ describe("DocumentSettingsSection", () => {
       document_template_default: "simple",
       document_paper_default: "thermal",
     })
-  })
-
-  it("discards every unsaved change at once", async () => {
-    const calls = stubFetch(() => json(settings))
-    const { user } = await setup()
-    const notes = screen.getByLabelText(
-      "Default invoice notes (shown to customer)"
-    )
-    await user.clear(notes)
-    await user.type(notes, "Changed")
-    await user.type(screen.getByLabelText("Quote number start"), "X")
-    expect(screen.getByText("2 unsaved changes")).toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: "Discard" }))
-    expect(notes).toHaveValue("Thank you for your business.")
-    expect(screen.getByLabelText("Quote number start")).toHaveValue("QUO")
-    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
-    expect(calls).toHaveLength(0)
   })
 
   it("blocks invalid values with messages that mirror the server", async () => {
@@ -398,69 +392,46 @@ describe("DocumentSettingsSection", () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it("has no logo card and points to Shop profile for the logo, name and contact details", async () => {
+  it("points to Shop profile for the logo and shows the example in tabs, drawn from unsaved values", async () => {
     stubFetch(() => json(settings))
     const { router, user } = await setup(true, { ...settings, logo })
+    // No logo card here: logo, name and contact details live in Shop profile.
     expect(
       await screen.findByText(/Logo, name and contact details come from/)
     ).toBeInTheDocument()
     expect(screen.queryByLabelText("Choose an image")).toBeNull()
     expect(screen.queryByRole("button", { name: "Remove logo" })).toBeNull()
-    const link = screen.getByRole("link", { name: "Shop profile" })
-    expect(link).toHaveAttribute("href", "/settings/shop")
-    await user.click(link)
-    expect(await screen.findByText("Other settings page")).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe("/settings/shop")
-  })
+    expect(screen.getByRole("link", { name: "Shop profile" })).toHaveAttribute(
+      "href",
+      "/settings/shop"
+    )
 
-  it("puts the settings and the example in tabs on narrow screens", async () => {
-    stubFetch(() => json(settings))
-    const { user } = await setup()
     const tabs = screen.getByRole("tablist", { name: "Settings or preview" })
     const settingsTab = within(tabs).getByRole("tab", { name: "Settings" })
     expect(settingsTab).toHaveAttribute("aria-selected", "true")
     expect(screen.queryByRole("region", { name: "Example invoice" })).toBeNull()
 
-    await user.click(within(tabs).getByRole("tab", { name: "Preview" }))
-    expect(
-      await screen.findByRole("region", { name: "Example invoice" })
-    ).toBeInTheDocument()
-    expect(screen.getByText("Example")).toBeInTheDocument()
-    expect(
-      screen.getByText(/Issued documents keep the look they were issued with/)
-    ).toBeInTheDocument()
-
-    await user.click(within(tabs).getByRole("tab", { name: "Settings" }))
-    expect(screen.getByLabelText("Quote validity (days)")).toBeVisible()
-  })
-
-  it("draws the example from unsaved values", async () => {
-    stubFetch(() => json(settings))
-    const { user } = await setup()
     await user.type(screen.getByLabelText("Invoice number start"), "inv")
     const payment = screen.getByLabelText("Bank and payment details")
     await user.clear(payment)
     await user.type(payment, "IBAN QA58 DOHB 0001")
 
-    await user.click(screen.getByRole("tab", { name: "Preview" }))
+    await user.click(within(tabs).getByRole("tab", { name: "Preview" }))
     const paper = await screen.findByRole("region", {
       name: "Example invoice",
     })
+    expect(
+      screen.getByText(/Issued documents keep the look they were issued with/)
+    ).toBeInTheDocument()
     expect(within(paper).getAllByText("Khanect POS").length).toBeGreaterThan(0)
     expect(within(paper).getAllByText(/INV-00000042/).length).toBeGreaterThan(0)
     expect(within(paper).getByText(/IBAN QA58 DOHB 0001/)).toBeInTheDocument()
     expect(within(paper).queryByText(/QNB 1234/)).toBeNull()
     // Unsaved: the example changed, the save bar still offers Save.
     expect(screen.getByText("2 unsaved changes")).toBeInTheDocument()
-  })
 
-  it("switches the example between the invoice and the quote", async () => {
-    stubFetch(() => json(settings))
-    const { user } = await setup()
-    await user.click(screen.getByRole("tab", { name: "Preview" }))
-    await screen.findByRole("region", { name: "Example invoice" })
+    // The example switches between the invoice and the quote.
     const style = screen.getByRole("group", { name: "Style" })
-
     await user.click(screen.getByRole("button", { name: "Quote" }))
     const quote = await screen.findByRole("region", {
       name: "Example quote",
@@ -474,10 +445,13 @@ describe("DocumentSettingsSection", () => {
     ).toBeInTheDocument()
     for (const button of within(style).getAllByRole("button"))
       expect(button).toBeDisabled()
-
     await user.click(screen.getByRole("button", { name: "Invoice" }))
     expect(
       await screen.findByRole("region", { name: "Example invoice" })
     ).toBeInTheDocument()
+
+    await user.click(within(tabs).getByRole("tab", { name: "Settings" }))
+    expect(screen.getByLabelText("Quote validity (days)")).toBeVisible()
+    expect(router.state.location.pathname).toBe("/settings/documents")
   })
 })

@@ -283,7 +283,7 @@ function labelFitError(
 }
 
 /** One item and how many of its labels to print. */
-export type LabelPrintItem = { variantId: string; quantity: number }
+type LabelPrintItem = { variantId: string; quantity: number }
 
 type BatchLine = { variantId: string; quantity: string }
 

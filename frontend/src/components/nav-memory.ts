@@ -22,7 +22,7 @@ export type NavMemoryKind =
   | "device"
 
 export type NavMemoryEntry = {
-  /** Full app path including search, e.g. `/parties/abc?from=customer`. */
+  /** Full app path including search, e.g. `/customers?customer=abc`. */
   href: string
   label: string
   kind: NavMemoryKind
@@ -81,7 +81,22 @@ function sanitizeEntry(value: unknown): NavMemoryEntry | null {
   if (typeof href !== "string" || !href.startsWith("/")) return null
   if (typeof label !== "string" || label.trim() === "") return null
   if (typeof kind !== "string" || !KINDS.has(kind)) return null
-  return { href, label, kind: kind as NavMemoryKind }
+  return { href: currentHref(href, kind), label, kind: kind as NavMemoryKind }
+}
+
+const OLD_PARTY_HREF = /^\/parties\/([^/?#]+)(?:\?from=(customer|supplier))?$/
+
+/**
+ * Entries saved before customers and suppliers opened in their register's
+ * sheet point at the old profile page; they now open that sheet.
+ */
+function currentHref(href: string, kind: string): string {
+  const match = OLD_PARTY_HREF.exec(href)
+  if (!match || (kind !== "customer" && kind !== "supplier")) return href
+  const [, id, from] = match
+  return (from ?? kind) === "supplier"
+    ? `/suppliers?supplier=${id}`
+    : `/customers?customer=${id}`
 }
 
 function sanitizeList(value: unknown, max: number): NavMemoryEntry[] {

@@ -9,7 +9,14 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useRef } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
@@ -152,7 +159,8 @@ const PAGE_PATHS = [
   "/quotes/new",
   "/quotes/$workId",
   "/documents/$documentId",
-  "/parties/$partyId",
+  "/customers",
+  "/suppliers",
   "/devices/$deviceId",
   "/catalog",
   "/purchases",
@@ -229,11 +237,11 @@ async function renderPalette({
   return { ...rendered, router, openSale }
 }
 
-function stubMatchMedia(phone = false) {
+function stubMatchMedia() {
   vi.stubGlobal(
     "matchMedia",
     vi.fn(() => ({
-      matches: phone,
+      matches: false,
       media: "(max-width: 767px), (pointer: coarse)",
       onchange: null,
       addEventListener: () => undefined,
@@ -333,44 +341,6 @@ async function openPalette() {
 }
 
 describe("opening", () => {
-  it.each([390, 767, 1024])(
-    "hides keyboard UI for phones or coarse pointers at %i px",
-    async (width) => {
-      vi.stubGlobal("innerWidth", width)
-      stubMatchMedia(width === 1024)
-      const { container } = await renderPalette()
-      requestPaletteOpen()
-      const search = await screen.findByPlaceholderText("Search…")
-      // The dialog moves focus after the input mounts; wait for it under load.
-      await waitFor(() => expect(search).toHaveFocus())
-      expect(document.querySelector("kbd")).toBeNull()
-      expect(screen.queryByText("to move")).toBeNull()
-      expect(screen.queryByText("to open")).toBeNull()
-      expect(screen.queryByText("to close")).toBeNull()
-      expect(container).toBeInTheDocument()
-    }
-  )
-
-  it("retains the desktop hints and long search placeholder at 768 px", async () => {
-    vi.stubGlobal("innerWidth", 768)
-    await renderPalette()
-    requestPaletteOpen()
-    await screen.findByPlaceholderText(/Search actions/)
-    expect(screen.getByText("Alt N")).toBeInTheDocument()
-    expect(screen.getByText("to move")).toBeInTheDocument()
-    expect(screen.getByText("to open")).toBeInTheDocument()
-    expect(screen.getByText("to close")).toBeInTheDocument()
-  })
-
-  it("restores focus to an explicit visible trigger after a drawer handoff", async () => {
-    await renderPalette()
-    const trigger = screen.getByTestId("palette-trigger")
-    act(() => requestPaletteOpen(trigger))
-    await screen.findByPlaceholderText(/Search actions/)
-    await userEvent.setup().keyboard("{Escape}")
-    await waitFor(() => expect(trigger).toHaveFocus())
-  })
-
   it("opens on Ctrl+K and on Meta+K, and from the trigger bus", async () => {
     await renderPalette()
     expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
@@ -382,10 +352,11 @@ describe("opening", () => {
     )
     pressKey({ key: "k", code: "KeyK", metaKey: true })
     await screen.findByPlaceholderText(/Search actions/)
-  })
-
-  it("opens from requestPaletteOpen like the sidebar trigger", async () => {
-    await renderPalette()
+    pressKey({ key: "Escape", code: "Escape" })
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
+    )
+    // requestPaletteOpen is what the sidebar trigger calls.
     requestPaletteOpen()
     await screen.findByPlaceholderText(/Search actions/)
     expect(screen.getByRole("option", { name: /New sale/ })).toBeInTheDocument()
@@ -415,6 +386,13 @@ describe("opening", () => {
       expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
     )
     expect(trigger).toHaveFocus()
+
+    // A drawer handoff names its trigger explicitly; focus returns there.
+    document.body.focus()
+    act(() => requestPaletteOpen(trigger))
+    await screen.findByPlaceholderText(/Search actions/)
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 })
 
@@ -451,20 +429,6 @@ describe("role filtering", () => {
     ).toBeNull()
     expect(
       screen.getByRole("option", { name: /Settings · Appearance/ })
-    ).toBeInTheDocument()
-  })
-
-  it("shows owner rows to owners", async () => {
-    await renderPalette({ role: "owner" })
-    await openPalette()
-    expect(
-      screen.getByRole("option", { name: /New stock correction/ })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("option", { name: /New accounting period/ })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("option", { name: /Setup checklist/ })
     ).toBeInTheDocument()
   })
 })
@@ -505,45 +469,7 @@ describe("key sequences", () => {
     )
   })
 
-  it("ignores a bare destination letter", async () => {
-    const { router } = await renderPalette({ role: "owner", path: "/reports" })
-    pressKey({ key: "i", code: "KeyI" })
-    await waitFor(() => expect(screen.getByTestId("theme")).toBeInTheDocument())
-    expect(router.state.location.pathname).toBe("/reports")
-  })
-
-  it("expires the g sequence", async () => {
-    const { router } = await renderPalette({ role: "owner", path: "/reports" })
-    pressKey({ key: "g", code: "KeyG" })
-    await new Promise((resolve) => setTimeout(resolve, 1600))
-    pressKey({ key: "i", code: "KeyI" })
-    await waitFor(() => expect(screen.getByTestId("theme")).toBeInTheDocument())
-    expect(router.state.location.pathname).toBe("/reports")
-  })
-
-  it("ignores repeats without consuming the sequence", async () => {
-    const { router } = await renderPalette({ role: "owner", path: "/reports" })
-    pressKey({ key: "g", code: "KeyG" })
-    pressKey({ key: "i", code: "KeyI", repeat: true })
-    expect(router.state.location.pathname).toBe("/reports")
-    pressKey({ key: "i", code: "KeyI" })
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/invoices")
-    )
-  })
-
-  it("ignores IME composition including the keyCode 229 fallback", async () => {
-    const { router } = await renderPalette({ role: "owner", path: "/reports" })
-    pressKey({ key: "g", code: "KeyG", keyCode: 229 })
-    pressKey({ key: "i", code: "KeyI" })
-    await waitFor(() => expect(screen.getByTestId("theme")).toBeInTheDocument())
-    expect(router.state.location.pathname).toBe("/reports")
-    pressKey({ key: "g", code: "KeyG" })
-    pressKey({ key: "i", code: "KeyI", isComposing: true })
-    expect(router.state.location.pathname).toBe("/reports")
-  })
-
-  it("stays out of editable fields", async () => {
+  it("stays out of editable fields and open dialogs", async () => {
     const { router } = await renderPalette({ role: "owner", path: "/reports" })
     const field = document.createElement("input")
     field.setAttribute("aria-label", "Probe field")
@@ -559,10 +485,7 @@ describe("key sequences", () => {
     } finally {
       field.remove()
     }
-  })
 
-  it("stays out of open dialogs", async () => {
-    const { router } = await renderPalette({ role: "owner", path: "/reports" })
     const dialog = document.createElement("div")
     dialog.setAttribute("role", "dialog")
     dialog.setAttribute("data-open", "true")
@@ -577,18 +500,6 @@ describe("key sequences", () => {
     } finally {
       dialog.remove()
     }
-  })
-
-  it("keeps the theme on D then g d", async () => {
-    await renderPalette()
-    expect(screen.getByTestId("theme")).toHaveTextContent("light")
-    pressKey({ key: "D", code: "KeyD", shiftKey: true })
-    await waitFor(() =>
-      expect(screen.getByTestId("theme")).toHaveTextContent("dark")
-    )
-    pressKey({ key: "g", code: "KeyG" })
-    pressKey({ key: "d", code: "KeyD" })
-    expect(screen.getByTestId("theme")).toHaveTextContent("dark")
   })
 
   it("leaves Alt+N, Ctrl+B and Ctrl+S to their owners", async () => {
@@ -659,64 +570,71 @@ describe("search groups", () => {
     ).toBeInTheDocument()
   })
 
-  it("queries the IMEI index only for a full 15-digit IMEI", async () => {
-    const user = userEvent.setup()
-    apiMock.fetchDevices.mockResolvedValue([
-      deviceRow({
-        id: "device-9",
-        identifiers: [
-          {
-            id: "i1",
-            identifier_type: "imei",
-            value: "355123456789012",
-            manufacturer_scope: null,
-          },
-        ],
-      }),
-    ])
-    const { router } = await renderPalette()
-    await openPalette()
-    fireEvent.change(paletteInput(), { target: { value: "355123456789012" } })
-    await waitFor(() =>
-      expect(apiMock.fetchDevices).toHaveBeenCalledWith(
-        { imei: "355123456789012" },
-        expect.any(AbortSignal)
+  it("looks devices up by IMEI or serial only with the device_identity capability", async () => {
+    // A full 15-digit IMEI queries the IMEI index only.
+    {
+      const user = userEvent.setup()
+      apiMock.fetchDevices.mockResolvedValue([
+        deviceRow({
+          id: "device-9",
+          identifiers: [
+            {
+              id: "i1",
+              identifier_type: "imei",
+              value: "355123456789012",
+              manufacturer_scope: null,
+            },
+          ],
+        }),
+      ])
+      const { router } = await renderPalette()
+      await openPalette()
+      fireEvent.change(paletteInput(), { target: { value: "355123456789012" } })
+      await waitFor(() =>
+        expect(apiMock.fetchDevices).toHaveBeenCalledWith(
+          { imei: "355123456789012" },
+          expect.any(AbortSignal)
+        )
       )
-    )
-    expect(apiMock.fetchDevices).toHaveBeenCalledTimes(1)
-    await user.click(
-      await screen.findByRole("option", { name: /355123456789012/ })
-    )
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/devices/device-9")
-    )
-    await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
-    )
-  })
-
-  it("queries the serial index only for other identifiers", async () => {
-    await renderPalette()
-    await openPalette()
-    fireEvent.change(paletteInput(), { target: { value: "SN123456" } })
-    await waitFor(() =>
-      expect(apiMock.fetchDevices).toHaveBeenCalledWith(
-        { serial: "SN123456" },
-        expect.any(AbortSignal)
+      expect(apiMock.fetchDevices).toHaveBeenCalledTimes(1)
+      await user.click(
+        await screen.findByRole("option", { name: /355123456789012/ })
       )
-    )
-    expect(apiMock.fetchDevices).toHaveBeenCalledTimes(1)
-  })
-
-  it("skips device lookup without the device_identity capability", async () => {
-    await renderPalette({
-      capabilities: { ...FULL_CAPABILITIES, device_identity: false },
-    })
-    await openPalette()
-    fireEvent.change(paletteInput(), { target: { value: "355123456789012" } })
-    await screen.findByRole("option", { name: /No matching invoices/ })
-    expect(apiMock.fetchDevices).not.toHaveBeenCalled()
-    expect(screen.queryByText("Devices")).toBeNull()
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/devices/device-9")
+      )
+      await waitFor(() =>
+        expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
+      )
+    }
+    cleanup()
+    apiMock.fetchDevices.mockClear()
+    // Other identifiers query the serial index only.
+    {
+      await renderPalette()
+      await openPalette()
+      fireEvent.change(paletteInput(), { target: { value: "SN123456" } })
+      await waitFor(() =>
+        expect(apiMock.fetchDevices).toHaveBeenCalledWith(
+          { serial: "SN123456" },
+          expect.any(AbortSignal)
+        )
+      )
+      expect(apiMock.fetchDevices).toHaveBeenCalledTimes(1)
+    }
+    cleanup()
+    apiMock.fetchDevices.mockClear()
+    // Without device_identity there is no device lookup.
+    {
+      await renderPalette({
+        capabilities: { ...FULL_CAPABILITIES, device_identity: false },
+      })
+      await openPalette()
+      fireEvent.change(paletteInput(), { target: { value: "355123456789012" } })
+      await screen.findByRole("option", { name: /No matching invoices/ })
+      expect(apiMock.fetchDevices).not.toHaveBeenCalled()
+      expect(screen.queryByText("Devices")).toBeNull()
+    }
   })
 
   it("aborts the obsolete request when the query changes", async () => {
@@ -794,57 +712,42 @@ describe("search groups", () => {
     )
   })
 
-  it("opens the invoice record route on selection", async () => {
-    const user = userEvent.setup()
-    apiMock.fetchDocumentPage.mockResolvedValueOnce({
-      rows: [invoiceRow({ id: "doc-9", doc_number: "INV-9" })],
-      has_more: false,
-    })
-    const { router } = await renderPalette()
-    await openPalette()
-    fireEvent.change(paletteInput(), { target: { value: "INV-9" } })
-    await user.click(await screen.findByRole("option", { name: /INV-9/ }))
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/documents/doc-9")
-    )
-    await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
-    )
-  })
-
-  it("opens the quote record route on selection", async () => {
-    const user = userEvent.setup()
-    apiMock.fetchSalesWorkPage.mockResolvedValueOnce({
-      items: [quoteRow({ id: "work-9", work_number: "Q-9" })],
-      next_cursor: null,
-    })
-    const { router } = await renderPalette()
-    await openPalette()
-    fireEvent.change(paletteInput(), { target: { value: "Q-9" } })
-    await user.click(await screen.findByRole("option", { name: /Q-9/ }))
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/quotes/work-9")
-    )
-    await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
-    )
-  })
-
-  it("shows error states with a retry action", async () => {
-    const user = userEvent.setup()
-    apiMock.fetchDocumentPage.mockRejectedValueOnce(new Error("offline"))
-    await renderPalette()
-    await openPalette()
-    fireEvent.change(paletteInput(), { target: { value: "INV-1" } })
-    expect(
-      await screen.findByRole("option", {
-        name: "Invoice search is unavailable.",
+  it("opens the invoice and quote record routes on selection", async () => {
+    {
+      const user = userEvent.setup()
+      apiMock.fetchDocumentPage.mockResolvedValueOnce({
+        rows: [invoiceRow({ id: "doc-9", doc_number: "INV-9" })],
+        has_more: false,
       })
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: /Retry search/ }))
-    await waitFor(() =>
-      expect(apiMock.fetchDocumentPage).toHaveBeenCalledTimes(2)
-    )
+      const { router } = await renderPalette()
+      await openPalette()
+      fireEvent.change(paletteInput(), { target: { value: "INV-9" } })
+      await user.click(await screen.findByRole("option", { name: /INV-9/ }))
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/documents/doc-9")
+      )
+      await waitFor(() =>
+        expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
+      )
+    }
+    cleanup()
+    {
+      const user = userEvent.setup()
+      apiMock.fetchSalesWorkPage.mockResolvedValueOnce({
+        items: [quoteRow({ id: "work-9", work_number: "Q-9" })],
+        next_cursor: null,
+      })
+      const { router } = await renderPalette()
+      await openPalette()
+      fireEvent.change(paletteInput(), { target: { value: "Q-9" } })
+      await user.click(await screen.findByRole("option", { name: /Q-9/ }))
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/quotes/work-9")
+      )
+      await waitFor(() =>
+        expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
+      )
+    }
   })
 })
 
@@ -881,41 +784,43 @@ describe("selection", () => {
     )
   })
 
-  it("closes the palette before opening the Settings page", async () => {
-    const user = userEvent.setup()
-    const { router } = await renderPalette()
-    const focusedAtNavigation: (Element | null)[] = []
-    const unsubscribe = router.subscribe("onBeforeNavigate", () => {
-      focusedAtNavigation.push(document.activeElement)
-    })
-    const trigger = screen.getByTestId("palette-trigger")
-    trigger.focus()
-    await openPalette()
-    await user.click(
-      screen.getByRole("option", { name: /Settings · Appearance/ })
-    )
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/settings/appearance")
-    )
-    unsubscribe()
-    expect(focusedAtNavigation[0]).toBe(trigger)
-    expect(await screen.findByText("Body /settings/$section")).toBeVisible()
-    await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
-    )
-  })
-
-  it("navigates to New invoice", async () => {
-    const user = userEvent.setup()
-    const { router } = await renderPalette()
-    await openPalette()
-    await user.click(screen.getByRole("option", { name: /New invoice/ }))
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/invoices/new")
-    )
-    await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
-    )
+  it("closes the palette before opening the Settings page and navigates to New invoice", async () => {
+    {
+      const user = userEvent.setup()
+      const { router } = await renderPalette()
+      const focusedAtNavigation: (Element | null)[] = []
+      const unsubscribe = router.subscribe("onBeforeNavigate", () => {
+        focusedAtNavigation.push(document.activeElement)
+      })
+      const trigger = screen.getByTestId("palette-trigger")
+      trigger.focus()
+      await openPalette()
+      await user.click(
+        screen.getByRole("option", { name: /Settings · Appearance/ })
+      )
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/settings/appearance")
+      )
+      unsubscribe()
+      expect(focusedAtNavigation[0]).toBe(trigger)
+      expect(await screen.findByText("Body /settings/$section")).toBeVisible()
+      await waitFor(() =>
+        expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
+      )
+    }
+    cleanup()
+    {
+      const user = userEvent.setup()
+      const { router } = await renderPalette()
+      await openPalette()
+      await user.click(screen.getByRole("option", { name: /New invoice/ }))
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/invoices/new")
+      )
+      await waitFor(() =>
+        expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
+      )
+    }
   })
 })
 

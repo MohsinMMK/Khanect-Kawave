@@ -1,36 +1,29 @@
-import { RecordPanel } from "@/components/ui/record-panel"
-import { RegisterPagination } from "@/components/register-pagination"
-import {
-  WorkspaceToolbar,
-  type WorkspaceToolbarChip,
-} from "@/components/workspace-toolbar"
-import {
-  ArrowRight01Icon,
-  Download04Icon,
-  Package01Icon,
-} from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { PackageReceive01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useMemo, useRef, useState } from "react"
 
 import { AppSelect } from "@/components/app-select"
 import { DatePickerField } from "@/components/date-picker-field"
-import { MoneyText } from "@/components/money-text"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
+import { RecordsTable } from "@/components/records-table"
+import { RegisterDisplayMenu } from "@/components/register-display-menu"
+import { RegisterPagination } from "@/components/register-pagination"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
-  EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { download } from "@/features/accounting/accounting-model"
+import {
+  WorkspaceToolbar,
+  type WorkspaceToolbarChip,
+} from "@/components/workspace-toolbar"
+import { downloadCsv } from "@/lib/csv-download"
+import { RegisterEmpty } from "@/features/money/register-parts"
 import {
   fetchDevices,
   fetchInventoryLocations,
@@ -38,45 +31,29 @@ import {
   fetchStockMovementsCsv,
   fetchVariants,
 } from "@/lib/api"
-import { businessQueryKey } from "@/lib/session-runtime"
 import { useAuth } from "@/lib/auth"
+import { locationLabel } from "@/lib/location-label"
 import { keys } from "@/lib/query-keys"
-import { staffLabel } from "@/lib/staff-labels"
+import { businessQueryKey } from "@/lib/session-runtime"
 import type {
   InventoryLocation,
-  StockMovement,
   StockMovementFilters,
   Variant,
 } from "@/lib/types"
-import { cn } from "@/lib/utils"
-import { locationLabel } from "@/lib/location-label"
+import { useRegisterColumns } from "@/lib/register-state"
 
+import { movementColumns } from "./stock-movement-columns"
+import { StockMovementSheet } from "./stock-movement-details"
+import { EVENT_KINDS } from "./stock-movement-display"
 import {
-  EVENT_KINDS,
-  formatOccurredAt,
-  movementDirection,
-  movementLabel,
-  movementLocation,
-  movementQuantity,
-} from "./stock-movement-display"
-import { StockMovementDetails } from "./stock-movement-details"
+  MOVEMENT_COLUMN_IDS,
+  OPTIONAL_MOVEMENT_COLUMNS,
+  movementMatches,
+  type MovementColumn,
+  type OptionalMovementColumn,
+} from "./stock-movement-model"
 
 const emptyFilters: StockMovementFilters = {}
-const DETAIL_PANE_BREAKPOINT = 1280
-
-function subscribeDetailPane(onChange: () => void) {
-  const query = window.matchMedia(`(min-width: ${DETAIL_PANE_BREAKPOINT}px)`)
-  query.addEventListener("change", onChange)
-  return () => query.removeEventListener("change", onChange)
-}
-
-function useHasDetailPane() {
-  return useSyncExternalStore(
-    subscribeDetailPane,
-    () => window.innerWidth >= DETAIL_PANE_BREAKPOINT,
-    () => false
-  )
-}
 
 type FilterFieldsProps = {
   idPrefix: string
@@ -216,196 +193,24 @@ function FilterFields({
   )
 }
 
-function MovementRegister({
-  rows,
-  selectedId,
-  onSelect,
-  filtered,
-  onClearFilters,
-  deviceLabel,
-}: {
-  rows: StockMovement[]
-  selectedId: string | null
-  onSelect: (row: StockMovement) => void
-  filtered: boolean
-  onClearFilters: () => void
-  deviceLabel: (deviceId: string) => string
-}) {
-  if (rows.length === 0) {
-    return (
-      <Empty
-        kind={filtered ? "no-results" : "nothing-yet"}
-        className="min-h-64"
-      >
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
-          </EmptyMedia>
-          <EmptyTitle>
-            {filtered ? "No matching stock history" : "No stock history yet"}
-          </EmptyTitle>
-          <EmptyDescription>
-            {filtered
-              ? "Try another date range, location, type, item or device."
-              : "Sales, purchases, stock corrections and transfers appear here."}
-          </EmptyDescription>
-        </EmptyHeader>
-        {filtered ? (
-          <EmptyContent>
-            <Button type="button" variant="outline" onClick={onClearFilters}>
-              Clear filters
-            </Button>
-          </EmptyContent>
-        ) : null}
-      </Empty>
-    )
-  }
-
-  return (
-    <RecordPanel
-      aria-label="Stock history"
-      render={<section />}
-      className="min-w-0"
-    >
-      <div className="hidden grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_4.25rem_6rem_7.5rem] gap-2 border-b px-3 py-3 text-xs font-medium text-muted-foreground xl:grid 2xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_6rem_4.25rem_6rem_7.5rem]">
-        <span>Date (Qatar time)</span>
-        <span>Type</span>
-        <span>Item</span>
-        <span className="hidden 2xl:block">Location</span>
-        <span className="text-end">Quantity</span>
-        <span className="text-end">Value</span>
-        <span>Source</span>
-      </div>
-      <div role="list" className="divide-y divide-border/70">
-        {rows.map((row) => {
-          const selected = selectedId === row.id
-          const itemName = `${row.product_name} · ${row.variant_name}`
-          const direction = movementDirection(row)
-          return (
-            <div
-              key={row.id}
-              role="listitem"
-              className={cn(
-                "relative min-w-0 transition-colors hover:bg-muted/35",
-                selected && "bg-primary/5 hover:bg-primary/8"
-              )}
-            >
-              <div className="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto_1rem] gap-x-2 gap-y-1 px-4 py-3 xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_4.25rem_6rem_7.5rem] xl:items-center xl:gap-2 xl:px-3 2xl:grid-cols-[6rem_6.5rem_minmax(8rem,1fr)_6rem_4.25rem_6rem_7.5rem]">
-                <button
-                  type="button"
-                  className="absolute inset-0 z-10 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
-                  aria-label={`View stock history details for ${itemName} on ${formatOccurredAt(row.occurred_at)}`}
-                  aria-pressed={selected}
-                  onClick={() => onSelect(row)}
-                />
-                <p
-                  className="col-start-1 row-start-1 min-w-0 text-xs text-muted-foreground tabular-nums xl:col-auto xl:row-auto xl:text-xs"
-                  dir="ltr"
-                >
-                  {formatOccurredAt(row.occurred_at)}
-                </p>
-                <p className="col-start-1 row-start-2 min-w-0 text-sm font-medium xl:col-auto xl:row-auto xl:text-xs">
-                  <span
-                    className={cn(
-                      "me-2 inline-block size-1.5 rounded-full align-middle",
-                      direction === "in" ? "bg-success" : "bg-muted-foreground"
-                    )}
-                    aria-hidden="true"
-                  />
-                  {movementLabel(row)}
-                </p>
-                <div className="col-start-1 row-start-3 min-w-0 xl:col-auto xl:row-auto">
-                  <p
-                    className="text-sm font-medium break-words xl:text-xs"
-                    dir="auto"
-                  >
-                    {itemName}
-                  </p>
-                  <p
-                    className="mt-0.5 hidden truncate text-xs text-muted-foreground xl:block xl:text-xs"
-                    dir="auto"
-                  >
-                    {row.sku}
-                    {row.device_id ? ` · ${deviceLabel(row.device_id)}` : ""}
-                  </p>
-                </div>
-                <p
-                  className="hidden min-w-0 truncate text-xs text-muted-foreground 2xl:block"
-                  dir="auto"
-                >
-                  {movementLocation(row)}
-                </p>
-                <div className="col-start-2 row-start-1 self-start text-end xl:col-auto xl:row-auto xl:self-center">
-                  <p
-                    className={cn(
-                      "text-sm font-medium tabular-nums xl:text-xs",
-                      direction === "in" ? "text-primary" : "text-foreground"
-                    )}
-                    dir="ltr"
-                  >
-                    {movementQuantity(row)}
-                  </p>
-                  <p
-                    className="mt-0.5 text-xs text-muted-foreground tabular-nums xl:hidden"
-                    dir="ltr"
-                  >
-                    <MoneyText value={row.value_amount} />
-                  </p>
-                </div>
-                <p
-                  className="hidden text-end text-xs tabular-nums xl:block"
-                  dir="ltr"
-                >
-                  <MoneyText value={row.value_amount} />
-                </p>
-                <div className="col-span-2 col-start-1 row-start-4 min-w-0 text-xs text-muted-foreground xl:col-auto xl:col-span-1 xl:row-auto">
-                  {row.document_id ? (
-                    <Link
-                      to="/documents/$documentId"
-                      params={{ documentId: row.document_id }}
-                      className="relative z-20 inline-flex min-h-7 items-center whitespace-nowrap text-primary underline underline-offset-4 hover:text-primary/80"
-                    >
-                      {row.document_number ?? "Document"}
-                    </Link>
-                  ) : (
-                    <span>
-                      {row.document_type
-                        ? staffLabel(row.document_type)
-                        : "No document"}
-                    </span>
-                  )}
-                  <span className="ms-2 xl:hidden" dir="auto">
-                    · {movementLocation(row)}
-                  </span>
-                </div>
-                <HugeiconsIcon
-                  icon={ArrowRight01Icon}
-                  size={16}
-                  strokeWidth={1.7}
-                  className="col-start-3 row-start-2 self-center text-muted-foreground xl:hidden rtl:rotate-180"
-                  aria-hidden="true"
-                />
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    </RecordPanel>
-  )
-}
-
 export function StockMovementsWorkspace() {
   const { user } = useAuth()
-  const hasDetailPane = useHasDetailPane()
   const [draft, setDraft] = useState<StockMovementFilters>(emptyFilters)
   const [applied, setApplied] = useState<StockMovementFilters>(emptyFilters)
   const [cursor, setCursor] = useState<string | undefined>()
-  const [detailDrawerOpen, setDetailDrawerOpen] = useState(false)
   const [selectedMovementId, setSelectedMovementId] = useState<string | null>(
     null
   )
   const [exportError, setExportError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
+  const registerColumns = useRegisterColumns<
+    MovementColumn,
+    OptionalMovementColumn
+  >({
+    storageKey: "kawave.stock-movements",
+    ids: MOVEMENT_COLUMN_IDS,
+    optional: OPTIONAL_MOVEMENT_COLUMNS,
+  })
   // Staff filter by IMEI or serial number; the request still sends the
   // matching device's record (device_id). The loaded device list holds at
   // most 200 devices, so a number not found there is looked up exactly.
@@ -418,18 +223,8 @@ export function StockMovementsWorkspace() {
     draft.from_date && draft.to_date && draft.from_date > draft.to_date
   )
 
-  useEffect(() => {
-    const detailPane = window.matchMedia(
-      `(min-width: ${DETAIL_PANE_BREAKPOINT}px)`
-    )
-    const closeDetailDrawer = () => {
-      if (detailPane.matches) setDetailDrawerOpen(false)
-    }
-    detailPane.addEventListener("change", closeDetailDrawer)
-    return () => {
-      detailPane.removeEventListener("change", closeDetailDrawer)
-    }
-  }, [])
+  // The API has no text search, so the box narrows the loaded page.
+  const [searchText, setSearchText] = useState("")
 
   const locations = useQuery({
     queryKey: keys.inventoryLocations,
@@ -448,11 +243,21 @@ export function StockMovementsWorkspace() {
   })
   // Rows name the device (never its raw id); unknown ids fall back to a
   // plain serialized-device label.
-  const deviceLabel = (deviceId: string) =>
-    devices.data
-      ?.find((device) => device.id === deviceId)
-      ?.identifiers.map((identifier) => identifier.value)
-      .join(" · ") || "Device"
+  const deviceLabel = useMemo(
+    () => (deviceId: string) =>
+      devices.data
+        ?.find((device) => device.id === deviceId)
+        ?.identifiers.map((identifier) => identifier.value)
+        .join(" · ") || "Device",
+    [devices.data]
+  )
+  const columns = useMemo(() => {
+    const byId = movementColumns({
+      onOpen: (row) => setSelectedMovementId(row.id),
+      deviceLabel,
+    })
+    return registerColumns.shownIds.map((id) => byId[id])
+  }, [deviceLabel, registerColumns.shownIds])
   const requestFilters = { ...applied, cursor, limit: 50 }
   const movements = useQuery({
     queryKey: keys.stockMovements(requestFilters),
@@ -474,9 +279,15 @@ export function StockMovementsWorkspace() {
   }
 
   const rows = movements.data?.rows ?? []
-  const selectedMovement =
-    rows.find((row) => row.id === selectedMovementId) ?? rows[0] ?? null
+  const settledSearch = searchText.trim()
+  const shownRows = settledSearch
+    ? rows.filter((row) => movementMatches(row, settledSearch, deviceLabel))
+    : rows
+  const selectedMovement = selectedMovementId
+    ? rows.find((row) => row.id === selectedMovementId)
+    : undefined
   const activeFilterCount = Object.values(applied).filter(Boolean).length
+  const filtered = activeFilterCount > 0 || settledSearch !== ""
   const filterFields = {
     draft,
     dateRangeInvalid,
@@ -556,7 +367,6 @@ export function StockMovementsWorkspace() {
     setCursor(undefined)
     setApplied({ ...draft, device_id: deviceId })
     setSelectedMovementId(null)
-    setDetailDrawerOpen(false)
     setFiltersOpen(false)
   }
 
@@ -567,9 +377,9 @@ export function StockMovementsWorkspace() {
     setDeviceQuery("")
     setDeviceError(null)
     setApplied(emptyFilters)
+    setSearchText("")
     setCursor(undefined)
     setSelectedMovementId(null)
-    setDetailDrawerOpen(false)
     setFiltersOpen(false)
   }
 
@@ -582,7 +392,6 @@ export function StockMovementsWorkspace() {
     }
     setCursor(undefined)
     setSelectedMovementId(null)
-    setDetailDrawerOpen(false)
   }
 
   const appliedLocation = (locations.data ?? []).find(
@@ -658,7 +467,7 @@ export function StockMovementsWorkspace() {
     setExportError(null)
     setExporting(true)
     try {
-      download(
+      downloadCsv(
         "stock-history.csv",
         await fetchStockMovementsCsv({ ...applied, limit: 100 })
       )
@@ -677,6 +486,16 @@ export function StockMovementsWorkspace() {
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
         title="Stock history"
+        titleIcon={PackageReceive01Icon}
+        viewRow
+        search={{
+          id: "stock-history-search",
+          label: "Search stock history on this page",
+          placeholder: "Find item, code, source or device",
+          shortPlaceholder: "Search",
+          value: searchText,
+          onValueChange: setSearchText,
+        }}
         filters={{
           appliedCount: activeFilterCount,
           open: filtersOpen,
@@ -701,23 +520,22 @@ export function StockMovementsWorkspace() {
         }}
         chips={chips}
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            className="shrink-0"
-            onClick={() => void exportCsv()}
-            disabled={exporting}
-            aria-label="Export first 100 rows as CSV"
-          >
-            <HugeiconsIcon
-              icon={Download04Icon}
-              size={18}
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-            {exporting ? "Exporting" : "Export CSV"}
-          </Button>
+          <RegisterDisplayMenu<never, OptionalMovementColumn>
+            columns={OPTIONAL_MOVEMENT_COLUMNS}
+            hiddenColumns={registerColumns.hidden}
+            onToggleColumn={registerColumns.toggle}
+          />
         }
+        moreLabel="More stock history actions"
+        moreActions={[
+          {
+            label: exporting
+              ? "Exporting first 100 rows"
+              : "Export first 100 rows as CSV",
+            onSelect: () => void exportCsv(),
+            disabled: exporting,
+          },
+        ]}
       />
 
       {exportError ? (
@@ -727,73 +545,75 @@ export function StockMovementsWorkspace() {
         </Alert>
       ) : null}
 
-      <QueryGate
-        isPending={movements.isPending}
-        error={movements.error}
-        onRetry={() => void movements.refetch()}
-        isRetrying={movements.isFetching}
-        errorTitle="Could not load stock history"
+      <section
+        aria-label="Stock history"
+        className="flex min-w-0 flex-col gap-4 pt-4"
       >
-        <div
-          className={cn(
-            "grid min-w-0 items-start gap-4",
-            hasDetailPane &&
-              selectedMovement &&
-              "xl:grid-cols-[minmax(0,1fr)_19rem]"
-          )}
+        <QueryGate
+          isPending={movements.isPending}
+          error={movements.error}
+          onRetry={() => void movements.refetch()}
+          isRetrying={movements.isFetching}
+          errorTitle="Could not load stock history"
         >
-          <div className="min-w-0">
-            <MovementRegister
-              rows={rows}
-              selectedId={selectedMovement?.id ?? null}
-              onSelect={(row) => {
-                setSelectedMovementId(row.id)
-                if (!hasDetailPane) setDetailDrawerOpen(true)
-              }}
-              filtered={activeFilterCount > 0}
+          {shownRows.length === 0 ? (
+            <RegisterEmpty
+              icon={PackageReceive01Icon}
+              title={
+                filtered ? "No matching stock history" : "No stock history yet"
+              }
+              description={
+                filtered
+                  ? settledSearch && rows.length > 0
+                    ? "Nothing on this page matches. Try other words or the next page."
+                    : "Try another date range, location, type, item or device."
+                  : "Sales, purchases, stock corrections and transfers appear here."
+              }
+              filtered={filtered}
               onClearFilters={clearFilters}
-              deviceLabel={deviceLabel}
             />
-            {rows.length > 0 ? (
-              <div className="mt-3 flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                <span>
-                  {rows.length} {rows.length === 1 ? "entry" : "entries"} on
-                  this page
-                </span>
-                <RegisterPagination
-                  label="Stock history pages"
-                  canNext={Boolean(movements.data?.next_cursor)}
-                  pending={movements.isFetching}
-                  nextLabel="Next page"
-                  onNext={() => {
-                    setSelectedMovementId(null)
-                    setDetailDrawerOpen(false)
-                    setCursor(movements.data?.next_cursor ?? undefined)
-                  }}
-                />
-              </div>
-            ) : null}
-          </div>
-          {hasDetailPane ? (
-            <StockMovementDetails
-              movement={selectedMovement}
-              wide
-              open={false}
-              onClose={() => setDetailDrawerOpen(false)}
-              deviceLabel={deviceLabel}
+          ) : (
+            <RecordsTable
+              density="register"
+              dividers={false}
+              rows={shownRows}
+              columns={columns}
+              caption="Stock history"
+              emptyTitle="No stock history yet"
+              emptyDescription=""
+              onRowClick={(row) => setSelectedMovementId(row.id)}
+              selectedRowId={selectedMovement?.id}
+              columnFit
+              pinFirstColumn
+              columnMenu={registerColumns.menu}
+              footer={
+                shownRows.length === rows.length
+                  ? `${rows.length.toLocaleString("en")} ${rows.length === 1 ? "entry" : "entries"} on this page`
+                  : `${shownRows.length.toLocaleString("en")} of ${rows.length.toLocaleString("en")} entries on this page`
+              }
             />
+          )}
+          {rows.length > 0 ? (
+            <div className="flex items-center justify-end gap-3">
+              <RegisterPagination
+                label="Stock history pages"
+                canNext={Boolean(movements.data?.next_cursor)}
+                pending={movements.isFetching}
+                nextLabel="Next page"
+                onNext={() => {
+                  setSelectedMovementId(null)
+                  setCursor(movements.data?.next_cursor ?? undefined)
+                }}
+              />
+            </div>
           ) : null}
-        </div>
-      </QueryGate>
-      {!hasDetailPane ? (
-        <StockMovementDetails
-          movement={selectedMovement}
-          wide={false}
-          open={detailDrawerOpen}
-          onClose={() => setDetailDrawerOpen(false)}
-          deviceLabel={deviceLabel}
-        />
-      ) : null}
+        </QueryGate>
+      </section>
+      <StockMovementSheet
+        movement={selectedMovement}
+        onClose={() => setSelectedMovementId(null)}
+        deviceLabel={deviceLabel}
+      />
     </div>
   )
 }

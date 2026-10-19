@@ -17,7 +17,8 @@ import {
 import { QueryGate } from "@/components/query-state"
 import { SectionTitle } from "@/components/workspace-heading"
 import { RecordsTable } from "@/components/records-table"
-import { StatusBadge } from "@/components/staff-status"
+import { StatusDot } from "@/components/register-cells"
+import { staffLabel } from "@/lib/staff-labels"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -246,11 +247,19 @@ export function PeriodsPanel({
         {" "}
         <QueryGate isPending={periods.isPending} error={periods.error}>
           <RecordsTable
+            density="register"
+            dividers={false}
+            columnFit
             rows={periods.data ?? []}
             emptyTitle="No books open yet"
             emptyDescription="Open the books before saving sales."
             columns={[
-              { id: "name", header: "Name", cell: (row) => row.name },
+              {
+                id: "name",
+                header: "Name",
+                width: "identity",
+                cell: (row) => row.name,
+              },
               {
                 id: "range",
                 header: "Range",
@@ -261,7 +270,11 @@ export function PeriodsPanel({
                 id: "status",
                 header: "Status",
                 kind: "status",
-                cell: (row) => <StatusBadge value={row.status} />,
+                cell: (row) => (
+                  <StatusDot tone={row.status === "open" ? "success" : "muted"}>
+                    {staffLabel(row.status)}
+                  </StatusDot>
+                ),
               },
               {
                 id: "act",

@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router"
 import { render } from "@testing-library/react"
 
+import { NewSaleContext } from "@/features/sell/use-new-sale"
 import type { SalesWorkItem, SalesWorkSummary, Variant } from "@/lib/types"
 import { QuoteEditorPage } from "./quote-editor-page"
 import {
@@ -135,6 +136,12 @@ export function cableVariant(overrides: Partial<Variant> = {}): Variant {
   }
 }
 
+const NEW_SALE_STUB = {
+  openSale: () => undefined,
+  sellTo: () => undefined,
+  warmSale: () => undefined,
+}
+
 /** Renders the Quotes routes (list, new, record) over a memory history. */
 export function renderQuotes(path = "/quotes") {
   const queryClient = new QueryClient({
@@ -143,7 +150,10 @@ export function renderQuotes(path = "/quotes") {
   const rootRoute = createRootRoute({
     component: () => (
       <QueryClientProvider client={queryClient}>
-        <Outlet />
+        {/* More on the register offers New sale; the till is not under test. */}
+        <NewSaleContext.Provider value={NEW_SALE_STUB}>
+          <Outlet />
+        </NewSaleContext.Provider>
       </QueryClientProvider>
     ),
   })

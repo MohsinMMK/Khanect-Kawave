@@ -1,10 +1,10 @@
-import { useLayoutEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react"
+import { Coins01Icon } from "@hugeicons/core-free-icons"
 
-import { PeriodField } from "@/components/period-field"
 import { MoneyText } from "@/components/money-text"
+import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { StepContinue, StepFlow, StepPanel } from "@/components/step-flow"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Collapsible,
@@ -19,13 +19,12 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Spinner } from "@/components/ui/spinner"
 import { formatQar } from "@/lib/money"
 import type { DailyReconciliation } from "@/lib/types"
 
 import {
   differenceKind,
-  plainAvailability,
+  noteCountsInvalid,
   TILL_NOTE_VALUES,
   totalsByMethod,
 } from "./cash-shift"
@@ -39,6 +38,7 @@ export function CashShiftSuccess({
   nextLabel,
   onNext,
   onPrint,
+  printOnShow = false,
 }: {
   title: string
   description: string
@@ -47,9 +47,17 @@ export function CashShiftSuccess({
   nextLabel: string
   onNext: () => void
   onPrint?: () => void
+  /** Close and print: print the close summary once it is on screen. */
+  printOnShow?: boolean
 }) {
   const closed = outcome === "closed" && tillClose
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const printed = useRef(false)
+  useEffect(() => {
+    if (!printOnShow || !closed || printed.current) return
+    printed.current = true
+    onPrint?.()
+  }, [printOnShow, closed, onPrint])
   // The Open or Close button that had focus is gone. Move focus here so
   // keyboard users hear the result and can tab to the next action.
   useLayoutEffect(() => {
@@ -92,117 +100,59 @@ export function CashShiftSuccess({
   )
 }
 
-export function CloseTillFlow({
+/**
+ * Closing the till on one page: the count (with the optional note and coin
+ * count), then what should be there and the difference, then the date rows
+ * the caller passes in. The sheet's footer holds the one Close action.
+ */
+export function CloseTillBody({
   counted,
   onCountedChange,
   noteCounts,
   onNoteCountsChange,
-  closePeriod,
-  onClosePeriodChange,
-  closeStep,
-  onCloseStepChange,
-  closePeriodName,
   reconciliation,
   expectedCash,
   countedCash,
   difference,
   countedValid,
-  reviewReady,
   reviewHint,
-  canClose,
-  closePending,
-  lifecycleLocked,
-  lifecycleError,
+  locked,
   showExpectedRetry,
-  onClose,
   onRetryExpected,
+  children,
 }: {
   counted: string
   onCountedChange: (value: string) => void
   noteCounts: Record<string, string>
   onNoteCountsChange: (counts: Record<string, string>) => void
-  closePeriod: string
-  onClosePeriodChange: (period: string) => void
-  closeStep: number
-  onCloseStepChange: (step: number) => void
-  closePeriodName?: string
   reconciliation?: DailyReconciliation
   expectedCash?: string
   countedCash: string | null
   difference: string | null
   countedValid: boolean
-  reviewReady: boolean
   reviewHint?: string
-  canClose: boolean
-  closePending: boolean
-  lifecycleLocked: boolean
-  lifecycleError: string | null
+  locked: boolean
   showExpectedRetry: boolean
-  onClose: () => void
   onRetryExpected: () => void
+  /** The date and accounting period rows. */
+  children?: ReactNode
 }) {
-  const locked = lifecycleLocked || closePending
-  const noteInvalid = Object.entries(noteCounts).some(([value, count]) => {
-    if (!TILL_NOTE_VALUES.includes(value as (typeof TILL_NOTE_VALUES)[number]))
-      return false
-    const trimmed = count.trim()
-    return trimmed.length > 0 && !/^\d{1,6}$/.test(trimmed)
-  })
+  const noteInvalid = noteCountsInvalid(noteCounts)
   const methodTotals = reconciliation
     ? totalsByMethod(reconciliation.sources)
     : []
+  const countedError = !countedValid && counted.trim()
 
   return (
-    <StepFlow
-      steps={[
-        {
-          title: "Count cash",
-          description: "Count the cash in the drawer.",
-          // A frozen close stays on Close and print if the till list drops it.
-          valid: locked || (countedValid && !noteInvalid),
-          hint: noteInvalid
-            ? "Enter a whole number of notes or coins."
-            : "Enter the counted cash in QAR. Zero is allowed.",
-          inlineNavigation: true,
-        },
-        {
-          title: "Check the difference",
-          description: "Compare the count with what should be in the drawer.",
-          valid: locked || reviewReady,
-          hint: reviewHint,
-          inlineNavigation: true,
-        },
-        {
-          title: "Close and print",
-          description: "Save the count and close the till.",
-          valid: true,
-        },
-      ]}
-      pending={locked}
-      step={closeStep}
-      onStepChange={onCloseStepChange}
-      finalAction={
-        <Button
-          type="button"
-          disabled={closePending || (!lifecycleLocked && !canClose)}
-          onClick={onClose}
+    <>
+      <RecordFieldSection title="Count">
+        <RecordFieldRow
+          icon={Coins01Icon}
+          label="Counted cash"
+          htmlFor="counted"
+          labelWidth="wide"
+          invalid={Boolean(countedError)}
         >
-          {closePending ? (
-            <>
-              <Spinner data-icon="inline-start" />
-              Closing…
-            </>
-          ) : (
-            "Close and print"
-          )}
-        </Button>
-      }
-    >
-      <StepPanel step={0}>
-        <Field
-          data-invalid={!countedValid && counted.trim() ? true : undefined}
-        >
-          <FieldLabel htmlFor="counted">Counted cash</FieldLabel>
           <Input
             id="counted"
             value={counted}
@@ -210,15 +160,16 @@ export function CloseTillFlow({
             onChange={(event) => onCountedChange(event.target.value)}
             inputMode="decimal"
             autoComplete="off"
-            aria-describedby="counted-hint"
+            placeholder="0.00"
+            aria-invalid={Boolean(countedError)}
+            aria-describedby={countedError ? "counted-error" : undefined}
           />
-          <FieldDescription id="counted-hint">
-            Amount in QAR. Zero is allowed.
-          </FieldDescription>
-          {!countedValid && counted.trim() ? (
-            <FieldError>Enter the counted cash in QAR, 0 or more.</FieldError>
+          {countedError ? (
+            <FieldError id="counted-error">
+              Enter the counted cash in QAR, 0 or more.
+            </FieldError>
           ) : null}
-        </Field>
+        </RecordFieldRow>
         <Collapsible variant="guide-stage">
           <CollapsibleTrigger variant="guide-stage">
             Count notes and coins
@@ -254,143 +205,49 @@ export function CloseTillFlow({
             ) : null}
           </CollapsibleContent>
         </Collapsible>
-        <StepContinue>Continue</StepContinue>
-      </StepPanel>
-      <StepPanel step={1}>
-        {expectedCash && countedCash && difference ? (
-          <TillDifference
-            expected={expectedCash}
-            counted={countedCash}
-            difference={difference}
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {reviewHint ?? "The expected cash is not available yet."}
-          </p>
-        )}
-        {reconciliation ? (
-          <>
+      </RecordFieldSection>
+      <RecordFieldSection title="Difference">
+        <div className="flex flex-col gap-4">
+          {expectedCash && countedCash && difference ? (
+            <TillDifference
+              expected={expectedCash}
+              counted={countedCash}
+              difference={difference}
+            />
+          ) : countedValid && reviewHint ? (
+            <p className="text-sm text-muted-foreground">{reviewHint}</p>
+          ) : null}
+          {!reconciliation && showExpectedRetry ? (
+            <div>
+              <Button type="button" variant="outline" onClick={onRetryExpected}>
+                Retry
+              </Button>
+            </div>
+          ) : null}
+          {methodTotals.length > 0 ? (
             <section
-              aria-label="Cash in this till"
-              className="flex flex-col gap-3"
+              aria-label="By payment method"
+              className="flex flex-col gap-2"
             >
-              <h3 className="text-sm font-medium">Cash in this till</h3>
-              <dl className="grid gap-3 sm:grid-cols-2">
-                {(
-                  [
-                    ["Starting cash", reconciliation.opening_cash],
-                    ["Cash put in", reconciliation.cash_movements_in],
-                    ["Cash taken out", reconciliation.cash_movements_out],
-                    ["Cash received", reconciliation.cash_settlements_in],
-                    ["Cash paid out", reconciliation.cash_settlements_out],
-                  ] as const
-                ).map(([label, value]) => (
-                  <div key={label}>
-                    <dt className="text-xs text-muted-foreground">{label}</dt>
-                    <dd className="mt-1">
-                      <MoneyText value={value} />
-                    </dd>
-                  </div>
+              <h3 className="text-sm font-medium">By payment method</h3>
+              <ul className="flex flex-col gap-2 text-sm">
+                {methodTotals.map((row) => (
+                  <li key={row.label}>
+                    {row.label}
+                    {row.shopWide ? " (shop-wide)" : ""}
+                    {" · In "}
+                    <MoneyText value={row.cashIn} />
+                    {" · Out "}
+                    <MoneyText value={row.cashOut} />
+                  </li>
                 ))}
-              </dl>
+              </ul>
             </section>
-            {methodTotals.length > 0 ? (
-              <section
-                aria-label="By payment method"
-                className="flex flex-col gap-2"
-              >
-                <h3 className="text-sm font-medium">By payment method</h3>
-                <ul className="flex flex-col gap-2 text-sm">
-                  {methodTotals.map((row) => (
-                    <li key={row.label}>
-                      {row.label}
-                      {row.shopWide ? " (shop-wide)" : ""}
-                      {" · In "}
-                      <MoneyText value={row.cashIn} />
-                      {" · Out "}
-                      <MoneyText value={row.cashOut} />
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-            <section
-              aria-label="Shop-wide card totals"
-              className="flex flex-col gap-3"
-            >
-              <h3 className="text-sm font-medium">
-                Card totals for the whole shop
-              </h3>
-              <p className="text-sm text-muted-foreground">
-                Shop-wide, not cash counted in this till.
-              </p>
-              <dl className="grid gap-3 sm:grid-cols-3">
-                {(
-                  [
-                    ["Collected", reconciliation.card_collected],
-                    ["Paid out", reconciliation.card_settled],
-                    ["Waiting for the bank", reconciliation.card_outstanding],
-                  ] as const
-                ).map(([label, amount]) => (
-                  <div key={label}>
-                    <dt className="text-xs text-muted-foreground">{label}</dt>
-                    <dd className="mt-1">
-                      {amount.amount ? (
-                        <MoneyText value={amount.amount} />
-                      ) : (
-                        plainAvailability(amount.status)
-                      )}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          </>
-        ) : showExpectedRetry ? (
-          <Button type="button" variant="outline" onClick={onRetryExpected}>
-            Retry
-          </Button>
-        ) : null}
-        <fieldset disabled={locked}>
-          <PeriodField
-            id="close-period"
-            value={closePeriod}
-            onChange={onClosePeriodChange}
-          />
-        </fieldset>
-        <StepContinue>Continue</StepContinue>
-      </StepPanel>
-      <StepPanel step={2}>
-        {expectedCash && countedCash && difference ? (
-          <TillDifference
-            expected={expectedCash}
-            counted={countedCash}
-            difference={difference}
-          />
-        ) : null}
-        <p className="text-sm">
-          Accounting period: {closePeriodName ?? "Choose a period"}
-        </p>
-        <p className="text-sm text-muted-foreground">
-          Closing saves this count. You can print the summary after it is saved.
-        </p>
-        {lifecycleError ? (
-          <Alert variant="destructive">
-            <AlertTitle>
-              {lifecycleLocked
-                ? "We couldn’t confirm the till action"
-                : "Till action not done"}
-            </AlertTitle>
-            <AlertDescription>
-              {lifecycleError}
-              {lifecycleLocked
-                ? " Try again — it won’t be saved twice."
-                : " Go back, check the details, then try again."}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-      </StepPanel>
-    </StepFlow>
+          ) : null}
+        </div>
+      </RecordFieldSection>
+      {children}
+    </>
   )
 }
 

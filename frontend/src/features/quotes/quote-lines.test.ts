@@ -79,15 +79,13 @@ function work(lines: SalesWorkLine[], partyId: string | null = null) {
 }
 
 describe("labels", () => {
-  it("names kinds and detail statuses", () => {
+  it("names kinds, detail statuses and devices", () => {
     expect(kindLabel("held_cart")).toBe("Held sale")
     expect(kindLabel("quotation")).toBe("Quote")
     expect(kindLabel("sales_order")).toBe("Sales order")
     expect(statusLabel("partially_fulfilled")).toBe("Partly invoiced")
     expect(statusLabel("draft")).toBe("Draft")
-  })
-
-  it("labels a device with its variant and first identifier", () => {
+    // A device shows its variant and first identifier.
     const device = {
       id: "abcdef123456",
       variant_id: "variant-1",
@@ -103,16 +101,13 @@ describe("labels", () => {
 })
 
 describe("draft lines", () => {
-  it("starts with a blank stock line", () => {
+  it("starts blank and round-trips saved lines without the client key", () => {
     expect(blankLine()).toMatchObject({
       kind: "accessory",
       variant_id: "",
       quantity: "1",
       unit_price: "",
     })
-  })
-
-  it("round-trips saved lines without the client key", () => {
     const lines = draftLinesFromWork(
       work([workLine({ transaction_quantity: "2", pack_version_id: "pack" })])
     )

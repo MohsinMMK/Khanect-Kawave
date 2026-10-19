@@ -115,33 +115,6 @@ beforeEach(() => {
   sessionRuntime.adopt(sessionUser, true)
 })
 describe("managed Shop profile", () => {
-  it("shows the profile groups and leaves document style and paper to Invoices & quotes", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => json(configuration))
-    )
-    setup()
-    expect(
-      await screen.findByRole("group", { name: "Logo and name" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("heading", { name: "Shop profile", level: 1 })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("group", { name: "Contact details" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("group", { name: "How it looks on documents" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("region", { name: "Example invoice" })
-    ).toBeInTheDocument()
-    expect(screen.queryByLabelText("Default style")).toBeNull()
-    expect(screen.queryByLabelText("Default paper")).toBeNull()
-    expect(
-      screen.queryByRole("button", { name: "Invoices & quotes" })
-    ).toBeNull()
-  })
   it("does not request configuration without the admin capability", async () => {
     const fetch = vi.fn()
     vi.stubGlobal("fetch", fetch)
@@ -323,10 +296,35 @@ describe("managed Shop profile save bar", () => {
     return { bodies, user: userEvent.setup() }
   }
 
-  it("saves the name and contact details together in one command", async () => {
+  it("shows the profile groups, rejects over-long names and saves the name and contact details together in one command", async () => {
     const { bodies, user } = setupCards()
     const name = await screen.findByLabelText("Shop name")
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
+    expect(
+      screen.getByRole("group", { name: "Contact details" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("group", { name: "How it looks on documents" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("region", { name: "Example invoice" })
+    ).toBeInTheDocument()
+    // Document style and paper live in Invoices & quotes.
+    expect(screen.queryByLabelText("Default style")).toBeNull()
+    expect(screen.queryByLabelText("Default paper")).toBeNull()
+
+    // 41 Arabic presentation letters encode as 123 UTF-8 bytes.
+    await user.clear(name)
+    await user.type(name, "ﻡ".repeat(41))
+    expect(
+      screen.getByText(
+        "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
+      )
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    expect(name).toHaveFocus()
+    expect(bodies).toHaveLength(0)
+    expect(sessionReads()).toBe(0)
 
     await user.clear(name)
     await user.type(name, "New business name")
@@ -360,23 +358,6 @@ describe("managed Shop profile save bar", () => {
       "business_email",
     ])
     expect(bodies[1]?.idempotency_key).not.toBe(bodies[0]?.idempotency_key)
-  })
-
-  it("rejects business names longer than 120 bytes before sending", async () => {
-    const { bodies, user } = setupCards()
-    const name = await screen.findByLabelText("Shop name")
-    // 41 Arabic presentation letters encode as 123 UTF-8 bytes.
-    await user.clear(name)
-    await user.type(name, "ﻡ".repeat(41))
-    expect(
-      screen.getByText(
-        "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
-      )
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Save" }))
-    expect(name).toHaveFocus()
-    expect(bodies).toHaveLength(0)
-    expect(sessionReads()).toBe(0)
   })
 
   it("keeps an uncertain command for retry until it is discarded", async () => {

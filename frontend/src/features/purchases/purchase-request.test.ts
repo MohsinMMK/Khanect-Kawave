@@ -31,7 +31,7 @@ const BUYBACK_BASE =
   '{"transaction_date":"2026-10-09","idempotency_key":"po-buyback-7","period_id":"period-9","party_id":"party-9","source":"individual","devices":[{"variant_id":"variant-1","condition":"new","unit_cost":"120.00","identifiers":[{"identifier_type":"imei","value":"490154203237518"}]}],"accessories":[],"settlements":[{"method":"on_account","amount":"120.00"}]}'
 
 describe("buildPurchaseRequest", () => {
-  it("builds a body byte-identical to the captured base", () => {
+  it("builds bodies byte-identical to the captured supplier and buyback bases", () => {
     const input = {
       dateInput: { transaction_date: "2026-10-09" },
       idempotencyKey: "po-abc-123",
@@ -47,10 +47,9 @@ describe("buildPurchaseRequest", () => {
       },
     }
     expect(JSON.stringify(buildPurchaseRequest(input))).toBe(SUPPLIER_BASE)
-  })
 
-  it("keeps key order stable for an individual buyback with on-account tender", () => {
-    const input = {
+    // Key order stays stable for an individual buyback on account.
+    const buybackInput = {
       dateInput: { transaction_date: "2026-10-09" },
       idempotencyKey: "po-buyback-7",
       periodId: "period-9",
@@ -60,6 +59,8 @@ describe("buildPurchaseRequest", () => {
       accessories: [] as AccessoryIntake[],
       settlement: { ...EMPTY_SETTLEMENT, on_account: "120.00" },
     }
-    expect(JSON.stringify(buildPurchaseRequest(input))).toBe(BUYBACK_BASE)
+    expect(JSON.stringify(buildPurchaseRequest(buybackInput))).toBe(
+      BUYBACK_BASE
+    )
   })
 })

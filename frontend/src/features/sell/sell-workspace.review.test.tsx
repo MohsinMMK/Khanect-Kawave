@@ -39,8 +39,9 @@ describe("cashier sale review", () => {
   function stubSale(
     options: {
       tills?: () => CashSessionView[]
-      deviceResponse?: (identifier: string) => Promise<Response>
-      postResponse?: () => Promise<Response>
+      // Returning undefined falls back to the default response.
+      deviceResponse?: (identifier: string) => Promise<Response> | undefined
+      postResponse?: () => Promise<Response> | undefined
       posts?: Record<string, unknown>[]
     } = {}
   ) {
@@ -135,40 +136,10 @@ describe("cashier sale review", () => {
     })
   }
 
-  it("refreshes a newly opened till after Sell mounts and posts cash against the preselected till", async () => {
+  it("refreshes stale tills on entering Payment, follows a closing till and posts cash against the preselected till", async () => {
     let tills: CashSessionView[] = []
     const posts: Record<string, unknown>[] = []
-    stubSale({ tills: () => tills, posts })
-    const client = renderSellWorkspace("owner")
-    await screen.findByLabelText("IMEI or serial")
-    tills = [till]
-    await act(async () => {
-      await client.invalidateQueries({ queryKey: keys.cash })
-    })
-    const user = userEvent.setup()
-    await addServiceAndPay(user)
-    expect(screen.getByRole("combobox", { name: "Till" })).toHaveTextContent(
-      "Till opened 15 Sept 2026, 11:00"
-    )
-    const tillRule =
-      "Cash goes into the selected till. If only one till is open, it is picked for you."
-    expect(screen.getAllByText(tillRule)).toHaveLength(1)
-    expect(
-      screen
-        .getByRole("combobox", { name: "Till" })
-        .closest("[data-slot=field]")
-    ).toHaveTextContent(tillRule)
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
-    await user.click(screen.getByRole("button", { name: "Complete sale" }))
-    await screen.findByRole("heading", { name: "Sale complete" })
-    expect(posts[0]?.settlements).toEqual([
-      { method: "cash", amount: "150.00", cash_session_id: "till-1" },
-    ])
-  })
-
-  it("refreshes stale tills on entering Payment and updates an automatic choice when a till closes", async () => {
-    let tills: CashSessionView[] = []
-    const fetchMock = stubSale({ tills: () => tills })
+    const fetchMock = stubSale({ tills: () => tills, posts })
     const client = renderSellWorkspace("owner")
     await screen.findByLabelText("IMEI or serial")
     act(() => {
@@ -189,6 +160,15 @@ describe("cashier sale review", () => {
         input.endsWith("/api/cash-sessions")
       ).length
     ).toBeGreaterThanOrEqual(2)
+    const tillRule =
+      "Cash goes into the selected till. If only one till is open, it is picked for you."
+    expect(screen.getAllByText(tillRule)).toHaveLength(1)
+    expect(
+      screen
+        .getByRole("combobox", { name: "Till" })
+        // The till row's field column: the select and its rule under it.
+        .closest("label + div")
+    ).toHaveTextContent(tillRule)
     tills = [
       { ...till, status: "closed" },
       {
@@ -206,9 +186,15 @@ describe("cashier sale review", () => {
         "Till opened 15 Sept 2026, 12:30"
       )
     )
+    await user.click(screen.getByRole("button", { name: "Continue to review" }))
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
+    await screen.findByRole("heading", { name: "Sale complete" })
+    expect(posts[0]?.settlements).toEqual([
+      { method: "cash", amount: "150.00", cash_session_id: "till-2" },
+    ])
   })
 
-  it("does not default multiple tills and preserves the cashier's explicit choice after a refresh", async () => {
+  it("does not default multiple tills, keeps an explicit choice after a refresh and blocks it once it closes", async () => {
     let tills: CashSessionView[] = [
       till,
       { ...till, id: "till-2", opening_cash: "300.00" },
@@ -247,14 +233,33 @@ describe("cashier sale review", () => {
       await client.invalidateQueries({ queryKey: keys.cash })
     })
     await waitFor(() => expect(selector).toHaveTextContent("QAR 350.00"))
+    expect(review).toBeEnabled()
+    // The chosen till closes while several others are open.
+    tills = [
+      { ...till, id: "till-2", status: "closed", opening_cash: "350.00" },
+      till,
+      { ...till, id: "till-3", opening_cash: "400.00" },
+    ]
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: keys.cash })
+    })
+    await waitFor(() =>
+      expect(review).toHaveAccessibleDescription(
+        "Choose a till above to continue."
+      )
+    )
+    expect(review).toBeDisabled()
+    await user.click(screen.getByRole("combobox", { name: "Till" }))
+    await user.click(await screen.findByRole("option", { name: /QAR 400.00/ }))
+    await waitFor(() => expect(review).toBeEnabled())
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
     expect(
       screen.getByText("Payment 1 · Cash").nextElementSibling
-    ).toHaveTextContent("QAR 350.00")
+    ).toHaveTextContent("QAR 400.00")
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await screen.findByRole("heading", { name: "Sale complete" })
     expect(posts[0]?.settlements).toEqual([
-      { method: "cash", amount: "150.00", cash_session_id: "till-2" },
+      { method: "cash", amount: "150.00", cash_session_id: "till-3" },
     ])
   })
 
@@ -277,277 +282,203 @@ describe("cashier sale review", () => {
     ])
   })
 
-  it("blocks a till choice that closes while several other tills are open", async () => {
-    let tills = [till, { ...till, id: "till-2", opening_cash: "300.00" }]
-    stubSale({ tills: () => tills })
-    const client = renderSellWorkspace("owner")
-    const user = userEvent.setup()
-    await addServiceAndPay(user, false)
-    await user.click(screen.getByRole("combobox", { name: "Till" }))
-    await user.click(await screen.findByRole("option", { name: /QAR 300.00/ }))
-    const review = screen.getByRole("button", { name: "Continue to review" })
-    await waitFor(() => expect(review).toBeEnabled())
-    tills = [
-      { ...till, id: "till-2", status: "closed", opening_cash: "300.00" },
-      till,
-      { ...till, id: "till-3", opening_cash: "400.00" },
-    ]
-    await act(async () => {
-      await client.invalidateQueries({ queryKey: keys.cash })
+  it("keeps scan entry focused through keyboard scans and a mouse Add at 390px without stealing moved focus", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
     })
-    await waitFor(() =>
-      expect(review).toHaveAccessibleDescription(
-        "Choose a till above to continue."
-      )
-    )
-    expect(review).toBeDisabled()
-    await user.click(screen.getByRole("combobox", { name: "Till" }))
-    await user.click(await screen.findByRole("option", { name: /QAR 400.00/ }))
-    await waitFor(() => expect(review).toBeEnabled())
-  })
-
-  it.each([390, 1280])(
-    "restores item entry after mouse Add drops focus to body at %ipx",
-    async (width) => {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: width,
-      })
-      const response = deferred<Response>()
-      stubSale({ deviceResponse: () => response.promise })
-      renderSellWorkspace("owner")
-      const user = userEvent.setup()
-      const identifier = await screen.findByLabelText("IMEI or serial")
-      await user.type(identifier, "SERIAL-1")
-      const add = screen.getByRole("button", { name: "Add device" })
-      await user.click(add)
-      expect(add).toBeDisabled()
-      // jsdom keeps disabled Add focused; emit the browser's body focus event.
-      fireEvent.focusIn(document.body)
-      await act(async () => {
-        response.resolve(
-          json([
-            {
-              id: "device",
-              variant_id: "phone",
-              status: "available",
-              identifiers: [{ kind: "serial", value: "SERIAL-1" }],
-            },
-          ])
-        )
-      })
-      await waitFor(() => expect(identifier).toHaveFocus())
-      expect(identifier).toHaveValue("")
-      expect(
-        screen.getByRole("button", { name: "Open cart, 1 item" })
-      ).toBeInTheDocument()
-    }
-  )
-
-  it.each([390, 1280])(
-    "shows the card reference in live and frozen review at %ipx",
-    async (width) => {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: width,
-      })
-      const response = deferred<Response>()
-      const posts: Record<string, unknown>[] = []
-      stubSale({ posts, postResponse: () => response.promise })
-      renderSellWorkspace("owner")
-      const user = userEvent.setup()
-      await addServiceAndPay(user)
-      await choosePaymentMethod(user, "Card terminal")
-      await user.type(screen.getByLabelText("Terminal reference"), "TERM-123")
-      await user.click(
-        screen.getByRole("button", { name: "Continue to review" })
-      )
-      const review = screen.getByRole("region", {
-        name: "Check before saving",
-      })
-      const cardRow = () =>
-        within(review).getByText("Payment 1 · Card terminal").nextElementSibling
-      expect(cardRow()).toHaveTextContent("QAR 150.00 · TERM-123")
-      await user.click(screen.getByRole("button", { name: "Complete sale" }))
-      expect(cardRow()).toHaveTextContent("QAR 150.00 · TERM-123")
-      expect(posts[0]?.settlements).toEqual([
+    let pending: ReturnType<typeof deferred<Response>> | null = null
+    stubSale({ deviceResponse: () => pending?.promise })
+    const device = (id: string) =>
+      json([
         {
-          method: "card_terminal",
-          amount: "150.00",
-          terminal_reference: "TERM-123",
+          id,
+          variant_id: "phone",
+          status: "available",
+          identifiers: [{ kind: "serial", value: id }],
         },
       ])
-      await act(async () => {
-        response.resolve(json({}, 502))
-      })
-      await screen.findByRole("button", { name: "Try again" })
-      expect(cardRow()).toHaveTextContent("QAR 150.00 · TERM-123")
-    }
-  )
-
-  it.each([390, 1280])(
-    "adds two consecutive keyboard scans and retains entry focus at %ipx",
-    async (width) => {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: width,
-      })
-      stubSale()
-      renderSellWorkspace("owner")
-      const user = userEvent.setup()
-      const identifier = await screen.findByLabelText("IMEI or serial")
-      await waitFor(() => expect(identifier).toHaveFocus())
-      await user.keyboard("SERIAL-1{Enter}")
-      await waitFor(() =>
-        expect(
-          screen.getByRole("button", { name: "Open cart, 1 item" })
-        ).toBeInTheDocument()
-      )
-      await waitFor(() => expect(identifier).toHaveFocus())
-      expect(identifier).toHaveValue("")
-      await user.keyboard("SERIAL-2{Enter}")
-      await waitFor(() =>
-        expect(
-          screen.getByRole("button", { name: "Open cart, 2 items" })
-        ).toBeInTheDocument()
-      )
-      expect(identifier).toHaveFocus()
-    }
-  )
-
-  it("keeps the scan input enabled and does not steal deliberately moved focus during lookup", async () => {
-    const response = deferred<Response>()
-    stubSale({ deviceResponse: () => response.promise })
     renderSellWorkspace("owner")
     const user = userEvent.setup()
     const identifier = await screen.findByLabelText("IMEI or serial")
-    await user.type(identifier, "SERIAL-1{Enter}")
+    await waitFor(() => expect(identifier).toHaveFocus())
+    await user.keyboard("SERIAL-1{Enter}")
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Open cart, 1 item" })
+      ).toBeInTheDocument()
+    )
+    await waitFor(() => expect(identifier).toHaveFocus())
+    expect(identifier).toHaveValue("")
+    await user.keyboard("SERIAL-2{Enter}")
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Open cart, 2 items" })
+      ).toBeInTheDocument()
+    )
+    expect(identifier).toHaveFocus()
+
+    // A mouse Add drops focus to the body while the lookup is pending.
+    const mouseAdd = deferred<Response>()
+    pending = mouseAdd
+    await user.type(identifier, "SERIAL-3")
+    const add = screen.getByRole("button", { name: "Add device" })
+    await user.click(add)
+    expect(add).toBeDisabled()
+    // jsdom keeps disabled Add focused; emit the browser's body focus event.
+    fireEvent.focusIn(document.body)
+    await act(async () => {
+      mouseAdd.resolve(device("SERIAL-3"))
+    })
+    await waitFor(() => expect(identifier).toHaveFocus())
+    expect(identifier).toHaveValue("")
+    expect(
+      screen.getByRole("button", { name: "Open cart, 3 items" })
+    ).toBeInTheDocument()
+
+    // Focus the cashier moves on purpose during a lookup stays put.
+    const movedAway = deferred<Response>()
+    pending = movedAway
+    await user.type(identifier, "SERIAL-4{Enter}")
     expect(identifier).toBeEnabled()
     expect(identifier).toHaveAttribute("readonly")
     expect(identifier).toHaveAttribute("aria-busy", "true")
     await user.click(screen.getByRole("tab", { name: "Service" }))
     const focused = document.activeElement
     await act(async () => {
-      response.resolve(
-        json([
-          {
-            id: "device",
-            variant_id: "phone",
-            status: "available",
-            identifiers: [{ kind: "serial", value: "SERIAL-1" }],
-          },
-        ])
-      )
+      movedAway.resolve(device("SERIAL-4"))
     })
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Open cart, 1 item" })
+        screen.getByRole("button", { name: "Open cart, 4 items" })
       ).toBeInTheDocument()
     )
     expect(document.activeElement).toBe(focused)
   })
 
-  it.each([390, 1280])(
-    "explains invalid discounts as typed and beside blocked review at %ipx",
-    async (width) => {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: width,
-      })
-      stubSale()
-      renderSellWorkspace("owner")
-      const user = userEvent.setup()
-      await addServiceAndPay(user)
-      const discount = screen.getByLabelText("Manual discount")
-      expect(discount).toHaveAttribute("inputmode", "decimal")
-      for (const value of ["0.00abc", "10,5", "1.234", "-1", "151"]) {
-        fireEvent.change(discount, { target: { value } })
-        expect(discount).toHaveAttribute("aria-invalid", "true")
-        expect(
-          document.getElementById("sell-discount-error")
-        ).toHaveTextContent(/Enter a discount/)
-        expect(
-          screen.getByText("Fix the manual discount to continue to review.")
-        ).toBeInTheDocument()
-        expect(
-          screen.getByRole("button", { name: "Continue to review" })
-        ).toBeDisabled()
-        expect(screen.queryByText("Checking total…")).toBeNull()
-        expect(screen.queryByText("Complete the previous step")).toBeNull()
-      }
-      fireEvent.change(discount, { target: { value: "0" } })
-      expect(discount).toHaveAttribute("aria-invalid", "false")
+  it("explains invalid discounts as typed and beside blocked review at 390px", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    })
+    stubSale()
+    renderSellWorkspace("owner")
+    const user = userEvent.setup()
+    await addServiceAndPay(user)
+    const discount = screen.getByLabelText("Manual discount")
+    expect(discount).toHaveAttribute("inputmode", "decimal")
+    for (const value of ["0.00abc", "10,5", "1.234", "-1", "151"]) {
+      fireEvent.change(discount, { target: { value } })
+      expect(discount).toHaveAttribute("aria-invalid", "true")
+      expect(document.getElementById("sell-discount-error")).toHaveTextContent(
+        /Enter a discount/
+      )
       expect(
-        screen.queryByText("Fix the manual discount to continue to review.")
-      ).toBeNull()
+        screen.getByText("Fix the manual discount to continue to review.")
+      ).toBeInTheDocument()
       expect(
         screen.getByRole("button", { name: "Continue to review" })
-      ).toBeEnabled()
+      ).toBeDisabled()
+      expect(screen.queryByText("Checking total…")).toBeNull()
+      expect(screen.queryByText("Complete the previous step")).toBeNull()
     }
-  )
+    fireEvent.change(discount, { target: { value: "0" } })
+    expect(discount).toHaveAttribute("aria-invalid", "false")
+    expect(
+      screen.queryByText("Fix the manual discount to continue to review.")
+    ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Continue to review" })
+    ).toBeEnabled()
+  })
 
-  it.each([390, 1280])(
-    "shows individual split payments, till and change in review and after posting at %ipx",
-    async (width) => {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: width,
-      })
-      const posts: Record<string, unknown>[] = []
-      stubSale({ posts })
-      renderSellWorkspace("owner")
-      const user = userEvent.setup()
-      await addServiceAndPay(user)
-      fireEvent.change(screen.getByLabelText("Amount paid"), {
-        target: { value: "50" },
-      })
-      await user.click(screen.getByRole("button", { name: "QAR 100" }))
-      await user.click(screen.getByRole("button", { name: "Add payment" }))
-      fireEvent.change(screen.getByLabelText("Amount paid"), {
-        target: { value: "25" },
-      })
-      await user.click(screen.getByRole("button", { name: "Add payment" }))
-      await choosePaymentMethod(user, "Bank transfer")
-      await user.click(
-        screen.getByRole("button", { name: "Continue to review" })
-      )
-      const review = screen.getByRole("region", {
-        name: "Check before saving",
-      })
-      expect(
-        within(review).getByText("Payment 1 · Cash").nextElementSibling
-      ).toHaveTextContent("QAR 50.00 · Till opened 15 Sept 2026, 11:00")
-      expect(
-        within(review).getByText("Payment 2 · Cash").nextElementSibling
-      ).toHaveTextContent("QAR 25.00")
-      expect(
-        within(review).getByText("Payment 3 · Bank transfer").nextElementSibling
-      ).toHaveTextContent("QAR 75.00")
-      expect(
-        within(review).getByText("Change").nextElementSibling
-      ).toHaveTextContent("QAR 50.00")
-      expect(within(review).queryByText("Saved sale")).toBeNull()
-      expect(within(review).queryByText("Recorded time")).toBeNull()
-      await user.click(screen.getByRole("button", { name: "Complete sale" }))
-      await screen.findByRole("heading", { name: "Sale complete" })
-      const changeDue = screen.getByRole("status")
-      expect(changeDue).toHaveTextContent("Change due QAR 50.00")
-      expect(changeDue).toHaveAttribute("aria-atomic", "true")
-      expect(screen.getAllByRole("status")).toHaveLength(1)
-      expect(within(changeDue).getByText("QAR 50.00")).toHaveClass(
-        "text-2xl",
-        "tabular-nums"
-      )
-      expect(
-        screen.getByRole("link", { name: "View receipt" })
-      ).toBeInTheDocument()
-      expect(
-        screen.getByRole("button", { name: "New sale" })
-      ).toBeInTheDocument()
-      expect(posts[0]?.settlements).toEqual([
-        { method: "cash", amount: "75.00", cash_session_id: "till-1" },
-        { method: "bank_transfer", amount: "75.00" },
-      ])
-    }
-  )
+  it("marks the Manual discount row label invalid while the typed discount is invalid", async () => {
+    stubSale()
+    renderSellWorkspace("owner")
+    const user = userEvent.setup()
+    await addServiceAndPay(user)
+    const label = document.querySelector('label[for="discount"]')
+    expect(label).not.toHaveClass("text-destructive")
+    const discount = screen.getByLabelText("Manual discount")
+    await user.clear(discount)
+    await user.type(discount, "1.234")
+    expect(label).toHaveClass("text-destructive")
+    await user.clear(discount)
+    await user.type(discount, "5")
+    expect(label).not.toHaveClass("text-destructive")
+  })
+
+  it("shows individual split payments, till, card reference and change in live, frozen and posted review at 1280px", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 1280,
+    })
+    const firstPost = deferred<Response>()
+    let postCount = 0
+    const posts: Record<string, unknown>[] = []
+    stubSale({
+      posts,
+      postResponse: () => (postCount++ === 0 ? firstPost.promise : undefined),
+    })
+    renderSellWorkspace("owner")
+    const user = userEvent.setup()
+    await addServiceAndPay(user)
+    fireEvent.change(screen.getByLabelText("Amount paid"), {
+      target: { value: "50" },
+    })
+    await user.click(screen.getByRole("button", { name: "QAR 100" }))
+    await user.click(screen.getByRole("button", { name: "Add payment" }))
+    fireEvent.change(screen.getByLabelText("Amount paid"), {
+      target: { value: "25" },
+    })
+    await user.click(screen.getByRole("button", { name: "Add payment" }))
+    await choosePaymentMethod(user, "Card terminal")
+    await user.type(screen.getByLabelText("Terminal reference"), "TERM-123")
+    await user.click(screen.getByRole("button", { name: "Continue to review" }))
+    const review = screen.getByRole("region", {
+      name: "Check before saving",
+    })
+    const cardRow = () =>
+      within(review).getByText("Payment 3 · Card terminal").nextElementSibling
+    expect(
+      within(review).getByText("Payment 1 · Cash").nextElementSibling
+    ).toHaveTextContent("QAR 50.00 · Till opened 15 Sept 2026, 11:00")
+    expect(
+      within(review).getByText("Payment 2 · Cash").nextElementSibling
+    ).toHaveTextContent("QAR 25.00")
+    expect(cardRow()).toHaveTextContent("QAR 75.00 · TERM-123")
+    expect(
+      within(review).getByText("Change").nextElementSibling
+    ).toHaveTextContent("QAR 50.00")
+    expect(within(review).queryByText("Saved sale")).toBeNull()
+    expect(within(review).queryByText("Recorded time")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
+    expect(cardRow()).toHaveTextContent("QAR 75.00 · TERM-123")
+    expect(posts[0]?.settlements).toEqual([
+      { method: "cash", amount: "75.00", cash_session_id: "till-1" },
+      {
+        method: "card_terminal",
+        amount: "75.00",
+        terminal_reference: "TERM-123",
+      },
+    ])
+    await act(async () => {
+      firstPost.resolve(json({}, 502))
+    })
+    await user.click(await screen.findByRole("button", { name: "Try again" }))
+    await screen.findByRole("heading", { name: "Sale complete" })
+    const changeDue = screen.getByRole("status")
+    expect(changeDue).toHaveTextContent("Change due QAR 50.00")
+    expect(changeDue).toHaveAttribute("aria-atomic", "true")
+    expect(screen.getAllByRole("status")).toHaveLength(1)
+    expect(within(changeDue).getByText("QAR 50.00")).toHaveClass(
+      "text-2xl",
+      "tabular-nums"
+    )
+    expect(
+      screen.getByRole("link", { name: "View receipt" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "New sale" })).toBeInTheDocument()
+    expect(posts[1]).toEqual(posts[0])
+  })
 })

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -13,17 +13,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Textarea } from "@/components/ui/textarea"
+import { RecipientEmailInput } from "@/features/documents/recipient-email-input"
 import { fetchSettings } from "@/lib/api"
 import { deliveryStatusLabel } from "@/lib/document-delivery"
 import { newIdempotencyKey } from "@/lib/idempotency"
@@ -36,8 +31,8 @@ import { keys } from "@/lib/query-keys"
 import { qatarWallToUtc, utcToQatarWall } from "@/lib/qatar"
 import type { QuoteRevision } from "@/lib/quote-approval"
 import { businessQueryKey } from "@/lib/session-runtime"
-import type { SalesWorkItem, ShopSettings } from "@/lib/types"
-import { defaultQuoteValidUntil } from "./quote-issue-defaults"
+import type { SalesWorkItem } from "@/lib/types"
+import { offerExpiry, writeOfferEdits, type QuoteOffer } from "./quote-offer"
 import { quoteRevisionKey } from "./use-quote-revision"
 import type {
   QuoteCommandAction,
@@ -52,16 +47,6 @@ const TITLES: Record<QuoteCommandAction, string> = {
   revise: "Edit quote",
 }
 
-const DESCRIPTIONS: Record<QuoteCommandAction, string> = {
-  issue:
-    "Sending locks the shop details, customer, items and terms you reviewed. No stock or money moves.",
-  send: "Email this quote and its PDF to the customer. Sending does not prove it reached their inbox.",
-  accept:
-    "Mark this quote as accepted for the customer. It does not reserve stock, take payment or make a sale.",
-  revise:
-    "Edit the quote. Old links stop working and the customer must accept again.",
-}
-
 const CONFIRM: Record<QuoteCommandAction, string> = {
   issue: "Send quote",
   send: "Email approval link",
@@ -70,11 +55,13 @@ const CONFIRM: Record<QuoteCommandAction, string> = {
 }
 
 /**
- * Review dialog for one detailed quotation command. `work` must be the
+ * Confirm dialog for one detailed quotation command. `work` must be the
  * freshly loaded record (version and revalidation tokens) when issuing.
  */
 type QuoteCommandProps = {
   work: SalesWorkItem
+  /** Validity, terms and reference from the editor, used when issuing. */
+  offer?: QuoteOffer
   quote: QuoteRevision | undefined
   action: QuoteCommandAction | null
   onActionChange: (action: QuoteCommandAction | null) => void
@@ -105,24 +92,9 @@ export function QuoteCommandDialog(props: QuoteCommandProps) {
   )
 }
 
-function initialExpiry(
-  action: QuoteCommandAction,
-  quote: QuoteRevision | undefined,
-  settings: ShopSettings | undefined
-): string {
-  if (action === "send" && quote)
-    return utcToQatarWall(new Date(quote.expires_at))
-  return defaultQuoteValidUntil(
-    action === "issue" ? settings?.quote_validity_days : null
-  )
-}
-
-/** Default offered terms from Invoices & quotes, for a new issue only. */
-function initialTerms(
-  action: QuoteCommandAction,
-  settings: ShopSettings | undefined
-): string {
-  return action === "issue" ? (settings?.quote_default_terms ?? "") : ""
+/** The quote's own validity, prefilled as the approval link's expiry. */
+function initialLinkExpiry(quote: QuoteRevision | undefined): string {
+  return quote ? utcToQatarWall(new Date(quote.expires_at)) : ""
 }
 
 /** The entered Qatar wall time as an instant, or null when invalid. */
@@ -137,6 +109,7 @@ function qatarExpiry(wall: string): Date | null {
 /** One open command's fields; remounted (and reset) for each action. */
 function QuoteCommandForm({
   work,
+  offer,
   quote,
   action,
   onActionChange,
@@ -147,37 +120,11 @@ function QuoteCommandForm({
 }: QuoteCommandProps & { action: QuoteCommandAction }) {
   const client = useQueryClient()
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
-  const [expires, setExpires] = useState(() =>
-    initialExpiry(action, quote, settings.data)
-  )
-  const [terms, setTerms] = useState(() => initialTerms(action, settings.data))
-  // Defaults apply until the user edits the field, including when settings
-  // arrive after the dialog opened.
-  const edited = useRef({ expires: false, terms: false, paper: false })
-  const settingsData = settings.data
-  useEffect(() => {
-    if (!settingsData) return
-    if (!edited.current.expires)
-      setExpires(initialExpiry(action, quote, settingsData))
-    if (!edited.current.terms) setTerms(initialTerms(action, settingsData))
-    if (!edited.current.paper && settingsData.document_paper_default)
-      setPaper(settingsData.document_paper_default)
-    // Only when settings first arrive or change, never on other renders.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settingsData])
-  const defaultTerms =
-    action === "issue" ? settingsData?.quote_default_terms?.trim() : undefined
-  const validityDays =
-    action === "issue" ? settingsData?.quote_validity_days : null
-  const [reference, setReference] = useState("")
+  const [expires, setExpires] = useState(() => initialLinkExpiry(quote))
   const [priceAction, setPriceAction] = useState<"keep" | "refresh">("keep")
   const [reason, setReason] = useState("")
   const [email, setEmail] = useState(
     () => quote?.snapshot.customer?.email ?? ""
-  )
-  const [name, setName] = useState("")
-  const [paper, setPaper] = useState<"a4" | "a5" | "thermal">(
-    () => settings.data?.document_paper_default ?? "a4"
   )
   const [validation, setValidation] = useState<string | null>(null)
   const keepNet = work.keep_preview?.net ?? work.total
@@ -189,7 +136,6 @@ function QuoteCommandForm({
     !moneyEqual(keepNet, refreshNet)
   )
   const chosenPriceAction = showPriceChoice ? priceAction : "keep"
-  const issueLabel = quote ? CONFIRM.issue : "Send quote"
 
   async function resultChanged(
     result: Awaited<ReturnType<typeof command.run>>
@@ -197,17 +143,14 @@ function QuoteCommandForm({
     if (!result) return
     if ("delivery_status" in result)
       toast.success(
-        `${deliveryStatusLabel({ status: result.delivery_status })}. That does not prove it reached the customer's inbox.`
+        `${deliveryStatusLabel({ status: result.delivery_status })}.`
       )
-    else if ("accepted_at" in result)
-      toast.success("Quote accepted. Next: turn it into an invoice.")
+    else if ("accepted_at" in result) toast.success("Quote accepted.")
     else if ("snapshot" in result) {
       client.setQueryData(quoteRevisionKey(work.id), result)
-      toast.success("Quote sent. No stock or money has moved.")
-    } else
-      toast.success(
-        "Quote reopened for editing. Earlier approval links no longer work."
-      )
+      writeOfferEdits(work.id, null)
+      toast.success("Quote sent.")
+    } else toast.success("Quote reopened for editing.")
     onActionChange(null)
     await client.invalidateQueries({
       queryKey: businessQueryKey(["quote-deliveries", work.id]),
@@ -233,14 +176,14 @@ function QuoteCommandForm({
     setValidation(null)
     let operation: QuoteOperation
     if (action === "issue") {
-      const date = qatarExpiry(expires)
+      const date = offer ? offerExpiry(offer.validUntil) : null
       const revalidation =
         chosenPriceAction === "refresh"
           ? (work.refresh_revalidation_token ?? work.revalidation_token)
           : work.revalidation_token
       if (!date || date.getTime() <= Date.now() || !revalidation) {
         setValidation(
-          "Choose a future expiry and refresh the saved quote before sending."
+          "Choose a future Valid until date and refresh the saved quote before sending."
         )
         return
       }
@@ -252,8 +195,8 @@ function QuoteCommandForm({
           revalidation_token: revalidation,
           price_action: chosenPriceAction,
           expires_at: date.toISOString(),
-          terms: terms.trim() || null,
-          customer_reference: reference.trim() || null,
+          terms: offer?.terms.trim() || null,
+          customer_reference: offer?.reference.trim() || null,
         },
       }
     } else {
@@ -279,9 +222,13 @@ function QuoteCommandForm({
             expected_version: quote.version,
             snapshot_hash: quote.snapshot_hash,
             recipient_email: email.trim(),
-            recipient_name: name.trim() || null,
+            recipient_name: null,
             expires_at: date.toISOString(),
-            selection: { template: "detailed", template_version: 1, paper },
+            selection: {
+              template: "detailed",
+              template_version: 1,
+              paper: settings.data?.document_paper_default ?? "a4",
+            },
           },
         }
       } else {
@@ -308,7 +255,7 @@ function QuoteCommandForm({
     <>
       <DialogHeader>
         <DialogTitle>{TITLES[action]}</DialogTitle>
-        <DialogDescription>{DESCRIPTIONS[action]}</DialogDescription>
+        <DialogDescription>{work.work_number}</DialogDescription>
       </DialogHeader>
       {command.error ? (
         <ErrorAlert
@@ -354,136 +301,58 @@ function QuoteCommandForm({
       ) : null}
       <fieldset disabled={command.frozen} className="flex flex-col gap-4">
         <FieldGroup density="form-compact">
-          {action === "issue" || action === "send" ? (
-            <Field>
-              <FieldLabel htmlFor="quote-expiry">
-                {action === "send" ? "Approval link expires" : "Valid until"}{" "}
-                (Qatar time)
-              </FieldLabel>
-              <Input
-                id="quote-expiry"
-                type="datetime-local"
-                value={expires}
-                onChange={(event) => {
-                  edited.current.expires = true
-                  setExpires(event.target.value)
-                }}
-              />
-              {validityDays ? (
-                <FieldDescription>
-                  Prefilled from the {validityDays}-day quote validity in
-                  Invoices & quotes settings.
-                </FieldDescription>
-              ) : null}
-            </Field>
-          ) : null}
           {action === "issue" ? (
-            <>
-              {showPriceChoice ? (
-                <Field>
-                  <Label id="quote-pricing-label">Prices</Label>
-                  <RadioGroup
-                    aria-labelledby="quote-pricing-label"
-                    value={priceAction}
-                    onValueChange={(value) => {
-                      if (value === "keep" || value === "refresh")
-                        setPriceAction(value)
-                    }}
-                  >
-                    <PriceChoice
-                      value="keep"
-                      label="Keep saved prices"
-                      net={work.keep_preview?.net ?? work.total}
-                    />
-                    <PriceChoice
-                      value="refresh"
-                      label="Use current prices"
-                      net={work.refresh_preview?.net ?? work.total}
-                    />
-                  </RadioGroup>
-                </Field>
-              ) : (
-                <p className="text-sm">
-                  Total to send · <MoneyText value={keepNet} />
-                </p>
-              )}
+            showPriceChoice ? (
               <Field>
-                <FieldLabel htmlFor="quote-reference">
-                  Customer reference (optional)
-                </FieldLabel>
-                <Input
-                  id="quote-reference"
-                  value={reference}
-                  maxLength={500}
-                  onChange={(event) => setReference(event.target.value)}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="quote-terms">Terms (optional)</FieldLabel>
-                <Textarea
-                  id="quote-terms"
-                  value={terms}
-                  maxLength={4000}
-                  aria-describedby={
-                    defaultTerms ? "quote-terms-default" : undefined
-                  }
-                  onChange={(event) => {
-                    edited.current.terms = true
-                    setTerms(event.target.value)
+                <Label id="quote-pricing-label">Prices</Label>
+                <RadioGroup
+                  aria-labelledby="quote-pricing-label"
+                  value={priceAction}
+                  onValueChange={(value) => {
+                    if (value === "keep" || value === "refresh")
+                      setPriceAction(value)
                   }}
-                />
-                {defaultTerms ? (
-                  <FieldDescription id="quote-terms-default">
-                    {terms.trim() === defaultTerms
-                      ? "Default terms from Invoices & quotes settings. Edit or clear them for this quote."
-                      : "Edited for this quote. The default terms in settings are unchanged."}
-                  </FieldDescription>
-                ) : null}
+                >
+                  <PriceChoice
+                    value="keep"
+                    label="Keep saved prices"
+                    net={work.keep_preview?.net ?? work.total}
+                  />
+                  <PriceChoice
+                    value="refresh"
+                    label="Use current prices"
+                    net={work.refresh_preview?.net ?? work.total}
+                  />
+                </RadioGroup>
               </Field>
-            </>
+            ) : (
+              <p className="text-sm">
+                Total · <MoneyText value={keepNet} />
+              </p>
+            )
           ) : action === "send" ? (
             <>
               <Field>
                 <FieldLabel htmlFor="quote-recipient">
                   Recipient email
                 </FieldLabel>
-                <Input
+                <RecipientEmailInput
                   id="quote-recipient"
-                  type="email"
                   value={email}
-                  maxLength={254}
-                  onChange={(event) => setEmail(event.target.value)}
+                  partyId={work.party_id}
+                  onChange={setEmail}
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="quote-recipient-name">
-                  Recipient name (optional)
+                <FieldLabel htmlFor="quote-expiry">
+                  Link expires (Qatar time)
                 </FieldLabel>
                 <Input
-                  id="quote-recipient-name"
-                  value={name}
-                  maxLength={256}
-                  onChange={(event) => setName(event.target.value)}
+                  id="quote-expiry"
+                  type="datetime-local"
+                  value={expires}
+                  onChange={(event) => setExpires(event.target.value)}
                 />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="quote-paper">PDF paper</FieldLabel>
-                <NativeSelect
-                  id="quote-paper"
-                  value={paper}
-                  onChange={(event) => {
-                    if (["a4", "a5", "thermal"].includes(event.target.value)) {
-                      edited.current.paper = true
-                      setPaper(event.target.value as typeof paper)
-                    }
-                  }}
-                >
-                  <NativeSelectOption value="a4">A4</NativeSelectOption>
-                  <NativeSelectOption value="a5">A5</NativeSelectOption>
-                  <NativeSelectOption value="thermal">
-                    80 mm thermal
-                  </NativeSelectOption>
-                </NativeSelect>
               </Field>
             </>
           ) : (
@@ -515,9 +384,7 @@ function QuoteCommandForm({
             ? "Working…"
             : command.uncertain
               ? "Try again"
-              : action === "issue"
-                ? issueLabel
-                : CONFIRM[action]}
+              : CONFIRM[action]}
         </Button>
       </DialogFooter>
     </>

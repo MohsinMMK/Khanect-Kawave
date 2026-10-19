@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { cleanup, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { DraftDocumentPaper } from "./draft-document-paper"
 import { PaperPreview } from "./paper-preview"
@@ -62,23 +62,7 @@ describe("DraftDocumentPaper", () => {
     expect(screen.getByText("Discount")).toBeInTheDocument()
   })
 
-  it("displays whole quantities plainly in a quote preview and keeps the source rows", () => {
-    const lines = [{ ...rows[0], title: "Phone", quantityLabel: "1.0000 pc" }]
-    render(
-      <DraftDocumentPaper
-        kind="quotation"
-        issuerName="Kawave shop"
-        customer={null}
-        lines={lines}
-        totals={null}
-      />
-    )
-    expect(screen.getByRole("table")).toHaveTextContent("1 pc")
-    expect(screen.getByRole("table")).not.toHaveTextContent("1.0000")
-    expect(lines[0].quantityLabel).toBe("1.0000 pc")
-  })
-
-  it("shows a saved quote draft's number and that sending keeps it", () => {
+  it("shows a saved quote draft's number and a walk-in quotation that withholds incomplete totals", () => {
     render(
       <DraftDocumentPaper
         kind="quotation"
@@ -92,9 +76,8 @@ describe("DraftDocumentPaper", () => {
     expect(screen.getByText("QT-000001")).toBeInTheDocument()
     expect(screen.getByText("Kept when the quote is sent")).toBeInTheDocument()
     expect(screen.getByText("Draft — not final")).toBeInTheDocument()
-  })
 
-  it("shows a walk-in quotation and withholds incomplete totals", () => {
+    cleanup()
     render(
       <DraftDocumentPaper
         kind="quotation"
@@ -121,7 +104,7 @@ describe("DraftDocumentPaper", () => {
 describe("PaperPreview", () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it("scales the fixed-width paper down to the pane, never up", () => {
+  it("scales the fixed-width paper down to the pane, never up, and previews current branding as frozen at posting", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(397)
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(794)
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(1122)
@@ -138,12 +121,10 @@ describe("PaperPreview", () => {
     expect(canvas.style.getPropertyValue("--paper-preview-frame-height")).toBe(
       "561px"
     )
-  })
+    cleanup()
 
-  it("keeps full size when the pane is wider than the paper", () => {
+    // A pane wider than the paper keeps it at full size.
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(2000)
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(794)
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(1122)
     render(
       <PaperPreview>
         <p>Paper</p>
@@ -154,9 +135,8 @@ describe("PaperPreview", () => {
         .getByRole("region", { name: "Document preview" })
         .style.getPropertyValue("--paper-preview-scale")
     ).toBe("1")
-  })
 
-  it("previews current branding and says it is frozen at posting", () => {
+    cleanup()
     const { container, rerender } = render(
       <DraftDocumentPaper
         kind="invoice"

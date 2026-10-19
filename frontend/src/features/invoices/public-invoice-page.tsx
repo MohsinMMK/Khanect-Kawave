@@ -331,9 +331,7 @@ export function PublicInvoicePage({
             />
           ) : null}
           <p className="text-sm text-muted-foreground">
-            This link expires on {formatQatar(invoice.link_expires_at)} (Qatar
-            time). The invoice shows the details recorded when it was issued;
-            the payment status is current.
+            Link valid until {formatQatar(invoice.link_expires_at)}
           </p>
           <PaperPreview label="Invoice">
             <CustomerInvoice

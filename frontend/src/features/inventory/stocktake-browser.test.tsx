@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 
@@ -7,7 +7,7 @@ import type {
   StocktakeSession,
   StocktakeSummary,
 } from "@/lib/types"
-import { StocktakeBrowser } from "./stocktake-browser"
+import { StocktakeSheet } from "./stocktake-browser"
 
 function line(
   overrides: Partial<StocktakeLine> & { id: string }
@@ -143,31 +143,28 @@ function summary(overrides: Partial<StocktakeSummary> = {}): StocktakeSummary {
   }
 }
 
-function renderBrowser(
-  active: StocktakeSession,
-  sessions?: StocktakeSummary[]
-) {
-  const props = {
-    sessions: sessions ?? [summary()],
-    selectedId: active.id,
-    selectedSession: active,
-    detailPending: false,
-    detailError: null,
-    onRetryDetail: vi.fn(),
-    onSelect: vi.fn(),
-    onOpen: vi.fn(),
+const deviceLabel = (deviceId: string) =>
+  ({
+    "0012ab34-0000-4000-8000-000000000001": "356000000000011",
+    "0012ab34-0000-4000-8000-000000000002": "SN-PHONE-2",
+  })[deviceId] ?? "Device"
+
+function sheetProps(active: StocktakeSession, row?: StocktakeSummary) {
+  return {
+    open: true,
+    onClose: vi.fn(),
+    summary: row ?? summary({ id: active.id, note: active.note }),
+    session: active,
+    pending: false,
+    error: null,
+    onRetry: vi.fn(),
     onContinue: vi.fn(),
-    mobileDrawerOpen: false,
-    onMobileDrawerOpenChange: vi.fn(),
-    editorOpen: false,
-    wide: true,
-    deviceLabel: (deviceId: string) =>
-      ({
-        "0012ab34-0000-4000-8000-000000000001": "356000000000011",
-        "0012ab34-0000-4000-8000-000000000002": "SN-PHONE-2",
-      })[deviceId] ?? "Device",
+    deviceLabel,
   }
-  return render(<StocktakeBrowser {...props} />)
+}
+
+function renderBrowser(active: StocktakeSession, row?: StocktakeSummary) {
+  return render(<StocktakeSheet {...sheetProps(active, row)} />)
 }
 
 function reviewSection() {
@@ -183,7 +180,7 @@ function reviewList() {
   return review().getAllByRole("listitem")
 }
 
-describe("StocktakeBrowser line review", () => {
+describe("StocktakeSheet line review", () => {
   it("keeps zero-variance approval posted when later stock moves", () => {
     renderBrowser(
       session({
@@ -192,10 +189,11 @@ describe("StocktakeBrowser line review", () => {
         posted_document_id: null,
         stale: true,
       }),
-      [summary({ approval_reason: "count_correction", stale: true })]
+      summary({ approval_reason: "count_correction", stale: true })
     )
 
-    expect(screen.getAllByText("Applied")).toHaveLength(3)
+    expect(screen.getAllByText("Applied")).toHaveLength(1)
+    expect(screen.queryByText("Out of date")).toBeNull()
     expect(
       screen.getByText("Applied. This stock count can no longer be changed.")
     ).toBeInTheDocument()
@@ -209,8 +207,18 @@ describe("StocktakeBrowser line review", () => {
     expect(screen.queryByText(/Rebase and confirm the recount/)).toBeNull()
   })
 
-  it("shows filtered lines against session totals with exact quantities", async () => {
+  it("offers View to someone who can't count and shows filtered lines against session totals with exact quantities", async () => {
     const user = userEvent.setup()
+    const props = sheetProps(session())
+    render(<StocktakeSheet {...props} canCount={false} />)
+
+    expect(
+      screen.queryByRole("button", { name: "Continue counting" })
+    ).toBeNull()
+    await user.click(screen.getByRole("button", { name: "View stock count" }))
+    expect(props.onContinue).toHaveBeenCalledTimes(1)
+
+    cleanup()
     renderBrowser(session())
 
     expect(
@@ -229,6 +237,15 @@ describe("StocktakeBrowser line review", () => {
     expect(review().getByText(/QTY-1/)).toBeInTheDocument()
     expect(within(reviewList()[0]).getByText("8")).toBeInTheDocument()
     expect(review().queryByText(/SHELF-9/)).toBeNull()
+
+    // Complete strings verbatim; float64 would collapse .0001 at 2^53.
+    const search = screen.getByRole("textbox", { name: "Search count lines" })
+    await user.clear(search)
+    await user.type(search, "BULK-7")
+    const item = within(reviewList()[0])
+    expect(item.getByText("9007199254740992.0001")).toBeInTheDocument()
+    expect(item.getByText("9007199254740992")).toBeInTheDocument()
+    expect(item.getByText("0.0001")).toBeInTheDocument()
   })
 
   it("searches real names and SKUs, never device UUIDs", async () => {
@@ -249,9 +266,9 @@ describe("StocktakeBrowser line review", () => {
     await user.type(search, "shelf product")
     expect(reviewList()).toHaveLength(1)
     expect(review().getByText(/SHELF-9/)).toBeInTheDocument()
-  })
+    cleanup()
 
-  it("tells device units of one item apart by IMEI or serial number", () => {
+    // Device units of one item are told apart by IMEI or serial number.
     renderBrowser(
       session({
         lines: [
@@ -284,7 +301,7 @@ describe("StocktakeBrowser line review", () => {
     expect(screen.queryByText(/0012ab34/)).toBeNull()
   })
 
-  it("treats zero counts as counted and only exact non-zero variance as variance", async () => {
+  it("treats zero counts as counted, only exact non-zero variance as variance, and recovers from no match", async () => {
     const user = userEvent.setup()
     renderBrowser(session())
 
@@ -308,50 +325,8 @@ describe("StocktakeBrowser line review", () => {
     expect(review().getByText(/BULK-7/)).toBeInTheDocument()
     // Exact "0.0000" variance is zero, not a variance.
     expect(review().queryByText(/QTY-2/)).toBeNull()
-  })
 
-  it("keeps full precision on large quantities without float arithmetic", async () => {
-    const user = userEvent.setup()
-    renderBrowser(session())
-    const search = screen.getByRole("textbox", { name: "Search count lines" })
-
-    await user.type(search, "BULK-7")
-    const items = reviewList()
-    expect(items).toHaveLength(1)
-    const item = within(items[0])
-    // Complete strings verbatim; float64 would collapse .0001 at 2^53.
-    expect(item.getByText("9007199254740992.0001")).toBeInTheDocument()
-    expect(item.getByText("9007199254740992")).toBeInTheDocument()
-    expect(item.getByText("0.0001")).toBeInTheDocument()
-    expect(item.getByText("Counted:")).toBeInTheDocument()
-    expect(item.getByText("Should be:")).toBeInTheDocument()
-    expect(item.getByText("Difference:")).toBeInTheDocument()
-
-    await user.clear(search)
-    await user.click(screen.getByRole("tab", { name: "Difference" }))
-    expect(review().getByText(/BULK-7/)).toBeInTheDocument()
-  })
-
-  it("exposes keyboard labels for search and filters", async () => {
-    const user = userEvent.setup()
-    renderBrowser(session())
-
-    const search = screen.getByRole("textbox", { name: "Search count lines" })
-    expect(search).toHaveAttribute("placeholder", "Search name or item code")
-    expect(
-      screen.getByRole("tablist", { name: "Filter count lines" })
-    ).toBeInTheDocument()
-
-    const varianceTab = screen.getByRole("tab", { name: "Difference" })
-    varianceTab.focus()
-    expect(varianceTab).toHaveFocus()
-    await user.keyboard("{Enter}")
-    expect(varianceTab).toHaveAttribute("aria-selected", "true")
-    expect(reviewList()).toHaveLength(4)
-  })
-
-  it("recovers from no match by clearing search and filters", async () => {
-    const user = userEvent.setup()
+    cleanup()
     renderBrowser(session())
 
     await user.click(screen.getByRole("tab", { name: "Difference" }))
@@ -378,36 +353,16 @@ describe("StocktakeBrowser line review", () => {
     expect(
       screen.getByText("Showing 8 of 8 lines · 6 of 8 counted")
     ).toBeInTheDocument()
-  })
+    cleanup()
 
-  it("resets search and filter when the selected session changes", async () => {
-    const user = userEvent.setup()
+    // Another count starts with search and filter cleared.
     const first = session()
     const second = session({
       id: "stocktake-2",
       note: "Second draft",
       lines: [line({ id: "solo", sku: "SOLO-1", counted_quantity: null })],
     })
-    const { rerender } = render(
-      <StocktakeBrowser
-        sessions={[
-          summary(),
-          summary({ id: "stocktake-2", note: "Second draft" }),
-        ]}
-        selectedId={first.id}
-        selectedSession={first}
-        detailPending={false}
-        detailError={null}
-        onRetryDetail={vi.fn()}
-        onSelect={vi.fn()}
-        onOpen={vi.fn()}
-        onContinue={vi.fn()}
-        mobileDrawerOpen={false}
-        onMobileDrawerOpenChange={vi.fn()}
-        editorOpen={false}
-        wide
-      />
-    )
+    const { rerender } = render(<StocktakeSheet {...sheetProps(first)} />)
 
     await user.type(
       screen.getByRole("textbox", { name: "Search count lines" }),
@@ -416,26 +371,7 @@ describe("StocktakeBrowser line review", () => {
     await user.click(screen.getByRole("tab", { name: "Difference" }))
     expect(reviewList()).toHaveLength(1)
 
-    rerender(
-      <StocktakeBrowser
-        sessions={[
-          summary(),
-          summary({ id: "stocktake-2", note: "Second draft" }),
-        ]}
-        selectedId={second.id}
-        selectedSession={second}
-        detailPending={false}
-        detailError={null}
-        onRetryDetail={vi.fn()}
-        onSelect={vi.fn()}
-        onOpen={vi.fn()}
-        onContinue={vi.fn()}
-        mobileDrawerOpen={false}
-        onMobileDrawerOpenChange={vi.fn()}
-        editorOpen={false}
-        wide
-      />
-    )
+    rerender(<StocktakeSheet {...sheetProps(second)} />)
     expect(
       screen.getByRole("textbox", { name: "Search count lines" })
     ).toHaveValue("")
@@ -447,39 +383,5 @@ describe("StocktakeBrowser line review", () => {
       screen.getByText("Showing 1 of 1 lines · 0 of 1 counted")
     ).toBeInTheDocument()
     expect(review().getByText(/SOLO-1/)).toBeInTheDocument()
-  })
-
-  it("LTR-isolates exact quantities, labels, and progress phrases", () => {
-    // Narrow markup regression only; JSDOM cannot prove browser bidi order.
-    renderBrowser(session())
-
-    const scope = screen.getByRole("status").querySelector("bdi[dir='ltr']")
-    expect(scope).toHaveTextContent("Showing 8 of 8 lines · 6 of 8 counted")
-
-    const progress = screen.getByText("6 / 8 lines")
-    expect(progress.tagName).toBe("BDI")
-    expect(progress).toHaveAttribute("dir", "ltr")
-
-    // Parent RTL phone case: variance -1.0000 rendered as 1.0000-.
-    const variance = review().getByText("-1")
-    expect(variance.tagName).toBe("BDI")
-    expect(variance).toHaveAttribute("dir", "ltr")
-    expect(variance).toHaveTextContent("-1")
-    const zeroCount = review().getAllByText("0")[0]
-    expect(zeroCount.closest("bdi")).toHaveAttribute("dir", "ltr")
-
-    const label = review().getAllByText("Difference:")[0]
-    expect(label.closest("bdi")).toHaveAttribute("dir", "ltr")
-  })
-
-  it("names the empty snapshot distinctly from no-match", () => {
-    renderBrowser(session({ lines: [] }))
-    expect(
-      screen.getByText("Nothing to count here. No expected items to review.")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText("Showing 0 of 0 lines · 0 of 0 counted")
-    ).toBeInTheDocument()
-    expect(screen.queryByText("No matching lines")).toBeNull()
   })
 })

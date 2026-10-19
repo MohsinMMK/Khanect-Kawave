@@ -29,7 +29,11 @@ export type CustomerView = "list" | CustomerUrlView
  */
 export const CUSTOMER_BALANCES = ["overdue", "owing", "settled"] as const
 
-export const CUSTOMER_TYPES = ["person", "company", "unknown"] as const
+/**
+ * The register's type filter. An unclassified customer reads as a person
+ * there, so Person includes them (the server's `person` filter does too).
+ */
+export const CUSTOMER_TYPES = ["person", "company"] as const
 
 export const CUSTOMER_SORT_KEYS: readonly CustomerSortKey[] = [
   "name",

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -65,8 +66,34 @@ function json(data: unknown, status = 200) {
   })
 }
 
+const zeroSummary = {
+  sales_total: "0.00",
+  transactions: 0,
+  available_devices: 0,
+}
+
+function renderHome() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <HomePage />
+    </QueryClientProvider>
+  )
+  return within(screen.getByRole("region", { name: "Next action" }))
+}
+
+/** Clears one rendered case so the next case in the same test starts fresh. */
+function resetCase() {
+  cleanup()
+  saleAction.open.mockClear()
+  authState.role = "owner"
+  vi.unstubAllGlobals()
+}
+
 describe("HomePage", () => {
-  it("shows live sales, stock, and alert totals in the four-card overview", async () => {
+  it("shows live overview totals and alerts, and keeps failed figures unavailable with a retry", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -105,15 +132,7 @@ describe("HomePage", () => {
         return json([])
       })
     )
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={client}>
-        <HomePage />
-      </QueryClientProvider>
-    )
-
+    renderHome()
     const overview = within(
       screen.getByRole("region", { name: "Today's overview" })
     )
@@ -131,9 +150,8 @@ describe("HomePage", () => {
     expect(
       screen.queryByRole("region", { name: "Shop setup" })
     ).not.toBeInTheDocument()
-  })
 
-  it("keeps failed figures visibly unavailable and offers a retry", async () => {
+    resetCase()
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -152,24 +170,18 @@ describe("HomePage", () => {
         return json([])
       })
     )
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={client}>
-        <HomePage />
-      </QueryClientProvider>
-    )
-
-    const overview = within(
+    renderHome()
+    const failedOverview = within(
       screen.getByRole("region", { name: "Today's overview" })
     )
-    expect((await overview.findAllByText("Unavailable")).length).toBe(4)
+    expect((await failedOverview.findAllByText("Unavailable")).length).toBe(4)
     expect(
-      overview.getByRole("button", { name: "Retry figures" })
+      failedOverview.getByRole("button", { name: "Retry figures" })
     ).toBeEnabled()
-    expect(overview.queryByText("0")).not.toBeInTheDocument()
-    fireEvent.click(overview.getByRole("button", { name: /Things to do/ }))
+    expect(failedOverview.queryByText("0")).not.toBeInTheDocument()
+    fireEvent.click(
+      failedOverview.getByRole("button", { name: /Things to do/ })
+    )
     expect(
       within(screen.getByRole("dialog", { name: "Things to do" })).getByRole(
         "button",
@@ -178,9 +190,8 @@ describe("HomePage", () => {
     ).toBeEnabled()
   })
 
-  it.each(["owner", "accountant"] as const)(
-    "keeps the $role header to status and next action while preserving first-use setup",
-    async (role) => {
+  it("gives owners and accountants the books action and first-use setup, and keeps them from a cashier", async () => {
+    for (const role of ["owner", "accountant"] as const) {
       authState.role = role
       vi.stubGlobal(
         "fetch",
@@ -197,27 +208,12 @@ describe("HomePage", () => {
           if (url.includes("/api/cash-sessions")) return json([])
           if (url.includes("/api/products")) return json([])
           if (url.includes("/api/parties")) return json([])
-          if (url.includes("/api/home-summary"))
-            return json({
-              sales_total: "0.00",
-              transactions: 0,
-              available_devices: 0,
-            })
+          if (url.includes("/api/home-summary")) return json(zeroSummary)
           if (url.includes("/api/operational-alerts")) return json([])
           return json({ error: { code: "not_found", message: url } }, 404)
         })
       )
-      const queryClient = new QueryClient({
-        defaultOptions: { queries: { retry: false } },
-      })
-      render(
-        <QueryClientProvider client={queryClient}>
-          <HomePage />
-        </QueryClientProvider>
-      )
-      const nextAction = within(
-        screen.getByRole("region", { name: "Next action" })
-      )
+      const nextAction = renderHome()
       const status = await nextAction.findByRole("button", {
         name: "Shop status: Books not open; Till is closed",
       })
@@ -266,10 +262,54 @@ describe("HomePage", () => {
       expect(
         screen.queryByText(/UI never shows that password/i)
       ).not.toBeInTheDocument()
+      resetCase()
     }
-  )
 
-  it("keeps the books action unavailable while status is loading", async () => {
+    authState.role = "cashier"
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (String(input).includes("/api/settings"))
+          return json({
+            shop_name: "Khanect Shop",
+            tax_status: "not_configured",
+          })
+        if (String(input).includes("/api/home-summary"))
+          return json(zeroSummary)
+        return json([])
+      })
+    )
+    const cashierAction = renderHome()
+    const cashierStatus = await cashierAction.findByRole("button", {
+      name: "Shop status: Books not open; Till is closed",
+    })
+    expect(screen.getByText("Ask an owner or accountant")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: /Open the books/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: /Record a purchase/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: /Customer balances/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: "Add items" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: /Browse catalog/ })
+    ).toHaveAttribute("href", "/catalog")
+    expect(cashierAction.queryByRole("link")).not.toBeInTheDocument()
+    expect(cashierAction.getAllByRole("button")).toHaveLength(1)
+    fireEvent.click(cashierStatus)
+    expect(
+      within(screen.getByRole("dialog", { name: "Shop status" })).getByText(
+        "Till is closed"
+      )
+    ).toBeInTheDocument()
+  })
+
+  it("keeps the books action unavailable while loading and offers a retry when status fails, never a false absence", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -278,45 +318,30 @@ describe("HomePage", () => {
           return new Promise<Response>(() => undefined)
         if (url.includes("/api/settings"))
           return json({ shop_name: "Khanect Shop" })
-        if (url.includes("/api/home-summary"))
-          return json({
-            sales_total: "0.00",
-            transactions: 0,
-            available_devices: 0,
-          })
+        if (url.includes("/api/home-summary")) return json(zeroSummary)
         return json([])
       })
     )
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={queryClient}>
-        <HomePage />
-      </QueryClientProvider>
-    )
-
-    const nextAction = within(
-      screen.getByRole("region", { name: "Next action" })
-    )
-    const status = await nextAction.findByRole("button", {
+    const loadingAction = renderHome()
+    const loadingStatus = await loadingAction.findByRole("button", {
       name: "Shop status: Till is closed",
     })
-    expect(nextAction.getAllByRole("button")).toHaveLength(2)
+    expect(loadingAction.getAllByRole("button")).toHaveLength(2)
     expect(
-      nextAction.getByRole("button", { name: "Checking the books" })
+      loadingAction.getByRole("button", { name: "Checking the books" })
     ).toBeDisabled()
-    expect(nextAction.queryByRole("link")).not.toBeInTheDocument()
-    fireEvent.click(status)
-    const readiness = within(
+    expect(loadingAction.queryByRole("link")).not.toBeInTheDocument()
+    fireEvent.click(loadingStatus)
+    const loadingReadiness = within(
       screen.getByRole("dialog", { name: "Shop status" })
     )
     // No false "not open" while the books are still loading.
-    expect(readiness.queryByText("Books")).not.toBeInTheDocument()
-    expect(readiness.queryByText("Not open for today")).not.toBeInTheDocument()
-  })
+    expect(loadingReadiness.queryByText("Books")).not.toBeInTheDocument()
+    expect(
+      loadingReadiness.queryByText("Not open for today")
+    ).not.toBeInTheDocument()
 
-  it("shows unavailable books status with retry, never false absence", async () => {
+    resetCase()
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -329,57 +354,43 @@ describe("HomePage", () => {
         }
         if (url.includes("/api/settings"))
           return json({ shop_name: "Khanect Shop" })
-        if (url.includes("/api/home-summary"))
-          return json({
-            sales_total: "0.00",
-            transactions: 0,
-            available_devices: 0,
-          })
+        if (url.includes("/api/home-summary")) return json(zeroSummary)
         return json([])
       })
     )
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={queryClient}>
-        <HomePage />
-      </QueryClientProvider>
-    )
-    const nextAction = within(
-      screen.getByRole("region", { name: "Next action" })
-    )
-    const status = await nextAction.findByRole("button", {
+    const failedAction = renderHome()
+    const failedStatus = await failedAction.findByRole("button", {
       name: "Shop status: Books unavailable; Till is closed",
     })
-    expect(nextAction.getAllByRole("button")).toHaveLength(2)
+    expect(failedAction.getAllByRole("button")).toHaveLength(2)
     expect(screen.queryByText(/Open period: None/)).not.toBeInTheDocument()
     expect(
-      nextAction.getByRole("button", { name: "Retry books" })
+      failedAction.getByRole("button", { name: "Retry books" })
     ).toBeEnabled()
-    fireEvent.click(status)
+    fireEvent.click(failedStatus)
     expect(
       within(screen.getByRole("dialog", { name: "Shop status" })).getByText(
         "Books status unavailable"
       )
     ).toBeInTheDocument()
   })
-  it.each([
-    {
-      state: "pending",
-      tillStatus: "Checking till",
-      action: "Checking till",
-    },
-    { state: "closed", tillStatus: "Till is closed", action: "Open till" },
-    { state: "open", tillStatus: "Till is open", action: "New sale" },
-    {
-      state: "error",
-      tillStatus: "Till status unavailable",
-      action: "Retry till",
-    },
-  ])(
-    "gates the primary action when till is $state",
-    async ({ state, tillStatus, action }) => {
+
+  it("gates the primary action on every till state: pending, closed, open and error", async () => {
+    const cases = [
+      {
+        state: "pending",
+        tillStatus: "Checking till",
+        action: "Checking till",
+      },
+      { state: "closed", tillStatus: "Till is closed", action: "Open till" },
+      { state: "open", tillStatus: "Till is open", action: "New sale" },
+      {
+        state: "error",
+        tillStatus: "Till status unavailable",
+        action: "Retry till",
+      },
+    ] as const
+    for (const { state, tillStatus, action } of cases) {
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: string) => {
@@ -398,12 +409,7 @@ describe("HomePage", () => {
               shop_name: "Khanect Shop",
               tax_status: "not_configured",
             })
-          if (url.includes("/api/home-summary"))
-            return json({
-              sales_total: "0.00",
-              transactions: 0,
-              available_devices: 0,
-            })
+          if (url.includes("/api/home-summary")) return json(zeroSummary)
           if (url.includes("/api/cash-sessions")) {
             if (state === "pending")
               return new Promise<Response>(() => undefined)
@@ -427,17 +433,7 @@ describe("HomePage", () => {
           return json([])
         })
       )
-      const client = new QueryClient({
-        defaultOptions: { queries: { retry: false } },
-      })
-      render(
-        <QueryClientProvider client={client}>
-          <HomePage />
-        </QueryClientProvider>
-      )
-      const nextAction = within(
-        screen.getByRole("region", { name: "Next action" })
-      )
+      const nextAction = renderHome()
       const status = await nextAction.findByRole("button", {
         name: `Shop status: ${tillStatus}`,
       })
@@ -458,7 +454,7 @@ describe("HomePage", () => {
       } else {
         expect(nextAction.getByRole("link", { name: action })).toHaveAttribute(
           "href",
-          state === "open" ? "/sell" : "/money"
+          "/money"
         )
         expect(nextAction.getAllByRole("link")).toHaveLength(1)
         expect(nextAction.getAllByRole("button")).toHaveLength(1)
@@ -470,10 +466,11 @@ describe("HomePage", () => {
       // Books open for today stay out of the way.
       expect(readiness.queryByText("Books")).not.toBeInTheDocument()
       expect(readiness.getByText(tillStatus)).toBeInTheDocument()
+      resetCase()
     }
-  )
+  })
 
-  it("asks to open the books when the open period does not cover today", async () => {
+  it("asks to open the books when no open period covers today and to reopen a closed period that does", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -489,42 +486,26 @@ describe("HomePage", () => {
           ])
         if (url.includes("/api/settings"))
           return json({ shop_name: "Khanect Shop" })
-        if (url.includes("/api/home-summary"))
-          return json({
-            sales_total: "0.00",
-            transactions: 0,
-            available_devices: 0,
-          })
+        if (url.includes("/api/home-summary")) return json(zeroSummary)
         return json([])
       })
     )
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={client}>
-        <HomePage />
-      </QueryClientProvider>
-    )
-    const nextAction = within(
-      screen.getByRole("region", { name: "Next action" })
-    )
-    const status = await nextAction.findByRole("button", {
+    const openAction = renderHome()
+    const status = await openAction.findByRole("button", {
       name: "Shop status: Books not open; Till is closed",
     })
     expect(
-      nextAction.getByRole("link", { name: /^Open the books for \d{4}$/ })
+      openAction.getByRole("link", { name: /^Open the books for \d{4}$/ })
     ).toBeInTheDocument()
-    expect(nextAction.queryByRole("link", { name: "Open till" })).toBeNull()
+    expect(openAction.queryByRole("link", { name: "Open till" })).toBeNull()
     fireEvent.click(status)
     expect(
       within(screen.getByRole("dialog", { name: "Shop status" })).getByText(
         "Not open for today"
       )
     ).toBeInTheDocument()
-  })
 
-  it("asks to reopen the books when a closed period covers today", async () => {
+    resetCase()
     const year = new Date().getUTCFullYear()
     vi.stubGlobal(
       "fetch",
@@ -543,92 +524,18 @@ describe("HomePage", () => {
           ])
         if (url.includes("/api/settings"))
           return json({ shop_name: "Khanect Shop" })
-        if (url.includes("/api/home-summary"))
-          return json({
-            sales_total: "0.00",
-            transactions: 0,
-            available_devices: 0,
-          })
+        if (url.includes("/api/home-summary")) return json(zeroSummary)
         return json([])
       })
     )
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={client}>
-        <HomePage />
-      </QueryClientProvider>
-    )
-    const nextAction = within(
-      screen.getByRole("region", { name: "Next action" })
-    )
+    const reopenAction = renderHome()
     expect(
-      await nextAction.findByRole("link", {
+      await reopenAction.findByRole("link", {
         name: "Reopen the books for Closed year",
       })
     ).toHaveAttribute("href", "/accounting")
     expect(
-      nextAction.queryByRole("link", { name: /^Open the books for/ })
+      reopenAction.queryByRole("link", { name: /^Open the books for/ })
     ).toBeNull()
-  })
-
-  it("keeps accounting and supplier shortcuts out of the cashier home", async () => {
-    authState.role = "cashier"
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (String(input).includes("/api/settings"))
-          return json({
-            shop_name: "Khanect Shop",
-            tax_status: "not_configured",
-          })
-        if (String(input).includes("/api/home-summary"))
-          return json({
-            sales_total: "0.00",
-            transactions: 0,
-            available_devices: 0,
-          })
-        return json([])
-      })
-    )
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={client}>
-        <HomePage />
-      </QueryClientProvider>
-    )
-    const nextAction = within(
-      screen.getByRole("region", { name: "Next action" })
-    )
-    const status = await nextAction.findByRole("button", {
-      name: "Shop status: Books not open; Till is closed",
-    })
-    expect(screen.getByText("Ask an owner or accountant")).toBeInTheDocument()
-    expect(
-      screen.queryByRole("link", { name: /Open the books/ })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("link", { name: /Record a purchase/ })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("link", { name: /Customer balances/ })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("link", { name: "Add items" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("link", { name: /Browse catalog/ })
-    ).toHaveAttribute("href", "/catalog")
-    expect(nextAction.queryByRole("link")).not.toBeInTheDocument()
-    expect(nextAction.getAllByRole("button")).toHaveLength(1)
-    fireEvent.click(status)
-    expect(
-      within(screen.getByRole("dialog", { name: "Shop status" })).getByText(
-        "Till is closed"
-      )
-    ).toBeInTheDocument()
   })
 })

@@ -1,6 +1,6 @@
 import { partyNameLabel } from "@/lib/party-profile"
 import { useState } from "react"
-import { render, screen } from "@testing-library/react"
+import { cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 import { PartyEntityFields, type PartyEntityType } from "./party-entity-fields"
@@ -45,7 +45,7 @@ describe("explicit party entity choice", () => {
     )
   })
 
-  it("prevents classification changes while the form is pending", async () => {
+  it("prevents classification changes while pending and labels each buyer type without consulting quantity", async () => {
     const changed = vi.fn()
     render(
       <PartyEntityFields
@@ -59,16 +59,13 @@ describe("explicit party entity choice", () => {
     expect(person).toHaveAttribute("aria-disabled", "true")
     await userEvent.setup().click(person)
     expect(changed).not.toHaveBeenCalled()
-  })
 
-  it.each([
-    ["person", "Person name"],
-    ["company", "Company name"],
-    ["unknown", "Name"],
-  ] as const)(
-    "labels the %s buyer without consulting quantity",
-    (type, label) => {
+    cleanup()
+    for (const [type, label] of [
+      ["person", "Person name"],
+      ["company", "Company name"],
+      ["unknown", "Name"],
+    ] as const)
       expect(partyNameLabel(type)).toBe(label)
-    }
-  )
+  })
 })

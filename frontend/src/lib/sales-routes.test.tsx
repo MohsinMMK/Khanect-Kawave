@@ -131,23 +131,22 @@ describe("Sales routes", () => {
     expect(router.state.location.search).toEqual({ returnFor: "sale-1" })
   })
 
-  it("redirects plain Sales & returns to Invoices without search", async () => {
+  it("redirects plain Sales & returns to Invoices without search and Sales planning to Quotes", async () => {
     const router = renderApp("/sales", true)
     expect(
       await screen.findByRole("heading", { name: "Invoices fixture" })
     ).toBeInTheDocument()
     expect(router.state.location.search).toEqual({})
-  })
 
-  it("redirects Sales planning to Quotes", async () => {
-    const router = renderApp("/sales-planning", true)
+    cleanup()
+    const planning = renderApp("/sales-planning", true)
     expect(
       await screen.findByRole("heading", { name: "Quotes fixture" })
     ).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe("/quotes")
+    expect(planning.state.location.pathname).toBe("/quotes")
   })
 
-  it("keeps the customer quotation link public while signed out", async () => {
+  it("keeps the customer quotation and public invoice links public while signed out", async () => {
     const router = renderApp("/quotes/business-1/quote-1", false)
     expect(
       await screen.findByRole("heading", {
@@ -158,17 +157,18 @@ describe("Sales routes", () => {
       expect(router.state.location.pathname).toBe("/quotes/business-1/quote-1")
     )
     expect(screen.queryByRole("button", { name: "Sales" })).toBeNull()
-  })
 
-  it("keeps the public invoice link public while signed out", async () => {
-    const router = renderApp("/i/business-1/invoice-1", false)
+    cleanup()
+    const invoiceRouter = renderApp("/i/business-1/invoice-1", false)
     expect(
       await screen.findByRole("heading", {
         name: "Public invoice business-1/invoice-1",
       })
     ).toBeInTheDocument()
     await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/i/business-1/invoice-1")
+      expect(invoiceRouter.state.location.pathname).toBe(
+        "/i/business-1/invoice-1"
+      )
     )
     expect(screen.queryByRole("button", { name: "Sales" })).toBeNull()
   })

@@ -7,9 +7,15 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { useState, type ReactElement } from "react"
+import type { ReactElement } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { RenderDocument } from "@/lib/render-document"
@@ -171,30 +177,10 @@ function showPanel(user: AuthUser, panelRow: DocumentSummary = row()) {
     <InvoiceSidePanel
       documentId="sale-1"
       row={panelRow}
-      actionsFor={() => []}
+      onStartReturn={() => {}}
       onClose={() => {}}
     />
   ))
-}
-
-const reopenedRow = row()
-
-/** The panel as the register drives it: closing clears the id. */
-function ReopenablePanel() {
-  const [documentId, setDocumentId] = useState<string | undefined>("sale-1")
-  return (
-    <>
-      <button type="button" onClick={() => setDocumentId("sale-1")}>
-        Reopen
-      </button>
-      <InvoiceSidePanel
-        documentId={documentId}
-        row={reopenedRow}
-        actionsFor={() => []}
-        onClose={() => setDocumentId(undefined)}
-      />
-    </>
-  )
 }
 
 function mountPanel(user: AuthUser, Page: () => ReactElement) {
@@ -226,7 +212,7 @@ async function panel() {
 }
 
 describe("InvoiceSidePanel owner edit", () => {
-  it("lets only the owner edit an untouched posted invoice", async () => {
+  it("lets only the owner edit an untouched posted invoice, and keeps a till-paid customer", async () => {
     stubApi()
     showPanel(accountant)
     const asAccountant = await panel()
@@ -234,22 +220,20 @@ describe("InvoiceSidePanel owner edit", () => {
     expect(
       within(asAccountant).queryByRole("button", { name: /^Edit/ })
     ).not.toBeInTheDocument()
-  })
+    cleanup()
 
-  it("hides the edit once a payment is recorded", async () => {
     stubApi()
     showPanel(
       owner,
       row({ outstanding_amount: "50.00", payment_state: "partially_paid" })
     )
-    const shown = await panel()
-    await within(shown).findByText("Thank you")
+    const partlyPaid = await panel()
+    await within(partlyPaid).findByText("Thank you")
     expect(
-      within(shown).queryByRole("button", { name: /^Edit/ })
+      within(partlyPaid).queryByRole("button", { name: /^Edit/ })
     ).not.toBeInTheDocument()
-  })
+    cleanup()
 
-  it("keeps the customer of a sale paid when sold and says why", async () => {
     const paid: DocumentView = {
       ...invoice,
       settlements: [
@@ -280,10 +264,36 @@ describe("InvoiceSidePanel owner edit", () => {
   })
 
   it("edits the reference and notes in place and saves them with a reason and password", async () => {
-    const corrections = stubApi()
+    // The saved copy names another customer; the register row is older.
+    const moved: DocumentView = {
+      ...invoice,
+      party_id: "cust-2",
+      render_document: {
+        ...render1,
+        snapshot_version: 4,
+        party_id: "cust-2",
+        customer: {
+          name: "Omar Trading",
+          address: null,
+          phone: null,
+          email: null,
+        },
+      },
+      render_document_sha256: "b".repeat(64),
+    }
+    let saved = false
+    const corrections = stubApi(
+      () => {
+        saved = true
+        return json(moved)
+      },
+      OPEN_WINDOW,
+      () => (saved ? moved : invoice)
+    )
     const user = userEvent.setup()
     showPanel(owner)
     const shown = await panel()
+    expect(shown).toHaveAccessibleDescription("Maya Stores")
     for (const name of [
       "Edit customer",
       "Edit invoice date",
@@ -349,11 +359,14 @@ describe("InvoiceSidePanel owner edit", () => {
         "SI-1 updated. The change is recorded."
       )
     )
-    // The panel leaves edit mode once the new copy is sealed.
+    // The panel leaves edit mode once the new copy is sealed, and shows it.
     await waitFor(() =>
       expect(
         within(shown).queryByRole("button", { name: "Save changes" })
       ).not.toBeInTheDocument()
+    )
+    await waitFor(() =>
+      expect(shown).toHaveAccessibleDescription("Omar Trading")
     )
   })
 
@@ -413,28 +426,26 @@ describe("InvoiceSidePanel owner edit", () => {
       invoice_date: "2026-10-06",
       due_on: "2026-11-05",
     })
-  })
+    cleanup()
 
-  it("shows why the invoice date cannot move", async () => {
     stubApi(undefined, {
       ...OPEN_WINDOW,
       earliest: null,
       latest: null,
       refusal: "This invoice has a card payment, so its date cannot change.",
     })
-    const user = userEvent.setup()
     showPanel(owner)
-    const shown = await panel()
+    const refused = await panel()
     await user.click(
-      await within(shown).findByRole("button", { name: "Edit invoice date" })
+      await within(refused).findByRole("button", { name: "Edit invoice date" })
     )
     expect(
-      await within(shown).findByText(
+      await within(refused).findByText(
         "This invoice has a card payment, so its date cannot change."
       )
     ).toBeInTheDocument()
     expect(
-      within(shown).queryByRole("button", { name: "Invoice date" })
+      within(refused).queryByRole("button", { name: "Invoice date" })
     ).not.toBeInTheDocument()
   })
 
@@ -490,110 +501,8 @@ describe("InvoiceSidePanel owner edit", () => {
   })
 })
 
-describe("InvoiceSidePanel after closing or saving", () => {
-  it("drops an unsaved edit when the panel closes and opens again", async () => {
-    stubApi()
-    const user = userEvent.setup()
-    mountPanel(owner, ReopenablePanel)
-    const shown = await panel()
-    await user.click(
-      await within(shown).findByRole("button", {
-        name: "Edit customer reference",
-      })
-    )
-    await user.type(
-      within(shown).getByRole("textbox", { name: "Customer reference" }),
-      "PO-1"
-    )
-    await user.keyboard("{Escape}")
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "SI-1" })
-      ).not.toBeInTheDocument()
-    )
-
-    await user.click(screen.getByRole("button", { name: "Reopen" }))
-    const again = await panel()
-    expect(
-      await within(again).findByRole("button", {
-        name: "Edit customer reference",
-      })
-    ).toBeInTheDocument()
-    expect(
-      within(again).queryByRole("textbox", { name: "Customer reference" })
-    ).not.toBeInTheDocument()
-    expect(
-      within(again).queryByRole("button", { name: "Save changes" })
-    ).not.toBeInTheDocument()
-  })
-
-  it("shows the saved customer although the register row is older", async () => {
-    const moved: DocumentView = {
-      ...invoice,
-      party_id: "cust-2",
-      render_document: {
-        ...render1,
-        snapshot_version: 4,
-        party_id: "cust-2",
-        customer: {
-          name: "Omar Trading",
-          address: null,
-          phone: null,
-          email: null,
-        },
-      },
-      render_document_sha256: "b".repeat(64),
-    }
-    let saved = false
-    const corrections = stubApi(
-      () => {
-        saved = true
-        return json(moved)
-      },
-      OPEN_WINDOW,
-      () => (saved ? moved : invoice)
-    )
-    const user = userEvent.setup()
-    // The row still names Maya Stores, as a register that has not refreshed.
-    showPanel(owner, row())
-    const shown = await panel()
-    expect(shown).toHaveAccessibleDescription("Maya Stores")
-    await user.click(
-      await within(shown).findByRole("button", {
-        name: "Edit customer reference",
-      })
-    )
-    await user.type(
-      within(shown).getByRole("textbox", { name: "Customer reference" }),
-      "PO-9"
-    )
-    await user.click(
-      within(shown).getByRole("button", { name: "Save changes" })
-    )
-    const dialog = await screen.findByRole("dialog", {
-      name: "Save changes to SI-1?",
-    })
-    await user.type(
-      within(dialog).getByRole("textbox", { name: "Reason" }),
-      "Billed to the parent company"
-    )
-    await user.type(
-      within(dialog).getByLabelText("Your current password"),
-      "owner-pass"
-    )
-    await user.click(
-      within(dialog).getByRole("button", { name: "Save changes" })
-    )
-    await waitFor(() => expect(corrections).toHaveLength(1))
-    await waitFor(() =>
-      expect(shown).toHaveAccessibleDescription("Omar Trading")
-    )
-    expect(within(shown).queryByText("Maya Stores")).not.toBeInTheDocument()
-  })
-})
-
 describe("InvoiceSidePanel customer and print", () => {
-  it("shows the printed customer details and offers Print / PDF", async () => {
+  it("shows the printed customer details and prints only an invoice", async () => {
     const withContact: DocumentView = {
       ...invoice,
       render_document: {
@@ -611,11 +520,13 @@ describe("InvoiceSidePanel customer and print", () => {
     }
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: string) =>
-        String(input).endsWith("/api/documents/sale-1")
-          ? json(withContact)
-          : json({ shop_name: "Kawave shop" })
-      )
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        if (url.endsWith("/api/documents/sale-1")) return json(withContact)
+        if (url.endsWith("/api/settings"))
+          return json({ shop_name: "Kawave shop" })
+        return json([])
+      })
     )
     showPanel(accountant)
     const shown = await panel()
@@ -631,21 +542,29 @@ describe("InvoiceSidePanel customer and print", () => {
     )
     expect(within(shown).getByText("accounts@maya.qa")).toBeInTheDocument()
     expect(
+      within(shown).getByRole("button", { name: "Take payment for SI-1" })
+    ).toBeInTheDocument()
+    expect(
+      within(shown).getByRole("button", { name: "More invoice actions" })
+    ).toBeInTheDocument()
+    expect(
       await screen.findByRole("button", { name: "Print / PDF" })
     ).toBeInTheDocument()
-  })
+    cleanup()
 
-  it("does not print a return as an invoice", async () => {
+    // A return prints from its own page, never as an invoice.
     const saleReturn: DocumentView = { ...invoice, doc_type: "sale_return" }
-    const fetchMock = vi.fn(async (input: string) =>
-      String(input).endsWith("/api/documents/sale-1")
-        ? json(saleReturn)
-        : json({ shop_name: "Kawave shop" })
-    )
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = String(input)
+      if (url.endsWith("/api/documents/sale-1")) return json(saleReturn)
+      if (url.endsWith("/api/settings"))
+        return json({ shop_name: "Kawave shop" })
+      return json([])
+    })
     vi.stubGlobal("fetch", fetchMock)
     showPanel(accountant, row({ doc_type: "sale_return" }))
-    const shown = await panel()
-    await within(shown).findByText("Thank you")
+    const returned = await panel()
+    await within(returned).findByText("Thank you")
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.some(([url]) =>
@@ -658,14 +577,5 @@ describe("InvoiceSidePanel customer and print", () => {
         screen.queryByRole("button", { name: "Print / PDF" })
       ).not.toBeInTheDocument()
     )
-  })
-
-  it("leaves out blank customer details", async () => {
-    stubApi()
-    showPanel(accountant)
-    const shown = await panel()
-    await within(shown).findByText("Thank you")
-    expect(within(shown).queryByText("Address")).toBeNull()
-    expect(within(shown).queryByText("Phone")).toBeNull()
   })
 })

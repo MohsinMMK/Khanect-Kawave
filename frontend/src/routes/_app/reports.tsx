@@ -1,7 +1,29 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
 import { OperationalReportsWorkspace } from "@/features/reports/operational-reports-workspace"
+import {
+  validateReportSearch,
+  type ReportSearch,
+} from "@/features/reports/report-search"
+import { useBatchedSearchPatch } from "@/lib/route-search"
 
+/**
+ * `/reports`: the report tab, period, dates, location and Money owed side
+ * live in the URL, so Back undoes a change and a link keeps the scope.
+ */
 export const Route = createFileRoute("/_app/reports")({
-  component: OperationalReportsWorkspace,
+  validateSearch: validateReportSearch,
+  component: ReportsRoute,
 })
+
+function ReportsRoute() {
+  const search = Route.useSearch()
+  const navigate = useNavigate({ from: Route.fullPath })
+  const writeSearch = useBatchedSearchPatch<ReportSearch>(
+    (patch) =>
+      void navigate({ search: (previous) => ({ ...previous, ...patch }) })
+  )
+  return (
+    <OperationalReportsWorkspace search={search} onSearchChange={writeSearch} />
+  )
+}

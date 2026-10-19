@@ -25,16 +25,13 @@ These are code-only and follow existing rules. Status backlog IDs are in bracket
   - `moreActions` needs radio items and label rows.
   - `description` is hidden on phones.
   - A route (`render`) primary action ignores `pending`, so Home's Checking states show no spinner.
-  - Batches & expiry (`features/inventory/lots-workspace.tsx`) should move Load into `primaryAction`, which can now be disabled.
 - **Smaller header findings from review** (not yet in status):
-  - Devices "Search by" (IMEI or serial) is invisible state: there is no chip or badge when Serial is chosen (`features/devices/devices-workspace.tsx`, `filters` prop).
-  - Stock history's Export CSV keeps a text button on the phone header. Move it into `moreActions` on phones (`features/inventory/stock-movements-workspace.tsx`).
   - On one-line headers the toolbar renders an empty `meta` wrapper when the meta content is hidden by a breakpoint (Devices date below 2xl), adding one extra gap.
   - Safari does not focus buttons on click, so tapping Done in the phone search with an empty field skips returning focus to the search button (`closeEmptySearchOnBlur`).
   - Purchase orders search, status and sort now persist when you open an order and come back (state moved up to `purchase-orders-workspace.tsx`). Confirm this is wanted, or reset them.
 - **Warranty terms counter** [SET-6]: the screen counts characters, but the server limit is 4,000 bytes. Count UTF-8 bytes so long Arabic text is caught before saving.
 - **Leftover role wording** [SET-3]: the shared permission alert ("Your role can't …"), the parties cashier note, and the `FormSheet` close/discard and password show/hide labels. They should be per-person and translated.
-- **Empty states and retry labels** [FU-07]; **`useRetainedPostingGuard` re-registers every render** [FU-08]; **stock count Base UI warning and aborted document requests** [FU-10].
+- **Empty states and retry labels** [FU-07]; **`useRetainedPostingGuard` re-registers every render** [FU-08]; **stock count Base UI warning and aborted document requests** [FU-14].
 - **Leftover shop wording** [COPY-2] and **sample accessories without a unit** [DEMO-1].
 - **Flaky tests under load** [TEST-1, TEST-2, TEST-3]: make them deterministic rather than raising timeouts.
 - **Arabic for the remaining screens** [I18N-1]: a large job. Do it screen by screen with the `useT()` catalogs, Sell and invoices first.

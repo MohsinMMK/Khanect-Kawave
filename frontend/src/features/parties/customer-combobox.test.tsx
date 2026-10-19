@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
@@ -67,7 +73,7 @@ function Harness({
 }
 
 describe("customer search", () => {
-  it("matches every token against name, email or phone digits", () => {
+  it("matches every token against name, email or phone digits and labels inactive and missing selections", () => {
     expect(customerMatches(parties[0], "maya")).toBe(true)
     expect(customerMatches(parties[0], "MAYA accounts@")).toBe(true)
     expect(customerMatches(parties[0], "5555")).toBe(true)
@@ -76,9 +82,7 @@ describe("customer search", () => {
     expect(customerMatches(parties[0], "97455551234")).toBe(true)
     expect(customerMatches(parties[1], "maya")).toBe(false)
     expect(customerMatches(parties[1], "  ")).toBe(true)
-  })
 
-  it("labels inactive and missing selections explicitly", () => {
     expect(selectedCustomerLabel("noor", parties)).toBe("Noor Trading")
     expect(selectedCustomerLabel("old", parties)).toBe("Old Client · Inactive")
     expect(selectedCustomerLabel("gone", parties)).toBe("Unavailable customer")
@@ -123,7 +127,7 @@ describe("CustomerCombobox", () => {
     expect(within(listbox).queryByText(/Old Client/)).not.toBeInTheDocument()
   })
 
-  it("warns about overdue receivables for the selected customer", () => {
+  it("warns about overdue receivables for the selected customer and names the options trigger", () => {
     render(<Harness initial="maya" />)
     expect(
       screen.getByText("This customer has overdue unpaid invoices")
@@ -133,9 +137,8 @@ describe("CustomerCombobox", () => {
         "Warning only. The credit limit is checked when you save."
       )
     ).toBeInTheDocument()
-  })
 
-  it("names the options trigger for assistive tech", () => {
+    cleanup()
     render(<Harness />)
     expect(
       screen.getByRole("button", { name: "Show customers" })

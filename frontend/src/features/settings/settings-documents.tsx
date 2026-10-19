@@ -634,6 +634,7 @@ export function DocumentSettingsSection({
       aria-labelledby="documents-heading"
     >
       <SectionHeader
+        section="documents"
         id="documents-heading"
         title={t("settings.section.documents")}
         description={t("settings.documents.description")}

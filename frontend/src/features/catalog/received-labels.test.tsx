@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, within } from "@testing-library/react"
+import { cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -66,7 +66,7 @@ function renderLabels(entries: { variant: Variant; count: number }[]) {
 }
 
 describe("ReceivedLabels", () => {
-  it("adds up repeated lines and prints every item in one run", async () => {
+  it("adds up repeated lines, prints every item in one run and prints one item from its row without Print all", async () => {
     const user = userEvent.setup()
     renderLabels([
       { variant: obsidian, count: 2 },
@@ -90,10 +90,8 @@ describe("ReceivedLabels", () => {
     expect(
       within(dialog).getByLabelText("Pixel 9 · 128 GB · Porcelain")
     ).toHaveValue("1")
-  })
 
-  it("prints one item from its row and hides Print all for a single item", async () => {
-    const user = userEvent.setup()
+    cleanup()
     renderLabels([{ variant: porcelain, count: 2 }])
 
     expect(screen.queryByRole("button", { name: /^Print all/ })).toBeNull()
@@ -102,9 +100,9 @@ describe("ReceivedLabels", () => {
         name: "Print labels for 128 GB · Porcelain",
       })
     )
-    const dialog = await screen.findByRole("dialog", {
+    const rowDialog = await screen.findByRole("dialog", {
       name: "Product label preview",
     })
-    expect(within(dialog).getByLabelText("Quantity")).toHaveValue("2")
+    expect(within(rowDialog).getByLabelText("Quantity")).toHaveValue("2")
   })
 })

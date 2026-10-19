@@ -7,18 +7,33 @@ function Table({
   className,
   density = "default",
   scrollHint = false,
+  columnFit = false,
+  pinStart = false,
   ...props
 }: React.ComponentProps<"table"> & {
   density?: "default" | "compact" | "compact-mobile" | "register"
   /** Fade the clipped edge while wide content scrolls sideways (phones). */
   scrollHint?: boolean
+  /**
+   * Each column as wide as its content; the last column takes the space
+   * left over, so short values do not spread across a wide screen.
+   */
+  columnFit?: boolean
+  /**
+   * For tables with `pinned` cells: the pinned column stays in view while the
+   * others scroll sideways under it, and the far edge fades at every width
+   * (the near edge does not, so the pinned column stays crisp).
+   */
+  pinStart?: boolean
 }) {
   return (
     <div
       data-slot="table-container"
       className={cn(
         "relative w-full overflow-x-auto",
-        scrollHint && "max-md:scroll-fade-x"
+        scrollHint && !pinStart && "max-md:scroll-fade-x",
+        pinStart &&
+          "scroll-fade-x [--scroll-fade-s-size:0px] [scroll-timeline:--table-scroll_inline]"
       )}
     >
       <table
@@ -30,10 +45,12 @@ function Table({
           density === "compact-mobile" &&
             "max-md:[&_td]:p-2 max-md:[&_th]:px-2",
           // A register under a view row: from the tablet breakpoint every
-          // row is 44px, the sidebar's row step, with small muted headings
-          // like the sidebar's group labels.
+          // row is 44px, the sidebar's row height, with small muted headings
+          // like the sidebar's group labels. Phones tighten the cell sides so
+          // the phone columns fit the screen instead of sliding sideways.
           density === "register" &&
-            "md:[&_td]:h-11 md:[&_td]:py-0 md:[&_th]:h-11 md:[&_th]:text-xs md:[&_th]:text-muted-foreground",
+            "max-md:[&_td]:px-2 md:[&_td]:h-11 md:[&_td]:py-0 max-md:[&_th]:px-2 md:[&_th]:h-11 md:[&_th]:text-xs md:[&_th]:text-muted-foreground",
+          columnFit && "[&_th]:w-px [&_th:last-child]:w-auto",
           className
         )}
         {...props}
@@ -54,8 +71,9 @@ function TableHeader({
       data-slot="table-header"
       data-variant={variant}
       className={cn(
-        // Column headings are labels, not records: no hover fill.
-        "[&_tr]:border-b [&_tr]:hover:bg-transparent [&_tr]:hover:*:bg-transparent",
+        // Column headings are labels, not records: no hover fill (a pinned
+        // heading keeps its own, which hides the columns scrolling under it).
+        "[&_tr]:border-b [&_tr]:hover:bg-transparent [&_tr]:hover:*:not-data-pinned:bg-transparent",
         variant === "grouped" && "hidden lg:table-header-group [&_tr]:border-0",
         variant === "muted" && "bg-muted/30",
         // No rule under the column headings (registers drawn without lines).
@@ -77,12 +95,23 @@ function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
   )
 }
 
-function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
+function TableFooter({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"tfoot"> & {
+  /** `register`: a quiet summary line under a register (its total), no fill. */
+  variant?: "default" | "register"
+}) {
   return (
     <tfoot
       data-slot="table-footer"
+      data-variant={variant}
       className={cn(
-        "border-t bg-muted/50 font-medium [&>tr]:last:border-b-0",
+        "font-medium [&>tr]:last:border-b-0",
+        variant === "default" && "border-t bg-muted/50",
+        variant === "register" &&
+          "text-xs font-normal text-muted-foreground tabular-nums [&_tr]:hover:*:bg-transparent",
         className
       )}
       {...props}
@@ -122,9 +151,10 @@ function TableRow({
         variant === "total" && "font-heading font-medium hover:bg-transparent",
         // Register rows without dividers; hover and selection still mark the
         // row. The cells carry the fill so its ends take the preset's rounded
-        // shape (a row's own background cannot be rounded).
+        // shape (a row's own background cannot be rounded). A pinned first
+        // cell rounds its own fill layer instead (see `pinnedRowFill`).
         variant === "borderless" &&
-          "border-0 *:transition-colors *:first:rounded-s-2xl *:last:rounded-e-2xl hover:bg-transparent hover:*:bg-muted/50 has-aria-expanded:bg-transparent has-aria-expanded:*:bg-muted/50 data-[state=selected]:bg-transparent data-[state=selected]:*:bg-muted",
+          "border-0 *:transition-colors *:first:not-data-pinned:rounded-s-2xl *:last:rounded-e-2xl hover:bg-transparent hover:*:bg-muted/50 has-aria-expanded:bg-transparent has-aria-expanded:*:bg-muted/50 data-[state=selected]:bg-transparent data-[state=selected]:*:bg-muted",
         // Document line items stay a table row in wide @container parents.
         // Below 42rem each row is two grid lines (item and remove, then
         // quantity, unit, price and amount); below 24rem it becomes three.
@@ -137,12 +167,25 @@ function TableRow({
   )
 }
 
+/**
+ * A cell of the column a `pinStart` table keeps in view: a square of page
+ * colour, so the columns scrolling under it stay hidden even behind its
+ * rounded corners, with the row's hover and selection fill on a rounded
+ * layer above (`--pinned-fill`, mixed over the page colour), and the
+ * scrolled columns fading just past its edge (`pinned-edge`).
+ */
+const pinnedCell = "pinned-edge sticky start-0 z-[1]"
+const pinnedRowFill =
+  "[tr:hover>&]:[--pinned-fill:color-mix(in_oklch,var(--muted)_50%,var(--background))] [tr:has([aria-expanded=true])>&]:[--pinned-fill:color-mix(in_oklch,var(--muted)_50%,var(--background))] [tr[data-state=selected]>&]:[--pinned-fill:var(--muted)] [tr:is(:hover,[data-state=selected],:has([aria-expanded=true]))>&]:bg-background before:rounded-s-2xl before:transition-colors"
+
 type RecordColumnProps = {
   columnWidth?: "identity" | "compact" | "money"
   hideOnMobile?: boolean
   /** Shown from 1280px only; for detail columns a caller folds into another cell. */
   hideBelowWide?: boolean
   numeric?: boolean
+  /** The column a `pinStart` table keeps in view (its first). */
+  pinned?: boolean
 }
 
 function TableHead({
@@ -152,6 +195,7 @@ function TableHead({
   hideOnMobile = false,
   hideBelowWide = false,
   numeric = false,
+  pinned = false,
   printHidden = false,
   ...props
 }: React.ComponentProps<"th"> &
@@ -163,6 +207,7 @@ function TableHead({
     <th
       data-slot="table-head"
       data-variant={variant}
+      data-pinned={pinned || undefined}
       className={cn(
         "h-12 px-3 text-start align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pe-0",
         variant === "records" &&
@@ -176,6 +221,7 @@ function TableHead({
         variant === "records" &&
           (columnWidth === "money" || numeric) &&
           "text-end tabular-nums",
+        pinned && pinnedCell,
         printHidden && "no-print",
         className
       )}
@@ -191,6 +237,7 @@ function TableCell({
   hideOnMobile = false,
   hideBelowWide = false,
   numeric = false,
+  pinned = false,
   wrap = false,
   printHidden = false,
   tone = "default",
@@ -232,6 +279,7 @@ function TableCell({
     <td
       data-slot="table-cell"
       data-variant={variant}
+      data-pinned={pinned || undefined}
       className={cn(
         "p-3 align-middle whitespace-nowrap [&:has([role=checkbox])]:pe-0",
         variant === "flush" && "p-0",
@@ -260,7 +308,9 @@ function TableCell({
           "text-end tabular-nums @max-2xl:flex @max-2xl:min-h-9 @max-2xl:flex-col @max-2xl:items-end @max-2xl:justify-end @max-2xl:p-0 @max-2xl:[grid-area:amount]",
         variant === "line-item-action" &&
           "text-end @max-2xl:self-start @max-2xl:p-0 @max-2xl:[grid-area:remove]",
-        variant === "records" && !wrap && "max-w-[16rem] truncate",
+        // A pinned cell draws its shade past its edge, so its content
+        // truncates itself instead (the customer name does).
+        variant === "records" && !wrap && !pinned && "max-w-[16rem] truncate",
         variant === "records" &&
           hideOnMobile &&
           !hideBelowWide &&
@@ -276,6 +326,7 @@ function TableCell({
         variant === "records" &&
           (columnWidth === "money" || numeric) &&
           "text-end tabular-nums",
+        pinned && [pinnedCell, pinnedRowFill],
         printHidden && "no-print",
         className
       )}

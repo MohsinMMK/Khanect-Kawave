@@ -37,8 +37,13 @@ const tabsListVariants = cva(
         // Page view switch: the active pill slides between tabs (TabsIndicator).
         toolbar: "relative isolate bg-muted",
         // Register views (Invoices): plain tabs with no container; the active
-        // tab keeps a soft highlight that slides between them.
-        views: "relative isolate gap-0.5 rounded-none p-0",
+        // tab keeps a soft highlight that slides between them. No underline:
+        // it would hang below the list and let it scroll up and down.
+        views:
+          "relative isolate [scrollbar-width:none] gap-0.5 rounded-none p-0",
+        // Record sections (customer sheet): a full-width 44px bar with no
+        // hairline, icon and label per tab, the active tab underlined.
+        bar: "w-full [scrollbar-width:none] gap-0 rounded-none bg-transparent p-0 group-data-horizontal/tabs:h-11 max-sm:group-data-horizontal/tabs:h-14",
       },
     },
     defaultVariants: {
@@ -97,7 +102,8 @@ function TabsTrigger({
         "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-active:bg-transparent dark:group-data-[variant=line]/tabs-list:data-active:border-transparent dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent",
         "data-active:bg-background data-active:text-foreground dark:data-active:border-input dark:data-active:bg-input/30 dark:data-active:text-foreground",
         "group-data-[variant=toolbar]/tabs-list:data-active:bg-transparent dark:group-data-[variant=toolbar]/tabs-list:data-active:border-transparent dark:group-data-[variant=toolbar]/tabs-list:data-active:bg-transparent",
-        "group-data-[variant=views]/tabs-list:h-full group-data-[variant=views]/tabs-list:flex-none group-data-[variant=views]/tabs-list:px-2.5 group-data-[variant=views]/tabs-list:data-active:bg-transparent dark:group-data-[variant=views]/tabs-list:data-active:border-transparent dark:group-data-[variant=views]/tabs-list:data-active:bg-transparent",
+        "group-data-[variant=views]/tabs-list:h-full group-data-[variant=views]/tabs-list:flex-none group-data-[variant=views]/tabs-list:px-2.5 group-data-[variant=views]/tabs-list:after:hidden group-data-[variant=views]/tabs-list:data-active:bg-transparent dark:group-data-[variant=views]/tabs-list:data-active:border-transparent dark:group-data-[variant=views]/tabs-list:data-active:bg-transparent",
+        "group-data-[variant=bar]/tabs-list:h-full group-data-[variant=bar]/tabs-list:min-w-max group-data-[variant=bar]/tabs-list:rounded-none group-data-[variant=bar]/tabs-list:px-3 group-data-[variant=bar]/tabs-list:after:bottom-[-1px] max-sm:group-data-[variant=bar]/tabs-list:min-w-0 max-sm:group-data-[variant=bar]/tabs-list:flex-col max-sm:group-data-[variant=bar]/tabs-list:gap-0.5 max-sm:group-data-[variant=bar]/tabs-list:px-0.5 max-sm:group-data-[variant=bar]/tabs-list:text-xs group-data-[variant=bar]/tabs-list:data-active:bg-transparent group-data-[variant=bar]/tabs-list:data-active:after:opacity-100 dark:group-data-[variant=bar]/tabs-list:data-active:border-transparent dark:group-data-[variant=bar]/tabs-list:data-active:bg-transparent",
         "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-5px] group-data-horizontal/tabs:after:h-0.5 group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-end-1 group-data-vertical/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
         variant === "compact-filter" && "gap-1.5 px-2.5",
         variant === "role-filter" &&

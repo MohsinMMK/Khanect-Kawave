@@ -36,7 +36,7 @@ export function nonnegativeMoney(value: string): string | null {
   return parsed
 }
 
-export type ClosedTillSummary = {
+type ClosedTillSummary = {
   expected: string
   counted: string
   difference: string
@@ -78,7 +78,7 @@ export function plainMethod(method: string): string {
   return METHOD_LABELS[method] ?? "Other"
 }
 
-export function methodIsShopWide(method: string): boolean {
+function methodIsShopWide(method: string): boolean {
   return method === "card" || method === "card_terminal"
 }
 
@@ -102,6 +102,14 @@ export function differenceKind(
     return { tone: "short", amount: difference.slice(1) }
   }
   return { tone: "over", amount: difference }
+}
+
+/** True when a note or coin count is filled in but is not a whole number. */
+export function noteCountsInvalid(counts: Record<string, string>): boolean {
+  return TILL_NOTE_VALUES.some((value) => {
+    const trimmed = (counts[value] ?? "").trim()
+    return trimmed.length > 0 && !/^\d{1,6}$/.test(trimmed)
+  })
 }
 
 /**

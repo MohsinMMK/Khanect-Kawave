@@ -95,7 +95,7 @@ afterEach(() => {
 })
 
 describe("resolveLinePrice", () => {
-  it("uses the saved price when no price is entered", async () => {
+  it("uses the saved price when none is entered and marks an authorized override", async () => {
     vi.mocked(resolvePrice).mockResolvedValue(saved("50.00"))
     await expect(
       resolveLinePrice({
@@ -111,6 +111,15 @@ describe("resolveLinePrice", () => {
       overridden: false,
     })
     expect(resolvePrice).toHaveBeenCalledWith("variant", "v", undefined)
+    await expect(
+      resolveLinePrice({
+        kind: "variant",
+        id: "v",
+        enteredPrice: "45",
+        customerId: "",
+        canOverridePrice: true,
+      })
+    ).resolves.toMatchObject({ unitPrice: "45.00", overridden: true })
   })
 
   it("rejects an override without permission and a missing price", async () => {
@@ -136,19 +145,6 @@ describe("resolveLinePrice", () => {
       })
     ).rejects.toThrow("No saved price")
   })
-
-  it("marks an authorized override", async () => {
-    vi.mocked(resolvePrice).mockResolvedValue(saved("50.00"))
-    await expect(
-      resolveLinePrice({
-        kind: "variant",
-        id: "v",
-        enteredPrice: "45",
-        customerId: "",
-        canOverridePrice: true,
-      })
-    ).resolves.toMatchObject({ unitPrice: "45.00", overridden: true })
-  })
 })
 
 describe("lookupSellableDevice", () => {
@@ -164,25 +160,29 @@ describe("lookupSellableDevice", () => {
     expect(fetchDevices).toHaveBeenNthCalledWith(2, { serial: "SN1" })
   })
 
-  it.each([
-    [
-      [device(), device({ id: "device-2" })],
-      [],
-      "More than one device has this serial number. Use its IMEI.",
-    ],
-    [[], [], "No device found with that IMEI or serial number"],
-    [
-      [device({ status: "sold" })],
-      [],
-      "This device is sold, so it can't be added.",
-    ],
-    [[device()], ["device-1"], "Device already in cart"],
-  ])("rejects %#", async (matches, existing, message) => {
-    vi.mocked(fetchDevices).mockResolvedValue(matches)
-    await expect(lookupSellableDevice("x", existing)).resolves.toMatchObject({
-      status: "rejected",
-      message,
-    })
+  it("rejects ambiguous, missing, sold and repeated devices", async () => {
+    for (const [matches, existing, message] of [
+      [
+        [device(), device({ id: "device-2" })],
+        [],
+        "More than one device has this serial number. Use its IMEI.",
+      ],
+      [[], [], "No device found with that IMEI or serial number"],
+      [
+        [device({ status: "sold" })],
+        [],
+        "This device is sold, so it can't be added.",
+      ],
+      [[device()], ["device-1"], "Device already in cart"],
+    ] as const) {
+      vi.mocked(fetchDevices).mockResolvedValue([...matches])
+      await expect(
+        lookupSellableDevice("x", [...existing])
+      ).resolves.toMatchObject({
+        status: "rejected",
+        message,
+      })
+    }
   })
 
   it("throws API failures for the caller", async () => {
@@ -270,7 +270,7 @@ describe("repriceLinesForCustomer", () => {
 })
 
 describe("draft validation", () => {
-  it("validates accessory quantity before price", () => {
+  it("validates accessory quantity before price, and service fees", () => {
     expect(
       validateAccessoryDraft({
         variantId: "",
@@ -306,9 +306,6 @@ describe("draft validation", () => {
         enteredPrice: "3",
       })
     ).toEqual({ ok: true, value: { quantity: "2", unitPrice: "3.00" } })
-  })
-
-  it("validates service fees", () => {
     expect(validateServiceDraft("1.001")).toMatchObject({
       ok: false,
       message: "Enter a QAR fee with no more than 2 decimal places",
@@ -390,7 +387,7 @@ describe("line preparation", () => {
 })
 
 describe("line edits", () => {
-  it("rejects invalid accessory edits before calling the API", async () => {
+  it("rejects invalid accessory edits before the API and rechecks pack conversions and permission", async () => {
     await expect(
       editAccessoryLine({
         line: accessoryLine,
@@ -404,9 +401,6 @@ describe("line edits", () => {
       message: "Whole-unit stock needs an integer quantity",
     })
     expect(resolvePrice).not.toHaveBeenCalled()
-  })
-
-  it("rechecks pack conversions and pack-price permission", async () => {
     const pack = { ...accessoryLine, pack_version_id: "pack-1" }
     await expect(
       editAccessoryLine({
@@ -431,7 +425,7 @@ describe("line edits", () => {
     ).resolves.toEqual({ ok: false, message: "Pack retired" })
   })
 
-  it("clears only held conversion attention after a successful pack quantity correction", async () => {
+  it("clears only held conversion attention after a pack quantity correction and keeps repeated-line guidance", async () => {
     vi.mocked(validateCatalogConversion).mockResolvedValue({
       pack_version_id: "pack-1",
       transaction_quantity: "2",
@@ -466,16 +460,7 @@ describe("line edits", () => {
       canOverridePrice: false,
     })
     expect(unavailable.ok && unavailable.patch).not.toHaveProperty("attention")
-  })
-
-  it("keeps the repeated-line guidance after a held pack quantity correction", async () => {
-    vi.mocked(validateCatalogConversion).mockResolvedValue({
-      pack_version_id: "pack-1",
-      transaction_quantity: "2",
-      stock_quantity: "24",
-      stock_precision_class: "whole",
-    })
-    const result = await editAccessoryLine({
+    const repeated = await editAccessoryLine({
       line: {
         ...accessoryLine,
         pack_version_id: "pack-1",
@@ -488,14 +473,16 @@ describe("line edits", () => {
       customerId: "",
       canOverridePrice: false,
     })
-    expect(result).toMatchObject({
+    expect(repeated).toMatchObject({
       ok: true,
       patch: {
         attention: REPEATED_LINE_ATTENTION,
         held_conversion_attention: false,
       },
     })
-    expect(result.ok && result.patch).not.toHaveProperty("repeated_attention")
+    expect(repeated.ok && repeated.patch).not.toHaveProperty(
+      "repeated_attention"
+    )
   })
 
   it("returns a price patch for device and service edits", async () => {
@@ -574,24 +561,24 @@ describe("repeated accessories and services", () => {
     })
   })
 
-  it.each([
-    ["a different unit", { packVersionId: "pack-1" }, {}],
-    ["a different price", { unitPrice: "20.00" }, {}],
-    ["a discounted line", {}, { discount_percent: "10" }],
-    ["an unconfirmed price", {}, { price_needs_confirmation: true }],
-    ["a flagged line", {}, { attention: "Remove the line." }],
-  ])(
-    "refuses a repeat against %s with a plain message",
-    (_name, draft, patch) => {
+  it("refuses a repeated accessory or service with a plain message", () => {
+    for (const [draft, patch] of [
+      [{ packVersionId: "pack-1" }, {}],
+      [{ unitPrice: "20.00" }, {}],
+      // A discounted, unconfirmed or flagged existing line refuses the repeat.
+      [{}, { discount_percent: "10" }],
+      [{}, { price_needs_confirmation: true }],
+      [{}, { attention: "Remove the line." }],
+    ] satisfies [
+      Partial<Parameters<typeof planAccessoryRepeat>[0]>,
+      Partial<CartLine>,
+    ][]) {
       expect(plan([{ ...existing, ...patch } as CartLine], draft)).toEqual({
         kind: "refused",
         message:
           "CASE Case is already in the cart. Change its quantity or price in the cart.",
       })
     }
-  )
-
-  it("explains that a service can be sold once per sale", () => {
     expect(repeatedServiceMessage("Setup")).toBe(
       "Setup is already in the cart. A service can be sold once per sale."
     )

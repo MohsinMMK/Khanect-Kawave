@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -8,15 +9,19 @@ use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::customer_register::{
     CustomerBalance, CustomerRegisterFilter, CustomerRegisterPage, CustomerSort,
-    list_customer_register_page,
+    SupplierRegisterFilter, SupplierRegisterPage, SupplierSort, list_customer_register_page,
+    list_supplier_register_page,
 };
 use crate::domain::ledger::{DocumentSummary, list_party_documents};
 use crate::domain::party::{
     ArchivePartyRequest, Party, PartyWrite, archive_party, create_party, get_party, list_parties,
     restore_party, update_party,
 };
+use crate::domain::party_avatar::{
+    PartyAvatarWrite, party_avatar, remove_party_avatar, set_party_avatar,
+};
 use crate::domain::party_notes::{
-    PartyNote, PartyNoteCreate, PartyNoteDone, PartyNoteList, create_party_note,
+    PartyNote, PartyNoteCreate, PartyNoteDone, PartyNoteList, create_party_note, edit_party_note,
     list_party_notes, remove_party_note, set_party_note_done,
 };
 use crate::error::AppError;
@@ -119,6 +124,65 @@ pub async fn customer_register(
             row.party = redact_credit_for_role(row.party, user.role);
             row
         })
+        .collect();
+    Ok(Json(page))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SupplierRegisterQuery {
+    /// `active` (default) or `archived`.
+    status: Option<String>,
+    search: Option<String>,
+    /// `person` (also unclassified) or `company`.
+    entity_type: Option<String>,
+    /// One supplier by id.
+    id: Option<String>,
+    /// `<name|added>_<asc|desc>`; default `name_asc`.
+    sort: Option<String>,
+    offset: Option<i64>,
+    limit: Option<i64>,
+}
+
+/// One page of the Suppliers register, filtered and ordered by the server.
+pub async fn supplier_register(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<SupplierRegisterQuery>,
+) -> Result<Json<SupplierRegisterPage>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    let archived = match query.status.as_deref() {
+        None | Some("active") => false,
+        Some("archived") => true,
+        Some(_) => return Err(AppError::validation("Choose active or archived suppliers.")),
+    };
+    let sort = query
+        .sort
+        .as_deref()
+        .map(SupplierSort::parse)
+        .transpose()?
+        .unwrap_or_default();
+    let pool = &__tenant_pool;
+    let mut page = list_supplier_register_page(
+        pool,
+        &SupplierRegisterFilter {
+            archived,
+            search: query.search.as_deref(),
+            entity_type: query
+                .entity_type
+                .as_deref()
+                .filter(|value| !value.is_empty()),
+            party_id: query.id.as_deref().filter(|value| !value.is_empty()),
+            sort,
+            offset: query.offset.unwrap_or(0),
+            limit: query.limit.unwrap_or(50),
+        },
+    )
+    .await?;
+    page.rows = page
+        .rows
+        .into_iter()
+        .map(|party| redact_credit_for_role(party, user.role))
         .collect();
     Ok(Json(page))
 }
@@ -305,6 +369,29 @@ pub async fn set_note_done(
     ))
 }
 
+/// Corrects a note's text or follow-up date (author or owner only).
+pub async fn edit_note(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((id, note_id)): Path<(String, String)>,
+    Json(body): Json<PartyNoteCreate>,
+) -> Result<Json<PartyNote>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    user.require_capability(Capability::PartyWrite)?;
+    Ok(Json(
+        edit_party_note(
+            &__tenant_pool,
+            &user.id,
+            user.role == Role::Owner,
+            &id,
+            &note_id,
+            body,
+        )
+        .await?,
+    ))
+}
+
 pub async fn remove_note(
     State(state): State<AppState>,
     user: AuthUser,
@@ -322,4 +409,47 @@ pub async fn remove_note(
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The profile picture, cached by the browser until it changes.
+pub async fn avatar(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    super::catalog_media::binary_response(party_avatar(&__tenant_pool, &id).await?, &headers)
+}
+
+pub async fn set_avatar(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<PartyAvatarWrite>,
+) -> Result<Json<Party>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    user.require_capability(Capability::PartyWrite)?;
+    set_party_avatar(&__tenant_pool, &user.id, &id, body).await?;
+    Ok(Json(redact_credit_for_role(
+        get_party(&__tenant_pool, &id).await?,
+        user.role,
+    )))
+}
+
+pub async fn remove_avatar(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<Party>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    user.require_capability(Capability::PartyWrite)?;
+    remove_party_avatar(&__tenant_pool, &user.id, &id).await?;
+    Ok(Json(redact_credit_for_role(
+        get_party(&__tenant_pool, &id).await?,
+        user.role,
+    )))
 }

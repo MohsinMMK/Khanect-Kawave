@@ -105,7 +105,7 @@ const stages = [
       {
         to: "/money",
         title: "Cash & payments",
-        text: "Take customer payments, pay suppliers and manage deposits. Till & card payouts covers opening and closing the till, cash in and out, and card payouts. Each action guides you through choosing, filling in details and checking.",
+        text: "Take customer payments, pay suppliers and record expenses from Money. Open and close the till from More.",
       },
       {
         to: "/stock-movements",

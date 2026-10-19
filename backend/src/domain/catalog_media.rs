@@ -246,16 +246,22 @@ fn sanitized_svg(bytes: &[u8]) -> Result<Vec<u8>, AppError> {
 }
 
 fn decode_image(encoded: &str, mime: &str, logo: bool) -> Result<Vec<u8>, AppError> {
-    let max = if logo {
-        LOGO_MAX_BYTES
-    } else {
-        IMAGE_MAX_BYTES
-    };
-    let allowed = matches!(mime, "image/png" | "image/webp" | "image/jpeg")
-        || (logo && mime == "image/svg+xml");
-    if !allowed {
-        return Err(AppError::validation("This image type is not supported."));
+    if logo && mime == "image/svg+xml" {
+        let bytes = decode_base64_within(encoded, LOGO_MAX_BYTES)?;
+        return sanitized_svg(&bytes);
     }
+    decode_raster_image(
+        encoded,
+        mime,
+        if logo {
+            LOGO_MAX_BYTES
+        } else {
+            IMAGE_MAX_BYTES
+        },
+    )
+}
+
+fn decode_base64_within(encoded: &str, max: usize) -> Result<Vec<u8>, AppError> {
     if encoded.len() > (max.div_ceil(3) * 4) {
         return Err(AppError::validation("The image is too large."));
     }
@@ -267,9 +273,20 @@ fn decode_image(encoded: &str, mime: &str, logo: bool) -> Result<Vec<u8>, AppErr
             "Choose an image that is not empty and not too large.",
         ));
     }
-    if mime == "image/svg+xml" {
-        return sanitized_svg(&bytes);
+    Ok(bytes)
+}
+
+/// A base64 PNG, WebP or JPEG of at most `max` bytes whose content matches
+/// its stated type (shared with party profile pictures).
+pub(crate) fn decode_raster_image(
+    encoded: &str,
+    mime: &str,
+    max: usize,
+) -> Result<Vec<u8>, AppError> {
+    if !matches!(mime, "image/png" | "image/webp" | "image/jpeg") {
+        return Err(AppError::validation("This image type is not supported."));
     }
+    let bytes = decode_base64_within(encoded, max)?;
     let valid = match mime {
         "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
         "image/webp" => bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP",

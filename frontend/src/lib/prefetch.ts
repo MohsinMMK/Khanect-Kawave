@@ -3,7 +3,6 @@ import type { QueryClient } from "@tanstack/react-query"
 import {
   fetchAccounts,
   fetchCashSessions,
-  fetchCustomerGroups,
   fetchDevice,
   fetchDocument,
   fetchInventoryLocations,
@@ -134,21 +133,6 @@ export async function prefetchPosWorkspace(queryClient: QueryClient) {
     }
   }
   await prefetchPosPieces(queryClient)
-}
-
-export async function prefetchParties(queryClient: QueryClient) {
-  await Promise.all([
-    queryClient.ensureQueryData({
-      queryKey: keys.parties,
-      queryFn: fetchParties,
-      staleTime: STALE.reference,
-    }),
-    queryClient.ensureQueryData({
-      queryKey: keys.customerGroups,
-      queryFn: fetchCustomerGroups,
-      staleTime: STALE.reference,
-    }),
-  ])
 }
 
 export function prefetchDocumentRegisters(queryClient: QueryClient) {

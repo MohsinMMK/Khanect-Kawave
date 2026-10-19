@@ -1,0 +1,267 @@
+import { useState } from "react"
+import { toast } from "sonner"
+
+import { AppSelect } from "@/components/app-select"
+import { FormSheet } from "@/components/form-sheet"
+import { errorMessage } from "@/components/form-utils"
+import { MoneyText } from "@/components/money-text"
+import { PeriodField } from "@/components/period-field"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { correctIdentifier, releaseDeviceHold, writeOffDevice } from "@/lib/api"
+import { useIdempotencyKey } from "@/lib/idempotency"
+import { deviceIdentityLabel, formatIdentifier } from "@/lib/staff-labels"
+import type { DeviceView } from "@/lib/types"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+
+export function CorrectIdentifierSheet({
+  device,
+  open,
+  onOpenChange,
+  onSaved,
+}: {
+  device: DeviceView
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSaved: () => Promise<void>
+}) {
+  const [identifierId, setIdentifierId] = useState("")
+  const [newValue, setNewValue] = useState("")
+  const [scope, setScope] = useState("")
+  const [reason, setReason] = useState("")
+  const correct = useMutation({
+    mutationFn: () =>
+      correctIdentifier(device.id, {
+        identifier_id: identifierId,
+        new_value: newValue,
+        manufacturer_scope: scope || null,
+        reason,
+      }),
+    onSuccess: async () => {
+      toast.success("IMEI or serial number corrected")
+      await onSaved()
+    },
+  })
+  const dirty = Boolean(identifierId || newValue || scope || reason)
+
+  return (
+    <FormSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Correct IMEI or serial number"
+      description="Fix a typing mistake"
+      dirty={dirty}
+      pending={correct.isPending}
+      footer={
+        <Button
+          type="button"
+          disabled={correct.isPending}
+          onClick={() => correct.mutate()}
+        >
+          Save correction
+        </Button>
+      }
+    >
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="ident-id">IMEI or serial number</FieldLabel>
+          <AppSelect
+            id="ident-id"
+            value={identifierId}
+            onChange={setIdentifierId}
+            placeholder="Select IMEI or serial number"
+            options={device.identifiers.map((item) => ({
+              value: item.id,
+              label: formatIdentifier(item),
+            }))}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="ident-new">New value</FieldLabel>
+          <Input
+            id="ident-new"
+            value={newValue}
+            onChange={(event) => setNewValue(event.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="ident-scope">
+            Brand (for serial numbers)
+          </FieldLabel>
+          <Input
+            id="ident-scope"
+            value={scope}
+            onChange={(event) => setScope(event.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="ident-reason">Reason</FieldLabel>
+          <Input
+            id="ident-reason"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </Field>
+        {correct.error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(correct.error)}
+          </p>
+        ) : null}
+      </FieldGroup>
+    </FormSheet>
+  )
+}
+
+export function ReleaseHoldDialog({
+  device,
+  open,
+  onOpenChange,
+  onSaved,
+}: {
+  device: DeviceView
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSaved: () => Promise<void>
+}) {
+  const release = useMutation({
+    mutationFn: () => releaseDeviceHold(device.id),
+    onSuccess: async () => {
+      toast.success("Device released for sale")
+      await onSaved()
+    },
+  })
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Release for sale</DialogTitle>
+          <DialogDescription>
+            {deviceIdentityLabel(device)} becomes available for sale. This is
+            not a write-off.
+          </DialogDescription>
+        </DialogHeader>
+        {release.error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(release.error)}
+          </p>
+        ) : null}
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+          >
+            Keep waiting
+          </Button>
+          <Button
+            type="button"
+            disabled={release.isPending}
+            onClick={() => release.mutate()}
+          >
+            Release for sale
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export function WriteOffDialog({
+  device,
+  open,
+  onOpenChange,
+  onSaved,
+}: {
+  device: DeviceView
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSaved: () => Promise<void>
+}) {
+  const [periodId, setPeriodId] = useState("")
+  const writeOffKey = useIdempotencyKey("wo")
+  const writeOff = useMutation({
+    mutationFn: () =>
+      writeOffDevice(device.id, {
+        idempotency_key: writeOffKey.key,
+        period_id: periodId,
+      }),
+    onSuccess: async (document) => {
+      toast.success(`Write-off ${document.doc_number}`)
+      writeOffKey.rotate()
+      await onSaved()
+    },
+  })
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (writeOff.isPending) {
+          return
+        }
+        onOpenChange(next)
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Write off device</DialogTitle>
+          <DialogDescription>
+            Writes off {deviceIdentityLabel(device)} as a shop expense. This is
+            not a customer return. The current cost is shown before you save.
+          </DialogDescription>
+        </DialogHeader>
+        <FieldGroup>
+          <p className="text-sm">
+            Current cost{" "}
+            {device.current_cost ? (
+              <MoneyText value={device.current_cost} />
+            ) : (
+              "—"
+            )}
+            .
+          </p>
+          <PeriodField id="wo-period" value={periodId} onChange={setPeriodId} />
+          <FieldDescription>
+            If it fails, try again — it won't be saved twice.
+          </FieldDescription>
+          {writeOff.error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {errorMessage(writeOff.error)}
+            </p>
+          ) : null}
+        </FieldGroup>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={writeOff.isPending}
+            onClick={() => onOpenChange(false)}
+          >
+            Keep device
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={writeOff.isPending || !periodId}
+            onClick={() => writeOff.mutate()}
+          >
+            Write off
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

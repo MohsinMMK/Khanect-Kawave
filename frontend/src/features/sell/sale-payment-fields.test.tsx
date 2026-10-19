@@ -19,9 +19,8 @@ const openTill: CashSessionView = {
 }
 
 describe("SalePaymentFields", () => {
-  it.each(["card", "bank"] as const)(
-    "shows applied cash attribution with next method %s",
-    async (method) => {
+  it("shows applied cash attribution with either next method", async () => {
+    for (const method of ["card", "bank"] as const) {
       const onChange = vi.fn()
       const onMethodChange = vi.fn()
       const value = {
@@ -29,7 +28,7 @@ describe("SalePaymentFields", () => {
         cash: "20.00",
         cash_session_id: "closed-till",
       }
-      render(
+      const { unmount } = render(
         <SalePaymentFields
           value={value}
           onChange={onChange}
@@ -64,6 +63,7 @@ describe("SalePaymentFields", () => {
       expect(
         screen.queryByLabelText("Cash handed over")
       ).not.toBeInTheDocument()
+      unmount()
     }
-  )
+  })
 })

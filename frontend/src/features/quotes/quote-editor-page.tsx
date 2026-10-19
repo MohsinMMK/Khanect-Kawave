@@ -12,6 +12,7 @@ import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { AutosaveIndicator } from "@/components/autosave-indicator"
+import { DatePickerField } from "@/components/date-picker-field"
 import { DocumentActionsMenu } from "@/components/document-actions-menu"
 import { DocumentEditorLayout } from "@/components/document-editor-layout"
 import { QuoteStatusBadge } from "@/components/document-status-badges"
@@ -48,9 +49,11 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { qatarToday } from "@/features/invoices/invoice-terms"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { DocumentTotals } from "@/features/sales-documents/document-totals"
 import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
@@ -122,6 +125,14 @@ import {
   useDuplicateQuote,
 } from "./quote-duplicate"
 import { draftValid } from "./quote-lines"
+import {
+  defaultQuoteOffer,
+  offerDayLabel,
+  offerExpiry,
+  readOfferEdits,
+  writeOfferEdits,
+  type QuoteOffer,
+} from "./quote-offer"
 import { QuoteAcceptanceDialog, QuoteConfirmDialog } from "./quote-transitions"
 import { useQuoteTransition } from "./use-quote-transition"
 import { useQuoteCatalog } from "./use-quote-catalog"
@@ -168,8 +179,9 @@ function draftBlock(status: AutosaveStatus) {
  * Document editor for a new or draft quotation, sales order or held cart:
  * customer → lines → memo beside a live draft paper. A new draft is created
  * on its first complete discrete change (or Save draft) and then autosaved
- * with its expected version; a conflict is reviewed explicitly. Nothing
- * here reserves stock or posts accounting.
+ * with its expected version; a conflict is reviewed explicitly. A quote's
+ * validity, terms and reference are entered here and fixed when it is sent.
+ * Nothing here reserves stock or posts accounting.
  */
 export function QuoteEditorPage({
   work,
@@ -211,6 +223,24 @@ export function QuoteEditorPage({
   useEffect(() => {
     latestDraft.current = draft
   })
+  // Offer fields left unchanged follow the current settings.
+  const [offerEdits, setOfferEdits] = useState<Partial<QuoteOffer>>(() =>
+    work ? readOfferEdits(work.id) : {}
+  )
+  const latestOfferEdits = useRef(offerEdits)
+  useEffect(() => {
+    latestOfferEdits.current = offerEdits
+  })
+  const offer: QuoteOffer = {
+    ...defaultQuoteOffer(settings.data),
+    ...offerEdits,
+  }
+  function editOffer(patch: Partial<QuoteOffer>) {
+    const next = { ...latestOfferEdits.current, ...patch }
+    latestOfferEdits.current = next
+    setOfferEdits(next)
+    if (work) writeOfferEdits(work.id, next)
+  }
   const [actionError, setActionError] = useState<unknown>(null)
   const [preparing, setPreparing] = useState(false)
   const [freshWork, setFreshWork] = useState<SalesWorkItem | null>(null)
@@ -267,6 +297,7 @@ export function QuoteEditorPage({
     }) => createSalesWork({ ...body, idempotency_key: createKey.key }),
     onSuccess: (item, { body: sent, fromItemSearch }) => {
       createKey.rotate()
+      writeOfferEdits(item.id, latestOfferEdits.current)
       queryClient.setQueryData(keys.salesWorkItem(item.id), item)
       void refreshSalesWorkRegister(queryClient)
       const current = latestDraft.current
@@ -316,6 +347,9 @@ export function QuoteEditorPage({
           ? "1 line now uses the current price. Only staff allowed to change prices can keep a different price."
           : `${priced.adopted} lines now use the current price. Only staff allowed to change prices can keep a different price.`
       )
+    // Kept current now, not after the next render: a fast first save reads
+    // it to hand any later edits to the created record's editor.
+    latestDraft.current = next
     setDraft(next)
     if (discrete) createIfReady(next, fromItemSearch)
   }
@@ -536,6 +570,9 @@ export function QuoteEditorPage({
     : null
   const busy =
     preparing || transition.pending || command.pending || create.isPending
+  // Detailed quotes carry an offer; sales orders and legacy issue do not.
+  const showOffer = draft.kind === "quotation" && caps.issueRevision
+  const offerExpiresAt = offerExpiry(offer.validUntil)
 
   /** Saves pending edits, then reloads the record for current tokens. */
   async function prepareAction(open: (fresh: SalesWorkItem) => void) {
@@ -655,9 +692,7 @@ export function QuoteEditorPage({
       <Button
         size="header-action"
         disabled={busy || Boolean(primary.disabledReason)}
-        aria-describedby={
-          primary.disabledReason ? "quote-primary-reason" : undefined
-        }
+        title={primary.disabledReason}
         onClick={runPrimary}
       >
         {preparing ? <Spinner data-icon="inline-start" /> : null}
@@ -763,11 +798,6 @@ export function QuoteEditorPage({
       className="flex min-w-0 flex-col gap-6 pb-4"
       onBlur={() => createIfReady(latestDraft.current)}
     >
-      {primary?.disabledReason ? (
-        <p id="quote-primary-reason" className="text-sm text-muted-foreground">
-          {primary.label}: {primary.disabledReason}
-        </p>
-      ) : null}
       {notice ? (
         <p role="status" className="text-sm">
           {notice}
@@ -847,6 +877,34 @@ export function QuoteEditorPage({
             }}
           />
         </Field>
+        {showOffer ? (
+          <>
+            <DatePickerField
+              id="quote-valid-until"
+              label="Valid until"
+              value={offer.validUntil}
+              clearable={false}
+              minDate={qatarToday()}
+              placeholder="Choose a date"
+              onChange={(validUntil) => editOffer({ validUntil })}
+            />
+            <Field>
+              <FieldLabel htmlFor="quote-reference">Reference</FieldLabel>
+              <Input
+                id="quote-reference"
+                value={offer.reference}
+                maxLength={500}
+                autoComplete="off"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.preventDefault()
+                }}
+                onChange={(event) =>
+                  editOffer({ reference: event.target.value })
+                }
+              />
+            </Field>
+          </>
+        ) : null}
         <div ref={searchRegion} className="contents">
           <ItemSearchField
             autoFocusOnMount={handoff?.focusItemSearch ?? false}
@@ -920,11 +978,18 @@ export function QuoteEditorPage({
           Refresh catalog choices
         </Button>
       ) : null}
-      <DocumentTotals
-        subtotal={total}
-        total={total}
-        note="Saved line total. Promotions and discounts apply when the quote is sent or the order is accepted."
-      />
+      <DocumentTotals subtotal={total} total={total} />
+      {showOffer ? (
+        <Field>
+          <FieldLabel htmlFor="quote-terms">Terms</FieldLabel>
+          <Textarea
+            id="quote-terms"
+            value={offer.terms}
+            maxLength={4000}
+            onChange={(event) => editOffer({ terms: event.target.value })}
+          />
+        </Field>
+      ) : null}
       <Collapsible open={memoExpanded} onOpenChange={setMoreOpen}>
         <CollapsibleTrigger
           render={<Button type="button" variant="ghost" size="sm" />}
@@ -944,15 +1009,11 @@ export function QuoteEditorPage({
               }
             />
             <FieldDescription id="quote-memo-description">
-              For staff only. Never printed or sent to the customer.
+              Not printed.
             </FieldDescription>
           </Field>
         </CollapsibleContent>
       </Collapsible>
-      <p className="text-sm text-muted-foreground">
-        Saving does not reserve stock or move money. Prices and availability are
-        checked again before acceptance and invoicing.
-      </p>
     </div>
   )
 
@@ -968,6 +1029,15 @@ export function QuoteEditorPage({
         expectedTermsDays={
           customer ? customer.effective_customer_payment_terms_days : null
         }
+        {...(showOffer
+          ? {
+              reference: offer.reference,
+              notes: offer.terms,
+              footnote: offerExpiresAt
+                ? `Valid until ${offerDayLabel(offerExpiresAt)}.`
+                : undefined,
+            }
+          : {})}
         presentation={currentPaperPresentation(settings.data)}
       />
     </PaperPreview>
@@ -1039,7 +1109,7 @@ export function QuoteEditorPage({
             open={dialog === "legacy-issue"}
             onOpenChange={(open) => setDialog(open ? "legacy-issue" : null)}
             title="Send quote?"
-            description="Sending locks the draft and saves the offer for the customer to accept. It does not reserve stock or move money."
+            description={conflictWork.work_number}
             confirmLabel="Send quote"
             transition={transition}
             onConfirm={() =>
@@ -1091,6 +1161,7 @@ export function QuoteEditorPage({
           />
           <QuoteCommandDialog
             work={conflictWork}
+            offer={offer}
             quote={undefined}
             action={commandAction}
             onActionChange={setCommandAction}

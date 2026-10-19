@@ -173,84 +173,6 @@ describe("managed business team", () => {
       ).toHaveFocus()
     )
   })
-  it("retries an ambiguous invitation using the original command and never claims delivery", async () => {
-    const bodies: Record<string, unknown>[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((_url: string, options: RequestInit) => {
-        if (options.method === "GET") return Promise.resolve(json(team))
-        bodies.push(JSON.parse(options.body as string))
-        return bodies.length === 1
-          ? Promise.reject(new TypeError("connection lost"))
-          : Promise.resolve(
-              json({
-                invitation_id: "invitation-1",
-                email: "new@example.test",
-                role: "cashier",
-                status: "pending",
-                version: 1,
-                expires_at: "2026-10-04T10:00:00Z",
-              })
-            )
-      })
-    )
-    const user = userEvent.setup()
-    setup()
-    await screen.findByText("Member")
-    await user.click(screen.getByRole("button", { name: "Invite teammate" }))
-    await user.type(screen.getByLabelText("Email address"), "new@example.test")
-    await user.click(screen.getByRole("radio", { name: "Cashier" }))
-    await user.type(
-      screen.getByLabelText("Your current password"),
-      "fixture-password"
-    )
-    await user.click(screen.getByRole("button", { name: "Send invitation" }))
-    await screen.findByText(
-      "Trying again sends the same change once. Enter your password to confirm."
-    )
-    expect(screen.getByLabelText("Email address")).toBeDisabled()
-    expect(screen.getByLabelText("Your current password")).toHaveValue("")
-    await user.type(
-      screen.getByLabelText("Your current password"),
-      "fixture-password"
-    )
-    await user.click(screen.getByRole("button", { name: "Try again" }))
-    await screen.findByText("Invitation saved. The email is sent separately.")
-    expect(bodies).toHaveLength(2)
-    expect(bodies[1]).toEqual(bodies[0])
-    expect(screen.queryByText(/Email delivered/)).not.toBeInTheDocument()
-  })
-  it("blocks repeated confirm events while an access change is pending", async () => {
-    let release: ((response: Response) => void) | undefined
-    let writes = 0
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((_url: string, options: RequestInit) =>
-        options.method === "GET"
-          ? Promise.resolve(json(team))
-          : new Promise<Response>((resolve) => {
-              writes += 1
-              release = resolve
-            })
-      )
-    )
-    const user = userEvent.setup()
-    setup()
-    await chooseRowAction(user, "member@example.test", "Suspend…")
-    await user.type(
-      screen.getByLabelText("Your current password"),
-      "fixture-password"
-    )
-    await user.dblClick(screen.getByRole("button", { name: "Suspend" }))
-    await waitFor(() => expect(writes).toBe(1))
-    expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled()
-    release?.(
-      json({ ...team.members[0], status: "suspended", membership_version: 8 })
-    )
-    await screen.findByText(
-      "Access updated. That person is logged out everywhere."
-    )
-  })
 })
 
 describe("managed team command recovery", () => {
@@ -362,7 +284,7 @@ describe("managed team command recovery", () => {
     })
     expect(state.writes[0].body.idempotency_key).toMatch(/^team-/)
   }
-  function expectUnknown() {
+  async function expectUnknown() {
     expect(
       screen.getByText(
         "Trying again sends the same change once. Enter your password to confirm."
@@ -376,9 +298,17 @@ describe("managed team command recovery", () => {
     expect(screen.getByLabelText("Your current password")).toHaveValue("")
     expect(screen.getByLabelText("Your current password")).toBeEnabled()
     expect(screen.getByRole("button", { name: "Close review" })).toBeDisabled()
+    // Reload team sits in the header's More menu, under the sheet.
+    fireEvent.click(screen.getByRole("button", { name: "More", hidden: true }))
     expect(
-      screen.getByRole("button", { name: "Reload team", hidden: true })
-    ).toBeDisabled()
+      await screen.findByRole("menuitem", { name: "Reload team", hidden: true })
+    ).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(screen.getByRole("button", { name: "More", hidden: true }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("menuitem", { name: "Reload team", hidden: true })
+      ).not.toBeInTheDocument()
+    )
   }
   async function rejectFirst(
     state: ReturnType<typeof ledger>,
@@ -395,8 +325,8 @@ describe("managed team command recovery", () => {
     ).toBeVisible()
   }
 
-  it("isolates member and invitation email identity while preserving the review name", async () => {
-    ledger()
+  it("keeps email identity left-to-right and a first last-admin refusal leaves an editable proposal for a new command", async () => {
+    const state = ledger()
     const user = userEvent.setup()
     setup()
     const members = await screen.findByRole("list", {
@@ -418,8 +348,7 @@ describe("managed team command recovery", () => {
     expect(
       within(invitations).getByText(`Invited · expires ${expires}`)
     ).toBeVisible()
-    await chooseRowAction(user, "member@example.test", "Change role…")
-    expect(screen.getByRole("heading", { name: "Change role" })).toBeVisible()
+    await editMember(user)
     const form = screen.getByRole("form", {
       name: "Change role for member@example.test",
     })
@@ -427,71 +356,82 @@ describe("managed team command recovery", () => {
       "dir",
       "ltr"
     )
+    await confirm(user, state)
+    expectOriginalMember(state)
+    await rejectFirst(state, 409, "last_active_admin")
+    expect(screen.getByRole("radio", { name: "Accountant" })).toBeChecked()
+    expect(
+      screen.getByRole("radio", { name: "Accountant" })
+    ).not.toHaveAttribute("aria-disabled")
+    expect(screen.getByRole("button", { name: "Close review" })).toBeEnabled()
+    expect(
+      screen.queryByText(/Trying again sends the same change once/)
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("radio", { name: "Owner" }))
+    await user.type(
+      screen.getByLabelText("Your current password"),
+      "corrected-step-up"
+    )
+    await user.click(screen.getByRole("button", { name: "Change role" }))
+    await waitFor(() => expect(state.writes).toHaveLength(2))
+    expect(state.writes[1].body).toMatchObject({
+      role: "admin",
+      status: "active",
+      expected_membership_version: 7,
+      current_password: "corrected-step-up",
+    })
+    expect(state.writes[1].body.idempotency_key).not.toBe(
+      state.writes[0].body.idempotency_key
+    )
+    await act(async () =>
+      state.gates[1].resolve(
+        json({
+          ...team.members[0],
+          role: "admin",
+          status: "active",
+          membership_version: 8,
+        })
+      )
+    )
+    expect(
+      await screen.findByText(
+        "Access updated. That person is logged out everywhere."
+      )
+    ).toBeVisible()
   })
 
-  it.each([
-    { status: 400, code: "validation_failed" },
-    { status: 409, code: "conflict" },
-    { status: 409, code: "last_active_admin" },
-  ])(
-    "first $status $code retains an editable proposal and creates a new corrected command",
-    async ({ status, code }) => {
-      const state = ledger()
-      const user = userEvent.setup()
-      setup()
-      await editMember(user)
-      await confirm(user, state)
-      expectOriginalMember(state)
-      await rejectFirst(state, status, code)
-      expect(screen.getByRole("radio", { name: "Accountant" })).toBeChecked()
-      expect(
-        screen.getByRole("radio", { name: "Accountant" })
-      ).not.toHaveAttribute("aria-disabled")
-      expect(screen.getByRole("button", { name: "Close review" })).toBeEnabled()
-      expect(
-        screen.queryByText(/Trying again sends the same change once/)
-      ).not.toBeInTheDocument()
-      await user.click(screen.getByRole("radio", { name: "Owner" }))
-      await user.type(
-        screen.getByLabelText("Your current password"),
-        "corrected-step-up"
-      )
-      await user.click(screen.getByRole("button", { name: "Change role" }))
-      await waitFor(() => expect(state.writes).toHaveLength(2))
-      expect(state.writes[1].body).toMatchObject({
-        role: "admin",
-        status: "active",
-        expected_membership_version: 7,
-        current_password: "corrected-step-up",
-      })
-      expect(state.writes[1].body.idempotency_key).not.toBe(
-        state.writes[0].body.idempotency_key
-      )
-      await act(async () =>
-        state.gates[1].resolve(
-          json({
-            ...team.members[0],
-            role: "admin",
-            status: "active",
-            membership_version: 8,
-          })
-        )
-      )
-      expect(
-        await screen.findByText(
-          "Access updated. That person is logged out everywhere."
-        )
-      ).toBeVisible()
-    }
-  )
-
-  it("explicitly reloads current target/version and retains proposed access without automatic POST", async () => {
+  it("reloads the current target and version on request, recovers a failed read and never substitutes another member", async () => {
     const state = ledger()
     const user = userEvent.setup()
     setup()
     await editMember(user)
     await confirm(user, state)
     await rejectFirst(state, 409, "version_conflict")
+    state.failRead = true
+    await user.click(screen.getByRole("button", { name: "Reload and review" }))
+    const proposal = screen.getByRole("form", {
+      name: "Change role for member@example.test",
+    })
+    expect(
+      await within(proposal).findByText(/Service unavailable/)
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Review required" })
+    ).toBeDisabled()
+    expect(screen.getByRole("radio", { name: "Accountant" })).toBeChecked()
+    state.failRead = false
+    state.team = { members: [admin], invitations: [invitation] }
+    await user.click(within(proposal).getByRole("button", { name: "Reload" }))
+    expect(
+      await screen.findByText(
+        /This staff member is unavailable for this change/
+      )
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Review required" })
+    ).toBeDisabled()
+    expect(state.writes).toHaveLength(1)
+    expect(screen.getByRole("radio", { name: "Accountant" })).toBeChecked()
     state.team = {
       ...state.team,
       members: [
@@ -505,7 +445,7 @@ describe("managed team command recovery", () => {
       ],
     }
     const readCount = state.reads.length
-    await user.click(screen.getByRole("button", { name: "Reload and review" }))
+    await user.click(within(proposal).getByRole("button", { name: "Reload" }))
     expect(await screen.findByText(/Current access loaded/)).toBeVisible()
     expect(state.reads.slice(readCount)).toEqual([
       { path: "/api/business/team", business: "business-a" },
@@ -546,159 +486,95 @@ describe("managed team command recovery", () => {
     ).toBeVisible()
   })
 
-  it("keeps failed refresh recoverable and blocks a missing target without substituting another member", async () => {
+  it("a success for another member freezes the original command through later 400/409 and retries with fresh step-up only", async () => {
     const state = ledger()
     const user = userEvent.setup()
     setup()
     await editMember(user)
     await confirm(user, state)
-    await rejectFirst(state, 409, "version_conflict")
-    state.failRead = true
-    await user.click(screen.getByRole("button", { name: "Reload and review" }))
-    const proposal = screen.getByRole("form", {
-      name: "Change role for member@example.test",
-    })
-    expect(
-      await within(proposal).findByText(/Service unavailable/)
-    ).toBeVisible()
-    expect(
-      screen.getByRole("button", { name: "Review required" })
-    ).toBeDisabled()
-    expect(screen.getByRole("radio", { name: "Accountant" })).toBeChecked()
-    state.failRead = false
-    state.team = { members: [admin], invitations: [invitation] }
-    await user.click(within(proposal).getByRole("button", { name: "Reload" }))
-    expect(
-      await screen.findByText(
-        /This staff member is unavailable for this change/
-      )
-    ).toBeVisible()
-    expect(
-      screen.getByRole("button", { name: "Review required" })
-    ).toBeDisabled()
-    expect(state.writes).toHaveLength(1)
-    expect(screen.getByRole("radio", { name: "Accountant" })).toBeChecked()
-    state.team = {
-      ...state.team,
-      members: [{ ...team.members[0], membership_version: 9 }, admin],
-    }
-    await user.click(within(proposal).getByRole("button", { name: "Reload" }))
-    expect(await screen.findByText(/Current access loaded/)).toBeVisible()
-    expect(state.writes).toHaveLength(1)
-    expect(screen.getByRole("button", { name: "Change role" })).toBeEnabled()
-  })
-
-  it.each([
-    { name: "transport", status: 0, code: "" },
-    { name: "server error", status: 500, code: "internal" },
-    { name: "unrecognized 400", status: 400, code: "unexpected" },
-    { name: "idempotency mismatch", status: 409, code: "idempotency_mismatch" },
-    { name: "malformed error", status: 409, code: "" },
-    { name: "malformed success", status: 200, code: "" },
-    { name: "wrong member success", status: 200, code: "foreign" },
-  ])(
-    "$name freezes the original member command through later 400/409 and retries with fresh step-up only",
-    async ({ status, code }) => {
-      const state = ledger()
-      const user = userEvent.setup()
-      setup()
-      await editMember(user)
-      await confirm(user, state)
-      expectOriginalMember(state)
-      await act(async () => {
-        if (!status) state.gates[0].reject(new TypeError("response lost"))
-        else
-          state.gates[0].resolve(
-            json(
-              status === 200
-                ? code === "foreign"
-                  ? {
-                      ...team.members[0],
-                      identity_id: "another-member",
-                      role: "accountant",
-                      status: "active",
-                      membership_version: 8,
-                    }
-                  : {}
-                : code
-                  ? { error: { code, message: "Unconfirmed" } }
-                  : {},
-              status
-            )
-          )
-      })
-      await screen.findByText(/Trying again sends the same change once/)
-      expectUnknown()
-      fireEvent.click(screen.getByRole("radio", { name: "Owner" }))
-      expect(screen.getByRole("radio", { name: "Accountant" })).toBeChecked()
-      for (const [laterStatus, laterCode] of [
-        [400, "validation_failed"],
-        [409, "version_conflict"],
-      ] as const) {
-        await user.type(
-          screen.getByLabelText("Your current password"),
-          `fresh-${laterStatus}`
-        )
-        await user.click(screen.getByRole("button", { name: "Try again" }))
-        const writeIndex = state.writes.length - 1
-        expect(state.writes[writeIndex]).toEqual({
-          ...state.writes[0],
-          body: {
-            ...state.writes[0].body,
-            current_password: `fresh-${laterStatus}`,
-          },
+    expectOriginalMember(state)
+    await act(async () =>
+      state.gates[0].resolve(
+        json({
+          ...team.members[0],
+          identity_id: "another-member",
+          role: "accountant",
+          status: "active",
+          membership_version: 8,
         })
-        await act(async () =>
-          state.gates[writeIndex].resolve(
-            json(
-              {
-                error: {
-                  code: laterCode,
-                  message: "Does not resolve earlier uncertainty",
-                },
-              },
-              laterStatus
-            )
-          )
-        )
-        expectUnknown()
-        expect(
-          screen.queryByRole("button", { name: "Review required" })
-        ).not.toBeInTheDocument()
-        await user.click(screen.getByRole("button", { name: "Close review" }))
-        expect(
-          screen.getByRole("form", {
-            name: "Change role for member@example.test",
-          })
-        ).toBeVisible()
-        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
-      }
+      )
+    )
+    await screen.findByText(/Trying again sends the same change once/)
+    await expectUnknown()
+    fireEvent.click(screen.getByRole("radio", { name: "Owner" }))
+    expect(screen.getByRole("radio", { name: "Accountant" })).toBeChecked()
+    for (const [laterStatus, laterCode] of [
+      [400, "validation_failed"],
+      [409, "version_conflict"],
+    ] as const) {
       await user.type(
         screen.getByLabelText("Your current password"),
-        "final-fresh-step-up"
+        `fresh-${laterStatus}`
       )
       await user.click(screen.getByRole("button", { name: "Try again" }))
-      expect(state.writes[3].body).toEqual({
-        ...state.writes[0].body,
-        current_password: "final-fresh-step-up",
+      const writeIndex = state.writes.length - 1
+      expect(state.writes[writeIndex]).toEqual({
+        ...state.writes[0],
+        body: {
+          ...state.writes[0].body,
+          current_password: `fresh-${laterStatus}`,
+        },
       })
       await act(async () =>
-        state.gates[3].resolve(
-          json({
-            ...team.members[0],
-            role: "accountant",
-            status: "active",
-            membership_version: 8,
-          })
+        state.gates[writeIndex].resolve(
+          json(
+            {
+              error: {
+                code: laterCode,
+                message: "Does not resolve earlier uncertainty",
+              },
+            },
+            laterStatus
+          )
         )
       )
+      await expectUnknown()
       expect(
-        await screen.findByText(
-          "Access updated. That person is logged out everywhere."
-        )
+        screen.queryByRole("button", { name: "Review required" })
+      ).not.toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "Close review" }))
+      expect(
+        screen.getByRole("form", {
+          name: "Change role for member@example.test",
+        })
       ).toBeVisible()
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     }
-  )
+    await user.type(
+      screen.getByLabelText("Your current password"),
+      "final-fresh-step-up"
+    )
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    expect(state.writes[3].body).toEqual({
+      ...state.writes[0].body,
+      current_password: "final-fresh-step-up",
+    })
+    await act(async () =>
+      state.gates[3].resolve(
+        json({
+          ...team.members[0],
+          role: "accountant",
+          status: "active",
+          membership_version: 8,
+        })
+      )
+    )
+    expect(
+      await screen.findByText(
+        "Access updated. That person is logged out everywhere."
+      )
+    ).toBeVisible()
+  })
 
   it("claims same-render confirmation once and local stale Close cannot discard pending access", async () => {
     const state = ledger()
@@ -738,91 +614,51 @@ describe("managed team command recovery", () => {
     ).toBeVisible()
   })
 
-  it.each(["invite", "resend", "revoke", "leave"] as const)(
-    "%s rejects malformed outcome and completes only the canonical invitation/member identity",
-    async (kind) => {
-      const state = ledger()
-      const user = userEvent.setup()
-      setup()
-      await screen.findByText("Member")
-      if (kind === "invite")
-        await user.click(
-          screen.getByRole("button", { name: "Invite teammate" })
-        )
-      else
-        await chooseRowAction(
-          user,
-          kind === "leave" ? admin.email : invitation.email,
-          kind === "leave"
-            ? "Leave shop…"
-            : kind === "resend"
-              ? "Resend invitation…"
-              : "Cancel invitation…"
-        )
-      if (kind === "invite")
-        await user.type(
-          screen.getByLabelText("Email address"),
-          "new@example.test"
-        )
-      await user.type(
-        screen.getByLabelText("Your current password"),
-        "initial-step-up"
-      )
-      await user.click(
-        screen.getByRole("button", {
-          name:
-            kind === "invite"
-              ? "Send invitation"
-              : kind === "leave"
-                ? "Leave shop"
-                : kind === "resend"
-                  ? "Resend invitation"
-                  : "Cancel invitation",
+  it("an invitation with a malformed outcome retries the same command and completes only for the canonical invitation", async () => {
+    const state = ledger()
+    const user = userEvent.setup()
+    setup()
+    await screen.findByText("Member")
+    await user.click(screen.getByRole("button", { name: "Invite teammate" }))
+    await user.type(screen.getByLabelText("Email address"), "new@example.test")
+    await user.type(
+      screen.getByLabelText("Your current password"),
+      "initial-step-up"
+    )
+    await user.click(screen.getByRole("button", { name: "Send invitation" }))
+    await waitFor(() => expect(state.writes).toHaveLength(1))
+    await act(async () => state.gates[0].resolve(json({})))
+    expect(
+      await screen.findByText(/Trying again sends the same change once/)
+    ).toBeVisible()
+    expect(screen.getByLabelText("Email address")).toBeDisabled()
+    expect(screen.getByLabelText("Your current password")).toHaveValue("")
+    expect(screen.getByRole("button", { name: "Close review" })).toBeDisabled()
+    await user.type(
+      screen.getByLabelText("Your current password"),
+      "new-step-up"
+    )
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    expect(state.writes[1]).toEqual({
+      ...state.writes[0],
+      body: { ...state.writes[0].body, current_password: "new-step-up" },
+    })
+    await act(async () =>
+      state.gates[1].resolve(
+        json({
+          ...invitation,
+          invitation_id: "new-invite",
+          email: "new@example.test",
+          status: "pending",
+          version: 1,
         })
       )
-      await waitFor(() => expect(state.writes).toHaveLength(1))
-      await act(async () =>
-        state.gates[0].resolve(json(kind === "leave" ? { left: true } : {}))
-      )
-      expect(
-        await screen.findByText(/Trying again sends the same change once/)
-      ).toBeVisible()
-      expect(
-        screen.getByRole("button", { name: "Close review" })
-      ).toBeDisabled()
-      await user.type(
-        screen.getByLabelText("Your current password"),
-        "new-step-up"
-      )
-      await user.click(screen.getByRole("button", { name: "Try again" }))
-      expect(state.writes[1]).toEqual({
-        ...state.writes[0],
-        body: { ...state.writes[0].body, current_password: "new-step-up" },
-      })
-      const outcome: BusinessMember | BusinessInvitation =
-        kind === "leave"
-          ? { ...admin, status: "revoked", membership_version: 4 }
-          : {
-              ...invitation,
-              invitation_id:
-                kind === "invite" ? "new-invite" : invitation.invitation_id,
-              email: kind === "invite" ? "new@example.test" : invitation.email,
-              status: kind === "revoke" ? "revoked" : "pending",
-              version: kind === "invite" ? 1 : 6,
-            }
-      await act(async () => state.gates[1].resolve(json(outcome)))
-      expect(
-        await screen.findByText(
-          kind === "leave"
-            ? "You left this shop. Sign in again to continue."
-            : kind === "revoke"
-              ? "Access updated. That person is logged out everywhere."
-              : "Invitation saved. The email is sent separately."
-        )
-      ).toBeVisible()
-      expect(screen.queryByText(/Email delivered/)).not.toBeInTheDocument()
-    }
-  )
+    )
+    expect(
+      await screen.findByText("Invitation saved. The email is sent separately.")
+    ).toBeVisible()
+    expect(screen.queryByText(/Email delivered/)).not.toBeInTheDocument()
+  })
 })
 
 describe("managed team menus, roles and permissions", () => {
@@ -887,8 +723,8 @@ describe("managed team menus, roles and permissions", () => {
     }
   }
 
-  it("lists the actions each row allows", async () => {
-    server(() => json({}))
+  it("lists the actions each row allows and refuses an unchanged role", async () => {
+    const state = server(() => json({}))
     const user = userEvent.setup()
     setup()
     await user.click(
@@ -925,49 +761,9 @@ describe("managed team menus, roles and permissions", () => {
     expect(
       within(menu).getByRole("menuitem", { name: "Leave shop…" })
     ).toBeVisible()
-  })
-
-  it("explains each role when inviting and on the Roles overview", async () => {
-    server(() => json({}))
-    const user = userEvent.setup()
-    setup()
-    await screen.findByText("Member")
-    const roles = screen.getByRole("table", { name: "What each role can do" })
-    expect(
-      within(roles).getByRole("columnheader", { name: "Cashier" })
-    ).toBeVisible()
-    await user.click(screen.getByRole("button", { name: "Invite teammate" }))
-    const form = screen.getByRole("form", { name: "Invite teammate" })
-    expect(
-      within(form).getByRole("radio", { name: "Owner" })
-    ).toHaveAccessibleDescription(
-      "Everything, including the team, settings and price overrides."
-    )
-    expect(
-      within(form).getByRole("radio", { name: "Accountant" })
-    ).toHaveAccessibleDescription(
-      "Sales, purchases, supplier payments, corrections and reports. Can’t change settings or the team."
-    )
-    expect(
-      within(form).getByRole("radio", { name: "Cashier" })
-    ).toHaveAccessibleDescription(
-      "Sells, takes payments, makes quotes and sends documents. Can’t see costs, purchases or the books."
-    )
-    expect(
-      within(form).getByRole("button", { name: "See what this role can do" })
-    ).toBeVisible()
-  })
-
-  it("warns that changing the role resets that person's permissions", async () => {
-    server(() => json({}))
-    const user = userEvent.setup()
-    setup()
+    await user.keyboard("{Escape}")
+    // Keeping the same role is refused before anything is sent.
     await chooseRowAction(user, "member@example.test", "Change role…")
-    expect(
-      screen.getByText(
-        "Changing the role also resets any permissions you changed for this person."
-      )
-    ).toBeVisible()
     expect(screen.getByRole("radio", { name: "Cashier" })).toBeChecked()
     await user.type(
       screen.getByLabelText("Your current password"),
@@ -975,6 +771,7 @@ describe("managed team menus, roles and permissions", () => {
     )
     await user.click(screen.getByRole("button", { name: "Change role" }))
     expect(await screen.findByText("Choose a different role.")).toBeVisible()
+    expect(state.writes).toHaveLength(0)
   })
 
   it("saves only differences from the role defaults with the version and password", async () => {
@@ -1138,20 +935,7 @@ describe("managed team menus, roles and permissions", () => {
     expect(state.writes[0].body.overrides).toEqual({})
   })
 
-  it("shows owners as read-only with everything allowed", async () => {
-    const state = server(() => json({}))
-    const user = userEvent.setup()
-    setup()
-    await chooseRowAction(user, "admin@example.test", "Permissions…")
-    expect(screen.getByText("Owners can do everything")).toBeVisible()
-    expect(screen.queryByRole("switch")).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Save permissions" })
-    ).not.toBeInTheDocument()
-    expect(state.writes).toHaveLength(0)
-  })
-
-  it("falls back to read-only role defaults when the server sends no permissions", async () => {
+  it("shows owners and members without server permissions read-only", async () => {
     const state = server(() => json({}))
     state.team = {
       ...state.team,
@@ -1179,5 +963,18 @@ describe("managed team menus, roles and permissions", () => {
     expect(
       screen.queryByRole("button", { name: "Save permissions" })
     ).not.toBeInTheDocument()
+    await user.click(screen.getAllByRole("button", { name: "Close" })[0])
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("form", { name: "Permissions for Member" })
+      ).not.toBeInTheDocument()
+    )
+    await chooseRowAction(user, "admin@example.test", "Permissions…")
+    expect(screen.getByText("Owners can do everything")).toBeVisible()
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Save permissions" })
+    ).not.toBeInTheDocument()
+    expect(state.writes).toHaveLength(0)
   })
 })

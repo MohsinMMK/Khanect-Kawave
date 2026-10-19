@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -74,22 +74,22 @@ function show() {
 }
 
 describe("QuotePdfDialog paper", () => {
-  it("starts at the Invoices & quotes default paper", async () => {
+  it("starts at the Invoices & quotes default paper unless one was chosen first", async () => {
     const release = stubSettings()
     show()
     const paper = screen.getByLabelText("Quote PDF paper")
     expect(paper).toHaveValue("a4")
     release()
     await waitFor(() => expect(paper).toHaveValue("a5"))
-  })
+    cleanup()
 
-  it("keeps a paper chosen before the settings arrive", async () => {
-    const release = stubSettings()
+    // A paper chosen before the settings arrive is kept.
+    const releaseLate = stubSettings()
     const user = userEvent.setup()
     show()
-    const paper = screen.getByLabelText("Quote PDF paper")
-    await user.selectOptions(paper, "thermal")
-    release()
+    const chosen = screen.getByLabelText("Quote PDF paper")
+    await user.selectOptions(chosen, "thermal")
+    releaseLate()
     await waitFor(() =>
       expect(
         vi
@@ -98,6 +98,6 @@ describe("QuotePdfDialog paper", () => {
       ).toBe(true)
     )
     await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(paper).toHaveValue("thermal")
+    expect(chosen).toHaveValue("thermal")
   })
 })

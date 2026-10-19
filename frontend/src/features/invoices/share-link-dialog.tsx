@@ -26,17 +26,33 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { ContactChoiceText } from "@/features/parties/contact-choice-text"
+import {
+  partyPhoneChoices,
+  whatsAppHref,
+} from "@/features/parties/party-contact-links"
 import {
   createInvoiceShareLink,
   fetchInvoiceShareLinks,
+  fetchParty,
   revokeInvoiceShareLink,
 } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { formatQatar } from "@/lib/qatar"
+import { keys } from "@/lib/query-keys"
 import type {
   DocumentView,
   InvoiceShareLink,
@@ -234,15 +250,10 @@ export function ShareLinkDialog({
                   <HugeiconsIcon icon={Copy01Icon} data-icon="inline-start" />
                   Copy link
                 </Button>
-                <a
-                  href={whatsAppShareUrl(shareText)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={buttonVariants({ variant: "outline" })}
-                >
-                  <HugeiconsIcon icon={WhatsappIcon} data-icon="inline-start" />
-                  Share on WhatsApp
-                </a>
+                <WhatsAppShareButton
+                  message={shareText}
+                  partyId={document.party_id}
+                />
               </div>
             </section>
           ) : created ? (
@@ -421,5 +432,88 @@ export function ShareLinkDialog({
         </AlertDialogContent>
       </AlertDialog>
     </>
+  )
+}
+
+/**
+ * Share on WhatsApp: straight into the chat of the customer's one saved
+ * mobile, a menu of every saved mobile (the contact person's too) when there
+ * are several, or WhatsApp's own chat picker when none is saved.
+ */
+function WhatsAppShareButton({
+  message,
+  partyId,
+}: {
+  message: string
+  partyId: string | null | undefined
+}) {
+  const party = useQuery({
+    queryKey: keys.party(partyId ?? "none"),
+    queryFn: () => fetchParty(partyId as string),
+    enabled: Boolean(partyId),
+    retry: false,
+  })
+  const chats = (party.data ? partyPhoneChoices(party.data) : []).flatMap(
+    (choice) => {
+      const chat = whatsAppHref(choice.value)
+      return chat ? [{ ...choice, chat }] : []
+    }
+  )
+  const label = (
+    <>
+      <HugeiconsIcon icon={WhatsappIcon} data-icon="inline-start" />
+      Share on WhatsApp
+    </>
+  )
+  const only = chats.length === 1 ? chats[0] : undefined
+  if (chats.length <= 1)
+    return (
+      <a
+        href={whatsAppShareUrl(message, only?.chat)}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={only ? `Share on WhatsApp with ${only.value}` : undefined}
+        className={buttonVariants({ variant: "outline" })}
+      >
+        {label}
+      </a>
+    )
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button type="button" variant="outline" />}>
+        {label}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" width="content">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Which number?</DropdownMenuLabel>
+          {chats.map((choice) => (
+            <DropdownMenuItem
+              key={choice.value}
+              render={
+                <a
+                  href={whatsAppShareUrl(message, choice.chat)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              }
+            >
+              <ContactChoiceText choice={choice} />
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          render={
+            <a
+              href={whatsAppShareUrl(message)}
+              target="_blank"
+              rel="noopener noreferrer"
+            />
+          }
+        >
+          Choose a chat in WhatsApp
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

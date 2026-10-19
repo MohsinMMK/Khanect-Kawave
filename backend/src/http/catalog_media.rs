@@ -22,7 +22,10 @@ fn write(user: &AuthUser) -> Result<(), AppError> {
     user.require_capability(Capability::CatalogWrite)
 }
 
-fn binary_response(image: BinaryImage, headers: &HeaderMap) -> Result<Response, AppError> {
+pub(crate) fn binary_response(
+    image: BinaryImage,
+    headers: &HeaderMap,
+) -> Result<Response, AppError> {
     let mut response = if headers
         .get(header::IF_NONE_MATCH)
         .is_some_and(|value| value.as_bytes() == image.etag.as_bytes())

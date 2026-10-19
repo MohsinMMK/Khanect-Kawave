@@ -1,58 +1,40 @@
-import { useDefaultPeriod } from "@/lib/use-default-period"
+import { useRef, useState, type FormEvent } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
-  PostingDateFields,
-  PostingDateNotice,
-} from "@/components/posting-date-fields"
-import { useTransactionDate } from "@/lib/use-transaction-date"
-import { sessionRuntime } from "@/lib/session-runtime"
-import { useStepSheetClose } from "@/hooks/use-step-sheet-close"
-import { StepFlow, StepPanel } from "@/components/step-flow"
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react"
-import {
-  useQuery,
-  useQueryClient,
-  type UseQueryResult,
-} from "@tanstack/react-query"
+  Invoice01Icon,
+  Money01Icon,
+  Store01Icon,
+  UserCircleIcon,
+} from "@hugeicons/core-free-icons"
+import type { IconSvgElement } from "@hugeicons/react"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
-import { PeriodField } from "@/components/period-field"
-import { MoneyText } from "@/components/money-text"
-import { PostingReview } from "@/components/posting-review"
+import { errorMessage } from "@/components/form-utils"
+import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
+import { PostingDateRows } from "@/components/posting-date-row"
+import {
+  RecordFieldRow,
+  RecordFieldSection,
+  RecordSections,
+} from "@/components/record-profile"
 import { SettlementFields } from "@/components/settlement-fields"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Button, buttonVariants } from "@/components/ui/button"
-import { Spinner } from "@/components/ui/spinner"
-import {
-  Field,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
+import { Button } from "@/components/ui/button"
+import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Spinner } from "@/components/ui/spinner"
 import {
   fetchOpenPeriods,
   fetchParties,
   fetchPartyOpenDocuments,
 } from "@/lib/api"
-import { useIdempotencyKey } from "@/lib/idempotency"
 import { isDefiniteRejection } from "@/lib/http"
+import { useIdempotencyKey } from "@/lib/idempotency"
+import { formatQar, moneyAtLeast, parseStaffMoney } from "@/lib/money"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
-import { formatQar, moneyAtLeast, parseStaffMoney } from "@/lib/money"
-import type { OpenPartyDocument, Party } from "@/lib/types"
-import type {
-  HistoricalMoneyOperation,
-  TransactionDateInput,
-} from "@/lib/transaction-date"
-import type { DocumentView } from "@/lib/types"
+import { sessionRuntime } from "@/lib/session-runtime"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
@@ -60,55 +42,16 @@ import {
   settlementsDraftTotal,
   type SettlementDraft,
 } from "@/lib/settlement"
-export function MoneyActionCompletion({
-  title,
-  description,
-  document,
-  onStartAnother,
-}: {
-  title: string
-  description: string
-  document?: DocumentView
-  onStartAnother: () => void
-}) {
-  const close = useStepSheetClose()
-  return (
-    <div className="flex flex-1 flex-col gap-4">
-      <Alert role="status">
-        <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>{description}</AlertDescription>
-        <div className="mt-4 flex flex-wrap gap-3">
-          {document ? (
-            <a
-              className={buttonVariants({ size: "sm" })}
-              href={`/documents/${document.id}`}
-            >
-              View saved record
-            </a>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onStartAnother}
-          >
-            Start another
-          </Button>
-        </div>
-      </Alert>
-      {close ? (
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-auto"
-          onClick={close}
-        >
-          Close
-        </Button>
-      ) : null}
-    </div>
-  )
-}
+import type {
+  HistoricalMoneyOperation,
+  TransactionDateInput,
+} from "@/lib/transaction-date"
+import { fetchTransactionDateReadiness } from "@/lib/transaction-date-api"
+import type { DocumentView } from "@/lib/types"
+import { useDefaultPeriod } from "@/lib/use-default-period"
+import { useTransactionDate } from "@/lib/use-transaction-date"
+
+import { MoneyTaskFooter, MoneyTaskSheet } from "./money-task-sheet"
 
 export type MoneyFormPayload = TransactionDateInput & {
   period_id: string
@@ -118,112 +61,69 @@ export type MoneyFormPayload = TransactionDateInput & {
   idempotency_key: string
 }
 
-type MoneyAttemptReview = Readonly<{
-  partyName: string
-  period: string
-  transactionDate: string
-  backdateReason: string | null
-  tenderTotal: string
-  allocationSummary: string
-}>
-
 export type MoneyFormProps = {
   title: string
-  description: string
+  icon: IconSvgElement
   historicalOperation?: HistoricalMoneyOperation
   partyMode: "customer" | "supplier"
   allowAllocations: boolean
   allocateKind?: "receivable" | "payable"
   submitLabel: string
+  /** The toast after a save, e.g. "Payment saved." */
+  savedMessage: string
   initialPartyId?: string
-  onDirtyChange?: (dirty: boolean) => void
-  onBusyChange: (busy: boolean) => void
-  onGuardChange?: (guarded: boolean) => void
+  /** Defaults to open: the sheet is the whole task. */
+  open?: boolean
+  onClose?: () => void
+  onCloseComplete?: () => void
+  onSaved?: (document: DocumentView) => void
   onSubmit: (payload: MoneyFormPayload) => Promise<DocumentView>
 }
 
-export type MoneyFormTask = {
-  fieldId: string
-  partyLabel: string
-  periodId: string
-  periodLabel: string
-  reviewedPeriodUnavailable: boolean
-  setPeriodId: (value: string) => void
-  partyId: string
-  allocDoc: string
-  setAllocDoc: (value: string) => void
-  allocAmt: string
-  setAllocAmt: (value: string) => void
-  settlement: SettlementDraft
-  setSettlement: (value: SettlementDraft) => void
-  transactionDate: ReturnType<typeof useTransactionDate>
-  moneyKey: ReturnType<typeof useIdempotencyKey>
-  error: string | null
-  pending: boolean
-  uncertain: boolean
-  attemptedReview: MoneyAttemptReview | null
-  posted: DocumentView | null
-  step: number
-  setStep: (step: number) => void
-  parties: UseQueryResult<Party[], Error>
-  openDocs: UseQueryResult<OpenPartyDocument[], Error>
-  tenderTotal: string | null
-  allocationError: string | null
-  allocationValid: boolean
-  allocationSummary: string
-  canPost: boolean
-  dirty: boolean
-  submit: () => void
-  startAnother: () => void
-  chooseParty: (next: string) => void
-  chooseAllocDoc: (next: string) => void
-}
-
-const MoneyFormTaskContext = createContext<MoneyFormTask | null>(null)
-
 /**
- * Owns one Money task: fields, transaction-date draft, step, selected
- * identity, idempotency key, pending dispatch and authoritative result.
- * When rendered inside a MoneyFormTaskHost the hosted task is returned so
- * the state lives above responsive presentation (FormSheet replaces its
- * Drawer/Sheet subtree across the breakpoint); otherwise a local task is
- * owned with identical behavior.
+ * One payment task in one record sheet: who, how it was paid, what it pays
+ * off and the date, then a single save. The command is frozen at dispatch:
+ * an unconfirmed outcome locks every field and retries the same payload and
+ * key, so the payment is never saved twice.
  */
-function useMoneyFormTask({
+export function MoneyForm({
   title,
+  icon,
+  historicalOperation,
   partyMode,
   allowAllocations,
   allocateKind,
-  onSubmit,
+  submitLabel,
+  savedMessage,
   initialPartyId,
-  onBusyChange,
-  onGuardChange,
-  onDirtyChange,
-  historicalOperation,
-}: MoneyFormProps): MoneyFormTask {
-  const hosted = useContext(MoneyFormTaskContext)
+  open = true,
+  onClose,
+  onCloseComplete,
+  onSaved,
+  onSubmit,
+}: MoneyFormProps) {
   const queryClient = useQueryClient()
-  const parties = useQuery({
-    queryKey: keys.parties,
-    queryFn: fetchParties,
-    enabled: !hosted,
-  })
+  const parties = useQuery({ queryKey: keys.parties, queryFn: fetchParties })
   const periods = useQuery({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
-    enabled: !hosted,
+  })
+  // Same cached readiness the date rules use; refunds have no date rules and
+  // still need today's date to pick the open period.
+  const businessDate = useQuery({
+    queryKey: keys.transactionDate,
+    queryFn: fetchTransactionDateReadiness,
   })
   const [periodId, setPeriodId] = useState("")
-  const [reviewPeriodLabel, setReviewPeriodLabel] = useState<string>()
   const [partyId, setPartyId] = useState(initialPartyId ?? "")
   const [allocDoc, setAllocDoc] = useState("")
   const [allocAmt, setAllocAmt] = useState("")
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
-  const [step, setStep] = useState(0)
+  const [submitted, setSubmitted] = useState(false)
   const moneyKey = useIdempotencyKey("mo")
   const transactionDate = useTransactionDate(periodId, {
-    workflow: hosted ? undefined : historicalOperation,
+    workflow: historicalOperation,
     unsupportedReason: buildSettlements(settlement, false).some(
       (entry) => entry.method !== "bank_transfer"
     )
@@ -235,16 +135,16 @@ function useMoneyFormTask({
   const pendingRef = useRef(false)
   const taskEpoch = useRef(sessionRuntime.getSnapshot().epoch)
   const attemptedCommand = useRef<MoneyFormPayload | null>(null)
-  // Render the immutable review snapshot; synchronous command ownership stays
-  // in the dispatch ref so events cannot edit between dispatch and rerender.
-  const [attemptedReview, setAttemptedReview] =
-    useState<MoneyAttemptReview | null>(null)
+  // The invoice number named by the in-flight command, so the locked footer
+  // keeps describing it even if the unpaid list changes underneath.
+  const [attemptedDocNumber, setAttemptedDocNumber] = useState<string | null>(
+    null
+  )
   const [uncertain, setUncertain] = useState(false)
   const editsLocked = () =>
     pendingRef.current || attemptedCommand.current !== null
-  const [posted, setPosted] = useState<DocumentView | null>(null)
-  // Identity of the posted result currently on screen. Late refresh failures
-  // report only while their own posted attempt is still displayed.
+  // Identity of the last saved payment. Late refresh failures report only
+  // while their own save is still the latest one.
   const postedDocumentId = useRef<string | null>(null)
   const partyLabel = partyMode === "customer" ? "Customer" : "Supplier"
   const fieldId = title.toLowerCase().replace(/[^a-z0-9]+/g, "-")
@@ -252,8 +152,12 @@ function useMoneyFormTask({
     queryKey: keys.partyOpenDocuments(partyId, allocateKind ?? ""),
     queryFn: () =>
       fetchPartyOpenDocuments(partyId, allocateKind ?? "receivable"),
-    enabled: !hosted && allowAllocations && Boolean(partyId && allocateKind),
+    enabled: allowAllocations && Boolean(partyId && allocateKind),
   })
+
+  useRetainedPostingGuard(
+    () => pendingRef.current || attemptedCommand.current !== null
+  )
 
   const {
     markTouched: markPeriodTouched,
@@ -261,47 +165,36 @@ function useMoneyFormTask({
     isDefault: periodIsDefault,
   } = useDefaultPeriod({
     periods: periods.data,
-    effectiveDate: transactionDate.state.effectiveDate,
+    effectiveDate:
+      transactionDate.state.effectiveDate ?? businessDate.data?.today,
     value: periodId,
     onChange: setPeriodId,
-    locked: Boolean(hosted) || pending || uncertain || step > 0,
+    locked: pending || uncertain,
   })
-  const selectedPeriod = periods.data?.find((period) => period.id === periodId)
-  const periodLabel =
-    reviewPeriodLabel ??
-    (selectedPeriod
-      ? `${selectedPeriod.name} ${selectedPeriod.starts_on}`
-      : "Accounting period")
-  const reviewedPeriodUnavailable = Boolean(
-    reviewPeriodLabel && periods.isSuccess && !selectedPeriod
+
+  const dirty = Boolean(
+    transactionDate.dirty ||
+    (periodId && !periodIsDefault) ||
+    partyId !== (initialPartyId ?? "") ||
+    allocDoc ||
+    allocAmt ||
+    JSON.stringify(settlement) !== JSON.stringify(EMPTY_SETTLEMENT)
   )
 
-  const dirty =
-    !posted &&
-    Boolean(
-      transactionDate.dirty ||
-      (periodId && !periodIsDefault) ||
-      partyId !== (initialPartyId ?? "") ||
-      allocDoc ||
-      allocAmt ||
-      JSON.stringify(settlement) !== JSON.stringify(EMPTY_SETTLEMENT)
-    )
-  const isHosted = hosted !== null
-  useEffect(() => {
-    if (!isHosted) onDirtyChange?.(dirty)
-  }, [dirty, isHosted, onDirtyChange])
+  const isPartyChoice = (party: {
+    is_active: boolean
+    is_customer: boolean
+    is_supplier: boolean
+  }) =>
+    party.is_active &&
+    (partyMode === "customer" ? party.is_customer : party.is_supplier)
 
   if (
     !pending &&
-    !attemptedReview &&
+    !uncertain &&
     partyId &&
     parties.isSuccess &&
-    !parties.data.some(
-      (party) =>
-        party.id === partyId &&
-        party.is_active &&
-        (partyMode === "customer" ? party.is_customer : party.is_supplier)
-    )
+    !parties.data.some((party) => party.id === partyId && isPartyChoice(party))
   ) {
     setPartyId("")
     setAllocDoc("")
@@ -359,18 +252,25 @@ function useMoneyFormTask({
     allocationValid &&
     (!allocAmt.trim() || allocDoc)
   )
+  const summaryDocNumber =
+    selectedOpenDoc?.doc_number ??
+    (pending || uncertain ? attemptedDocNumber : null)
   const allocationSummary =
     allowAllocations && allocDoc && allocAmt.trim()
-      ? selectedOpenDoc
-        ? `${formatQar(parseStaffMoney(allocAmt) ?? allocAmt.trim())} to ${selectedOpenDoc.doc_number}`
+      ? summaryDocNumber
+        ? `${formatQar(parseStaffMoney(allocAmt) ?? allocAmt.trim())} to ${summaryDocNumber}`
         : openDocs.isError
           ? "Not checked — unpaid invoices and purchases could not be loaded"
           : openDocs.isPending
             ? "Not checked — loading unpaid invoices and purchases"
             : "Unavailable — choose the invoice or purchase again"
-      : allowAllocations
-        ? "Not applied to an invoice"
-        : "Nothing to apply"
+      : null
+  const paymentShown = tenderTotal && tenderTotal !== "0.00"
+  const footerSummary = paymentShown
+    ? allocationSummary
+      ? `${formatQar(tenderTotal)} · ${allocationSummary}`
+      : formatQar(tenderTotal)
+    : null
 
   const chooseParty = (next: string) => {
     if (editsLocked() || (!next && (parties.isError || parties.isFetching)))
@@ -391,20 +291,20 @@ function useMoneyFormTask({
   const submit = async () => {
     if (
       pendingRef.current ||
-      posted ||
       sessionRuntime.getSnapshot().epoch !== taskEpoch.current
     )
       return
+    setSubmitted(true)
+    // An incomplete form marks its own fields; nothing is sent.
     if (!attemptedCommand.current && !canPost) {
-      setError(
-        "Choose an open accounting period and a customer or supplier, enter a payment above zero, and finish the amount to apply."
-      )
+      setError(null)
       return
     }
     setError(null)
     pendingRef.current = true
+    if (!attemptedCommand.current)
+      setAttemptedDocNumber(selectedOpenDoc?.doc_number ?? null)
     setPending(true)
-    onBusyChange(true)
     const dispatchEpoch = taskEpoch.current
     const retrying = attemptedCommand.current !== null
     let refreshOwnerId: string | null = null
@@ -414,7 +314,9 @@ function useMoneyFormTask({
         refreshOwnerId !== null &&
         postedDocumentId.current === refreshOwnerId
       )
-        setError("Payment saved. Reload the page to see the latest details.")
+        toast.warning(
+          "Payment saved. Reload the page to see the latest details."
+        )
     }
     let dispatched = false
     let succeeded = false
@@ -442,25 +344,7 @@ function useMoneyFormTask({
       Object.freeze(command.settlements)
       Object.freeze(command.allocations)
       Object.freeze(command)
-      if (!retrying) {
-        setAttemptedReview(
-          Object.freeze({
-            partyName:
-              parties.data?.find((party) => party.id === command.party_id)
-                ?.display_name ?? `Selected ${partyMode}`,
-            period: periodLabel,
-            transactionDate:
-              command.transaction_date ?? transactionDate.reviewDate,
-            backdateReason: command.backdate_reason ?? null,
-            tenderTotal: tenderTotal!,
-            allocationSummary: command.allocations.length
-              ? `${formatQar(command.allocations[0].amount)} to ${selectedOpenDoc?.doc_number ?? "the chosen invoice or purchase"}`
-              : allocationSummary,
-          })
-        )
-      }
       attemptedCommand.current = command
-      onGuardChange?.(true)
       dispatched = true
       const document = await onSubmit(command)
       if (sessionRuntime.getSnapshot().epoch !== dispatchEpoch) return
@@ -469,530 +353,307 @@ function useMoneyFormTask({
         throw new Error(UNCERTAIN_OUTCOME_MESSAGE)
       succeeded = true
       attemptedCommand.current = null
-      setAttemptedReview(null)
       setUncertain(false)
+      setSubmitted(false)
       refreshOwnerId = document.id
       postedDocumentId.current = document.id
-      setPosted(document)
       transactionDate.reset()
       void transactionDate.refresh().catch(reportRefreshFailure)
       setPeriodId("")
-      setReviewPeriodLabel(undefined)
       resetPeriodDefault()
       setPartyId(initialPartyId ?? "")
       setAllocDoc("")
       setAllocAmt("")
       setSettlement(EMPTY_SETTLEMENT)
       moneyKey.rotate()
-      setStep(0)
-      queryClient.setQueryData(keys.document(document.id), document)
-      // Registers, invoice balances, the till, Home and reports changed. The
-      // parties prefix covers this customer or supplier's statement and open
-      // documents.
-      void refreshAfterPosting(queryClient).then((refreshed) => {
-        if (!refreshed) reportRefreshFailure()
-      })
-      toast.success(`Saved ${document.doc_number}`)
+      let cacheUpdated = true
+      try {
+        queryClient.setQueryData(keys.document(document.id), document)
+        // Registers, invoice balances, the till, Home and reports changed.
+        // The parties prefix covers this customer or supplier's statement
+        // and open documents.
+        void refreshAfterPosting(queryClient).then((refreshed) => {
+          if (!refreshed) reportRefreshFailure()
+        })
+      } catch {
+        cacheUpdated = false
+      }
+      if (cacheUpdated) toast.success(savedMessage)
+      else
+        toast.warning(
+          "Payment saved. Reload the page to see the latest details."
+        )
+      onSaved?.(document)
     } catch (err) {
       if (sessionRuntime.getSnapshot().epoch !== dispatchEpoch) return
       // UI/cache failure after authoritative success is not another attempt.
       // Current rejection cannot erase an older unknown; mismatch may itself
-      // follow a prior commit. No reviewed-release or replacement-key escape.
+      // follow a prior commit. No replacement-key escape.
       if (succeeded) {
-        setError("Payment saved. Reload the page to see the latest details.")
+        toast.warning(
+          "Payment saved. Reload the page to see the latest details."
+        )
       } else {
         const keepCommand =
           dispatched &&
           (retrying ||
             !isDefiniteRejection(err, { 400: ["unbalanced_journal"] }))
-        if (!keepCommand) {
-          attemptedCommand.current = null
-          setAttemptedReview(null)
-        }
+        if (!keepCommand) attemptedCommand.current = null
         setUncertain(keepCommand)
-        setError(err instanceof Error ? err.message : "Failed")
+        setError(errorMessage(err, "The payment wasn't saved. Try again."))
       }
     } finally {
       pendingRef.current = false
       if (sessionRuntime.getSnapshot().epoch === dispatchEpoch) {
         setPending(false)
-        onBusyChange(false)
-        onGuardChange?.(attemptedCommand.current !== null)
       }
     }
   }
 
-  const startAnother = () => {
-    if (
-      editsLocked() ||
-      sessionRuntime.getSnapshot().epoch !== taskEpoch.current
-    )
-      return
-    postedDocumentId.current = null
-    setPosted(null)
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    void submit()
+  }
+
+  // Discard drops the draft, so reopening the same task starts clean.
+  const discardDraft = () => {
+    if (editsLocked()) return
+    transactionDate.reset()
+    setPeriodId("")
+    resetPeriodDefault()
+    setPartyId(initialPartyId ?? "")
+    setAllocDoc("")
+    setAllocAmt("")
+    setSettlement(EMPTY_SETTLEMENT)
+    setSubmitted(false)
     setError(null)
-    setStep(0)
   }
 
-  if (hosted) return hosted
-  return {
-    fieldId,
-    partyLabel,
-    periodId,
-    periodLabel,
-    reviewedPeriodUnavailable,
-    setPeriodId: (value) => {
-      if (!editsLocked()) {
-        markPeriodTouched()
-        setReviewPeriodLabel(undefined)
-        setPeriodId(value)
-      }
-    },
-    partyId,
-    allocDoc,
-    setAllocDoc: (value) => {
-      if (!editsLocked()) setAllocDoc(value)
-    },
-    allocAmt,
-    setAllocAmt: (value) => {
-      if (!editsLocked()) setAllocAmt(value)
-    },
-    settlement,
-    setSettlement: (value) => {
-      if (!editsLocked()) setSettlement(value)
-    },
-    transactionDate: {
-      ...transactionDate,
-      setDraft: (value) => {
-        if (!editsLocked()) transactionDate.setDraft(value)
-      },
-    },
-    moneyKey,
-    error,
-    pending,
-    uncertain,
-    attemptedReview,
-    posted,
-    step,
-    setStep: (value) => {
-      if (editsLocked()) return
-      if (step === 0 && value > 0) {
-        markPeriodTouched()
-        setReviewPeriodLabel(periodLabel)
-      }
-      setStep(value)
-    },
-    parties,
-    openDocs,
-    tenderTotal,
-    allocationError,
-    allocationValid,
-    allocationSummary,
-    canPost,
-    dirty,
-    submit,
-    startAnother,
-    chooseParty,
-    chooseAllocDoc,
-  }
-}
-
-/**
- * Holds one Money task above responsive presentation. Key the host per
- * selected action (and unmount it on close) so a breakpoint keeps the
- * complete task while another action never inherits its draft.
- */
-export function MoneyFormTaskHost({
-  children,
-  ...props
-}: MoneyFormProps & { children: ReactNode }) {
-  const task = useMoneyFormTask(props)
-  return (
-    <MoneyFormTaskContext.Provider value={task}>
-      {children}
-    </MoneyFormTaskContext.Provider>
-  )
-}
-
-export function MoneyForm(props: MoneyFormProps) {
-  const {
-    description,
-    partyMode,
-    allowAllocations,
-    submitLabel,
-    historicalOperation,
-  } = props
-  const {
-    fieldId,
-    partyLabel,
-    periodId,
-    periodLabel,
-    reviewedPeriodUnavailable,
-    setPeriodId,
-    partyId,
-    allocDoc,
-    allocAmt,
-    setAllocAmt,
-    settlement,
-    setSettlement,
-    transactionDate,
-    moneyKey,
-    error,
-    pending,
-    uncertain,
-    attemptedReview,
-    posted,
-    step,
-    setStep,
-    parties,
-    openDocs,
-    tenderTotal,
-    allocationError,
-    allocationSummary,
-    canPost,
-    submit,
-    startAnother,
-    chooseParty,
-    chooseAllocDoc,
-  } = useMoneyFormTask(props)
-  const frozenReview = pending || uncertain ? attemptedReview : null
-  const reviewTender = frozenReview?.tenderTotal ?? tenderTotal
+  const locked = pending || uncertain
+  const partyMissing = submitted && !partyId
+  const paymentMissing =
+    submitted && (!paymentShown || !hasValidSettlements(settlement, false))
+  const periodMissing = submitted && !periodId
+  const partyOptions = (parties.data ?? [])
+    .filter(isPartyChoice)
+    .map((party) => ({ value: party.id, label: party.display_name }))
 
   return (
-    <section className="flex max-w-[40rem] flex-1 flex-col gap-4">
-      <p className="sr-only">{description}</p>
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
-      {uncertain ? (
-        <Alert variant="warning">
-          <AlertTitle>We couldn’t confirm the payment was saved</AlertTitle>
-          <AlertDescription>
-            The payment may already be saved. Editing and closing are locked.
-            Use {submitLabel} to try the same payment again — it won’t be saved
-            twice.
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      {posted ? (
-        <MoneyActionCompletion
-          title={`Saved ${posted.doc_number}`}
-          description="Saved. The balance is updated and the form is cleared."
-          document={posted}
-          onStartAnother={startAnother}
-        />
-      ) : (
-        <StepFlow
-          fill
-          key={moneyKey.key}
-          pending={pending || uncertain}
-          step={step}
-          onStepChange={setStep}
-          finalAction={
-            <Button
-              type="button"
-              disabled={pending || (!uncertain && !canPost)}
-              onClick={submit}
+    <MoneyTaskSheet
+      icon={icon}
+      title={title}
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose?.()
+      }}
+      onCloseComplete={onCloseComplete}
+      dirty={dirty}
+      pending={locked}
+      onDiscard={discardDraft}
+      form={{ onSubmit: handleSubmit, noValidate: true }}
+      footer={
+        <MoneyTaskFooter summary={footerSummary}>
+          <Button type="submit" disabled={pending}>
+            {pending ? (
+              <>
+                <Spinner data-icon="inline-start" />
+                Saving…
+              </>
+            ) : (
+              submitLabel
+            )}
+          </Button>
+        </MoneyTaskFooter>
+      }
+    >
+      <fieldset disabled={locked} className="contents">
+        <RecordSections>
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          {uncertain ? (
+            <Alert variant="warning">
+              <AlertTitle>We couldn’t confirm the payment was saved</AlertTitle>
+              <AlertDescription>
+                Editing and closing are locked. Use {submitLabel} to try again —
+                it won’t be saved twice.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <RecordFieldSection title={partyLabel}>
+            <RecordFieldRow
+              icon={partyMode === "customer" ? UserCircleIcon : Store01Icon}
+              label={partyLabel}
+              htmlFor={`${fieldId}-party`}
+              labelWidth="wide"
+              invalid={partyMissing}
             >
-              {pending ? (
-                <>
-                  <Spinner data-icon="inline-start" />
-                  Saving…
-                </>
-              ) : (
-                submitLabel
-              )}
-            </Button>
-          }
-          steps={[
-            {
-              title:
-                partyMode === "customer"
-                  ? "Choose customer"
-                  : "Choose supplier",
-              description: `Choose the ${partyMode} and an open accounting period.`,
-              valid:
-                uncertain ||
-                pending ||
-                Boolean(
-                  periodId &&
-                  parties.data?.some(
-                    (party) =>
-                      party.id === partyId &&
-                      party.is_active &&
-                      (partyMode === "customer"
-                        ? party.is_customer
-                        : party.is_supplier)
-                  )
-                ),
-              hint: `Choose an open period and an active ${partyMode}.`,
-            },
-            {
-              title: "Payment and which invoices it covers",
-              description:
-                "Record the payment and, if you want, apply it to an unpaid invoice or purchase.",
-              valid: uncertain || pending || Boolean(canPost),
-              hint: "Enter a payment above zero, a card reference if needed, and an amount that covers no more than what is owed.",
-            },
-            {
-              title: "Review payment",
-              description: "Check the amount and what it covers before saving.",
-            },
-          ]}
-        >
-          <StepPanel step={0}>
-            {historicalOperation ? (
-              <PostingDateFields
-                date={transactionDate}
-                idPrefix={fieldId}
-                pending={pending || uncertain}
+              <AppSelect
+                id={`${fieldId}-party`}
+                value={partyId}
+                onChange={chooseParty}
+                placeholder={`Choose ${partyMode}`}
+                options={partyOptions}
+                aria-invalid={partyMissing}
+                aria-describedby={`${fieldId}-party-state`}
               />
-            ) : null}
-            <FieldGroup density="compact" layout="responsive-two-column">
-              <FieldGroup density="compact">
-                <PeriodField
-                  id={`${fieldId}-period`}
-                  value={reviewedPeriodUnavailable ? "" : periodId}
-                  onChange={setPeriodId}
-                />
-                {reviewedPeriodUnavailable ? (
-                  <p className="text-sm text-muted-foreground">
-                    Chosen accounting period: {periodLabel}. It is unavailable;
-                    choose another one to continue.
+              <div id={`${fieldId}-party-state`}>
+                {parties.isFetching ? (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Loading {partyMode}s…
                   </p>
+                ) : parties.isError ? (
+                  <Alert variant="destructive">
+                    <AlertTitle>{partyLabel}s could not be loaded</AlertTitle>
+                    <AlertDescription layout="inline-action">
+                      Your choice is kept.
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          void parties.refetch()
+                        }}
+                      >
+                        Retry {partyMode}s
+                      </Button>
+                    </AlertDescription>
+                  </Alert>
+                ) : parties.isSuccess && partyOptions.length === 0 ? (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    No active {partyMode}s available.
+                  </p>
+                ) : partyMissing ? (
+                  <FieldError>Choose a {partyMode}.</FieldError>
                 ) : null}
-              </FieldGroup>
-              <Field>
-                <FieldLabel htmlFor={`${fieldId}-party`}>
-                  {partyLabel}
-                </FieldLabel>
+              </div>
+            </RecordFieldRow>
+          </RecordFieldSection>
+
+          <RecordFieldSection title="Payment">
+            <SettlementFields
+              value={settlement}
+              onChange={(value) => {
+                if (!editsLocked()) setSettlement(value)
+              }}
+              allowOnAccount={false}
+              showCashSession
+            />
+            {paymentMissing ? (
+              <FieldError>Enter a payment above zero.</FieldError>
+            ) : null}
+          </RecordFieldSection>
+
+          {allowAllocations ? (
+            <RecordFieldSection title="Applied to">
+              <RecordFieldRow
+                icon={Invoice01Icon}
+                label="Unpaid invoice or purchase"
+                htmlFor={`${fieldId}-adoc`}
+                labelWidth="wide"
+              >
                 <AppSelect
-                  id={`${fieldId}-party`}
-                  value={partyId}
-                  onChange={chooseParty}
-                  placeholder={`Choose ${partyMode}`}
-                  options={(parties.data ?? [])
-                    .filter(
-                      (party) =>
-                        party.is_active &&
-                        (partyMode === "customer"
-                          ? party.is_customer
-                          : party.is_supplier)
-                    )
-                    .map((party) => ({
-                      value: party.id,
-                      label: party.display_name,
-                    }))}
-                  aria-describedby={`${fieldId}-party-state`}
+                  id={`${fieldId}-adoc`}
+                  value={allocDoc}
+                  onChange={chooseAllocDoc}
+                  placeholder="Not applied"
+                  options={(openDocs.data ?? []).map((row) => ({
+                    value: row.document_id,
+                    label: `${row.doc_number} · still owed ${row.open_amount}`,
+                  }))}
+                  aria-describedby={`${fieldId}-adoc-state`}
                 />
-                <div id={`${fieldId}-party-state`}>
-                  {parties.isFetching ? (
+                <div id={`${fieldId}-adoc-state`}>
+                  {openDocs.isFetching ? (
                     <p role="status" className="text-sm text-muted-foreground">
-                      Loading {partyMode}s…
+                      Loading unpaid invoices and purchases…
                     </p>
-                  ) : parties.isError ? (
+                  ) : openDocs.isError ? (
                     <Alert variant="destructive">
-                      <AlertTitle>{partyLabel}s could not be loaded</AlertTitle>
+                      <AlertTitle>
+                        Unpaid invoices and purchases could not be loaded
+                      </AlertTitle>
                       <AlertDescription layout="inline-action">
-                        Your choice is kept. Try again to check the available{" "}
-                        {partyMode}s.
+                        Your choice is kept.
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
                           onClick={() => {
-                            void parties.refetch()
+                            void openDocs.refetch()
                           }}
                         >
-                          Retry {partyMode}s
+                          Try again
                         </Button>
                       </AlertDescription>
                     </Alert>
-                  ) : parties.isSuccess &&
-                    !parties.data.some(
-                      (party) =>
-                        party.is_active &&
-                        (partyMode === "customer"
-                          ? party.is_customer
-                          : party.is_supplier)
-                    ) ? (
+                  ) : openDocs.isSuccess && openDocs.data.length === 0 ? (
                     <p role="status" className="text-sm text-muted-foreground">
-                      No active {partyMode}s available.
+                      Nothing is owed here.
                     </p>
                   ) : null}
                 </div>
-              </Field>
-            </FieldGroup>
-          </StepPanel>
-          <StepPanel step={1}>
-            {historicalOperation && !frozenReview ? (
-              <PostingDateNotice date={transactionDate} />
-            ) : null}
-            <SettlementFields
-              value={settlement}
-              onChange={setSettlement}
-              allowOnAccount={false}
-              showCashSession
+              </RecordFieldRow>
+              <RecordFieldRow
+                icon={Money01Icon}
+                label="Amount to apply"
+                htmlFor={`${fieldId}-aamt`}
+                labelWidth="wide"
+                invalid={allocationError != null}
+              >
+                <Input
+                  id={`${fieldId}-aamt`}
+                  value={allocAmt}
+                  onChange={(event) => {
+                    if (!editsLocked()) setAllocAmt(event.target.value)
+                  }}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0.00"
+                  aria-invalid={allocationError != null}
+                  aria-describedby={
+                    allocationError ? `${fieldId}-aamt-error` : undefined
+                  }
+                />
+                {allocationError ? (
+                  <FieldError id={`${fieldId}-aamt-error`}>
+                    {allocationError}
+                  </FieldError>
+                ) : null}
+              </RecordFieldRow>
+            </RecordFieldSection>
+          ) : null}
+
+          <RecordFieldSection title="Date">
+            <PostingDateRows
+              date={{
+                ...transactionDate,
+                setDraft: (value) => {
+                  if (!editsLocked()) transactionDate.setDraft(value)
+                },
+              }}
+              idPrefix={fieldId}
+              pending={locked}
+              showErrors={submitted}
+              period={{
+                value: periodId,
+                onChange: (value) => {
+                  if (editsLocked()) return
+                  markPeriodTouched()
+                  setPeriodId(value)
+                },
+                periods: periods.data,
+                automatic: periodIsDefault,
+                error: periodMissing
+                  ? "Choose an open accounting period."
+                  : null,
+              }}
             />
-            {allowAllocations ? (
-              <FieldGroup density="compact" layout="responsive-two-column">
-                <Field>
-                  <FieldLabel htmlFor={`${fieldId}-adoc`}>
-                    Unpaid invoice or purchase
-                  </FieldLabel>
-                  <AppSelect
-                    id={`${fieldId}-adoc`}
-                    value={allocDoc}
-                    onChange={chooseAllocDoc}
-                    placeholder="Invoice or purchase"
-                    options={(openDocs.data ?? []).map((row) => ({
-                      value: row.document_id,
-                      label: `${row.doc_number} · still owed ${row.open_amount}`,
-                    }))}
-                    aria-describedby={`${fieldId}-adoc-state`}
-                  />
-                  <div id={`${fieldId}-adoc-state`}>
-                    {openDocs.isFetching ? (
-                      <p
-                        role="status"
-                        className="text-sm text-muted-foreground"
-                      >
-                        Loading unpaid invoices and purchases…
-                      </p>
-                    ) : openDocs.isError ? (
-                      <Alert variant="destructive">
-                        <AlertTitle>
-                          Unpaid invoices and purchases could not be loaded
-                        </AlertTitle>
-                        <AlertDescription layout="inline-action">
-                          This step is optional. Your choice is kept; the amount
-                          owed has not been checked.
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              void openDocs.refetch()
-                            }}
-                          >
-                            Try again
-                          </Button>
-                        </AlertDescription>
-                      </Alert>
-                    ) : openDocs.isSuccess && openDocs.data.length === 0 ? (
-                      <p
-                        role="status"
-                        className="text-sm text-muted-foreground"
-                      >
-                        Nothing is owed here. Applying the payment is optional.
-                      </p>
-                    ) : null}
-                  </div>
-                </Field>
-                <Field data-invalid={allocationError != null}>
-                  <FieldLabel htmlFor={`${fieldId}-aamt`}>
-                    Amount to apply
-                  </FieldLabel>
-                  <Input
-                    id={`${fieldId}-aamt`}
-                    value={allocAmt}
-                    onChange={(event) => setAllocAmt(event.target.value)}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    aria-invalid={allocationError != null}
-                    aria-describedby={
-                      allocationError ? `${fieldId}-aamt-error` : undefined
-                    }
-                  />
-                  {allocationError ? (
-                    <FieldError id={`${fieldId}-aamt-error`}>
-                      {allocationError}
-                    </FieldError>
-                  ) : null}
-                </Field>
-              </FieldGroup>
-            ) : null}
-          </StepPanel>
-          <StepPanel step={2}>
-            {historicalOperation && !frozenReview ? (
-              <PostingDateNotice date={transactionDate} />
-            ) : null}
-            <PostingReview
-              items={[
-                ...(historicalOperation || frozenReview
-                  ? [
-                      {
-                        label: "Date",
-                        value:
-                          frozenReview?.transactionDate ??
-                          transactionDate.reviewDate,
-                      },
-                      {
-                        label: "Saved at",
-                        value: "The time you save it",
-                      },
-                    ]
-                  : []),
-                {
-                  label: "Accounting period",
-                  value: frozenReview?.period ?? periodLabel,
-                },
-                ...(frozenReview?.backdateReason
-                  ? [
-                      {
-                        label: "Reason for earlier date",
-                        value: frozenReview.backdateReason,
-                      },
-                    ]
-                  : []),
-                {
-                  label: partyLabel,
-                  value:
-                    frozenReview?.partyName ??
-                    parties.data?.find((party) => party.id === partyId)
-                      ?.display_name ??
-                    "No customer or supplier",
-                },
-                {
-                  label: "Payment",
-                  value: reviewTender ? (
-                    <MoneyText value={reviewTender} />
-                  ) : (
-                    "Check the amount"
-                  ),
-                },
-                {
-                  label: "Applied to",
-                  value: frozenReview?.allocationSummary ?? allocationSummary,
-                },
-                {
-                  label: "Saved record",
-                  value: "The saved record updates what is owed.",
-                },
-              ]}
-              warning={
-                !frozenReview && (!periodId || !partyId) ? (
-                  <p className="text-sm text-muted-foreground">
-                    {!periodId
-                      ? "Choose an open accounting period before saving. "
-                      : null}
-                    {!partyId
-                      ? "Choose a customer or supplier before saving."
-                      : null}
-                  </p>
-                ) : undefined
-              }
-            />
-            <p className="text-sm text-muted-foreground">
-              {frozenReview
-                ? `Details are locked. Press ${submitLabel} to retry the same payment.`
-                : "Saving makes this a final record. Check the details before you confirm."}
-            </p>
-          </StepPanel>
-        </StepFlow>
-      )}
-    </section>
+          </RecordFieldSection>
+        </RecordSections>
+      </fieldset>
+    </MoneyTaskSheet>
   )
 }

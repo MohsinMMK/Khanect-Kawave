@@ -1,0 +1,783 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react"
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import { HugeiconsIcon } from "@hugeicons/react"
+import {
+  CalendarAdd01Icon,
+  InformationCircleIcon,
+  Invoice01Icon,
+  Note01Icon,
+  Package01Icon,
+  Search01Icon,
+  Shield01Icon,
+  SmartPhone01Icon,
+  StatusIcon,
+  Task01Icon,
+  WorkHistoryIcon,
+} from "@hugeicons/core-free-icons"
+import { toast } from "sonner"
+
+import { AppSelect } from "@/components/app-select"
+import { FormSheet } from "@/components/form-sheet"
+import { errorMessage } from "@/components/form-utils"
+import { LoadMoreRecords } from "@/components/load-more-records"
+import { ErrorAlert, QueryGate } from "@/components/query-state"
+import {
+  NotAdded,
+  RecordFieldRow,
+  RecordFieldSection,
+  RecordProfileColumns,
+  RecordRow,
+  RecordSection,
+  RecordSections,
+} from "@/components/record-profile"
+import {
+  ActionChipLabel,
+  RecordActionChips,
+  SheetLayoutMenu,
+  SheetMoreMenu,
+} from "@/components/record-sheet-parts"
+import {
+  ACTION_CHIP_CLASS,
+  ACTION_PICKER_WORDS,
+  useSheetLayout,
+} from "@/components/record-sheet-model"
+import type { RegisterViewDefinition } from "@/components/register-view-tabs"
+import { SearchField } from "@/components/search-field"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { FieldError } from "@/components/ui/field"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  createWarrantyClaim,
+  fetchWarrantyClaim,
+  fetchWarrantySnapshotPage,
+  patchWarrantyClaim,
+} from "@/lib/api"
+import { keys } from "@/lib/query-keys"
+import { businessQueryKey } from "@/lib/session-runtime"
+import { staffLabel } from "@/lib/staff-labels"
+import type {
+  DeviceWarrantyView,
+  WarrantyClaim,
+  WarrantySnapshotPage,
+  WarrantySnapshotPageRecord,
+} from "@/lib/types"
+import { useBusinessAction } from "@/lib/use-business-action"
+
+import {
+  CLAIM_ACTIONS_STORAGE_KEY,
+  CLAIM_LAYOUT_STORAGE_KEY,
+} from "./warranty-register-views"
+import {
+  ClaimStatusDot,
+  CoverageSection,
+  DeviceSection,
+} from "./warranty-shared"
+import {
+  CLAIM_STATUSES,
+  deviceLabel,
+  formatClaimDate,
+  formatDate,
+  isClaimStatus,
+  primaryDeviceLabel,
+  type ClaimRecord,
+} from "./warranty-shared-model"
+
+type ClaimSection = "details" | "history"
+type ClaimAction = "status" | "sale" | "device"
+
+const CLAIM_ACTIONS: readonly RegisterViewDefinition<ClaimAction>[] = [
+  {
+    value: "status",
+    label: "Status",
+    description: "Mark the claim open, reviewed or closed",
+    icon: StatusIcon,
+  },
+  {
+    value: "sale",
+    label: "Sale",
+    description: "Open the sale the warranty came from",
+    icon: Invoice01Icon,
+  },
+  {
+    value: "device",
+    label: "Device",
+    description: "Open the device",
+    icon: SmartPhone01Icon,
+  },
+]
+
+const DEFAULT_CLAIM_ACTIONS: readonly ClaimAction[] = [
+  "status",
+  "sale",
+  "device",
+]
+
+function ClaimAvatar() {
+  return (
+    <Avatar>
+      <AvatarFallback>
+        <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
+      </AvatarFallback>
+    </Avatar>
+  )
+}
+
+/**
+ * Recording a claim note inside the claim sheet itself: choose the active
+ * warranty (searched on the server, paged), then write the note. Saving
+ * hands the new claim to the sheet, which then shows its profile. A rejected
+ * save keeps the choice and the draft.
+ */
+function useClaimAdd({
+  active,
+  start,
+  onCreated,
+}: {
+  /** The sheet is open on the add form. */
+  active: boolean
+  /** A warranty chosen before the form opened, from a device warranty. */
+  start?: WarrantySnapshotPageRecord | null
+  /** The new claim with its warranty: the sheet opens its profile. */
+  onCreated: (record: ClaimRecord) => void
+}) {
+  const queryClient = useQueryClient()
+  const businessAction = useBusinessAction()
+  const [warrantyId, setWarrantyId] = useState("")
+  const [selectedRow, setSelectedRow] =
+    useState<WarrantySnapshotPageRecord | null>(null)
+  const [notes, setNotes] = useState("")
+  const [sheetSearch, setSheetSearch] = useState("")
+  const [settledSheetSearch, setSettledSheetSearch] = useState("")
+  const [submitted, setSubmitted] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+  const [seededFrom, setSeededFrom] = useState<string | null>(null)
+  // A warranty picked on its own sheet starts the form already chosen.
+  if (active && start && seededFrom !== start.snapshot.id) {
+    setSeededFrom(start.snapshot.id)
+    setWarrantyId(start.snapshot.id)
+    setSelectedRow(start)
+  }
+  useEffect(() => {
+    const timeout = window.setTimeout(
+      () => setSettledSheetSearch(sheetSearch.trim()),
+      250
+    )
+    return () => window.clearTimeout(timeout)
+  }, [sheetSearch])
+  const activePages = useInfiniteQuery({
+    queryKey: keys.warrantyPages({
+      scope: "claim",
+      search: settledSheetSearch,
+      status: "active",
+    }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage: WarrantySnapshotPage) =>
+      lastPage.next_cursor ?? undefined,
+    queryFn: ({ pageParam }) =>
+      fetchWarrantySnapshotPage({
+        search: settledSheetSearch || undefined,
+        status: "active",
+        cursor: pageParam,
+      }),
+    enabled: active,
+  })
+  const activeRows = useMemo(
+    () =>
+      activePages.data?.pages.flatMap(
+        (page: WarrantySnapshotPage) => page.items
+      ) ?? [],
+    [activePages.data]
+  )
+  const loadError = activePages.isFetchNextPageError ? null : activePages.error
+  const selectWarranty = (id: string) => {
+    // BaseUI resets its value when the selected item unmounts from a
+    // changing option list; that reset is never an explicit user choice.
+    // Selection changes only via option pick; clearing happens on reset.
+    if (!id) return
+    setWarrantyId(id)
+    setSelectedRow(
+      activeRows.find((row) => row.snapshot.id === id) ??
+        (selectedRow?.snapshot.id === id ? selectedRow : null)
+    )
+  }
+  const warrantyOptions = useMemo(() => {
+    const rows =
+      selectedRow &&
+      !activeRows.some((row) => row.snapshot.id === selectedRow.snapshot.id)
+        ? [selectedRow, ...activeRows]
+        : activeRows
+    return rows.map((row) => ({
+      value: row.snapshot.id,
+      label: `${deviceLabel(row.device)} · ${formatDate(row.snapshot.starts_on)}`,
+    }))
+  }, [activeRows, selectedRow])
+
+  const problems = {
+    warranty: selectedRow ? undefined : "Choose an active warranty.",
+    notes: notes.trim() ? undefined : "Write the claim note.",
+  }
+  const warrantyProblem = submitted ? problems.warranty : undefined
+  const notesProblem = submitted ? problems.notes : undefined
+
+  function reset() {
+    setWarrantyId("")
+    setSelectedRow(null)
+    setNotes("")
+    setSheetSearch("")
+    setSettledSheetSearch("")
+    setSubmitted(false)
+    setError(null)
+    setSeededFrom(null)
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSubmitted(true)
+    const target = selectedRow
+    if (pending || !target || !notes.trim()) return
+    setPending(true)
+    setError(null)
+    try {
+      const created = await businessAction(() =>
+        createWarrantyClaim({
+          warranty_id: target.snapshot.id,
+          notes: notes.trim(),
+        })
+      )
+      void queryClient.invalidateQueries({ queryKey: keys.claims })
+      toast.success("Claim note saved.")
+      onCreated({
+        claim: created,
+        snapshot: target.snapshot,
+        device: target.device,
+      })
+      reset()
+    } catch (caught) {
+      setError(errorMessage(caught))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const body = (
+    <RecordSections>
+      <RecordFieldSection title="Warranty">
+        <RecordFieldRow
+          icon={Search01Icon}
+          label="Search"
+          htmlFor="cl-warranty-search"
+        >
+          <SearchField
+            id="cl-warranty-search"
+            aria-label="Search active warranties"
+            value={sheetSearch}
+            onValueChange={setSheetSearch}
+            placeholder="Search IMEI, serial, brand or coverage…"
+            clearLabel="Clear search active warranties"
+            disabled={pending}
+          />
+        </RecordFieldRow>
+        <RecordFieldRow
+          icon={Shield01Icon}
+          label="Device warranty"
+          htmlFor="cl-warranty"
+        >
+          <AppSelect
+            id="cl-warranty"
+            value={warrantyId}
+            onChange={selectWarranty}
+            placeholder="Active warranty"
+            options={warrantyOptions}
+            disabled={pending}
+            aria-invalid={warrantyProblem ? true : undefined}
+            aria-describedby={warrantyProblem ? "cl-warranty-error" : undefined}
+          />
+          {warrantyProblem ? (
+            <FieldError id="cl-warranty-error">{warrantyProblem}</FieldError>
+          ) : null}
+          {activePages.isPending ? (
+            <p className="text-xs text-muted-foreground">
+              Loading active warranties…
+            </p>
+          ) : loadError ? (
+            <ErrorAlert
+              error={loadError}
+              title="Could not load active warranties"
+              onRetry={() => void activePages.refetch()}
+            />
+          ) : null}
+          <LoadMoreRecords
+            hasMore={Boolean(activePages.hasNextPage)}
+            pending={activePages.isFetchingNextPage}
+            onLoad={() => void activePages.fetchNextPage()}
+            label="Load more warranties"
+            pendingLabel="Loading warranties…"
+          />
+          {activePages.isFetchNextPageError ? (
+            <p role="alert" className="text-sm text-destructive">
+              More warranties could not be loaded.
+            </p>
+          ) : null}
+        </RecordFieldRow>
+      </RecordFieldSection>
+      {selectedRow ? <CoverageSection snapshot={selectedRow.snapshot} /> : null}
+      <RecordFieldSection title="Claim">
+        <RecordFieldRow icon={Note01Icon} label="Claim note" htmlFor="cl-notes">
+          <Textarea
+            id="cl-notes"
+            value={notes}
+            disabled={pending}
+            onChange={(event) => setNotes(event.target.value)}
+            placeholder="Describe the customer-reported issue or conversation."
+            aria-invalid={notesProblem ? true : undefined}
+            aria-describedby={notesProblem ? "cl-notes-error" : undefined}
+          />
+          {notesProblem ? (
+            <FieldError id="cl-notes-error">{notesProblem}</FieldError>
+          ) : null}
+        </RecordFieldRow>
+      </RecordFieldSection>
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </RecordSections>
+  )
+
+  return {
+    /** The FormSheet settings for the add form. */
+    sheet: {
+      title: "Record claim note",
+      headerLayout: "record" as const,
+      titleLeading: <ClaimAvatar />,
+      // A warranty chosen before the form opened is not a change.
+      dirty: Boolean(
+        (warrantyId && warrantyId !== (seededFrom ?? "")) || notes.trim()
+      ),
+      pending,
+      form: { onSubmit: submit, noValidate: true },
+      footer: (
+        <Button type="submit" disabled={pending}>
+          {pending ? "Saving…" : "Save claim note"}
+        </Button>
+      ),
+    },
+    body,
+    reset,
+  }
+}
+
+/**
+ * A claim note over the register: its status, note, device and the
+ * warranty saved at sale, with the status change as the one action. In add
+ * mode the same sheet records a new claim note, then shows it.
+ */
+export function WarrantyClaimSheet({
+  claimId,
+  record,
+  onClose,
+  adding = false,
+  addStart,
+  onAdded,
+}: {
+  claimId: string | undefined
+  /** The register row (or the claim just saved): shows at once. */
+  record: ClaimRecord | undefined
+  onClose: () => void
+  /** Open on the add form while no claim is shown. */
+  adding?: boolean
+  /** A warranty already chosen for the add form. */
+  addStart?: WarrantySnapshotPageRecord | null
+  onAdded?: (record: ClaimRecord) => void
+}) {
+  const addMode = adding && !claimId
+  const add = useClaimAdd({
+    active: addMode,
+    start: addStart,
+    onCreated: (created) => onAdded?.(created),
+  })
+  const open = Boolean(claimId) || adding
+  // A closing sheet keeps what it showed until it has slid away.
+  const [shownId, setShownId] = useState(claimId)
+  if (claimId && claimId !== shownId) setShownId(claimId)
+  const [addShown, setAddShown] = useState(addMode)
+  if (addMode && !addShown) setAddShown(true)
+  if (claimId && addShown) setAddShown(false)
+  const [heldRecord, setHeldRecord] = useState(record)
+  if (
+    record &&
+    (record.claim !== heldRecord?.claim ||
+      record.snapshot !== heldRecord?.snapshot)
+  )
+    setHeldRecord(record)
+  const viewId = claimId ?? shownId
+  const base =
+    record ?? (!claimId && heldRecord?.claim.id === viewId ? heldRecord : null)
+  const sheetLayout = useSheetLayout(CLAIM_LAYOUT_STORAGE_KEY)
+  const fullPage = sheetLayout.fullPage
+  const detail = useQuery({
+    queryKey: businessQueryKey(["warranty-claims", "one", viewId ?? ""]),
+    queryFn: () => fetchWarrantyClaim(viewId ?? ""),
+    enabled: open && Boolean(viewId) && !base?.claim.events,
+  })
+  const claim: WarrantyClaim | undefined = detail.data ?? base?.claim
+
+  if (addMode || (addShown && !open))
+    return (
+      <FormSheet
+        {...add.sheet}
+        open={addMode}
+        onOpenChange={(next) => {
+          if (!next) onClose()
+        }}
+        onCloseComplete={() => {
+          setAddShown(false)
+          add.reset()
+        }}
+        size="profile"
+        contentSizing="fill"
+        mobileDrawerSize="tall"
+        mobileClosePlacement="header"
+        footerDensity="band"
+      >
+        {add.body}
+      </FormSheet>
+    )
+
+  const snapshot: Pick<
+    DeviceWarrantyView,
+    "status" | "starts_on" | "ends_on" | "coverage_text"
+  > | null = base
+    ? base.snapshot
+    : claim && claim.coverage_text !== undefined
+      ? {
+          status: "",
+          starts_on: claim.starts_on ?? null,
+          ends_on: claim.ends_on ?? null,
+          coverage_text: claim.coverage_text,
+        }
+      : null
+  const device = base?.device ?? null
+  const saleId = base?.snapshot?.sale_document_id ?? claim?.sale_document_id
+  const deviceId = device?.id ?? claim?.device_id
+
+  return (
+    <FormSheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
+      }}
+      title={device ? primaryDeviceLabel(device) : "Warranty claim"}
+      headerLayout="record"
+      titleLeading={<ClaimAvatar />}
+      description={claim ? `${staffLabel(claim.status)} claim note` : undefined}
+      headerRow={
+        claim ? (
+          <RecordActionChips
+            label="Claim actions"
+            actions={CLAIM_ACTIONS}
+            defaults={DEFAULT_CLAIM_ACTIONS}
+            storageKey={CLAIM_ACTIONS_STORAGE_KEY}
+            words={ACTION_PICKER_WORDS}
+            chip={(action) => {
+              switch (action) {
+                case "status":
+                  return <ClaimStatusMenu claim={claim} />
+                case "sale":
+                  return saleId ? (
+                    <Link
+                      to="/documents/$documentId"
+                      params={{ documentId: saleId }}
+                      aria-label="View sale"
+                      className={ACTION_CHIP_CLASS}
+                    >
+                      <ActionChipLabel icon={Invoice01Icon} label="Sale" />
+                    </Link>
+                  ) : null
+                case "device":
+                  return deviceId ? (
+                    <Link
+                      to="/devices/$deviceId"
+                      params={{ deviceId }}
+                      aria-label="View device"
+                      className={ACTION_CHIP_CLASS}
+                    >
+                      <ActionChipLabel icon={SmartPhone01Icon} label="Device" />
+                    </Link>
+                  ) : null
+              }
+            }}
+          />
+        ) : undefined
+      }
+      size={fullPage ? "full" : "profile"}
+      contentSizing="fill"
+      mobileDrawerSize="tall"
+      mobileClosePlacement="header"
+      headerActions={
+        claim ? (
+          <>
+            {sheetLayout.showMenu ? (
+              <SheetLayoutMenu
+                layout={sheetLayout.layout}
+                onLayoutChange={sheetLayout.setLayout}
+              />
+            ) : null}
+            <SheetMoreMenu label="More claim actions">
+              <DropdownMenuGroup>
+                <DropdownMenuItem
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(claim.id)
+                      toast.success("Support reference copied.")
+                    } catch {
+                      toast.error("The support reference could not be copied.")
+                    }
+                  }}
+                >
+                  Copy support reference
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </SheetMoreMenu>
+          </>
+        ) : null
+      }
+      footer={null}
+    >
+      {viewId ? (
+        <QueryGate
+          isPending={!claim && detail.isPending}
+          error={claim ? null : detail.error}
+          onRetry={() => void detail.refetch()}
+          isRetrying={detail.isFetching}
+          errorTitle="Could not load claim note"
+          recovery="This claim note could not be loaded. Check the connection and try again."
+        >
+          {claim ? (
+            <ClaimBody
+              key={claim.id}
+              claim={claim}
+              snapshot={snapshot}
+              device={device}
+              fullPage={fullPage}
+              historyError={detail.isError ? detail.error : null}
+              onRetryHistory={() => void detail.refetch()}
+              retryingHistory={detail.isFetching}
+            />
+          ) : null}
+        </QueryGate>
+      ) : null}
+    </FormSheet>
+  )
+}
+
+function ClaimBody({
+  claim,
+  snapshot,
+  device,
+  fullPage,
+  historyError,
+  onRetryHistory,
+  retryingHistory,
+}: {
+  claim: WarrantyClaim
+  snapshot: Pick<
+    DeviceWarrantyView,
+    "status" | "starts_on" | "ends_on" | "coverage_text"
+  > | null
+  device: ClaimRecord["device"]
+  fullPage: boolean
+  historyError: unknown
+  onRetryHistory: () => void
+  retryingHistory: boolean
+}) {
+  const [section, setSection] = useState<ClaimSection>("details")
+  // Details sit in the start column on the full page, so its tabs start at
+  // History.
+  const shownSection: ClaimSection =
+    fullPage && section === "details" ? "history" : section
+  const recorded = formatClaimDate(claim.created_at)
+  const changed = formatClaimDate(claim.updated_at)
+
+  const details = (
+    <RecordSections>
+      <RecordSection title="Claim">
+        <RecordRow icon={StatusIcon} label="Status">
+          <ClaimStatusDot value={claim.status} />
+        </RecordRow>
+        <RecordRow icon={Note01Icon} label="Note">
+          {claim.notes.trim() || <NotAdded>No note recorded</NotAdded>}
+        </RecordRow>
+        {recorded ? (
+          <RecordRow icon={CalendarAdd01Icon} label="Recorded">
+            {recorded}
+          </RecordRow>
+        ) : null}
+        {changed && changed !== recorded ? (
+          <RecordRow icon={WorkHistoryIcon} label="Last changed">
+            {changed}
+          </RecordRow>
+        ) : null}
+        <RecordRow icon={InformationCircleIcon} label="Support reference">
+          <bdi className="min-w-0 break-all text-muted-foreground">
+            {claim.id}
+          </bdi>
+        </RecordRow>
+      </RecordSection>
+      <DeviceSection device={device} />
+      <CoverageSection snapshot={snapshot} />
+    </RecordSections>
+  )
+
+  const history = (
+    <div className="flex min-w-0 flex-col gap-4">
+      {historyError ? (
+        <ErrorAlert
+          error={historyError}
+          title="Could not load claim history"
+          onRetry={onRetryHistory}
+          isRetrying={retryingHistory}
+        />
+      ) : null}
+      {claim.events?.length ? (
+        <ol className="flex flex-col gap-3 border-s ps-4 text-sm">
+          {claim.events.map((event, index) => (
+            <li key={`${event.created_at}-${index}`}>
+              <p className="font-medium">
+                {event.from_status
+                  ? `${staffLabel(event.from_status)} → ${staffLabel(event.to_status)}`
+                  : staffLabel(event.to_status)}
+              </p>
+              <p className="text-muted-foreground">
+                {new Date(event.created_at).toLocaleString()}
+              </p>
+              {event.notes_snapshot ? (
+                <p className="mt-1 whitespace-pre-wrap">
+                  {event.notes_snapshot}
+                </p>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      ) : historyError ? null : (
+        <p className="text-sm text-muted-foreground">No status changes yet</p>
+      )}
+    </div>
+  )
+
+  const tabs = (
+    <Tabs
+      value={shownSection}
+      onValueChange={(value) => setSection(value as ClaimSection)}
+      className="min-w-0"
+    >
+      <TabsList variant="bar" aria-label="Claim sections">
+        {fullPage ? null : (
+          <TabsTrigger value="details">
+            <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
+            Details
+          </TabsTrigger>
+        )}
+        <TabsTrigger value="history">
+          <HugeiconsIcon icon={WorkHistoryIcon} aria-hidden="true" />
+          History
+        </TabsTrigger>
+      </TabsList>
+      {fullPage ? null : (
+        <TabsContent value="details" className="mt-2">
+          {details}
+        </TabsContent>
+      )}
+      <TabsContent value="history" className="mt-2">
+        {history}
+      </TabsContent>
+    </Tabs>
+  )
+
+  return fullPage ? (
+    <RecordProfileColumns details={details}>{tabs}</RecordProfileColumns>
+  ) : (
+    tabs
+  )
+}
+
+/**
+ * The Status chip: pick open, reviewed or closed. It changes the claim note
+ * only, never the warranty, and a toast confirms the change.
+ */
+function ClaimStatusMenu({ claim }: { claim: WarrantyClaim }) {
+  const businessAction = useBusinessAction()
+  const queryClient = useQueryClient()
+  const [pending, setPending] = useState(false)
+  async function change(next: string) {
+    if (pending || !isClaimStatus(next) || next === claim.status) return
+    setPending(true)
+    try {
+      await businessAction(() =>
+        patchWarrantyClaim(claim.id, {
+          expected_version: claim.version ?? 1,
+          status: next,
+        })
+      )
+      void queryClient.invalidateQueries({ queryKey: keys.claims })
+      toast.success("Claim status updated.")
+    } catch (caught) {
+      toast.error("Claim status not changed.", {
+        description: errorMessage(caught),
+      })
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="view-chip"
+            size="view-chip"
+            aria-label="Update status"
+            disabled={pending}
+          />
+        }
+      >
+        <ActionChipLabel icon={StatusIcon} label="Status" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Claim status</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={claim.status}
+            onValueChange={(value) => void change(String(value))}
+          >
+            {CLAIM_STATUSES.map((option) => (
+              <DropdownMenuRadioItem key={option.value} value={option.value}>
+                {option.label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

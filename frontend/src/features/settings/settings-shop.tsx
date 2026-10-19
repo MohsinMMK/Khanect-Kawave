@@ -94,6 +94,7 @@ export function ShopProfileFrame({ children }: { children?: ReactNode }) {
       aria-labelledby="shop-heading"
     >
       <SectionHeader
+        section="shop"
         id="shop-heading"
         title={t("settings.section.shop")}
         description={t("settings.shop.description")}

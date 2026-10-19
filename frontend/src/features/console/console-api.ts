@@ -66,7 +66,7 @@ export type ConsoleShopDetail = {
   members: ConsoleMember[]
 }
 
-export type ConsoleSummary = { waiting: number }
+type ConsoleSummary = { waiting: number }
 
 /** Shops that finished setup and wait for the owner. */
 export function isWaitingForApproval(shop: ConsoleShop): boolean {
@@ -93,7 +93,7 @@ export const consoleKeys = {
     businessQueryKey(["console", "shops", businessId] as const),
 }
 
-export const fetchConsoleSummary = (signal?: AbortSignal) =>
+const fetchConsoleSummary = (signal?: AbortSignal) =>
   apiRequest<ConsoleSummary>("GET", "/api/console/summary", { signal })
 
 export const fetchConsoleShops = (signal?: AbortSignal) =>
@@ -130,7 +130,7 @@ export function useHasConsole(): boolean {
 /** How often the Console pages reread the list or one shop. */
 export const CONSOLE_PAGE_REFRESH_MS = 30_000
 /** How often the shell rereads the waiting count while the owner is signed in. */
-export const CONSOLE_SUMMARY_REFRESH_MS = 60_000
+const CONSOLE_SUMMARY_REFRESH_MS = 60_000
 
 function summaryQuery(enabled: boolean) {
   return queryOptions({

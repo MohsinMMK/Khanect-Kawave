@@ -60,7 +60,8 @@ function renderGuide(role: "owner" | "accountant" | "cashier") {
 }
 
 describe("Getting started", () => {
-  it("links owners to the home checklist and hides that link from staff", async () => {
+  it("links owners to the home checklist, hides it from staff and names tills in plain words", async () => {
+    const user = userEvent.setup()
     const owner = renderGuide("owner")
     expect(
       await screen.findByRole("link", { name: "Get ready to sell" })
@@ -68,20 +69,6 @@ describe("Getting started", () => {
     expect(
       screen.getByText(/The card disappears when those are done/)
     ).toBeInTheDocument()
-    owner.unmount()
-    const accountant = renderGuide("accountant")
-    expect(
-      await screen.findByRole("link", { name: "Settings" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("link", { name: "Get ready to sell" })
-    ).not.toBeInTheDocument()
-    accountant.unmount()
-  })
-
-  it("names held sales and tills in plain words", async () => {
-    const user = userEvent.setup()
-    renderGuide("owner")
     await user.click(
       await screen.findByRole("button", { name: /Serve a customer/ })
     )
@@ -93,8 +80,17 @@ describe("Getting started", () => {
       await screen.findByRole("button", { name: /Manage money and stock/ })
     )
     expect(
-      await screen.findByText(/covers opening and closing the till/)
+      await screen.findByText(/Open and close the till from More/)
     ).toBeInTheDocument()
     expect(screen.queryByText(/cash-session/)).not.toBeInTheDocument()
+    owner.unmount()
+
+    renderGuide("accountant")
+    expect(
+      await screen.findByRole("link", { name: "Settings" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: "Get ready to sell" })
+    ).not.toBeInTheDocument()
   })
 })

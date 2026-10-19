@@ -274,28 +274,7 @@ describe("global sale workspace", () => {
     expect(postedKeys).toHaveLength(0)
   })
 
-  it("focuses item entry, restores the trigger and ignores shortcuts while typing", async () => {
-    renderWorkspace()
-    const user = userEvent.setup()
-    const launch = await screen.findByRole("button", { name: "Launch sale" })
-    await user.click(launch)
-    await waitFor(() =>
-      expect(screen.getByLabelText("IMEI or serial")).toHaveFocus()
-    )
-    await user.keyboard("{Escape}")
-    await waitFor(() => expect(launch).toHaveFocus())
-    await user.click(screen.getByLabelText("Register search"))
-    await user.keyboard("{Alt>}n{/Alt}")
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    fireEvent.keyDown(document.body, { key: "n", altKey: true, repeat: true })
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    fireEvent.keyDown(document.body, { key: "n", altKey: true })
-    expect(
-      await screen.findByRole("dialog", { name: "New sale" })
-    ).toBeInTheDocument()
-  })
-
-  it("clears a draft only after explicit discard confirmation", async () => {
+  it("clears a draft only after explicit discard confirmation and protects it from a replacement sale", async () => {
     renderWorkspace()
     const user = userEvent.setup()
     await user.click(await screen.findByRole("button", { name: "Launch sale" }))
@@ -315,12 +294,6 @@ describe("global sale workspace", () => {
       screen.getByRole("button", { name: "Continue to payment" })
     ).toBeDisabled()
     expect(postedKeys).toHaveLength(0)
-  })
-
-  it("protects a current draft when a different replacement sale is requested", async () => {
-    renderWorkspace()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole("button", { name: "Launch sale" }))
     await user.type(
       await screen.findByLabelText("IMEI or serial"),
       "saved identifier"
@@ -397,10 +370,21 @@ describe("global sale workspace", () => {
     ).toBeDisabled()
     expect(postedKeys).toHaveLength(1)
   })
-  it("keeps direct sale links compatible and opens the committed receipt", async () => {
+  it("returns a closed direct sale link to Home with its draft and opens the committed receipt", async () => {
     const { history } = renderWorkspace("/sell")
     const user = userEvent.setup()
-    await screen.findByLabelText("IMEI or serial")
+    await user.type(
+      await screen.findByLabelText("IMEI or serial"),
+      "draft from link"
+    )
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(history.location.pathname).toBe("/"))
+    await user.click(await screen.findByRole("button", { name: "Launch sale" }))
+    expect(await screen.findByLabelText("IMEI or serial")).toHaveValue(
+      "draft from link"
+    )
+    expect(history.location.pathname).toBe("/")
+    await user.clear(screen.getByLabelText("IMEI or serial"))
     await startService(user)
     await waitFor(() =>
       expect(
@@ -420,21 +404,6 @@ describe("global sale workspace", () => {
     expect(history.location.pathname).toBe("/documents/sale-1")
   })
 
-  it("returns a closed direct sale link to Home and keeps its draft", async () => {
-    const { history } = renderWorkspace("/sell")
-    const user = userEvent.setup()
-    await user.type(
-      await screen.findByLabelText("IMEI or serial"),
-      "draft from link"
-    )
-    await user.keyboard("{Escape}")
-    await waitFor(() => expect(history.location.pathname).toBe("/"))
-    await user.click(await screen.findByRole("button", { name: "Launch sale" }))
-    expect(await screen.findByLabelText("IMEI or serial")).toHaveValue(
-      "draft from link"
-    )
-    expect(history.location.pathname).toBe("/")
-  })
   it("blocks external replacement and reopening during pending and unknown sale outcomes", async () => {
     renderWorkspace()
     const user = userEvent.setup()

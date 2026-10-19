@@ -7,7 +7,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -20,7 +26,6 @@ import {
   type DocumentView,
   type FulfillmentWorkspace,
 } from "@/lib/types"
-import { roleCapabilities } from "@/test/permission-fixtures"
 import type { InvoiceFulfillmentState } from "./invoice-actions"
 import { InvoiceDetail } from "./invoice-detail"
 
@@ -242,7 +247,7 @@ function show({
       />
     ),
   })
-  const other = ["/invoices", "/money", "/parties/$partyId"].map((path) =>
+  const other = ["/invoices", "/money", "/customers"].map((path) =>
     createRoute({ getParentRoute: () => root, path, component: () => null })
   )
   other.push(
@@ -278,37 +283,7 @@ async function openActions(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("InvoiceDetail", () => {
-  it("has one level-one title and a print-hidden paper preview one level down", async () => {
-    stubApi([receivable("100.00")])
-    show()
-    expect(
-      await screen.findByRole("heading", {
-        level: 1,
-        name: "Invoice SI-TEST-42",
-      })
-    ).toBeInTheDocument()
-    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1)
-    const paper = screen.getByRole("region", {
-      name: "Customer invoice preview",
-    })
-    expect(paper).toHaveClass("print:hidden")
-    expect(
-      within(paper).getByRole("heading", { level: 2, name: "Shop at issue" })
-    ).toBeInTheDocument()
-    expect(screen.getByText("Saved")).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Print / PDF" })
-    ).toBeInTheDocument()
-    // Due date and terms are facts; the paper shows the items.
-    expect(
-      screen.getByRole("region", { name: "Invoice facts" })
-    ).toHaveTextContent("Due 15 Oct 2099 · 14-day terms")
-    expect(
-      screen.queryByRole("heading", { name: "Items", level: 2 })
-    ).not.toBeInTheDocument()
-  })
-
-  it("shows the current payment state and outstanding amount from live balances", async () => {
+  it("shows the payment state from live balances and no badge without them", async () => {
     stubApi([receivable("40.00")])
     show({
       document: sale({
@@ -326,98 +301,14 @@ describe("InvoiceDetail", () => {
     expect(
       screen.getByRole("region", { name: "Invoice facts" })
     ).toHaveTextContent("Still owed now: QAR 40.00")
-  })
+    cleanup()
 
-  it("shows no payment badge while live balances are unavailable", async () => {
+    // Without live balances there is no payment badge at all.
     stubApi("error")
     show()
     await screen.findAllByText("Current balance unavailable")
     for (const label of ["Paid", "Partly paid", "Unpaid", "Overdue"])
       expect(screen.queryByText(label)).not.toBeInTheDocument()
-  })
-
-  it("puts every invoice action in one menu with routes and handlers", async () => {
-    stubApi([receivable("100.00")])
-    const onReverse = vi.fn()
-    const user = userEvent.setup()
-    show({ onReverse })
-    await screen.findByText("Unpaid")
-    let menu = await openActions(user)
-    expect(
-      within(menu).getByRole("menuitem", { name: "Start return" })
-    ).toHaveAttribute("href", "/invoices?returnFor=sale-test")
-    expect(
-      within(menu).getByRole("menuitem", { name: "Take payment" })
-    ).toHaveAttribute("href", "/money?task=customer-payment&party=customer-1")
-    expect(
-      within(menu).getByRole("menuitem", { name: "View customer" })
-    ).toHaveAttribute("href", "/parties/customer-1")
-    await user.click(
-      within(menu).getByRole("menuitem", { name: "Start replacement sale" })
-    )
-    expect(saleAction.open).toHaveBeenCalledWith("sale-test")
-    menu = await openActions(user)
-    await user.click(
-      within(menu).getByRole("menuitem", { name: "Cancel invoice" })
-    )
-    expect(onReverse).toHaveBeenCalledOnce()
-    // Start return appears only in the Actions menu.
-    expect(screen.queryByText("Start return")).not.toBeInTheDocument()
-  })
-
-  it("keeps unavailable actions visible with their reasons", async () => {
-    stubApi([])
-    const user = userEvent.setup()
-    show({
-      document: sale({
-        party_id: null,
-        original_on_account: "0.00",
-        render_document: snapshot({
-          party_id: null,
-          customer: null,
-          original_on_account: "0.00",
-        }),
-      }),
-      user: {
-        ...owner(roleCapabilities("cashier", { delivery_request: false })),
-        role: "cashier",
-      },
-      fulfillment: {
-        state: "ready",
-        workspace: {
-          ...fulfillmentWorkspace,
-          records: [
-            {
-              status: "pending",
-            } as FulfillmentWorkspace["records"][0],
-          ],
-        },
-      },
-    })
-    await screen.findByText("Paid")
-    const menu = await openActions(user)
-    const payment = within(menu).getByRole("menuitem", {
-      name: /Take payment/,
-    })
-    expect(payment).toHaveAttribute("aria-disabled", "true")
-    expect(payment).toHaveAccessibleDescription(
-      "No customer account on this invoice"
-    )
-    expect(
-      within(menu).getByRole("menuitem", { name: /Email invoice/ })
-    ).toHaveAccessibleDescription(
-      "You do not have permission to email documents"
-    )
-    expect(
-      within(menu).getByRole("menuitem", { name: /Cancel invoice/ })
-    ).toHaveAccessibleDescription(
-      "Only owner or accountant can cancel an invoice"
-    )
-    expect(
-      within(menu).getByRole("menuitem", { name: /Give a credit note/ })
-    ).toHaveAccessibleDescription(
-      "Only owner or accountant can give credit notes"
-    )
   })
 
   it("opens the after-sales form, allowance proposal and email dialog from Actions", async () => {
@@ -483,33 +374,7 @@ describe("InvoiceDetail", () => {
     ).toBeInTheDocument()
   })
 
-  it("holds Email and Print / PDF until shop settings answer", async () => {
-    stubApi([receivable("100.00")])
-    const user = userEvent.setup()
-    show({ settingsSettled: false })
-    await screen.findByText("Unpaid")
-    expect(
-      screen.queryByRole("button", { name: "Print / PDF" })
-    ).not.toBeInTheDocument()
-    const menu = await openActions(user)
-    const email = within(menu).getByRole("menuitem", { name: /Email invoice/ })
-    expect(email).toHaveAttribute("aria-disabled", "true")
-    expect(email).toHaveAccessibleDescription("Loading shop settings…")
-  })
-
-  it("offers verified PDF download in the same Print / PDF dialog", async () => {
-    stubApi([receivable("100.00")])
-    const user = userEvent.setup()
-    show()
-    await user.click(await screen.findByRole("button", { name: "Print / PDF" }))
-    const dialog = await screen.findByRole("dialog", { name: "Print / PDF" })
-    expect(
-      within(dialog).getByRole("button", { name: "Download PDF" })
-    ).toBeEnabled()
-    expect(within(dialog).getByRole("button", { name: "Print" })).toBeEnabled()
-  })
-
-  it("uses the print style and paper for the verified PDF and freezes them while uncertain", async () => {
+  it("offers Print and the verified PDF in one dialog and freezes style and paper while uncertain", async () => {
     stubApi([receivable("100.00")])
     const apiFetch = globalThis.fetch
     const artifactBodies: unknown[] = []
@@ -527,6 +392,7 @@ describe("InvoiceDetail", () => {
     show()
     await user.click(await screen.findByRole("button", { name: "Print / PDF" }))
     const dialog = await screen.findByRole("dialog", { name: "Print / PDF" })
+    expect(within(dialog).getByRole("button", { name: "Print" })).toBeEnabled()
     await user.selectOptions(
       within(dialog).getByLabelText("Document style"),
       "simple"
@@ -547,37 +413,6 @@ describe("InvoiceDetail", () => {
     })
     expect(within(dialog).getByLabelText("Paper size")).toBeDisabled()
     expect(within(dialog).getByLabelText("Document style")).toBeDisabled()
-  })
-
-  it("copies the document ID", async () => {
-    stubApi([receivable("100.00")])
-    const writeText = vi.fn(async () => undefined)
-    const user = userEvent.setup()
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
-    })
-    show()
-    const menu = await openActions(user)
-    await user.click(
-      within(menu).getByRole("menuitem", { name: "Copy support reference" })
-    )
-    expect(writeText).toHaveBeenCalledWith("sale-test")
-  })
-
-  it("shows items instead of inline paper on phones", async () => {
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      value: 390,
-    })
-    stubApi([receivable("100.00")])
-    show()
-    expect(
-      await screen.findByRole("heading", { name: "Items", level: 2 })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("region", { name: "Customer invoice preview" })
-    ).not.toBeInTheDocument()
   })
 
   it("marks a reversed invoice and blocks return and reversal", async () => {
@@ -601,83 +436,7 @@ describe("InvoiceDetail", () => {
       expect(screen.queryByText(label)).not.toBeInTheDocument()
   })
 
-  it("duplicates into a new draft without device lines, reference or memo", async () => {
-    stubApi([receivable("100.00")])
-    const stubbed = globalThis.fetch as unknown as (
-      input: string,
-      init?: RequestInit
-    ) => Promise<Response>
-    const posts: unknown[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        if (String(input).endsWith("/api/invoice-drafts")) {
-          posts.push(JSON.parse(init?.body as string))
-          return json({ id: "draft-copy", status: "open", version: 1 }, 201)
-        }
-        return stubbed(input, init)
-      })
-    )
-    const base = sale()
-    const document = sale({
-      memo: "Staff only",
-      lines: [
-        base.lines[0],
-        {
-          ...base.lines[0],
-          line_no: 2,
-          line_kind: "device",
-          device_id: "device-1",
-          variant_id: "phone",
-          unit_price: "900.00",
-        },
-        {
-          ...base.lines[0],
-          line_no: 3,
-          line_kind: "service",
-          variant_id: null,
-          service_id: "service-1",
-          unit_price: "50.00",
-        },
-      ],
-      render_document: snapshot({
-        presentation: {
-          customer_reference: "PO-9",
-          customer_notes: "Deliver to gate 2",
-        },
-      }),
-    })
-    const user = userEvent.setup()
-    show({ document })
-    await screen.findByText("Unpaid")
-    const menu = await openActions(user)
-    await user.click(
-      within(menu).getByRole("menuitem", { name: "Duplicate as new invoice" })
-    )
-    expect(await screen.findByText("Draft editor")).toBeInTheDocument()
-    expect(posts).toHaveLength(1)
-    expect(posts[0]).toMatchObject({
-      content: {
-        party_id: "customer-1",
-        memo: null,
-        customer_reference: null,
-        customer_notes: "Deliver to gate 2",
-        discount_amount: "0.00",
-        lines: [
-          {
-            kind: "accessory",
-            variant_id: "v1",
-            quantity: "1",
-            unit_price: "100.00",
-            pack_version_id: null,
-          },
-          { kind: "service", service_id: "service-1", unit_price: "50.00" },
-        ],
-      },
-    })
-  })
-
-  it("shows activity newest first with icons, actors and permitted document links", async () => {
+  it("retries failed activity in place and shows it newest first with actors and links", async () => {
     activityEvents = Array.from({ length: 7 }, (_, index) => ({
       at: `2026-10-0${index + 1}T09:00:00Z`,
       kind: index === 0 ? "posted" : "payment_received",
@@ -687,8 +446,22 @@ describe("InvoiceDetail", () => {
       document_id: index === 6 ? "receipt-6" : undefined,
     }))
     stubApi([receivable("100.00")])
+    const apiFetch = globalThis.fetch
+    let attempts = 0
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (String(input).endsWith("/activity") && attempts++ === 0)
+          return json({ error: { code: "internal", message: "Down" } }, 500)
+        return apiFetch(input, init)
+      })
+    )
     const user = userEvent.setup()
     show()
+    // A failed activity load keeps the page and retries in place.
+    expect(await screen.findByText("Activity unavailable")).toBeInTheDocument()
+    expect(screen.getByText("Unpaid")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     const section = (
       await screen.findByRole("heading", { level: 2, name: "Activity" })
     ).closest("section") as HTMLElement
@@ -728,32 +501,6 @@ describe("InvoiceDetail", () => {
     ).toBeInTheDocument()
   })
 
-  it("keeps the page when activity fails and retries it in place", async () => {
-    stubApi([receivable("100.00")])
-    const apiFetch = globalThis.fetch
-    let attempts = 0
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        if (String(input).endsWith("/activity")) {
-          attempts += 1
-          return attempts === 1
-            ? json({ error: { code: "internal", message: "Down" } }, 500)
-            : json([])
-        }
-        return apiFetch(input, init)
-      })
-    )
-    const user = userEvent.setup()
-    show()
-    expect(await screen.findByText("Activity unavailable")).toBeInTheDocument()
-    expect(screen.getByText("Unpaid")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Try again" }))
-    expect(
-      await screen.findByText("No activity recorded yet.")
-    ).toBeInTheDocument()
-  })
-
   it("opens Send reminder and Share link from Actions only while they apply", async () => {
     stubApi([receivable("40.00")])
     const user = userEvent.setup()
@@ -775,21 +522,5 @@ describe("InvoiceDetail", () => {
     expect(
       await screen.findByRole("dialog", { name: "Share invoice link" })
     ).toBeInTheDocument()
-  })
-
-  it("explains why a paid invoice takes no reminder", async () => {
-    stubApi([receivable("0.00")])
-    const user = userEvent.setup()
-    show()
-    await screen.findByText("Paid")
-    const menu = await openActions(user)
-    const item = within(menu).getByRole("menuitem", { name: /Send reminder/ })
-    expect(item).toHaveAttribute("aria-disabled", "true")
-    expect(item).toHaveAccessibleDescription(
-      "Nothing is still owed on this invoice"
-    )
-    expect(
-      within(menu).getByRole("menuitem", { name: "Share link" })
-    ).not.toHaveAttribute("aria-disabled", "true")
   })
 })

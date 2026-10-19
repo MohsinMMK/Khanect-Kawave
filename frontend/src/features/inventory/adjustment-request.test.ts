@@ -26,7 +26,7 @@ const INPUT: AdjustmentRequestInput = {
 }
 
 describe("buildAdjustmentPayload", () => {
-  it("builds the documented posting body", () => {
+  it("builds the documented posting body byte-identically across two independent constructions", () => {
     expect(buildAdjustmentPayload(INPUT)).toEqual({
       period_id: "period-1",
       location_id: "loc-main",
@@ -45,9 +45,7 @@ describe("buildAdjustmentPayload", () => {
         },
       ],
     })
-  })
 
-  it("serializes byte-identically across two independent constructions", () => {
     const first = JSON.stringify(buildAdjustmentPayload(INPUT))
     const second = JSON.stringify(
       buildAdjustmentPayload(JSON.parse(JSON.stringify(INPUT)))

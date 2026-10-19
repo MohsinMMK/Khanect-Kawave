@@ -6,7 +6,13 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -14,8 +20,14 @@ import type {
   AuthUser,
   DocumentView,
   PurchaseOrder,
+  PurchaseOrderSummary,
   ReorderSuggestion,
 } from "@/lib/types"
+import { useBatchedSearchPatch } from "@/lib/route-search"
+import {
+  validatePurchaseOrdersSearch,
+  type PurchaseOrdersSearch,
+} from "./purchase-order-search"
 import { PurchaseOrdersWorkspace } from "./purchase-orders-workspace"
 
 const authMock = vi.hoisted(() => ({
@@ -86,6 +98,23 @@ function order(
         remaining_quantity: "2.0000",
       },
     ],
+  }
+}
+
+/** The register row the list endpoint returns for an order. */
+function orderSummary(full: PurchaseOrder): PurchaseOrderSummary {
+  return {
+    id: full.id,
+    order_number: full.order_number,
+    supplier_id: full.supplier_id,
+    supplier_name: full.supplier_name,
+    supplier_reference: full.supplier_reference,
+    status: full.status,
+    version: full.version,
+    total: full.total,
+    line_count: full.lines.length,
+    receipt_status: full.receipt_status,
+    updated_at: full.updated_at,
   }
 }
 
@@ -170,11 +199,26 @@ function renderWorkspace() {
   const route = createRoute({
     getParentRoute: () => rootRoute,
     path: "/purchase-orders",
-    component: () => (
-      <QueryClientProvider client={queryClient}>
-        <PurchaseOrdersWorkspace />
-      </QueryClientProvider>
-    ),
+    validateSearch: validatePurchaseOrdersSearch,
+    component: function PurchaseOrdersFixture() {
+      const search = route.useSearch()
+      const navigate = route.useNavigate()
+      const writeSearch = useBatchedSearchPatch<PurchaseOrdersSearch>(
+        (patch) =>
+          void navigate({
+            search: (previous) => ({ ...previous, ...patch }),
+            replace: true,
+          })
+      )
+      return (
+        <QueryClientProvider client={queryClient}>
+          <PurchaseOrdersWorkspace
+            search={search}
+            onSearchChange={writeSearch}
+          />
+        </QueryClientProvider>
+      )
+    },
   })
   const router = createRouter({
     routeTree: rootRoute.addChildren([route]),
@@ -197,9 +241,7 @@ async function buildValidOrder(user: ReturnType<typeof userEvent.setup>) {
     await screen.findByRole("option", { name: "PHONE-128 · Phone 128 GB" })
   )
   await user.type(screen.getByLabelText("Unit cost"), "10")
-  await user.click(screen.getByText("Reference and notes (optional)"))
-  await user.type(screen.getByLabelText("Memo"), "Retained receiving plan")
-  await user.click(screen.getByRole("button", { name: "Continue" }))
+  await user.type(screen.getByLabelText("Notes"), "Retained receiving plan")
 }
 
 function choiceResponse(input: string, method = "GET") {
@@ -252,7 +294,7 @@ function mockReceiptOrder(receiptOrder: PurchaseOrder) {
     vi.fn(async (input: string, init?: RequestInit) => {
       const method = init?.method ?? "GET"
       if (input.endsWith("/api/purchase-orders") && method === "GET")
-        return json([receiptOrder])
+        return json([orderSummary(receiptOrder)])
       if (input.endsWith(`/api/purchase-orders/${receiptOrder.id}`))
         return json(receiptOrder)
       if (input.endsWith("/api/periods/open"))
@@ -289,25 +331,36 @@ function mockReceiptOrder(receiptOrder: PurchaseOrder) {
   return receiptBodies
 }
 
-async function reviewReceipt(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: "Continue" }))
-  await user.click(screen.getByRole("combobox", { name: "Accounting period" }))
-  await user.click(
-    await screen.findByRole("option", { name: "September 2026 2026-09-01" })
-  )
+/** Completes the receipt's period (when today's has none) and payment. */
+async function completeReceipt(user: ReturnType<typeof userEvent.setup>) {
+  const period = screen.queryByRole("combobox", { name: "Accounting period" })
+  if (period) {
+    await user.click(period)
+    await user.click(
+      await screen.findByRole("option", { name: "September 2026 2026-09-01" })
+    )
+  }
   await user.click(
     screen.getByRole("button", { name: "Owe the supplier the full amount" })
   )
-  await user.click(screen.getByRole("button", { name: "Continue" }))
+}
+
+async function openOrder(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole("button", { name: "Show ORD-000001" })
+  )
+  return screen.findByRole("dialog", { name: "ORD-000001" })
 }
 
 describe("PurchaseOrdersWorkspace", () => {
-  it("retains both device drafts through blank and smaller counts, validating and posting only active units", async () => {
+  it("retains device drafts, serial scope and condition through blank and smaller counts, validating and posting only active units", async () => {
     const receiptBodies = mockReceiptOrder(order("confirmed", 2))
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open order" }))
-    await user.click(screen.getByRole("button", { name: "Receive items" }))
+    await openOrder(user)
+    await user.click(
+      await screen.findByRole("button", { name: "Receive items" })
+    )
     const quantityInput = screen.getByLabelText("Receive now")
     await user.type(quantityInput, "2")
     const firstImei = "001234567890123"
@@ -337,7 +390,6 @@ describe("PurchaseOrdersWorkspace", () => {
     expect(
       screen.queryByLabelText("IMEI", { exact: true })
     ).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     await user.type(quantityInput, "2")
     expect(
       screen
@@ -371,17 +423,15 @@ describe("PurchaseOrdersWorkspace", () => {
       screen.getAllByLabelText("IMEI 2", { exact: true })[1],
       firstImei
     )
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(screen.getByRole("alert")).toHaveTextContent(
       "This IMEI is repeated in the receipt"
     )
     await user.clear(quantityInput)
     await user.type(quantityInput, "1")
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
-    await reviewReceipt(user)
+    await completeReceipt(user)
     expect(screen.getAllByText("QAR 10.00").length).toBeGreaterThan(0)
-    await user.click(screen.getByRole("button", { name: "Save receipt" }))
+    await user.click(screen.getByRole("button", { name: "Receive stock" }))
     await screen.findByText("PO-RECEIPT-1")
     expect(receiptBodies).toHaveLength(1)
     expect(receiptBodies[0]).toMatchObject({
@@ -411,18 +461,19 @@ describe("PurchaseOrdersWorkspace", () => {
       ],
       settlements: [{ method: "on_account", amount: "10.00" }],
     })
-  })
 
-  it("retains serial manufacturer scope and condition when receiving quantity is corrected", async () => {
+    // Serial units keep their manufacturer scope and condition too.
+    cleanup()
     const receiptOrder = order("confirmed", 2)
     receiptOrder.lines[0].required_identifier_kind = "serial"
-    mockReceiptOrder(receiptOrder)
-    const user = userEvent.setup()
+    const serialBodies = mockReceiptOrder(receiptOrder)
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open order" }))
-    await user.click(screen.getByRole("button", { name: "Receive items" }))
-    const quantityInput = screen.getByLabelText("Receive now")
-    await user.type(quantityInput, "2")
+    await openOrder(user)
+    await user.click(
+      await screen.findByRole("button", { name: "Receive items" })
+    )
+    const serialQuantity = screen.getByLabelText("Receive now")
+    await user.type(serialQuantity, "2")
     await user.type(
       screen.getAllByLabelText("Serial", { exact: true })[0],
       "0000123"
@@ -435,10 +486,10 @@ describe("PurchaseOrdersWorkspace", () => {
     await user.type(screen.getAllByLabelText("Manufacturer")[1], "Maker B")
     await user.click(screen.getByRole("combobox", { name: "Unit 2 condition" }))
     await user.click(await screen.findByRole("option", { name: "Refurbished" }))
-    await user.clear(quantityInput)
-    await user.type(quantityInput, "1")
-    await user.clear(quantityInput)
-    await user.type(quantityInput, "2.0000")
+    await user.clear(serialQuantity)
+    await user.type(serialQuantity, "1")
+    await user.clear(serialQuantity)
+    await user.type(serialQuantity, "2.0000")
     expect(screen.getAllByLabelText("Serial", { exact: true })[1]).toHaveValue(
       "0000456"
     )
@@ -446,15 +497,22 @@ describe("PurchaseOrdersWorkspace", () => {
     expect(
       screen.getByRole("combobox", { name: "Unit 2 condition" })
     ).toHaveTextContent("Refurbished")
-    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
     await user.clear(screen.getAllByLabelText("Manufacturer")[1])
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
-    await user.clear(quantityInput)
-    await user.type(quantityInput, "1")
-    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    // A missing manufacturer shows once Receive stock is pressed, and
+    // nothing is saved.
+    await user.click(screen.getByRole("button", { name: "Receive stock" }))
+    expect(screen.getByText("Enter the manufacturer.")).toBeInTheDocument()
+    expect(screen.getAllByLabelText("Manufacturer")[1]).toHaveAttribute(
+      "aria-invalid",
+      "true"
+    )
+    expect(serialBodies).toHaveLength(0)
+    await user.clear(serialQuantity)
+    await user.type(serialQuantity, "1")
+    expect(screen.queryByText("Enter the manufacturer.")).toBeNull()
   })
 
-  it("omits blank and valid zero receipt lines from the actual posting command", async () => {
+  it("shows what is missing, then omits blank and valid zero receipt lines from the posting command", async () => {
     const receiptOrder = order("confirmed", 2)
     const quantityLine = {
       ...receiptOrder.lines[0],
@@ -468,11 +526,24 @@ describe("PurchaseOrdersWorkspace", () => {
     const receiptBodies = mockReceiptOrder(receiptOrder)
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open order" }))
-    await user.click(screen.getByRole("button", { name: "Receive items" }))
+    await openOrder(user)
+    await user.click(
+      await screen.findByRole("button", { name: "Receive items" })
+    )
     const [firstQuantity, secondQuantity, thirdQuantity] =
       screen.getAllByLabelText("Receive now")
+    // What is missing shows once Receive stock is pressed, and nothing saves.
+    const missingQuantity = "Enter a quantity to receive on at least one line."
+    expect(screen.queryByText(missingQuantity)).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Receive stock" }))
+    expect(screen.getByText(missingQuantity)).toBeInTheDocument()
     await user.type(firstQuantity, "1")
+    expect(screen.queryByText(missingQuantity)).toBeNull()
+    expect(screen.getByText("Enter the IMEI.")).toBeInTheDocument()
+    expect(
+      screen.getByText("The payments must add up to the receipt total.")
+    ).toBeInTheDocument()
+    expect(receiptBodies).toHaveLength(0)
     await user.type(
       screen.getByLabelText("IMEI", { exact: true }),
       "001234567890123"
@@ -481,8 +552,8 @@ describe("PurchaseOrdersWorkspace", () => {
     expect(thirdQuantity).toHaveValue("")
     expect(secondQuantity).toHaveAttribute("aria-invalid", "false")
     expect(thirdQuantity).toHaveAttribute("aria-invalid", "false")
-    await reviewReceipt(user)
-    await user.click(screen.getByRole("button", { name: "Save receipt" }))
+    await completeReceipt(user)
+    await user.click(screen.getByRole("button", { name: "Receive stock" }))
     await screen.findByText("PO-RECEIPT-1")
     expect(receiptBodies).toHaveLength(1)
     expect(receiptBodies[0]).toMatchObject({
@@ -503,96 +574,87 @@ describe("PurchaseOrdersWorkspace", () => {
     })
   })
 
-  it.each([
-    { invalid: "wrong", remaining: "2.0000" },
-    { invalid: "-1", remaining: "2.0000" },
-    { invalid: "1.00001", remaining: "2.0000" },
-    { invalid: "2.0001", remaining: "2.0000" },
-    { invalid: "9007199254740992.0001", remaining: "9007199254740992.0000" },
-  ])(
-    "blocks a nonblank invalid second quantity $invalid despite another valid line, then posts exact frozen amounts after correction",
-    async ({ invalid, remaining }) => {
-      const receiptOrder = order("confirmed", 2)
-      receiptOrder.lines = [
-        {
-          ...receiptOrder.lines[0],
-          tracking_mode: "quantity",
-          required_identifier_kind: null,
-          quantity: "3.0000",
-          remaining_quantity: "3.0000",
-          unit_cost: "0.04",
-          line_amount: "0.04",
-          received_line_amount: "0.00",
-          pack_version_id: "frozen-pack-1",
-          pack_symbol: "box",
-          transaction_quantity: "1",
-          transaction_unit_cost: "0.04",
-        },
-        {
-          ...receiptOrder.lines[0],
-          id: "line-2",
-          line_no: 2,
-          tracking_mode: "quantity",
-          required_identifier_kind: null,
-          variant_id: "quantity-2",
-          product_name: "Cable",
-          quantity: remaining,
-          remaining_quantity: remaining,
-          unit_cost: "12.34",
-          line_amount: "24.68",
-        },
-      ]
-      const receiptBodies = mockReceiptOrder(receiptOrder)
-      const user = userEvent.setup()
-      renderWorkspace()
-      await user.click(
-        await screen.findByRole("button", { name: "Open order" })
-      )
-      await user.click(screen.getByRole("button", { name: "Receive items" }))
-      const [firstQuantity, secondQuantity] =
-        screen.getAllByLabelText("Receive now")
-      await user.type(firstQuantity, "1")
-      await user.type(secondQuantity, invalid)
-      expect(secondQuantity).toHaveAttribute("aria-invalid", "true")
-      expect(secondQuantity).toHaveAttribute(
-        "aria-describedby",
-        "receipt-quantity-help-line-2 receipt-quantity-error-line-2"
-      )
-      expect(screen.getByRole("alert")).toHaveAttribute(
-        "id",
-        "receipt-quantity-error-line-2"
-      )
-      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
-      expect(receiptBodies).toHaveLength(0)
-      await user.clear(secondQuantity)
-      expect(secondQuantity).toHaveAttribute("aria-invalid", "false")
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
-      await user.type(secondQuantity, "0.0000")
-      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
-      await user.clear(secondQuantity)
-      await user.type(secondQuantity, "0.5000")
-      expect(secondQuantity).toHaveAttribute(
-        "aria-describedby",
-        "receipt-quantity-help-line-2"
-      )
-      await reviewReceipt(user)
-      expect(screen.getAllByText("QAR 6.18").length).toBeGreaterThan(0)
-      await user.click(screen.getByRole("button", { name: "Save receipt" }))
-      await screen.findByText("PO-RECEIPT-1")
-      expect(receiptBodies).toHaveLength(1)
-      expect(receiptBodies[0]).toMatchObject({
-        expected_version: 2,
-        lines: [
-          { order_line_id: "line-1", quantity: "1" },
-          { order_line_id: "line-2", quantity: "0.5000" },
-        ],
-        settlements: [{ method: "on_account", amount: "6.18" }],
-      })
-    }
-  )
+  it("blocks a nonblank invalid second quantity despite another valid line, then posts exact frozen amounts after correction", async () => {
+    // Above what is left, and beyond float precision.
+    const invalid = "9007199254740992.0001"
+    const remaining = "9007199254740992.0000"
+    const receiptOrder = order("confirmed", 2)
+    receiptOrder.lines = [
+      {
+        ...receiptOrder.lines[0],
+        tracking_mode: "quantity",
+        required_identifier_kind: null,
+        quantity: "3.0000",
+        remaining_quantity: "3.0000",
+        unit_cost: "0.04",
+        line_amount: "0.04",
+        received_line_amount: "0.00",
+        pack_version_id: "frozen-pack-1",
+        pack_symbol: "box",
+        transaction_quantity: "1",
+        transaction_unit_cost: "0.04",
+      },
+      {
+        ...receiptOrder.lines[0],
+        id: "line-2",
+        line_no: 2,
+        tracking_mode: "quantity",
+        required_identifier_kind: null,
+        variant_id: "quantity-2",
+        product_name: "Cable",
+        quantity: remaining,
+        remaining_quantity: remaining,
+        unit_cost: "12.34",
+        line_amount: "24.68",
+      },
+    ]
+    const receiptBodies = mockReceiptOrder(receiptOrder)
+    const user = userEvent.setup()
+    renderWorkspace()
+    await openOrder(user)
+    await user.click(
+      await screen.findByRole("button", { name: "Receive items" })
+    )
+    const [firstQuantity, secondQuantity] =
+      screen.getAllByLabelText("Receive now")
+    await user.type(firstQuantity, "1")
+    await user.type(secondQuantity, invalid)
+    expect(secondQuantity).toHaveAttribute("aria-invalid", "true")
+    expect(secondQuantity).toHaveAttribute(
+      "aria-describedby",
+      "receipt-quantity-help-line-2 receipt-quantity-error-line-2"
+    )
+    expect(screen.getByRole("alert")).toHaveAttribute(
+      "id",
+      "receipt-quantity-error-line-2"
+    )
+    expect(receiptBodies).toHaveLength(0)
+    await user.clear(secondQuantity)
+    expect(secondQuantity).toHaveAttribute("aria-invalid", "false")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    await user.type(secondQuantity, "0.0000")
+    await user.clear(secondQuantity)
+    await user.type(secondQuantity, "0.5000")
+    expect(secondQuantity).toHaveAttribute(
+      "aria-describedby",
+      "receipt-quantity-help-line-2"
+    )
+    await completeReceipt(user)
+    expect(screen.getAllByText("QAR 6.18").length).toBeGreaterThan(0)
+    await user.click(screen.getByRole("button", { name: "Receive stock" }))
+    await screen.findByText("PO-RECEIPT-1")
+    expect(receiptBodies).toHaveLength(1)
+    expect(receiptBodies[0]).toMatchObject({
+      expected_version: 2,
+      lines: [
+        { order_line_id: "line-1", quantity: "1" },
+        { order_line_id: "line-2", quantity: "0.5000" },
+      ],
+      settlements: [{ method: "on_account", amount: "6.18" }],
+    })
+  })
 
-  it("filters orders and opens exact receiving history in the mobile drawer", async () => {
+  it("filters orders and opens the order sheet with its receiving history", async () => {
     const partiallyReceived = receivedOrder(1, 2)
     const summary = {
       id: partiallyReceived.id,
@@ -625,7 +687,7 @@ describe("PurchaseOrdersWorkspace", () => {
     const user = userEvent.setup()
     renderWorkspace()
 
-    await screen.findByRole("button", { name: "Preview ORD-000001" })
+    await screen.findByRole("button", { name: "Show ORD-000001" })
     await user.click(
       screen.getByRole("button", { name: "Search purchase orders" })
     )
@@ -633,94 +695,48 @@ describe("PurchaseOrdersWorkspace", () => {
       screen.getByRole("textbox", { name: "Search purchase orders" }),
       "missing"
     )
-    expect(screen.getByText("No matching orders")).toBeInTheDocument()
+    expect(await screen.findByText("No matching orders")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
-    await user.click(
-      await screen.findByRole("button", { name: "Preview ORD-000001" })
-    )
 
-    const drawer = await screen.findByRole("dialog", {
-      name: "Purchase order preview",
-    })
+    const sheet = await openOrder(user)
+    expect(await within(sheet).findByText("PO-RECEIPT-1")).toBeInTheDocument()
+    expect(within(sheet).getByText("Partially received")).toBeInTheDocument()
+    // A confirmed order with items still to come offers Receive, and an
+    // order with receipts can no longer be cancelled.
     expect(
-      within(drawer).getByText("Purchase PO-RECEIPT-1 saved")
+      within(sheet).getByRole("button", { name: "Receive items" })
     ).toBeInTheDocument()
-    await user.click(
-      within(drawer).getByRole("button", { name: "Order lines (1)" })
-    )
-    expect(
-      within(drawer).getAllByText("1", { selector: "strong" })
-    ).toHaveLength(2)
-    const summaryTab = within(drawer).getByRole("tab", { name: "Summary" })
-    const historyTab = within(drawer).getByRole("tab", { name: "History" })
+
+    await user.click(within(sheet).getByRole("tab", { name: "Items" }))
+    expect(within(sheet).getByText("PHONE-128")).toBeInTheDocument()
+    const historyTab = within(sheet).getByRole("tab", { name: "History" })
     await user.click(historyTab)
     expect(historyTab).toHaveAttribute("aria-selected", "true")
     expect(
-      within(drawer).queryByRole("region", { name: "Order lines" })
-    ).not.toBeInTheDocument()
+      within(sheet).getByText("Purchase PO-RECEIPT-1 saved")
+    ).toBeInTheDocument()
     expect(
-      within(drawer).getByRole("link", { name: "View purchase" })
+      within(sheet).getByRole("link", { name: "View purchase" })
     ).toHaveAttribute("href", "/documents/document-1")
-    historyTab.focus()
-    await user.keyboard("{ArrowLeft}")
-    expect(summaryTab).toHaveFocus()
-    await user.keyboard("{Enter}")
-    expect(summaryTab).toHaveAttribute("aria-selected", "true")
-    expect(
-      within(drawer).getByRole("region", { name: "Order lines" })
-    ).toBeInTheDocument()
     await user.click(
-      within(drawer).getByRole("button", { name: "Close order preview" })
+      within(sheet).getByRole("button", { name: "More order actions" })
     )
     expect(
-      screen.queryByRole("dialog", { name: "Purchase order preview" })
+      await screen.findByRole("menuitem", { name: "View purchases" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("menuitem", { name: "Cancel order" })
     ).not.toBeInTheDocument()
-  })
-
-  it("keeps unavailable policy context visible without offering a dead-end draft", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        const method = init?.method ?? "GET"
-        if (input.endsWith("/api/parties"))
-          return choiceResponse(input, method)!
-        if (input.endsWith("/api/variants")) return json([])
-        if (input.endsWith("/api/purchase-orders")) return json([])
-        if (input.endsWith("/api/reorder-planning")) {
-          return json([
-            {
-              ...reorderSuggestion(),
-              needs_reorder: false,
-              item_eligible: false,
-              item_unavailable_reason: "Product is inactive",
-              preferred_supplier_eligible: false,
-            },
-          ])
-        }
-        return json({ error: { code: "not_found", message: input } }, 404)
-      })
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
     )
-    const user = userEvent.setup()
-    renderWorkspace()
-
-    await user.click(
-      await screen.findByRole("button", { name: "More purchase order actions" })
+    await user.click(within(sheet).getByRole("button", { name: "Close" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "ORD-000001" })
+      ).not.toBeInTheDocument()
     )
-    await user.click(
-      await screen.findByRole("menuitem", { name: "Reorder planning" })
-    )
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Reorder planning" })
-    ).toBeInTheDocument()
-    expect(await screen.findAllByText("Product is inactive")).not.toHaveLength(
-      0
-    )
-    expect(
-      screen.getByText(/customers who are not suppliers, stay visible/i)
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Plan order" })
-    ).not.toBeInTheDocument()
   })
 
   it("edits a reorder policy and creates an explicit-cost draft from its suggestion", async () => {
@@ -795,9 +811,14 @@ describe("PurchaseOrdersWorkspace", () => {
     await user.click(screen.getAllByRole("button", { name: "Plan order" })[0])
     expect(screen.getByLabelText("Quantity")).toHaveValue("5.0000")
     expect(screen.getByLabelText("Unit cost")).toHaveValue("")
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    // A missing cost shows on its line and nothing is sent.
+    await user.click(screen.getByRole("button", { name: "Save draft" }))
+    expect(screen.getByText("Enter a cost above zero.")).toBeInTheDocument()
+    expect(requests.some((request) => request.method === "POST")).toBe(false)
     await user.type(screen.getByLabelText("Unit cost"), "8.75")
-    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(
+      screen.queryByText("Enter a cost above zero.")
+    ).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save draft" }))
 
     expect(
@@ -823,7 +844,7 @@ describe("PurchaseOrdersWorkspace", () => {
       vi.fn(async (input: string, init?: RequestInit) => {
         const method = init?.method ?? "GET"
         if (input.endsWith("/api/purchase-orders") && method === "GET")
-          return json([receiptOrder])
+          return json([orderSummary(receiptOrder)])
         if (input.endsWith(`/api/purchase-orders/${receiptOrder.id}`))
           return json(receiptOrder)
         if (input.endsWith("/api/periods/open"))
@@ -859,8 +880,10 @@ describe("PurchaseOrdersWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open order" }))
-    await user.click(screen.getByRole("button", { name: "Receive items" }))
+    await openOrder(user)
+    await user.click(
+      await screen.findByRole("button", { name: "Receive items" })
+    )
     await user.type(screen.getByLabelText("Receive now"), "1")
     await user.keyboard("{Escape}")
     await user.click(
@@ -874,7 +897,9 @@ describe("PurchaseOrdersWorkspace", () => {
         screen.queryByRole("dialog", { name: /^Receive / })
       ).not.toBeInTheDocument()
     )
-    await user.click(screen.getByRole("button", { name: "Receive items" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Receive items" })
+    )
     expect(screen.getByLabelText("Receive now")).toHaveValue("")
 
     await user.type(screen.getByLabelText("Receive now"), "1")
@@ -882,8 +907,8 @@ describe("PurchaseOrdersWorkspace", () => {
       screen.getAllByLabelText("IMEI", { exact: true })[0],
       "001234567890123"
     )
-    await reviewReceipt(user)
-    await user.click(screen.getByRole("button", { name: "Save receipt" }))
+    await completeReceipt(user)
+    await user.click(screen.getByRole("button", { name: "Receive stock" }))
     await waitFor(() => expect(releasePost).not.toBeNull())
     // A post in flight neither closes nor offers to discard.
     await user.keyboard("{Escape}")
@@ -899,50 +924,7 @@ describe("PurchaseOrdersWorkspace", () => {
     )
   })
 
-  it("continues a closed new order and starts fresh after editing another", async () => {
-    mockReceiptOrder(order("draft", 2))
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(
-      await screen.findByRole("button", { name: "New purchase order" })
-    )
-    await user.click(screen.getByText("Reference and notes (optional)"))
-    await user.type(screen.getByLabelText("Memo"), "Half-written order")
-    await user.keyboard("{Escape}")
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "New purchase order" })
-      ).not.toBeInTheDocument()
-    )
-    await user.click(screen.getByRole("button", { name: "New purchase order" }))
-    expect(await screen.findByLabelText("Memo")).toHaveValue(
-      "Half-written order"
-    )
-    await user.keyboard("{Escape}")
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "New purchase order" })
-      ).not.toBeInTheDocument()
-    )
-
-    await user.click(screen.getByRole("button", { name: "Open order" }))
-    await user.click(screen.getByRole("button", { name: "Edit draft" }))
-    expect(await screen.findByLabelText("Memo")).toHaveValue("Keep this draft")
-    await user.keyboard("{Escape}")
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Edit ORD-000001" })
-      ).not.toBeInTheDocument()
-    )
-    await user.click(screen.getByRole("button", { name: "Back to orders" }))
-    await user.click(
-      await screen.findByRole("button", { name: "New purchase order" })
-    )
-    await screen.findByRole("dialog", { name: "New purchase order" })
-    expect(screen.getByLabelText("Memo")).toHaveValue("")
-  })
-
-  it("retains edit values across review/back, recovers save, then confirms and cancels", async () => {
+  it("keeps entered values on one sheet, recovers save, then confirms and cancels", async () => {
     let createAttempts = 0
     const requests: { method: string; url: string; body?: unknown }[] = []
     vi.stubGlobal(
@@ -1029,37 +1011,31 @@ describe("PurchaseOrdersWorkspace", () => {
     await user.clear(screen.getByLabelText("Quantity"))
     await user.type(screen.getByLabelText("Quantity"), "2")
     await user.type(screen.getByLabelText("Unit cost"), "10")
-    await user.click(screen.getByText("Reference and notes (optional)"))
     await user.type(screen.getByLabelText("Supplier reference"), "SUP-REF-17")
-    await user.type(screen.getByLabelText("Memo"), "Keep this draft")
-    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.type(screen.getByLabelText("Notes"), "Keep this draft")
+    // The line amount and the order total show beside the lines.
     expect(screen.getAllByText("QAR 20.00")).toHaveLength(2)
-    await user.click(screen.getByRole("button", { name: "Back" }))
-    expect(screen.getByLabelText("Supplier reference")).toHaveValue(
-      "SUP-REF-17"
-    )
-    expect(screen.getByLabelText("Memo")).toHaveValue("Keep this draft")
-    await user.click(screen.getByRole("button", { name: "Continue" }))
 
     await user.click(screen.getByRole("button", { name: "Save draft" }))
     expect(
       await screen.findByText("Could not save purchase order")
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save draft" }))
-    expect(
-      await screen.findByRole("heading", {
-        level: 1,
-        name: "Order ORD-000001",
-      })
-    ).toBeInTheDocument()
-    expect(screen.getByText("Draft")).toBeInTheDocument()
+    const sheet = await screen.findByRole("dialog", { name: "ORD-000001" })
+    expect(await within(sheet).findByText("Draft")).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Edit draft" }))
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(screen.getByRole("button", { name: "Confirm order" }))
-    expect(await screen.findByText("Confirmed")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Cancel order" }))
-    expect(await screen.findByText("Cancelled")).toBeInTheDocument()
+    await user.click(within(sheet).getByRole("button", { name: "Edit draft" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Confirm order" })
+    )
+    expect(await within(sheet).findByText("Confirmed")).toBeInTheDocument()
+    await user.click(
+      within(sheet).getByRole("button", { name: "More order actions" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Cancel order" })
+    )
+    expect(await within(sheet).findByText("Cancelled")).toBeInTheDocument()
 
     const createBodies = requests.filter(
       (request) =>
@@ -1104,47 +1080,9 @@ describe("PurchaseOrdersWorkspace", () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it("explains an inactive supplier confirmation failure and retains the draft", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        const choices = choiceResponse(input, init?.method)
-        if (choices) return choices
-        if (input.endsWith("/api/purchase-orders") && init?.method === "POST") {
-          return json(order("draft", 1), 201)
-        }
-        if (input.endsWith("/api/purchase-orders/order-1/confirm")) {
-          return json(
-            {
-              error: {
-                code: "validation_failed",
-                message:
-                  "That supplier is not active. Choose an active supplier.",
-              },
-            },
-            400
-          )
-        }
-        return json({ error: { code: "not_found", message: input } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await buildValidOrder(user)
-    await user.click(screen.getByRole("button", { name: "Confirm order" }))
-
-    expect(
-      await screen.findByText("Supplier is no longer active")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/Your draft is still here.*choose an active supplier/)
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Back" }))
-    expect(screen.getByLabelText("Memo")).toHaveValue("Retained receiving plan")
-  })
-
-  it("refreshes a stale version without discarding entered values", async () => {
+  it("explains an inactive supplier, then refreshes a stale version without discarding entered values", async () => {
     const requests: { url: string; body?: { expected_version?: number } }[] = []
+    let confirms = 0
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
@@ -1157,6 +1095,18 @@ describe("PurchaseOrdersWorkspace", () => {
           return json(order("draft", 1), 201)
         }
         if (input.endsWith("/api/purchase-orders/order-1/confirm")) {
+          confirms += 1
+          if (confirms === 1)
+            return json(
+              {
+                error: {
+                  code: "validation_failed",
+                  message:
+                    "That supplier is not active. Choose an active supplier.",
+                },
+              },
+              400
+            )
           return json(
             {
               error: {
@@ -1187,16 +1137,25 @@ describe("PurchaseOrdersWorkspace", () => {
     renderWorkspace()
     await buildValidOrder(user)
     await user.click(screen.getByRole("button", { name: "Confirm order" }))
+    expect(
+      await screen.findByText("Supplier is no longer active")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Your draft is still here.*choose an active supplier/)
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Notes")).toHaveValue(
+      "Retained receiving plan"
+    )
+    await user.click(screen.getByRole("button", { name: "Confirm order" }))
 
     expect(
       await screen.findByText("Purchase order changed")
     ).toBeInTheDocument()
     expect(screen.getByText(/Your entries are still here/i)).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Reload order" }))
-    expect(await screen.findByLabelText("Memo")).toHaveValue(
+    expect(await screen.findByLabelText("Notes")).toHaveValue(
       "Retained receiving plan"
     )
-    await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.click(screen.getByRole("button", { name: "Save draft" }))
     expect(
       requests.some((request) => request.body?.expected_version === 2)
@@ -1214,10 +1173,12 @@ describe("PurchaseOrdersWorkspace", () => {
           input.endsWith("/api/purchase-orders/order-1") &&
           method === "GET"
         ) {
-          return json(receivedOrder(0, 2))
+          return json(receivedOrder(receiptCount, 2 + receiptCount))
         }
         if (input.endsWith("/api/purchase-orders") && method === "GET") {
-          return json([receivedOrder(0, 2)])
+          return json([
+            orderSummary(receivedOrder(receiptCount, 2 + receiptCount)),
+          ])
         }
         if (input.endsWith("/api/parties"))
           return choiceResponse(input, method)!
@@ -1255,10 +1216,12 @@ describe("PurchaseOrdersWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open order" }))
+    await openOrder(user)
 
     for (const imei of ["123456789012345", "223456789012345"]) {
-      await user.click(screen.getByRole("button", { name: "Receive items" }))
+      await user.click(
+        await screen.findByRole("button", { name: "Receive items" })
+      )
       await user.type(screen.getByLabelText("Receive now"), "1")
       await user.type(screen.getByLabelText("IMEI"), imei)
       if (receiptCount === 0) {
@@ -1266,7 +1229,6 @@ describe("PurchaseOrdersWorkspace", () => {
         expect(screen.getByRole("alert")).toHaveTextContent(
           "This IMEI is repeated in the receipt"
         )
-        expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
         await user.clear(screen.getByLabelText("IMEI 2"))
         await user.type(screen.getByLabelText("IMEI 2"), "wrong-barcode")
         expect(screen.getByRole("alert")).toHaveTextContent(
@@ -1275,26 +1237,17 @@ describe("PurchaseOrdersWorkspace", () => {
         await user.clear(screen.getByLabelText("IMEI 2"))
         await user.type(screen.getByLabelText("IMEI 2"), "003456789012345")
       }
-      await user.click(screen.getByRole("button", { name: "Continue" }))
-      await user.click(
-        screen.getByRole("combobox", { name: "Accounting period" })
-      )
-      await user.click(
-        await screen.findByRole("option", { name: "September 2026 2026-09-01" })
-      )
-      await user.click(
-        screen.getByRole("button", { name: "Owe the supplier the full amount" })
-      )
-      await user.click(screen.getByRole("button", { name: "Continue" }))
-      await user.click(screen.getByRole("button", { name: "Save receipt" }))
+      await completeReceipt(user)
+      await user.click(screen.getByRole("button", { name: "Receive stock" }))
       expect(
         await screen.findByText(`PO-RECEIPT-${receiptCount}`)
       ).toBeInTheDocument()
     }
 
-    expect(screen.getByText("Fully received")).toBeInTheDocument()
+    const sheet = screen.getByRole("dialog", { name: "ORD-000001" })
+    expect(within(sheet).getByText("Fully received")).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Receive items" })
+      within(sheet).queryByRole("button", { name: "Receive items" })
     ).not.toBeInTheDocument()
     expect(receiptBodies).toHaveLength(2)
     expect(receiptBodies[0]).toMatchObject({

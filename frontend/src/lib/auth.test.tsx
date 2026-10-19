@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { AuthProvider, useAuth } from "./auth"
@@ -205,36 +205,39 @@ describe("auth authority transitions", () => {
     expect(screen.getByLabelText("Switch error")).not.toHaveTextContent("none")
     expect(sessionRuntime.getSnapshot().user).toEqual(c)
   })
-  it.each([
-    [
-      "wrong business",
-      { ...b, current_business: { business_id: "c", display_name: "C" } },
-    ],
-    ["wrong context business", { ...b, business_context: a.business_context }],
-    [
-      "unchanged context",
-      {
-        ...b,
-        business_context: {
-          ...b.business_context!,
-          context_key: a.business_context!.context_key,
+  it("rejects a successful HTTP response with a mismatched or missing context instead of adopting it", async () => {
+    const responses: readonly (readonly [string, AuthUser])[] = [
+      [
+        "wrong business",
+        { ...b, current_business: { business_id: "c", display_name: "C" } },
+      ],
+      [
+        "wrong context business",
+        { ...b, business_context: a.business_context },
+      ],
+      [
+        "unchanged context",
+        {
+          ...b,
+          business_context: {
+            ...b.business_context!,
+            context_key: a.business_context!.context_key,
+          },
         },
-      },
-    ],
-    [
-      "wrong identity",
-      {
-        ...b,
-        business_context: {
-          ...b.business_context!,
-          identity_id: "another-identity",
+      ],
+      [
+        "wrong identity",
+        {
+          ...b,
+          business_context: {
+            ...b.business_context!,
+            identity_id: "another-identity",
+          },
         },
-      },
-    ],
-    ["missing context", { ...b, business_context: undefined }],
-  ])(
-    "rejects a successful HTTP response with %s instead of adopting it",
-    async (_reason, response) => {
+      ],
+      ["missing context", { ...b, business_context: undefined }],
+    ]
+    for (const [reason, response] of responses) {
       vi.stubGlobal(
         "fetch",
         vi.fn(async (path: string) =>
@@ -247,16 +250,19 @@ describe("auth authority transitions", () => {
         .setup()
         .click(screen.getByRole("button", { name: "Switch" }))
       await waitFor(() =>
-        expect(screen.getByLabelText("Switch result")).toHaveTextContent(
-          "failed"
-        )
+        expect(
+          screen.getByLabelText("Switch result"),
+          reason
+        ).toHaveTextContent("failed")
       )
-      expect(screen.getByLabelText("Switch error")).toHaveTextContent(
+      expect(screen.getByLabelText("Switch error"), reason).toHaveTextContent(
         "We couldn’t confirm the shop you chose."
       )
-      expect(sessionRuntime.getSnapshot().user).toEqual(a)
+      expect(sessionRuntime.getSnapshot().user, reason).toEqual(a)
+      cleanup()
+      sessionRuntime.adopt(null, true)
     }
-  )
+  })
   it("keeps an explicit server context conflict visible even if recovery observes the requested business", async () => {
     let observed = a
     vi.stubGlobal(
@@ -290,9 +296,9 @@ describe("auth authority transitions", () => {
     )
     expect(sessionRuntime.getSnapshot().user).toEqual(b)
   })
-  it.each([409, 503, null])(
-    "does not turn a fenced HTTP %s or network failure into switch success",
-    async (status) => {
+  it("does not turn a fenced HTTP 409, 503 or network failure into switch success", async () => {
+    for (const status of [409, 503, null]) {
+      const label = `status ${status ?? "network"}`
       let observed = a
       let resolveSwitch!: (response: Response) => void
       let rejectSwitch!: (error: Error) => void
@@ -334,17 +340,20 @@ describe("auth authority transitions", () => {
           )
       })
       await waitFor(() =>
-        expect(screen.getByLabelText("Switch result")).toHaveTextContent(
+        expect(screen.getByLabelText("Switch result"), label).toHaveTextContent(
           "failed"
         )
       )
-      expect(screen.getByLabelText("Switch error")).not.toHaveTextContent(
-        "none"
-      )
-      expect(sessionRuntime.getSnapshot().user).toEqual(b)
-      expect(await screen.findByLabelText("Draft")).toHaveValue("")
+      expect(
+        screen.getByLabelText("Switch error"),
+        label
+      ).not.toHaveTextContent("none")
+      expect(sessionRuntime.getSnapshot().user, label).toEqual(b)
+      expect(await screen.findByLabelText("Draft"), label).toHaveValue("")
+      cleanup()
+      sessionRuntime.adopt(null, true)
     }
-  )
+  })
   it("removes business editors when a session expires during refresh", async () => {
     let response = json(a)
     vi.stubGlobal(

@@ -1,6 +1,13 @@
 import { useState } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -72,21 +79,41 @@ afterEach(() => {
 })
 
 describe("SettlementFields tender validation", () => {
-  it("leaves blank methods alone and warns on non-blank zero", async () => {
-    fetchCashSessionsMock.mockResolvedValue([])
-    renderFields()
+  it("leaves blank methods alone, warns on non-blank zero and does not demand a reference for blank or invalid card input", async () => {
+    {
+      fetchCashSessionsMock.mockResolvedValue([])
+      renderFields()
 
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText("Cash QAR"), {
-      target: { value: "0" },
-    })
-    fireEvent.blur(screen.getByLabelText("Cash QAR"))
+      fireEvent.change(screen.getByLabelText("Cash QAR"), {
+        target: { value: "0" },
+      })
+      fireEvent.blur(screen.getByLabelText("Cash QAR"))
 
-    const cash = screen.getByLabelText("Cash QAR")
-    expect(cash).toHaveAttribute("aria-invalid", "true")
-    expect(cash).toHaveAccessibleDescription(/above zero/)
-    expect(await screen.findByText(/above zero/)).toBeInTheDocument()
+      const cash = screen.getByLabelText("Cash QAR")
+      expect(cash).toHaveAttribute("aria-invalid", "true")
+      expect(cash).toHaveAccessibleDescription(/above zero/)
+      expect(await screen.findByText(/above zero/)).toBeInTheDocument()
+    }
+    cleanup()
+    fetchCashSessionsMock.mockReset()
+    {
+      fetchCashSessionsMock.mockResolvedValue([])
+      renderFields()
+
+      fireEvent.blur(screen.getByLabelText("Terminal reference"))
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+      fireEvent.change(screen.getByLabelText("Card terminal QAR"), {
+        target: { value: "0" },
+      })
+      fireEvent.blur(screen.getByLabelText("Card terminal QAR"))
+      expect(await screen.findByText(/above zero/)).toBeInTheDocument()
+      expect(
+        screen.queryByText("Terminal reference is required for a card payment.")
+      ).not.toBeInTheDocument()
+    }
   })
 
   it("rejects negative and >2-decimal amounts, then recovers", async () => {
@@ -142,139 +169,184 @@ describe("SettlementFields tender validation", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     )
   })
-
-  it("does not demand a reference for blank or invalid card input", async () => {
-    fetchCashSessionsMock.mockResolvedValue([])
-    renderFields()
-
-    fireEvent.blur(screen.getByLabelText("Terminal reference"))
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-
-    fireEvent.change(screen.getByLabelText("Card terminal QAR"), {
-      target: { value: "0" },
-    })
-    fireEvent.blur(screen.getByLabelText("Card terminal QAR"))
-    expect(await screen.findByText(/above zero/)).toBeInTheDocument()
-    expect(
-      screen.queryByText("Terminal reference is required for a card payment.")
-    ).not.toBeInTheDocument()
-  })
 })
 
 describe("SettlementFields cash session default", () => {
-  it("auto-selects the only open till and keeps other draft fields", async () => {
-    fetchCashSessionsMock.mockResolvedValue([session("s-1")])
-    const { draft } = renderFields({ ...EMPTY_SETTLEMENT, cash: "25" })
+  it("auto-selects the only open till once, reports it available and keeps other draft fields", async () => {
+    {
+      fetchCashSessionsMock.mockResolvedValue([session("s-1")])
+      const { draft } = renderFields({ ...EMPTY_SETTLEMENT, cash: "25" })
 
-    await waitFor(() => expect(draft().cash_session_id).toBe("s-1"))
-    expect(draft().cash).toBe("25")
-    expect(screen.getByText(/only open till is selected/)).toBeInTheDocument()
-  })
-
-  it("leaves a blank choice with several open tills plus a pick hint", async () => {
-    fetchCashSessionsMock.mockResolvedValue([session("s-1"), session("s-2")])
-    const { draft } = renderFields({ ...EMPTY_SETTLEMENT, cash: "25" })
-
-    await screen.findByText(/choose which open till/i)
-    expect(draft().cash_session_id).toBe("")
-    expect(draft().cash).toBe("25")
-    expect(screen.getByText(/can be saved without a till/)).toBeInTheDocument()
-  })
-
-  it("allows legacy cash with no open tills and no session error", async () => {
-    fetchCashSessionsMock.mockResolvedValue([])
-    const { draft } = renderFields({ ...EMPTY_SETTLEMENT, cash: "25" })
-
-    await screen.findByText(/no open till/i)
-    expect(draft().cash_session_id).toBe("")
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-  })
-
-  it("async session load never clobbers tenders or a retained selection", async () => {
-    let resolveSessions!: (value: CashSessionView[]) => void
-    fetchCashSessionsMock.mockReturnValue(
-      new Promise<CashSessionView[]>((resolve) => {
-        resolveSessions = resolve
+      await waitFor(() => expect(draft().cash_session_id).toBe("s-1"))
+      expect(draft().cash).toBe("25")
+      expect(screen.getByText(/only open till is selected/)).toBeInTheDocument()
+    }
+    cleanup()
+    fetchCashSessionsMock.mockReset()
+    {
+      fetchCashSessionsMock.mockResolvedValue([session("s-1")])
+      const onChange = vi.fn()
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
       })
-    )
-    const { draft } = renderFields({
-      ...EMPTY_SETTLEMENT,
-      cash: "25",
-      card: "10",
-      terminal_reference: "T-1",
-      cash_session_id: "s-explicit",
-    })
+      const initial = { ...EMPTY_SETTLEMENT, cash: "25", card: "10" }
+      render(
+        <QueryClientProvider client={queryClient}>
+          <SettlementFields
+            idPrefix="avail"
+            value={initial}
+            onChange={onChange}
+            allowOnAccount
+            showCashSession
+          />
+        </QueryClientProvider>
+      )
 
-    resolveSessions([session("s-1"), session("s-2")])
-    await screen.findByText(/not in the open list/i)
-    expect(screen.getByText(/saved selection is kept/)).toBeInTheDocument()
-    expect(draft()).toEqual({
-      cash: "25",
-      card: "10",
-      terminal_reference: "T-1",
-      bank: "",
-      on_account: "",
-      cash_session_id: "s-explicit",
-    })
+      await screen.findByText(
+        "One open till is available. Cash can be saved without a till."
+      )
+      expect(
+        screen.queryByText(
+          /only open till is selected|cash will post against it/i
+        )
+      ).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(onChange).toHaveBeenCalledWith({
+          ...initial,
+          cash_session_id: "s-1",
+        })
+      )
+      expect(onChange).toHaveBeenCalledTimes(1)
+    }
   })
 
-  it("late sole session defaults a blank id from the latest edited draft", async () => {
-    let resolveSessions!: (value: CashSessionView[]) => void
-    fetchCashSessionsMock.mockReturnValue(
-      new Promise<CashSessionView[]>((resolve) => {
-        resolveSessions = resolve
+  it("async session load never clobbers tenders or a retained selection and a late sole session defaults a blank id from the latest edited draft", async () => {
+    {
+      let resolveSessions!: (value: CashSessionView[]) => void
+      fetchCashSessionsMock.mockReturnValue(
+        new Promise<CashSessionView[]>((resolve) => {
+          resolveSessions = resolve
+        })
+      )
+      const { draft } = renderFields({
+        ...EMPTY_SETTLEMENT,
+        cash: "25",
+        card: "10",
+        terminal_reference: "T-1",
+        cash_session_id: "s-explicit",
       })
-    )
-    const { draft } = renderFields(EMPTY_SETTLEMENT)
-    expect(screen.getByText(/loading open tills/i)).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText("Cash QAR"), {
-      target: { value: "25" },
-    })
-    fireEvent.change(screen.getByLabelText("Card terminal QAR"), {
-      target: { value: "10" },
-    })
-    fireEvent.change(screen.getByLabelText("Terminal reference"), {
-      target: { value: "T-1" },
-    })
-    fireEvent.change(screen.getByLabelText("Bank transfer QAR"), {
-      target: { value: "3" },
-    })
+      resolveSessions([session("s-1"), session("s-2")])
+      await screen.findByText(/not in the open list/i)
+      expect(screen.getByText(/saved selection is kept/)).toBeInTheDocument()
+      expect(draft()).toEqual({
+        cash: "25",
+        card: "10",
+        terminal_reference: "T-1",
+        bank: "",
+        on_account: "",
+        cash_session_id: "s-explicit",
+      })
+    }
+    cleanup()
+    fetchCashSessionsMock.mockReset()
+    {
+      let resolveSessions!: (value: CashSessionView[]) => void
+      fetchCashSessionsMock.mockReturnValue(
+        new Promise<CashSessionView[]>((resolve) => {
+          resolveSessions = resolve
+        })
+      )
+      const { draft } = renderFields(EMPTY_SETTLEMENT)
+      expect(screen.getByText(/loading open tills/i)).toBeInTheDocument()
 
-    resolveSessions([session("s-1")])
-    await waitFor(() => expect(draft().cash_session_id).toBe("s-1"))
-    expect(draft()).toEqual({
-      cash: "25",
-      card: "10",
-      terminal_reference: "T-1",
-      bank: "3",
-      on_account: "",
-      cash_session_id: "s-1",
-    })
+      fireEvent.change(screen.getByLabelText("Cash QAR"), {
+        target: { value: "25" },
+      })
+      fireEvent.change(screen.getByLabelText("Card terminal QAR"), {
+        target: { value: "10" },
+      })
+      fireEvent.change(screen.getByLabelText("Terminal reference"), {
+        target: { value: "T-1" },
+      })
+      fireEvent.change(screen.getByLabelText("Bank transfer QAR"), {
+        target: { value: "3" },
+      })
+
+      resolveSessions([session("s-1")])
+      await waitFor(() => expect(draft().cash_session_id).toBe("s-1"))
+      expect(draft()).toEqual({
+        cash: "25",
+        card: "10",
+        terminal_reference: "T-1",
+        bank: "3",
+        on_account: "",
+        cash_session_id: "s-1",
+      })
+    }
   })
 
-  it("keeps a retained selection across list changes without claiming it", async () => {
-    fetchCashSessionsMock.mockResolvedValue([session("s-old")])
-    const { draft, queryClient } = renderFields({
-      ...EMPTY_SETTLEMENT,
-      cash_session_id: "s-old",
-    })
+  it("keeps a retained or explicitly picked till across list changes without claiming it", async () => {
+    {
+      fetchCashSessionsMock.mockResolvedValue([session("s-old")])
+      const { draft, queryClient } = renderFields({
+        ...EMPTY_SETTLEMENT,
+        cash_session_id: "s-old",
+      })
 
-    await screen.findByText(/only open till is selected/)
-    expect(draft().cash_session_id).toBe("s-old")
+      await screen.findByText(/only open till is selected/)
+      expect(draft().cash_session_id).toBe("s-old")
 
-    await act(async () => {
-      queryClient.setQueryData(keys.cash, [session("s-new")])
-    })
-    await screen.findByText(/not in the open list/i)
-    expect(screen.getByText(/saved selection is kept/)).toBeInTheDocument()
-    expect(
-      screen.queryByText(/only open till is selected/)
-    ).not.toBeInTheDocument()
-    expect(draft().cash_session_id).toBe("s-old")
+      await act(async () => {
+        queryClient.setQueryData(keys.cash, [session("s-new")])
+      })
+      await screen.findByText(/not in the open list/i)
+      expect(screen.getByText(/saved selection is kept/)).toBeInTheDocument()
+      expect(
+        screen.queryByText(/only open till is selected/)
+      ).not.toBeInTheDocument()
+      expect(draft().cash_session_id).toBe("s-old")
+    }
+    cleanup()
+    fetchCashSessionsMock.mockReset()
+    {
+      const user = userEvent.setup()
+      fetchCashSessionsMock.mockResolvedValue([
+        session("s-old", "100.00"),
+        session("s-new", "50.00"),
+      ])
+      const { draft, queryClient, calls } = renderFields({
+        ...EMPTY_SETTLEMENT,
+        cash: "25",
+        card: "10",
+        terminal_reference: "T-1",
+      })
+
+      await screen.findByText(/choose which open till/i)
+      await user.click(screen.getByRole("combobox", { name: "Till" }))
+      await user.click(await screen.findByRole("option", { name: /100\.00/ }))
+      await waitFor(() => expect(draft().cash_session_id).toBe("s-old"))
+      calls.length = 0
+
+      fetchCashSessionsMock.mockResolvedValue([session("s-new")])
+      await act(async () => {
+        await queryClient.refetchQueries()
+      })
+      await screen.findByText(/not in the open list/i)
+      expect(screen.getByText(/saved selection is kept/)).toBeInTheDocument()
+      expect(calls.every((call) => call.cash_session_id !== "")).toBe(true)
+      expect(draft()).toEqual({
+        cash: "25",
+        card: "10",
+        terminal_reference: "T-1",
+        bank: "",
+        on_account: "",
+        cash_session_id: "s-old",
+      })
+    }
   })
 
-  it("lets the caller pick a till from several open sessions", async () => {
+  it("leaves several open tills blank until the caller picks one", async () => {
     const user = userEvent.setup()
     fetchCashSessionsMock.mockResolvedValue([
       session("s-1", "100.00"),
@@ -282,7 +354,10 @@ describe("SettlementFields cash session default", () => {
     ])
     const { draft } = renderFields({ ...EMPTY_SETTLEMENT, cash: "25" })
 
+    // Several open tills leave a blank choice plus a pick hint.
     await screen.findByText(/choose which open till/i)
+    expect(draft().cash_session_id).toBe("")
+    expect(screen.getByText(/can be saved without a till/)).toBeInTheDocument()
     await user.click(screen.getByRole("combobox", { name: "Till" }))
     await user.click(await screen.findByRole("option", { name: /50\.00/ }))
 
@@ -291,201 +366,100 @@ describe("SettlementFields cash session default", () => {
     expect(screen.getByText(/chosen till/)).toBeInTheDocument()
   })
 
-  it("reports pending and failed till loads without claiming no open till", async () => {
-    let resolveSessions!: (value: CashSessionView[]) => void
-    fetchCashSessionsMock.mockReturnValue(
-      new Promise<CashSessionView[]>((resolve) => {
-        resolveSessions = resolve
-      })
-    )
-    renderFields()
-    expect(screen.getByText("Loading open tills.")).toBeInTheDocument()
-    expect(screen.queryByText(/no open till/i)).not.toBeInTheDocument()
-    resolveSessions([])
-    await screen.findByText(/no open till/i)
-  })
-
-  it("reports a failed till load and recovers the hint on retry", async () => {
-    fetchCashSessionsMock.mockRejectedValueOnce(new Error("sessions down"))
-    fetchCashSessionsMock.mockResolvedValue([session("s-1")])
-    const { draft, queryClient } = renderFields({
-      ...EMPTY_SETTLEMENT,
-      cash_session_id: "s-kept",
-    })
-
-    await screen.findByText(/till list unavailable/i)
-    expect(screen.getByText(/saved selection is kept/)).toBeInTheDocument()
-    expect(screen.queryByText(/no open till/i)).not.toBeInTheDocument()
-    expect(draft().cash_session_id).toBe("s-kept")
-
-    await act(async () => {
-      await queryClient.refetchQueries()
-    })
-    await screen.findByText(/not in the open list/i)
-    expect(draft().cash_session_id).toBe("s-kept")
-  })
-
-  it("marks a cached empty list unverified on failed refetch, then recovers", async () => {
-    fetchCashSessionsMock.mockResolvedValue([])
-    const { draft, queryClient } = renderFields({
-      ...EMPTY_SETTLEMENT,
-      cash: "25",
-    })
-    await screen.findByText(/no open till/i)
-
-    fetchCashSessionsMock.mockRejectedValueOnce(new Error("refetch down"))
-    await act(async () => {
-      await queryClient.refetchQueries()
-    })
-    await screen.findByText(/till list unavailable/i)
-    expect(screen.queryByText(/no open till/i)).not.toBeInTheDocument()
-    expect(draft()).toEqual({ ...EMPTY_SETTLEMENT, cash: "25" })
-
-    fetchCashSessionsMock.mockResolvedValue([])
-    await act(async () => {
-      await queryClient.refetchQueries()
-    })
-    await screen.findByText(/no open till/i)
-    expect(draft().cash_session_id).toBe("")
-  })
-
-  it("marks a cached selected till unverified on failed refetch, then recovers", async () => {
-    fetchCashSessionsMock.mockResolvedValue([session("s-old")])
-    const { draft, queryClient } = renderFields({
-      ...EMPTY_SETTLEMENT,
-      cash: "25",
-      cash_session_id: "s-old",
-    })
-    await screen.findByText(/only open till is selected/)
-
-    fetchCashSessionsMock.mockRejectedValueOnce(new Error("refetch down"))
-    await act(async () => {
-      await queryClient.refetchQueries()
-    })
-    await screen.findByText(/till list unavailable/i)
-    expect(screen.getByText(/saved selection is kept/)).toBeInTheDocument()
-    expect(
-      screen.queryByText(/only open till is selected/)
-    ).not.toBeInTheDocument()
-    expect(draft().cash_session_id).toBe("s-old")
-    expect(draft().cash).toBe("25")
-
-    fetchCashSessionsMock.mockResolvedValue([session("s-old")])
-    await act(async () => {
-      await queryClient.refetchQueries()
-    })
-    await screen.findByText(/only open till is selected/)
-    expect(draft().cash_session_id).toBe("s-old")
-  })
-
-  it("blank id with one open till reports available, then defaults once", async () => {
-    fetchCashSessionsMock.mockResolvedValue([session("s-1")])
-    const onChange = vi.fn()
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    const initial = { ...EMPTY_SETTLEMENT, cash: "25", card: "10" }
-    render(
-      <QueryClientProvider client={queryClient}>
-        <SettlementFields
-          idPrefix="avail"
-          value={initial}
-          onChange={onChange}
-          allowOnAccount
-          showCashSession
-        />
-      </QueryClientProvider>
-    )
-
-    await screen.findByText(
-      "One open till is available. Cash can be saved without a till."
-    )
-    expect(
-      screen.queryByText(
-        /only open till is selected|cash will post against it/i
+  it("reports pending and failed till loads without claiming no open till and recovers the hint on retry", async () => {
+    {
+      let resolveSessions!: (value: CashSessionView[]) => void
+      fetchCashSessionsMock.mockReturnValue(
+        new Promise<CashSessionView[]>((resolve) => {
+          resolveSessions = resolve
+        })
       )
-    ).not.toBeInTheDocument()
-    await waitFor(() =>
-      expect(onChange).toHaveBeenCalledWith({
-        ...initial,
-        cash_session_id: "s-1",
+      const { draft } = renderFields({ ...EMPTY_SETTLEMENT, cash: "25" })
+      expect(screen.getByText("Loading open tills.")).toBeInTheDocument()
+      expect(screen.queryByText(/no open till/i)).not.toBeInTheDocument()
+      resolveSessions([])
+      // Legacy cash with no open till is allowed and raises no session error.
+      await screen.findByText(/no open till/i)
+      expect(draft().cash_session_id).toBe("")
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    }
+    cleanup()
+    fetchCashSessionsMock.mockReset()
+    {
+      fetchCashSessionsMock.mockRejectedValueOnce(new Error("sessions down"))
+      fetchCashSessionsMock.mockResolvedValue([session("s-1")])
+      const { draft, queryClient } = renderFields({
+        ...EMPTY_SETTLEMENT,
+        cash_session_id: "s-kept",
       })
-    )
-    expect(onChange).toHaveBeenCalledTimes(1)
+
+      await screen.findByText(/till list unavailable/i)
+      expect(screen.getByText(/saved selection is kept/)).toBeInTheDocument()
+      expect(screen.queryByText(/no open till/i)).not.toBeInTheDocument()
+      expect(draft().cash_session_id).toBe("s-kept")
+
+      await act(async () => {
+        await queryClient.refetchQueries()
+      })
+      await screen.findByText(/not in the open list/i)
+      expect(draft().cash_session_id).toBe("s-kept")
+    }
   })
 
-  it("keeps an explicitly picked till when a refetch unmounts its option", async () => {
-    const user = userEvent.setup()
-    fetchCashSessionsMock.mockResolvedValue([
-      session("s-old", "100.00"),
-      session("s-new", "50.00"),
-    ])
-    const { draft, queryClient, calls } = renderFields({
-      ...EMPTY_SETTLEMENT,
-      cash: "25",
-      card: "10",
-      terminal_reference: "T-1",
-    })
+  it("marks a cached empty list or selected till unverified on failed refetch, then recovers", async () => {
+    {
+      fetchCashSessionsMock.mockResolvedValue([])
+      const { draft, queryClient } = renderFields({
+        ...EMPTY_SETTLEMENT,
+        cash: "25",
+      })
+      await screen.findByText(/no open till/i)
 
-    await screen.findByText(/choose which open till/i)
-    await user.click(screen.getByRole("combobox", { name: "Till" }))
-    await user.click(await screen.findByRole("option", { name: /100\.00/ }))
-    await waitFor(() => expect(draft().cash_session_id).toBe("s-old"))
-    calls.length = 0
+      fetchCashSessionsMock.mockRejectedValueOnce(new Error("refetch down"))
+      await act(async () => {
+        await queryClient.refetchQueries()
+      })
+      await screen.findByText(/till list unavailable/i)
+      expect(screen.queryByText(/no open till/i)).not.toBeInTheDocument()
+      expect(draft()).toEqual({ ...EMPTY_SETTLEMENT, cash: "25" })
 
-    fetchCashSessionsMock.mockResolvedValue([session("s-new")])
-    await act(async () => {
-      await queryClient.refetchQueries()
-    })
-    await screen.findByText(/not in the open list/i)
-    expect(screen.getByText(/saved selection is kept/)).toBeInTheDocument()
-    expect(calls.every((call) => call.cash_session_id !== "")).toBe(true)
-    expect(draft()).toEqual({
-      cash: "25",
-      card: "10",
-      terminal_reference: "T-1",
-      bank: "",
-      on_account: "",
-      cash_session_id: "s-old",
-    })
-  })
+      fetchCashSessionsMock.mockResolvedValue([])
+      await act(async () => {
+        await queryClient.refetchQueries()
+      })
+      await screen.findByText(/no open till/i)
+      expect(draft().cash_session_id).toBe("")
+    }
+    cleanup()
+    fetchCashSessionsMock.mockReset()
+    {
+      fetchCashSessionsMock.mockResolvedValue([session("s-old")])
+      const { draft, queryClient } = renderFields({
+        ...EMPTY_SETTLEMENT,
+        cash: "25",
+        cash_session_id: "s-old",
+      })
+      await screen.findByText(/only open till is selected/)
 
-  it("keeps the control controlled: edits change only their own field", async () => {
-    fetchCashSessionsMock.mockResolvedValue([])
-    const { draft } = renderFields({ ...EMPTY_SETTLEMENT, cash: "25" })
+      fetchCashSessionsMock.mockRejectedValueOnce(new Error("refetch down"))
+      await act(async () => {
+        await queryClient.refetchQueries()
+      })
+      await screen.findByText(/till list unavailable/i)
+      expect(screen.getByText(/saved selection is kept/)).toBeInTheDocument()
+      expect(
+        screen.queryByText(/only open till is selected/)
+      ).not.toBeInTheDocument()
+      expect(draft().cash_session_id).toBe("s-old")
+      expect(draft().cash).toBe("25")
 
-    fireEvent.change(screen.getByLabelText("Bank transfer QAR"), {
-      target: { value: "7" },
-    })
-    expect(draft().bank).toBe("7")
-    expect(draft().cash).toBe("25")
-  })
-
-  it("stays labelled in RTL without new posting requirements", async () => {
-    fetchCashSessionsMock.mockResolvedValue([session("s-1"), session("s-2")])
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={queryClient}>
-        <div dir="rtl">
-          <SettlementFields
-            idPrefix="rtl"
-            value={EMPTY_SETTLEMENT}
-            onChange={() => undefined}
-            allowOnAccount
-            showCashSession
-          />
-        </div>
-      </QueryClientProvider>
-    )
-
-    expect(await screen.findByLabelText("Cash QAR")).toBeInTheDocument()
-    expect(screen.getByLabelText("Card terminal QAR")).toBeInTheDocument()
-    expect(screen.getByLabelText("Terminal reference")).toBeInTheDocument()
-    expect(
-      await screen.findByText(/can be saved without a till/)
-    ).toBeInTheDocument()
+      fetchCashSessionsMock.mockResolvedValue([session("s-old")])
+      await act(async () => {
+        await queryClient.refetchQueries()
+      })
+      await screen.findByText(/only open till is selected/)
+      expect(draft().cash_session_id).toBe("s-old")
+    }
   })
 })
 

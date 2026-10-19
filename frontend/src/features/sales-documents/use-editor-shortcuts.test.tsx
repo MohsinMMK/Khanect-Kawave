@@ -1,5 +1,5 @@
 import { useRef } from "react"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vite-plus/test"
 
 import { useEditorShortcuts } from "./use-editor-shortcuts"
@@ -34,7 +34,7 @@ function Harness({
 }
 
 describe("useEditorShortcuts", () => {
-  it("runs the primary action only when enabled and prevents the browser save", () => {
+  it("runs the primary action only when enabled, prevents the browser save and leaves shell shortcuts and modified slashes alone", () => {
     const onPrimary = vi.fn()
     const onSave = vi.fn()
     const { rerender } = render(
@@ -49,11 +49,9 @@ describe("useEditorShortcuts", () => {
       false
     )
     expect(onSave).toHaveBeenCalledOnce()
-  })
 
-  it("leaves the shell's own shortcuts and modified slashes alone", () => {
-    const onPrimary = vi.fn()
-    const onSave = vi.fn()
+    cleanup()
+    onSave.mockClear()
     render(<Harness onPrimary={onPrimary} onSave={onSave} />)
     expect(fireEvent.keyDown(document.body, { key: "n", altKey: true })).toBe(
       true

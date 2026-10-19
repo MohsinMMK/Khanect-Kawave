@@ -108,6 +108,7 @@ export function AccountingWorkspace({
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
         title="Accounting"
+        titleIcon={Invoice01Icon}
         search={
           user && isBooksRole(user.role) && !selected
             ? {

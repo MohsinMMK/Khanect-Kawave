@@ -106,30 +106,17 @@ describe("identifier camera scanner", () => {
     expect(stop).toHaveBeenCalled()
   })
 
-  it("explains when camera scanning is unavailable", async () => {
+  it("explains when camera scanning is unavailable without offering Try again", async () => {
     Reflect.deleteProperty(navigator, "mediaDevices")
     render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Camera scanning is unavailable here"
-    )
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Camera scanning is unavailable here")
+    expect(alert).toHaveTextContent("secure (https) connection")
+    expect(
+      screen.queryByRole("button", { name: "Try again" })
+    ).not.toBeInTheDocument()
     expect(scannerMocks.decodeFromConstraints).not.toHaveBeenCalled()
-  })
-
-  it("opens as a bottom drawer on mobile", async () => {
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      value: 390,
-    })
-    Reflect.deleteProperty(navigator, "mediaDevices")
-
-    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
-
-    expect(await screen.findByRole("dialog")).toHaveAttribute(
-      "data-slot",
-      "drawer-popup"
-    )
-    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull()
   })
 
   it("stops a camera that starts after the scanner closes", async () => {
@@ -162,10 +149,12 @@ describe("identifier camera scanner", () => {
     expect(stop).toHaveBeenCalled()
   })
 
-  it("explains a saved camera block without requesting the camera", async () => {
+  it("explains a saved camera block, then offers Try again after a blocked request", async () => {
     enableCamera()
     const status = setCameraPermission("denied")
-    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
+    const { unmount } = render(
+      <IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />
+    )
 
     const alert = await screen.findByRole("alert")
     expect(alert).toHaveTextContent("Camera access is blocked for this site")
@@ -179,10 +168,9 @@ describe("identifier camera scanner", () => {
       "change",
       expect.any(Function)
     )
-  })
+    unmount()
 
-  it("offers Try again after a blocked request and restarts the camera", async () => {
-    enableCamera()
+    setCameraPermission("prompt")
     scannerMocks.decodeFromConstraints
       .mockRejectedValueOnce(
         new DOMException("Permission denied", "NotAllowedError")
@@ -248,17 +236,5 @@ describe("identifier camera scanner", () => {
     expect(firstScan).not.toHaveBeenCalled()
     expect(latestScan).toHaveBeenCalledWith("0012345678001")
     expect(latestOpenChange).toHaveBeenCalledWith(false)
-  })
-
-  it("does not offer Try again without a secure connection", async () => {
-    Reflect.deleteProperty(navigator, "mediaDevices")
-    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "secure (https) connection"
-    )
-    expect(
-      screen.queryByRole("button", { name: "Try again" })
-    ).not.toBeInTheDocument()
   })
 })

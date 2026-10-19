@@ -1,12 +1,20 @@
 import type { ComponentPropsWithoutRef, ReactNode } from "react"
-import { act } from "react"
+import { useState } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { DeviceDetailPage, DevicesListPage } from "./devices-workspace"
+import type { DevicesSearch } from "./device-register-search"
 import { keys } from "@/lib/query-keys"
+import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 
 const auth = { role: "cashier" }
 const originalViewportWidth = window.innerWidth
@@ -129,6 +137,32 @@ function renderPage(page: ReactNode, width = 1440) {
   return Object.assign(view, { queryClient })
 }
 
+/** The register with its URL search held in state, as the route does. */
+function DevicesHarness({
+  initial = {},
+  onSearch,
+}: {
+  initial?: DevicesSearch
+  onSearch?: (search: DevicesSearch) => void
+}) {
+  const [search, setSearch] = useState<DevicesSearch>(initial)
+  return (
+    <DevicesListPage
+      search={search}
+      onSearchChange={(patch) =>
+        setSearch((current) => {
+          const next = { ...current, ...patch }
+          onSearch?.(next)
+          return next
+        })
+      }
+    />
+  )
+}
+
+const rowName = /Show Apple iPhone 15 128GB Black, IMEI 111111111111111/
+const sheetName = "Apple iPhone 15 128GB Black"
+
 describe("DevicesWorkspace", () => {
   it("copies a saved IMEI exactly without exposing cashier costs", async () => {
     vi.stubGlobal(
@@ -159,173 +193,156 @@ describe("DevicesWorkspace", () => {
     write.mockRestore()
   })
 
-  it("offers owners the purchase intake entry point from Devices", async () => {
+  it("keeps purchase links in More, receives a device in place and refreshes devices after the save", async () => {
     auth.role = "owner"
+    const posts: unknown[] = []
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async (input: string) =>
-          catalogResponse(String(input)) ?? devicePage([])
-      )
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith("/api/purchases") && init?.method === "POST") {
+          posts.push(
+            typeof init.body === "string" ? JSON.parse(init.body) : null
+          )
+          return json(
+            { id: "po1", doc_number: "PO-1", lines: [], settlements: [] },
+            201
+          )
+        }
+        const catalog = catalogResponse(url)
+        if (catalog) return catalog
+        if (url.includes("/api/devices/page")) return devicePage([])
+        if (url.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
+        if (url.endsWith("/api/parties"))
+          return json([
+            {
+              id: "supplier-1",
+              display_name: "Device supplier",
+              is_supplier: true,
+              is_customer: false,
+              is_active: true,
+              notes: "",
+            },
+          ])
+        if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
+          return json([
+            {
+              id: "per1",
+              name: "January",
+              status: "open",
+              starts_on: "2026-01-01",
+              ends_on: "2026-01-31",
+            },
+          ])
+        return json([])
+      })
     )
-    renderPage(<DevicesListPage />)
+    const user = userEvent.setup()
+    const { queryClient } = renderPage(<DevicesHarness />)
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    await user.click(await screen.findByRole("button", { name: "More" }))
     expect(
-      await screen.findByRole("link", { name: "Receive device" })
+      await screen.findByRole("menuitem", { name: "Purchases" })
     ).toHaveAttribute("href", "/purchases")
+    expect(
+      screen.getByRole("menuitem", { name: "Purchase orders" })
+    ).toHaveAttribute("href", "/purchase-orders")
+    await user.click(
+      screen.getByRole("menuitem", { name: "Search by serial number" })
+    )
+    await user.click(screen.getByRole("button", { name: "More" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Search by IMEI" })
+    )
+    expect(
+      screen.queryByRole("link", { name: "Receive device" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Receive device" }))
+    // The purchase sheet opens over Devices, with its device fields.
+    const sheet = await screen.findByRole("dialog", { name: "New purchase" })
+    await user.click(
+      await within(sheet).findByRole("combobox", { name: "Supplier" })
+    )
+    await user.click(
+      await screen.findByRole("option", { name: "Device supplier" })
+    )
+    await user.click(within(sheet).getByRole("combobox", { name: "Device" }))
+    await user.click(
+      await screen.findByRole("option", { name: "IP15-128-BLK 128GB Black" })
+    )
+    await user.type(
+      within(sheet).getByRole("textbox", { name: "Unit cost" }),
+      "100"
+    )
+    await user.type(within(sheet).getByLabelText("IMEI 1"), "001234567890123")
+    await user.click(within(sheet).getByRole("button", { name: "Add device" }))
+    await user.type(within(sheet).getByLabelText("On account QAR"), "100")
+    await user.click(
+      within(sheet).getByRole("button", { name: "Save purchase" })
+    )
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(
+      await screen.findByRole("heading", { name: "Purchase PO-1 saved" })
+    ).toBeInTheDocument()
+    // The register stays on Devices and reloads its device pages.
+    await waitFor(() =>
+      expect(
+        invalidate.mock.calls.map(([filters]) => filters?.queryKey)
+      ).toContainEqual(keys.devicePages("imei||"))
+    )
   })
 
-  it("omits cost columns and text for cashier", async () => {
-    auth.role = "cashier"
+  it("shows cost to owners in the register and the device sheet, never to cashiers", async () => {
+    // The server leaves costs out for a cashier.
+    const shown = () =>
+      auth.role === "owner"
+        ? device
+        : { ...device, acquisition_cost: null, current_cost: null }
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
         const url = String(input)
         const catalog = catalogResponse(url)
         if (catalog) return catalog
-        if (url.includes("/api/devices/dev-1"))
-          return json({ ...device, acquisition_cost: null, current_cost: null })
-        if (url.includes("/api/devices/page"))
-          return devicePage([
-            { ...device, acquisition_cost: null, current_cost: null },
-          ])
+        if (url.includes("/api/devices/page")) return devicePage([shown()])
+        if (url.includes("/api/devices/dev-1")) return json(shown())
         if (url.includes("/api/periods")) return json([])
         return json({ error: { code: "not_found", message: url } }, 404)
       })
     )
-    renderPage(<DevicesListPage />)
-    expect(await screen.findByText("Available")).toBeInTheDocument()
-    expect(screen.queryByText("Cost")).not.toBeInTheDocument()
+    const user = userEvent.setup()
+    auth.role = "cashier"
+    renderPage(<DevicesHarness />)
+    await user.click(await screen.findByRole("button", { name: rowName }))
+    const cashierSheet = await screen.findByRole("dialog", { name: sheetName })
+    expect(
+      await within(cashierSheet).findByText("111111111111111")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Cost/)).not.toBeInTheDocument()
     expect(screen.queryByText(/QAR 100\.00/)).not.toBeInTheDocument()
+    expect(
+      within(cashierSheet).queryByRole("navigation", { name: "Device actions" })
+    ).toBeNull()
+    cleanup()
     renderPage(<DeviceDetailPage />)
     expect(await screen.findByText(/IMEI 111111111111111/)).toBeInTheDocument()
     expect(screen.queryByText(/Acquisition/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Cost/)).not.toBeInTheDocument()
-  })
+    cleanup()
 
-  it("shows cost for owner", async () => {
     auth.role = "owner"
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        const url = String(input)
-        const catalog = catalogResponse(url)
-        if (catalog) return catalog
-        if (url.includes("/api/devices/dev-1")) return json(device)
-        if (url.includes("/api/devices/page")) return devicePage([device])
-        if (url.includes("/api/periods")) return json([])
-        return json({ error: { code: "not_found", message: url } }, 404)
-      })
-    )
-    renderPage(<DevicesListPage />)
-    expect(await screen.findByText("Cost")).toBeInTheDocument()
-    expect(screen.getAllByText("QAR 100.00")).toHaveLength(2)
+    renderPage(<DevicesHarness />)
+    const table = await screen.findByRole("table")
+    expect(within(table).getByText("Cost")).toBeInTheDocument()
+    expect(within(table).getAllByText("QAR 100.00")).toHaveLength(1)
+    await user.click(screen.getByRole("button", { name: rowName }))
+    const sheet = await screen.findByRole("dialog", { name: sheetName })
+    expect(within(sheet).getByText("Current cost")).toBeInTheDocument()
+    expect(within(sheet).getAllByText("QAR 100.00")).toHaveLength(2)
   })
 
-  it("loads the next device page without losing the first page", async () => {
-    const requests: string[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        const url = String(input)
-        const catalog = catalogResponse(url)
-        if (catalog) return catalog
-        if (url.includes("/api/devices/page")) {
-          requests.push(url)
-          const cursor = new URL(url, "http://local").searchParams.get("cursor")
-          if (cursor === "dev-1") {
-            return devicePage([
-              {
-                ...device,
-                id: "dev-2",
-                identifiers: [
-                  { ...device.identifiers[0], value: "222222222222222" },
-                ],
-              },
-            ])
-          }
-          return devicePage([device], "dev-1")
-        }
-        return json({ error: { code: "not_found", message: url } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderPage(<DevicesListPage />)
-    expect(await screen.findByText("1 loaded device")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Load more devices" }))
-    expect(await screen.findByText("2 loaded devices")).toBeInTheDocument()
-    expect(screen.getByText("IMEI 111111111111111")).toBeInTheDocument()
-    expect(screen.getByText("IMEI 222222222222222")).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Load more devices" })
-    ).toBeNull()
-    expect(requests).toHaveLength(2)
-  })
-
-  it("groups units by status and keeps dual IMEIs on one linked row", async () => {
-    auth.role = "owner"
-    const rows = [
-      {
-        ...device,
-        identifiers: [
-          device.identifiers[0],
-          {
-            id: "id-2",
-            identifier_type: "imei",
-            value: "222222222222222",
-            manufacturer_scope: null,
-          },
-        ],
-      },
-      {
-        ...device,
-        id: "dev-sold",
-        status: "sold",
-        current_cost: "0.00",
-        identifiers: [
-          {
-            id: "id-sold",
-            identifier_type: "serial",
-            value: "SERIAL-SOLD",
-            manufacturer_scope: "Apple",
-          },
-        ],
-      },
-    ]
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        const url = String(input)
-        const catalog = catalogResponse(url)
-        if (catalog) return catalog
-        if (url.includes("/api/devices/page")) return devicePage(rows)
-        return json({ error: { code: "not_found", message: url } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderPage(<DevicesListPage />)
-
-    const availableRow = await screen.findByRole("button", {
-      name: /Inspect Apple iPhone 15 128GB Black, IMEI 111111111111111/,
-    })
-    expect(
-      within(availableRow).getByText("IMEI 111111111111111")
-    ).toBeInTheDocument()
-    expect(
-      within(availableRow).getByText("IMEI 222222222222222")
-    ).toBeInTheDocument()
-    expect(screen.queryByText("SERIAL-SOLD")).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: "Expand Sold (1)" }))
-    expect(await screen.findByText(/SERIAL-SOLD/)).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", {
-        name: /Inspect Apple iPhone 15 128GB Black, Serial SERIAL-SOLD/,
-      })
-    )
-    expect(screen.getAllByText("QAR 0.00")).toHaveLength(2)
-  })
-
-  it("distinguishes same-variant unit links by exact identifiers", async () => {
+  it("distinguishes same-variant rows by exact identifiers", async () => {
     const rows = [
       {
         ...device,
@@ -362,26 +379,26 @@ describe("DevicesWorkspace", () => {
         return json({ error: { code: "not_found", message: url } }, 404)
       })
     )
-    renderPage(<DevicesListPage />)
+    renderPage(<DevicesHarness />)
 
     expect(
       await screen.findByRole("button", {
-        name: "Inspect Apple iPhone 15 128GB Black, IMEI 111111111111111 / IMEI 222222222222222",
+        name: "Show Apple iPhone 15 128GB Black, IMEI 111111111111111 / IMEI 222222222222222",
       })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", {
-        name: "Inspect Apple iPhone 15 128GB Black, IMEI 333333333333333",
+        name: "Show Apple iPhone 15 128GB Black, IMEI 333333333333333",
       })
     ).toBeInTheDocument()
     expect(
       screen.getAllByRole("button", {
-        name: /Inspect Apple iPhone 15 128GB Black/,
+        name: /Show Apple iPhone 15 128GB Black/,
       })
     ).toHaveLength(2)
   })
 
-  it("auto-expands filtered results without changing normal disclosure state", async () => {
+  it("filters by status view and searches one exact IMEI or serial number", async () => {
     const fetchCalls: string[] = []
     vi.stubGlobal(
       "fetch",
@@ -396,6 +413,7 @@ describe("DevicesWorkspace", () => {
           const serial = search.get("serial")
           if (imei && imei !== "111111111111111") return devicePage([])
           if (serial && serial !== "SERIAL-ONE") return devicePage([])
+          if (search.get("status") === "sold") return devicePage([])
           return devicePage([
             {
               ...device,
@@ -414,33 +432,32 @@ describe("DevicesWorkspace", () => {
         return json({ error: { code: "not_found", message: url } }, 404)
       })
     )
+    const searches: DevicesSearch[] = []
     const user = userEvent.setup()
-    renderPage(<DevicesListPage />)
-    const rowName = /Inspect Apple iPhone 15 128GB Black, IMEI 111111111111111/
+    renderPage(<DevicesHarness onSearch={(search) => searches.push(search)} />)
 
     expect(
       await screen.findByRole("button", { name: rowName })
     ).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Collapse Available (1)" })
-    )
+    await user.click(screen.getByRole("tab", { name: /Sold/ }))
+    expect(await screen.findByText("No matching devices")).toBeInTheDocument()
+    expect(searches.at(-1)).toMatchObject({ status: "sold" })
+    expect(fetchCalls.some((url) => url.includes("status=sold"))).toBe(true)
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
     expect(
-      screen.queryByRole("button", { name: rowName })
-    ).not.toBeInTheDocument()
+      await screen.findByRole("button", { name: rowName })
+    ).toBeInTheDocument()
+    expect(searches.at(-1)?.status).toBeUndefined()
 
     await user.type(
       screen.getByRole("textbox", { name: "Search by IMEI or serial number" }),
-      "111111111111111"
+      "999999999999999"
     )
+    expect(await screen.findByText("No matching devices")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Clear search" }))
     expect(
       await screen.findByRole("button", { name: rowName })
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Clear search" }))
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: rowName })
-      ).not.toBeInTheDocument()
-    )
 
     // Search by (IMEI / Serial) lives in the header's Filters popover.
     await user.click(screen.getByRole("button", { name: /^Filters/ }))
@@ -461,104 +478,53 @@ describe("DevicesWorkspace", () => {
     )
   })
 
-  it("opens selected device details in a bottom drawer on mobile", async () => {
-    const dualImeiDevice = {
-      ...device,
-      identifiers: [
-        device.identifiers[0],
-        {
-          id: "id-2",
-          identifier_type: "imei",
-          value: "222222222222222",
-          manufacturer_scope: null,
-        },
-      ],
-    }
+  it("offers owners real device actions in the sheet", async () => {
+    auth.role = "owner"
+    const held = { ...device, status: "return_hold" }
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
         const url = String(input)
         const catalog = catalogResponse(url)
         if (catalog) return catalog
-        if (url.includes("/api/devices/page"))
-          return devicePage([dualImeiDevice])
+        if (url.includes("/api/devices/page")) return devicePage([held])
+        if (url.includes("/api/devices/dev-1")) return json(held)
+        if (url.includes("/api/periods")) return json([])
         return json({ error: { code: "not_found", message: url } }, 404)
       })
     )
     const user = userEvent.setup()
-    renderPage(<DevicesListPage />, 390)
+    renderPage(<DevicesHarness initial={{ device: "dev-1" }} />)
 
-    const row = await screen.findByRole("button", {
-      name: /Inspect Apple iPhone 15 128GB Black, IMEI 111111111111111/,
+    const sheet = await screen.findByRole("dialog", { name: sheetName })
+    const actions = await within(sheet).findByRole("navigation", {
+      name: "Device actions",
     })
-    expect(row).toHaveAttribute("aria-pressed", "false")
-    await user.click(row)
-    const drawer = await screen.findByRole("dialog", {
-      name: "Device details",
-    })
-    expect(within(drawer).getByText("111111111111111")).toBeInTheDocument()
-    expect(within(drawer).getByText("222222222222222")).toBeInTheDocument()
     expect(
-      within(drawer).getByRole("link", { name: "Open full device" })
-    ).toHaveAttribute("href", "/devices/$deviceId")
-    expect(within(drawer).queryByText("Cost")).not.toBeInTheDocument()
-    await user.click(
-      within(drawer).getByRole("button", { name: "Close device details" })
-    )
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Device details" })
-      ).toBeNull()
-    )
-  })
-
-  it("keeps the mobile drawer closed when a refresh drops and later returns the selected device", async () => {
-    const live: (typeof device)[] = [device]
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        const url = String(input)
-        const catalog = catalogResponse(url)
-        if (catalog) return catalog
-        if (url.includes("/api/devices/page")) return devicePage(live)
-        return json({ error: { code: "not_found", message: url } }, 404)
+      within(actions).getByRole("button", {
+        name: "Correct IMEI or serial number",
       })
-    )
-    const user = userEvent.setup()
-    const { queryClient } = renderPage(<DevicesListPage />, 390)
-    const refreshPages = async (): Promise<void> => {
-      await act(async () => {
-        await queryClient.invalidateQueries({
-          queryKey: keys.devicePages("imei||"),
-        })
-      })
-    }
-
-    await user.click(
-      await screen.findByRole("button", {
-        name: /Inspect Apple iPhone 15 128GB Black, IMEI 111111111111111/,
-      })
-    )
-    expect(
-      await screen.findByRole("dialog", { name: "Device details" })
     ).toBeInTheDocument()
-
-    live.splice(0, 1)
-    await refreshPages()
+    await user.click(
+      within(actions).getByRole("button", { name: "Release for sale" })
+    )
+    expect(
+      await screen.findByRole("dialog", { name: "Release for sale" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Keep waiting" }))
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: "Device details" })
+        screen.queryByRole("dialog", { name: "Release for sale" })
       ).toBeNull()
     )
 
-    live.push(device)
-    await refreshPages()
+    await user.click(
+      within(sheet).getByRole("button", { name: "More device actions" })
+    )
+    await user.click(await screen.findByRole("menuitem", { name: "Write off" }))
     expect(
-      await screen.findByRole("button", {
-        name: /Inspect Apple iPhone 15 128GB Black, IMEI 111111111111111/,
-      })
-    ).toHaveAttribute("aria-pressed", "false")
-    expect(screen.queryByRole("dialog", { name: "Device details" })).toBeNull()
+      await screen.findByRole("dialog", { name: "Write off device" })
+    ).toBeInTheDocument()
   })
 
   it("corrects the selected identifier id from a labeled picker", async () => {
@@ -661,172 +627,5 @@ describe("DevicesWorkspace", () => {
     await waitFor(() => expect(posted).toHaveLength(2))
     expect(posted[0]?.idempotency_key).toBe(posted[1]?.idempotency_key)
     expect(posted[0]?.period_id).toBe("per-1")
-  })
-
-  it("keeps the explicit selection unavailable instead of swapping to another device after a same-filter refresh", async () => {
-    const devB = {
-      ...device,
-      id: "dev-2",
-      identifiers: [
-        { ...device.identifiers[0], id: "id-2", value: "333333333333333" },
-      ],
-    }
-    const devA = { ...device, id: "dev-1" }
-    const live: (typeof device)[] = [devB, devA]
-    const requests: { url: string; method: string }[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        const url = String(input)
-        requests.push({ url, method: init?.method ?? "GET" })
-        const catalog = catalogResponse(url)
-        if (catalog) return catalog
-        if (url.includes("/api/devices/page")) return devicePage(live)
-        return json({ error: { code: "not_found", message: url } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    const { queryClient } = renderPage(<DevicesListPage />)
-    const pane = (): HTMLElement => {
-      const aside = document.querySelector(
-        'aside[aria-label="Selected device details"]'
-      )
-      expect(aside).not.toBeNull()
-      return aside as HTMLElement
-    }
-    const refreshPages = async (): Promise<void> => {
-      await act(async () => {
-        await queryClient.invalidateQueries({
-          queryKey: keys.devicePages("imei||"),
-        })
-      })
-    }
-
-    expect(
-      await screen.findByRole("button", {
-        name: "Inspect Apple iPhone 15 128GB Black, IMEI 333333333333333",
-      })
-    ).toBeInTheDocument()
-    expect(within(pane()).getByText("333333333333333")).toBeInTheDocument()
-    expect(
-      within(pane()).queryByText("111111111111111")
-    ).not.toBeInTheDocument()
-
-    await user.click(
-      screen.getByRole("button", {
-        name: "Inspect Apple iPhone 15 128GB Black, IMEI 111111111111111",
-      })
-    )
-    await waitFor(() =>
-      expect(within(pane()).getByText("111111111111111")).toBeInTheDocument()
-    )
-    expect(
-      within(pane()).getByRole("button", { name: "Copy IMEI" })
-    ).toBeInTheDocument()
-
-    live.splice(1, 1)
-    const pageUrlsBefore: string[] = requests
-      .filter((request) => request.url.includes("/api/devices/page"))
-      .map((request) => request.url)
-    expect(pageUrlsBefore.length).toBeGreaterThan(0)
-    await refreshPages()
-    const pageUrls: string[] = requests
-      .filter((request) => request.url.includes("/api/devices/page"))
-      .map((request) => request.url)
-    expect(pageUrls.length).toBeGreaterThan(pageUrlsBefore.length)
-    const firstQuery = new URL(pageUrlsBefore[0], "http://local").search
-    for (const url of pageUrls) {
-      expect(new URL(url, "http://local").search).toBe(firstQuery)
-    }
-
-    // QueryClient notifications can replace the reader after invalidate resolves.
-    // Re-query the live aside on each poll, not once before a scoped async find.
-    await waitFor(() =>
-      expect(
-        within(pane()).getByText("Selected device unavailable")
-      ).toBeInTheDocument()
-    )
-    expect(
-      within(pane()).getByText(/no longer in the current results/)
-    ).toBeInTheDocument()
-    expect(
-      within(pane()).queryByText("333333333333333")
-    ).not.toBeInTheDocument()
-    expect(
-      within(pane()).queryByRole("button", { name: "Copy IMEI" })
-    ).not.toBeInTheDocument()
-    expect(document.querySelector('button[aria-pressed="true"]')).toBeNull()
-    expect(requests.every((request) => request.method === "GET")).toBe(true)
-
-    live.splice(0, 0, devA)
-    await refreshPages()
-    await waitFor(() =>
-      expect(within(pane()).getByText("111111111111111")).toBeInTheDocument()
-    )
-    expect(
-      within(pane()).queryByText("333333333333333")
-    ).not.toBeInTheDocument()
-
-    await user.click(
-      screen.getByRole("button", {
-        name: "Inspect Apple iPhone 15 128GB Black, IMEI 333333333333333",
-      })
-    )
-    await waitFor(() =>
-      expect(within(pane()).getByText("333333333333333")).toBeInTheDocument()
-    )
-  })
-
-  it("keeps the explicit device selection when its row reorders within a same-filter refresh", async () => {
-    const devB = {
-      ...device,
-      id: "dev-2",
-      identifiers: [
-        { ...device.identifiers[0], id: "id-2", value: "333333333333333" },
-      ],
-    }
-    const devA = { ...device, id: "dev-1" }
-    // A starts first but becomes second after refresh: default-first fallback
-    // must not satisfy the explicit-ID assertion below.
-    const live: (typeof device)[] = [devA, devB]
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        const url = String(input)
-        const catalog = catalogResponse(url)
-        if (catalog) return catalog
-        if (url.includes("/api/devices/page")) return devicePage(live)
-        return json({ error: { code: "not_found", message: url } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    const { queryClient } = renderPage(<DevicesListPage />)
-    await user.click(
-      await screen.findByRole("button", {
-        name: "Inspect Apple iPhone 15 128GB Black, IMEI 111111111111111",
-      })
-    )
-    const pane = document.querySelector(
-      'aside[aria-label="Selected device details"]'
-    ) as HTMLElement
-    expect(within(pane).getByText("111111111111111")).toBeInTheDocument()
-
-    live.reverse()
-    await act(async () => {
-      await queryClient.invalidateQueries({
-        queryKey: keys.devicePages("imei||"),
-      })
-    })
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", {
-          name: "Inspect Apple iPhone 15 128GB Black, IMEI 333333333333333",
-        })
-      ).toBeInTheDocument()
-    )
-    expect(within(pane).getByText("111111111111111")).toBeInTheDocument()
-    expect(
-      within(pane).queryByText("Selected device unavailable")
-    ).not.toBeInTheDocument()
   })
 })

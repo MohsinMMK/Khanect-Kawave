@@ -7,13 +7,14 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ThemeProvider } from "@/components/theme-provider"
 import { keys } from "@/lib/query-keys"
 import { sessionRuntime } from "@/lib/session-runtime"
+import type { AuthUser } from "@/lib/types"
 import type { RouterContext } from "@/routes/__root"
 import { onboardingSearch, Route as OnboardingRoute } from "@/routes/onboarding"
 
@@ -138,6 +139,7 @@ function installFetch(
   let sessionComplete = options?.sessionComplete ?? false
   let sessionGate: Promise<void> | null = null
   const scripted: Array<() => Response | Promise<Response>> = []
+  const profileScripted: Array<() => Response> = []
   const fetch = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const path = requestUrl(input)
     const method = init?.method ?? "GET"
@@ -152,7 +154,9 @@ function installFetch(
       return json(sessionPayload(sessionComplete))
     }
     if (method === "PATCH" && path.endsWith("/api/auth/profile"))
-      return json(sessionPayload(sessionComplete))
+      return (
+        profileScripted.shift()?.() ?? json(sessionPayload(sessionComplete))
+      )
     if (method === "GET") return json(current)
     if (path.endsWith("/complete") || method === "PUT") {
       const script = scripted.shift()
@@ -185,6 +189,9 @@ function installFetch(
     },
     failNext(respond: () => Response | Promise<Response>) {
       scripted.push(respond)
+    },
+    failNextProfile(respond: () => Response) {
+      profileScripted.push(respond)
     },
     /** Holds the next session read. The initial route guard can finish first. */
     holdNextSession() {
@@ -314,23 +321,20 @@ function renderPage() {
   render(<RouterProvider router={router} />)
 }
 
-describe("OnboardingWizard", () => {
-  it("keeps the step in the url when moving back", async () => {
-    installFetch()
-    const { router } = renderWizard("?step=2")
-    expect(
-      await screen.findByRole("heading", { name: "What you sell" })
-    ).toBeInTheDocument()
-    expect(screen.getByText("Step 2 of 5")).toBeInTheDocument()
-    expect(screen.getByRole("radio", { name: "Electronics" })).toBeChecked()
-    await userEvent.setup().click(screen.getByRole("button", { name: "Back" }))
-    expect(
-      await screen.findByRole("heading", { name: "Your shop" })
-    ).toBeInTheDocument()
-    expect(router.state.location.search).toEqual({ step: 1 })
-  })
+function commandOf(body: unknown) {
+  if (!body || typeof body !== "object" || !("idempotency_key" in body))
+    throw new Error("Expected an onboarding command.")
+  return body as {
+    idempotency_key: string
+    expected_version: number
+    settings: unknown
+  }
+}
 
-  it("normalises a missing step with replace, then pushes Continue and Back", async () => {
+const NAME_REFUSED = "Use a shorter name."
+
+describe("OnboardingWizard", () => {
+  it("keeps the step in the url, replacing a missing or unmet step and pushing Continue and Back", async () => {
     installFetch()
     const user = userEvent.setup()
     const { router, history } = renderWizard()
@@ -346,6 +350,8 @@ describe("OnboardingWizard", () => {
     expect(
       await screen.findByRole("heading", { name: "What you sell" })
     ).toBeInTheDocument()
+    expect(screen.getByText("Step 2 of 5")).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: "Electronics" })).toBeChecked()
     expect(router.state.location.search).toEqual({ step: 2 })
     expect(history.length).toBe(2)
 
@@ -369,48 +375,46 @@ describe("OnboardingWizard", () => {
     ).toBeInTheDocument()
     expect(router.state.location.search).toEqual({ step: 1 })
     expect(history.length).toBe(5)
-  })
+    cleanup()
 
-  it("replaces a deep link when step 2 is unmet", async () => {
-    installFetch({
-      shop_name: "Already named",
-      business_profile: "pending" as "electronics",
-    })
-    const { router, history } = renderWizard("?step=4")
-    expect(
-      await screen.findByRole("heading", { name: "What you sell" })
-    ).toBeInTheDocument()
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ step: 2 })
-    )
-    expect(history.length).toBe(1)
-  })
-
-  it("prefills the signup name and rejects a name over 120 bytes", async () => {
-    installFetch()
-    renderWizard()
-    const input = await screen.findByRole("textbox", { name: "Shop name" })
-    expect(input).toHaveValue("Al Noor")
-    fireEvent.change(input, { target: { value: "a".repeat(121) } })
-    expect(
-      await screen.findByText(
-        "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
+    // A deep link past an unmet step, or to Done before this visit
+    // completes, is replaced by the step that is due.
+    const deepLinks: [Partial<Settings> | undefined, string, number, string][] =
+      [
+        [
+          {
+            shop_name: "Already named",
+            business_profile: "pending" as "electronics",
+          },
+          "?step=4",
+          2,
+          "What you sell",
+        ],
+        [undefined, "?step=5", 4, "Invoice style"],
+      ]
+    for (const [settings, search, due, heading] of deepLinks) {
+      const api = installFetch(settings)
+      const deep = renderWizard(search)
+      expect(
+        await screen.findByRole("heading", { name: heading })
+      ).toBeInTheDocument()
+      await waitFor(() =>
+        expect(deep.router.state.location.search).toEqual({ step: due })
       )
-    ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
-    fireEvent.change(input, { target: { value: "   " } })
-    expect(
-      await screen.findByText("Shop name is required.")
-    ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      expect(deep.history.length).toBe(1)
+      expect(savedBodies(api.calls)).toEqual([])
+      cleanup()
+    }
   })
 
-  it("asks for your name and location, and saves your name before the shop", async () => {
+  it("asks for your name, saves it before the shop and rereads the session", async () => {
     authState.identity = {
       kind: "managed",
       email: "owner@example.test",
       display_name: null,
     }
+    // Signed in already, so rereading the session keeps the wizard as it is.
+    sessionRuntime.adopt(sessionPayload(false) as AuthUser, true)
     const api = installFetch()
     renderWizard()
     const user = userEvent.setup()
@@ -420,28 +424,17 @@ describe("OnboardingWizard", () => {
     await user.click(screen.getByRole("textbox", { name: "Your name" }))
     await user.tab()
     expect(screen.getByText("Enter your name.")).toBeInTheDocument()
-    expect(screen.getByLabelText("Location")).toHaveTextContent("Qatar")
-    expect(
-      screen.getByText("Only Qatar for now.", { exact: false })
-    ).toBeInTheDocument()
-    // The currency is read-only text set by the location, not a field.
-    expect(screen.getByText("Qatari Riyal (QAR)")).toBeInTheDocument()
-    expect(
-      screen.queryByRole("textbox", { name: "Currency" })
-    ).not.toBeInTheDocument()
+    // Location is a fact for now, not a choice.
+    expect(screen.getByText("Qatar · Qatari Riyal (QAR)")).toBeInTheDocument()
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
 
     await user.type(
       screen.getByRole("textbox", { name: "Your name" }),
       "Mariam Owner"
     )
-    // Qatar is the only location setup offers until other currencies come.
-    await user.click(screen.getByLabelText("Location"))
-    const qatar = await screen.findByRole("option", { name: "Qatar" })
-    expect(
-      screen.queryByRole("option", { name: "India" })
-    ).not.toBeInTheDocument()
-    await user.click(qatar)
-    expect(screen.getByText("Qatari Riyal (QAR)")).toBeInTheDocument()
+    const sessionReads = () =>
+      api.calls.filter((call) => call.path.includes("/api/auth/me")).length
+    const readsBefore = sessionReads()
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
       await screen.findByRole("heading", { name: "What you sell" })
@@ -453,40 +446,101 @@ describe("OnboardingWizard", () => {
     ])
     expect(saves[0].body).toEqual({ display_name: "Mariam Owner" })
     expect(settingsOf(saves[1].body)).toEqual({ shop_name: "Al Noor" })
+    // The shell shows the new name: the session is read again.
+    await waitFor(() => expect(sessionReads()).toBeGreaterThan(readsBefore))
   })
 
-  it("keeps a custom shop name instead of the signup name", async () => {
-    installFetch({ shop_name: "Already named" })
-    renderWizard()
-    expect(
-      await screen.findByRole("textbox", { name: "Shop name" })
-    ).toHaveValue("Already named")
-  })
-
-  it("skips contact details without saving them", async () => {
+  it("shows a refused name under Your name and never treats it as a shop conflict", async () => {
+    authState.identity = {
+      kind: "managed",
+      email: "owner@example.test",
+      display_name: null,
+    }
+    // Signed in already, so rereading the session keeps the wizard as it is.
+    sessionRuntime.adopt(sessionPayload(false) as AuthUser, true)
     const api = installFetch()
+    api.failNextProfile(() =>
+      json(
+        {
+          error: {
+            code: "validation_failed",
+            message: "Check the details.",
+            field_errors: { display_name: NAME_REFUSED },
+          },
+        },
+        400
+      )
+    )
+    api.failNextProfile(() =>
+      json({ error: { code: "version_conflict", message: "changed" } }, 409)
+    )
+    renderWizard()
+    const user = userEvent.setup()
+    await user.type(
+      await screen.findByRole("textbox", { name: "Your name" }),
+      "Mariam Owner"
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(await screen.findByText(NAME_REFUSED)).toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Your name" })).toHaveAttribute(
+      "aria-invalid",
+      "true"
+    )
+    expect(screen.queryByText("Could not save")).not.toBeInTheDocument()
+    const sent = () =>
+      savedBodies(api.calls).map((call) => `${call.method} ${call.path}`)
+    expect(sent()).toEqual(["PATCH /api/auth/profile"])
+
+    // A 409 from the profile is not the shop's saved-version conflict.
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(await screen.findByText("Could not save")).toBeInTheDocument()
+    expect(screen.queryByText("Saved details changed")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Reload latest" })
+    ).not.toBeInTheDocument()
+    expect(sent()).toEqual([
+      "PATCH /api/auth/profile",
+      "PATCH /api/auth/profile",
+    ])
+
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(
+      await screen.findByRole("heading", { name: "What you sell" })
+    ).toBeInTheDocument()
+    expect(sent()).toEqual([
+      "PATCH /api/auth/profile",
+      "PATCH /api/auth/profile",
+      "PATCH /api/auth/profile",
+      "PUT /api/business/onboarding",
+    ])
+    expect(commandOf(savedBodies(api.calls)[3]?.body)).toMatchObject({
+      expected_version: 3,
+      settings: { shop_name: "Al Noor" },
+    })
+  })
+
+  it("skips contact details without saving them, and skips a saved contact on its own", async () => {
+    const user = userEvent.setup()
+    const empty = installFetch()
     renderWizard("?step=3")
     expect(
       await screen.findByRole("heading", { name: "Contact details" })
     ).toBeInTheDocument()
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: "Skip for now" }))
+    await user.click(screen.getByRole("button", { name: "Skip for now" }))
     expect(
       await screen.findByRole("heading", { name: "Invoice style" })
     ).toBeInTheDocument()
-    expect(savedBodies(api.calls)).toEqual([])
-  })
+    expect(savedBodies(empty.calls)).toEqual([])
+    cleanup()
 
-  it("skips a saved contact automatically and still opens it with Back", async () => {
-    const api = installFetch({ business_phone: "555" })
+    const saved = installFetch({ business_phone: "555" })
     const { router } = renderWizard("?step=3")
     expect(
       await screen.findByRole("heading", { name: "Invoice style" })
     ).toBeInTheDocument()
-    expect(savedBodies(api.calls)).toEqual([])
+    expect(savedBodies(saved.calls)).toEqual([])
     expect(router.state.location.search).toEqual({ step: 4 })
-    await userEvent.setup().click(screen.getByRole("button", { name: "Back" }))
+    await user.click(screen.getByRole("button", { name: "Back" }))
     expect(
       await screen.findByRole("heading", { name: "Contact details" })
     ).toBeInTheDocument()
@@ -625,95 +679,11 @@ describe("OnboardingWizard", () => {
     })
   })
 
-  function commandOf(body: unknown) {
-    if (!body || typeof body !== "object" || !("idempotency_key" in body))
-      throw new Error("Expected an onboarding command.")
-    return body as {
-      idempotency_key: string
-      expected_version: number
-      settings: unknown
-    }
-  }
-
-  it("retries an empty 200 with the same command and keeps that command after a later rejection", async () => {
+  it("retries an unconfirmed save with the same command, and applies the recovered save to its step only", async () => {
     const api = installFetch()
+    // Saved, but the answer is empty, unreadable or not JSON; then a
+    // rejection; then the recovered save, which also carries other fields.
     api.failNext(() => new Response(null, { status: 200 }))
-    api.failNext(() =>
-      json({ error: { code: "validation_failed", message: "no" } }, 400)
-    )
-    const { router } = renderWizard("?step=2")
-    const user = userEvent.setup()
-    expect(
-      await screen.findByRole("heading", { name: "What you sell" })
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("radio", { name: "General retail" }))
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(
-      await screen.findByRole("button", { name: "Retry" })
-    ).toBeInTheDocument()
-    await waitFor(() => expect(savedBodies(api.calls)).toHaveLength(1))
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
-    expect(router.state.location.search).toEqual({ step: 2 })
-    await user.click(screen.getByRole("button", { name: "Retry" }))
-    await waitFor(() => expect(savedBodies(api.calls)).toHaveLength(2))
-    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled()
-    await user.click(screen.getByRole("button", { name: "Retry" }))
-    expect(
-      await screen.findByRole("heading", { name: "Contact details" })
-    ).toBeInTheDocument()
-    const puts = savedBodies(api.calls).filter((call) => call.method === "PUT")
-    expect(puts).toHaveLength(3)
-    expect(commandOf(puts[1]?.body)).toEqual(commandOf(puts[0]?.body))
-    expect(commandOf(puts[2]?.body)).toEqual(commandOf(puts[0]?.body))
-    expect(commandOf(puts[0]?.body).settings).toEqual({
-      business_profile: "general_retail",
-    })
-    await user.click(screen.getByRole("button", { name: "Back" }))
-    await user.click(screen.getByRole("button", { name: "Back" }))
-    expect(screen.getByRole("textbox", { name: "Shop name" })).toHaveValue(
-      "Al Noor"
-    )
-  })
-
-  it("applies a recovered profile save to the profile step only", async () => {
-    const api = installFetch()
-    api.failNext(() => new Response(null, { status: 200 }))
-    api.failNext(() =>
-      json({
-        business_id: "b1",
-        settings: {
-          ...configuration().settings,
-          shop_name: "Overwritten",
-          business_profile: "general_retail",
-          configuration_version: 4,
-        },
-      })
-    )
-    renderWizard("?step=2")
-    const user = userEvent.setup()
-    await user.click(
-      await screen.findByRole("radio", { name: "General retail" })
-    )
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(await screen.findByRole("button", { name: "Retry" }))
-    expect(
-      await screen.findByRole("heading", { name: "Contact details" })
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Back" }))
-    expect(screen.getByRole("radio", { name: "General retail" })).toBeChecked()
-    await user.click(screen.getByRole("button", { name: "Back" }))
-    expect(screen.getByRole("textbox", { name: "Shop name" })).toHaveValue(
-      "Al Noor"
-    )
-    const puts = savedBodies(api.calls)
-    expect(commandOf(puts[1]?.body).idempotency_key).toBe(
-      commandOf(puts[0]?.body).idempotency_key
-    )
-  })
-
-  it("retains the same command when the success body cannot be read", async () => {
-    const api = installFetch()
     api.failNext(
       () =>
         new Response(
@@ -732,23 +702,55 @@ describe("OnboardingWizard", () => {
           headers: { "Content-Type": "application/json" },
         })
     )
-    renderWizard()
+    api.failNext(() =>
+      json({ error: { code: "validation_failed", message: "no" } }, 400)
+    )
+    api.failNext(() =>
+      json({
+        business_id: "b1",
+        settings: {
+          ...configuration().settings,
+          shop_name: "Overwritten",
+          business_profile: "general_retail",
+          configuration_version: 4,
+        },
+      })
+    )
+    const { router } = renderWizard("?step=2")
     const user = userEvent.setup()
-    const shop = await screen.findByRole("textbox", { name: "Shop name" })
-    await user.clear(shop)
-    await user.type(shop, "Readable later")
+    await user.click(
+      await screen.findByRole("radio", { name: "General retail" })
+    )
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(await screen.findByRole("button", { name: "Retry" }))
-    await waitFor(() => expect(savedBodies(api.calls)).toHaveLength(2))
-    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled()
+    expect(
+      await screen.findByRole("button", { name: "Retry" })
+    ).toBeInTheDocument()
+    await waitFor(() => expect(savedBodies(api.calls)).toHaveLength(1))
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(router.state.location.search).toEqual({ step: 2 })
+    for (const sent of [2, 3, 4]) {
+      await user.click(screen.getByRole("button", { name: "Retry" }))
+      await waitFor(() => expect(savedBodies(api.calls)).toHaveLength(sent))
+      expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled()
+    }
     await user.click(screen.getByRole("button", { name: "Retry" }))
     expect(
-      await screen.findByRole("heading", { name: "What you sell" })
+      await screen.findByRole("heading", { name: "Contact details" })
     ).toBeInTheDocument()
     const puts = savedBodies(api.calls)
-    expect(puts).toHaveLength(3)
-    expect(commandOf(puts[1]?.body)).toEqual(commandOf(puts[0]?.body))
-    expect(commandOf(puts[2]?.body)).toEqual(commandOf(puts[0]?.body))
+    expect(puts).toHaveLength(5)
+    for (const put of puts)
+      expect(commandOf(put.body)).toEqual(commandOf(puts[0]?.body))
+    expect(commandOf(puts[0]?.body).settings).toEqual({
+      business_profile: "general_retail",
+    })
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(screen.getByRole("radio", { name: "General retail" })).toBeChecked()
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(screen.getByRole("textbox", { name: "Shop name" })).toHaveValue(
+      "Al Noor"
+    )
   })
 
   it("releases a definite validation failure so the corrected save uses a new key", async () => {
@@ -800,7 +802,7 @@ describe("OnboardingWizard", () => {
     )
   })
 
-  it("shows Done only after the auth client session refresh, and redirects a fresh completed visit", async () => {
+  it("shows Done only after the auth client session refresh, and sends a completed owner Home", async () => {
     const api = installFetch()
     const authClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -849,6 +851,15 @@ describe("OnboardingWizard", () => {
     expect(
       screen.queryByRole("heading", { name: "Done" })
     ).not.toBeInTheDocument()
+    cleanup()
+
+    // A fresh visit from a completed owner goes Home before Done.
+    installFetch(undefined, { sessionComplete: true })
+    renderWizard("", { guard: true, page: true })
+    expect(await screen.findByText("Home")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: "Done" })
+    ).not.toBeInTheDocument()
   })
 
   it("does not show Done for another business after this tab completed setup", async () => {
@@ -882,25 +893,6 @@ describe("OnboardingWizard", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("redirects a fresh visit from a completed owner before Done", async () => {
-    installFetch(undefined, { sessionComplete: true })
-    renderWizard("", { guard: true, page: true })
-    expect(await screen.findByText("Home")).toBeInTheDocument()
-    expect(
-      screen.queryByRole("heading", { name: "Done" })
-    ).not.toBeInTheDocument()
-  })
-
-  it("does not open Done from a deep link before this visit completes", async () => {
-    const api = installFetch()
-    const { router } = renderWizard("?step=5")
-    expect(
-      await screen.findByRole("heading", { name: "Invoice style" })
-    ).toBeInTheDocument()
-    expect(savedBodies(api.calls)).toEqual([])
-    expect(router.state.location.search).toEqual({ step: 4 })
-  })
-
   it("removes the workspace escape until setup is complete and keeps it for a legacy owner", async () => {
     installFetch()
     renderPage()
@@ -913,9 +905,8 @@ describe("OnboardingWizard", () => {
     expect(
       screen.queryByRole("link", { name: "Open workspace" })
     ).not.toBeInTheDocument()
-  })
+    cleanup()
 
-  it("keeps the existing installation notice for a legacy owner", async () => {
     authState.managed = false
     renderPage()
     expect(

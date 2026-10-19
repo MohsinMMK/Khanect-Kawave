@@ -1,3 +1,5 @@
+import type { Party } from "@/lib/types"
+
 /**
  * Links built from a customer's contact facts. Nothing here is fetched: the
  * app only opens or copies these addresses.
@@ -25,8 +27,9 @@ export function whatsAppHref(phone: string): string | undefined {
     : undefined
 }
 
+/** The mail app link; `#`, `?`, `&` and `%` in the address are escaped, so it stays whole. */
 export function mailtoHref(email: string): string {
-  return `mailto:${email.trim()}`
+  return `mailto:${email.trim().replace(/[#?&%]/g, encodeURIComponent)}`
 }
 
 /** Opens a new Gmail message to this address in the browser. */
@@ -99,4 +102,76 @@ export function mapLinkLabel(
       (provider === "Map" ? (host ?? "Map link") : `Open in ${provider}`),
     provider: provider === "Map" ? (host ?? "Map link") : provider,
   }
+}
+
+/** One saved mobile or email, named as the customer sheet names its row. */
+export type ContactChoice = {
+  label: string
+  value: string
+}
+
+type ContactLists = Pick<
+  Party,
+  | "phone"
+  | "email"
+  | "contact_name"
+  | "contact_phone"
+  | "contact_email"
+  | "extra_phones"
+  | "extra_emails"
+  | "contact_extra_phones"
+  | "contact_extra_emails"
+>
+
+function choices(
+  noun: string,
+  main: string | null | undefined,
+  extras: readonly string[] | undefined,
+  contactName: string | null | undefined,
+  contactMain: string | null | undefined,
+  contactExtras: readonly string[] | undefined
+): ContactChoice[] {
+  const contact = contactName?.trim() || "Contact person"
+  const listed: ContactChoice[] = [
+    ...[main, ...(extras ?? [])].map((value, index) => ({
+      label: index === 0 ? noun : `${noun} ${index + 1}`,
+      value: value?.trim() ?? "",
+    })),
+    ...[contactMain, ...(contactExtras ?? [])].map((value, index) => ({
+      label: index === 0 ? contact : `${contact} · ${noun} ${index + 1}`,
+      value: value?.trim() ?? "",
+    })),
+  ]
+  // The same number saved twice is one choice.
+  const seen = new Set<string>()
+  return listed.filter((choice) => {
+    const key = choice.value.toLocaleLowerCase()
+    if (!key || seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+/** Every saved mobile: the customer's, then their contact person's. */
+export function partyPhoneChoices(party: ContactLists): ContactChoice[] {
+  return choices(
+    "Mobile",
+    party.phone,
+    party.extra_phones,
+    party.contact_name,
+    party.contact_phone,
+    party.contact_extra_phones
+  )
+}
+
+/** Every saved email: the customer's, then their contact person's. */
+export function partyEmailChoices(party: ContactLists): ContactChoice[] {
+  return choices(
+    "Email",
+    party.email,
+    party.extra_emails,
+    party.contact_name,
+    party.contact_email,
+    party.contact_extra_emails
+  )
 }

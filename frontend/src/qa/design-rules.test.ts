@@ -86,12 +86,6 @@ const EXCEPTIONS: readonly { file: string; utility: string; reason: string }[] =
       reason:
         "Video frame and aiming frame match the receipt-code chip radius.",
     },
-    {
-      file: "features/devices/devices-workspace.tsx",
-      utility: "ps-12",
-      reason:
-        "Phone rows indent detail lines past the sm IconTile plus gap-3 (3rem).",
-    },
   ]
 
 const SOURCE_ROOT = path.resolve(

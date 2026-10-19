@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vite-plus/test"
 
@@ -7,7 +7,7 @@ import { ProductEditSheet } from "./product-edit-sheet"
 
 afterEach(() => vi.unstubAllGlobals())
 
-it("updates product by brand_id without competing legacy brand text", async () => {
+it("updates product by brand_id without legacy brand text and keeps a linked brand when editing a model", async () => {
   const patches: Record<string, unknown>[] = []
   vi.stubGlobal(
     "fetch",
@@ -69,10 +69,9 @@ it("updates product by brand_id without competing legacy brand text", async () =
   await waitFor(() => expect(patches).toHaveLength(1))
   expect(patches[0]).toHaveProperty("brand_id", "brand-apple")
   expect(patches[0]).not.toHaveProperty("brand")
-})
 
-it("keeps a linked brand when editing a model", async () => {
-  const patches: Record<string, unknown>[] = []
+  cleanup()
+  const modelPatches: Record<string, unknown>[] = []
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -89,13 +88,12 @@ it("keeps a linked brand when editing a model", async () => {
         )
       if (init?.method === "PATCH") {
         const body = JSON.parse(init.body as string) as Record<string, unknown>
-        patches.push(body)
+        modelPatches.push(body)
         return new Response(JSON.stringify({ ...body, id: "p1" }))
       }
       return new Response(null, { status: 404 })
     })
   )
-  const user = userEvent.setup()
   render(
     <QueryClientProvider
       client={
@@ -128,7 +126,7 @@ it("keeps a linked brand when editing a model", async () => {
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
   await user.type(screen.getByRole("textbox", { name: "Name" }), " model")
   await user.click(screen.getByRole("button", { name: "Save changes" }))
-  await waitFor(() => expect(patches).toHaveLength(1))
-  expect(patches[0]).not.toHaveProperty("brand_id")
-  expect(patches[0]).not.toHaveProperty("brand")
+  await waitFor(() => expect(modelPatches).toHaveLength(1))
+  expect(modelPatches[0]).not.toHaveProperty("brand_id")
+  expect(modelPatches[0]).not.toHaveProperty("brand")
 })

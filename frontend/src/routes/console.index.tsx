@@ -1,5 +1,30 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
 import { ConsoleHome } from "@/features/console/console-home"
+import {
+  validateConsoleSearch,
+  type ConsoleSearch,
+} from "@/features/console/console-register"
+import { useBatchedSearchPatch } from "@/lib/route-search"
 
-export const Route = createFileRoute("/console/")({ component: ConsoleHome })
+/**
+ * `/console`: the shops register. Defaults stay out of the URL; `shop`
+ * opens that shop's record sheet over the list.
+ */
+export const Route = createFileRoute("/console/")({
+  validateSearch: validateConsoleSearch,
+  component: ConsoleHomeRoute,
+})
+
+function ConsoleHomeRoute() {
+  const search = Route.useSearch()
+  const navigate = useNavigate({ from: Route.fullPath })
+  const writeSearch = useBatchedSearchPatch<ConsoleSearch>(
+    (patch) =>
+      void navigate({
+        search: (previous) => ({ ...previous, ...patch }),
+        replace: true,
+      })
+  )
+  return <ConsoleHome search={search} onSearchChange={writeSearch} />
+}

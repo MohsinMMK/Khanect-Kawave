@@ -1,6 +1,7 @@
 import { StepSheetCloseContext } from "@/hooks/use-step-sheet-close"
 import { TaskActionBarContainedContext } from "@/components/task-action-bar-context"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { useFitLabels } from "@/hooks/use-fit-labels"
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
@@ -48,21 +49,39 @@ type FormSheetProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
-  description?: string
+  description?: ReactNode
+  /**
+   * A record header shaped like a register page header: a 56px band (64px
+   * on phones) with the picture (`titleLeading`), the title at the page
+   * title's size and any short description after it, then `headerRow` in a
+   * 44px band below.
+   */
+  headerLayout?: "default" | "record"
+  /** A picture or avatar shown before the title. */
+  titleLeading?: ReactNode
+  /** The record header's second band (one-tap actions and their + picker). */
+  headerRow?: ReactNode
   children: ReactNode
   bodyClassName?: string
   footerClassName?: string
-  footerDensity?: "default" | "compact"
+  /** `band` matches the record header band's height (with `headerLayout="record"`). */
+  footerDensity?: "default" | "compact" | "band"
   footerPresentation?: "divided" | "seamless"
   /** Footer content, or a render function receiving the dirty-aware close. */
   footer: ReactNode | ((requestClose: () => void) => ReactNode)
   showMobileClose?: boolean
   mobileClosePlacement?: "footer" | "header"
+  /** Small controls placed in the header beside the close button. */
+  headerActions?: ReactNode
   hideMobileHeader?: boolean
   dirty?: boolean
   pending?: boolean
   onDiscard?: () => void
-  size?: "md" | "lg" | "xl" | "half" | "profile"
+  /** Runs once the close has finished animating, to clear what the task showed. */
+  onCloseComplete?: () => void
+  size?: "md" | "lg" | "xl" | "half" | "profile" | "full"
+  /** Phone drawer height; defaults from size, presentation and sizing. */
+  mobileDrawerSize?: "short" | "tall"
   motion?: "default" | "layered"
   presentation?: "default" | "sale"
   contentSizing?: "fill" | "content"
@@ -75,6 +94,8 @@ type FormSheetProps = {
   form?: {
     id?: string
     onSubmit: (event: FormEvent<HTMLFormElement>) => void
+    /** The form shows its own field messages instead of the browser's. */
+    noValidate?: boolean
   }
 }
 
@@ -84,6 +105,9 @@ export function FormSheet({
   onOpenChange,
   title,
   description,
+  headerLayout = "default",
+  titleLeading,
+  headerRow,
   children,
   footer,
   bodyClassName,
@@ -92,11 +116,14 @@ export function FormSheet({
   footerPresentation,
   showMobileClose = true,
   mobileClosePlacement = "footer",
+  headerActions,
   hideMobileHeader = false,
   dirty = false,
   pending = false,
   onDiscard,
+  onCloseComplete,
   size = "md",
+  mobileDrawerSize,
   motion = "default",
   presentation = "default",
   contentSizing = "fill",
@@ -124,7 +151,9 @@ export function FormSheet({
   if (open && heldIsMobile === null) setHeldIsMobile(viewportIsMobile)
   const isMobile = heldIsMobile ?? viewportIsMobile
   const releasePresentation = (nextOpen: boolean) => {
-    if (!nextOpen && !keepMounted) setHeldIsMobile(null)
+    if (nextOpen) return
+    if (!keepMounted) setHeldIsMobile(null)
+    onCloseComplete?.()
   }
   // Base UI skips its starting phase when a dialog first mounts already open.
   // Layered editors mount on demand, so give the desktop root a closed frame
@@ -158,6 +187,10 @@ export function FormSheet({
     : undefined
   const titleId = useId()
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  // The header row's chips drop their labels only when they would not fit.
+  const [headerRowElement, setHeaderRowElement] =
+    useState<HTMLDivElement | null>(null)
+  useFitLabels(headerRowElement)
   const [priorSheetFocus, setPriorSheetFocus] = useState<HTMLElement | null>(
     null
   )
@@ -210,23 +243,70 @@ export function FormSheet({
   const Description = isMobile ? DrawerDescription : SheetDescription
   const Footer = isMobile ? DrawerFooter : SheetFooter
 
+  const record = headerLayout === "record"
   const body = (
     <>
       <Header
+        data-layout={record ? "record" : undefined}
         className={
           isMobile && hideMobileHeader
             ? "sr-only"
             : cn(
-                "relative shrink-0 border-b border-border px-4 py-6 text-start sm:px-6",
-                (!isMobile || mobileClosePlacement === "header") && "pe-16"
+                "relative shrink-0 border-b border-border px-4 text-start sm:px-6",
+                // The record band centres its row on the sheet's close button.
+                // On a side sheet it is 55px under the sheet's 1px border, so
+                // its hairline lines up with the page header's (both 8px in).
+                record
+                  ? "h-16 flex-row items-center gap-3 py-0 md:h-13.75"
+                  : "py-6",
+                (!isMobile || mobileClosePlacement === "header") &&
+                  (headerActions ? "pe-36" : "pe-16")
               )
         }
       >
-        <Title id={titleId} dir="auto" tabIndex={-1} className="outline-none">
-          {title}
-        </Title>
-        {description ? (
-          <Description dir="auto">{description}</Description>
+        {record ? (
+          <>
+            {titleLeading}
+            <Title
+              id={titleId}
+              dir="auto"
+              tabIndex={-1}
+              className="min-w-0 truncate font-heading text-xl font-medium tracking-tight outline-none md:text-lg"
+            >
+              {title}
+            </Title>
+            {description ? (
+              <Description dir="auto" className="shrink-0">
+                {description}
+              </Description>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <Title
+              id={titleId}
+              dir="auto"
+              tabIndex={-1}
+              className="outline-none"
+            >
+              {title}
+            </Title>
+            {description ? (
+              <Description dir="auto">{description}</Description>
+            ) : null}
+          </>
+        )}
+        {headerActions ? (
+          <div
+            data-slot="form-sheet-header-actions"
+            className={cn(
+              "absolute flex items-center gap-1",
+              record ? "top-1/2 -translate-y-1/2" : "top-4",
+              isMobile ? "end-16" : "end-14"
+            )}
+          >
+            {headerActions}
+          </div>
         ) : null}
         {isMobile &&
         showMobileClose &&
@@ -236,7 +316,11 @@ export function FormSheet({
             type="button"
             variant="secondary"
             size="icon"
-            className="absolute end-4 top-4"
+            className={cn(
+              "absolute end-4",
+              // Centred without a transform, so the press nudge stays 1px.
+              record ? "inset-y-0 my-auto" : "top-4"
+            )}
             aria-label="Close"
             disabled={pending}
             onClick={requestClose}
@@ -245,6 +329,15 @@ export function FormSheet({
           </Button>
         ) : null}
       </Header>
+      {headerRow && !(isMobile && hideMobileHeader) ? (
+        <div
+          ref={setHeaderRowElement}
+          data-slot="form-sheet-header-row"
+          className="flex min-h-11 min-w-0 shrink-0 items-center gap-1 border-b border-border px-4 max-md:pt-4 max-md:pb-2 sm:px-6"
+        >
+          {headerRow}
+        </div>
+      ) : null}
       <div
         data-slot="form-sheet-body"
         className={cn(
@@ -275,7 +368,9 @@ export function FormSheet({
             footerClassName ??
               (footerDensity === "compact"
                 ? "px-4 py-3 safe-area-footer-compact"
-                : "px-4 pt-6 safe-area-footer-roomy sm:px-6")
+                : footerDensity === "band"
+                  ? "safe-area-footer-band justify-center px-4 py-0 sm:px-6 md:min-h-13.75 md:pb-0"
+                  : "px-4 pt-6 safe-area-footer-roomy sm:px-6")
           )}
         >
           {typeof footer === "function" ? footer(requestClose) : footer}
@@ -335,6 +430,7 @@ export function FormSheet({
         <form
           id={form.id}
           className="flex h-full min-h-0 flex-col"
+          noValidate={form.noValidate}
           onSubmit={form.onSubmit}
         >
           {body}
@@ -368,11 +464,13 @@ export function FormSheet({
             keepMounted={keepMounted}
             finalFocus={finalFocus}
             size={
-              presentation === "sale" ||
+              mobileDrawerSize ??
+              (presentation === "sale" ||
               size === "xl" ||
+              size === "full" ||
               contentSizing === "content"
                 ? "tall"
-                : "short"
+                : "short")
             }
             fill={contentSizing === "fill"}
             // A content-sized task fits its contents up to the tall cap.
@@ -401,6 +499,7 @@ export function FormSheet({
             side={side}
             finalFocus={finalFocus}
             showCloseButton={!pending && !stepFooter}
+            closePlacement={record ? "band" : "default"}
             size={size}
             className={cn(desktopContentSizing === "fill" && "h-full")}
           >

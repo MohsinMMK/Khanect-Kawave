@@ -30,6 +30,7 @@ export function ReadinessSection({
       aria-labelledby="readiness-heading"
     >
       <SectionHeader
+        section="readiness"
         id="readiness-heading"
         title={t("settings.section.readiness")}
         description={t("settings.readiness.description")}

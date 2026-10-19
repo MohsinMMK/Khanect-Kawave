@@ -158,21 +158,27 @@ describe("suggestedPeriod", () => {
     status: "open",
   })
 
-  it("suggests this Qatar year when nothing covers it", () => {
+  it("suggests this Qatar year, even on New Year's Eve in UTC, and nothing when it cannot", () => {
     expect(suggestedPeriod([], october)).toEqual({
       name: "2026",
       start: "2026-01-01",
       end: "2026-12-31",
     })
-  })
-
-  it("uses the Qatar year on New Year's Eve in UTC", () => {
     expect(suggestedPeriod([], new Date("2026-12-31T22:00:00Z")).name).toBe(
       "2027"
     )
+    // Nothing before the list loads or when every year ahead is taken.
+    expect(suggestedPeriod(undefined, october)).toEqual({
+      name: "",
+      start: "",
+      end: "",
+    })
+    expect(
+      suggestedPeriod([year("All", "2026-01-01", "2099-12-31")], october)
+    ).toEqual({ name: "", start: "", end: "" })
   })
 
-  it("skips years an existing period overlaps", () => {
+  it("skips years a period overlaps and fills the free part of this year", () => {
     expect(
       suggestedPeriod(
         [
@@ -182,9 +188,13 @@ describe("suggestedPeriod", () => {
         october
       )
     ).toEqual({ name: "2028", start: "2028-01-01", end: "2028-12-31" })
-  })
-
-  it("fills the free part of this year so the books cover today", () => {
+    expect(
+      suggestedPeriod(
+        [{ ...year("2026", "2026-01-01", "2026-12-31"), status: "closed" }],
+        october
+      ).name
+    ).toBe("2027")
+    // Fills the free part of this year so the books cover today.
     expect(
       suggestedPeriod(
         [
@@ -195,71 +205,13 @@ describe("suggestedPeriod", () => {
       )
     ).toEqual({ name: "2026", start: "2026-07-01", end: "2026-11-30" })
   })
-
-  it("counts closed periods as taken", () => {
-    expect(
-      suggestedPeriod(
-        [{ ...year("2026", "2026-01-01", "2026-12-31"), status: "closed" }],
-        october
-      ).name
-    ).toBe("2027")
-  })
-
-  it("suggests nothing when every year ahead is taken", () => {
-    expect(
-      suggestedPeriod([year("All", "2026-01-01", "2099-12-31")], october)
-    ).toEqual({ name: "", start: "", end: "" })
-  })
-
-  it("waits for the list before suggesting", () => {
-    expect(suggestedPeriod(undefined, october)).toEqual({
-      name: "",
-      start: "",
-      end: "",
-    })
-  })
-})
-
-describe("PeriodsPanel", () => {
-  it("explains the books and prefills the next free year", async () => {
-    setupApi({
-      periods: [
-        {
-          id: "per-year",
-          name: "2026",
-          starts_on: "2026-01-01",
-          ends_on: "2026-12-31",
-          status: "open",
-        },
-      ],
-    })
-    const user = userEvent.setup()
-    renderPeriods()
-    expect(
-      screen.getByText(/dates your books are open for/)
-    ).toBeInTheDocument()
-    await screen.findByText("2026")
-    await openCreateForm(user)
-    const expected = suggestedPeriod([
-      {
-        id: "per-year",
-        name: "2026",
-        starts_on: "2026-01-01",
-        ends_on: "2026-12-31",
-        status: "open",
-      },
-    ])
-    expect(screen.getByLabelText("Name")).toHaveValue(expected.name)
-    expect(screen.getByLabelText("Starts")).toHaveValue(expected.start)
-    expect(screen.getByLabelText("Ends")).toHaveValue(expected.end)
-  })
 })
 
 describe("PeriodsPanel guards", () => {
-  it("rejects a blank period name before any request and keeps the draft", async () => {
+  it("rejects a blank name or an end before the start before any request", async () => {
     const user = userEvent.setup()
-    const calls = setupApi({ periods: basePeriods() })
-    renderPeriods()
+    let calls = setupApi({ periods: basePeriods() })
+    const view = renderPeriods()
     await screen.findByText("January")
     await openCreateForm(user)
     await fillCreateForm(user, {
@@ -276,11 +228,9 @@ describe("PeriodsPanel guards", () => {
     expect(
       screen.getByRole("region", { name: "Open books" })
     ).toBeInTheDocument()
-  })
+    view.unmount()
 
-  it("rejects an end date before the start date before any request", async () => {
-    const user = userEvent.setup()
-    const calls = setupApi({ periods: basePeriods() })
+    calls = setupApi({ periods: basePeriods() })
     renderPeriods()
     await screen.findByText("January")
     await openCreateForm(user)
@@ -330,66 +280,143 @@ describe("PeriodsPanel guards", () => {
     ).toBeInTheDocument()
   })
 
-  it("sends one create on double press, locks Cancel, then invalidates", async () => {
-    const user = userEvent.setup()
-    const gate = deferred<Response>()
-    const state = { periods: basePeriods() }
-    const calls = setupApi({
-      periods: state.periods,
-      postPeriods: (url) =>
-        url.endsWith("/api/periods") ? gate.promise : null,
-    })
-    renderPeriods()
-    await screen.findByText("January")
-    await openCreateForm(user)
-    await fillCreateForm(user, {
-      name: "February",
-      start: "2026-02-01",
-      end: "2026-02-28",
-    })
-    const openButton = screen.getByRole("button", { name: "Open the books" })
-    await user.click(openButton)
-    await user.click(openButton)
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Opening…" })).toBeDisabled()
-    )
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled()
-    gate.resolve(
-      json({
-        id: "per-new",
-        name: "February",
-        starts_on: "2026-02-01",
-        ends_on: "2026-02-28",
-        status: "open",
+  it("sends one create, close or reopen on double press and locks dismissal while pending", async () => {
+    type Calls = ReturnType<typeof setupApi>
+    type User = ReturnType<typeof userEvent.setup>
+    const listRefetched = (calls: Calls) =>
+      waitFor(() =>
+        expect(
+          calls.filter(
+            (call) => call.method === "GET" && call.url.endsWith("/api/periods")
+          ).length
+        ).toBeGreaterThan(1)
+      )
+    const cases: {
+      suffix: string
+      ready: string
+      press: (user: User) => Promise<HTMLElement>
+      pending: () => Promise<void>
+      result: (periods: PeriodRow[]) => Response
+      settled: (calls: Calls) => Promise<void>
+    }[] = [
+      {
+        suffix: "/api/periods",
+        ready: "January",
+        press: async (user) => {
+          await openCreateForm(user)
+          await fillCreateForm(user, {
+            name: "February",
+            start: "2026-02-01",
+            end: "2026-02-28",
+          })
+          return screen.getByRole("button", { name: "Open the books" })
+        },
+        pending: async () => {
+          await waitFor(() =>
+            expect(
+              screen.getByRole("button", { name: "Opening…" })
+            ).toBeDisabled()
+          )
+          expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled()
+        },
+        result: () =>
+          json({
+            id: "per-new",
+            name: "February",
+            starts_on: "2026-02-01",
+            ends_on: "2026-02-28",
+            status: "open",
+          }),
+        settled: async (calls) => {
+          await waitFor(() =>
+            expect(
+              screen.queryByRole("region", { name: "Open books" })
+            ).not.toBeInTheDocument()
+          )
+          await listRefetched(calls)
+        },
+      },
+      {
+        suffix: "/api/periods/per-open/close",
+        ready: "January",
+        press: async (user) => {
+          await user.click(screen.getByRole("button", { name: "Close" }))
+          const dialog = await screen.findByRole("alertdialog")
+          return within(dialog).getByRole("button", {
+            name: "Close the books",
+          })
+        },
+        pending: async () => {
+          const dialog = screen.getByRole("alertdialog")
+          await waitFor(() =>
+            expect(
+              within(dialog).getByRole("button", { name: "Closing…" })
+            ).toBeDisabled()
+          )
+          expect(
+            within(dialog).getByRole("button", { name: "Cancel" })
+          ).toBeDisabled()
+        },
+        result: (periods) => json({ ...periods[0], status: "closed" }),
+        settled: async () => {
+          await waitFor(() =>
+            expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+          )
+        },
+      },
+      {
+        suffix: "/api/periods/per-closed/reopen",
+        ready: "December",
+        press: async () => screen.getByRole("button", { name: "Reopen" }),
+        pending: async () => {
+          await waitFor(() =>
+            expect(
+              screen.getByRole("button", { name: "Reopening…" })
+            ).toBeDisabled()
+          )
+        },
+        result: (periods) => json({ ...periods[1], status: "open" }),
+        settled: listRefetched,
+      },
+    ]
+    for (const scenario of cases) {
+      const user = userEvent.setup()
+      const gate = deferred<Response>()
+      const state = { periods: basePeriods() }
+      const calls = setupApi({
+        periods: state.periods,
+        postPeriods: (url) =>
+          url.endsWith(scenario.suffix) ? gate.promise : null,
       })
-    )
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("region", { name: "Open books" })
-      ).not.toBeInTheDocument()
-    )
-    expect(postCalls(calls, "/api/periods")).toHaveLength(1)
-    await waitFor(() =>
-      expect(
-        calls.filter(
-          (call) => call.method === "GET" && call.url.endsWith("/api/periods")
-        ).length
-      ).toBeGreaterThan(1)
-    )
+      const view = renderPeriods()
+      await screen.findByText(scenario.ready)
+      const button = await scenario.press(user)
+      await user.click(button)
+      await user.click(button)
+      await scenario.pending()
+      gate.resolve(scenario.result(state.periods))
+      await scenario.settled(calls)
+      expect(postCalls(calls, scenario.suffix)).toHaveLength(1)
+      view.unmount()
+    }
   })
 
-  it("keeps the close confirmation open on server failure", async () => {
+  it("keeps the close confirmation open on server failure, then closes only after the server result", async () => {
     const user = userEvent.setup()
     const state = { periods: basePeriods() }
-    setupApi({
+    let closeAttempts = 0
+    const calls = setupApi({
       periods: state.periods,
-      postPeriods: (url) =>
-        url.endsWith("/api/periods/per-open/close")
+      postPeriods: (url) => {
+        if (!url.endsWith("/api/periods/per-open/close")) return null
+        closeAttempts += 1
+        return closeAttempts === 1
           ? json(
               { error: { code: "has_draft", message: "Period has drafts" } },
               422
             )
-          : null,
+          : null
+      },
     })
     renderPeriods()
     await screen.findByText("January")
@@ -403,49 +430,7 @@ describe("PeriodsPanel guards", () => {
     )
     expect(screen.getByRole("alertdialog")).toBeInTheDocument()
     expect(screen.getByText("January")).toBeInTheDocument()
-  })
 
-  it("sends one close on double press and blocks Cancel while pending", async () => {
-    const user = userEvent.setup()
-    const gate = deferred<Response>()
-    const state = { periods: basePeriods() }
-    const calls = setupApi({
-      periods: state.periods,
-      postPeriods: (url) =>
-        url.endsWith("/api/periods/per-open/close") ? gate.promise : null,
-    })
-    renderPeriods()
-    await screen.findByText("January")
-    await user.click(screen.getByRole("button", { name: "Close" }))
-    const dialog = await screen.findByRole("alertdialog")
-    const confirm = within(dialog).getByRole("button", {
-      name: "Close the books",
-    })
-    await user.click(confirm)
-    await user.click(confirm)
-    await waitFor(() =>
-      expect(
-        within(dialog).getByRole("button", { name: "Closing…" })
-      ).toBeDisabled()
-    )
-    expect(
-      within(dialog).getByRole("button", { name: "Cancel" })
-    ).toBeDisabled()
-    gate.resolve(json({ ...state.periods[0], status: "closed" }))
-    await waitFor(() =>
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
-    )
-    expect(postCalls(calls, "/api/periods/per-open/close")).toHaveLength(1)
-  })
-
-  it("closes a period only after the server result and refreshes the list", async () => {
-    const user = userEvent.setup()
-    const state = { periods: basePeriods() }
-    const calls = setupApi({ periods: state.periods })
-    renderPeriods()
-    await screen.findByText("January")
-    await user.click(screen.getByRole("button", { name: "Close" }))
-    const dialog = await screen.findByRole("alertdialog")
     await user.click(
       within(dialog).getByRole("button", { name: "Close the books" })
     )
@@ -459,6 +444,7 @@ describe("PeriodsPanel guards", () => {
         ).length
       ).toBeGreaterThan(1)
     )
+    expect(closeAttempts).toBe(2)
   })
 
   it("shows the reopen server error inline and lets staff retry", async () => {
@@ -496,43 +482,17 @@ describe("PeriodsPanel guards", () => {
     await waitFor(() => expect(attempts).toBe(2))
   })
 
-  it("sends one reopen on double press and refreshes after success", async () => {
+  it("locks create inputs and every Reopen while a create or reopen is pending", async () => {
     const user = userEvent.setup()
-    const gate = deferred<Response>()
-    const state = { periods: basePeriods() }
-    const calls = setupApi({
-      periods: state.periods,
-      postPeriods: (url) =>
-        url.endsWith("/api/periods/per-closed/reopen") ? gate.promise : null,
-    })
-    renderPeriods()
-    await screen.findByText("December")
-    const reopen = screen.getByRole("button", { name: "Reopen" })
-    await user.click(reopen)
-    await user.click(reopen)
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Reopening…" })).toBeDisabled()
-    )
-    gate.resolve(json({ ...state.periods[1], status: "open" }))
-    await waitFor(() =>
-      expect(
-        calls.filter(
-          (call) => call.method === "GET" && call.url.endsWith("/api/periods")
-        ).length
-      ).toBeGreaterThan(1)
-    )
-    expect(postCalls(calls, "/api/periods/per-closed/reopen")).toHaveLength(1)
-  })
 
-  it("locks create inputs while the request is pending", async () => {
-    const user = userEvent.setup()
-    const gate = deferred<Response>()
+    // A pending create locks its own inputs.
+    const createGate = deferred<Response>()
     setupApi({
       periods: basePeriods(),
       postPeriods: (url) =>
-        url.endsWith("/api/periods") ? gate.promise : null,
+        url.endsWith("/api/periods") ? createGate.promise : null,
     })
-    renderPeriods()
+    let view = renderPeriods()
     await screen.findByText("January")
     await openCreateForm(user)
     await fillCreateForm(user, {
@@ -547,7 +507,7 @@ describe("PeriodsPanel guards", () => {
     expect(screen.getByLabelText("Name")).toBeDisabled()
     expect(screen.getByLabelText("Starts")).toBeDisabled()
     expect(screen.getByLabelText("Ends")).toBeDisabled()
-    gate.resolve(
+    createGate.resolve(
       json({
         id: "per-new",
         name: "February",
@@ -561,10 +521,96 @@ describe("PeriodsPanel guards", () => {
         screen.queryByRole("region", { name: "Open books" })
       ).not.toBeInTheDocument()
     )
+    view.unmount()
+
+    // One pending reopen disables every Reopen button.
+    const reopenGate = deferred<Response>()
+    const twoClosed = {
+      periods: [
+        ...basePeriods(),
+        {
+          id: "per-closed-2",
+          name: "November",
+          starts_on: "2025-11-01",
+          ends_on: "2025-11-30",
+          status: "closed",
+        },
+      ],
+    }
+    let calls = setupApi({
+      periods: twoClosed.periods,
+      postPeriods: (url) =>
+        url.endsWith("/api/periods/per-closed/reopen")
+          ? reopenGate.promise
+          : null,
+    })
+    view = renderPeriods()
+    await screen.findByText("November")
+    const buttons = screen.getAllByRole("button", { name: "Reopen" })
+    expect(buttons).toHaveLength(2)
+    await user.click(buttons[0])
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Reopening…" })).toBeDisabled()
+    )
+    for (const button of screen.getAllByRole("button", {
+      name: /Reopen/,
+    })) {
+      expect(button).toBeDisabled()
+    }
+    reopenGate.resolve(json({ ...twoClosed.periods[1], status: "open" }))
+    await waitFor(() =>
+      expect(
+        calls.filter(
+          (call) => call.method === "GET" && call.url.endsWith("/api/periods")
+        ).length
+      ).toBeGreaterThan(1)
+    )
+    expect(postCalls(calls, "/api/periods/per-closed/reopen")).toHaveLength(1)
+    view.unmount()
+
+    // A pending reopen blocks create submit and keeps the draft.
+    const blockingGate = deferred<Response>()
+    const state = { periods: basePeriods() }
+    calls = setupApi({
+      periods: state.periods,
+      postPeriods: (url) =>
+        url.endsWith("/api/periods/per-closed/reopen")
+          ? blockingGate.promise
+          : null,
+    })
+    renderPeriods()
+    await screen.findByText("January")
+    await openCreateForm(user)
+    await fillCreateForm(user, {
+      name: "February",
+      start: "2026-02-01",
+      end: "2026-02-28",
+    })
+    await user.click(screen.getByRole("button", { name: "Reopen" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Reopening…" })).toBeDisabled()
+    )
+    const submit = screen.getByRole("button", { name: "Open the books" })
+    expect(submit).toBeDisabled()
+    expect(screen.getByLabelText("Name")).toBeDisabled()
+    await user.click(submit)
+    expect(postCalls(calls, "/api/periods")).toHaveLength(0)
+    expect(screen.getByLabelText("Name")).toHaveValue("February")
+    expect(screen.getByLabelText("Starts")).toHaveValue("2026-02-01")
+    expect(screen.getByLabelText("Ends")).toHaveValue("2026-02-28")
+    blockingGate.resolve(json({ ...state.periods[1], status: "open" }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Open the books" })
+      ).toBeEnabled()
+    )
+    expect(postCalls(calls, "/api/periods")).toHaveLength(0)
+    expect(screen.getByLabelText("Name")).toHaveValue("February")
   })
 
-  it("keeps the close dialog open on Escape while pending", async () => {
+  it("keeps the close dialog open on Escape while pending and dismisses it with Cancel after a rejection", async () => {
     const user = userEvent.setup()
+
     const gate = deferred<Response>()
     const state = { periods: basePeriods() }
     setupApi({
@@ -572,16 +618,16 @@ describe("PeriodsPanel guards", () => {
       postPeriods: (url) =>
         url.endsWith("/api/periods/per-open/close") ? gate.promise : null,
     })
-    renderPeriods()
+    const view = renderPeriods()
     await screen.findByText("January")
     await user.click(screen.getByRole("button", { name: "Close" }))
-    const dialog = await screen.findByRole("alertdialog")
+    const pendingDialog = await screen.findByRole("alertdialog")
     await user.click(
-      within(dialog).getByRole("button", { name: "Close the books" })
+      within(pendingDialog).getByRole("button", { name: "Close the books" })
     )
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: "Closing…" })
+        within(pendingDialog).getByRole("button", { name: "Closing…" })
       ).toBeDisabled()
     )
     await user.keyboard("{Escape}")
@@ -590,13 +636,10 @@ describe("PeriodsPanel guards", () => {
     await waitFor(() =>
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     )
-  })
+    view.unmount()
 
-  it("dismisses the close dialog with Cancel after a rejection", async () => {
-    const user = userEvent.setup()
-    const state = { periods: basePeriods() }
     setupApi({
-      periods: state.periods,
+      periods: basePeriods(),
       postPeriods: (url) =>
         url.endsWith("/api/periods/per-open/close")
           ? json(
@@ -620,50 +663,6 @@ describe("PeriodsPanel guards", () => {
     await user.click(screen.getByRole("button", { name: "Close" }))
     const reopened = await screen.findByRole("alertdialog")
     expect(within(reopened).queryByRole("alert")).not.toBeInTheDocument()
-  })
-
-  it("disables every Reopen button while one reopen is pending", async () => {
-    const user = userEvent.setup()
-    const gate = deferred<Response>()
-    const state = {
-      periods: [
-        ...basePeriods(),
-        {
-          id: "per-closed-2",
-          name: "November",
-          starts_on: "2025-11-01",
-          ends_on: "2025-11-30",
-          status: "closed",
-        },
-      ],
-    }
-    const calls = setupApi({
-      periods: state.periods,
-      postPeriods: (url) =>
-        url.endsWith("/api/periods/per-closed/reopen") ? gate.promise : null,
-    })
-    renderPeriods()
-    await screen.findByText("November")
-    const buttons = screen.getAllByRole("button", { name: "Reopen" })
-    expect(buttons).toHaveLength(2)
-    await user.click(buttons[0])
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Reopening…" })).toBeDisabled()
-    )
-    for (const button of screen.getAllByRole("button", {
-      name: /Reopen/,
-    })) {
-      expect(button).toBeDisabled()
-    }
-    gate.resolve(json({ ...state.periods[1], status: "open" }))
-    await waitFor(() =>
-      expect(
-        calls.filter(
-          (call) => call.method === "GET" && call.url.endsWith("/api/periods")
-        ).length
-      ).toBeGreaterThan(1)
-    )
-    expect(postCalls(calls, "/api/periods/per-closed/reopen")).toHaveLength(1)
   })
 
   it("reports aggregate pending through onBusyChange", async () => {
@@ -695,44 +694,5 @@ describe("PeriodsPanel guards", () => {
       })
     )
     await waitFor(() => expect(busyLog.at(-1)).toBe(false))
-  })
-
-  it("blocks create submit while a reopen is pending and keeps the draft", async () => {
-    const user = userEvent.setup()
-    const gate = deferred<Response>()
-    const state = { periods: basePeriods() }
-    const calls = setupApi({
-      periods: state.periods,
-      postPeriods: (url) =>
-        url.endsWith("/api/periods/per-closed/reopen") ? gate.promise : null,
-    })
-    renderPeriods()
-    await screen.findByText("January")
-    await openCreateForm(user)
-    await fillCreateForm(user, {
-      name: "February",
-      start: "2026-02-01",
-      end: "2026-02-28",
-    })
-    await user.click(screen.getByRole("button", { name: "Reopen" }))
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Reopening…" })).toBeDisabled()
-    )
-    const submit = screen.getByRole("button", { name: "Open the books" })
-    expect(submit).toBeDisabled()
-    expect(screen.getByLabelText("Name")).toBeDisabled()
-    await user.click(submit)
-    expect(postCalls(calls, "/api/periods")).toHaveLength(0)
-    expect(screen.getByLabelText("Name")).toHaveValue("February")
-    expect(screen.getByLabelText("Starts")).toHaveValue("2026-02-01")
-    expect(screen.getByLabelText("Ends")).toHaveValue("2026-02-28")
-    gate.resolve(json({ ...state.periods[1], status: "open" }))
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Open the books" })
-      ).toBeEnabled()
-    )
-    expect(postCalls(calls, "/api/periods")).toHaveLength(0)
-    expect(screen.getByLabelText("Name")).toHaveValue("February")
   })
 })

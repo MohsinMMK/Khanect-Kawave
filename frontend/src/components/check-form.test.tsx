@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test"
 import { CheckForm } from "./check-form"
 
 describe("CheckForm", () => {
-  it("shows validation errors and does not claim persistence", async () => {
+  it("shows validation errors, then accepts valid values without claiming persistence", async () => {
     const user = userEvent.setup()
     render(<CheckForm />)
 
@@ -16,12 +16,8 @@ describe("CheckForm", () => {
     expect(
       screen.getByText(/Nothing is written to the API or a database/i)
     ).toBeInTheDocument()
-  })
 
-  it("accepts valid local values without saving", async () => {
-    const user = userEvent.setup()
-    render(<CheckForm />)
-
+    // Valid local values are accepted without saving.
     await user.type(screen.getByLabelText("Item code"), "DEMO-1")
     await user.type(screen.getByLabelText("Name"), "Sample")
     await user.click(screen.getByRole("button", { name: "Validate locally" }))

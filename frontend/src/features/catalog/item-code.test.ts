@@ -28,7 +28,7 @@ describe("suggestItemCode", () => {
     ).toBe("IP16-BLU")
   })
 
-  it("keeps the brand for accessories named without options", () => {
+  it("keeps the brand for accessories, stays scannable on the standard label and ignores letters outside A–Z", () => {
     expect(
       suggestItemCode({
         brand: "Anker",
@@ -36,9 +36,7 @@ describe("suggestItemCode", () => {
         name: "1 m White",
       })
     ).toBe("ANK-USCC-1MW")
-  })
 
-  it("stays scannable on the standard label", () => {
     const code = suggestItemCode({
       brand: "Xiaomi",
       product: "Redmi Note 13 Pro Plus 5G",
@@ -50,9 +48,7 @@ describe("suggestItemCode", () => {
     expect(code.length).toBeLessThanOrEqual(15)
     expect(code).toMatch(/^[A-Z0-9-]+$/)
     expect(fitsStandardLabel(code)).toBe(true)
-  })
 
-  it("ignores letters outside A–Z", () => {
     expect(
       suggestItemCode({ brand: "سامسونج", product: "Galaxy A55", color: "" })
     ).toBe("GAA55")

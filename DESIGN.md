@@ -170,6 +170,13 @@ spacing:
   drawer-height-full: 100dvh
   dialog-width-default: 28rem
   dialog-width-lg: 32rem
+  header-band: 56px
+  view-band: 44px
+  register-row: 44px
+  record-row: 44px
+  record-label-column: 7rem
+  record-sections-gap: 20px
+  profile-details-column: 32rem
 components:
   page:
     backgroundColor: "{colors.background}"
@@ -500,6 +507,61 @@ The system is the **shadcn Base UI / Luma preset** (preset `b6le17DwPa`: Luma st
 
 The tokens above are the normative values. `frontend/src/index.css` and the installed components in `frontend/src/components/ui/` implement them; change a token and its runtime value together. Screen-by-screen contracts (shell, navigation dock, each workspace) live in [Workspace directions](docs/workspaces.md) and must follow this file. [Policies](docs/policies.md) and [API](docs/api.md) govern business truth and permissions.
 
+## The standard page: Customers
+
+**The Customers page is the reference implementation for every page in the app** (owner direction, 18 Oct 2026). Its register (`frontend/src/features/parties/customers-page.tsx`), its record sheet (`customer-side-sheet.tsx`) and its add flow (`customer-add-form.tsx`) define how headers, tables, sheets, drawers, sizing, buttons and styling look and behave. Invoices, quotes, warranties, catalog, purchases, suppliers, devices, stock and money pages follow the same pattern. Where any older sentence in this file or in [Workspace directions](docs/workspaces.md) describes something different, this section wins and the older text is the defect. When in doubt, open the Customers page and copy what it does, through the shared pieces named below; never copy its markup into a feature.
+
+### Register page
+
+Every page that lists records is built the same way, top to bottom.
+
+1. **Title band** ({spacing.header-band}): `WorkspaceToolbar` with `viewRow` and `titleIcon` (the workspace's sidebar icon) → title → **⋯ More** (a ghost icon button right after the title, `moreLabel` "More customer actions", holding the page's secondary actions: New sale, Import, Export, groups or settings for this register) → at the end, **one primary action**, `primaryAction` "Add customer" with `shortLabel` "Add" (or "New invoice" / "New"). Nothing else sits in the title band.
+2. **View band** ({spacing.view-band}): `RegisterViewTabs` (the views as tabs with icons: List, Board where records move through stages, Archived or Closed, then + View to add or remove views; the chosen tabs are kept per browser through `useRegisterTabs`) → at the end, the **search** field (`search` with `shortPlaceholder` "Search", debounced 250ms into the URL) → **Filters** (an icon popover of `Field` + `AppSelect` rows whose clear choice reads "Any type"; applied filters become removable chips under the header) → **Display** (`RegisterDisplayMenu`: sort by and visible columns; no columns on Board). Phones fold this into the compact two-row header automatically.
+3. **Content**: one `<section className="flex min-w-0 flex-col gap-4 pt-4">`, so every view starts 16px under the view band's rule. View, search, filters, sort and the open record all live in the URL.
+4. **List view**: `QueryGate` around `RecordsTable` with `density="register"` ({spacing.register-row} rows), `dividers={false}`, `columnFit`, `pinFirstColumn` (the name column stays put while the rest scrolls), `columnMenu` (sort, move, hide; hiding shows an undo toast "Email hidden." with "Show again"), stored hidden columns and order (`useStoredHiddenColumns`, `useStoredColumnOrder`), `onRowClick` + `selectedRowId` opening the record sheet, a `footer` total ("Total: 24 accounts"), then `LoadMoreRecords`.
+5. **Cells**: the first column is the record's picture (`Avatar`, or `IconTile` for things) and its name as a link button that truncates; status is a `StatusDot` (a dot and a word, never a Badge chip, in registers); free text is `TextCell`, contacts are `ContactListCell` (first value then "+N"), money is `MoneyText` in a `numeric` column. Every column except the name and the one deciding fact is `hideOnMobile`.
+6. **Board view** (where records have stages): columns of `RecordPanel` cards on the same 44px heading step; dragging changes the stage.
+7. **Empty states** sit where the table sits: `kind="no-results"` with Clear filters when filters hid everything; `kind="nothing-yet"` with a short explanation and no repeated primary action.
+
+### Record sheet (profile)
+
+Opening any record from a register opens **its profile sheet over the register** — the register stays underneath and closing returns to it. The record id is in the URL (`?customer=…`), so Back, refresh and links reopen it. This replaces separate record pages and `ReadOnlyDetailDrawer` for customers, suppliers, catalog items, devices, warranty claims and the like; a document (invoice, quote, purchase) opens its document side panel the same way. Old customer and supplier profile links (`/parties/<id>`, saved sidebar entries) redirect to the register with the sheet open; a device keeps its full page as a deep link ("Open profile page" in More).
+
+- **Shell**: `FormSheet` with `headerLayout="record"`, `size="profile"` ({spacing.sheet-width-profile}, {spacing.sheet-width-profile-wide} from 1024px) or `size="full"` when the person chose Full page, `contentSizing="fill"`, `mobileDrawerSize="tall"` ({spacing.drawer-height-tall}), `mobileClosePlacement="header"` and `footer={null}`.
+- **Header band** ({spacing.header-band}, 55px on desktop to meet the rule): `titleLeading` is the record's picture (`Avatar`, photo or `IconTile`), then the name as the title (18px on desktop, 20px on phones, truncating), `description` for a state such as "Archived". At the end, `headerActions`: the **Layout** menu (`SheetLayoutMenu` + `useSheetLayout(storageKey)`: Drawer or Full page, desktop only) and **More** (`SheetMoreMenu`: Pin to sidebar, then Archive or Restore through an `AlertDialog` for the owner, destructive items last), then the close X.
+- **Action row** (`headerRow`, 44px): `RecordActionChips` — the record's one-tap next steps as `view-chip` buttons or links with an icon and a short label (Sale, Invoice, Quote, Call, WhatsApp, Email), then + Action to pick which show (kept per browser). An action the record cannot take is left out, not disabled. When the labels do not fit, the chips keep only their icons.
+- **Body**: `Tabs` with `TabsList variant="bar"` (icon over label on phones, underline), sections such as Details, Notes, Documents, Balance, Account; `TabsContent className="mt-2"`. A red `Badge variant="dot"` on a tab means something there needs attention.
+- **Details**: `RecordSections` of `RecordSection`s, each a small `SectionTitle` and a list of `RecordRow`s: icon and label in a {spacing.record-label-column} column, then the value and its row actions (copy, call, open map) on one {spacing.record-row} line; stacked on narrow sheets. Missing values read `NotAdded` ("Not added"). People who may edit click a value to change it in place (Button `inline-edit-start`); Save or Enter keeps it, Cancel or Escape puts it back, errors show under the field. Key figures are small `RecordPanel variant="muted"` metrics.
+- **Full page**: `RecordProfileColumns` puts Details in a {spacing.profile-details-column} column with a rule after it and the remaining tabs beside it.
+- **Related records** (a customer's invoice) open in their own side panel over the sheet; closing comes back to the profile.
+- **Closing** keeps the shown record until the slide-out ends (hold the last id in state), so content never changes on its way out.
+
+### Add flow
+
+The primary Add opens **the same sheet** in add mode, so adding feels like an empty profile.
+
+- `FormSheet` with the record header (an icon `Avatar` in place of the picture, title "Add customer"), `size="profile"`, `contentSizing="fill"`, `mobileDrawerSize="tall"`, `mobileClosePlacement="header"` and `footerDensity="band"`.
+- If the record has kinds that change its fields (Person or Company, Device or Accessory), the first step is `ChoiceTiles`: one intro line ("Who are you adding? You can change this later.") and two large tiles. The footer appears once a kind is chosen.
+- Then `RecordSections` of `RecordFieldSection`s with `RecordFieldRow`s — the same icon-label rows as the profile, with the field in place of the value. Ask only what is needed to create the record (name, the one or two ways to reach or identify it); everything else is added in the profile afterwards.
+- One submit in the band footer: "Save customer" ("Saving…" while pending). Errors show only after the first submit. A typed name, mobile or email that matches an existing record is offered first, with a checkbox to confirm a different one.
+- On success, seed the record's query, refresh the register, put the new id in the URL and show the toast "Customer saved." — the add sheet turns into the new record's profile without closing.
+- Closing with typed values asks to discard them.
+
+### Sizes at a glance
+
+| Surface | Desktop and tablet | Phone |
+| --- | --- | --- |
+| Register header | 56px title band, 44px view band, 32px controls | compact two rows |
+| Register row | 44px (`density="register"`) | 44px, fewer columns |
+| Record or add sheet | `profile` Sheet; `full` for Full page | `tall` Drawer, X in the header |
+| Record sheet header | 55px band + 44px action row | 64px band + 44px action row |
+| Detail row | 44px, 7rem label column | label stacked over value |
+| Task sheet (New sale, purchase, stock) | `md` / `lg` / `xl` as listed under Overlay sizes | `short` or `tall` Drawer |
+
+### Shared pieces
+
+Use these instead of rebuilding any part of the pattern: `WorkspaceToolbar`, `RegisterViewTabs`, `RegisterItemPicker`, `RegisterDisplayMenu`, `useRegisterTabs`, `useStoredHiddenColumns`, `useStoredColumnOrder`, `RecordsTable`, `LoadMoreRecords`, `TextCell`, `ContactListCell`, `StatusDot` (`components/register-cells.tsx`), `FormSheet`, `RecordSections`, `RecordSection`, `RecordRow`, `NotAdded`, `RecordFieldSection`, `RecordFieldRow`, `RecordProfileColumns` (`components/record-profile.tsx`), `RecordActionChips`, `ActionChipLabel`, `ACTION_CHIP_CLASS`, `ACTION_PICKER_WORDS`, `SheetLayoutMenu`, `useSheetLayout`, `SheetMoreMenu`, `ChoiceTiles` (`components/record-sheet-parts.tsx`). A page that needs something these do not cover gets a new shared piece in `components/`, not feature markup.
+
 ## Colors
 
 The palette is the preset's, with one grey darkened for contrast: neutral surfaces and ink with a single cyan accent. The `colors` tokens list every theme variable the app uses, in light and dark (`dark-` prefix); `pnpm run design:lint` fails if any of them drifts from `index.css`.
@@ -529,36 +591,36 @@ Weights are **400 and 500 only**, as in the preset. No `font-semibold` or `font-
 
 ## Layout
 
-A 4px grid ({spacing.unit}). Feature layout picks from five steps: {spacing.xs} (`gap-1`), {spacing.sm} (`gap-2`), {spacing.md} (`gap-3`), {spacing.lg} (`gap-4`) and {spacing.xl} (`gap-6`); {spacing.2xl} is reserved for the Empty state. Other Tailwind steps (`0.5`, `1.5`, `2.5`, `5`, `7` and above) belong inside primitives, which own their internal spacing; feature code does not use them, except `mt-0.5` to align an icon optically with the first line of text. Major page sections are separated by {spacing.section}; cards pad by {spacing.card-padding}.
+A 4px grid ({spacing.unit}). Feature layout picks from five steps: {spacing.xs} (`gap-1`), {spacing.sm} (`gap-2`), {spacing.md} (`gap-3`), {spacing.lg} (`gap-4`) and {spacing.xl} (`gap-6`); {spacing.2xl} is reserved for the Empty state. Other Tailwind steps (`0.5`, `1.5`, `2.5`, `5`, `7` and above) belong inside primitives and shared compositions in `components/` (the record profile's {spacing.record-sections-gap} between sections, the 2px between action chips, the full page's 32px column gap), which own their internal spacing; feature code does not use them, except `mt-0.5` to align an icon optically with the first line of text. Major page sections are separated by {spacing.section}; cards pad by {spacing.card-padding}.
 
 **Controls** are {spacing.control-height} tall from 768px and {spacing.control-height-touch} below it: buttons, inputs, selects, input groups, toggles and horizontal tabs. This touch height is the project's one deliberate change to preset sizing, made for counter use with fingers. Keep the preset's `sm` ({spacing.control-height-sm}), `xs` ({spacing.control-height-xs}) and `lg` ({spacing.control-height-lg}) sizes for inline and emphasized controls.
 
-**Shell**: a {spacing.sidebar-width} two-column sidebar, a {spacing.sidebar-rail-width} icon rail of sections beside the selected section's panel; the panel hides to leave the rail, and the sidebar moves to the right under RTL; on phones a floating dock replaces it per section. Rail icons and panel rows share one row step: 40px rows with 16px icons on a 44px pitch from the tablet breakpoint (44px rows on a 48px pitch on phones), the panel title level with the rail's toggle and each panel row level with a rail icon; group headings and empty hints take one row. From the tablet breakpoint the page sits in a frame (`Sidebar variant="frame"`): an 8px gutter in the sidebar colour on the top, end and bottom with 12px (`rounded-xl`) corners and no border line (the gutter alone draws the edge), drawn as a fixed overlay so the page keeps the window scroll and content scrolls under it; the sidebar content starts on the same 8px gutter so its rows stay level with the page bands. Phones stay full-bleed. Details are in [Workspace directions](docs/workspaces.md#shell-and-navigation).
+**Shell**: a {spacing.sidebar-width} two-column sidebar, a {spacing.sidebar-rail-width} icon rail of sections beside the selected section's panel; the panel hides to leave the rail, and the sidebar moves to the right under RTL; on phones a floating dock replaces it per section. Rail icons and panel rows share one row step: 44px rows with 16px icons on a 48px pitch at every width, the panel title level with the rail's toggle and each panel row level with a rail icon; group headings and empty hints take one row. From the tablet breakpoint the page sits in a frame (`Sidebar variant="frame"`): an 8px gutter in the sidebar colour on the top, end and bottom with 12px (`rounded-xl`) corners and no border line (the gutter alone draws the edge), drawn as a fixed overlay so the page keeps the window scroll and content scrolls under it; the sidebar content starts on the same 8px gutter so its rows stay level with the page bands. Phones stay full-bleed. Details are in [Workspace directions](docs/workspaces.md#shell-and-navigation).
 
 **Page families.** Every screen is one of five. This is a shared reading order, not one layout for every task.
 
 | Family | Reading order | Typical surfaces |
 | --- | --- | --- |
-| Browse/register | Page title and primary action → search and filters → result count or state → records → selected detail when applicable | Sales, Purchases, Catalog, Devices, Customers, Suppliers, Stock counts |
+| Browse/register | Icon, title, More and Add → view tabs, search, Filters, Display → records (List or Board) → total and Load more → record sheet on click | Customers (reference), Invoices, Quotes, Warranties, Sales, Purchases, Catalog, Devices, Suppliers, Stock counts |
 | Guided task | Task title and Close → prerequisite and current step → fields → review → one explicit post/save action → result with one next action | New sale, purchases, purchase orders, receiving, returns, stock corrections and transfers, each in a `FormSheet` over its register |
-| Record detail | Identity and Back → status and key facts → related records or timeline → role-allowed actions | Invoices, purchase orders, devices, warranty claims |
+| Record profile | A sheet over its register: picture and name → one-tap action chips → section tabs (Details first) → rows edited in place | Customers (reference), suppliers, catalog items, devices, warranty claims; documents open their side panel the same way |
 | Document editor | Title, Back and save status → customer → lines → terms and notes beside a live paper preview → one primary action; posting happens in a reviewed sheet | Invoice and quote drafts |
 | Reports and settings | Workspace title → section or report choice → scoped controls → applied result or form → contextual action | Reports, Accounting, Settings |
 
 - One level-one `WorkspaceTitle` per page, through `WorkspaceHeader` (sticky on phones). Lead with the record or task name; status, date and count follow at lower weight.
-- **One page header** for every workspace except Settings: the shared `WorkspaceToolbar` (owner decision, 13 Oct 2026), modelled on Catalog. On desktop and tablet one row: title, view switch (`Tabs` `toolbar` variant), search, Filters, More and the primary action. On phones and in narrow panes two rows: the sidebar trigger or Back link, title, a search button, More and the primary action, then the view switch and Filters. A register with many views (Invoices) uses the `viewRow` variant instead (owner direction, 18 Oct 2026): from the tablet breakpoint the header keeps the title (with the workspace's navigation icon before it and More right after it) and the primary action, and the view tabs take their own row with search, Filters and view options at its end, with a full-width rule under the header and another under the view row. Both rules take the sidebar colour in light mode, so they meet the page frame's gutter in one tone, and the border token in dark mode, which already sits on the gutter's tone. Every view below keeps 16px clear of the view row's rule, so board columns, cards and group headings never touch it. Both bands follow the sidebar's row step (a 56px title band level with the rail toggle, a 44px view band with 32px controls, view tabs included, level with the first rail icon), the title is 18px, and register rows below continue on the 44px step (Table `density="register"`, register-row group headings, board column headings); phones keep the two-row layout with the view options after Filters. Applied filters are removable chips under the header. Pages pass their content into its slots and never restyle it; the slots, families and migration steps are in [Workspace directions](docs/workspaces.md#page-header-workspacetoolbar).
+- **One page header** for every workspace except Settings: the shared `WorkspaceToolbar` (owner decision, 13 Oct 2026). **Every register uses the Customers header** (`viewRow` with `titleIcon`, More beside the title, Add at the end, then the view band of view tabs, search, Filters and Display), described in [The standard page](#the-standard-page-customers). Pages without views (reports, editors, Home) use the one-line layout with only the slots they need. On phones and in narrow panes the header folds to two rows: the sidebar trigger or Back link, title, More, a search button and the primary action's short label, then the view tabs, Filters and Display. Both rules under the bands take the sidebar colour in light mode and the border token in dark mode, and every view keeps 16px clear of the last rule. Applied filters are removable chips under the header. Pages pass their content into its slots and never restyle it; slot details are in [Workspace directions](docs/workspaces.md#page-header-workspacetoolbar).
 - One direct primary action per page, in its header or the phone dock. Secondary actions go in a contextual menu or beside the content they affect. Never repeat the primary action in the filter row or empty state.
 - Browse toolbars: search first, then direct filters (status, type, date) behind the header's Filters, then view or export controls. Applied scope stays visible as chips. On phones, search opens over the header title and the view switch and Filters share one compact row.
 - Empty, loading, error, permission and no-match states occupy the same region as the records, so header and navigation stay put. An empty table hides its header row.
 - Choose columns from the container's width (`@container`), not the viewport; narrow panes stack instead of clipping. Grid children get `min-w-0`. Tables scroll inside their own container; the page never scrolls sideways at 360px. Inside a `FormSheet`, query its body (`@container/form-sheet`), not the page frame.
 
-**Create and edit surfaces.** Pick the surface by what the task needs (owner decision, 17 Oct 2026). New sale is the reference.
+**Create and edit surfaces.** Pick the surface by what the task needs (owner decision, 17 Oct 2026; record add and profile updated 18 Oct 2026). Adding a record (customer, supplier, item, device) follows the Customers [add flow](#add-flow). Every new task (a sale, purchase, payment, return, stock count or correction) is **one sheet with no steps and no review step** (owner decision): its date reads "Today" and can be changed where the flow allows an earlier date (`PostingDateRows`), and the total and its consequence sit in the footer band beside the one posting button. `StepFlow` remains only for onboarding and the Accounting journal and opening balances pages.
 
-1. **Page**, only when a panel cannot hold the task: a document editor with a live paper preview (New invoice, New quote), a record profile (the Catalog item profile), or a workspace with no register, where the task is the page (Trade-in, Accounting journal and opening balances).
-2. **`FormSheet`** for every other create or edit task, opened from the register's header action or the phone dock: a side Sheet from 768px, a bottom Drawer below it. The register stays underneath, so closing returns staff to where they were. It keeps the dirty-dismiss, pending and unknown-outcome guards; a draft that must survive closing stays mounted (`keepMounted`) or lives above the sheet.
+1. **Page**, only when a panel cannot hold the task: a document editor with a live paper preview (New invoice, New quote), or a workspace with no register, where the task is the page (Trade-in, Accounting journal and opening balances). Record profiles are sheets, not pages.
+2. **`FormSheet`** for every other create or edit task (adding a record uses the record-header add sheet; tasks such as New sale, a purchase or a stock count use the task sheet), opened from the register's header action or the phone dock: a side Sheet from 768px, a bottom Drawer below it. The register stays underneath, so closing returns staff to where they were. It keeps the dirty-dismiss, pending and unknown-outcome guards; a draft that must survive closing stays mounted (`keepMounted`) or lives above the sheet.
 3. **`Dialog`** for a bounded decision with one or two fields and no steps, such as Start stock count.
 4. **`AlertDialog`** for a destructive or irreversible confirmation.
-5. **`ReadOnlyDetailDrawer`** for a record's detail below 1280px; from 1280px it shows in the adjacent pane.
+5. **Record sheet** for a record's profile at every width (see [Record sheet](#record-sheet-profile)); `ReadOnlyDetailDrawer` remains only for small read-only history rows (a stock movement) until they move to a record sheet.
 
 ## Elevation & Depth
 
@@ -617,10 +679,11 @@ Shared Base UI / shadcn primitives live in `frontend/src/components/ui/` and mat
 | | `lg` | {spacing.sheet-width-lg} | Fields plus choosing from an existing list (allocations, lines to return, a device picker) |
 | | `xl` | {spacing.sheet-width-xl}, {spacing.sheet-width-xl-wide} from 1024px | Building lines: adding items, scanning, quantities and costs |
 | | `half` | the larger of {spacing.sheet-width-half} and {spacing.sheet-width-lg} | Reading a document preview |
-| | `profile` | {spacing.sheet-width-profile}, {spacing.sheet-width-profile-wide} from 1024px | A record profile (Catalog item) |
+| | `profile` | {spacing.sheet-width-profile}, {spacing.sheet-width-profile-wide} from 1024px | Every record profile and record add sheet (customer, supplier, catalog item, device, warranty claim) |
+| | `full` | the viewport minus the sheet inset | A record profile the person switched to Full page |
 | Drawer, below 768px | `short` | {spacing.drawer-height-short} | The default form drawer; compact read-only detail |
 | | `medium` | {spacing.drawer-height-medium} | Standard read-only detail |
-| | `tall` | {spacing.drawer-height-tall} | `xl` and sale tasks, the Catalog profile, expanded detail, content-height reviews (as a cap) |
+| | `tall` | {spacing.drawer-height-tall} | Every record profile and add sheet (close X in the header), `xl` and sale tasks, expanded detail, content-height reviews (as a cap) |
 | | `full` | {spacing.drawer-height-full} minus 1rem | The camera scanner |
 | Dialog | `default` | {spacing.dialog-width-default} | Decisions and short forms |
 | | `lg` | {spacing.dialog-width-lg} | A picker, share link or camera preview |
@@ -632,15 +695,15 @@ A Drawer with `fill` fills its cap; without it the Drawer sizes to its content u
 | Component | Project variant or prop | Why |
 | --- | --- | --- |
 | Button | `max-md` touch height on `default`, `lg`, `icon` sizes; primary hover mix | 44px phone targets; legible hover |
-| Button | `header-action`, `header-status`, `text-link`, `menu-row`, `field-help`, `password-toggle`, `summary-card`, `quick-action`, `receipt-code`, `field`, `filter-chip`, `inline-edit`, `quiet`, `column-sort`, `label-from-md` | Repeated header, inline, menu, register-filter and receipt controls; `menu-row` marks the open page through `aria-current`; `field` is a collapsed search with the InputGroup fill; `filter-chip` removes an applied filter; `inline-edit` is a side-panel value the owner clicks to edit; `quiet` is a secondary register control (+ View, Filters, Display) with a faint outline and muted text; `column-sort` (variant and size) is a table heading that sorts its column, keeping the heading's own type and colour; size `label-from-md` is an icon button on phones that shows its label from the tablet breakpoint; size `quick-action` stacks an icon over a short label in a record's one-tap action row |
-| Badge | `success`, `warning`, `count` | Semantic status colors; `count` is the applied-filter bubble on a control |
+| Button | `header-action`, `header-status`, `text-link`, `menu-row`, `field-help`, `password-toggle`, `summary-card`, `receipt-code`, `field`, `filter-chip`, `inline-edit-start`, `quiet`, `column-sort`, `fit-label`, `view-chip`, `avatar-trigger`, `avatar` | Repeated header, inline, menu, register-filter and receipt controls; `menu-row` marks the open page through `aria-current`; `field` is a collapsed search with the InputGroup fill; `filter-chip` removes an applied filter; `inline-edit-start` (variant and size) is a record sheet value, aligned to the start of its row, that people who may edit click to change; `quiet` is a secondary register control (+ View, Filters, Display) with a faint outline and muted text; `column-sort` (variant and size) is a table heading that sorts its column, keeping the heading's own type and colour; size `fit-label` (32px) is a register view row's Filters or Display, which drops to its icon only when the row's labels do not fit; `view-chip` (variant and size, 32px) is a register view tab and a record sheet's one-tap action chip; `avatar-trigger` is a record picture that opens its photo menu, at size `avatar` (32px, matching Avatar `default`) |
+| Badge | `success`, `warning`, `count`, `dot` | Semantic status colors; `count` is the applied-filter bubble on a control; `dot` marks a tab that needs attention |
 | Alert | `warning`; `layout` (stacked, inline action) | Attention without failure |
 | Empty | `nothing-yet`, `no-results`, `read-only` | The three empty states |
 | Field | `density`, `layout="responsive-two-column"` and `layout="rows"` on `FieldGroup`/`FieldSet` | Repeated form densities; `rows` stacks Settings rows with spacing under one hairline that closes the group heading (owner decisions, 12 and 13 Oct 2026) |
 | Table | `density` (`register`: 44px rows with small muted headings on the sidebar's row step from the tablet breakpoint; headings never take the row hover fill), header `variant`, `numeric`, `columnWidth`, `hideBelowWide`, `hideOnMobile`, `printHidden`, tree props, `scrollHint` | Registers, catalog tree, amounts, print |
-| Tabs | `narrow`, `scroll-filter`, `status-filter`, `toolbar` (sliding `TabsIndicator`), `views` (plain tabs with no container and a soft sliding pill highlight, `rounded-full` like every tab; `TabsTriggerRemove` adds a hover remove mark); `TabsContent motion="fade"` | Register status filters; page view switch with motion; register views that people add and remove |
+| Tabs | `narrow`, `scroll-filter`, `status-filter`, `toolbar` (sliding `TabsIndicator`), `bar` (a record sheet's section tabs: underline, icon over label on phones), `views` (plain tabs with no container and a soft sliding pill highlight, `rounded-full` like every tab; `TabsTriggerRemove` adds a hover remove mark); `TabsContent motion="fade"` | Register status filters; page view switch with motion; register views that people add and remove |
 | Dialog | `command`; `size` (`default`, `lg`) | Search & actions palette; the named dialog widths |
-| Sheet, Drawer, Popover | `variant`, `printHidden`, `showSwipeHandle`, `motion`; `size` on Sheet (`md`, `lg`, `xl`, `half`, `profile`) and Drawer (`short`, `medium`, `tall`, `full`); Drawer `fill`; `keepMounted` on Sheet and Drawer | Overlay geometries, the named overlay sizes, drafts that survive closing, and print |
+| Sheet, Drawer, Popover | `variant`, `printHidden`, `showSwipeHandle`, `motion`; `size` on Sheet (`md`, `lg`, `xl`, `half`, `profile`, `full`) and Drawer (`short`, `medium`, `tall`, `full`); Drawer `fill`; `keepMounted` on Sheet and Drawer | Overlay geometries, the named overlay sizes, drafts that survive closing, and print |
 | Item, Label, Collapsible, Select, Avatar, Switch, NativeSelect, ToggleGroup, Calendar, Combobox, Command | the named `variant`/`size`/`spacing` props in their files | Line-item, register-row and picker compositions |
 | `RecordPanel` (project primitive) | `variant`, `size`, `tone`, `padding` (`column`: a board column with no top padding, so its 44px heading sits on the row step), `spacing`, `scroll`, `interactive` (`true`, `card`, `tile`, `selectable`, `dropTarget` for a board column during a card drag), `divided` | Flat fact groups without Card anatomy |
 | `HelpPopper` (project primitive) | — | Inline field help |
@@ -653,6 +716,7 @@ Adding to this table needs the owner's approval. `SectionTitle`, `AmountFigure` 
 
 ## Do's and Don'ts
 
+- **Do** start every page from the Customers page: same header, register, record sheet and add flow, built from the shared pieces listed in [The standard page](#the-standard-page-customers).
 - **Do** classify the screen by page family, then reach for the stock component before anything else.
 - **Do** use the primary color for exactly one action per screen.
 - **Do** use only the 400 and 500 weights, the five layout spacing steps and the radius the component already has.
@@ -678,7 +742,7 @@ Owner decisions of 9 October 2026; they apply to every new or changed screen.
 5. **Progressive disclosure.** Rare fields live behind one collapsed "More details" `Collapsible`, auto-expanded when they hold a value or an error.
 6. **No modal on modal.** Create inside pickers (Combobox create row) instead of stacking overlays; Settings edits simple values inline, in rows.
 7. **Plain words.** No technical copy ("Server truth", "provisional", IDs, enum names). Use the names in [Words we use](#words-we-use). `frontend/src/qa/plain-copy.test.ts` guards visible copy.
-8. **Same save model everywhere.** Toggles and appearance apply instantly; text and money fields use an explicit Save scoped to their form. In Settings that is one save bar per page (owner decision, 12 Oct 2026), pinned to the bottom of the settings column only while something changed: “N unsaved changes · Discard · Save”, with errors at their rows; it replaces per-card Save. Posting is always explicit, reviewed and never autosaved.
+8. **Same save model everywhere.** Toggles and appearance apply instantly; text and money fields use an explicit Save scoped to their form. In Settings that is one save bar per page (owner decision, 12 Oct 2026), pinned to the bottom of the settings column only while something changed: “N unsaved changes · Discard · Save”, with errors at their rows; it replaces per-card Save. Posting stays explicit — one labelled button, with the total and its consequence shown beside it — and is never autosaved.
 9. **Every state designed.** Empty (`nothing-yet`, `no-results`, `read-only`), loading (skeleton in the final layout), error (what happened + one recovery), pending (locked controls), success (receipt + next action).
 10. **Role-shaped surfaces.** Hide what a role cannot use; where an action is visible but unavailable, the disabled item says why.
 

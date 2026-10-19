@@ -32,26 +32,20 @@ function visible(
 }
 
 describe("settingsSectionVisible", () => {
-  it("keeps every section for an owner, including when capabilities are omitted", () => {
+  it("keeps every section for an owner and hides warranty only when its capability is off", () => {
     expect(visible("owner")).toEqual(ALL)
     expect(visible("owner", [])).toEqual(ALL)
-  })
-
-  it("hides warranty only when that retail capability is off", () => {
     expect(visible("owner", undefined, false)).not.toContain("warranty")
     expect(visible("owner", undefined, true)).toContain("warranty")
   })
 
-  it("gives cashiers only the sections they can use", () => {
+  it("gives cashiers and accountants only the sections their role or capabilities allow", () => {
     expect(visible("cashier", [])).toEqual([
       "profile",
       "appearance",
       "devices",
       "system",
     ])
-  })
-
-  it("gives accountants locations, invoices and warranty, not shop policy or team", () => {
     expect(visible("accountant", [])).toEqual([
       "profile",
       "appearance",
@@ -62,15 +56,8 @@ describe("settingsSectionVisible", () => {
       "system",
     ])
     expect(visible("accountant", [], false)).not.toContain("warranty")
-  })
 
-  it("shows Profile to every role", () => {
-    for (const role of ["owner", "accountant", "cashier"] as const) {
-      expect(visible(role, [])).toContain("profile")
-    }
-  })
-
-  it("shows team for member_manage and shop policy for business_configure", () => {
+    // member_manage opens Team; business_configure opens shop policy.
     expect(visible("cashier", ["member_manage"])).toContain("team")
     expect(visible("cashier", ["member_manage"])).not.toContain("shop")
     expect(visible("cashier", ["business_configure"])).not.toContain("warranty")

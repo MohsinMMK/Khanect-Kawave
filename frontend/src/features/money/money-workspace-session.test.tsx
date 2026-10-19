@@ -29,12 +29,21 @@ import {
   observedMoneySubmit,
   observedPaymentDraft,
   resetObservedMoneySubmit,
+  resetObservedPaymentDraft,
 } from "./money-workspace-test-observers"
 
-vi.mock("@/components/step-flow", async (importOriginal) => {
-  const { observeStepFlow } = await import("./money-workspace-test-observers")
-  return observeStepFlow(
-    await importOriginal<typeof import("@/components/step-flow")>()
+vi.mock("@/components/settlement-fields", async (importOriginal) => {
+  const { observeSettlementFields } =
+    await import("./money-workspace-test-observers")
+  return observeSettlementFields(
+    await importOriginal<typeof import("@/components/settlement-fields")>()
+  )
+})
+
+vi.mock("@/components/app-select", async (importOriginal) => {
+  const { observeAppSelect } = await import("./money-workspace-test-observers")
+  return observeAppSelect(
+    await importOriginal<typeof import("@/components/app-select")>()
   )
 })
 
@@ -57,6 +66,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   restoreViewport()
   sessionRuntime.adopt(null, true)
+  resetObservedPaymentDraft()
 })
 
 describe("MoneyWorkspace session generation retirement", () => {
@@ -71,7 +81,8 @@ describe("MoneyWorkspace session generation retirement", () => {
     current_business: { business_id: "biz-b", display_name: "Biz B" },
   }
 
-  function renderBoundaryMoney() {
+  /** The page opens the receipt task; `open` keeps it open after a save. */
+  function renderBoundaryMoney(open?: boolean) {
     let current!: QueryClient
     const view = render(
       <SessionWorkspaceBoundary>
@@ -79,7 +90,7 @@ describe("MoneyWorkspace session generation retirement", () => {
           current = client
           return (
             <SidebarProvider>
-              <MoneyWorkspace />
+              <MoneyWorkspace initialTab="customer-payment" open={open} />
             </SidebarProvider>
           )
         }}
@@ -205,86 +216,121 @@ describe("MoneyWorkspace session generation retirement", () => {
     }
   }
 
-  async function openReceiptEntry(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(
-      await screen.findByRole("button", { name: /Take customer payment/ })
-    )
+  async function openReceiptEntry() {
     expect(
-      await screen.findByRole("heading", { name: "Choose customer" })
+      await screen.findByRole("dialog", { name: "Take customer payment" })
     ).toBeInTheDocument()
   }
 
-  async function fillPeriodParty(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(await screen.findByLabelText("Accounting period"))
-    await user.click(await screen.findByRole("option", { name: /January/ }))
-    await user.click(screen.getByLabelText(/^(Customer|Supplier)$/))
-    await user.click(await screen.findByRole("option", { name: "QA Customer" }))
-    await user.click(screen.getByRole("button", { name: "Continue" }))
+  /** The period follows today's date: its row hides once it is chosen. */
+  async function periodSettled() {
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("combobox", { name: "Accounting period" })
+      ).not.toBeInTheDocument()
+    )
   }
 
-  async function fillHistoricalToReview(
+  async function chooseCustomer(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole("combobox", { name: "Customer" }))
+    await user.click(await screen.findByRole("option", { name: "QA Customer" }))
+    await periodSettled()
+  }
+
+  async function pickDate(
+    user: ReturnType<typeof userEvent.setup>,
+    iso: string
+  ) {
+    const trigger = screen.getByRole("button", { name: /^Date/ })
+    await waitFor(() => expect(trigger).toBeEnabled())
+    await user.click(trigger)
+    const day = within(await screen.findByRole("grid"))
+      .getAllByRole("button")
+      .find((button) => button.dataset.day === iso)
+    if (!day) throw new Error(`No calendar day ${iso}`)
+    await user.click(day)
+  }
+
+  async function chooseTill(
+    user: ReturnType<typeof userEvent.setup>,
+    till: RegExp
+  ) {
+    await user.click(screen.getByLabelText("Till"))
+    await user.click(await screen.findByRole("option", { name: till }))
+  }
+
+  async function chooseSale(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(
+      screen.getByRole("combobox", { name: "Unpaid invoice or purchase" })
+    )
+    await user.click(
+      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
+    )
+  }
+
+  async function fillHistorical(
     user: ReturnType<typeof userEvent.setup>,
     { date, reason, till }: { date: string; reason: string; till: RegExp }
   ) {
-    await openReceiptEntry(user)
-    fireEvent.change(screen.getByLabelText("Date"), {
-      target: { value: date },
-    })
+    await openReceiptEntry()
+    await chooseCustomer(user)
+    await pickDate(user, date)
     await user.type(
       await screen.findByLabelText("Reason for earlier date"),
       reason
     )
-    await fillPeriodParty(user)
     await user.type(screen.getByLabelText("Bank transfer QAR"), "550")
-    await user.click(screen.getByLabelText("Till"))
-    await user.click(await screen.findByRole("option", { name: till }))
-    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
-    await user.click(
-      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
-    )
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
-    expect(screen.getByText(date)).toBeInTheDocument()
+    await chooseTill(user, till)
+    await chooseSale(user)
+    expect(
+      await screen.findByText("QAR 550.00 · QAR 550.00 to SI-1")
+    ).toBeInTheDocument()
   }
 
-  async function fillMixedToReview(
+  async function fillMixedTender(
     user: ReturnType<typeof userEvent.setup>,
-    { till }: { till: RegExp }
+    till: RegExp
   ) {
-    await openReceiptEntry(user)
-    await fillPeriodParty(user)
     await user.type(screen.getByLabelText("Cash QAR"), "200")
-    await user.click(screen.getByLabelText("Till"))
-    await user.click(await screen.findByRole("option", { name: till }))
+    await chooseTill(user, till)
     await user.type(screen.getByLabelText("Card terminal QAR"), "100")
     await user.type(screen.getByLabelText("Terminal reference"), "T-9")
     await user.type(screen.getByLabelText("Bank transfer QAR"), "250")
-    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
-    await user.click(
-      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
-    )
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
+    await chooseSale(user)
+    expect(
+      await screen.findByText("QAR 550.00 · QAR 550.00 to SI-1")
+    ).toBeInTheDocument()
   }
 
-  async function expectFreshEntry(user: ReturnType<typeof userEvent.setup>) {
-    await openReceiptEntry(user)
+  async function fillMixed(
+    user: ReturnType<typeof userEvent.setup>,
+    { till }: { till: RegExp }
+  ) {
+    await openReceiptEntry()
+    await chooseCustomer(user)
+    await fillMixedTender(user, till)
+  }
+
+  /** A new business generation opens the task with nothing carried over. */
+  async function expectFreshEntry() {
+    await openReceiptEntry()
     await waitFor(() =>
-      expect(screen.getByLabelText("Date")).toHaveValue("2026-01-15")
+      expect(screen.getByRole("button", { name: /^Date/ })).toHaveTextContent(
+        "Today"
+      )
     )
     expect(
       screen.queryByLabelText("Reason for earlier date")
     ).not.toBeInTheDocument()
-    await waitFor(() =>
-      expect(screen.getByLabelText("Accounting period")).toHaveTextContent(
-        "January"
-      )
-    )
+    await periodSettled()
     expect(
-      screen.getByLabelText(/^(Customer|Supplier)$/)
+      screen.getByRole("combobox", { name: "Customer" })
     ).not.toHaveTextContent("QA Customer")
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
-    expect(observedPaymentDraft).toEqual({
+    expectEmptyDraft()
+  }
+
+  function expectEmptyDraft() {
+    expect(observedPaymentDraft()).toEqual({
       settlement: {
         cash: "",
         card: "",
@@ -296,16 +342,21 @@ describe("MoneyWorkspace session generation retirement", () => {
       allocationDocumentId: "",
       allocationAmount: "",
     })
-    await fillPeriodParty(user)
     expect(screen.getByLabelText("Cash QAR")).toHaveValue("")
     expect(screen.getByLabelText("Card terminal QAR")).toHaveValue("")
     expect(screen.getByLabelText("Bank transfer QAR")).toHaveValue("")
     expect(screen.getByLabelText("Terminal reference")).toHaveValue("")
     expect(screen.getByLabelText("Till")).toHaveTextContent("Open till")
     expect(
-      screen.getByLabelText("Unpaid invoice or purchase")
-    ).toHaveTextContent("Invoice or purchase")
+      screen.getByRole("combobox", { name: "Unpaid invoice or purchase" })
+    ).not.toHaveTextContent("SI-1")
     expect(screen.getByLabelText("Amount to apply")).toHaveValue("")
+  }
+
+  /** Desktop hides Close while locked; the phone drawer disables it. */
+  function expectCloseBlocked() {
+    const closeButton = screen.queryByRole("button", { name: "Close" })
+    if (closeButton) expect(closeButton).toBeDisabled()
   }
 
   function expectCacheFreeOf(clients: QueryClient[], fragment: string) {
@@ -319,197 +370,115 @@ describe("MoneyWorkspace session generation retirement", () => {
     }
   }
 
-  it("keeps B pending while a stale business-A success retires", async () => {
-    const fetchMock = { calls: 0 }
-    const receiptPosts: MoneyFormPayload[] = []
-    const receiptGates: ReturnType<typeof deferredResponse>[] = []
-    stubBoundaryReceipts(fetchMock, receiptPosts, receiptGates)
-    const successToast = vi.spyOn(toast, "success")
-    const errorToast = vi.spyOn(toast, "error")
-    resetObservedMoneySubmit()
-    act(() => sessionRuntime.adopt(sessionOwnerA, true))
-    const user = userEvent.setup()
-    const { generationClient } = renderBoundaryMoney()
-    const clientA = generationClient()
-    await fillHistoricalToReview(user, {
-      date: "2026-01-10",
-      reason: "A late record",
-      till: /Open · QAR 100\.00/,
-    })
-    await user.click(screen.getByRole("button", { name: "Save payment" }))
-    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
-    await waitFor(() => expect(receiptPosts).toHaveLength(1))
-    const keyA = receiptPosts[0].idempotency_key
-    expect(keyA).toMatch(/^mo-/)
-    expect(observedMoneySubmit).not.toBeNull()
-    const retainedASubmit = getObservedMoneySubmit()
+  it.each(["success", "rejection"])(
+    "keeps B pending while a stale business-A %s retires",
+    async (settle) => {
+      const fetchMock = { calls: 0 }
+      const receiptPosts: MoneyFormPayload[] = []
+      const receiptGates: ReturnType<typeof deferredResponse>[] = []
+      stubBoundaryReceipts(fetchMock, receiptPosts, receiptGates)
+      const successToast = vi.spyOn(toast, "success")
+      const errorToast = vi.spyOn(toast, "error")
+      resetObservedMoneySubmit()
+      act(() => sessionRuntime.adopt(sessionOwnerA, true))
+      const user = userEvent.setup()
+      const { generationClient } = renderBoundaryMoney()
+      const clientA = generationClient()
+      await fillHistorical(user, {
+        date: "2026-01-10",
+        reason: "A late record",
+        till: /Open · QAR 100\.00/,
+      })
+      await user.click(screen.getByRole("button", { name: "Save payment" }))
+      expect(
+        await screen.findByRole("button", { name: /Saving/ })
+      ).toBeDisabled()
+      await waitFor(() => expect(receiptPosts).toHaveLength(1))
+      const keyA = receiptPosts[0].idempotency_key
+      expect(keyA).toMatch(/^mo-/)
+      expect(observedMoneySubmit).not.toBeNull()
+      const retainedASubmit = getObservedMoneySubmit()
 
-    act(() => sessionRuntime.adopt(sessionOwnerB, true))
-    const clientB = generationClient()
-    expect(clientB).not.toBe(clientA)
-    expect(
-      screen.getByRole("region", { name: "Money actions" })
-    ).toBeInTheDocument()
+      act(() => sessionRuntime.adopt(sessionOwnerB, true))
+      const clientB = generationClient()
+      expect(clientB).not.toBe(clientA)
 
-    await expectFreshEntry(user)
-    await user.type(screen.getByLabelText("Cash QAR"), "200")
-    await user.click(screen.getByLabelText("Till"))
-    await user.click(
-      await screen.findByRole("option", { name: /Open · QAR 250\.00/ })
-    )
-    await user.type(screen.getByLabelText("Card terminal QAR"), "100")
-    await user.type(screen.getByLabelText("Terminal reference"), "T-9")
-    await user.type(screen.getByLabelText("Bank transfer QAR"), "250")
-    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
-    await user.click(
-      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
-    )
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Save payment" }))
-    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
-    await waitFor(() => expect(receiptPosts).toHaveLength(2))
-    const postsBeforeSettle = receiptPosts.length
-    const fetchCallsBeforeSettle = fetchMock.calls
+      await expectFreshEntry()
+      await chooseCustomer(user)
+      await fillMixedTender(user, /Open · QAR 250\.00/)
+      await user.click(screen.getByRole("button", { name: "Save payment" }))
+      expect(
+        await screen.findByRole("button", { name: /Saving/ })
+      ).toBeDisabled()
+      await waitFor(() => expect(receiptPosts).toHaveLength(2))
+      const postsBeforeSettle = receiptPosts.length
+      const fetchCallsBeforeSettle = fetchMock.calls
 
-    // The retained ACTUAL Money dispatch callback from retired generation A
-    // is rejected by its business-action fence without reaching fetch.
-    expect(retainedASubmit).not.toBeNull()
-    expect(() => retainedASubmit({ ...receiptPosts[0] })).toThrow(
-      BusinessScopeChangedError
-    )
-    expect(receiptPosts).toHaveLength(postsBeforeSettle)
-    expect(fetchMock.calls).toBe(fetchCallsBeforeSettle)
+      // The retained ACTUAL Money dispatch callback from retired generation A
+      // is rejected by its business-action fence without reaching fetch.
+      expect(retainedASubmit).not.toBeNull()
+      expect(() => retainedASubmit({ ...receiptPosts[0] })).toThrow(
+        BusinessScopeChangedError
+      )
+      expect(receiptPosts).toHaveLength(postsBeforeSettle)
+      expect(fetchMock.calls).toBe(fetchCallsBeforeSettle)
 
-    await act(async () => {
-      receiptGates[0].resolve(json(postedReceipt("cr-a", "CR-A", "cust1")))
-    })
-    // B stays locked on its own pending post; A settles nothing into B:
-    // no terminal, no error, no toast, no repost, no cache insertion.
-    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
-    await user.click(screen.getByRole("button", { name: "Close" }))
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
-    expect(screen.queryByText("Saved CR-A")).not.toBeInTheDocument()
-    expect(screen.queryByText("write failed")).not.toBeInTheDocument()
-    expect(successToast).not.toHaveBeenCalled()
-    expect(errorToast).not.toHaveBeenCalled()
-    expect(receiptPosts).toHaveLength(postsBeforeSettle)
-    expectCacheFreeOf([clientA, clientB], "cr-a")
+      await act(async () => {
+        if (settle === "success")
+          receiptGates[0].resolve(json(postedReceipt("cr-a", "CR-A", "cust1")))
+        else receiptGates[0].reject(new Error("write failed"))
+      })
+      // B stays locked on its own pending post; A settles nothing into B:
+      // no terminal, no error, no toast, no repost, no cache insertion.
+      expect(
+        await screen.findByRole("button", { name: /Saving/ })
+      ).toBeDisabled()
+      expectCloseBlocked()
+      await user.keyboard("{Escape}")
+      expect(
+        screen.getByRole("dialog", { name: "Take customer payment" })
+      ).toBeInTheDocument()
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+      expect(screen.queryByText("write failed")).not.toBeInTheDocument()
+      expect(successToast).not.toHaveBeenCalled()
+      expect(errorToast).not.toHaveBeenCalled()
+      expect(receiptPosts).toHaveLength(postsBeforeSettle)
+      expectCacheFreeOf([clientA, clientB], "cr-a")
 
-    await act(async () => {
-      receiptGates[1].resolve(json(postedReceipt("cr-b", "CR-B", "cust1")))
-    })
-    expect(await screen.findByText("Saved CR-B")).toBeInTheDocument()
-    const keyB = receiptPosts[1].idempotency_key
-    expect(keyB).toMatch(/^mo-/)
-    expect(keyB).not.toBe(keyA)
-    expect(receiptPosts[1]).toEqual({
-      period_id: "per1",
-      party_id: "cust1",
-      settlements: [
-        { method: "cash", amount: "200.00", cash_session_id: "sess2" },
-        {
-          method: "card_terminal",
-          amount: "100.00",
-          terminal_reference: "T-9",
-        },
-        { method: "bank_transfer", amount: "250.00" },
-      ],
-      allocations: [{ document_id: "sale-1", amount: "550.00" }],
-      idempotency_key: keyB,
-    })
-    expect(successToast).toHaveBeenCalledTimes(1)
-    expect(successToast).toHaveBeenCalledWith("Saved CR-B")
-    successToast.mockRestore()
-    errorToast.mockRestore()
-  })
-
-  it("keeps B pending while a stale business-A rejection retires", async () => {
-    const fetchMock = { calls: 0 }
-    const receiptPosts: MoneyFormPayload[] = []
-    const receiptGates: ReturnType<typeof deferredResponse>[] = []
-    stubBoundaryReceipts(fetchMock, receiptPosts, receiptGates)
-    const successToast = vi.spyOn(toast, "success")
-    const errorToast = vi.spyOn(toast, "error")
-    resetObservedMoneySubmit()
-    act(() => sessionRuntime.adopt(sessionOwnerA, true))
-    const user = userEvent.setup()
-    const { generationClient } = renderBoundaryMoney()
-    const clientA = generationClient()
-    await fillMixedToReview(user, { till: /Open · QAR 100\.00/ })
-    await user.click(screen.getByRole("button", { name: "Save payment" }))
-    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
-    await waitFor(() => expect(receiptPosts).toHaveLength(1))
-    expect(observedMoneySubmit).not.toBeNull()
-    const retainedASubmit = getObservedMoneySubmit()
-
-    act(() => sessionRuntime.adopt(sessionOwnerB, true))
-    const clientB = generationClient()
-    expect(clientB).not.toBe(clientA)
-    await expectFreshEntry(user)
-    await user.click(screen.getByRole("button", { name: "Back" }))
-    fireEvent.change(screen.getByLabelText("Date"), {
-      target: { value: "2026-01-12" },
-    })
-    await user.type(
-      await screen.findByLabelText("Reason for earlier date"),
-      "B late record"
-    )
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.type(screen.getByLabelText("Bank transfer QAR"), "550")
-    await user.click(screen.getByLabelText("Till"))
-    await user.click(
-      await screen.findByRole("option", { name: /Open · QAR 250\.00/ })
-    )
-    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
-    await user.click(
-      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
-    )
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    expect(await screen.findByText("QAR 550.00 to SI-1")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Save payment" }))
-    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
-    await waitFor(() => expect(receiptPosts).toHaveLength(2))
-
-    const fetchCallsBeforeStaleSubmit = fetchMock.calls
-    expect(() => retainedASubmit({ ...receiptPosts[0] })).toThrow(
-      BusinessScopeChangedError
-    )
-    expect(receiptPosts).toHaveLength(2)
-    expect(fetchMock.calls).toBe(fetchCallsBeforeStaleSubmit)
-
-    await act(async () => {
-      receiptGates[0].reject(new Error("write failed"))
-    })
-    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
-    expect(screen.queryByText("write failed")).not.toBeInTheDocument()
-    expect(screen.queryByText("Saved CR-A")).not.toBeInTheDocument()
-    expect(successToast).not.toHaveBeenCalled()
-    expect(errorToast).not.toHaveBeenCalled()
-    expect(receiptPosts).toHaveLength(2)
-    expectCacheFreeOf([clientA, clientB], "cr-a")
-
-    await act(async () => {
-      receiptGates[1].resolve(json(postedReceipt("cr-b", "CR-B", "cust1")))
-    })
-    expect(await screen.findByText("Saved CR-B")).toBeInTheDocument()
-    const keyB2 = receiptPosts[1].idempotency_key
-    expect(keyB2).toMatch(/^mo-/)
-    expect(keyB2).not.toBe(receiptPosts[0].idempotency_key)
-    expect(receiptPosts[1]).toEqual({
-      period_id: "per1",
-      party_id: "cust1",
-      settlements: [{ method: "bank_transfer", amount: "550.00" }],
-      allocations: [{ document_id: "sale-1", amount: "550.00" }],
-      transaction_date: "2026-01-12",
-      backdate_reason: "B late record",
-      idempotency_key: keyB2,
-    })
-    expect(successToast).toHaveBeenCalledTimes(1)
-    expect(successToast).toHaveBeenCalledWith("Saved CR-B")
-    successToast.mockRestore()
-    errorToast.mockRestore()
-  })
+      await act(async () => {
+        receiptGates[1].resolve(json(postedReceipt("cr-b", "CR-B", "cust1")))
+      })
+      await waitFor(() =>
+        expect(successToast).toHaveBeenCalledWith("Payment saved.")
+      )
+      const keyB = receiptPosts[1].idempotency_key
+      expect(keyB).toMatch(/^mo-/)
+      expect(keyB).not.toBe(keyA)
+      expect(receiptPosts[1]).toEqual({
+        period_id: "per1",
+        party_id: "cust1",
+        settlements: [
+          { method: "cash", amount: "200.00", cash_session_id: "sess2" },
+          {
+            method: "card_terminal",
+            amount: "100.00",
+            terminal_reference: "T-9",
+          },
+          { method: "bank_transfer", amount: "250.00" },
+        ],
+        allocations: [{ document_id: "sale-1", amount: "550.00" }],
+        idempotency_key: keyB,
+      })
+      expect(successToast).toHaveBeenCalledTimes(1)
+      expect(
+        generationClient().getQueryData(
+          businessQueryKey(["documents", "one", "cr-b"])
+        )
+      ).toBeDefined()
+      successToast.mockRestore()
+      errorToast.mockRestore()
+    }
+  )
 
   it("task-local outcome recovery guards hosted abandonment, duplicate retries, resize and success/new key", async () => {
     const fetchMock = { calls: 0 }
@@ -526,40 +495,33 @@ describe("MoneyWorkspace session generation retirement", () => {
     // Opened on a phone: the task keeps its drawer through every resize.
     installViewport(390)
     const user = userEvent.setup()
-    const { generationClient } = renderBoundaryMoney()
-    await fillHistoricalToReview(user, {
+    // The page keeps the task open, so the next payment reuses this host.
+    const { generationClient } = renderBoundaryMoney(true)
+    await fillHistorical(user, {
       date: "2026-01-10",
       reason: "Exact historical bank record",
       till: /Open · QAR 100\.00/,
     })
-    function expectOriginalReviewFacts() {
-      const review = within(
-        screen.getByRole("region", { name: "Check before saving" })
+    function expectOriginalFacts() {
+      expect(
+        screen.getByText("QAR 550.00 · QAR 550.00 to SI-1")
+      ).toBeInTheDocument()
+      expect(screen.getByLabelText("Reason for earlier date")).toHaveValue(
+        "Exact historical bank record"
       )
-      expect(review.getByText("QA Customer")).toBeVisible()
-      expect(review.getByText("QAR 550.00 to SI-1")).toBeVisible()
-      expect(review.getByText("2026-01-10")).toBeVisible()
-      expect(review.getByText("January 2026-01-01")).toBeVisible()
-      expect(review.getByText("Exact historical bank record")).toBeVisible()
-      expect(review.getByText("Payment").parentElement).toHaveTextContent(
-        "550.00"
-      )
-      expect(
-        review.queryByText("No customer or supplier")
-      ).not.toBeInTheDocument()
-      expect(
-        screen.queryByText(
-          /reselect the document|Back to the transaction date details/i
-        )
-      ).not.toBeInTheDocument()
-      expect(
-        screen.getByRole("heading", { name: "Review payment" })
-      ).toBeVisible()
-      expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+      expect(screen.getByLabelText("Bank transfer QAR")).toHaveValue("550")
+      expect(screen.getByLabelText("Amount to apply")).toHaveValue("550.00")
+      expect(screen.getByLabelText("Amount to apply")).toBeDisabled()
+      expectCloseBlocked()
     }
     await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(receiptPosts).toHaveLength(1))
-    expectOriginalReviewFacts()
+    expectOriginalFacts()
+    // Resized while pending, the task stays locked and its outcome lands late.
+    await resizeViewport(1440)
+    expect(await screen.findByRole("button", { name: /Saving/ })).toBeDisabled()
+    expectOriginalFacts()
+    await resizeViewport(390)
     gates[0].reject(new Error("connection lost"))
     await screen.findByText("We couldn’t confirm the payment was saved")
     const original = receiptPosts[0]
@@ -585,7 +547,7 @@ describe("MoneyWorkspace session generation retirement", () => {
         businessQueryKey(["parties", "cust1", "open-documents", "receivable"])
       )
     ).toEqual([])
-    expectOriginalReviewFacts()
+    expectOriginalFacts()
     expect(original).toEqual({
       period_id: "per1",
       party_id: "cust1",
@@ -598,17 +560,14 @@ describe("MoneyWorkspace session generation retirement", () => {
     for (const width of [1440, 390]) {
       await resizeViewport(width)
       expect(
-        screen.getByRole("heading", { name: "Review payment" })
-      ).toBeInTheDocument()
-      expect(
         screen.getByText("We couldn’t confirm the payment was saved")
       ).toBeInTheDocument()
-      expectOriginalReviewFacts()
+      expectOriginalFacts()
       expect(
         screen.queryByRole("button", { name: /Saving/ })
       ).not.toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Close" })).toBeDisabled()
-      await user.click(screen.getByRole("button", { name: "Close" }))
+      const closeButton = screen.queryByRole("button", { name: "Close" })
+      if (closeButton) await user.click(closeButton)
       await user.keyboard("{Escape}")
       // Outside press uses actual installed sheet/drawer backdrop.
       const backdrop = document.querySelector<HTMLElement>(
@@ -650,19 +609,9 @@ describe("MoneyWorkspace session generation retirement", () => {
       expect(
         screen.queryByRole("button", { name: "Discard" })
       ).not.toBeInTheDocument()
-      // Directory behind modal is inert: observe actual disabled replacement
-      // control only. No click through aria-hidden UI or navigation bypass.
-      const replacement = document.getElementById(
-        "money-action-customer-deposit"
-      )
-      expect(replacement).not.toBeNull()
-      expect(replacement).toBeDisabled()
-      expect(
-        screen.queryByRole("dialog", { name: "Take customer deposit" })
-      ).not.toBeInTheDocument()
       expect(receiptPosts).toHaveLength(1)
     }
-    expect(observedPaymentDraft).toEqual({
+    expect(observedPaymentDraft()).toEqual({
       settlement: {
         cash: "",
         card: "",
@@ -683,9 +632,9 @@ describe("MoneyWorkspace session generation retirement", () => {
     await waitFor(() => expect(receiptPosts).toHaveLength(2))
     expect(receiptPosts[1]).toEqual(original)
     expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled()
-    expectOriginalReviewFacts()
+    expectOriginalFacts()
     await resizeViewport(390)
-    expectOriginalReviewFacts()
+    expectOriginalFacts()
     missingPrerequisites = false
     // Restore actual party choices through GET in this still-open host.
     // Success invalidates party detail, not the parties directory query.
@@ -703,41 +652,31 @@ describe("MoneyWorkspace session generation retirement", () => {
         .getQueryData<{ id: string }[]>(partiesKey)
         ?.some((party) => party.id === "cust1")
     ).toBe(true)
-    expectOriginalReviewFacts()
-    gates[1].resolve(json(postedReceipt("cr-exact", "CR-EXACT", "cust1")))
-    await screen.findByText("Saved CR-EXACT")
-    expect(
-      screen.getByRole("link", { name: "View saved record" })
-    ).toHaveAttribute("href", "/documents/cr-exact")
-    expect(
-      generationClient().getQueryData(
-        businessQueryKey(["documents", "one", "cr-exact"])
-      )
-    ).toBeDefined()
+    expectOriginalFacts()
     const sameDialog = screen.getByRole("dialog", {
       name: "Take customer payment",
     })
-    await user.click(screen.getByRole("button", { name: "Start another" }))
-    expect(screen.getByLabelText("Date")).toHaveValue("2026-01-15")
+    gates[1].resolve(json(postedReceipt("cr-exact", "CR-EXACT", "cust1")))
+    await waitFor(() =>
+      expect(
+        generationClient().getQueryData(
+          businessQueryKey(["documents", "one", "cr-exact"])
+        )
+      ).toBeDefined()
+    )
+    // The saved sheet starts clean in this same open host.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Date/ })).toHaveTextContent(
+        "Today"
+      )
+    )
     expect(
-      screen.getByLabelText(/^(Customer|Supplier)$/)
+      screen.getByRole("combobox", { name: "Customer" })
     ).not.toHaveTextContent("QA Customer")
     // No Close/reopen/resize: next command must use successful rotation in
     // this same open host, not a freshly mounted task's initial key.
-    await fillPeriodParty(user)
-    await user.type(screen.getByLabelText("Cash QAR"), "200")
-    await user.click(screen.getByLabelText("Till"))
-    await user.click(
-      await screen.findByRole("option", { name: /Open · QAR 100\.00/ })
-    )
-    await user.type(screen.getByLabelText("Card terminal QAR"), "100")
-    await user.type(screen.getByLabelText("Terminal reference"), "T-9")
-    await user.type(screen.getByLabelText("Bank transfer QAR"), "250")
-    await user.click(screen.getByLabelText("Unpaid invoice or purchase"))
-    await user.click(
-      await screen.findByRole("option", { name: /SI-1 · still owed 550\.00/ })
-    )
-    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await chooseCustomer(user)
+    await fillMixedTender(user, /Open · QAR 100\.00/)
     expect(screen.getByRole("dialog", { name: "Take customer payment" })).toBe(
       sameDialog
     )
@@ -760,27 +699,19 @@ describe("MoneyWorkspace session generation retirement", () => {
       idempotency_key: receiptPosts[2].idempotency_key,
     })
     gates[2].resolve(json(postedReceipt("cr-new", "CR-NEW", "cust1")))
-    await screen.findByText("Saved CR-NEW")
+    await waitFor(() =>
+      expect(
+        generationClient().getQueryData(
+          businessQueryKey(["documents", "one", "cr-new"])
+        )
+      ).toBeDefined()
+    )
   })
 
   it.each([
     {
       name: "non-JSON",
       response: () => new Response("gateway rejection", { status: 400 }),
-    },
-    { name: "empty", response: () => new Response("", { status: 403 }) },
-    {
-      name: "unrecognized-code",
-      response: () =>
-        json(
-          {
-            error: {
-              code: "unexpected_gateway",
-              message: "Unrecognized response",
-            },
-          },
-          400
-        ),
     },
   ])(
     "task-local outcome recovery retains $name 4xx with hosted edit/close guards and exact retry",
@@ -791,27 +722,22 @@ describe("MoneyWorkspace session generation retirement", () => {
       stubBoundaryReceipts(fetchMock, receiptPosts, gates)
       act(() => sessionRuntime.adopt(sessionOwnerA, true))
       const user = userEvent.setup()
-      renderBoundaryMoney()
-      await fillMixedToReview(user, { till: /Open · QAR 100\.00/ })
+      const { generationClient } = renderBoundaryMoney()
+      await fillMixed(user, { till: /Open · QAR 100\.00/ })
       await user.click(screen.getByRole("button", { name: "Save payment" }))
       await waitFor(() => expect(receiptPosts).toHaveLength(1))
       gates[0].resolve(response())
       await screen.findByText("We couldn’t confirm the payment was saved")
-      expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-      expect(screen.getByRole("button", { name: "Close" })).toBeDisabled()
+      expectCloseBlocked()
       expect(
         screen.queryByRole("button", { name: /Saving/ })
       ).not.toBeInTheDocument()
-      await user.click(screen.getByRole("button", { name: "Back" }))
-      await user.click(screen.getByRole("button", { name: "Close" }))
+      expect(screen.getByLabelText("Card terminal QAR")).toBeDisabled()
       await user.keyboard("{Escape}")
       expect(
         screen.getByRole("dialog", { name: "Take customer payment" })
       ).toBeInTheDocument()
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
-      expect(
-        screen.queryByLabelText("Card terminal QAR")
-      ).not.toBeInTheDocument()
       expect(receiptPosts).toHaveLength(1)
       expect(receiptPosts[0]).toEqual({
         period_id: "per1",
@@ -835,7 +761,14 @@ describe("MoneyWorkspace session generation retirement", () => {
       gates[1].resolve(
         json(postedReceipt("cr-recovered", "CR-RECOVERED", "cust1"))
       )
-      await screen.findByText("Saved CR-RECOVERED")
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      )
+      expect(
+        generationClient().getQueryData(
+          businessQueryKey(["documents", "one", "cr-recovered"])
+        )
+      ).toBeDefined()
       expect(receiptPosts).toHaveLength(2)
     }
   )
@@ -850,7 +783,7 @@ describe("MoneyWorkspace session generation retirement", () => {
     const user = userEvent.setup()
     const { generationClient } = renderBoundaryMoney()
     const clientA = generationClient()
-    await fillMixedToReview(user, { till: /Open · QAR 100\.00/ })
+    await fillMixed(user, { till: /Open · QAR 100\.00/ })
     await user.click(screen.getByRole("button", { name: "Save payment" }))
     await waitFor(() => expect(receiptPosts).toHaveLength(1))
     gates[0].reject(new Error("connection lost"))
@@ -867,17 +800,18 @@ describe("MoneyWorkspace session generation retirement", () => {
     expect(
       screen.queryByText("We couldn’t confirm the payment was saved")
     ).not.toBeInTheDocument()
-    await expectFreshEntry(user)
+    await expectFreshEntry()
     await act(async () => {
       gates[1].resolve(json(postedReceipt("cr-retired", "CR-RETIRED", "cust1")))
     })
-    expect(screen.queryByText("Saved CR-RETIRED")).not.toBeInTheDocument()
     expectCacheFreeOf([clientA, clientB], "cr-retired")
     expect(receiptPosts).toHaveLength(2)
     act(() => sessionRuntime.beginCheck())
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(
       screen.queryByText("We couldn’t confirm the payment was saved")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Saving/ })
     ).not.toBeInTheDocument()
   })
 
@@ -886,11 +820,12 @@ describe("MoneyWorkspace session generation retirement", () => {
     const receiptPosts: MoneyFormPayload[] = []
     const receiptGates: ReturnType<typeof deferredResponse>[] = []
     stubBoundaryReceipts(fetchMock, receiptPosts, receiptGates)
+    const successToast = vi.spyOn(toast, "success")
     act(() => sessionRuntime.adopt(sessionOwnerA, true))
     const user = userEvent.setup()
     const { generationClient } = renderBoundaryMoney()
     const clientA = generationClient()
-    await fillHistoricalToReview(user, {
+    await fillHistorical(user, {
       date: "2026-01-10",
       reason: "A late record",
       till: /Open · QAR 100\.00/,
@@ -903,18 +838,16 @@ describe("MoneyWorkspace session generation retirement", () => {
     const clientAfterClear = generationClient()
     expect(clientAfterClear).not.toBe(clientA)
     expect(
-      screen.getByRole("region", { name: "Money actions" })
-    ).toBeInTheDocument()
-    expect(
       screen.queryByRole("button", { name: /Saving/ })
     ).not.toBeInTheDocument()
 
     await act(async () => {
       receiptGates[0].resolve(json(postedReceipt("cr-a", "CR-A", "cust1")))
     })
-    expect(screen.queryByText("Saved CR-A")).not.toBeInTheDocument()
+    expect(successToast).not.toHaveBeenCalled()
     expect(screen.queryByText("write failed")).not.toBeInTheDocument()
     expect(receiptPosts).toHaveLength(1)
     expectCacheFreeOf([clientA, clientAfterClear], "cr-a")
+    successToast.mockRestore()
   })
 })

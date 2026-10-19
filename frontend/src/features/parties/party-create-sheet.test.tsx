@@ -37,7 +37,7 @@ function renderSheet(
 }
 
 describe("PartyCreateSheet", () => {
-  it("requires explicit distinct-person confirmation before saving a matching new profile", async () => {
+  it("uses a matching person, or saves a new one only after confirming it is different", async () => {
     const fetchMock = vi.fn(
       async () =>
         new Response(JSON.stringify({ id: "distinct-person" }), {
@@ -45,40 +45,6 @@ describe("PartyCreateSheet", () => {
           headers: { "Content-Type": "application/json" },
         })
     )
-    vi.stubGlobal("fetch", fetchMock)
-    const onSelected = vi.fn()
-    renderSheet(onSelected, [
-      {
-        id: "existing-person",
-        display_name: "Aisha",
-        is_customer: true,
-        is_supplier: true,
-        is_active: true,
-        phone: "+974 5555 1234",
-      },
-    ])
-    const user = userEvent.setup()
-    await user.type(
-      screen.getByRole("textbox", { name: "Person name" }),
-      "Aisha"
-    )
-    await user.type(
-      screen.getByRole("textbox", { name: "Phone" }),
-      "+974 5555 1234"
-    )
-    const saveButton = screen.getByRole("button", { name: "Save and select" })
-    expect(saveButton).toBeDisabled()
-    expect(fetchMock).not.toHaveBeenCalled()
-    await user.click(
-      screen.getByRole("checkbox", { name: /This is a different person/ })
-    )
-    expect(saveButton).toBeEnabled()
-    await user.click(saveButton)
-    expect(onSelected).toHaveBeenCalledWith("distinct-person")
-  })
-
-  it("selects an existing matching person without creating a duplicate", async () => {
-    const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
     const onSelected = vi.fn()
     renderSheet(onSelected, [
@@ -92,6 +58,23 @@ describe("PartyCreateSheet", () => {
       },
     ])
     const user = userEvent.setup()
+    const phone = screen.getByRole("textbox", { name: "Phone" })
+    const saveButton = screen.getByRole("button", { name: "Save and select" })
+
+    // A matching mobile offers the saved person instead of a duplicate.
+    await user.type(phone, "+974 5555 1234")
+    expect(saveButton).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Use Aisha" }))
+    expect(onSelected).toHaveBeenCalledWith("person-1")
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // Saving a new person with the same details needs explicit confirmation.
+    await user.clear(screen.getByRole("textbox", { name: "Person name" }))
+    await user.clear(screen.getByRole("textbox", { name: "Phone" }))
+    await user.type(
+      screen.getByRole("textbox", { name: "Person name" }),
+      "Aisha"
+    )
     await user.type(
       screen.getByRole("textbox", { name: "Phone" }),
       "+974 5555 1234"
@@ -99,9 +82,17 @@ describe("PartyCreateSheet", () => {
     expect(
       screen.getByRole("button", { name: "Save and select" })
     ).toBeDisabled()
-    await user.click(screen.getByRole("button", { name: "Use Aisha" }))
-    expect(onSelected).toHaveBeenCalledWith("person-1")
     expect(fetchMock).not.toHaveBeenCalled()
+    await user.click(
+      screen.getByRole("checkbox", { name: /This is a different person/ })
+    )
+    const confirmedSave = screen.getByRole("button", {
+      name: "Save and select",
+    })
+    expect(confirmedSave).toBeEnabled()
+    await user.click(confirmedSave)
+    expect(onSelected).toHaveBeenLastCalledWith("distinct-person")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it("creates a dual-role trade-in person and selects the saved profile", async () => {

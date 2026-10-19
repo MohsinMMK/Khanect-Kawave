@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 299.962,
+      "estimated_seconds": 304.462,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -310,12 +310,16 @@
         {
           "name": "live_tests_lifecycle::live::confirmation_checks_the_signup_password",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_money_registers::payment_expense_and_trade_in_registers_filter_sort_and_page_on_the_server",
+          "estimated_seconds": 4.5
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 301.542,
+      "estimated_seconds": 305.142,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -628,6 +632,10 @@
         {
           "name": "live_tests_business_access::invite_to_pending_signup_sets_a_new_password",
           "estimated_seconds": 3.5
+        },
+        {
+          "name": "domain::party::profile_tests::party_avatar_upload_read_replace_remove_and_audit",
+          "estimated_seconds": 3.6
         }
       ]
     },
@@ -955,7 +963,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 301.625,
+      "estimated_seconds": 304.625,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1268,6 +1276,10 @@
         {
           "name": "domain::party::profile_tests::party_mobile_map_link_and_notes_roundtrip_permissions_and_audit",
           "estimated_seconds": 3.6
+        },
+        {
+          "name": "live_tests_lots_expiry::lot_register_location_filter_lists_only_batches_held_there",
+          "estimated_seconds": 3.0
         }
       ]
     }

@@ -93,16 +93,32 @@ async fn readiness_distinguishes_observed_facts_from_owner_review() {
     )
     .await
     .unwrap();
+    // Reversal posting never sets `reversed_by_document_id`; it adds a posted
+    // `reversal` document whose `originating_document_id` names the original.
     sqlx::query(
         "INSERT INTO documents (
-           id, doc_type, status, doc_number, period_id, reversed_by_document_id,
+           id, doc_type, status, doc_number, period_id,
            posted_at, posted_by_user_id, created_by_user_id
          ) VALUES
-           ('readiness-reversal','reversal','posted','RV-READINESS',$1,NULL,now(),$2,$2),
-           ('readiness-purchase','supplier_purchase','posted','PB-READINESS',$1,'readiness-reversal',now(),$2,$2),
-           ('readiness-sale','sale','posted','SI-READINESS',$1,'readiness-reversal',now(),$2,$2),
-           ('readiness-receipt','customer_receipt','posted','RC-READINESS',$1,'readiness-reversal',now(),$2,$2),
-           ('readiness-return','sale_return','posted','SR-READINESS',$1,'readiness-reversal',now(),$2,$2)",
+           ('readiness-purchase','supplier_purchase','posted','PB-READINESS',$1,now(),$2,$2),
+           ('readiness-sale','sale','posted','SI-READINESS',$1,now(),$2,$2),
+           ('readiness-receipt','customer_receipt','posted','RC-READINESS',$1,now(),$2,$2),
+           ('readiness-return','sale_return','posted','SR-READINESS',$1,now(),$2,$2)",
+    )
+    .bind(old_period["id"].as_str().unwrap())
+    .bind(&actor_id)
+    .execute(&mut *fixture)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO documents (
+           id, doc_type, status, doc_number, period_id, originating_document_id,
+           posted_at, posted_by_user_id, created_by_user_id
+         ) VALUES
+           ('readiness-reversal-1','reversal','posted','RV-READINESS-1',$1,'readiness-purchase',now(),$2,$2),
+           ('readiness-reversal-2','reversal','posted','RV-READINESS-2',$1,'readiness-sale',now(),$2,$2),
+           ('readiness-reversal-3','reversal','posted','RV-READINESS-3',$1,'readiness-receipt',now(),$2,$2),
+           ('readiness-reversal-4','reversal','posted','RV-READINESS-4',$1,'readiness-return',now(),$2,$2)",
     )
     .bind(old_period["id"].as_str().unwrap())
     .bind(&actor_id)
@@ -639,7 +655,7 @@ async fn run_profile(profile: &str) {
         let on_hand: rust_decimal::Decimal = sqlx::query_scalar(
             "SELECT COALESCE(SUM(e.quantity),0) FROM stock_cost_events e
              JOIN documents d ON d.id=e.document_id
-             WHERE e.variant_id=$1 AND d.status='posted' AND d.reversed_by_document_id IS NULL",
+             WHERE e.variant_id=$1 AND d.status='posted'",
         )
         .bind(variant_id)
         .fetch_one(&pool)

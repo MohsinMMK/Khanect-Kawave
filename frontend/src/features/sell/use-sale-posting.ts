@@ -110,7 +110,7 @@ export function useSalePosting({
       outcomeUnknown.current = false
       setUncertain(false)
       setAttemptedReview(null)
-      toast.success(`Sale ${document.doc_number} complete`)
+      toast.success(`Invoice ${document.doc_number} saved.`)
       queryClient.setQueryData(keys.document(document.id), document)
       onPosted(document)
       // Refresh the page beneath the panel as well as stock, till and

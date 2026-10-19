@@ -1,26 +1,32 @@
-import { RecordPanel } from "@/components/ui/record-panel"
-import { SectionTitle } from "@/components/workspace-heading"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { Checkbox } from "@/components/ui/checkbox"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-import { useNavigate } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
+import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/components/ui/empty"
+  CheckListIcon,
+  Clock01Icon,
+  Location01Icon,
+  Note01Icon,
+  Task01Icon,
+  TaskEdit01Icon,
+} from "@hugeicons/core-free-icons"
 
-import { MoneyText } from "@/components/money-text"
-import { PeriodField } from "@/components/period-field"
-import { FormSheet } from "@/components/form-sheet"
-import { PostingReview } from "@/components/posting-review"
 import { AppSelect } from "@/components/app-select"
+import { FormSheet } from "@/components/form-sheet"
+import { MoneyText } from "@/components/money-text"
+import { PostingDateRows } from "@/components/posting-date-row"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
+import {
+  RecordFieldRow,
+  RecordFieldSection,
+  RecordRow,
+  RecordSection,
+  RecordSections,
+} from "@/components/record-profile"
 import { RecordsTable } from "@/components/records-table"
+import { RegisterDisplayMenu } from "@/components/register-display-menu"
+import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   AlertDialog,
@@ -32,25 +38,23 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Badge } from "@/components/ui/badge"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { useAuth } from "@/lib/auth"
-import { can } from "@/lib/permissions"
-import { newIdempotencyKey } from "@/lib/idempotency"
-import { locationLabel } from "@/lib/location-label"
-import { utcToQatarWall } from "@/lib/qatar"
-import { useDefaultPeriod } from "@/lib/use-default-period"
+import { Tabs } from "@/components/ui/tabs"
+import { SectionTitle } from "@/components/workspace-heading"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import {
   approveStocktake,
@@ -63,18 +67,60 @@ import {
   rebaseStocktake,
   recordStocktakeCounts,
 } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
+import { newIdempotencyKey } from "@/lib/idempotency"
+import { locationLabel } from "@/lib/location-label"
+import { can } from "@/lib/permissions"
+import { utcToQatarWall } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
+import { useRegisterTabs } from "@/lib/register-preferences"
 import { businessQueryKey } from "@/lib/session-runtime"
-import type { StocktakeLine, StocktakeSession } from "@/lib/types"
+import type {
+  StocktakeLine,
+  StocktakeSession,
+  StocktakeSummary,
+} from "@/lib/types"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { useDefaultPeriod } from "@/lib/use-default-period"
+import { useTransactionDate } from "@/lib/use-transaction-date"
+import { readSort, useRegisterColumns } from "@/lib/register-state"
+import { registerFooter } from "@/components/records-table-notices"
+import { useUrlSearchText } from "@/lib/use-url-search-text"
 import {
   EMPTY_EXTRA_STOCK_COST,
   type ExtraStockCost,
   type ExtraStockItem,
 } from "./extra-stock-cost"
 import { ExtraStockCostEditor } from "./extra-stock-cost-editor"
+import {
+  matchesSearch,
+  sortRows,
+  useInventorySearch,
+} from "./inventory-register"
 import { ShortageLotEditor, type ShortageLotRow } from "./shortage-lot-editor"
-import { StocktakeBrowser } from "./stocktake-browser"
+import { formatOccurredAt } from "./stock-movement-display"
+import { StocktakeSheet } from "./stocktake-browser"
+import { StocktakeStatus } from "./stocktake-register"
+import { stocktakeColumns } from "./stocktake-register-columns"
+import {
+  DEFAULT_STOCKTAKE_SORT,
+  DEFAULT_STOCKTAKE_TABS,
+  inStocktakeView,
+  OPTIONAL_STOCKTAKE_COLUMNS,
+  STOCKTAKE_COLUMN_IDS,
+  STOCKTAKE_SORT_KEYS,
+  STOCKTAKE_SORT_OPTIONS,
+  STOCKTAKE_TABS_STORAGE_KEY,
+  STOCKTAKE_VIEWS,
+  stocktakeName,
+  stocktakeState,
+  type OptionalStocktakeColumn,
+  type StocktakeColumn,
+  type StocktakeSearch,
+  type StocktakeSortKey,
+  type StocktakeView,
+} from "./stocktake-register-model"
 import { isStocktakeApproved, sessionLocation } from "./stocktake-state"
 
 function requestErrorMessage(error: unknown, fallback: string) {
@@ -89,6 +135,13 @@ const REASON_OPTIONS = [
   { value: "loss", label: "Loss" },
   { value: "found_stock", label: "Found stock" },
   { value: "other", label: "Other (note required)" },
+]
+
+/** The register's status filter, by the state its dot shows. */
+const STATUS_OPTIONS = [
+  { value: "Draft", label: "Draft" },
+  { value: "Out of date", label: "Out of date" },
+  { value: "Applied", label: "Applied" },
 ]
 
 function reasonLabel(code: string) {
@@ -176,32 +229,93 @@ function CountCell({
   )
 }
 
+function CountAvatar() {
+  return (
+    <Avatar>
+      <AvatarFallback>
+        <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
+      </AvatarFallback>
+    </Avatar>
+  )
+}
+
 export function StocktakesWorkspace({
   createRequested = false,
+  search: searchProp,
+  onSearchChange: onSearchChangeProp,
 }: {
   createRequested?: boolean
+  /** The register's view, search and sort, kept in the URL by the route. */
+  search?: StocktakeSearch
+  onSearchChange?: (patch: Partial<StocktakeSearch>) => void
 }) {
   const { user } = useAuth()
   // Reading counts follows the role; starting, counting and refreshing a
   // count follow the per-person stock permission.
   const canManage = can(user, "stock_manage")
-  const navigate = useNavigate()
+  const isOwner = user?.role === "owner"
+  const navigate = useNavigate({ from: "/stocktakes" })
   const queryClient = useQueryClient()
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // The selected count for mutation callbacks that settle after the
+  // operator may have moved on. It follows `selectedId` at commit, so the
+  // register's row handlers never touch the ref while rendering.
   const selectedIdRef = useRef<string | null>(null)
-  const editorRef = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    selectedIdRef.current = selectedId
+  }, [selectedId])
+  // The count itself, as its own record sheet over the register.
   const [editorOpen, setEditorOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
-  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
-  const [wide, setWide] = useState(
-    () => typeof window !== "undefined" && window.innerWidth >= 1280
+  // The selected count's record sheet; counting itself opens the editor.
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [search, onSearchChange] = useInventorySearch(
+    searchProp,
+    onSearchChangeProp
   )
+  const view: StocktakeView = search.view ?? "all"
+  const tabs = useRegisterTabs(
+    STOCKTAKE_TABS_STORAGE_KEY,
+    STOCKTAKE_VIEWS,
+    DEFAULT_STOCKTAKE_TABS
+  )
+  const [searchText, setSearchText] = useUrlSearchText(search.q ?? "", (q) =>
+    onSearchChange({ q })
+  )
+  const locationFilter = search.location ?? ""
+  const statusFilter = search.status ?? ""
+  const setLocationFilter = (value: string) =>
+    onSearchChange({ location: value || undefined })
+  const setStatusFilter = (value: string) =>
+    onSearchChange({ status: value || undefined })
+  const sort = readSort(
+    search.sort,
+    STOCKTAKE_SORT_KEYS,
+    DEFAULT_STOCKTAKE_SORT
+  )
+  const setSort = (key: StocktakeSortKey, direction: "asc" | "desc") => {
+    const next = `${key}_${direction}` as const
+    onSearchChange({ sort: next === DEFAULT_STOCKTAKE_SORT ? undefined : next })
+  }
+  const registerColumns = useRegisterColumns<
+    StocktakeColumn,
+    OptionalStocktakeColumn
+  >({
+    storageKey: "kawave.stocktakes",
+    ids: STOCKTAKE_COLUMN_IDS,
+    optional: OPTIONAL_STOCKTAKE_COLUMNS,
+    onSort: (key, direction) => {
+      if (direction) setSort(key as StocktakeSortKey, direction)
+      else onSearchChange({ sort: undefined })
+    },
+  })
   const [note, setNote] = useState("")
   const [counts, setCounts] = useState<Record<string, string>>({})
   const [rebaseConfirmation, setRebaseConfirmation] =
     useState<StocktakeSession | null>(null)
   const [recountConfirmed, setRecountConfirmed] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [applyAttempted, setApplyAttempted] = useState(false)
   useEffect(() => {
     if (!createRequested || !canManage) return
     let active = true
@@ -209,9 +323,10 @@ export function StocktakesWorkspace({
       if (!active) return
       setFormError(null)
       setCreateOpen(true)
+      // Only the create flag leaves the URL; the register's view stays.
       void navigate({
         to: "/stocktakes",
-        search: { create: undefined },
+        search: (previous) => ({ ...previous, create: undefined }),
         replace: true,
       })
     })
@@ -222,10 +337,12 @@ export function StocktakesWorkspace({
   const [approveReason, setApproveReason] = useState("count_correction")
   const [approveNote, setApproveNote] = useState("")
   const [approvePeriod, setApprovePeriod] = useState("")
-  const [reviewOpen, setReviewOpen] = useState(false)
   // Applying posts at today's Qatar date, so the single open period
   // containing today is chosen for the owner (still changeable).
   const [today] = useState(() => utcToQatarWall(new Date()).slice(0, 10))
+  // A count applies at today's date: no workflow, so the date row reads
+  // Today and stays fixed while the period follows it.
+  const applyDate = useTransactionDate(approvePeriod, {})
   const [extraStockCosts, setExtraStockCosts] = useState<
     Record<string, ExtraStockCost>
   >({})
@@ -245,7 +362,7 @@ export function StocktakesWorkspace({
   const openPeriods = useQuery({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
-    enabled: user?.role === "owner",
+    enabled: isOwner,
   })
   const locations = useQuery({
     queryKey: keys.inventoryLocations,
@@ -255,7 +372,7 @@ export function StocktakesWorkspace({
   const currentLocation = locations.data?.find(
     (location) => location.is_current
   )
-  const previewId = selectedId ?? sessions.data?.[0]?.id ?? null
+  const previewId = selectedId
   const detail = useQuery({
     queryKey: keys.stocktake(previewId ?? "none"),
     queryFn: () => fetchStocktake(previewId ?? ""),
@@ -277,16 +394,6 @@ export function StocktakesWorkspace({
     )
   }
 
-  useEffect(() => {
-    const onResize = () => {
-      const nextWide = window.innerWidth >= 1280
-      setWide(nextWide)
-      if (nextWide) setMobileDrawerOpen(false)
-    }
-    window.addEventListener("resize", onResize)
-    return () => window.removeEventListener("resize", onResize)
-  }, [])
-
   const invalidate = async (id?: string) => {
     await queryClient.invalidateQueries({ queryKey: keys.stocktakes })
     if (id)
@@ -299,8 +406,13 @@ export function StocktakesWorkspace({
       setFormError(null)
       setNote("")
       setCreateOpen(false)
+      toast.success("Stock count started.")
+      // Point the ref at the new count now, before the awaited refresh,
+      // rather than waiting for the commit.
+      selectedIdRef.current = session.id
       openSession(session.id)
       setEditorOpen(true)
+      onSearchChange({ stocktake: session.id })
       await invalidate(session.id)
     },
     onError: (error) =>
@@ -494,20 +606,21 @@ export function StocktakesWorkspace({
     },
     onSuccess: (session) => {
       approveAttempt.current = null
-      setReviewOpen(false)
       // Show the applied count at once so Apply count cannot be pressed on
       // the old version while everything else refreshes.
       queryClient.setQueryData(keys.stocktake(session.id), session)
       // Stock, ledger and reports changed, not only the stocktake itself.
       // Not awaited, so controls unlock while the screens refresh.
       void refreshAfterPosting(queryClient).then((refreshed) => {
-        if (!refreshed)
+        if (refreshed) toast.success("Stock count applied.")
+        else
           toast.warning(
             "Stock count applied. Reload the page to see the latest details."
           )
       })
       if (selectedIdRef.current !== session.id) return
       setFormError(null)
+      setApplyAttempted(false)
       setCounts({})
       setRecountConfirmed(false)
       setExtraStockCosts({})
@@ -544,52 +657,45 @@ export function StocktakesWorkspace({
   const openSession = (id: string) => {
     // Same snapshot keeps its uncontrolled inputs; keep dirty edits with them.
     if (id === selectedId) return
-    selectedIdRef.current = id
     setSelectedId(id)
     setRebaseConfirmation(null)
     setCounts({})
     setRecountConfirmed(false)
     setFormError(null)
+    setApplyAttempted(false)
     setEditVersion(null)
     setApproveReason("count_correction")
     setApproveNote("")
     setApprovePeriod("")
     resetPeriodDefault()
-    setReviewOpen(false)
     setExtraStockCosts({})
     setShortageLots({})
   }
 
   const showEditor = (id: string) => {
     openSession(id)
-    setMobileDrawerOpen(false)
+    setSheetOpen(false)
     setEditorOpen(true)
-    window.setTimeout(() => {
-      editorRef.current?.scrollIntoView?.({
-        behavior: "smooth",
-        block: "start",
-      })
-    }, 0)
   }
 
   const session = detail.data
   const approved = session ? isStocktakeApproved(session) : false
-  const { markTouched: markPeriodTouched, reset: resetPeriodDefault } =
-    useDefaultPeriod({
-      periods: openPeriods.data,
-      effectiveDate: today,
-      value: approvePeriod,
-      onChange: setApprovePeriod,
-      // After an unconfirmed apply, keep the reviewed period so a retry
-      // resends the identical request.
-      locked:
-        approve.isPending ||
-        (approve.isError && !isDefiniteRejection(approve.error)),
-    })
+  const {
+    markTouched: markPeriodTouched,
+    reset: resetPeriodDefault,
+    isDefault: periodIsDefault,
+  } = useDefaultPeriod({
+    periods: openPeriods.data,
+    effectiveDate: today,
+    value: approvePeriod,
+    onChange: setApprovePeriod,
+    // After an unconfirmed apply, keep the chosen period so a retry
+    // resends the identical request.
+    locked:
+      approve.isPending ||
+      (approve.isError && !isDefiniteRejection(approve.error)),
+  })
   const summary = session ? countSummary(session) : null
-  const chosenPeriod = openPeriods.data?.find(
-    (period) => period.id === approvePeriod
-  )
 
   // A remotely updated snapshot revokes pending confirmation. Dirty counts
   // stay visible for review but cannot save until reconciled. Derived during
@@ -621,10 +727,111 @@ export function StocktakesWorkspace({
               ? "Add a note for the Other reason before applying."
               : null
 
+  const openView = (next: StocktakeView) =>
+    onSearchChange({ view: next === "all" ? undefined : next })
+  const openCount = (id: string) => {
+    openSession(id)
+    setSheetOpen(true)
+    onSearchChange({ stocktake: id })
+  }
+  // `stocktake=` changed from outside (a refresh, a shared link or Back)
+  // opens that count's sheet; clearing it closes the sheet and the count.
+  // Opens from this page set the count first, so only the value is noted.
+  // Adjusted during render, so no effect is needed.
+  const urlCount = search.stocktake
+  const [seenUrlCount, setSeenUrlCount] = useState<string | undefined>()
+  if (urlCount !== seenUrlCount) {
+    setSeenUrlCount(urlCount)
+    if (!urlCount) {
+      setSheetOpen(false)
+      setEditorOpen(false)
+    } else {
+      if (urlCount !== selectedId) openSession(urlCount)
+      if (!editorOpen) setSheetOpen(true)
+    }
+  }
+  const startCreate = () => {
+    setFormError(null)
+    setCreateOpen(true)
+  }
+  const allRows = sessions.data ?? []
+  const filteredRows = allRows.filter(
+    (row) =>
+      inStocktakeView(view, row) &&
+      (!locationFilter || row.location_id === locationFilter) &&
+      (!statusFilter || stocktakeState(row).label === statusFilter) &&
+      matchesSearch(searchText, [
+        row.note,
+        row.location_name,
+        row.location_code,
+      ])
+  )
+  const rows = sortRows(filteredRows, sort.direction, (row) =>
+    sort.key === "updated"
+      ? row.updated_at
+      : sort.key === "started"
+        ? row.snapshot_at
+        : stocktakeName(row)
+  )
+  const columnsById = stocktakeColumns({
+    onOpen: (row: StocktakeSummary) => openCount(row.id),
+  })
+  const columns = registerColumns.shownIds.map((id) => columnsById[id])
+  const locationOptions = (locations.data ?? [])
+    .filter((location) => location.id !== "loc_transit")
+    .map((location) => ({
+      value: location.id,
+      label: locationLabel(location),
+    }))
+  const locationFilterName =
+    locationOptions.find((option) => option.value === locationFilter)?.label ??
+    "Unknown location"
+  const filtered = Boolean(searchText.trim() || locationFilter || statusFilter)
+  const clearFilters = () => {
+    setSearchText("")
+    setLocationFilter("")
+    setStatusFilter("")
+  }
+  const chips = [
+    ...(locationFilter
+      ? [
+          {
+            key: "location",
+            kind: "Location",
+            label: locationFilterName,
+            clearLabel: "Clear location filter",
+            onClear: () => setLocationFilter(""),
+          },
+        ]
+      : []),
+    ...(statusFilter
+      ? [
+          {
+            key: "status",
+            kind: "Status",
+            label: statusFilter,
+            clearLabel: "Clear status filter",
+            onClear: () => setStatusFilter(""),
+          },
+        ]
+      : []),
+  ]
+  const editing = selectedId !== null && editorOpen
+  const editable = canManage && !approved
+  const countsDirty = Object.keys(counts).length > 0
+  // The recount check stays with a draft; an applied count has none.
+  const showRecount = session !== undefined && !approved
+  const currentLocationName = currentLocation
+    ? locationLabel(currentLocation)
+    : "This shop"
+
   if (user?.role === "cashier") {
     return (
       <Empty kind="read-only" className="min-h-64">
         <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
+          </EmptyMedia>
           <EmptyTitle>Stock counts are restricted</EmptyTitle>
           <EmptyDescription>
             Owner or accountant access is required. Cashiers have no stock count
@@ -635,564 +842,679 @@ export function StocktakesWorkspace({
     )
   }
 
+  const countFooterText = !session
+    ? null
+    : approved
+      ? summary
+        ? `${summary.counted} of ${summary.total} counted · Applied`
+        : "Applied"
+      : isOwner && applyBlockedReason
+        ? applyBlockedReason
+        : summary
+          ? `${summary.counted} of ${summary.total} counted${
+              summary.differing > 0
+                ? ` · ${summary.short} short, ${summary.extra} extra`
+                : ""
+            }${isOwner ? " · Applying changes stock and can't be undone." : ""}`
+          : null
+
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <WorkspaceToolbar
-        title="Stock counts"
-        primaryAction={
-          canManage
-            ? {
-                label: "Start stock count",
-                shortLabel: "New",
-                onClick: () => {
-                  setFormError(null)
-                  setCreateOpen(true)
-                },
-              }
-            : null
-        }
-      />
-
-      <AlertDialog
-        open={rebaseConfirmation !== null}
-        onOpenChange={(open) => {
-          if (!open) setRebaseConfirmation(null)
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Discard unsaved counts and refresh?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              Refreshing the count discards the counts you have typed but not
-              saved. Saved counts are kept, but you must check them and count
-              again before saving.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                const confirmedSession = rebaseConfirmation
-                setRebaseConfirmation(null)
-                if (
-                  confirmedSession &&
-                  selectedIdRef.current === confirmedSession.id
-                ) {
-                  rebase.mutate(confirmedSession)
+    <Tabs
+      value={view}
+      onValueChange={(value) => openView(value as StocktakeView)}
+      className="min-w-0"
+    >
+      <div className="flex min-w-0 flex-col gap-6">
+        <WorkspaceToolbar
+          title="Stock counts"
+          titleIcon={Task01Icon}
+          viewRow
+          view={
+            <RegisterViewTabs
+              label="Stock count views"
+              views={STOCKTAKE_VIEWS}
+              tabs={tabs.tabs}
+              active={view}
+              onOpen={openView}
+              onAdd={tabs.add}
+              onRemove={tabs.remove}
+            />
+          }
+          search={{
+            id: "stocktake-search",
+            label: "Search stock counts",
+            placeholder: "Find note or location",
+            shortPlaceholder: "Search",
+            value: searchText,
+            onValueChange: setSearchText,
+          }}
+          actions={
+            <RegisterDisplayMenu<StocktakeSortKey, OptionalStocktakeColumn>
+              sortKey={sort.key}
+              direction={sort.direction}
+              options={STOCKTAKE_SORT_OPTIONS}
+              onSortChange={setSort}
+              columns={OPTIONAL_STOCKTAKE_COLUMNS}
+              hiddenColumns={registerColumns.hidden}
+              onToggleColumn={registerColumns.toggle}
+            />
+          }
+          filters={{
+            appliedCount: (locationFilter ? 1 : 0) + (statusFilter ? 1 : 0),
+            onClear: () => {
+              setLocationFilter("")
+              setStatusFilter("")
+            },
+            children: (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="stocktake-location-filter">
+                    Location
+                  </FieldLabel>
+                  <AppSelect
+                    id="stocktake-location-filter"
+                    placeholder="Any location"
+                    clearLabel="Any location"
+                    value={locationFilter}
+                    onChange={setLocationFilter}
+                    options={locationOptions}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="stocktake-status-filter">
+                    Status
+                  </FieldLabel>
+                  <AppSelect
+                    id="stocktake-status-filter"
+                    placeholder="Any status"
+                    clearLabel="Any status"
+                    value={statusFilter}
+                    onChange={setStatusFilter}
+                    options={STATUS_OPTIONS}
+                  />
+                </Field>
+              </>
+            ),
+          }}
+          chips={chips}
+          moreLabel="More stock count actions"
+          moreActions={[
+            { label: "Stock history", render: <Link to="/stock-movements" /> },
+            ...(isOwner
+              ? [
+                  {
+                    label: "New stock correction",
+                    render: (
+                      <Link to="/adjustments" search={{ create: true }} />
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+          primaryAction={
+            canManage
+              ? {
+                  label: "Start count",
+                  shortLabel: "Start",
+                  onClick: startCreate,
                 }
-              }}
-            >
-              Discard unsaved counts and refresh
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+              : null
+          }
+        />
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Start stock count</DialogTitle>
-            <DialogDescription>
-              Count the stock at{" "}
-              {currentLocation ? locationLabel(currentLocation) : "this shop"},
-              then record what you count. Stock changes only when the owner
-              applies the count.
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            className="grid gap-4"
-            onSubmit={(event) => {
+        <AlertDialog
+          open={rebaseConfirmation !== null}
+          onOpenChange={(open) => {
+            if (!open) setRebaseConfirmation(null)
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                Discard unsaved counts and refresh?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                Refreshing the count discards the counts you have typed but not
+                saved. Saved counts are kept, but you must check them and count
+                again before saving.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  const confirmedSession = rebaseConfirmation
+                  setRebaseConfirmation(null)
+                  if (
+                    confirmedSession &&
+                    selectedIdRef.current === confirmedSession.id
+                  ) {
+                    rebase.mutate(confirmedSession)
+                  }
+                }}
+              >
+                Discard unsaved counts and refresh
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <FormSheet
+          open={createOpen}
+          onOpenChange={setCreateOpen}
+          title="Start stock count"
+          headerLayout="record"
+          titleLeading={<CountAvatar />}
+          size="profile"
+          contentSizing="fill"
+          mobileDrawerSize="tall"
+          mobileClosePlacement="header"
+          footerDensity="band"
+          pending={create.isPending}
+          form={{
+            onSubmit: (event) => {
               event.preventDefault()
-              create.mutate()
-            }}
-          >
-            <Field>
-              <FieldLabel htmlFor="stocktake-note">Note (optional)</FieldLabel>
-              <Input
-                id="stocktake-note"
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder="e.g. End-of-week counter check"
-                maxLength={500}
-              />
-            </Field>
-            {formError ? (
-              <Alert variant="destructive">
-                <AlertTitle>Could not start draft</AlertTitle>
-                <AlertDescription>{formError}</AlertDescription>
-              </Alert>
-            ) : null}
-            <DialogFooter>
+              if (!create.isPending) create.mutate()
+            },
+            noValidate: true,
+          }}
+          footer={
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-sm text-muted-foreground">
+                No stock changes yet
+              </span>
               <Button type="submit" disabled={create.isPending}>
-                {create.isPending
-                  ? "Starting"
-                  : currentLocation
-                    ? `Start count at ${locationLabel(currentLocation)}`
-                    : "Start count"}
+                {create.isPending ? "Starting…" : "Start count"}
               </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+            </div>
+          }
+        >
+          <RecordSections>
+            <RecordFieldSection title="Stock count">
+              <RecordFieldRow
+                icon={Location01Icon}
+                label="Location"
+                htmlFor="stocktake-location"
+                labelWidth="wide"
+              >
+                <output
+                  id="stocktake-location"
+                  className="flex min-h-9 items-center"
+                >
+                  {currentLocationName}
+                </output>
+              </RecordFieldRow>
+              <RecordFieldRow
+                icon={Note01Icon}
+                label="Note"
+                htmlFor="stocktake-note"
+                labelWidth="wide"
+              >
+                <Input
+                  id="stocktake-note"
+                  value={note}
+                  disabled={create.isPending}
+                  onChange={(event) => setNote(event.target.value)}
+                  placeholder="e.g. End-of-week counter check"
+                  maxLength={500}
+                />
+              </RecordFieldRow>
+            </RecordFieldSection>
+            {formError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {formError}
+              </p>
+            ) : null}
+          </RecordSections>
+        </FormSheet>
 
-      {formError && !createOpen && !reviewOpen ? (
-        <Alert variant="destructive">
-          <AlertTitle>Stock count action failed</AlertTitle>
-          <AlertDescription>{formError}</AlertDescription>
-        </Alert>
-      ) : null}
+        {formError && !createOpen && !editing ? (
+          <Alert variant="destructive">
+            <AlertTitle>Stock count action failed</AlertTitle>
+            <AlertDescription>{formError}</AlertDescription>
+          </Alert>
+        ) : null}
 
-      <QueryGate
-        isPending={sessions.isPending}
-        error={sessions.error}
-        onRetry={() => sessions.refetch()}
-        isRetrying={sessions.isFetching}
-        errorTitle="Could not load stock counts"
-      >
-        <StocktakeBrowser
-          sessions={sessions.data ?? []}
-          selectedId={previewId}
-          selectedSession={detail.data ?? null}
-          detailPending={detail.isPending}
-          detailError={detail.error}
-          onRetryDetail={() => void detail.refetch()}
-          onSelect={(id) => {
-            openSession(id)
-            if (!wide) setMobileDrawerOpen(true)
+        <section
+          aria-label="Stock counts"
+          className="flex min-w-0 flex-col gap-4 pt-4"
+        >
+          <QueryGate
+            isPending={sessions.isPending}
+            error={sessions.error}
+            onRetry={() => sessions.refetch()}
+            isRetrying={sessions.isFetching}
+            errorTitle="Could not load stock counts"
+          >
+            {rows.length === 0 ? (
+              <Empty
+                kind={allRows.length > 0 ? "no-results" : "nothing-yet"}
+                className="min-h-64"
+              >
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
+                  </EmptyMedia>
+                  <EmptyTitle>
+                    {allRows.length === 0
+                      ? "No stock counts yet"
+                      : filtered
+                        ? "No matching stock counts"
+                        : view === "open"
+                          ? "No open stock counts"
+                          : "No applied stock counts yet"}
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    {allRows.length === 0
+                      ? "Start a stock count, then record what you count."
+                      : filtered
+                        ? "Try another note, location or status."
+                        : view === "open"
+                          ? "Drafts still being counted appear here."
+                          : "Counts the owner has applied appear here."}
+                  </EmptyDescription>
+                </EmptyHeader>
+                {allRows.length > 0 && filtered ? (
+                  <EmptyContent>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={clearFilters}
+                    >
+                      Clear filters
+                    </Button>
+                  </EmptyContent>
+                ) : null}
+              </Empty>
+            ) : (
+              <RecordsTable
+                density="register"
+                dividers={false}
+                rows={rows}
+                columns={columns}
+                caption="Stock counts"
+                emptyTitle="No stock counts yet"
+                emptyDescription="Start a stock count, then record what you count."
+                onRowClick={(row) => openCount(row.id)}
+                selectedRowId={
+                  sheetOpen || editing ? (selectedId ?? undefined) : undefined
+                }
+                sort={sort}
+                columnMenu={registerColumns.menu}
+                columnFit
+                pinFirstColumn
+                footer={registerFooter(rows.length, {
+                  one: "stock count",
+                  many: "stock counts",
+                })}
+              />
+            )}
+          </QueryGate>
+        </section>
+
+        <StocktakeSheet
+          open={sheetOpen && selectedId !== null}
+          onClose={() => {
+            setSheetOpen(false)
+            onSearchChange({ stocktake: undefined })
           }}
-          onOpen={showEditor}
+          summary={allRows.find((row) => row.id === selectedId) ?? null}
+          session={detail.data ?? null}
+          pending={detail.isPending}
+          error={detail.error}
+          onRetry={() => void detail.refetch()}
           onContinue={() => {
-            if (previewId) showEditor(previewId)
+            if (selectedId) showEditor(selectedId)
           }}
-          mobileDrawerOpen={mobileDrawerOpen}
-          onMobileDrawerOpenChange={setMobileDrawerOpen}
-          editorOpen={editorOpen}
-          wide={wide}
+          canCount={canManage}
           deviceLabel={deviceLabel}
         />
-      </QueryGate>
 
-      {selectedId && editorOpen ? (
-        <QueryGate
-          isPending={detail.isPending}
-          error={detail.error}
-          onRetry={() => detail.refetch()}
-          isRetrying={detail.isFetching}
-          errorTitle="Could not load the stock count draft"
+        <FormSheet
+          open={editing}
+          // Closing keeps typed counts: reopening the same count shows them.
+          onOpenChange={(next) => {
+            if (!next) {
+              setEditorOpen(false)
+              onSearchChange({ stocktake: undefined })
+            }
+          }}
+          title={session ? stocktakeName(session) : "Stock count"}
+          description={
+            session ? `Stock count at ${sessionLocation(session)}` : undefined
+          }
+          headerLayout="record"
+          titleLeading={<CountAvatar />}
+          headerRow={session ? <StocktakeStatus session={session} /> : null}
+          size="full"
+          contentSizing="fill"
+          mobileDrawerSize="tall"
+          mobileClosePlacement="header"
+          footerDensity="band"
+          pending={approve.isPending}
+          footer={
+            session ? (
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                <p
+                  id="stocktake-apply-reason"
+                  role="status"
+                  className="min-w-0 text-sm text-muted-foreground"
+                >
+                  {countFooterText}
+                </p>
+                {editable ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => {
+                        if (countsDirty) {
+                          setRebaseConfirmation(session)
+                        } else {
+                          rebase.mutate(session)
+                        }
+                      }}
+                      disabled={rebase.isPending || saveCounts.isPending}
+                    >
+                      {rebase.isPending ? "Refreshing" : "Refresh count"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={!isOwner || countsDirty ? "default" : "outline"}
+                      onClick={() => saveCounts.mutate(session)}
+                      disabled={saveCounts.isPending || rebase.isPending}
+                    >
+                      {saveCounts.isPending ? "Saving" : "Save counts"}
+                    </Button>
+                    {isOwner ? (
+                      <Button
+                        type="button"
+                        variant={countsDirty ? "outline" : "default"}
+                        onClick={() => {
+                          setApplyAttempted(true)
+                          setFormError(null)
+                          approve.mutate(session)
+                        }}
+                        aria-describedby={
+                          applyBlockedReason
+                            ? "stocktake-apply-reason"
+                            : undefined
+                        }
+                        disabled={
+                          approve.isPending || applyBlockedReason !== null
+                        }
+                      >
+                        {approve.isPending ? (
+                          <>
+                            <Spinner data-icon="inline-start" />
+                            Applying…
+                          </>
+                        ) : (
+                          "Apply count"
+                        )}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null
+          }
         >
-          {session ? (
-            <RecordPanel
-              render={<section ref={editorRef} />}
-              padding="default"
-              spacing="default"
-              className="grid scroll-mt-20"
-            >
-              <div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="-ms-2"
-                  onClick={() => {
-                    setEditorOpen(false)
-                    window.scrollTo?.({ top: 0, behavior: "smooth" })
-                  }}
-                >
-                  Back to stock counts
-                </Button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <SectionTitle size="sm">
-                  {approved ? "Applied" : "Draft"} at {sessionLocation(session)}
-                </SectionTitle>
-                {approved ? (
-                  <Badge variant="outline">Applied</Badge>
+          <QueryGate
+            isPending={detail.isPending}
+            error={detail.error}
+            onRetry={() => detail.refetch()}
+            isRetrying={detail.isFetching}
+            errorTitle="Could not load the stock count"
+          >
+            {session ? (
+              <RecordSections>
+                {/* One notice at a time, the most pressing first. */}
+                {formError ? (
+                  <Alert variant="destructive">
+                    <AlertTitle>Stock count action failed</AlertTitle>
+                    <AlertDescription>{formError}</AlertDescription>
+                  </Alert>
+                ) : approved ? null : versionMismatch ? (
+                  <Alert variant="destructive">
+                    <AlertTitle>Draft updated while editing</AlertTitle>
+                  </Alert>
                 ) : session.stale ? (
-                  <Badge variant="destructive">Out of date</Badge>
-                ) : (
-                  <Badge variant="secondary">Up to date</Badge>
-                )}
-              </div>
-              {session.stale && !approved ? (
-                <Alert variant="destructive">
-                  <AlertTitle>Stock changed since the count started</AlertTitle>
-                  <AlertDescription>
-                    A stock change since the count started makes these expected
-                    quantities out of date. Refresh the count, then count again
-                    before saving.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              {versionMismatch && !approved ? (
-                <Alert variant="destructive">
-                  <AlertTitle>Draft updated while editing</AlertTitle>
-                  <AlertDescription>
-                    Someone else changed this draft. Your counts are kept for
-                    you to check, but cannot be saved until you review the
-                    updated draft.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              {session.recount_required && !approved ? (
-                <Alert>
-                  <AlertTitle>Count again before saving</AlertTitle>
-                  <AlertDescription>
-                    Saved counts were made before stock changed. Check every
-                    line and save again after counting.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              {sessions.error ? (
-                <ErrorAlert
-                  error={sessions.error}
-                  title="Could not refresh draft list"
-                  onRetry={() => sessions.refetch()}
-                  isRetrying={sessions.isFetching}
-                />
-              ) : null}
-              <RecordPanel scroll="horizontal">
-                <RecordsTable
-                  rows={session.lines}
-                  caption="Expected and counted quantities"
-                  emptyTitle="Nothing to count here"
-                  emptyDescription="No expected stock at this location. Counts of found stock can still be recorded once lines exist."
-                  columns={[
-                    {
-                      id: "item",
-                      header: "Item",
-                      width: "identity",
-                      cell: (row) => (
-                        <div>
-                          <p>
-                            {row.product_name}
-                            {row.variant_name !== row.product_name
-                              ? ` · ${row.variant_name}`
-                              : ""}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {row.sku}
-                            {row.device_id
-                              ? ` · ${deviceLabel(row.device_id)}`
-                              : ""}
-                          </p>
-                        </div>
-                      ),
-                    },
-                    {
-                      id: "expected",
-                      header: "Should be",
-                      numeric: true,
-                      width: "compact",
-                      cell: (row) => displayQuantity(row.expected_quantity),
-                    },
-                    {
-                      id: "counted",
-                      header: "Counted",
-                      width: "compact",
-                      cell: (row) => {
-                        const key = `${row.variant_id}~${row.device_id ?? ""}`
-                        return (
-                          <CountCell
-                            session={session}
-                            lineKey={key}
-                            initial={counts[key] ?? row.counted_quantity ?? ""}
-                            disabled={
-                              !canManage ||
-                              saveCounts.isPending ||
-                              rebase.isPending ||
-                              approved
-                            }
-                            onChange={updateCount}
-                          />
-                        )
-                      },
-                    },
-                    {
-                      id: "variance",
-                      header: "Difference",
-                      numeric: true,
-                      width: "money",
-                      cell: (row) => (
-                        <div>
-                          <p>
-                            {row.variance_quantity === null
-                              ? "—"
-                              : displayQuantity(row.variance_quantity)}
-                          </p>
-                          {row.variance_value ? (
-                            <p className="text-xs text-muted-foreground">
-                              <MoneyText value={row.variance_value} />
-                            </p>
-                          ) : null}
-                        </div>
-                      ),
-                    },
-                  ]}
-                />
-              </RecordPanel>
-              <Field orientation="horizontal">
-                <Checkbox
-                  id="confirm-recount"
-                  checked={effectiveConfirmed}
-                  disabled={!canManage || approved}
-                  onCheckedChange={(checked) => {
-                    stampEditVersion()
-                    setRecountConfirmed(checked)
-                  }}
-                />
-                <FieldLabel htmlFor="confirm-recount">
-                  I counted again after stock changed
-                </FieldLabel>
-              </Field>
-              {canManage ? (
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    onClick={() => saveCounts.mutate(session)}
-                    disabled={
-                      saveCounts.isPending || rebase.isPending || approved
-                    }
-                  >
-                    {saveCounts.isPending
-                      ? "Saving"
-                      : "Save counts (stock unchanged)"}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      if (Object.keys(counts).length > 0) {
-                        setRebaseConfirmation(session)
-                      } else {
-                        rebase.mutate(session)
-                      }
-                    }}
-                    disabled={
-                      rebase.isPending || saveCounts.isPending || approved
-                    }
-                  >
-                    {rebase.isPending ? "Refreshing" : "Refresh count"}
-                  </Button>
-                </div>
-              ) : null}
-              {approved ? (
-                <Alert>
-                  <AlertTitle>
-                    Applied
-                    {session.approval_reason
-                      ? ` · ${reasonLabel(session.approval_reason)}`
-                      : ""}
-                  </AlertTitle>
-                  <AlertDescription>
-                    The stock count was applied in one step and cannot be
-                    undone. If stock is wrong, make a stock correction.
-                  </AlertDescription>
-                </Alert>
-              ) : user?.role === "owner" ? (
-                <RecordPanel
-                  aria-label="Apply count"
-                  render={<section />}
-                  padding="sm"
-                  spacing="compact"
-                  className="grid"
+                  <Alert variant="destructive">
+                    <AlertTitle>
+                      Stock changed since the count started
+                    </AlertTitle>
+                  </Alert>
+                ) : session.recount_required ? (
+                  <Alert>
+                    <AlertTitle>Count again before saving</AlertTitle>
+                  </Alert>
+                ) : null}
+                {sessions.error ? (
+                  <ErrorAlert
+                    error={sessions.error}
+                    title="Could not refresh the stock count list"
+                    onRetry={() => sessions.refetch()}
+                    isRetrying={sessions.isFetching}
+                  />
+                ) : null}
+                <RecordSection title="Details">
+                  <RecordRow icon={Location01Icon} label="Location">
+                    {sessionLocation(session)}
+                  </RecordRow>
+                  <RecordRow icon={Clock01Icon} label="Count started">
+                    {formatOccurredAt(session.snapshot_at)}
+                  </RecordRow>
+                  <RecordRow icon={CheckListIcon} label="Counted">
+                    {summary
+                      ? `${summary.counted} of ${summary.total} lines`
+                      : "—"}
+                  </RecordRow>
+                </RecordSection>
+                <section
+                  aria-label="Count lines"
+                  className="flex min-w-0 flex-col gap-1"
                 >
-                  <h3 className="text-sm font-medium">
-                    Apply count (owner only)
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Missing stock is written off as a loss; extra stock is added
-                    as a gain. An out-of-date count cannot be applied. It is
-                    recorded in the chosen open accounting period.
-                  </p>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field>
-                      <FieldLabel htmlFor="stocktake-reason">Reason</FieldLabel>
+                  <SectionTitle size="sm" level={3}>
+                    Count lines
+                  </SectionTitle>
+                  <RecordsTable
+                    rows={session.lines}
+                    caption="Expected and counted quantities"
+                    emptyTitle="Nothing to count here"
+                    emptyDescription="No expected stock at this location."
+                    columns={[
+                      {
+                        id: "item",
+                        header: "Item",
+                        width: "identity",
+                        cell: (row) => (
+                          <div>
+                            <p>{lineItemName(row)}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {row.sku}
+                              {row.device_id
+                                ? ` · ${deviceLabel(row.device_id)}`
+                                : ""}
+                            </p>
+                          </div>
+                        ),
+                      },
+                      {
+                        id: "expected",
+                        header: "Expected",
+                        numeric: true,
+                        width: "compact",
+                        cell: (row) => displayQuantity(row.expected_quantity),
+                      },
+                      {
+                        id: "counted",
+                        header: "Counted",
+                        width: "compact",
+                        cell: (row) => {
+                          const key = `${row.variant_id}~${row.device_id ?? ""}`
+                          return (
+                            <CountCell
+                              session={session}
+                              lineKey={key}
+                              initial={
+                                counts[key] ?? row.counted_quantity ?? ""
+                              }
+                              disabled={
+                                !editable ||
+                                saveCounts.isPending ||
+                                rebase.isPending
+                              }
+                              onChange={updateCount}
+                            />
+                          )
+                        },
+                      },
+                      {
+                        id: "variance",
+                        header: "Difference",
+                        numeric: true,
+                        width: "money",
+                        cell: (row) => (
+                          <div>
+                            <p>
+                              {row.variance_quantity === null
+                                ? "—"
+                                : displayQuantity(row.variance_quantity)}
+                            </p>
+                            {row.variance_value ? (
+                              <p className="text-xs text-muted-foreground">
+                                <MoneyText value={row.variance_value} />
+                              </p>
+                            ) : null}
+                          </div>
+                        ),
+                      },
+                    ]}
+                  />
+                  {showRecount ? (
+                    <Field orientation="horizontal">
+                      <Checkbox
+                        id="confirm-recount"
+                        checked={effectiveConfirmed}
+                        disabled={!editable}
+                        onCheckedChange={(checked) => {
+                          stampEditVersion()
+                          setRecountConfirmed(checked)
+                        }}
+                      />
+                      <FieldLabel htmlFor="confirm-recount">
+                        I counted again after stock changed
+                      </FieldLabel>
+                    </Field>
+                  ) : null}
+                </section>
+                {approved ? (
+                  <Alert>
+                    <AlertTitle>
+                      Applied
+                      {session.approval_reason
+                        ? ` · ${reasonLabel(session.approval_reason)}`
+                        : ""}
+                    </AlertTitle>
+                  </Alert>
+                ) : isOwner ? (
+                  <RecordFieldSection title="Apply count">
+                    <RecordFieldRow
+                      icon={TaskEdit01Icon}
+                      label="Reason"
+                      htmlFor="stocktake-reason"
+                      labelWidth="wide"
+                    >
                       <AppSelect
                         id="stocktake-reason"
                         value={approveReason}
                         onChange={setApproveReason}
+                        disabled={approve.isPending}
                         placeholder="Select reason"
                         options={REASON_OPTIONS}
                       />
-                    </Field>
-                    <PeriodField
-                      id="stocktake-period"
-                      value={approvePeriod}
-                      onChange={(value) => {
-                        markPeriodTouched()
-                        setApprovePeriod(value)
+                    </RecordFieldRow>
+                    <PostingDateRows
+                      date={applyDate}
+                      idPrefix="stocktake"
+                      pending={approve.isPending}
+                      showErrors={applyAttempted}
+                      period={{
+                        value: approvePeriod,
+                        onChange: (value) => {
+                          markPeriodTouched()
+                          setApprovePeriod(value)
+                        },
+                        periods: openPeriods.data,
+                        automatic: periodIsDefault,
                       }}
                     />
-                  </div>
-                  <Field>
-                    <FieldLabel htmlFor="stocktake-approve-note">
-                      Note
-                      {approveReason === "other"
-                        ? " (required)"
-                        : " (optional)"}
-                    </FieldLabel>
-                    <Input
-                      id="stocktake-approve-note"
-                      value={approveNote}
-                      onChange={(event) => setApproveNote(event.target.value)}
-                      placeholder="e.g. Counter recount verified with supervisor"
-                      maxLength={500}
-                    />
-                  </Field>
-                  <ExtraStockCostEditor
-                    items={extraStockItems(session)}
-                    value={extraStockCosts}
-                    onChange={(variantId, next) =>
-                      setExtraStockCosts((current) => ({
-                        ...current,
-                        [variantId]: next,
-                      }))
-                    }
-                  />
-                  {session.lines
-                    .filter(
-                      (line) =>
-                        (line.variance_quantity ?? "").trim().startsWith("-") &&
-                        !line.device_id
-                    )
-                    .map((line) => (
-                      <ShortageLotEditor
-                        key={line.id}
-                        idPrefix={`Shortage of ${lineItemName(line)}`}
-                        variantId={line.variant_id}
-                        locationId={session.location_id}
-                        value={shortageLots[line.variant_id] ?? []}
-                        onChange={(rows) =>
-                          setShortageLots((current) => ({
+                    <RecordFieldRow
+                      icon={Note01Icon}
+                      label="Note"
+                      htmlFor="stocktake-approve-note"
+                      labelWidth="wide"
+                      invalid={
+                        applyAttempted &&
+                        approveReason === "other" &&
+                        !approveNote.trim()
+                      }
+                    >
+                      <Input
+                        id="stocktake-approve-note"
+                        value={approveNote}
+                        disabled={approve.isPending}
+                        onChange={(event) => setApproveNote(event.target.value)}
+                        placeholder={
+                          approveReason === "other"
+                            ? "Required for the Other reason"
+                            : "e.g. Counter recount verified with supervisor"
+                        }
+                        maxLength={500}
+                      />
+                    </RecordFieldRow>
+                    <div className="flex min-w-0 flex-col gap-4 pt-2">
+                      <ExtraStockCostEditor
+                        items={extraStockItems(session)}
+                        value={extraStockCosts}
+                        onChange={(variantId, next) =>
+                          setExtraStockCosts((current) => ({
                             ...current,
-                            [line.variant_id]: rows,
+                            [variantId]: next,
                           }))
                         }
                       />
-                    ))}
-                  {applyBlockedReason ? (
-                    <p
-                      id="stocktake-apply-reason"
-                      role="status"
-                      className="text-sm text-muted-foreground"
-                    >
-                      {applyBlockedReason}
-                    </p>
-                  ) : null}
-                  <div>
-                    <Button
-                      type="button"
-                      onClick={() => {
-                        setFormError(null)
-                        setReviewOpen(true)
-                      }}
-                      aria-describedby={
-                        applyBlockedReason
-                          ? "stocktake-apply-reason"
-                          : undefined
-                      }
-                      disabled={
-                        approve.isPending || applyBlockedReason !== null
-                      }
-                    >
-                      Review count
-                    </Button>
-                  </div>
-                  <FormSheet
-                    open={reviewOpen}
-                    onOpenChange={setReviewOpen}
-                    title="Apply stock count"
-                    description="Check the count before it changes stock."
-                    pending={approve.isPending}
-                    contentSizing="content"
-                    footer={
-                      <>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={approve.isPending}
-                          onClick={() => setReviewOpen(false)}
-                        >
-                          Go back
-                        </Button>
-                        <Button
-                          type="button"
-                          disabled={
-                            approve.isPending || applyBlockedReason !== null
-                          }
-                          onClick={() => approve.mutate(session)}
-                        >
-                          {approve.isPending ? (
-                            <>
-                              <Spinner data-icon="inline-start" />
-                              Applying…
-                            </>
-                          ) : (
-                            "Apply count"
-                          )}
-                        </Button>
-                      </>
-                    }
-                  >
-                    <div className="flex flex-col gap-4">
-                      <PostingReview
-                        items={[
-                          {
-                            label: "Location",
-                            value: sessionLocation(session),
-                          },
-                          {
-                            label: "Lines counted",
-                            value: summary
-                              ? `${summary.counted} of ${summary.total}`
-                              : "—",
-                          },
-                          {
-                            label: "Differences",
-                            value:
-                              !summary || summary.differing === 0
-                                ? "None. Stock already matches the count."
-                                : `${summary.differing} ${summary.differing === 1 ? "item differs" : "items differ"} · ${summary.short} short, ${summary.extra} extra`,
-                          },
-                          {
-                            label: "Reason",
-                            value: reasonLabel(approveReason),
-                          },
-                          {
-                            label: "Accounting period",
-                            value: chosenPeriod
-                              ? `${chosenPeriod.name} ${chosenPeriod.starts_on}`
-                              : "Not chosen",
-                          },
-                        ]}
-                        warning={
-                          <p className="text-sm font-medium">
-                            This changes stock and can&apos;t be undone.
-                          </p>
-                        }
-                      />
-                      {formError ? (
-                        <Alert variant="destructive">
-                          <AlertTitle>
-                            Could not apply the stock count
-                          </AlertTitle>
-                          <AlertDescription>{formError}</AlertDescription>
-                        </Alert>
-                      ) : null}
+                      {session.lines
+                        .filter(
+                          (line) =>
+                            (line.variance_quantity ?? "")
+                              .trim()
+                              .startsWith("-") && !line.device_id
+                        )
+                        .map((line) => (
+                          <ShortageLotEditor
+                            key={line.id}
+                            idPrefix={`Shortage of ${lineItemName(line)}`}
+                            variantId={line.variant_id}
+                            locationId={session.location_id}
+                            value={shortageLots[line.variant_id] ?? []}
+                            onChange={(rows) =>
+                              setShortageLots((current) => ({
+                                ...current,
+                                [line.variant_id]: rows,
+                              }))
+                            }
+                          />
+                        ))}
                     </div>
-                  </FormSheet>
-                </RecordPanel>
-              ) : null}
-              <p className="text-xs text-muted-foreground">
-                Differences are a preview only. Saving counts never changes
-                stock. Only the owner applying the count does.
-              </p>
-            </RecordPanel>
-          ) : null}
-        </QueryGate>
-      ) : null}
-    </div>
+                  </RecordFieldSection>
+                ) : null}
+              </RecordSections>
+            ) : null}
+          </QueryGate>
+        </FormSheet>
+      </div>
+    </Tabs>
   )
 }

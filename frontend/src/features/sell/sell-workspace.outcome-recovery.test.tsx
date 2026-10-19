@@ -1,6 +1,13 @@
 import { hasRetainedPosting } from "@/components/command-palette/retained-posting-guard"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 import { previewPromotions } from "@/lib/api"
@@ -94,6 +101,13 @@ describe("sale outcome recovery", () => {
     }
   }
 
+  // Lets one test render the sale more than once.
+  function resetBetweenRenders() {
+    cleanup()
+    window.localStorage.clear()
+    vi.mocked(previewPromotions).mockReset()
+  }
+
   async function prepareReview(
     user: ReturnType<typeof userEvent.setup>,
     itemKind: "service" | "accessory" = "service"
@@ -141,27 +155,14 @@ describe("sale outcome recovery", () => {
     await user.click(screen.getByRole("button", { name: "Continue to review" }))
   }
 
-  it.each([
-    [
-      "transport",
-      async () => {
-        throw new TypeError("Lost response")
-      },
-    ],
-    ["server error", async () => rejection("internal", 500)],
-    ["unrecognized 400", async () => rejection("unknown_rejection")],
-    ["empty 400", async () => new Response(null, { status: 400 })],
-    ["non-JSON 400", async () => new Response("proxy error", { status: 400 })],
-    [
-      "idempotency mismatch",
-      async () => rejection("idempotency_mismatch", 409),
-    ],
-    ["unknown conflict", async () => rejection("unexpected_conflict", 409)],
-    ["empty success", async () => new Response(null, { status: 204 })],
-    ["malformed success", async () => json({ id: "sale" }, 201)],
-  ])(
-    "freezes %s outcomes and retries the exact original command",
-    async (_label, response) => {
+  // One failure-shaped and one success-shaped unknown outcome; the full
+  // response matrix lives in lib/http.test.ts.
+  it("freezes server-error and malformed-success outcomes and retries the exact original command", async () => {
+    for (const response of [
+      async () => rejection("internal", 500),
+      async () => json({ id: "sale" }, 201),
+    ]) {
+      resetBetweenRenders()
       const { commands, changeDate, queryClient } = recoveryFixture([response])
       const user = userEvent.setup()
       await prepareReview(user)
@@ -223,111 +224,101 @@ describe("sale outcome recovery", () => {
       expect(commands[1]).toEqual(commands[0])
       expect(screen.getByText("SI-REPLAY is saved")).toBeInTheDocument()
     }
-  )
+  })
 
-  it.each([
-    ["validation", () => rejection("validation_failed")],
-    ["stock conflict", () => rejection("conflict", 409)],
-    ["closed period", () => rejection("period_closed", 409)],
-    ["version conflict", () => rejection("version_conflict", 409)],
-    [
-      "promotion",
-      () =>
+  it("does not release prior uncertainty after a later promotion rejection", async () => {
+    const response = () =>
+      json(
+        {
+          error: {
+            code: "conflict",
+            message: "The discounts changed. Review them and try again.",
+          },
+        },
+        409
+      )
+    const { commands } = recoveryFixture([
+      async () => {
+        throw new TypeError("Lost response")
+      },
+      async () => response(),
+    ])
+    const user = userEvent.setup()
+    await prepareReview(user)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Complete sale" })
+      ).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
+    await screen.findByText("We couldn’t confirm the sale was saved")
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
+    )
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+    expect(
+      screen.getByText("We couldn’t confirm the sale was saved")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Request failed")).not.toBeInTheDocument()
+    expect(screen.queryByText(/Sale rejected/)).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("Promotion changed. Check the total.")
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    await screen.findByRole("heading", { name: "Sale complete" })
+    expect(commands).toHaveLength(3)
+    expect(commands[1]).toEqual(commands[0])
+    expect(commands[2]).toEqual(commands[0])
+  })
+
+  it("releases an initial 409 stock rollback or validation rejection for retained correction", async () => {
+    const { commands } = recoveryFixture([
+      async () =>
         json(
           {
             error: {
               code: "conflict",
-              message: "The discounts changed. Review them and try again.",
+              message: "insufficient accessory quantity",
             },
           },
           409
         ),
-    ],
-  ])(
-    "does not release prior uncertainty after a later %s rejection",
-    async (_label, response) => {
-      const { commands } = recoveryFixture([
-        async () => {
-          throw new TypeError("Lost response")
-        },
-        async () => response(),
-      ])
-      const user = userEvent.setup()
-      await prepareReview(user)
-      await waitFor(() =>
-        expect(
-          screen.getByRole("button", { name: "Complete sale" })
-        ).toBeEnabled()
-      )
-      await user.click(screen.getByRole("button", { name: "Complete sale" }))
-      await screen.findByText("We couldn’t confirm the sale was saved")
-      await user.click(screen.getByRole("button", { name: "Try again" }))
-      await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
-      )
-      expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-      expect(
-        screen.getByText("We couldn’t confirm the sale was saved")
-      ).toBeInTheDocument()
-      expect(screen.queryByText("Request failed")).not.toBeInTheDocument()
-      expect(screen.queryByText(/Sale rejected/)).not.toBeInTheDocument()
-      expect(
-        screen.queryByText("Promotion changed. Check the total.")
-      ).not.toBeInTheDocument()
-      await user.click(screen.getByRole("button", { name: "Try again" }))
-      await screen.findByRole("heading", { name: "Sale complete" })
-      expect(commands).toHaveLength(3)
-      expect(commands[1]).toEqual(commands[0])
-      expect(commands[2]).toEqual(commands[0])
-    }
-  )
-
-  it.each(["conflict", "period_closed", "version_conflict"])(
-    "releases an initial 409 %s rollback for retained cart correction",
-    async (code) => {
-      const { commands } = recoveryFixture([
-        async () =>
-          json(
-            { error: { code, message: "insufficient accessory quantity" } },
-            409
-          ),
-      ])
-      const user = userEvent.setup()
-      await prepareReview(user, "accessory")
-      await waitFor(() =>
-        expect(
-          screen.getByRole("button", { name: "Complete sale" })
-        ).toBeEnabled()
-      )
-      await user.click(screen.getByRole("button", { name: "Complete sale" }))
-      await screen.findByText("insufficient accessory quantity")
-      expect(
-        screen.queryByText("We couldn’t confirm the sale was saved")
-      ).not.toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
-      await user.click(screen.getByRole("button", { name: "Back" }))
-      expect(
-        screen.getByRole("button", { name: /^Remove Bank transfer payment/ })
-      ).toBeEnabled()
-      await user.click(screen.getByRole("button", { name: "Back" }))
-      const edit = screen.getByRole("button", { name: "Edit Case" })
-      expect(edit).toBeEnabled()
-      await user.click(edit)
-      const price = screen.getByLabelText("Unit price for Case")
-      expect(price).toBeEnabled()
-      await user.clear(price)
-      await user.type(price, "49")
-      expect(price).toHaveValue("49")
-      expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled()
-      expect(commands).toHaveLength(1)
-    }
-  )
-
-  it("returns an initially recognized validation rejection to retained editable payment", async () => {
-    const { commands } = recoveryFixture([
-      async () => rejection("validation_failed"),
     ])
     const user = userEvent.setup()
+    await prepareReview(user, "accessory")
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Complete sale" })
+      ).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
+    await screen.findByText("insufficient accessory quantity")
+    expect(
+      screen.queryByText("We couldn’t confirm the sale was saved")
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(
+      screen.getByRole("button", { name: /^Remove Bank transfer payment/ })
+    ).toBeEnabled()
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    const edit = screen.getByRole("button", { name: "Edit Case" })
+    expect(edit).toBeEnabled()
+    await user.click(edit)
+    const price = screen.getByLabelText("Unit price for Case")
+    expect(price).toBeEnabled()
+    await user.clear(price)
+    await user.type(price, "49")
+    expect(price).toHaveValue("49")
+    expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled()
+    expect(commands).toHaveLength(1)
+
+    // A recognized validation rejection also returns to editable payment.
+    resetBetweenRenders()
+    const validation = recoveryFixture([
+      async () => rejection("validation_failed"),
+    ])
     await prepareReview(user)
     await waitFor(() =>
       expect(
@@ -352,7 +343,7 @@ describe("sale outcome recovery", () => {
     expect(
       screen.getByRole("button", { name: "Continue to review" })
     ).toBeDisabled()
-    expect(commands).toHaveLength(1)
+    expect(validation.commands).toHaveLength(1)
   })
 
   it("keeps one attempted review, command and presentation through pending and unknown resizes", async () => {

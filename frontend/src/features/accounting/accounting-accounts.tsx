@@ -181,7 +181,16 @@ export function AccountsPanel({
         {" "}
         <QueryGate isPending={accounts.isPending} error={accounts.error}>
           <RecordsTable
+            density="register"
+            dividers={false}
+            columnFit
+            pinFirstColumn
             rows={accountRows}
+            footer={
+              accountRows.length > 0
+                ? `Total: ${accountRows.length.toLocaleString("en")} ${accountRows.length === 1 ? "account" : "accounts"}`
+                : undefined
+            }
             emptyTitle={
               normalizedSearch ? "No matching accounts" : "No accounts"
             }
@@ -191,8 +200,18 @@ export function AccountsPanel({
                 : "No accounts are available."
             }
             columns={[
-              { id: "code", header: "Code", cell: (row) => row.code },
-              { id: "name", header: "Name", cell: (row) => row.name },
+              {
+                id: "code",
+                header: "Code",
+                width: "compact",
+                cell: (row) => row.code,
+              },
+              {
+                id: "name",
+                header: "Name",
+                width: "identity",
+                cell: (row) => row.name,
+              },
               {
                 id: "purpose",
                 header: "Purpose",
@@ -203,7 +222,7 @@ export function AccountsPanel({
                 id: "control",
                 header: "Control",
                 hideOnMobile: true,
-                cell: (row) => (row.is_control ? "yes" : "no"),
+                cell: (row) => (row.is_control ? "Yes" : "No"),
               },
             ]}
           />

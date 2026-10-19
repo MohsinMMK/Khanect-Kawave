@@ -51,9 +51,13 @@ export function shareLinkMessage({
   return `Invoice ${documentNumber}${from}: ${url}`
 }
 
-/** `https://wa.me/?text=…` share address; WhatsApp lets the sender pick the chat. */
-export function whatsAppShareUrl(message: string): string {
-  return `https://wa.me/?text=${encodeURIComponent(message)}`
+/**
+ * `https://wa.me/?text=…` share address. Given a saved number's chat link
+ * (`https://wa.me/974…`), the message opens in that chat; without one,
+ * WhatsApp lets the sender pick the chat.
+ */
+export function whatsAppShareUrl(message: string, chat?: string): string {
+  return `${chat ?? "https://wa.me/"}?text=${encodeURIComponent(message)}`
 }
 
 function plural(count: number, noun: string) {

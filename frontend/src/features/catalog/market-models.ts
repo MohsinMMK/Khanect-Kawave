@@ -1,5 +1,5 @@
 /** Reviewed manufacturer examples, not a live feed or a promise of local availability. */
-export type MarketModel = {
+type MarketModel = {
   brand: string
   name: string
   category: "Phone" | "Tablet" | "Laptop"

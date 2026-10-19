@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vite-plus/test"
 import type {
   TransactionDateDraft,
@@ -55,7 +55,7 @@ describe("shared transaction date fields", () => {
     expect(date).toHaveAttribute("min", "2026-06-10")
     expect(date).toHaveAttribute("max", "2026-10-02")
   })
-  it("retains edits and presents server rejection without translating it into success", () => {
+  it("retains edits, presents server rejection as failure and states unsupported history while preserving the earlier date", () => {
     const view = render(<Form />)
     fireEvent.change(screen.getByLabelText("Reason for earlier date"), {
       target: { value: "Retained explanation" },
@@ -70,8 +70,8 @@ describe("shared transaction date fields", () => {
     expect(screen.getByLabelText("Reason for earlier date")).toHaveValue(
       "Retained explanation"
     )
-  })
-  it("states unsupported history explicitly and preserves the selected earlier date", () => {
+
+    cleanup()
     render(
       <TransactionDateFields
         idPrefix="test"
@@ -92,7 +92,7 @@ describe("shared transaction date fields", () => {
       screen.queryByLabelText("Reason for earlier date")
     ).not.toBeInTheDocument()
   })
-  it("makes today-only permissions read-only without silently clearing an earlier draft", () => {
+  it("makes today-only permissions read-only without clearing an earlier draft and warns that posting today ends the earlier-date window", () => {
     render(
       <TransactionDateFields
         idPrefix="test"
@@ -106,8 +106,8 @@ describe("shared transaction date fields", () => {
     expect(screen.getByLabelText("Date")).toHaveAccessibleDescription(
       expect.stringContaining("You do not have permission")
     )
-  })
-  it("warns that posting today ends the earlier-date window while leaving the draft omitted", () => {
+
+    cleanup()
     const changed = vi.fn()
     render(
       <TransactionDateFields
@@ -152,10 +152,9 @@ describe("shared transaction date fields", () => {
   })
 })
 
-it.each(["2026-10-02", ""])(
-  "keeps the earlier reason visible and clearable after selecting today/default %j",
-  (date) => {
-    render(<Form />)
+it("keeps the earlier reason visible and clearable after selecting today or the default", () => {
+  for (const date of ["2026-10-02", ""]) {
+    const view = render(<Form />)
     fireEvent.change(screen.getByLabelText("Date"), {
       target: { value: date },
     })
@@ -171,5 +170,6 @@ it.each(["2026-10-02", ""])(
       screen.queryByLabelText("Reason for earlier date")
     ).not.toBeInTheDocument()
     expect(screen.queryByText(/Clear the reason/)).not.toBeInTheDocument()
+    view.unmount()
   }
-)
+})

@@ -1,76 +1,81 @@
-import { useContext, useState, type ReactElement, type ReactNode } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { useContext, useEffect, useState, type ReactNode } from "react"
+import { useQuery, type UseQueryResult } from "@tanstack/react-query"
+import { Link, useNavigate, useRouter } from "@tanstack/react-router"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import {
+  Book02Icon,
   Briefcase01Icon,
   Building03Icon,
+  Calendar03Icon,
   Call02Icon,
-  Copy01Icon,
   FileDollarIcon,
+  Files01Icon,
+  InformationCircleIcon,
   Invoice01Icon,
   Location01Icon,
   Mail01Icon,
   MapsLocation01Icon,
-  MoreHorizontalIcon,
-  PencilEdit01Icon,
+  Note01Icon,
   ShoppingCart01Icon,
   SmartPhone01Icon,
+  Tag01Icon,
+  UserCircleIcon,
   UserIcon,
+  Wallet01Icon,
   WhatsappIcon,
 } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
 
-import { CopyableId } from "@/components/copyable-id"
-import { QuoteStatusBadge } from "@/components/document-status-badges"
-import { errorMessage } from "@/components/form-utils"
 import { FormSheet } from "@/components/form-sheet"
-import { IconTile } from "@/components/icon-tile"
+import { RecordSection, RecordSections } from "@/components/record-profile"
+import {
+  ActionChipLabel,
+  RecordActionChips,
+} from "@/components/record-sheet-parts"
+import {
+  ACTION_CHIP_CLASS,
+  ACTION_PICKER_WORDS,
+  type SheetLayoutChoice,
+} from "@/components/record-sheet-model"
+import { type RegisterViewDefinition } from "@/components/register-view-tabs"
 import { MoneyText } from "@/components/money-text"
-import { useNavMemory, useRecordRecent } from "@/components/nav-memory"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
-import { Button, buttonVariants } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { Button } from "@/components/ui/button"
 import { RecordPanel } from "@/components/ui/record-panel"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { SectionTitle } from "@/components/workspace-heading"
+import { InvoiceSidePanel } from "@/features/invoices/invoice-side-panel"
 import { formatBusinessDate } from "@/features/invoices/invoice-register"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
-import { kindLabel } from "@/features/quotes/quote-lines"
+import { QuoteSidePanel } from "@/features/quotes/quote-side-panel"
 import { newQuoteLink } from "@/features/quotes/quote-links"
-import { quoteExpired } from "@/features/quotes/quotes-filters"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
 import {
   fetchCustomerGroups,
   fetchCustomerRegister,
   fetchParty,
-  fetchPartyStatement,
-  fetchSalesWorkPage,
-  restoreParty,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { partyEntityType, partySourceLabel } from "@/lib/party-profile"
+import {
+  partyEmailProblem as emailProblem,
+  partyEntityType,
+  partyPhoneProblem as phoneProblem,
+  type PartyCommercialProfile,
+} from "@/lib/party-profile"
 import { can } from "@/lib/permissions"
-import { formatPostedOn } from "@/lib/posted-on"
+import { formatPhone } from "@/lib/phone-number"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
-import type { CustomerRegisterRow, Party } from "@/lib/types"
-import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-import { customerInitials } from "./customer-register-views"
-import { CustomerNotes, FollowUpBadge } from "./customer-notes"
-import { CustomerBalanceBadge } from "./customers-page"
-import { PartyActivity } from "./party-activity"
-import { PartyArchiveDialog } from "./party-archive-dialog"
+import type {
+  CustomerRegisterRow,
+  DocumentSummary,
+  Party,
+  PartyEntityType,
+  SalesWorkSummary,
+} from "@/lib/types"
+import { CustomerNotes } from "./customer-notes"
+import { PartySheetHeaderActions } from "./party-sheet-actions"
 import {
   followUpState,
   openFollowUps,
@@ -78,76 +83,237 @@ import {
   usePartyNotes,
 } from "./party-notes"
 import {
-  gmailComposeHref,
-  mailtoHref,
   mapLinkLabel,
+  partyEmailChoices,
+  partyPhoneChoices,
   telHref,
   whatsAppHref,
 } from "./party-contact-links"
+import { type PartyExtraContactField } from "./party-request"
 import {
-  PartyEditSheet,
-  PartyRoleBadges,
-  PartyStatementAccounts,
-  PartyStatus,
-} from "./parties-workspace"
+  ContactChip,
+  EmailActions,
+  EmailChip,
+  ExtraContacts,
+  InlineField,
+  MapActions,
+  MapLinkText,
+  MAX_EXTRA_CONTACTS,
+  PhoneActions,
+  type InlineEditor,
+} from "./party-sheet-fields"
+import {
+  ENTITY_OPTIONS,
+  parseTermsDays,
+  profileProblem,
+  termsLabel,
+  usePartyFieldSave,
+} from "./party-sheet-model"
+import { PartyAccount } from "./party-statement"
+import { PartyProfileButton } from "./party-avatar"
+import { CustomerDocuments } from "./customer-documents"
+import { useCustomerAdd } from "./customer-add-form"
 
 type CustomerSection = "details" | "notes" | "documents" | "balance" | "account"
 
-/** Customer quotes and orders shown in the sheet; the Quotes list has all. */
-const SHEET_WORK_LIMIT = 20
+type CustomerAction =
+  | "sale"
+  | "invoice"
+  | "quote"
+  | "call"
+  | "whatsapp"
+  | "email"
 
-function termsLabel(days: number): string {
-  return days === 0 ? "Due immediately" : `${days} days`
-}
+/** The header's one-tap actions, in chip and + Action picker order. */
+const CUSTOMER_ACTIONS: readonly RegisterViewDefinition<CustomerAction>[] = [
+  {
+    value: "sale",
+    label: "Sale",
+    description: "Start a sale for them at the till",
+    icon: ShoppingCart01Icon,
+  },
+  {
+    value: "invoice",
+    label: "Invoice",
+    description: "Write a new invoice",
+    icon: Invoice01Icon,
+  },
+  {
+    value: "quote",
+    label: "Quote",
+    description: "Write a new quote",
+    icon: FileDollarIcon,
+  },
+  {
+    value: "call",
+    label: "Call",
+    description: "Phone their mobile",
+    icon: Call02Icon,
+  },
+  {
+    value: "whatsapp",
+    label: "WhatsApp",
+    description: "Message them on WhatsApp",
+    icon: WhatsappIcon,
+  },
+  {
+    value: "email",
+    label: "Email",
+    description: "Write from your mail app or Gmail",
+    icon: Mail01Icon,
+  },
+]
 
-async function copyText(value: string, copied: string) {
-  try {
-    await navigator.clipboard.writeText(value)
-    toast.success(copied)
-  } catch {
-    toast.error("Could not copy. Select the text and copy it instead.")
-  }
-}
+const DEFAULT_CUSTOMER_ACTIONS: readonly CustomerAction[] =
+  CUSTOMER_ACTIONS.map((action) => action.value)
+
+const ACTIONS_STORAGE_KEY = "kawave.customers.sheet-actions"
+
+/** A document opened over the sheet, so the customer stays where it was. */
+type OpenDocument =
+  | { kind: "invoice"; row: DocumentSummary }
+  | { kind: "quote"; row: SalesWorkSummary }
+
+/** The full page's bands meet the frame's edges, like the register header. */
+export const PAGE_RULE = "border-sidebar dark:border-border"
 
 /**
  * Customer profile beside the register (`customer=<id>`), laid out like a
- * CRM contact: an identity header, one-tap actions (sell, invoice, quote,
- * call, WhatsApp, email), then Details first, staff notes with follow-ups,
- * the quotes and invoices exchanged, the money picture and the account
- * statement. It is a side sheet on tablets and desktops and a bottom drawer
- * on phones; the full profile page stays one click away in the footer.
+ * CRM contact: the picture and name in the header (the picture opens the
+ * profile to change it) over the one-tap actions (sell, invoice, quote,
+ * call, WhatsApp, email), then the Details, Notes, Documents, Balance and
+ * Account tabs. Every detail is edited in place with a click. The header
+ * can switch to the customer's full page (`/customers/<id>`), which the
+ * viewer's choice (`sheetLayout`, read once by the register) then opens
+ * instead of this sheet. With `adding` and no customer yet, the same sheet
+ * holds the add form; once saved it becomes that customer's profile
+ * without closing.
  */
 export function CustomerSideSheet({
   partyId,
   row,
+  sheetLayout,
   onClose,
+  adding = false,
+  onAdded,
 }: {
   partyId: string | undefined
   /** The register row when it is loaded: shows at once, before the fetch. */
   row: CustomerRegisterRow | undefined
+  sheetLayout: SheetLayoutChoice
   onClose: () => void
+  /** Open on the add form while no customer is shown. */
+  adding?: boolean
+  /** A customer was added (or an existing one reused) from the add form. */
+  onAdded?: (partyId: string) => void
 }) {
-  const open = Boolean(partyId)
+  const addMode = adding && !partyId
+  const add = useCustomerAdd({
+    active: addMode,
+    onCreated: (id) => onAdded?.(id),
+  })
+  const open = Boolean(partyId) || adding
+  // A closing sheet keeps what it showed until it has slid away, so the add
+  // form or profile never turns into something else on its way out.
+  const [shownId, setShownId] = useState(partyId)
+  if (partyId && partyId !== shownId) setShownId(partyId)
+  const [addShown, setAddShown] = useState(addMode)
+  if (addMode && !addShown) setAddShown(true)
+  if (partyId && addShown) setAddShown(false)
+  const viewId = partyId ?? shownId
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const router = useRouter()
+  // The Full page choice opens the customer's own page instead of the
+  // sheet: this entry becomes the register as it was, without the customer,
+  // and the page follows it, so the page's Back returns to the register.
+  // History merges writes made in one tick into a single push (and the
+  // shell's blocker delays each write a tick), so the page goes on top only
+  // once the register's replace is written, flushed first.
+  const openPage = sheetLayout.fullPage ? partyId : undefined
+  useEffect(() => {
+    if (!openPage) return
+    const stop = router.history.subscribe(({ action }) => {
+      if (action.type !== "REPLACE") return
+      stop()
+      router.history.flush()
+      void navigate({
+        to: "/customers/$customerId",
+        params: { customerId: openPage },
+      })
+    })
+    void navigate({
+      from: "/customers/",
+      to: "/customers",
+      search: (previous) => ({ ...previous, customer: undefined }),
+      replace: true,
+    })
+    return stop
+  }, [navigate, openPage, router])
   const party = useQuery({
-    queryKey: keys.party(partyId ?? ""),
-    queryFn: () => fetchParty(partyId ?? ""),
-    enabled: open,
+    queryKey: keys.party(viewId ?? ""),
+    queryFn: () => fetchParty(viewId ?? ""),
+    // The add form has no customer yet: nothing to fetch.
+    enabled: open && Boolean(viewId),
   })
   const shown: Party | undefined = party.data ?? row
+  if (addMode || (addShown && !open))
+    return (
+      <FormSheet
+        {...add.sheet}
+        open={addMode}
+        onOpenChange={(next) => {
+          if (!next) onClose()
+        }}
+        onCloseComplete={() => {
+          setAddShown(false)
+          add.reset()
+        }}
+        size="profile"
+        contentSizing="fill"
+        mobileDrawerSize="tall"
+        mobileClosePlacement="header"
+        footerDensity="band"
+      >
+        {add.body}
+      </FormSheet>
+    )
   return (
     <FormSheet
-      open={open}
+      open={open && !openPage}
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
       title={shown?.display_name ?? "Customer"}
+      headerLayout="record"
+      titleLeading={
+        shown ? (
+          <PartyProfileButton
+            party={shown}
+            canEdit={can(user, "party_write")}
+          />
+        ) : undefined
+      }
+      description={shown && !shown.is_active ? "Archived" : undefined}
+      headerRow={shown ? <CustomerActionChips party={shown} /> : undefined}
       size="profile"
-      contentSizing="content"
-      desktopContentSizing="fill"
-      footerDensity="compact"
-      footer={shown ? <SheetFooter party={shown} /> : null}
+      contentSizing="fill"
+      mobileDrawerSize="tall"
+      mobileClosePlacement="header"
+      headerActions={
+        shown ? (
+          <PartySheetHeaderActions
+            kind="customer"
+            party={shown}
+            layout={sheetLayout.layout}
+            showLayout={sheetLayout.showMenu}
+            onLayoutChange={sheetLayout.setLayout}
+          />
+        ) : null
+      }
+      footer={null}
     >
-      {partyId ? (
+      {viewId ? (
         <QueryGate
           isPending={!shown && party.isPending}
           error={shown ? null : party.error}
@@ -157,17 +323,13 @@ export function CustomerSideSheet({
         >
           {shown ? (
             <div className="flex min-w-0 flex-col gap-4">
-              {/* A failed refresh keeps the last known details, and says so. */}
-              {party.isError ? (
-                <ErrorAlert
-                  error={party.error}
-                  title="Customer details may be out of date"
-                  onRetry={() => void party.refetch()}
-                  isRetrying={party.isFetching}
-                  recovery="This customer could not be refreshed. Check the connection and try again."
-                />
-              ) : null}
-              <SheetBody key={shown.id} party={shown} row={row} />
+              <StaleCustomerAlert party={party} />
+              <CustomerSections
+                key={shown.id}
+                party={shown}
+                row={row}
+                layout="sheet"
+              />
             </div>
           ) : null}
         </QueryGate>
@@ -176,18 +338,45 @@ export function CustomerSideSheet({
   )
 }
 
-function SheetBody({
+/** A failed refresh keeps the last known details, and says so. */
+export function StaleCustomerAlert({
+  party,
+}: {
+  party: UseQueryResult<Party>
+}) {
+  if (!party.isError) return null
+  return (
+    <ErrorAlert
+      error={party.error}
+      title="Customer details may be out of date"
+      onRetry={() => void party.refetch()}
+      isRetrying={party.isFetching}
+      recovery="This customer could not be refreshed. Check the connection and try again."
+    />
+  )
+}
+
+/**
+ * The customer's section tabs and the documents opened from them. The sheet
+ * starts on Details; the full page keeps details in its left column, so its
+ * tabs start at Notes and sit in a band level with the Back band.
+ */
+export function CustomerSections({
   party,
   row,
+  layout,
 }: {
   party: Party
-  row: CustomerRegisterRow | undefined
+  /** The register row, when the sheet was opened from one. */
+  row?: CustomerRegisterRow
+  layout: "sheet" | "page"
 }) {
+  const fullPage = layout === "page"
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
   const canEdit = can(user, "party_write")
-  const newSale = useContext(NewSaleContext)
   const [section, setSection] = useState<CustomerSection>("details")
+  const [openDocument, setOpenDocument] = useState<OpenDocument | null>(null)
   // The register figures for this customer: what is owed, overdue and when
   // last seen. The opened row shows at once; the fetch keeps it current.
   const summary = useQuery({
@@ -203,7 +392,9 @@ function SheetBody({
         },
         signal
       ),
-    placeholderData: row ? { rows: [row], has_more: false } : undefined,
+    placeholderData: row
+      ? { rows: [row], has_more: false, total: 1 }
+      : undefined,
     enabled: party.is_customer,
   })
   const figures = summary.data?.rows[0]
@@ -213,676 +404,499 @@ function SheetBody({
     const state = followUpState(note, today)
     return state === "overdue" || state === "today"
   })
-  const sellTo = party.is_customer && party.is_active
-  // A company may only have its contact person's mobile or email.
-  const mobile = party.phone || party.contact_phone || ""
-  const email = party.email || party.contact_email || ""
-  const whatsApp = mobile ? whatsAppHref(mobile) : undefined
-  const contact = [party.phone, party.email].filter(Boolean).join(" · ")
+  const shownSection: CustomerSection =
+    fullPage && section === "details" ? "notes" : section
 
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <header className="flex min-w-0 items-center gap-3">
-        <IconTile size="lg" aria-hidden="true" className="text-base">
-          {customerInitials(party.display_name)}
-        </IconTile>
-        <div className="flex min-w-0 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <PartyRoleBadges party={party} />
-            {figures ? <CustomerBalanceBadge state={figures.balance} /> : null}
-            <PartyStatus active={party.is_active} />
-          </div>
-          {contact ? (
-            <bdi dir="auto" className="truncate text-sm text-foreground/75">
-              {contact}
-            </bdi>
+  // The full page's tabs fill a 56px band ruled like the Back band beside
+  // it, and their panels take the page's padding.
+  const content = fullPage ? "mt-0" : "mt-2"
+  const list = (
+    <TabsList variant="bar" aria-label="Customer sections">
+      {fullPage ? null : (
+        <TabsTrigger value="details">
+          <HugeiconsIcon icon={UserCircleIcon} aria-hidden="true" />
+          Details
+        </TabsTrigger>
+      )}
+      <TabsTrigger value="notes">
+        <HugeiconsIcon icon={Note01Icon} aria-hidden="true" />
+        <span className="relative">
+          Notes
+          {/* A due or overdue follow-up: a red dot, read out with the tab. */}
+          {due.length ? (
+            <>
+              <Badge variant="dot" className="absolute -end-2.5 top-0" />
+              <span className="sr-only">, {due.length} due</span>
+            </>
           ) : null}
-        </div>
-      </header>
-
-      <nav
-        aria-label="Customer actions"
-        className="grid grid-cols-3 gap-2 sm:grid-cols-6"
-      >
-        {sellTo && newSale ? (
-          <QuickAction
-            icon={ShoppingCart01Icon}
-            label="Sale"
-            accessibleLabel={`New sale for ${party.display_name}`}
-            onClick={() => newSale.sellTo(party.id)}
-          />
-        ) : null}
-        {sellTo ? (
-          <QuickAction
-            icon={Invoice01Icon}
-            label="Invoice"
-            accessibleLabel={`New invoice for ${party.display_name}`}
-            render={<Link {...newInvoiceLink(party.id)} />}
-          />
-        ) : null}
-        {sellTo ? (
-          <QuickAction
-            icon={FileDollarIcon}
-            label="Quote"
-            accessibleLabel={`New quote for ${party.display_name}`}
-            render={<Link {...newQuoteLink(party.id)} />}
-          />
-        ) : null}
-        {mobile ? (
-          <QuickAction
-            icon={Call02Icon}
-            label="Call"
-            accessibleLabel={`Call ${mobile}`}
-            render={<a href={telHref(mobile)} />}
-          />
-        ) : null}
-        {whatsApp ? (
-          <QuickAction
-            icon={WhatsappIcon}
-            label="WhatsApp"
-            accessibleLabel={`WhatsApp ${mobile}`}
-            render={<a href={whatsApp} target="_blank" rel="noreferrer" />}
-          />
-        ) : null}
-        {email ? (
-          <EmailMenu
-            email={email}
-            trigger={
-              <Button
-                type="button"
-                variant="outline"
-                size="quick-action"
-                aria-label={`Email ${email}`}
-              />
-            }
-          >
-            <HugeiconsIcon icon={Mail01Icon} aria-hidden="true" />
-            <span aria-hidden="true">Email</span>
-          </EmailMenu>
-        ) : null}
-      </nav>
-
-      {due.length && section !== "notes" ? (
-        <RecordPanel
-          variant="muted"
-          padding="sm"
-          spacing="tight"
-          className="flex min-w-0 flex-col"
-        >
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <FollowUpBadge note={due[0]} today={today} />
-            {due.length > 1 ? (
-              <span className="text-xs text-foreground/70">
-                {due.length} follow-ups need attention
-              </span>
-            ) : null}
-          </div>
-          <p dir="auto" className="line-clamp-2 text-sm">
-            {due[0].body}
-          </p>
-          <div>
-            <Button
-              type="button"
-              variant="link"
-              size="text-link"
-              onClick={() => setSection("notes")}
-            >
-              See notes
-            </Button>
-          </div>
-        </RecordPanel>
-      ) : null}
-
-      <Tabs
-        value={section}
-        onValueChange={(value) => setSection(value as CustomerSection)}
-        className="min-w-0"
-      >
-        <TabsList variant="line" aria-label="Customer sections">
-          <TabsTrigger value="details">Details</TabsTrigger>
-          <TabsTrigger value="notes">
-            Notes
-            {due.length ? (
-              <Badge variant="destructive" aria-label={`${due.length} due`}>
-                {due.length}
-              </Badge>
-            ) : null}
-          </TabsTrigger>
-          <TabsTrigger value="documents">Documents</TabsTrigger>
-          <TabsTrigger value="balance">Balance</TabsTrigger>
-          <TabsTrigger value="account">Account</TabsTrigger>
-        </TabsList>
-        <TabsContent value="details">
-          <CustomerDetails party={party} canEdit={canEdit} />
-        </TabsContent>
-        <TabsContent value="notes">
-          <CustomerNotes party={party} />
-        </TabsContent>
-        <TabsContent value="documents">
-          <div className="flex min-w-0 flex-col gap-6">
-            <CustomerSalesWork partyId={party.id} />
-            <PartyActivity partyId={party.id} headingLevel={3} />
-          </div>
-        </TabsContent>
-        <TabsContent value="balance">
-          <CustomerBalance
-            party={party}
-            figures={figures}
-            pending={summary.isPending && party.is_customer}
-            summaryError={figures ? null : summary.error}
-            onRetrySummary={() => void summary.refetch()}
-            retryingSummary={summary.isFetching}
-            books={books}
-          />
-        </TabsContent>
-        <TabsContent value="account">
-          {books ? (
-            <CustomerAccount party={party} />
-          ) : (
-            <Alert>
-              <AlertTitle>Account activity</AlertTitle>
-              <AlertDescription>
-                Account documents are for the owner and accountant.
-                {canEdit
-                  ? " You can edit names, contact details and roles."
-                  : null}
-              </AlertDescription>
-            </Alert>
-          )}
-        </TabsContent>
-      </Tabs>
-    </div>
+        </span>
+      </TabsTrigger>
+      <TabsTrigger value="documents">
+        <HugeiconsIcon icon={Files01Icon} aria-hidden="true" />
+        Documents
+      </TabsTrigger>
+      <TabsTrigger value="balance">
+        <HugeiconsIcon icon={Wallet01Icon} aria-hidden="true" />
+        Balance
+      </TabsTrigger>
+      <TabsTrigger value="account">
+        <HugeiconsIcon icon={Book02Icon} aria-hidden="true" />
+        Account
+      </TabsTrigger>
+    </TabsList>
   )
-}
 
-/** One labelled icon action in the sheet's quick action row. */
-function QuickAction({
-  icon,
-  label,
-  accessibleLabel,
-  onClick,
-  render,
-}: {
-  icon: IconSvgElement
-  label: string
-  accessibleLabel: string
-  onClick?: () => void
-  render?: ReactElement
-}) {
-  const content = (
+  const panels = (
     <>
-      <HugeiconsIcon icon={icon} aria-hidden="true" />
-      <span aria-hidden="true">{label}</span>
+      {fullPage ? null : (
+        <TabsContent value="details" className="mt-2">
+          <div className="flex min-w-0 flex-col gap-4">
+            <CustomerDetails party={party} canEdit={canEdit} />
+          </div>
+        </TabsContent>
+      )}
+      <TabsContent value="notes" className={content}>
+        <CustomerNotes party={party} />
+      </TabsContent>
+      <TabsContent value="documents" className={content}>
+        <CustomerDocuments
+          partyId={party.id}
+          onOpenInvoice={(document) =>
+            setOpenDocument({ kind: "invoice", row: document })
+          }
+          onOpenQuote={(work) => setOpenDocument({ kind: "quote", row: work })}
+        />
+      </TabsContent>
+      <TabsContent value="balance" className={content}>
+        <CustomerBalance
+          party={party}
+          figures={figures}
+          pending={summary.isPending && party.is_customer}
+          summaryError={figures ? null : summary.error}
+          onRetrySummary={() => void summary.refetch()}
+          retryingSummary={summary.isFetching}
+          books={books}
+          canEdit={canEdit}
+        />
+      </TabsContent>
+      <TabsContent value="account" className={content}>
+        {books ? (
+          <PartyAccount party={party} />
+        ) : (
+          <Alert>
+            <AlertTitle>Account activity</AlertTitle>
+            <AlertDescription>
+              Account documents are for the owner and accountant.
+            </AlertDescription>
+          </Alert>
+        )}
+      </TabsContent>
     </>
   )
-  return (
-    <Button
-      type={render ? undefined : "button"}
-      variant="outline"
-      size="quick-action"
-      aria-label={accessibleLabel}
-      onClick={onClick}
-      render={render}
-      nativeButton={!render}
+
+  const tabs = (
+    <Tabs
+      value={shownSection}
+      onValueChange={(value) => setSection(value as CustomerSection)}
+      className="min-w-0"
     >
-      {content}
-    </Button>
-  )
-}
-
-/**
- * Email choices: the device's mail app, Gmail in the browser, or copying the
- * address for any other service.
- */
-function EmailMenu({
-  email,
-  trigger,
-  children,
-}: {
-  email: string
-  trigger: ReactElement
-  children: ReactNode
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={trigger}>{children}</DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuGroup>
-          <DropdownMenuItem render={<a href={mailtoHref(email)} />}>
-            Open in mail app
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            render={
-              <a
-                href={gmailComposeHref(email)}
-                target="_blank"
-                rel="noreferrer"
-              />
-            }
-          >
-            Open in Gmail
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => void copyText(email, "Email address copied.")}
-          >
-            Copy email address
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
-function CopyButton({
-  value,
-  label,
-  copied,
-}: {
-  value: string
-  label: string
-  copied: string
-}) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label={label}
-      onClick={() => void copyText(value, copied)}
-    >
-      <HugeiconsIcon icon={Copy01Icon} aria-hidden="true" />
-    </Button>
-  )
-}
-
-/** An icon and label beside a start-aligned value and its actions. */
-function DetailRow({
-  icon,
-  label,
-  children,
-  actions,
-}: {
-  icon: IconSvgElement
-  label: string
-  children: ReactNode
-  actions?: ReactNode
-}) {
-  return (
-    // Phones stack the label over the value so numbers keep room beside the
-    // 44px action buttons; wider screens show label and value side by side.
-    <div className="grid min-h-12 grid-cols-1 gap-1 py-1.5 sm:grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)] sm:items-center sm:gap-3">
-      <dt className="flex min-w-0 items-center gap-2 text-foreground/70">
-        <HugeiconsIcon icon={icon} aria-hidden="true" className="shrink-0" />
-        <span className="truncate">{label}</span>
-      </dt>
-      <dd className="flex min-w-0 items-center gap-1">
-        <span
-          dir="auto"
-          className="min-w-0 flex-1 break-words whitespace-pre-line text-foreground"
-        >
-          {children}
-        </span>
-        {actions}
-      </dd>
-    </div>
-  )
-}
-
-function NotAdded() {
-  return <span className="text-foreground/55">Not added</span>
-}
-
-function PhoneDetail({ label, phone }: { label: string; phone: string }) {
-  const chat = whatsAppHref(phone)
-  return (
-    <DetailRow
-      icon={SmartPhone01Icon}
-      label={label}
-      actions={
+      {fullPage ? (
         <>
-          {chat ? (
-            <a
-              href={chat}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={`WhatsApp ${phone}`}
-              className={buttonVariants({ variant: "ghost", size: "icon" })}
-            >
-              <HugeiconsIcon icon={WhatsappIcon} aria-hidden="true" />
-            </a>
-          ) : null}
-          <CopyButton
-            value={phone}
-            label={`Copy ${phone}`}
-            copied="Mobile number copied."
-          />
+          <div
+            className={`flex h-14 items-end border-b ${PAGE_RULE} px-2 sm:px-4`}
+          >
+            {/* Packed at the start, as on a record page; phones share the
+                width as in the sheet. */}
+            <div className="min-w-0 max-sm:flex-1">{list}</div>
+          </div>
+          {/* With the tabs' own 8px gap, the panel starts 16px below the
+            line, like the details beside it. */}
+          <div className="px-4 pt-2 pb-6 sm:px-6">{panels}</div>
         </>
-      }
-    >
-      <a
-        href={telHref(phone)}
-        aria-label={`Call ${phone}`}
-        className={buttonVariants({ variant: "link", size: "text-link" })}
-      >
-        <bdi>{phone}</bdi>
-      </a>
-    </DetailRow>
+      ) : (
+        <>
+          {list}
+          {panels}
+        </>
+      )}
+    </Tabs>
   )
-}
 
-function EmailDetail({ label, email }: { label: string; email: string }) {
   return (
-    <DetailRow
-      icon={Mail01Icon}
-      label={label}
-      actions={
-        <EmailMenu
-          email={email}
-          trigger={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={`Email choices for ${email}`}
-            />
-          }
-        >
-          <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
-        </EmailMenu>
-      }
-    >
-      <a
-        href={mailtoHref(email)}
-        aria-label={`Email ${email}`}
-        className={buttonVariants({
-          variant: "link",
-          size: "text-link",
-          className: "max-w-full",
-        })}
-      >
-        <span className="truncate">{email}</span>
-      </a>
-    </DetailRow>
-  )
-}
-
-/** The map link by a short place name; the full link opens or copies. */
-function LocationDetail({
-  mapUrl,
-  address,
-}: {
-  mapUrl: string
-  address: string | null | undefined
-}) {
-  const { label, provider } = mapLinkLabel(mapUrl, address)
-  return (
-    <DetailRow
-      icon={Location01Icon}
-      label="Location"
-      actions={
-        <CopyButton
-          value={mapUrl}
-          label="Copy map link"
-          copied="Map link copied."
-        />
-      }
-    >
-      <span className="flex min-w-0 flex-col items-start">
-        <a
-          href={mapUrl}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={`Open ${label} in ${provider}`}
-          className={buttonVariants({
-            variant: "link",
-            size: "text-link",
-            className: "max-w-full",
-          })}
-        >
-          <span className="truncate">{label}</span>
-        </a>
-        <span className="text-xs text-foreground/65">{provider}</span>
-      </span>
-    </DetailRow>
-  )
-}
-
-function DetailSection({
-  title,
-  children,
-}: {
-  title: string
-  children: ReactNode
-}) {
-  return (
-    <section aria-label={title} className="flex min-w-0 flex-col gap-1">
-      <SectionTitle size="sm" level={3}>
-        {title}
-      </SectionTitle>
-      <dl className="divide-y divide-border text-sm">{children}</dl>
-    </section>
+    <>
+      {tabs}
+      {/* Documents open over the customer, so closing one comes back here. */}
+      <InvoiceSidePanel
+        documentId={
+          openDocument?.kind === "invoice" ? openDocument.row.id : undefined
+        }
+        row={openDocument?.kind === "invoice" ? openDocument.row : undefined}
+        onStartReturn={null}
+        onClose={() => setOpenDocument(null)}
+      />
+      <QuoteSidePanel
+        workId={
+          openDocument?.kind === "quote" ? openDocument.row.id : undefined
+        }
+        row={openDocument?.kind === "quote" ? openDocument.row : undefined}
+        onClose={() => setOpenDocument(null)}
+      />
+    </>
   )
 }
 
 /**
- * Who the customer is and how to reach them. A company shows its own facts
- * and the contact person staff deal with; a person shows mobile and email,
- * and anything else only when it was added.
+ * The header's second row: one-tap actions as chips, like the Customers
+ * page's views, with + Action to choose which show (kept in this browser).
+ * An action the customer cannot take (no mobile for Call, archived for Sale)
+ * leaves its chip out.
  */
-function CustomerDetails({
+export function CustomerActionChips({
+  party,
+  rows = false,
+}: {
+  party: Party
+  /** Two rows of chips (the full page's left column). */
+  rows?: boolean
+}) {
+  const isMobile = useIsMobile()
+  const newSale = useContext(NewSaleContext)
+  const sellTo = party.is_customer && party.is_active
+  // Every saved mobile and email, the contact person's included (a company
+  // may only have those). With more than one, the chip asks which.
+  const mobiles = partyPhoneChoices(party).map((choice) => ({
+    ...choice,
+    value: formatPhone(choice.value),
+  }))
+  const chats = mobiles.filter((choice) => whatsAppHref(choice.value))
+  const emails = partyEmailChoices(party)
+
+  function chip(action: CustomerAction): ReactNode {
+    switch (action) {
+      case "sale":
+        return sellTo && newSale ? (
+          <Button
+            type="button"
+            variant="view-chip"
+            size="view-chip"
+            aria-label={`New sale for ${party.display_name}`}
+            onClick={() => newSale.sellTo(party.id)}
+          >
+            <ActionChipLabel icon={ShoppingCart01Icon} label="Sale" />
+          </Button>
+        ) : null
+      case "invoice":
+        return sellTo ? (
+          <Link
+            {...newInvoiceLink(party.id)}
+            aria-label={`New invoice for ${party.display_name}`}
+            className={ACTION_CHIP_CLASS}
+          >
+            <ActionChipLabel icon={Invoice01Icon} label="Invoice" />
+          </Link>
+        ) : null
+      case "quote":
+        return sellTo ? (
+          <Link
+            {...newQuoteLink(party.id)}
+            aria-label={`New quote for ${party.display_name}`}
+            className={ACTION_CHIP_CLASS}
+          >
+            <ActionChipLabel icon={FileDollarIcon} label="Quote" />
+          </Link>
+        ) : null
+      // Each chip that has nothing to reach is left out here, so the full
+      // page's rows count only the chips that show.
+      case "call":
+        return mobiles.length === 0 ? null : (
+          <ContactChip
+            choices={mobiles}
+            icon={Call02Icon}
+            label="Call"
+            href={telHref}
+          />
+        )
+      case "whatsapp":
+        return chats.length === 0 ? null : (
+          <ContactChip
+            choices={chats}
+            icon={WhatsappIcon}
+            label="WhatsApp"
+            href={(value) => whatsAppHref(value) ?? ""}
+            external
+          />
+        )
+      case "email":
+        return emails.length === 0 ? null : <EmailChip choices={emails} />
+    }
+  }
+
+  return (
+    <RecordActionChips
+      label="Customer actions"
+      actions={CUSTOMER_ACTIONS}
+      defaults={DEFAULT_CUSTOMER_ACTIONS}
+      storageKey={ACTIONS_STORAGE_KEY}
+      words={ACTION_PICKER_WORDS}
+      chip={chip}
+      // Desktop always shows each chip's word, the sheet and the page
+      // wrapping onto more lines instead; phones fit the row like other
+      // records (icons alone when tight).
+      rows={rows || !isMobile}
+      keepLabels={!isMobile}
+    />
+  )
+}
+
+/**
+ * Who the customer is and how to reach them, each detail edited in place. A
+ * person keeps to the basics (name, mobile, email, about); a company adds
+ * its legal name, location and the contact person staff deal with.
+ */
+export function CustomerDetails({
   party,
   canEdit,
 }: {
   party: Party
   canEdit: boolean
 }) {
-  const company = partyEntityType(party) === "company"
+  const saveField = usePartyFieldSave(party)
+  const entityType = partyEntityType(party)
+  const company = entityType === "company"
+  const [adding, setAdding] = useState<PartyExtraContactField | null>(null)
+  // The + beside a main mobile or email, while there is room for one more.
+  const addTo = (field: PartyExtraContactField) =>
+    canEdit && !adding && (party[field]?.length ?? 0) < MAX_EXTRA_CONTACTS
+      ? () => setAdding(field)
+      : undefined
+  const extras = (field: PartyExtraContactField) => (
+    <ExtraContacts
+      party={party}
+      field={field}
+      canEdit={canEdit}
+      adding={adding === field}
+      onAdd={addTo(field)}
+      onAddDone={() => setAdding(null)}
+    />
+  )
+  const map = party.map_url ? mapLinkLabel(party.map_url, party.address) : null
+
+  const profileField = (
+    field: keyof PartyCommercialProfile,
+    props: {
+      icon: IconSvgElement
+      label: string
+      addLabel: string
+      editor?: InlineEditor
+      display?: ReactNode
+      actions?: ReactNode
+    }
+  ) => (
+    <InlineField
+      {...props}
+      value={party[field] ?? ""}
+      canEdit={canEdit}
+      validate={(value) => profileProblem(party, field, value)}
+      onSave={(value) => saveField({ field, value })}
+    />
+  )
+
+  const name = (
+    <InlineField
+      icon={UserIcon}
+      label="Name"
+      value={party.display_name}
+      addLabel="Add name"
+      canEdit={canEdit}
+      editor={{ kind: "text", maxLength: 200 }}
+      validate={(value) => (value.trim() ? undefined : "Enter a name.")}
+      onSave={(value) => saveField({ field: "display_name", value })}
+    />
+  )
+  const type = (
+    <InlineField
+      icon={company ? Building03Icon : UserIcon}
+      label="Type"
+      // Not yet classified reads as a person, as in the register.
+      value={company ? "company" : "person"}
+      display={company ? "Company" : "Person"}
+      addLabel="Choose person or company"
+      canEdit={canEdit}
+      editor={{ kind: "select", options: ENTITY_OPTIONS }}
+      onSave={(value) =>
+        saveField({ field: "entity_type", value: value as PartyEntityType })
+      }
+    />
+  )
+  const mobile = (
+    <InlineField
+      icon={SmartPhone01Icon}
+      label="Mobile"
+      value={party.phone ?? ""}
+      display={<bdi>{formatPhone(party.phone ?? "")}</bdi>}
+      addLabel="Add mobile"
+      canEdit={canEdit}
+      editor={{ kind: "phone" }}
+      validate={phoneProblem}
+      onSave={(value) => saveField({ field: "phone", value })}
+      actions={
+        party.phone ? (
+          <PhoneActions phone={party.phone} onAdd={addTo("extra_phones")} />
+        ) : null
+      }
+    />
+  )
+  const email = (
+    <InlineField
+      icon={Mail01Icon}
+      label="Email"
+      value={party.email ?? ""}
+      addLabel="Add email"
+      canEdit={canEdit}
+      editor={{ kind: "text", type: "email", maxLength: 254 }}
+      validate={emailProblem}
+      onSave={(value) => saveField({ field: "email", value })}
+      actions={
+        party.email ? (
+          <EmailActions email={party.email} onAdd={addTo("extra_emails")} />
+        ) : null
+      }
+    />
+  )
+  const location =
+    company || party.map_url
+      ? profileField("map_url", {
+          icon: Location01Icon,
+          label: "Location",
+          addLabel: "Paste a map link",
+          editor: { kind: "text", type: "url", maxLength: 2000 },
+          display: map ? <MapLinkText map={map} /> : undefined,
+          actions:
+            party.map_url && map ? (
+              <MapActions
+                mapUrl={party.map_url}
+                label={map.label}
+                provider={map.provider}
+              />
+            ) : null,
+        })
+      : null
+  const address =
+    company || party.address
+      ? profileField("address", {
+          icon: MapsLocation01Icon,
+          label: "Address",
+          addLabel: "Add address",
+          editor: { kind: "multiline", maxLength: 2000 },
+        })
+      : null
+  const about = (
+    <InlineField
+      icon={InformationCircleIcon}
+      label="About"
+      value={party.notes}
+      addLabel="Add a short description"
+      canEdit={canEdit}
+      editor={{ kind: "multiline", maxLength: 2000 }}
+      onSave={(value) => saveField({ field: "notes", value })}
+    />
+  )
   const hasContactPerson = Boolean(
     party.contact_name ||
     party.contact_role ||
     party.contact_phone ||
-    party.contact_email
-  )
-  const location = party.map_url ? (
-    <LocationDetail mapUrl={party.map_url} address={party.address} />
-  ) : company ? (
-    <DetailRow icon={Location01Icon} label="Location">
-      <NotAdded />
-    </DetailRow>
-  ) : null
-  const address =
-    party.address || company ? (
-      <DetailRow icon={MapsLocation01Icon} label="Address">
-        {party.address || <NotAdded />}
-      </DetailRow>
-    ) : null
-  const mobile = party.phone ? (
-    <PhoneDetail label="Mobile" phone={party.phone} />
-  ) : (
-    <DetailRow icon={SmartPhone01Icon} label="Mobile">
-      <NotAdded />
-    </DetailRow>
-  )
-  const email = party.email ? (
-    <EmailDetail label="Email" email={party.email} />
-  ) : (
-    <DetailRow icon={Mail01Icon} label="Email">
-      <NotAdded />
-    </DetailRow>
+    party.contact_email ||
+    party.contact_extra_phones?.length ||
+    party.contact_extra_emails?.length
   )
 
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <RecordSections>
       {company ? (
         <>
-          <DetailSection title="Company">
-            <DetailRow icon={Building03Icon} label="Legal name">
-              {party.legal_name || <NotAdded />}
-            </DetailRow>
+          <RecordSection title="Company" oneLine>
+            {name}
+            {type}
+            {profileField("legal_name", {
+              icon: Building03Icon,
+              label: "Legal name",
+              addLabel: "Add legal name",
+              editor: { kind: "text", maxLength: 200 },
+            })}
             {mobile}
+            {extras("extra_phones")}
             {email}
+            {extras("extra_emails")}
             {location}
             {address}
-          </DetailSection>
-          <section
-            aria-label="Contact person"
-            className="flex min-w-0 flex-col gap-1"
-          >
-            <SectionTitle size="sm" level={3}>
-              Contact person
-            </SectionTitle>
-            {hasContactPerson ? (
-              <dl className="divide-y divide-border text-sm">
-                <ContactPersonRows party={party} />
-              </dl>
-            ) : (
-              <p className="py-2 text-sm text-foreground/70">
-                No contact person yet.
-                {canEdit
-                  ? " Add the person you deal with using Edit details."
-                  : null}
-              </p>
-            )}
-          </section>
+            {about}
+          </RecordSection>
+          {canEdit || hasContactPerson ? (
+            <RecordSection title="Contact person" oneLine>
+              {profileField("contact_name", {
+                icon: UserIcon,
+                label: "Name",
+                addLabel: "Add contact name",
+                editor: { kind: "text", maxLength: 200 },
+              })}
+              {profileField("contact_role", {
+                icon: Briefcase01Icon,
+                label: "Job title",
+                addLabel: "Add job title",
+                editor: { kind: "text", maxLength: 200 },
+              })}
+              {profileField("contact_phone", {
+                icon: SmartPhone01Icon,
+                label: "Mobile",
+                addLabel: "Add contact mobile",
+                editor: { kind: "phone" },
+                display: <bdi>{formatPhone(party.contact_phone ?? "")}</bdi>,
+                actions: party.contact_phone ? (
+                  <PhoneActions
+                    phone={party.contact_phone}
+                    onAdd={addTo("contact_extra_phones")}
+                  />
+                ) : null,
+              })}
+              {extras("contact_extra_phones")}
+              {profileField("contact_email", {
+                icon: Mail01Icon,
+                label: "Email",
+                addLabel: "Add contact email",
+                editor: { kind: "text", type: "email", maxLength: 254 },
+                actions: party.contact_email ? (
+                  <EmailActions
+                    email={party.contact_email}
+                    onAdd={addTo("contact_extra_emails")}
+                  />
+                ) : null,
+              })}
+              {extras("contact_extra_emails")}
+            </RecordSection>
+          ) : null}
         </>
       ) : (
-        <DetailSection title="Contact">
+        <RecordSection title="Contact" oneLine>
+          {name}
           {mobile}
+          {extras("extra_phones")}
           {email}
+          {extras("extra_emails")}
+          {about}
+          {type}
           {location}
           {address}
-          {party.legal_name ? (
-            <DetailRow icon={Building03Icon} label="Legal name">
-              {party.legal_name}
-            </DetailRow>
-          ) : null}
-          {hasContactPerson ? (
-            <ContactPersonRows party={party} prefix="Contact " />
-          ) : null}
-        </DetailSection>
+          {party.legal_name
+            ? profileField("legal_name", {
+                icon: Building03Icon,
+                label: "Legal name",
+                addLabel: "Add legal name",
+                editor: { kind: "text", maxLength: 200 },
+              })
+            : null}
+        </RecordSection>
       )}
-      <DetailSection title="Record">
-        <DetailRow icon={UserIcon} label="Added from">
-          {partySourceLabel(party.source_context)}
-          {party.created_at ? ` · ${formatPostedOn(party.created_at)}` : ""}
-        </DetailRow>
-      </DetailSection>
-      <p className="text-sm text-muted-foreground">
-        Details as they are now. Saved invoices and sent quotes keep the details
-        they had then.
-      </p>
-      <CopyableId value={party.id} label="Support reference" />
-    </div>
-  )
-}
-
-/** `prefix` tells contact rows apart when they sit beside the customer's own. */
-function ContactPersonRows({
-  party,
-  prefix = "",
-}: {
-  party: Party
-  prefix?: string
-}) {
-  const label = (name: string) =>
-    prefix ? `${prefix}${name.toLowerCase()}` : name
-  return (
-    <>
-      {party.contact_name ? (
-        <DetailRow icon={UserIcon} label={label("Name")}>
-          {party.contact_name}
-        </DetailRow>
-      ) : null}
-      {party.contact_role ? (
-        <DetailRow icon={Briefcase01Icon} label={label("Job title")}>
-          {party.contact_role}
-        </DetailRow>
-      ) : null}
-      {party.contact_phone ? (
-        <PhoneDetail label={label("Mobile")} phone={party.contact_phone} />
-      ) : null}
-      {party.contact_email ? (
-        <EmailDetail label={label("Email")} email={party.contact_email} />
-      ) : null}
-    </>
-  )
-}
-
-/** This customer's quotes and sales orders, newest first. */
-function CustomerSalesWork({ partyId }: { partyId: string }) {
-  const work = useQuery({
-    queryKey: keys.partySalesWork(partyId),
-    queryFn: ({ signal }) =>
-      fetchSalesWorkPage(
-        {
-          partyId,
-          sort: "date_desc",
-          offset: 0,
-          limit: SHEET_WORK_LIMIT,
-        },
-        signal
-      ),
-  })
-  const rows = work.data?.items ?? []
-  return (
-    <section
-      aria-label="Quotes and orders"
-      className="flex min-w-0 flex-col gap-3"
-    >
-      <SectionTitle level={3}>Quotes and orders</SectionTitle>
-      <QueryGate
-        isPending={work.isPending}
-        error={work.error}
-        onRetry={() => void work.refetch()}
-        isRetrying={work.isFetching}
-        recovery="Quotes and orders could not be loaded. Check the connection and try again."
-      >
-        {rows.length ? (
-          <RecordPanel render={<ul />} divided>
-            {rows.map((item) => (
-              <li key={item.id}>
-                <Link
-                  to="/quotes/$workId"
-                  params={{ workId: item.id }}
-                  className="flex min-w-0 items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
-                >
-                  <span className="min-w-0">
-                    <span className="block font-medium">
-                      <bdi>{item.work_number}</bdi>
-                    </span>
-                    <span className="mt-0.5 block text-xs text-foreground/65">
-                      {kindLabel(item.kind)} · {formatPostedOn(item.created_at)}
-                    </span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-2">
-                    <QuoteStatusBadge
-                      status={item.status}
-                      revisionState={item.quote_state}
-                      expired={quoteExpired(item)}
-                    />
-                    <span className="font-medium tabular-nums">
-                      <MoneyText value={item.total} />
-                    </span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </RecordPanel>
-        ) : (
-          <Empty variant="compact">
-            <EmptyHeader>
-              <EmptyDescription>No quotes or orders yet.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
-        {work.data?.has_more ? (
-          <p className="text-xs text-foreground/65">
-            The latest {SHEET_WORK_LIMIT} are shown. Search Quotes for older
-            ones.
-          </p>
-        ) : null}
-      </QueryGate>
-    </section>
+    </RecordSections>
   )
 }
 
@@ -917,6 +931,7 @@ function CustomerBalance({
   onRetrySummary,
   retryingSummary,
   books,
+  canEdit,
 }: {
   party: Party
   figures: CustomerRegisterRow | undefined
@@ -926,6 +941,7 @@ function CustomerBalance({
   onRetrySummary: () => void
   retryingSummary: boolean
   books: boolean
+  canEdit: boolean
 }) {
   const money = (value: string | undefined) =>
     pending ? "…" : value === undefined ? "—" : <MoneyText value={value} />
@@ -934,7 +950,7 @@ function CustomerBalance({
   // way to the error and its retry.
   const summaryFailed = Boolean(summaryError)
   return (
-    <div className="flex flex-col gap-4">
+    <RecordSections>
       {summaryFailed ? (
         <ErrorAlert
           error={summaryError}
@@ -958,9 +974,6 @@ function CustomerBalance({
             </Metric>
           </>
         )}
-        <Metric label="Payment terms">
-          {termsLabel(party.effective_customer_payment_terms_days)}
-        </Metric>
         {books ? (
           <Metric
             label="Credit limit"
@@ -975,198 +988,75 @@ function CustomerBalance({
             {limit ? <MoneyText value={limit} /> : "No limit"}
           </Metric>
         ) : null}
-        {books ? (
-          <Metric label="Pricing">
-            <span dir="auto" className="text-sm font-normal">
-              {party.customer_group_name ?? "Default or base price"}
-            </span>
-          </Metric>
-        ) : null}
       </dl>
-    </div>
-  )
-}
-
-function CustomerAccount({ party }: { party: Party }) {
-  const statement = useQuery({
-    queryKey: keys.partyStatement(party.id),
-    queryFn: () => fetchPartyStatement(party.id),
-  })
-  const customerRows = (statement.data ?? []).filter((line) =>
-    ["receivable", "customer_deposit"].includes(line.entry_kind)
-  )
-  const supplierRows = (statement.data ?? []).filter((line) =>
-    ["payable", "supplier_advance"].includes(line.entry_kind)
-  )
-  return (
-    <div className="flex flex-col gap-6">
-      <PartyStatementAccounts
-        customerRows={customerRows}
-        supplierRows={supplierRows}
-        showCustomerAccount={party.is_customer || customerRows.length > 0}
-        showSupplierAccount={party.is_supplier || supplierRows.length > 0}
-        statementPending={statement.isPending}
-        statementError={statement.error}
-        statementFetching={statement.isFetching}
-        onRetryStatement={() => void statement.refetch()}
-        headingLevel={3}
-      />
-    </div>
+      <CustomerTerms party={party} books={books} canEdit={canEdit} />
+    </RecordSections>
   )
 }
 
 /**
- * Footer: the full profile page, Edit details and a More menu (pin, archive
- * or restore). Edit and archive open over the sheet.
+ * Pricing group and payment terms. The owner and accountant change them in
+ * place; others see them as text.
  */
-function SheetFooter({ party }: { party: Party }) {
-  const queryClient = useQueryClient()
-  const { user } = useAuth()
-  const books = user ? isBooksRole(user.role) : false
-  const canEdit = can(user, "party_write")
-  const owner = user?.role === "owner"
-  const [editOpen, setEditOpen] = useState(false)
-  const [archiveOpen, setArchiveOpen] = useState(false)
-  const customerGroups = useQuery({
+function CustomerTerms({
+  party,
+  books,
+  canEdit,
+}: {
+  party: Party
+  books: boolean
+  canEdit: boolean
+}) {
+  const saveField = usePartyFieldSave(party)
+  const editable = books && canEdit
+  const groups = useQuery({
     queryKey: keys.customerGroups,
     queryFn: fetchCustomerGroups,
-    enabled: books && canEdit,
+    enabled: editable,
   })
-  const restore = useMutation({
-    mutationFn: () => restoreParty(party.id),
-    onSuccess: async () => {
-      toast.success("Restored. It appears in lists again.")
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: keys.parties }),
-        queryClient.invalidateQueries({ queryKey: keys.party(party.id) }),
-      ])
-    },
-  })
-
-  // Opening a customer remembers it in the sidebar's Recent list; More can
-  // also pin it. The full profile is the entry, with Customers as the way back.
-  const navEntry = {
-    href: `/parties/${party.id}?from=customer`,
-    label: party.display_name,
-    kind: "customer" as const,
-  }
-  useRecordRecent(navEntry)
-  const navMemory = useNavMemory()
-  const pinned = navMemory.isPinned(navEntry.href)
-
+  const groupOptions = [
+    { value: "", label: "Default or base price" },
+    ...(groups.data ?? [])
+      .filter(
+        (group) => group.is_active || group.id === party.customer_group_id
+      )
+      .map((group) => ({ value: group.id, label: group.name })),
+  ]
+  const ownTerms = party.customer_payment_terms_days
   return (
-    <div className="flex w-full min-w-0 flex-col gap-2">
-      {restore.error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {errorMessage(restore.error)}
-        </p>
-      ) : null}
-      <div className="flex w-full min-w-0 items-center gap-2">
-        <Link
-          to="/parties/$partyId"
-          params={{ partyId: party.id }}
-          search={{ from: "customer" }}
-          className={buttonVariants({ variant: "outline" })}
-        >
-          Open full page
-        </Link>
-        <span className="flex-1" />
-        {canEdit ? (
-          <Button
-            type="button"
-            variant="outline"
-            aria-label="Edit details"
-            onClick={() => setEditOpen(true)}
-          >
-            <HugeiconsIcon
-              icon={PencilEdit01Icon}
-              data-icon="inline-start"
-              aria-hidden="true"
-            />
-            <span className="max-sm:hidden">Edit details</span>
-          </Button>
-        ) : null}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label="More customer actions"
-              />
-            }
-          >
-            <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuGroup>
-              <DropdownMenuItem
-                onClick={() =>
-                  pinned
-                    ? navMemory.unpin(navEntry.href)
-                    : navMemory.pin(navEntry)
-                }
-              >
-                {pinned ? "Unpin from sidebar" : "Pin to sidebar"}
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            {owner ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  {party.is_active ? (
-                    <DropdownMenuItem onClick={() => setArchiveOpen(true)}>
-                      Archive
-                    </DropdownMenuItem>
-                  ) : (
-                    <DropdownMenuItem
-                      disabled={restore.isPending}
-                      onClick={() => restore.mutate()}
-                    >
-                      Restore
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuGroup>
-              </>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      {canEdit ? (
-        <PartyEditSheet
-          key={`${party.id}:${party.display_name}:${party.is_customer}:${party.is_supplier}:${party.is_active}:${party.notes}:${party.phone}:${party.email}:${party.legal_name}:${party.address}:${party.map_url}:${party.contact_name}:${party.contact_email}:${party.contact_role}:${party.contact_phone}:${party.entity_type}:${editOpen}`}
-          party={party}
-          books={books}
-          customerGroups={customerGroups.data ?? []}
-          open={editOpen}
-          onOpenChange={setEditOpen}
-          onSaved={async () => {
-            void queryClient.invalidateQueries({
-              queryKey: keys.party(party.id),
-            })
-            void queryClient.invalidateQueries({ queryKey: keys.parties })
-            void queryClient.invalidateQueries({
-              queryKey: keys.partyStatement(party.id),
-            })
-            setEditOpen(false)
-          }}
+    <RecordSection title="Terms">
+      {books ? (
+        <InlineField
+          icon={Tag01Icon}
+          label="Pricing"
+          value={party.customer_group_id ?? ""}
+          display={party.customer_group_name ?? undefined}
+          addLabel="Default or base price"
+          canEdit={editable && groups.isSuccess}
+          editor={{ kind: "select", options: groupOptions }}
+          onSave={(value) => saveField({ field: "customer_group_id", value })}
         />
       ) : null}
-      {owner ? (
-        <PartyArchiveDialog
-          party={party}
-          open={archiveOpen}
-          onOpenChange={setArchiveOpen}
-          onArchived={async () => {
-            toast.success("Archived. Find it in the Archived view.")
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: keys.parties }),
-              queryClient.invalidateQueries({ queryKey: keys.party(party.id) }),
-            ])
-          }}
-        />
-      ) : null}
-    </div>
+      <InlineField
+        icon={Calendar03Icon}
+        label="Payment terms"
+        value={ownTerms === null ? "" : String(ownTerms)}
+        display={termsLabel(party.effective_customer_payment_terms_days)}
+        addLabel={`${termsLabel(party.effective_customer_payment_terms_days)} (group default)`}
+        canEdit={editable}
+        editor={{ kind: "text", maxLength: 4 }}
+        validate={(value) =>
+          parseTermsDays(value) === undefined
+            ? "Enter whole days from 0 to 3650, or leave it blank for the group default."
+            : undefined
+        }
+        onSave={(value) =>
+          saveField({
+            field: "customer_payment_terms_days",
+            value: parseTermsDays(value) ?? null,
+          })
+        }
+      />
+    </RecordSection>
   )
 }

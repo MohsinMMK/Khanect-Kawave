@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import {
   createMemoryHistory,
@@ -49,25 +49,23 @@ function renderMenu() {
 }
 
 describe("useDocumentSettingsActionGroup", () => {
-  it.each(["owner", "accountant"] as const)(
-    "links %s to the Invoices & quotes settings page",
-    async (role) => {
+  it("links owners and accountants to the Invoices & quotes settings page and opens it from the editor menu", async () => {
+    const user = userEvent.setup()
+    for (const role of ["owner", "accountant"] as const) {
       auth.role = role
       renderMenu()
-      const user = userEvent.setup()
       await user.click(await screen.findByRole("button", { name: "Actions" }))
       expect(
         await screen.findByRole("menuitem", {
           name: "Invoice & quote settings",
         })
       ).toHaveAttribute("href", "/settings/documents")
+      cleanup()
     }
-  )
 
-  it("opens the settings page from the editor menu", async () => {
+    cleanup()
     auth.role = "owner"
     const { history } = renderMenu()
-    const user = userEvent.setup()
     await user.click(await screen.findByRole("button", { name: "Actions" }))
     await user.click(
       await screen.findByRole("menuitem", { name: "Invoice & quote settings" })

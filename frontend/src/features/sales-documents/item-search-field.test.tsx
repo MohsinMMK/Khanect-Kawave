@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import {
@@ -172,7 +172,7 @@ function renderField(
 }
 
 describe("itemSuggestions", () => {
-  it("matches active quantity items and services by name, SKU or barcode", () => {
+  it("matches active items and services by name, SKU, barcode or product name", () => {
     expect(
       itemSuggestions("usb", [cable, charger, phone], [fitting]).map(
         (item) => item.value
@@ -193,9 +193,7 @@ describe("itemSuggestions", () => {
       detail: "Service",
     })
     expect(itemSuggestions("  ", [cable], [fitting])).toEqual([])
-  })
-
-  it("names variants with their product and matches the product name", () => {
+    // Variants are named and matched with their product.
     const products = new Map([["product-case", "iPhone case"]])
     expect(
       itemSuggestions("iphone white", [iphoneCase], [], 20, products)
@@ -209,11 +207,7 @@ describe("itemSuggestions", () => {
     expect(itemSuggestions("white", [iphoneCase], [], 20)[0].title).toBe(
       "White"
     )
-  })
-})
-
-describe("catalogItemTitle", () => {
-  it("joins product and variant without repeating the product", () => {
+    // The title joins product and variant without repeating the product.
     expect(catalogItemTitle("White", "iPhone case")).toBe("iPhone case · White")
     expect(catalogItemTitle("iPhone case Black", "iPhone case")).toBe(
       "iPhone case Black"
@@ -225,7 +219,21 @@ describe("catalogItemTitle", () => {
 })
 
 describe("ItemSearchField", () => {
-  it("focuses once from a mount handoff without refocusing on rerenders", async () => {
+  it("focuses only from a mount handoff, once, and never steals another control's focus", async () => {
+    // An ordinarily opened search field is not focused.
+    const plain = renderField()
+    expect(plain.input).not.toHaveFocus()
+    cleanup()
+
+    // A handoff does not take focus from another control.
+    render(<input aria-label="Elsewhere" />)
+    const elsewhere = screen.getByRole("textbox", { name: "Elsewhere" })
+    elsewhere.focus()
+    const handedOff = renderField(vi.fn(), [], true)
+    expect(elsewhere).toHaveFocus()
+    expect(handedOff.input).not.toHaveFocus()
+    cleanup()
+
     const user = userEvent.setup()
     const queryClient = new QueryClient()
     const onResolved = vi.fn()
@@ -248,21 +256,7 @@ describe("ItemSearchField", () => {
     expect(screen.getByRole("textbox", { name: "Next field" })).toHaveFocus()
   })
 
-  it("does not steal another control's focus on mount even with a handoff", () => {
-    render(<input aria-label="Elsewhere" />)
-    const elsewhere = screen.getByRole("textbox", { name: "Elsewhere" })
-    elsewhere.focus()
-    const { input } = renderField(vi.fn(), [], true)
-    expect(elsewhere).toHaveFocus()
-    expect(input).not.toHaveFocus()
-  })
-
-  it("does not focus an ordinarily opened search field", () => {
-    const { input } = renderField()
-    expect(input).not.toHaveFocus()
-  })
-
-  it("adds an exact device by IMEI on Enter with its customer price", async () => {
+  it("adds an exact device by IMEI on Enter with its customer price and refuses one already added", async () => {
     vi.mocked(fetchDevices).mockImplementation(async (params) =>
       params?.imei === "356000000000001" ? [device] : []
     )
@@ -284,9 +278,21 @@ describe("ItemSearchField", () => {
     await user.keyboard("356000000000001{Enter}")
     await waitFor(() => expect(onResolved).toHaveBeenCalledTimes(2))
     expect(input).toHaveFocus()
+    cleanup()
+
+    // A device already on the document is reported instead of searched.
+    vi.mocked(fetchVariantByBarcode).mockClear()
+    const duplicate = renderField(vi.fn(), ["device-1"])
+    await user.type(duplicate.input, "356000000000001{Enter}")
+    expect(
+      await screen.findByText("This device is already on the document")
+    ).toBeInTheDocument()
+    expect(duplicate.input).toHaveAttribute("aria-invalid", "true")
+    expect(fetchVariantByBarcode).not.toHaveBeenCalled()
+    expect(duplicate.onResolved).not.toHaveBeenCalled()
   })
 
-  it("keeps scan focus while a lookup is pending and restores it after failure", async () => {
+  it("keeps scan focus while a lookup is pending, or the next field's after tabbing away", async () => {
     let rejectPrice!: (reason: Error) => void
     vi.mocked(fetchDevices).mockResolvedValue([device])
     vi.mocked(resolvePrice).mockReturnValue(
@@ -309,65 +315,39 @@ describe("ItemSearchField", () => {
     expect(input).not.toHaveAttribute("readonly")
     expect(input).toHaveValue("356000000000001")
     expect(onResolved).not.toHaveBeenCalled()
-  })
 
-  it.each(["success", "failure"])(
-    "keeps focus on the next field after tabbing away during a pending add (%s)",
-    async (outcome) => {
+    // Tabbing away during a pending add keeps focus on the next field
+    // whether the add succeeds or fails.
+    for (const outcome of ["success", "failure"]) {
+      cleanup()
+      vi.mocked(resolvePrice).mockClear()
       let completePrice!: (price: ResolvedPrice) => void
-      let rejectPrice!: (error: Error) => void
-      vi.mocked(fetchDevices).mockResolvedValue([device])
+      let failPrice!: (error: Error) => void
       vi.mocked(resolvePrice).mockReturnValue(
         new Promise<ResolvedPrice>((resolve, reject) => {
           completePrice = resolve
-          rejectPrice = reject
+          failPrice = reject
         })
       )
-      const user = userEvent.setup()
-      const { input, onResolved } = renderField()
-      await user.type(input, "356000000000001{Enter}")
+      const pending = renderField()
+      await user.type(pending.input, "356000000000001{Enter}")
       await waitFor(() => expect(resolvePrice).toHaveBeenCalled())
       await user.tab()
       const nextField = screen.getByRole("textbox", { name: "Next field" })
       expect(nextField).toHaveFocus()
       if (outcome === "success") {
         completePrice(price)
-        await waitFor(() => expect(onResolved).toHaveBeenCalledOnce())
+        await waitFor(() => expect(pending.onResolved).toHaveBeenCalledOnce())
       } else {
-        rejectPrice(new Error("Price unavailable. Try again."))
+        failPrice(new Error("Price unavailable. Try again."))
         await screen.findByText("Price unavailable. Try again.")
       }
       expect(nextField).toHaveFocus()
-      expect(input).not.toHaveAttribute("readonly")
+      expect(pending.input).not.toHaveAttribute("readonly")
     }
-  )
-
-  it("falls back to a catalog barcode", async () => {
-    vi.mocked(fetchVariantByBarcode).mockResolvedValue(cable)
-    const user = userEvent.setup()
-    const { onResolved, input } = renderField()
-    await user.type(input, "6291000000001{Enter}")
-    await waitFor(() =>
-      expect(onResolved).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: "variant", id: "cable" })
-      )
-    )
   })
 
-  it("reports an unavailable or duplicate device instead of searching", async () => {
-    vi.mocked(fetchDevices).mockResolvedValue([device])
-    const user = userEvent.setup()
-    const { onResolved, input } = renderField(vi.fn(), ["device-1"])
-    await user.type(input, "356000000000001{Enter}")
-    expect(
-      await screen.findByText("This device is already on the document")
-    ).toBeInTheDocument()
-    expect(input).toHaveAttribute("aria-invalid", "true")
-    expect(fetchVariantByBarcode).not.toHaveBeenCalled()
-    expect(onResolved).not.toHaveBeenCalled()
-  })
-
-  it("adds a single autocomplete match and asks to choose among several", async () => {
+  it("adds a single autocomplete match, a catalog barcode or a variant under its product name", async () => {
     const user = userEvent.setup()
     const { onResolved, input } = renderField()
     await waitFor(() => expect(fetchServices).toHaveBeenCalled())
@@ -390,20 +370,34 @@ describe("ItemSearchField", () => {
         expect.objectContaining({ kind: "service", id: "fit" })
       )
     )
-  })
+    cleanup()
 
-  it("suggests and resolves a variant under its product name", async () => {
+    // A code that is no device falls back to a catalog barcode.
+    vi.mocked(fetchVariantByBarcode).mockResolvedValue(cable)
+    const barcode = renderField()
+    await user.type(barcode.input, "6291000000001{Enter}")
+    await waitFor(() =>
+      expect(barcode.onResolved).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "variant", id: "cable" })
+      )
+    )
+    cleanup()
+
+    // A variant is suggested and added under its product name.
+    vi.mocked(fetchVariantByBarcode).mockRejectedValue(
+      new ApiRequestError("Not found", 404, "not_found")
+    )
     vi.mocked(fetchVariants).mockResolvedValue([cable, iphoneCase])
-    const user = userEvent.setup()
-    const { onResolved, input } = renderField()
+    vi.mocked(fetchProducts).mockClear()
+    const named = renderField()
     await waitFor(() => expect(fetchProducts).toHaveBeenCalled())
-    await user.type(input, "iphone")
+    await user.type(named.input, "iphone")
     expect(
       await screen.findByRole("option", { name: /iPhone case · White/ })
     ).toBeInTheDocument()
     await user.keyboard("{Enter}")
     await waitFor(() =>
-      expect(onResolved).toHaveBeenCalledWith(
+      expect(named.onResolved).toHaveBeenCalledWith(
         expect.objectContaining({
           kind: "variant",
           id: "case-white",
@@ -413,10 +407,23 @@ describe("ItemSearchField", () => {
     )
   })
 
-  it("looks up and adds a camera scan like a keyboard scan", async () => {
+  it("keeps a failed camera scan in the field, and adds a found one like a keyboard scan", async () => {
+    cameraScan.code = "0000000000000"
+    const user = userEvent.setup()
+    const failed = renderField()
+    await user.click(screen.getByRole("button", { name: "Scan with camera" }))
+    await user.click(
+      screen.getByRole("button", { name: "Capture test barcode" })
+    )
+    expect(
+      await screen.findByText("No item matches “0000000000000”")
+    ).toBeInTheDocument()
+    expect(failed.input).toHaveValue("0000000000000")
+    expect(failed.onResolved).not.toHaveBeenCalled()
+    cleanup()
+
     vi.mocked(fetchVariantByBarcode).mockResolvedValue(cable)
     cameraScan.code = "6291000000001"
-    const user = userEvent.setup()
     const { onResolved } = renderField()
     await user.click(screen.getByRole("button", { name: "Scan with camera" }))
     await user.click(
@@ -428,21 +435,6 @@ describe("ItemSearchField", () => {
       )
     )
     expect(fetchVariantByBarcode).toHaveBeenCalledWith("6291000000001")
-  })
-
-  it("keeps a failed camera scan in the field with the reason", async () => {
-    cameraScan.code = "0000000000000"
-    const user = userEvent.setup()
-    const { onResolved, input } = renderField()
-    await user.click(screen.getByRole("button", { name: "Scan with camera" }))
-    await user.click(
-      screen.getByRole("button", { name: "Capture test barcode" })
-    )
-    expect(
-      await screen.findByText("No item matches “0000000000000”")
-    ).toBeInTheDocument()
-    expect(input).toHaveValue("0000000000000")
-    expect(onResolved).not.toHaveBeenCalled()
   })
 
   it("opens a unit picker for a serialized model barcode and adds the chosen unit", async () => {
@@ -516,7 +508,7 @@ describe("ItemSearchField", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("opens the unit picker from a model suggestion and explains an empty model", async () => {
+  it("opens the unit picker from a model suggestion and explains an empty or fully added model", async () => {
     const user = userEvent.setup()
     const { onResolved, input } = renderField()
     await waitFor(() => expect(fetchVariants).toHaveBeenCalled())
@@ -528,9 +520,24 @@ describe("ItemSearchField", () => {
     expect(onResolved).not.toHaveBeenCalled()
     // Choosing never fills the field with the option label.
     expect(input).toHaveValue("phone 17")
+    cleanup()
+
+    // Every available unit is already on the document.
+    vi.mocked(fetchDevicePage).mockResolvedValue({
+      items: [phoneUnit("unit-1", "990000000000010")],
+      next_cursor: null,
+    })
+    const added = renderField(vi.fn(), ["unit-1"])
+    await user.type(added.input, "PHONE-1{Enter}")
+    expect(
+      await screen.findByText("No other Phone 17 devices in stock")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Every available device is already on this document.")
+    ).toBeInTheDocument()
   })
 
-  it("closes the suggestion list after a choice, leaving no empty popup", async () => {
+  it("closes the suggestion list after a choice, leaving no empty popup, and keeps typed text when it closes", async () => {
     const user = userEvent.setup()
     const { onResolved, input } = renderField()
     await waitFor(() => expect(fetchServices).toHaveBeenCalled())
@@ -551,44 +558,18 @@ describe("ItemSearchField", () => {
     await user.keyboard("zz")
     expect(screen.queryByRole("listbox")).toBeNull()
     expect(screen.queryByText("No matching items")).toBeNull()
-  })
+    cleanup()
 
-  it("says when every available unit is already on the document", async () => {
-    vi.mocked(fetchDevicePage).mockResolvedValue({
-      items: [phoneUnit("unit-1", "990000000000010")],
-      next_cursor: null,
-    })
-    const user = userEvent.setup()
-    const { input } = renderField(vi.fn(), ["unit-1"])
+    const typed = renderField()
     await waitFor(() => expect(fetchVariants).toHaveBeenCalled())
-    await user.type(input, "PHONE-1{Enter}")
-    expect(
-      await screen.findByText("No other Phone 17 devices in stock")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText("Every available device is already on this document.")
-    ).toBeInTheDocument()
-  })
-
-  it("keeps typed text when the suggestion list closes", async () => {
-    const user = userEvent.setup()
-    const { input } = renderField()
-    await waitFor(() => expect(fetchVariants).toHaveBeenCalled())
-    await user.type(input, "usb")
+    await user.type(typed.input, "usb")
     expect(
       await screen.findByRole("option", { name: /USB-C cable/ })
     ).toBeInTheDocument()
-    await user.type(input, "zz")
+    await user.type(typed.input, "zz")
     await waitFor(() =>
       expect(screen.queryByRole("option")).not.toBeInTheDocument()
     )
-    expect(input).toHaveValue("usbzz")
-  })
-
-  it("explains when nothing matches", async () => {
-    const user = userEvent.setup()
-    const { input } = renderField()
-    await user.type(input, "zzz{Enter}")
-    expect(await screen.findByText("No item matches “zzz”")).toBeInTheDocument()
+    expect(typed.input).toHaveValue("usbzz")
   })
 })

@@ -17,12 +17,10 @@ import {
 } from "./money"
 
 describe("money strings", () => {
-  it("adds scale-2 decimals without float", () => {
+  it("adds and subtracts scale-2 decimals without float and formats QAR", () => {
     expect(addMoney("10.10", "0.05")).toBe("10.15")
     expect(addMoney("999.99", "0.01")).toBe("1000.00")
-  })
 
-  it("subtracts and formats QAR", () => {
     expect(subMoney("3300.00", "100.00")).toBe("3200.00")
     expect(formatQar("3200.00")).toBe("QAR 3,200.00")
   })
@@ -66,15 +64,13 @@ describe("money strings", () => {
 })
 
 describe("line discount percent", () => {
-  it("parses non-negative percents with at most 2 decimals", () => {
+  it("parses non-negative percents with at most 2 decimals and converts them to money with half-away rounding like the server", () => {
     expect(parsePercent("10")).toBe("10.00")
     expect(parsePercent("12.5")).toBe("12.50")
     expect(parsePercent("-1")).toBeNull()
     expect(parsePercent("1.234")).toBeNull()
     expect(parsePercent("")).toBeNull()
-  })
 
-  it("converts a percent to money with half-away rounding like the server", () => {
     expect(percentOfMoney("100.00", "10")).toBe("10.00")
     expect(percentOfMoney("33.33", "12.5")).toBe("4.17")
     expect(percentOfMoney("0.05", "10")).toBe("0.01")

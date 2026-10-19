@@ -1,5 +1,6 @@
-//! The Customers register: one page of customers with what each still owes
-//! and when they last did business, filtered and ordered by the server.
+//! The Customers and Suppliers registers: one page of contacts filtered and
+//! ordered by the server. Customers also carry what each still owes and when
+//! they last did business.
 
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -149,63 +150,97 @@ pub struct CustomerRegisterRow {
 pub struct CustomerRegisterPage {
     pub rows: Vec<CustomerRegisterRow>,
     pub has_more: bool,
+    /// Every customer the filters match, across all pages.
+    pub total: i64,
+}
+
+/// The party columns `map_party` reads, apart from `has_overdue_receivables`,
+/// which each register works out its own way.
+macro_rules! party_columns {
+    () => {
+        "p.id, p.display_name, p.is_customer, p.is_supplier, p.notes,
+         p.phone, p.email, p.source_context, p.created_at,
+         p.legal_name, p.address, p.contact_name, p.entity_type, p.contact_email, p.contact_role,
+         p.contact_phone, p.map_url,
+         p.extra_phones, p.extra_emails, p.contact_extra_phones, p.contact_extra_emails,
+         p.customer_group_id, cg.name AS customer_group_name,
+         p.customer_payment_terms_days, p.customer_credit_limit,
+         cg.credit_limit AS customer_group_credit_limit,
+         COALESCE(p.customer_credit_limit, cg.credit_limit) AS effective_customer_credit_limit,
+         p.supplier_payment_terms_days,
+         COALESCE(p.customer_payment_terms_days, cg.payment_terms_days, 0)
+             AS effective_customer_payment_terms_days,
+         COALESCE(p.supplier_payment_terms_days, 0)
+             AS effective_supplier_payment_terms_days,
+         p.is_active,
+         left(pa.sha256, 16) AS avatar_version"
+    };
+}
+
+/// Every search token (`$2`) must appear in the name, legal name, address,
+/// phone, email, contact person, contact mobile, contact email, job title or
+/// an extra phone or email; a phone-like token also matches any mobile's digits.
+macro_rules! search_match {
+    () => {
+        "NOT EXISTS (
+            SELECT 1 FROM unnest($2::text[]) token
+            WHERE strpos(lower(concat_ws(' ', p.display_name, p.legal_name, p.address,
+                                         p.phone, p.email, p.contact_name,
+                                         p.contact_email, p.contact_role,
+                                         p.contact_phone,
+                                         array_to_string(p.extra_phones, ' '),
+                                         array_to_string(p.extra_emails, ' '),
+                                         array_to_string(p.contact_extra_phones, ' '),
+                                         array_to_string(p.contact_extra_emails, ' '))),
+                          token) = 0
+              -- A phone-like word also matches any mobile's digits, so
+              -- 55551234 finds +974 5555 1234 (| keeps numbers apart).
+              AND NOT (token ~ '^[0-9+()-]+$'
+                       AND regexp_replace(token, '[^0-9]', '', 'g') <> ''
+                       AND strpos(regexp_replace(concat_ws('|', p.phone, p.contact_phone,
+                                                           array_to_string(p.extra_phones, '|'),
+                                                           array_to_string(p.contact_extra_phones, '|')),
+                                                 '[^0-9|]', '', 'g'),
+                                  regexp_replace(token, '[^0-9]', '', 'g')) > 0))"
+    };
+}
+
+fn check_page(offset: i64, limit: i64) -> Result<(), AppError> {
+    if !(1..=100).contains(&limit) || !(0..=100_000).contains(&offset) {
+        return Err(AppError::validation(
+            "The list could not be loaded further. Reload and try again.",
+        ));
+    }
+    Ok(())
+}
+
+fn search_tokens(search: Option<&str>) -> Vec<String> {
+    search
+        .unwrap_or("")
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .collect()
 }
 
 pub async fn list_customer_register_page(
     pool: &PgPool,
     filter: &CustomerRegisterFilter<'_>,
 ) -> Result<CustomerRegisterPage, AppError> {
-    if !(1..=100).contains(&filter.limit) || !(0..=100_000).contains(&filter.offset) {
-        return Err(AppError::validation(
-            "The list could not be loaded further. Reload and try again.",
-        ));
-    }
+    check_page(filter.offset, filter.limit)?;
     if let Some(entity) = filter.entity_type
         && !matches!(entity, "person" | "company" | "unknown")
     {
         return Err(AppError::validation("Choose a valid customer type."));
     }
-    let tokens: Vec<String> = filter
-        .search
-        .unwrap_or("")
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .collect();
-    let rows = sqlx::query(
+    let tokens = search_tokens(filter.search);
+    let rows = sqlx::query(concat!(
         "WITH business AS (
             SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date AS today
-         ), balances AS (
-            SELECT s.party_id,
-                   SUM(s.open_amount) AS owed,
-                   COALESCE(SUM(s.open_amount) FILTER (
-                       WHERE s.open_amount > 0 AND s.due_on < (SELECT today FROM business)
-                   ), 0) AS overdue_amount
-            FROM subledger_entries s
-            WHERE s.entry_kind = 'receivable'
-            GROUP BY s.party_id
-         ), activity AS (
-            SELECT d.party_id,
-                   MAX(COALESCE(d.transaction_date, (d.posted_at AT TIME ZONE 'Asia/Qatar')::date))
-                       AS last_activity_on
-            FROM documents d
-            WHERE d.party_id IS NOT NULL AND d.posted_at IS NOT NULL
-            GROUP BY d.party_id
          ), listed AS (
-            SELECT p.id, p.display_name, p.is_customer, p.is_supplier, p.notes,
-                   p.phone, p.email, p.source_context, p.created_at,
-                   p.legal_name, p.address, p.contact_name, p.entity_type, p.contact_email, p.contact_role,
-                   p.contact_phone, p.map_url,
-                   p.customer_group_id, cg.name AS customer_group_name,
-                   p.customer_payment_terms_days, p.customer_credit_limit,
-                   cg.credit_limit AS customer_group_credit_limit,
-                   COALESCE(p.customer_credit_limit, cg.credit_limit) AS effective_customer_credit_limit,
+            SELECT ",
+        party_columns!(),
+        ",
                    COALESCE(b.overdue_amount, 0) > 0 AS has_overdue_receivables,
-                   p.supplier_payment_terms_days,
-                   COALESCE(p.customer_payment_terms_days, cg.payment_terms_days, 0)
-                       AS effective_customer_payment_terms_days,
-                   COALESCE(p.supplier_payment_terms_days, 0)
-                       AS effective_supplier_payment_terms_days,
-                   p.is_active,
                    COALESCE(b.owed, 0) AS owed,
                    COALESCE(b.overdue_amount, 0) AS overdue_amount,
                    CASE WHEN COALESCE(b.overdue_amount, 0) > 0 THEN 'overdue'
@@ -214,28 +249,47 @@ pub async fn list_customer_register_page(
                    a.last_activity_on
             FROM parties p
             LEFT JOIN customer_groups cg ON cg.id = p.customer_group_id
-            LEFT JOIN balances b ON b.party_id = p.id
-            LEFT JOIN activity a ON a.party_id = p.id
+            LEFT JOIN party_avatars pa ON pa.party_id = p.id
+            -- Balances and activity are read only for the customers the
+            -- filters keep, never by grouping the whole ledger.
+            LEFT JOIN LATERAL (
+                SELECT SUM(s.open_amount) AS owed,
+                       SUM(s.open_amount) FILTER (
+                           WHERE s.open_amount > 0 AND s.due_on < (SELECT today FROM business)
+                       ) AS overdue_amount
+                FROM subledger_entries s
+                WHERE s.party_id = p.id AND s.entry_kind = 'receivable'
+            ) b ON TRUE
+            -- Last seen counts the customer's own posted documents that still
+            -- stand: no supplier documents, reversals or reversed documents.
+            LEFT JOIN LATERAL (
+                SELECT MAX(COALESCE(d.transaction_date,
+                                    (d.posted_at AT TIME ZONE 'Asia/Qatar')::date)) AS last_activity_on
+                FROM documents d
+                WHERE d.party_id = p.id
+                  AND d.status = 'posted' AND d.posted_at IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM documents r
+                      WHERE r.originating_document_id = d.id
+                        AND r.doc_type = 'reversal' AND r.status = 'posted'
+                  )
+                  AND d.doc_type IN ('sale', 'sale_return', 'sale_credit_note',
+                                     'customer_receipt', 'customer_deposit',
+                                     'customer_deposit_refund', 'customer_purchase',
+                                     'trade_in_offset', 'warranty_claim')
+            ) a ON TRUE
             WHERE p.is_customer AND p.is_active = NOT $1
-              AND NOT EXISTS (
-                  SELECT 1 FROM unnest($2::text[]) token
-                  WHERE strpos(lower(concat_ws(' ', p.display_name, p.legal_name, p.address,
-                                               p.phone, p.email, p.contact_name,
-                                               p.contact_email, p.contact_role,
-                                               p.contact_phone)), token) = 0
-                    -- A phone-like word also matches the phone's digits, so
-                    -- 55551234 finds +974 5555 1234.
-                    AND NOT (token ~ '^[0-9+()-]+$'
-                             AND regexp_replace(token, '[^0-9]', '', 'g') <> ''
-                             AND (strpos(regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g'),
-                                         regexp_replace(token, '[^0-9]', '', 'g')) > 0
-                                  OR strpos(regexp_replace(COALESCE(p.contact_phone, ''), '[^0-9]', '', 'g'),
-                                            regexp_replace(token, '[^0-9]', '', 'g')) > 0)))
-              AND ($4::text IS NULL OR COALESCE(p.entity_type, 'unknown') = $4)
+              AND ",
+        search_match!(),
+        "
+              -- The register shows an unclassified customer as a person, so
+              -- the person filter includes them; unknown stays exact.
+              AND ($4::text IS NULL OR COALESCE(p.entity_type, 'unknown') = $4
+                   OR ($4 = 'person' AND p.entity_type IS NULL))
               AND ($5::text IS NULL OR p.customer_group_id = $5)
               AND ($10::text IS NULL OR p.id = $10)
          )
-         SELECT * FROM listed
+         SELECT listed.*, COUNT(*) OVER () AS total_count FROM listed
          WHERE cardinality($3::text[]) = 0 OR balance = ANY($3)
          ORDER BY
             CASE WHEN $6 = 'owed' AND $7 THEN owed END ASC,
@@ -248,8 +302,8 @@ pub async fn list_customer_register_page(
             CASE WHEN $6 = 'name' AND NOT $7 THEN lower(display_name) END DESC,
             lower(display_name) ASC,
             id ASC
-         LIMIT $8 OFFSET $9",
-    )
+         LIMIT $8 OFFSET $9"
+    ))
     .bind(filter.archived)
     .bind(&tokens)
     .bind(
@@ -269,6 +323,11 @@ pub async fn list_customer_register_page(
     .fetch_all(pool)
     .await?;
     let has_more = rows.len() as i64 > filter.limit;
+    // A page past the end has no rows to carry the count; it lists nothing.
+    let total = match rows.first() {
+        Some(row) => row.try_get::<i64, _>("total_count")?,
+        None => 0,
+    };
     let rows = rows
         .into_iter()
         .take(filter.limit as usize)
@@ -287,7 +346,133 @@ pub async fn list_customer_register_page(
             })
         })
         .collect::<Result<Vec<_>, AppError>>()?;
-    Ok(CustomerRegisterPage { rows, has_more })
+    Ok(CustomerRegisterPage {
+        rows,
+        has_more,
+        total,
+    })
+}
+
+/// Supplier register order: `name` or `added`, ascending or descending.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SupplierSort {
+    /// Sort by when the supplier was added instead of by name.
+    pub added: bool,
+    pub ascending: bool,
+}
+
+impl SupplierSort {
+    /// Parses `<name|added>_<asc|desc>`, for example `added_desc`.
+    pub fn parse(value: &str) -> Result<Self, AppError> {
+        let sort = CustomerSort::parse(value)?;
+        match sort.key {
+            CustomerSortKey::Name | CustomerSortKey::Added => Ok(Self {
+                added: sort.key == CustomerSortKey::Added,
+                ascending: sort.ascending,
+            }),
+            _ => Err(AppError::validation("Choose a valid sort order.")),
+        }
+    }
+}
+
+impl Default for SupplierSort {
+    fn default() -> Self {
+        Self {
+            added: false,
+            ascending: true,
+        }
+    }
+}
+
+pub struct SupplierRegisterFilter<'a> {
+    /// Archived suppliers instead of active ones.
+    pub archived: bool,
+    /// Matched like the Customers search.
+    pub search: Option<&'a str>,
+    /// `person` (also unclassified, as the register shows them) or `company`.
+    pub entity_type: Option<&'a str>,
+    /// One supplier by id, for a side sheet opened from a link.
+    pub party_id: Option<&'a str>,
+    pub sort: SupplierSort,
+    pub offset: i64,
+    pub limit: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SupplierRegisterPage {
+    pub rows: Vec<Party>,
+    pub has_more: bool,
+    /// Every supplier the filters match, across all pages.
+    pub total: i64,
+}
+
+pub async fn list_supplier_register_page(
+    pool: &PgPool,
+    filter: &SupplierRegisterFilter<'_>,
+) -> Result<SupplierRegisterPage, AppError> {
+    check_page(filter.offset, filter.limit)?;
+    if let Some(entity) = filter.entity_type
+        && !matches!(entity, "person" | "company")
+    {
+        return Err(AppError::validation("Choose a valid supplier type."));
+    }
+    let tokens = search_tokens(filter.search);
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        party_columns!(),
+        ",
+                EXISTS (
+                    SELECT 1 FROM subledger_entries s
+                    WHERE s.party_id = p.id AND s.entry_kind = 'receivable'
+                      AND s.open_amount > 0
+                      AND s.due_on < (now() AT TIME ZONE 'Asia/Qatar')::date
+                ) AS has_overdue_receivables,
+                COUNT(*) OVER () AS total_count
+         FROM parties p
+         LEFT JOIN customer_groups cg ON cg.id = p.customer_group_id
+         LEFT JOIN party_avatars pa ON pa.party_id = p.id
+         WHERE p.is_supplier AND p.is_active = NOT $1
+           AND ",
+        search_match!(),
+        "
+           AND ($3::text IS NULL
+                OR ($3 = 'company' AND p.entity_type = 'company')
+                OR ($3 = 'person' AND p.entity_type IS DISTINCT FROM 'company'))
+           AND ($4::text IS NULL OR p.id = $4)
+         ORDER BY
+            CASE WHEN $5 AND $6 THEN p.created_at END ASC,
+            CASE WHEN $5 AND NOT $6 THEN p.created_at END DESC,
+            CASE WHEN NOT $5 AND NOT $6 THEN lower(p.display_name) END DESC,
+            lower(p.display_name) ASC,
+            p.id ASC
+         LIMIT $7 OFFSET $8"
+    ))
+    .bind(filter.archived)
+    .bind(&tokens)
+    .bind(filter.entity_type)
+    .bind(filter.party_id)
+    .bind(filter.sort.added)
+    .bind(filter.sort.ascending)
+    .bind(filter.limit + 1)
+    .bind(filter.offset)
+    .fetch_all(pool)
+    .await?;
+    let has_more = rows.len() as i64 > filter.limit;
+    // A page past the end has no rows to carry the count; it lists nothing.
+    let total = match rows.first() {
+        Some(row) => row.try_get::<i64, _>("total_count")?,
+        None => 0,
+    };
+    let rows = rows
+        .into_iter()
+        .take(filter.limit as usize)
+        .map(map_party)
+        .collect::<Result<Vec<_>, AppError>>()?;
+    Ok(SupplierRegisterPage {
+        rows,
+        has_more,
+        total,
+    })
 }
 
 #[cfg(test)]
@@ -318,6 +503,18 @@ mod tests {
         assert!(CustomerSort::parse("total_asc").is_err());
         assert!(CustomerSort::parse("name_up").is_err());
         assert!(CustomerSort::parse("name").is_err());
+        assert_eq!(
+            SupplierSort::parse("added_desc").unwrap(),
+            SupplierSort {
+                added: true,
+                ascending: false
+            }
+        );
+        assert_eq!(
+            SupplierSort::parse("name_asc").unwrap(),
+            SupplierSort::default()
+        );
+        assert!(SupplierSort::parse("owed_desc").is_err());
     }
 
     #[test]

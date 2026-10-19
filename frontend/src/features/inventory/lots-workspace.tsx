@@ -1,597 +1,348 @@
+import { useCallback, useMemo, useState } from "react"
+import { Tag01Icon } from "@hugeicons/core-free-icons"
+import { useQuery } from "@tanstack/react-query"
+
 import { AppSelect } from "@/components/app-select"
+import { PermissionAlert } from "@/components/query-state"
+import { RegisterDisplayMenu } from "@/components/register-display-menu"
+import { RegisterViewTabs } from "@/components/register-view-tabs"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { Checkbox } from "@/components/ui/checkbox"
-import { useEffect, useState } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-
-import { SectionTitle } from "@/components/workspace-heading"
-import { ErrorAlert, QueryGate } from "@/components/query-state"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/components/ui/empty"
-import { RecordsTable } from "@/components/records-table"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
-import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { RegisterEmpty, RegisterList } from "@/features/money/register-parts"
+import { fetchInventoryLocations, fetchLotRegister } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import {
-  attributeLot,
-  fetchLotAlerts,
-  fetchLotBalances,
-  fetchLotSettings,
-  putLotSettings,
-  fetchVariants,
-  fetchInventoryLocations,
-  fetchParties,
-} from "@/lib/api"
-import { ApiRequestError } from "@/lib/http"
-import { useIdempotencyKey } from "@/lib/idempotency"
-import { keys } from "@/lib/query-keys"
-import type { Variant } from "@/lib/types"
 import { locationLabel } from "@/lib/location-label"
-import { displayQuantity } from "@/features/sales-documents/display-quantity"
+import { keys } from "@/lib/query-keys"
+import { useRegisterTabs } from "@/lib/register-preferences"
+import { isBooksRole } from "@/lib/roles"
+import type { LotRegisterRow } from "@/lib/types"
+import { readSort, useRegisterColumns } from "@/lib/register-state"
+import { useUrlSearchText } from "@/lib/use-url-search-text"
+import { useInventorySearch } from "./inventory-register"
+import { LotAssignSheet, LotSettingsSheet } from "./lot-item-sheets"
+import { LotSheet } from "./lot-register"
+import { lotColumns } from "./lot-register-columns"
+import {
+  DEFAULT_LOT_SORT,
+  LOT_COLUMN_IDS,
+  LOT_SORT_KEYS,
+  LOT_SORT_OPTIONS,
+  LOT_STATUSES,
+  LOT_STATUS_OPTIONS,
+  LOT_TABS_STORAGE_KEY,
+  LOT_VIEWS,
+  LOT_VIEW_VALUES,
+  OPTIONAL_LOT_COLUMNS,
+  lotStatus,
+  lotViewFilter,
+  useLotRegisterPages,
+  type LotSearch,
+  type LotSortKey,
+  type LotView,
+  type OptionalLotColumn,
+} from "./lot-register-model"
 
-function requestErrorMessage(error: unknown, fallback: string) {
-  if (error instanceof ApiRequestError) return error.message
-  if (error instanceof Error) return error.message
-  return fallback
-}
-
-export function LotsWorkspace() {
+/**
+ * Batches & expiry: every batch in one register (`GET /api/inventory/lots`)
+ * with All / Expiring soon / Expired views, server search, filters and
+ * Display. A row opens the batch's sheet with its stock per location. An
+ * owner or accountant sets an item's batch settings, or assigns old stock
+ * to a batch, from the ⋯ menu.
+ */
+export function LotsWorkspace({
+  search: routeSearch,
+  onSearchChange: onRouteSearchChange,
+}: {
+  /** The route's search params; without them the page keeps its own. */
+  search?: LotSearch
+  onSearchChange?: (patch: Partial<LotSearch>) => void
+} = {}) {
   const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const [variantId, setVariantId] = useState("")
-  const [variantSearch, setVariantSearch] = useState("")
-  const [loadedVariant, setLoadedVariant] = useState<Pick<
-    Variant,
-    "id" | "name" | "sku"
-  > | null>(null)
-  const activeVariant = loadedVariant?.id ?? null
-  const [lotTracking, setLotTracking] = useState(true)
-  const [expiryTracking, setExpiryTracking] = useState(false)
-  const [alertWindow, setAlertWindow] = useState("30")
-  const [attr, setAttr] = useState({
-    location_id: "",
-    supplier_id: "",
-    supplier_lot_code: "",
-    expiry_date: "",
-    quantity: "",
-    reason: "",
-  })
-  const [notice, setNotice] = useState<string | null>(null)
-  const [problem, setProblem] = useState<string | null>(null)
-  const attrKey = useIdempotencyKey("lot-attr")
-
-  const variants = useQuery({
-    queryKey: keys.variants,
-    queryFn: () => fetchVariants(),
-  })
-  // Local choice filter only: quantity variants (including inactive rows)
-  // narrowed by name/SKU. Never refetches, never touches activeVariant.
-  const quantityVariants = (variants.data ?? []).filter(
-    (variant) => variant.tracking_mode === "quantity"
+  const canView = user ? isBooksRole(user.role) : false
+  const [search, onSearchChange] = useInventorySearch(
+    routeSearch,
+    onRouteSearchChange
   )
-  const normalizedSearch = variantSearch.trim().toLowerCase()
-  const matchingVariants = normalizedSearch
-    ? quantityVariants.filter(
-        (variant) =>
-          variant.name.toLowerCase().includes(normalizedSearch) ||
-          variant.sku.toLowerCase().includes(normalizedSearch)
+  const view: LotView = search.view ?? "all"
+  const tabs = useRegisterTabs(LOT_TABS_STORAGE_KEY, LOT_VIEWS, LOT_VIEW_VALUES)
+  const shownTabs = tabs.tabs.includes(view)
+    ? tabs.tabs
+    : LOT_VIEW_VALUES.filter(
+        (value) => value === view || tabs.tabs.includes(value)
       )
-    : quantityVariants
-  // Keep the drafted option mounted when the filter hides it so BaseUI
-  // never resets the draft via an unmount empty callback (till fix pattern).
-  const draftedVariant = variantId
-    ? quantityVariants.find((variant) => variant.id === variantId)
-    : undefined
-  const currentLoadedVariant = quantityVariants.find(
-    (variant) => variant.id === activeVariant
+  const openView = useCallback(
+    (next: LotView) =>
+      onSearchChange({
+        view: next === "all" ? undefined : next,
+        status: undefined,
+        batch: undefined,
+      }),
+    [onSearchChange]
   )
-  const loadedIdentity = currentLoadedVariant ?? loadedVariant
-  const visibleVariants =
-    draftedVariant &&
-    !matchingVariants.some((variant) => variant.id === draftedVariant.id)
-      ? [draftedVariant, ...matchingVariants]
-      : matchingVariants
+  const [text, setText] = useUrlSearchText(search.q ?? "", (q) =>
+    onSearchChange({ q })
+  )
+  const settledSearch = (search.q ?? "").trim()
+  const sort = readSort(search.sort, LOT_SORT_KEYS, DEFAULT_LOT_SORT)
+  const setSort = (key: LotSortKey, direction: "asc" | "desc") => {
+    const next = `${key}_${direction}` as const
+    onSearchChange({ sort: next === DEFAULT_LOT_SORT ? undefined : next })
+  }
+  const columnState = useRegisterColumns({
+    storageKey: "kawave.lots",
+    ids: LOT_COLUMN_IDS,
+    optional: OPTIONAL_LOT_COLUMNS,
+    onSort: (key, direction) =>
+      direction
+        ? setSort(key as LotSortKey, direction)
+        : onSearchChange({ sort: undefined }),
+  })
+  const openRow = useCallback(
+    (row: LotRegisterRow) => onSearchChange({ batch: row.id }),
+    [onSearchChange]
+  )
+  const columns = useMemo(() => {
+    const byId = lotColumns(openRow)
+    return columnState.shownIds.map((id) => byId[id])
+  }, [openRow, columnState.shownIds])
+
+  const statusFilter = view === "all" ? search.status : undefined
+  const register = useLotRegisterPages(
+    {
+      ...lotViewFilter(view, statusFilter),
+      location_id: search.location,
+      search: settledSearch || undefined,
+      sort: `${sort.key}_${sort.direction}`,
+    },
+    canView
+  )
   const locations = useQuery({
     queryKey: keys.inventoryLocations,
     queryFn: fetchInventoryLocations,
-    enabled: activeVariant !== null,
+    enabled: canView,
   })
-  // Balances without a location are summed across all locations.
-  const batchLocation = (locationId: string | null) => {
-    if (!locationId) return "All locations"
-    const found = locations.data?.find((location) => location.id === locationId)
-    return found ? locationLabel(found) : "Unknown location"
+  const locationOptions = (locations.data ?? [])
+    .filter((location) => location.id !== "loc_transit")
+    .map((location) => ({
+      value: location.id,
+      label: locationLabel(location),
+    }))
+
+  // A linked batch outside the loaded pages is fetched on its own.
+  const loadedBatch = search.batch
+    ? register.rows.find((row) => row.id === search.batch)
+    : undefined
+  const linkedBatch = useQuery({
+    queryKey: keys.lotRegister(JSON.stringify({ id: search.batch })),
+    queryFn: ({ signal }) =>
+      fetchLotRegister({ id: search.batch, limit: 1 }, signal),
+    enabled: canView && Boolean(search.batch) && !loadedBatch,
+  })
+  const sheetRow = search.batch
+    ? (loadedBatch ??
+      linkedBatch.data?.rows.find((row) => row.id === search.batch))
+    : undefined
+
+  // A batch task, for the item chosen in the sheet or the open batch's item.
+  const [taskSheet, setTaskSheet] = useState<{
+    kind: "settings" | "assign"
+    variantId?: string
+  } | null>(null)
+
+  if (!canView) {
+    return (
+      <div className="flex min-w-0 flex-col gap-6">
+        <WorkspaceToolbar title="Batches & expiry" titleIcon={Tag01Icon} />
+        <PermissionAlert action="view batches" />
+      </div>
+    )
   }
-  const suppliers = useQuery({
-    queryKey: keys.parties,
-    queryFn: fetchParties,
-    enabled: activeVariant !== null,
-  })
-  const settings = useQuery({
-    queryKey: keys.lotSettings(activeVariant),
-    queryFn: () => fetchLotSettings(activeVariant as string),
-    enabled: activeVariant !== null,
-  })
 
-  // Hydrate variant-scoped form state from loaded settings so editing one
-  // field (e.g. only the alert window) never submits stale flags that would
-  // silently drop expiry capture. Reset when switching variants.
-  useEffect(() => {
-    if (settings.data) {
-      setLotTracking(settings.data.lot_tracking)
-      setExpiryTracking(settings.data.expiry_tracking)
-      setAlertWindow(String(settings.data.alert_window_days))
-    } else {
-      setLotTracking(true)
-      setExpiryTracking(false)
-      setAlertWindow("30")
-    }
-    setAttr({
-      location_id: "",
-      supplier_id: "",
-      supplier_lot_code: "",
-      expiry_date: "",
-      quantity: "",
-      reason: "",
-    })
-    setNotice(null)
-    setProblem(null)
-    attrKey.rotate()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeVariant, settings.data])
-  const balances = useQuery({
-    queryKey: keys.lotBalances(activeVariant),
-    queryFn: () => fetchLotBalances(activeVariant as string),
-    enabled: activeVariant !== null,
-  })
-  const alerts = useQuery({
-    queryKey: keys.lotAlerts,
-    queryFn: () => fetchLotAlerts(),
-  })
-
-  const saveSettings = useMutation({
-    mutationFn: () =>
-      putLotSettings(activeVariant as string, {
-        lot_tracking: lotTracking,
-        expiry_tracking: expiryTracking,
-        alert_window_days: Number(alertWindow),
-      }),
-    onSuccess: () => {
-      setNotice("Batch settings saved.")
-      setProblem(null)
-      void queryClient.invalidateQueries({ queryKey: keys.lots })
-    },
-    onError: (error) =>
-      setProblem(requestErrorMessage(error, "Could not save.")),
-  })
-
-  const attribute = useMutation({
-    mutationFn: () =>
-      attributeLot(activeVariant as string, {
-        idempotency_key: attrKey.key,
-        location_id: attr.location_id.trim(),
-        supplier_id: attr.supplier_id.trim(),
-        supplier_lot_code: attr.supplier_lot_code.trim(),
-        expiry_date: attr.expiry_date.trim() || null,
-        quantity: attr.quantity.trim(),
-        reason: attr.reason.trim(),
-      }),
-    onSuccess: () => {
-      setNotice(
-        "Old stock is now assigned to its batch. Total stock is unchanged."
-      )
-      setProblem(null)
-      attrKey.rotate()
-      void queryClient.invalidateQueries({ queryKey: keys.lots })
-    },
-    onError: (error) =>
-      setProblem(requestErrorMessage(error, "Could not assign the batch.")),
-  })
-
-  const canEdit = user?.role === "owner" || user?.role === "accountant"
+  const appliedCount = (statusFilter ? 1 : 0) + (search.location ? 1 : 0)
+  const filtered = Boolean(settledSearch || appliedCount)
+  const clearFilters = { status: undefined, location: undefined }
+  const chips = [
+    ...(statusFilter
+      ? [
+          {
+            key: "status",
+            kind: "Status",
+            label: lotStatus(statusFilter).label,
+            clearLabel: "Clear status filter",
+            onClear: () => onSearchChange({ status: undefined }),
+          },
+        ]
+      : []),
+    ...(search.location
+      ? [
+          {
+            key: "location",
+            kind: "Location",
+            label:
+              locationOptions.find((option) => option.value === search.location)
+                ?.label ?? "Location",
+            clearLabel: "Clear location filter",
+            onClear: () => onSearchChange({ location: undefined }),
+          },
+        ]
+      : []),
+  ]
+  const viewLabel = LOT_VIEWS.find((item) => item.value === view)?.label
+  const caption = view === "all" ? "Batches" : `${viewLabel} batches`
+  const emptyTitle = filtered
+    ? "No matching batches"
+    : view === "expiring"
+      ? "No batches expiring soon"
+      : view === "expired"
+        ? "No expired batches"
+        : "No batches yet"
+  const emptyDescription = filtered
+    ? "Try another item, batch number or supplier."
+    : view === "all"
+      ? "Batches appear here when you receive batch-tracked stock."
+      : undefined
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <WorkspaceToolbar
-        title="Batches & expiry"
-        search={{
-          id: "lot-variant-search",
-          label: "Search items",
-          placeholder: "Search name or item code",
-          value: variantSearch,
-          onValueChange: setVariantSearch,
-          disabled: variants.isPending || variants.isError,
+      <Tabs value={view} onValueChange={(value) => openView(value as LotView)}>
+        <WorkspaceToolbar
+          title="Batches & expiry"
+          titleIcon={Tag01Icon}
+          viewRow
+          view={
+            <RegisterViewTabs
+              label="Batch views"
+              views={LOT_VIEWS}
+              tabs={shownTabs}
+              active={view}
+              onOpen={openView}
+              onAdd={tabs.add}
+              onRemove={tabs.remove}
+            />
+          }
+          search={{
+            id: "lot-search",
+            label: "Search batches",
+            placeholder: "Find item, batch number or supplier",
+            shortPlaceholder: "Search",
+            value: text,
+            onValueChange: setText,
+          }}
+          actions={
+            <RegisterDisplayMenu<LotSortKey, OptionalLotColumn>
+              sortKey={sort.key}
+              direction={sort.direction}
+              options={LOT_SORT_OPTIONS}
+              onSortChange={setSort}
+              columns={OPTIONAL_LOT_COLUMNS}
+              hiddenColumns={columnState.hidden}
+              onToggleColumn={columnState.toggle}
+            />
+          }
+          filters={{
+            appliedCount,
+            onClear: () => onSearchChange(clearFilters),
+            children: (
+              <FieldGroup>
+                {view === "all" ? (
+                  <Field>
+                    <FieldLabel htmlFor="lot-status-filter">Status</FieldLabel>
+                    <AppSelect
+                      id="lot-status-filter"
+                      placeholder="Any status"
+                      clearLabel="Any status"
+                      value={search.status ?? ""}
+                      onChange={(value) =>
+                        onSearchChange({
+                          status: LOT_STATUSES.find(
+                            (status) => status === value
+                          ),
+                        })
+                      }
+                      options={LOT_STATUS_OPTIONS}
+                    />
+                  </Field>
+                ) : null}
+                <Field>
+                  <FieldLabel htmlFor="lot-location-filter">
+                    Location
+                  </FieldLabel>
+                  <AppSelect
+                    id="lot-location-filter"
+                    placeholder="Any location"
+                    clearLabel="Any location"
+                    value={search.location ?? ""}
+                    onChange={(value) =>
+                      onSearchChange({ location: value || undefined })
+                    }
+                    options={locationOptions}
+                  />
+                </Field>
+              </FieldGroup>
+            ),
+          }}
+          chips={chips}
+          moreLabel="More batch actions"
+          moreActions={[
+            {
+              label: "Batch settings",
+              onSelect: () => setTaskSheet({ kind: "settings" }),
+            },
+            {
+              label: "Assign old stock to a batch",
+              onSelect: () => setTaskSheet({ kind: "assign" }),
+            },
+          ]}
+        />
+        <section
+          aria-label={caption}
+          className="flex min-w-0 flex-col gap-4 pt-4"
+          data-view={view}
+        >
+          <RegisterList
+            register={register}
+            columns={columns}
+            caption={caption}
+            empty={
+              <RegisterEmpty
+                icon={Tag01Icon}
+                title={emptyTitle}
+                description={emptyDescription}
+                filtered={filtered}
+                onClearFilters={() => {
+                  setText("")
+                  onSearchChange({ ...clearFilters, q: undefined })
+                }}
+              />
+            }
+            selectedId={search.batch}
+            onOpen={openRow}
+            sort={sort}
+            columnMenu={columnState.menu}
+            noun={["batch", "batches"]}
+            recovery="Batches could not be loaded. Check the connection and try again."
+          />
+        </section>
+      </Tabs>
+      <LotSheet
+        row={sheetRow}
+        onClose={() => onSearchChange({ batch: undefined })}
+        onTask={(kind, variantId) => {
+          onSearchChange({ batch: undefined })
+          setTaskSheet({ kind, variantId })
         }}
       />
-      {notice ? (
-        <Alert>
-          <AlertTitle>Done</AlertTitle>
-          <AlertDescription>{notice}</AlertDescription>
-        </Alert>
-      ) : null}
-      {problem ? (
-        <Alert variant="destructive">
-          <AlertTitle>Action needed</AlertTitle>
-          <AlertDescription>{problem}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      <form
-        className="grid min-w-0 gap-3 sm:flex sm:flex-wrap sm:items-end"
-        onSubmit={(event) => {
-          event.preventDefault()
-          setNotice(null)
-          setProblem(null)
-          // Load only an id that still exists in the current catalog.
-          setLoadedVariant(
-            draftedVariant
-              ? {
-                  id: draftedVariant.id,
-                  name: draftedVariant.name,
-                  sku: draftedVariant.sku,
-                }
-              : null
-          )
-        }}
-      >
-        <Field className="min-w-0 flex-1">
-          <FieldLabel htmlFor="lot-variant">Item</FieldLabel>
-          <AppSelect
-            id="lot-variant"
-            value={variantId}
-            onChange={(next) => {
-              // No clear affordance is offered, so an empty callback is
-              // never a user clear: only the select primitive emits it
-              // (e.g. the drafted option unmounting). Ignore it to keep
-              // the retained draft; pass real picks through. If a refetch
-              // removed the drafted variant, accept the clear so Load never
-              // targets a nonexistent id.
-              if (!next && draftedVariant) return
-              setVariantId(next)
-            }}
-            placeholder={
-              variants.isPending ? "Loading items…" : "Choose accessory"
-            }
-            disabled={variants.isPending || variants.isError}
-            options={visibleVariants.map((variant) => ({
-              value: variant.id,
-              label: `${variant.name} · ${variant.sku}`,
-            }))}
-          />
-        </Field>
-        <Button className="shrink-0" type="submit" disabled={!draftedVariant}>
-          Load
-        </Button>
-      </form>
-      {normalizedSearch && matchingVariants.length === 0 ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          No matching item for “{variantSearch.trim()}”. Clear the search to see
-          all accessories.
-        </p>
-      ) : null}
-
-      {variants.isError ? (
-        <ErrorAlert
-          title="Catalog unavailable"
-          error={variants.error}
-          onRetry={() => void variants.refetch()}
-        />
-      ) : null}
-      {loadedIdentity ? (
-        <div role="status" className="min-w-0 space-y-1 text-sm break-words">
-          <p className="font-medium">
-            Loaded item:{" "}
-            <bdi>
-              {loadedIdentity.name.trim() || "Item name unavailable"} ·{" "}
-              {loadedIdentity.sku.trim() || "Item code unavailable"}
-            </bdi>
-          </p>
-          {!currentLoadedVariant ? (
-            <p className="text-muted-foreground">
-              This loaded item is not in the current choices. Its settings and
-              batches still apply. Choose an available item and use Load to
-              switch.
-            </p>
-          ) : null}
-          {draftedVariant && variantId !== activeVariant ? (
-            <p className="text-muted-foreground">
-              The selected item is not loaded. Choose Load to switch. Settings
-              and batches still apply to the loaded item.
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-      {activeVariant ? (
-        <QueryGate
-          isPending={settings.isPending}
-          error={settings.error}
-          onRetry={() => settings.refetch()}
-          errorTitle="Could not load batch settings"
-        >
-          <div className="flex min-w-0 flex-col gap-4">
-            <SectionTitle>Item tracking</SectionTitle>
-            <p className="text-sm text-muted-foreground">
-              Current:{" "}
-              {settings.data?.lot_tracking ? "lot-tracked" : "untracked"}
-              {settings.data?.expiry_tracking ? ", expiry-tracked" : ""} (alert
-              window {settings.data?.alert_window_days} days).
-            </p>
-            {canEdit ? (
-              <form
-                className="flex min-w-0 flex-wrap items-end gap-3"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  saveSettings.mutate()
-                }}
-              >
-                <Field orientation="horizontal" className="w-auto">
-                  <Checkbox
-                    id="lot-tracking"
-                    checked={lotTracking}
-                    onCheckedChange={setLotTracking}
-                  />
-                  <FieldLabel htmlFor="lot-tracking">Track batches</FieldLabel>
-                </Field>
-                <Field orientation="horizontal" className="w-auto">
-                  <Checkbox
-                    id="expiry-tracking"
-                    checked={expiryTracking}
-                    onCheckedChange={setExpiryTracking}
-                  />
-                  <FieldLabel htmlFor="expiry-tracking">
-                    Expiry tracking
-                  </FieldLabel>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="lot-window">
-                    Alert window (days)
-                  </FieldLabel>
-                  <Input
-                    id="lot-window"
-                    value={alertWindow}
-                    onChange={(event) => setAlertWindow(event.target.value)}
-                    inputMode="numeric"
-                  />
-                </Field>
-                <Button type="submit" disabled={saveSettings.isPending}>
-                  Save settings
-                </Button>
-              </form>
-            ) : null}
-          </div>
-        </QueryGate>
-      ) : null}
-
-      {activeVariant ? (
-        <QueryGate
-          isPending={balances.isPending}
-          error={balances.error}
-          onRetry={() => balances.refetch()}
-          errorTitle="Could not load batches"
-        >
-          {(balances.data ?? []).length === 0 ? (
-            <Empty kind="nothing-yet" className="min-h-48">
-              <EmptyHeader>
-                <EmptyTitle>No batches</EmptyTitle>
-                <EmptyDescription>
-                  Batches and stock on hold appear here.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <div className="min-w-0 overflow-x-auto">
-              <RecordsTable
-                rows={(balances.data ?? []).map((row, index) => ({
-                  ...row,
-                  id: row.lot_id ?? `legacy-${index}`,
-                }))}
-                caption="Batches"
-                emptyTitle="No batches"
-                emptyDescription="Batches and stock on hold appear here."
-                columns={[
-                  {
-                    id: "lot",
-                    header: "Supplier batch number",
-                    cell: (row) =>
-                      row.supplier_lot_code ?? "Batch not recorded",
-                  },
-                  {
-                    id: "expiry",
-                    header: "Expiry",
-                    cell: (row) => row.expiry_date ?? "—",
-                  },
-                  {
-                    id: "qty",
-                    header: "Quantity",
-                    cell: (row) => displayQuantity(row.quantity),
-                  },
-                  {
-                    id: "location",
-                    header: "Location",
-                    cell: (row) =>
-                      row.location_id === "loc_transit"
-                        ? "In transit"
-                        : batchLocation(row.location_id),
-                  },
-                  {
-                    id: "sellable",
-                    header: "Can sell?",
-                    cell: (row) => (row.sellable ? "Yes" : "No"),
-                  },
-                  {
-                    id: "quarantine",
-                    header: "Problem",
-                    cell: (row) =>
-                      row.in_transit
-                        ? "On its way (cannot sell)"
-                        : row.quarantined
-                          ? row.lot_id
-                            ? "Expired"
-                            : "Batch not recorded"
-                          : "No",
-                  },
-                ]}
-              />
-            </div>
-          )}
-        </QueryGate>
-      ) : null}
-
-      {activeVariant && canEdit ? (
-        <form
-          className="grid min-w-0 gap-4 sm:grid-cols-2"
-          onSubmit={(event) => {
-            event.preventDefault()
-            attribute.mutate()
-          }}
-        >
-          <SectionTitle className="sm:col-span-2">
-            Assign existing stock to a batch
-          </SectionTitle>
-          <Field>
-            <FieldLabel htmlFor="lot-attr-location_id">Location</FieldLabel>
-            <AppSelect
-              id="lot-attr-location_id"
-              value={attr.location_id}
-              onChange={(value) => setAttr({ ...attr, location_id: value })}
-              placeholder="Choose location"
-              options={(locations.data ?? [])
-                .filter((location) => location.id !== "loc_transit")
-                .map((location) => ({
-                  value: location.id,
-                  label: locationLabel(location),
-                }))}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="lot-attr-supplier_id">Supplier</FieldLabel>
-            <AppSelect
-              id="lot-attr-supplier_id"
-              value={attr.supplier_id}
-              onChange={(value) => setAttr({ ...attr, supplier_id: value })}
-              placeholder="Choose supplier"
-              options={(suppliers.data ?? [])
-                .filter((party) => party.is_supplier)
-                .map((party) => ({
-                  value: party.id,
-                  label: party.display_name,
-                }))}
-            />
-          </Field>
-          {locations.isError || suppliers.isError ? (
-            <ErrorAlert
-              title="Batch choices unavailable"
-              error={locations.error ?? suppliers.error}
-              onRetry={() => {
-                void locations.refetch()
-                void suppliers.refetch()
-              }}
-            />
-          ) : null}
-          {(
-            [
-              {
-                key: "supplier_lot_code",
-                label: "Supplier batch number",
-                type: "text",
-              },
-              { key: "expiry_date", label: "Expiry date", type: "date" },
-              { key: "quantity", label: "Quantity", type: "text" },
-            ] as const
-          ).map(({ key, label, type }) => (
-            <Field key={key}>
-              <FieldLabel htmlFor={`lot-attr-${key}`}>{label}</FieldLabel>
-              <Input
-                id={`lot-attr-${key}`}
-                type={type}
-                value={attr[key]}
-                onChange={(event) =>
-                  setAttr({ ...attr, [key]: event.target.value })
-                }
-              />
-            </Field>
-          ))}
-          <Field className="sm:col-span-2">
-            <FieldLabel htmlFor="lot-attr-reason">Reason</FieldLabel>
-            <Input
-              id="lot-attr-reason"
-              value={attr.reason}
-              onChange={(event) =>
-                setAttr({ ...attr, reason: event.target.value })
-              }
-              placeholder="Counted supplier cartons against invoice…"
-            />
-          </Field>
-          <Button
-            type="submit"
-            disabled={attribute.isPending}
-            className="sm:col-span-2"
-          >
-            Assign old stock to a batch
-          </Button>
-        </form>
-      ) : null}
-
-      <QueryGate
-        isPending={alerts.isPending}
-        error={alerts.error}
-        onRetry={() => alerts.refetch()}
-        errorTitle="Could not load expiry alerts"
-      >
-        <section className="flex min-w-0 flex-col gap-3">
-          <SectionTitle>Expiry alerts</SectionTitle>
-          {(alerts.data ?? []).length === 0 ? (
-            <Empty kind="nothing-yet" className="min-h-48">
-              <EmptyHeader>
-                <EmptyTitle>No expiring or expired batches</EmptyTitle>
-                <EmptyDescription>
-                  Batches nearing expiry appear here.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <RecordsTable
-              rows={(alerts.data ?? []).map((row) => ({
-                ...row,
-                id: row.lot_id,
-              }))}
-              caption="Expiry alerts"
-              emptyTitle="No expiring or expired batches"
-              emptyDescription="Batches nearing expiry appear here."
-              columns={[
-                {
-                  id: "lot",
-                  header: "Supplier batch number",
-                  cell: (row) => row.supplier_lot_code,
-                },
-                {
-                  id: "sku",
-                  header: "Item code",
-                  cell: (row) => row.variant_sku ?? "—",
-                },
-                {
-                  id: "expiry",
-                  header: "Expiry",
-                  cell: (row) => row.expiry_date ?? "—",
-                },
-                {
-                  id: "qty",
-                  header: "Quantity",
-                  cell: (row) => displayQuantity(row.quantity),
-                },
-                { id: "status", header: "Status", cell: (row) => row.status },
-              ]}
-            />
-          )}
-        </section>
-      </QueryGate>
+      <LotSettingsSheet
+        open={taskSheet?.kind === "settings"}
+        variantId={taskSheet?.variantId}
+        onClose={() => setTaskSheet(null)}
+      />
+      <LotAssignSheet
+        open={taskSheet?.kind === "assign"}
+        variantId={taskSheet?.variantId}
+        onClose={() => setTaskSheet(null)}
+      />
     </div>
   )
 }

@@ -66,9 +66,9 @@ export const keys = {
     businessQueryKey(["inventory", "lots", "settings", variantId] as const),
   lotBalances: (variantId: string | null) =>
     businessQueryKey(["inventory", "lots", "balances", variantId] as const),
-  get lotAlerts() {
-    return businessQueryKey(["inventory", "lots", "alerts"] as const)
-  },
+  /** Pages of the Batches & expiry register; under `lots`, so lot changes refresh it. */
+  lotRegister: (filters: string) =>
+    businessQueryKey(["inventory", "lots", "register", filters] as const),
   transfer: (id: string) =>
     businessQueryKey(["inventory", "transfers", id] as const),
   get purchaseOrders() {
@@ -113,6 +113,9 @@ export const keys = {
   /** Customers register pages; under `parties`, so party changes refresh it. */
   customerRegister: (query: string) =>
     businessQueryKey(["parties", "customer-register", query] as const),
+  /** Suppliers register pages; under `parties`, so party changes refresh it. */
+  supplierRegister: (query: string) =>
+    businessQueryKey(["parties", "supplier-register", query] as const),
   party: (id: string) => businessQueryKey(["parties", id] as const),
   partyStatement: (id: string) =>
     businessQueryKey(["parties", id, "statement"] as const),
@@ -120,9 +123,12 @@ export const keys = {
     businessQueryKey(["parties", id, "activity", offset] as const),
   partyNotes: (id: string) =>
     businessQueryKey(["parties", id, "notes"] as const),
-  /** One customer's quotes and orders; under `sales-work` so edits refresh it. */
-  partySalesWork: (id: string) =>
-    businessQueryKey(["sales-work", "party", id] as const),
+  /** Pages of one customer's posted documents for the sheet's lists. */
+  partyDocumentPages: (id: string) =>
+    businessQueryKey(["parties", id, "activity", "pages"] as const),
+  /** Pages of one customer's quotes and orders; under `sales-work` so edits refresh it. */
+  partySalesWorkPages: (id: string) =>
+    businessQueryKey(["sales-work", "party", id, "pages"] as const),
   partyOpenDocuments: (id: string, kind: string) =>
     businessQueryKey(["parties", id, "open-documents", kind] as const),
   get products() {
@@ -277,4 +283,36 @@ export async function refreshAfterPosting(
     )
   )
   return results.every((result) => result.status === "fulfilled")
+}
+
+/**
+ * Refreshes every view that shows a customer's or supplier's live details
+ * after one is added, edited, archived or restored: its profile, the party
+ * lists and registers, the New sale customer list, and the document and
+ * quote/order registers that name it. Issued documents keep their own frozen
+ * copy; only the live views around them refetch. Resolves once the profile
+ * itself has reloaded, so an open sheet shows the saved value; the rest
+ * refresh behind it.
+ */
+export async function refreshPartyViews(
+  queryClient: QueryClient,
+  partyId?: string
+): Promise<void> {
+  const profile = partyId ? JSON.stringify(keys.party(partyId)) : null
+  if (partyId)
+    await queryClient.invalidateQueries({
+      queryKey: keys.party(partyId),
+      exact: true,
+    })
+  void queryClient.invalidateQueries({
+    queryKey: keys.parties,
+    // The profile has just reloaded.
+    predicate: (query) => JSON.stringify(query.queryKey) !== profile,
+  })
+  for (const queryKey of [
+    keys.sellCustomers,
+    businessQueryKey(["documents"]),
+    keys.salesWork,
+  ])
+    void queryClient.invalidateQueries({ queryKey })
 }

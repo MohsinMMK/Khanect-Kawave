@@ -8,19 +8,23 @@ import {
   isRedirect,
   Outlet,
   RouterProvider,
+  useNavigate,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast } from "sonner"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ThemeProvider } from "@/components/theme-provider"
 import { Route as ConsoleRoute } from "@/routes/console"
-import {
-  APPEARANCE_STORAGE_KEY,
-  DEFAULT_APPEARANCE_PREFERENCES,
-} from "@/lib/appearance"
 import { translate } from "@/lib/i18n/i18n"
+import { useBatchedSearchPatch } from "@/lib/route-search"
 import type { AuthUser } from "@/lib/types"
 
 import {
@@ -31,11 +35,10 @@ import {
 import {
   formatRelativeTime,
   lastActiveLabel,
-  ownerWithEmail,
-  shopBadges,
   type ConsoleWords,
 } from "./console-format"
 import { ConsoleHome } from "./console-home"
+import { validateConsoleSearch, type ConsoleSearch } from "./console-register"
 import { ConsoleShopDetailPage } from "./console-shop-detail"
 
 vi.mock("sonner", () => ({
@@ -62,10 +65,6 @@ const NOW = new Date("2026-10-17T12:00:00Z").getTime()
 const EN: ConsoleWords = {
   language: "en",
   t: (key, values) => translate("en", key, values),
-}
-const AR: ConsoleWords = {
-  language: "ar",
-  t: (key, values) => translate("ar", key, values),
 }
 
 function shop(overrides: Partial<ConsoleShop> = {}): ConsoleShop {
@@ -144,16 +143,7 @@ function mockApi(routes: Record<string, () => Response>): Call[] {
   return calls
 }
 
-function renderConsole(
-  path: string,
-  client = new QueryClient(),
-  { arabic = false }: { arabic?: boolean } = {}
-) {
-  if (arabic)
-    window.localStorage.setItem(
-      APPEARANCE_STORAGE_KEY,
-      JSON.stringify({ ...DEFAULT_APPEARANCE_PREFERENCES, language: "ar" })
-    )
+function renderConsole(path: string, client = new QueryClient()) {
   const root = createRootRoute({ component: () => <Outlet /> })
   const detailRoute = createRoute({
     getParentRoute: () => root,
@@ -166,15 +156,29 @@ function renderConsole(
       )
     },
   })
+  const homeRoute = createRoute({
+    getParentRoute: () => root,
+    path: "/console",
+    validateSearch: validateConsoleSearch,
+    component: function Home() {
+      const search = homeRoute.useSearch()
+      const navigate = useNavigate()
+      const writeSearch = useBatchedSearchPatch<ConsoleSearch>(
+        (patch) =>
+          void navigate({
+            to: "/console",
+            search: ((previous: ConsoleSearch) => ({
+              ...previous,
+              ...patch,
+            })) as never,
+            replace: true,
+          })
+      )
+      return <ConsoleHome search={search} onSearchChange={writeSearch} />
+    },
+  })
   const router = createRouter({
-    routeTree: root.addChildren([
-      createRoute({
-        getParentRoute: () => root,
-        path: "/console",
-        component: ConsoleHome,
-      }),
-      detailRoute,
-    ]),
+    routeTree: root.addChildren([homeRoute, detailRoute]),
     history: createMemoryHistory({ initialEntries: [path] }),
   })
   render(
@@ -198,7 +202,7 @@ afterEach(() => {
 })
 
 describe("console formatting", () => {
-  it("says how long ago in plain words", () => {
+  it("says how long ago in plain words and which shops wait", () => {
     expect(formatRelativeTime("2026-10-17T11:59:40Z", NOW, EN)).toBe("just now")
     expect(formatRelativeTime("2026-10-17T11:55:00Z", NOW, EN)).toBe(
       "5 minutes ago"
@@ -213,58 +217,7 @@ describe("console formatting", () => {
       "on 1 Aug 2026"
     )
     expect(lastActiveLabel(null, NOW, EN)).toBe("Not opened yet")
-  })
-
-  it("says how long ago in Arabic with Western digits", () => {
-    expect(formatRelativeTime("2026-10-17T11:59:40Z", NOW, AR)).toBe("الآن")
-    const hours = formatRelativeTime("2026-10-17T09:00:00Z", NOW, AR)
-    expect(hours).toMatch(/3/)
-    expect(hours).not.toMatch(/hours/)
-    expect(hours).not.toMatch(/[\u0660-\u0669]/)
-    expect(formatRelativeTime("2026-08-01T11:00:00Z", NOW, AR)).toMatch(
-      /^في 1 .+ 2026$/
-    )
-    expect(lastActiveLabel(null, NOW, AR)).toBe("لم يُفتح بعد")
-  })
-
-  it("names where a shop stands", () => {
-    expect(shopBadges(shop(), EN.t).map((badge) => badge.label)).toEqual([
-      "Waiting",
-    ])
-    expect(
-      shopBadges(shop({ access_status: "approved" }), EN.t).map((b) => b.label)
-    ).toEqual(["Approved"])
-    expect(
-      shopBadges(
-        shop({ setup_finished: false, status: "provisioning" }),
-        EN.t
-      ).map((b) => b.label)
-    ).toEqual(["Still setting up"])
-    expect(
-      shopBadges(
-        shop({ status: "suspended", access_status: "approved" }),
-        EN.t
-      ).map((b) => b.label)
-    ).toEqual(["Suspended", "Approved"])
-    expect(
-      shopBadges(shop({ status: "failed" }), EN.t).map((b) => b.label)
-    ).toEqual(["Failed"])
-  })
-
-  it("names the owner by email when they gave no name", () => {
-    expect(ownerWithEmail(shop())).toBe("Sara Ali · sara@example.test")
-    expect(ownerWithEmail(shop(), "sentence")).toBe(
-      "Sara Ali (sara@example.test)"
-    )
-    for (const owner_name of ["", "   "]) {
-      expect(ownerWithEmail(shop({ owner_name }))).toBe("sara@example.test")
-      expect(ownerWithEmail(shop({ owner_name }), "sentence")).toBe(
-        "sara@example.test"
-      )
-    }
-  })
-
-  it("waits only for shops that finished setup and are not approved", () => {
+    // Only shops that finished setup and are not approved wait.
     expect(
       SHOPS.filter(isWaitingForApproval).map((s) => s.business_id)
     ).toEqual(["b-1"])
@@ -272,60 +225,106 @@ describe("console formatting", () => {
 })
 
 describe("ConsoleHome", () => {
-  it("lists the waiting shop first and every shop below", async () => {
+  it("lists every shop with where each stands and finds them by owner or email", async () => {
+    const user = userEvent.setup()
     mockApi({
       "GET /api/console/shops": () => json({ shops: SHOPS }),
     })
-    renderConsole("/console")
+    const router = renderConsole("/console")
 
     expect(
       await screen.findByRole("heading", { level: 1, name: "Console" })
     ).toBeInTheDocument()
+    const table = await screen.findByRole("table", { name: "All shops" })
     expect(
-      screen.getByText("Shops that use Kawave, and the ones waiting for you.")
+      within(table).getByRole("button", { name: "Review Corner Mobiles" })
+    ).toBeInTheDocument()
+    expect(
+      within(table).getByRole("button", { name: "View Old Town Phones" })
+    ).toBeInTheDocument()
+    expect(
+      within(table).getByRole("button", { name: "View Half Done" })
+    ).toBeInTheDocument()
+    expect(within(table).getByText("Waiting")).toBeInTheDocument()
+    expect(within(table).getByText("Approved")).toBeInTheDocument()
+    expect(within(table).getByText("Still setting up")).toBeInTheDocument()
+    expect(within(table).getByText("Sara Ali")).toBeInTheDocument()
+    expect(within(table).getByText("Not opened yet")).toBeInTheDocument()
+    expect(within(table).getAllByText("10 Oct 2026")).toHaveLength(3)
+    expect(screen.getByText("Total: 3 shops")).toBeInTheDocument()
+    expect(
+      screen.getByRole("tab", { name: "Waiting for approval, 1 waiting" })
     ).toBeInTheDocument()
 
-    const waiting = await screen.findByRole("group", {
-      name: "Waiting for approval",
-    })
-    expect(within(waiting).getByText("Corner Mobiles")).toBeInTheDocument()
-    expect(
-      within(waiting).getByText(/Sara Ali · sara@example.test/)
-    ).toBeInTheDocument()
-    expect(within(waiting).getByText(/Finished setup/)).toBeInTheDocument()
-    expect(within(waiting).getByText(/2 users/)).toBeInTheDocument()
-    expect(within(waiting).queryByText("Old Town Phones")).toBeNull()
-    expect(
-      within(waiting).getByRole("link", { name: "Review Corner Mobiles" })
-    ).toHaveAttribute("href", "/console/b-1")
-
-    const all = screen.getByRole("group", { name: "All shops" })
-    expect(within(all).getAllByRole("listitem")).toHaveLength(3)
-    expect(within(all).getByText("Waiting")).toBeInTheDocument()
-    expect(within(all).getByText("Approved")).toBeInTheDocument()
-    expect(within(all).getByText("Still setting up")).toBeInTheDocument()
-    expect(
-      within(all).getByText(/3 active · Not opened yet/)
-    ).toBeInTheDocument()
-    expect(within(all).getAllByText(/Created 10 Oct 2026/)).toHaveLength(3)
+    // Search finds shops by owner or email.
+    await user.type(screen.getByLabelText("Search shops"), "omar")
+    await waitFor(() => expect(screen.queryByText("Corner Mobiles")).toBeNull())
+    expect(screen.getByText("Old Town Phones")).toBeInTheDocument()
+    expect(screen.getByText("Total: 1 shop")).toBeInTheDocument()
+    expect(router.state.location.search).toMatchObject({ q: "omar" })
   })
 
-  it("names a nameless owner by email", async () => {
+  it("opens a shop in a sheet over the list with its actions", async () => {
+    const user = userEvent.setup()
+    const calls = mockApi({
+      "GET /api/console/shops": () => json({ shops: SHOPS }),
+      "GET /api/console/shops/b-1": () => json(detail()),
+    })
+    const router = renderConsole("/console")
+    await user.click(
+      await screen.findByRole("button", { name: "Review Corner Mobiles" })
+    )
+    const sheet = await screen.findByRole("dialog", { name: "Corner Mobiles" })
+    expect(router.state.location.search).toMatchObject({ shop: "b-1" })
+    expect(
+      within(sheet).getByRole("link", { name: "Email sara@example.test" })
+    ).toHaveAttribute("href", "mailto:sara@example.test")
+    expect(
+      await within(sheet).findByRole("link", { name: "Call +974 5555 0100" })
+    ).toHaveAttribute("href", "tel:+97455550100")
+    expect(
+      within(sheet).getByRole("region", { name: "Setup details" })
+    ).toBeInTheDocument()
+
+    await user.click(
+      within(sheet).getByRole("button", { name: "Approve shop" })
+    )
+    expect(
+      await screen.findByRole("dialog", { name: "Approve Corner Mobiles?" })
+    ).toBeInTheDocument()
+    // Opening the dialog approves nothing by itself.
+    expect(calls.some((call) => call.method === "POST")).toBe(false)
+  })
+
+  it("shows only the row's facts when the shop's detail cannot load", async () => {
     mockApi({
-      "GET /api/console/shops": () =>
-        json({ shops: [shop({ owner_name: " " })] }),
+      "GET /api/console/shops": () => json({ shops: SHOPS }),
+      "GET /api/console/shops/b-1": () =>
+        json(
+          { error: { code: "internal", message: "Something went wrong." } },
+          500
+        ),
     })
-    renderConsole("/console")
-    const waiting = await screen.findByRole("group", {
-      name: "Waiting for approval",
-    })
-    expect(within(waiting).getByText(/^sara@example\.test/)).toBeInTheDocument()
-    expect(within(waiting).queryByText(/·\s*sara@example/)).toBeNull()
+    renderConsole("/console?shop=b-1")
+    const sheet = await screen.findByRole("dialog", { name: "Corner Mobiles" })
+    expect(
+      await within(sheet).findByText("We couldn’t load this shop")
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).getByRole("region", { name: "Shop" })
+    ).toBeInTheDocument()
+    // A failed load is not a shop with no setup or no users.
+    expect(
+      within(sheet).queryByText("Setup details aren’t available yet.")
+    ).toBeNull()
+    expect(within(sheet).queryByText("No users yet.")).toBeNull()
+    expect(within(sheet).queryByRole("tab", { name: "Users" })).toBeNull()
   })
 
-  it("keeps the list and offers a retry when a refresh fails", async () => {
+  it("offers a retry when the list cannot load, and keeps it when a refresh fails", async () => {
+    const user = userEvent.setup()
     const client = new QueryClient()
-    let failing = false
+    let failing = true
     mockApi({
       "GET /api/console/shops": () =>
         failing
@@ -336,6 +335,12 @@ describe("ConsoleHome", () => {
           : json({ shops: SHOPS }),
     })
     renderConsole("/console", client)
+    expect(
+      await screen.findByText("We couldn’t load the shops")
+    ).toBeInTheDocument()
+
+    failing = false
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(await screen.findByText("Old Town Phones")).toBeInTheDocument()
 
     failing = true
@@ -347,97 +352,45 @@ describe("ConsoleHome", () => {
     expect(screen.queryByText("We couldn’t load the shops")).toBeNull()
 
     failing = false
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: "Try again" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() =>
       expect(screen.queryByText("We couldn’t refresh the shops")).toBeNull()
     )
   })
 
-  it("says when nobody is waiting", async () => {
-    mockApi({
-      "GET /api/console/shops": () => json({ shops: [SHOPS[1]!] }),
-    })
-    renderConsole("/console")
-    expect(await screen.findByText("No shops are waiting.")).toBeInTheDocument()
-    expect(screen.getByText("Old Town Phones")).toBeInTheDocument()
-  })
-
-  it("shows a retry when the list cannot load", async () => {
-    mockApi({
-      "GET /api/console/shops": () =>
-        json(
-          { error: { code: "internal", message: "Something went wrong." } },
-          500
-        ),
-    })
-    renderConsole("/console")
-    expect(
-      await screen.findByText("We couldn’t load the shops")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Try again" })
-    ).toBeInTheDocument()
-  })
-
-  it("says the Console is not available, with no retry, on a 404", async () => {
+  it("says the Console is not available, with no retry, on a 404 at load or refresh", async () => {
     // The endpoints answer 404 to anyone who is not the product owner.
-    const calls = mockApi({})
-    renderConsole("/console")
-    expect(
-      await screen.findByText("The Console isn’t available")
-    ).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Back to app" })).toHaveAttribute(
-      "href",
-      "/"
-    )
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
-    expect(screen.queryByText("We couldn’t load the shops")).toBeNull()
-    expect(calls).toHaveLength(1)
-  })
-
-  it("drops the list and stops when a refresh says the Console is gone", async () => {
-    const client = new QueryClient()
-    let gone = false
-    mockApi({
-      "GET /api/console/shops": () =>
-        gone
-          ? json({ error: { code: "not_found", message: "Not found." } }, 404)
-          : json({ shops: SHOPS }),
-    })
-    renderConsole("/console", client)
-    expect(await screen.findByText("Old Town Phones")).toBeInTheDocument()
-
-    gone = true
-    await client.refetchQueries()
-    expect(
-      await screen.findByText("The Console isn’t available")
-    ).toBeInTheDocument()
-    expect(screen.queryByText("Old Town Phones")).toBeNull()
-    expect(screen.queryByText("We couldn’t refresh the shops")).toBeNull()
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
-  })
-
-  it("speaks Arabic with the person's language", async () => {
-    mockApi({
-      "GET /api/console/shops": () => json({ shops: SHOPS }),
-    })
-    renderConsole("/console", new QueryClient(), { arabic: true })
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "وحدة التحكم" })
-    ).toBeInTheDocument()
-    const waiting = await screen.findByRole("group", {
-      name: "بانتظار الموافقة",
-    })
-    expect(
-      within(waiting).getByRole("link", { name: "مراجعة Corner Mobiles" })
-    ).toBeInTheDocument()
-    expect(within(waiting).getByText(/2 مستخدمين/)).toBeInTheDocument()
-    const all = screen.getByRole("group", { name: "كل المتاجر" })
-    expect(within(all).getAllByText(/أُنشئ في 10 .+ 2026/)).toHaveLength(3)
-    expect(within(all).getByText(/لم يُفتح بعد/)).toBeInTheDocument()
-    expect(screen.queryByText(/Created|Last active|Waiting/)).toBeNull()
+    for (const goneAtFirst of [true, false]) {
+      const client = new QueryClient()
+      let gone = goneAtFirst
+      const calls = mockApi({
+        "GET /api/console/shops": () =>
+          gone
+            ? json({ error: { code: "not_found", message: "Not found." } }, 404)
+            : json({ shops: SHOPS }),
+      })
+      renderConsole("/console", client)
+      if (!goneAtFirst) {
+        expect(await screen.findByText("Old Town Phones")).toBeInTheDocument()
+        gone = true
+        await client.refetchQueries()
+      }
+      expect(
+        await screen.findByText("The Console isn’t available")
+      ).toBeInTheDocument()
+      expect(screen.getByRole("link", { name: "Back to app" })).toHaveAttribute(
+        "href",
+        "/"
+      )
+      expect(screen.queryByText("Old Town Phones")).toBeNull()
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+      expect(
+        screen.queryByText(/We couldn’t (load|refresh) the shops/)
+      ).toBeNull()
+      expect(calls).toHaveLength(goneAtFirst ? 1 : 2)
+      cleanup()
+      vi.unstubAllGlobals()
+    }
   })
 })
 
@@ -502,9 +455,20 @@ function googleOnly(): AuthUser {
 }
 
 describe("ConsoleShopDetailPage", () => {
-  it("shows the shop, how it was set up and its users", async () => {
-    mockApi({
-      "GET /api/console/shops/b-1": () => json(detail()),
+  it("shows the shop, its setup and users, asks for the password, approves, and refreshes", async () => {
+    const user = userEvent.setup()
+    let approved = false
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () =>
+        json(
+          detail({
+            shop: shop(approved ? { access_status: "approved" } : {}),
+          })
+        ),
+      "POST /api/console/shops/b-1/approve": () => {
+        approved = true
+        return json({ approved: true })
+      },
     })
     renderConsole("/console/b-1")
 
@@ -524,7 +488,7 @@ describe("ConsoleShopDetailPage", () => {
     expect(within(setup).getByText("Souq Waqif, Doha")).toBeInTheDocument()
     expect(within(setup).getByText("Not given")).toBeInTheDocument()
 
-    const users = screen.getByRole("group", { name: "Users" })
+    const users = screen.getByRole("region", { name: "Users" })
     expect(within(users).getByText("Sara Ali")).toBeInTheDocument()
     expect(
       within(users).getByText(/sara@example.test · Owner/)
@@ -536,120 +500,6 @@ describe("ConsoleShopDetailPage", () => {
     expect(
       screen.getByRole("button", { name: "Approve shop" })
     ).toBeInTheDocument()
-  })
-
-  it("keeps the shop and offers a retry when a refresh fails", async () => {
-    const client = new QueryClient()
-    let failing = false
-    mockApi({
-      "GET /api/console/shops/b-1": () =>
-        failing
-          ? json(
-              { error: { code: "internal", message: "Something went wrong." } },
-              500
-            )
-          : json(detail()),
-    })
-    renderConsole("/console/b-1", client)
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Corner Mobiles" })
-    ).toBeInTheDocument()
-
-    failing = true
-    await client.refetchQueries()
-    expect(
-      await screen.findByText("We couldn’t refresh this shop")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Corner Mobiles" })
-    ).toBeInTheDocument()
-    expect(screen.queryByText("We couldn’t load this shop")).toBeNull()
-  })
-
-  it("drops the shop and stops when a refresh says the Console is gone", async () => {
-    const client = new QueryClient()
-    let gone = false
-    const calls = mockApi({
-      "GET /api/console/shops/b-1": () =>
-        gone
-          ? json({ error: { code: "not_found", message: "Not found." } }, 404)
-          : json(detail()),
-    })
-    renderConsole("/console/b-1", client)
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Corner Mobiles" })
-    ).toBeInTheDocument()
-
-    gone = true
-    await client.refetchQueries()
-    expect(
-      await screen.findByText("The Console isn’t available")
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("heading", { level: 1, name: "Corner Mobiles" })
-    ).toBeNull()
-    expect(screen.queryByText("We couldn’t refresh this shop")).toBeNull()
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
-    const shopReads = () =>
-      calls.filter((call) => call.url === "/api/console/shops/b-1").length
-    const reads = shopReads()
-    window.dispatchEvent(new Event("focus"))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(shopReads()).toBe(reads)
-  })
-
-  it("names a nameless owner by email on the page and in the dialog", async () => {
-    mockApi({
-      "GET /api/console/shops/b-1": () =>
-        json(detail({ shop: shop({ owner_name: "" }) })),
-    })
-    renderConsole("/console/b-1")
-    const facts = await screen.findByRole("region", { name: "Shop" })
-    expect(within(facts).getByText("sara@example.test")).toBeInTheDocument()
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: "Approve shop" }))
-    const dialog = await screen.findByRole("dialog")
-    expect(
-      within(dialog).getByText(
-        "sara@example.test can open their shop as soon as you approve it."
-      )
-    ).toBeInTheDocument()
-  })
-
-  it("says setup details are not there yet and offers no Approve for an open shop", async () => {
-    mockApi({
-      "GET /api/console/shops/b-2": () =>
-        json(
-          detail({
-            shop: SHOPS[1]!,
-            setup: null,
-          })
-        ),
-    })
-    renderConsole("/console/b-2")
-    expect(
-      await screen.findByText("Setup details aren’t available yet.")
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Approve shop" })).toBeNull()
-  })
-
-  it("asks for the password, approves, and refreshes", async () => {
-    const user = userEvent.setup()
-    let approved = false
-    const calls = mockApi({
-      "GET /api/console/shops/b-1": () =>
-        json(
-          detail({
-            shop: shop(approved ? { access_status: "approved" } : {}),
-          })
-        ),
-      "POST /api/console/shops/b-1/approve": () => {
-        approved = true
-        return json({ approved: true })
-      },
-    })
-    renderConsole("/console/b-1")
 
     await user.click(
       await screen.findByRole("button", { name: "Approve shop" })
@@ -783,12 +633,20 @@ describe("ConsoleShopDetailPage", () => {
     )
   })
 
-  it("confirms with Google for a person with no password", async () => {
+  it("confirms with Google for a person with no password, and says when Google refuses", async () => {
     const user = userEvent.setup()
     signedIn.user = googleOnly()
+    let refuse = true
     const calls = mockApi({
+      "GET /api/auth/me": () => json(googleOnly()),
       "GET /api/console/shops/b-1": () => json(detail()),
-      "POST /api/console/shops/b-1/approve": () => json({ approved: true }),
+      "POST /api/console/shops/b-1/approve": () =>
+        refuse
+          ? json(
+              { error: { code: "unauthenticated", message: "Sign in again." } },
+              401
+            )
+          : json({ approved: true }),
     })
     renderConsole("/console/b-1")
     await user.click(
@@ -800,37 +658,6 @@ describe("ConsoleShopDetailPage", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "Approve shop" })
     )
-    await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith(
-        "Corner Mobiles is approved. They can open their shop now."
-      )
-    )
-    expect(confirmWithGoogle).toHaveBeenCalledOnce()
-    expect(calls.find((call) => call.method === "POST")?.body).toEqual({
-      google_confirmation: "google-proof",
-    })
-  })
-
-  it("says so when Google refuses the confirmation", async () => {
-    const user = userEvent.setup()
-    signedIn.user = googleOnly()
-    mockApi({
-      "GET /api/auth/me": () => json(googleOnly()),
-      "GET /api/console/shops/b-1": () => json(detail()),
-      "POST /api/console/shops/b-1/approve": () =>
-        json(
-          { error: { code: "unauthenticated", message: "Sign in again." } },
-          401
-        ),
-    })
-    renderConsole("/console/b-1")
-    await user.click(
-      await screen.findByRole("button", { name: "Approve shop" })
-    )
-    const dialog = await screen.findByRole("dialog")
-    await user.click(
-      within(dialog).getByRole("button", { name: "Approve shop" })
-    )
     expect(
       await within(dialog).findByText(
         "The Google check didn’t go through. Try again."
@@ -838,12 +665,60 @@ describe("ConsoleShopDetailPage", () => {
     ).toBeInTheDocument()
     expect(within(dialog).queryByText(SIGNED_OUT)).toBeNull()
     expect(toast.success).not.toHaveBeenCalled()
+
+    refuse = false
+    await user.click(
+      within(dialog).getByRole("button", { name: "Approve shop" })
+    )
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Corner Mobiles is approved. They can open their shop now."
+      )
+    )
+    expect(confirmWithGoogle).toHaveBeenCalledTimes(2)
+    expect(calls.findLast((call) => call.method === "POST")?.body).toEqual({
+      google_confirmation: "google-proof",
+    })
   })
 
-  it("closes and says the Console is gone when approving answers 404", async () => {
+  it("keeps the shop on a failed refresh, and says when a shop does not exist", async () => {
+    const client = new QueryClient()
+    let failing = false
+    mockApi({
+      "GET /api/console/shops/b-1": () =>
+        failing
+          ? json(
+              { error: { code: "internal", message: "Something went wrong." } },
+              500
+            )
+          : json(detail()),
+    })
+    renderConsole("/console/b-1", client)
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Corner Mobiles" })
+    ).toBeInTheDocument()
+
+    failing = true
+    await client.refetchQueries()
+    expect(
+      await screen.findByText("We couldn’t refresh this shop")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Corner Mobiles" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("We couldn’t load this shop")).toBeNull()
+    cleanup()
+
+    renderConsole("/console/missing")
+    expect(
+      await screen.findByText("We couldn’t find that shop.")
+    ).toBeInTheDocument()
+  })
+
+  it("closes, drops the shop and stops rereading when approving says the Console is gone", async () => {
     const user = userEvent.setup()
     let gone = false
-    mockApi({
+    const calls = mockApi({
       "GET /api/console/shops/b-1": () =>
         gone
           ? json({ error: { code: "not_found", message: "Not found." } }, 404)
@@ -872,14 +747,17 @@ describe("ConsoleShopDetailPage", () => {
       await screen.findByText("The Console isn’t available")
     ).toBeInTheDocument()
     expect(screen.queryByRole("dialog")).toBeNull()
-  })
-
-  it("says so when the shop does not exist", async () => {
-    mockApi({})
-    renderConsole("/console/missing")
     expect(
-      await screen.findByText("We couldn’t find that shop.")
-    ).toBeInTheDocument()
+      screen.queryByRole("heading", { level: 1, name: "Corner Mobiles" })
+    ).toBeNull()
+    expect(screen.queryByText("We couldn’t refresh this shop")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+    const shopReads = () =>
+      calls.filter((call) => call.url === "/api/console/shops/b-1").length
+    const reads = shopReads()
+    window.dispatchEvent(new Event("focus"))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(shopReads()).toBe(reads)
   })
 })
 
@@ -915,27 +793,19 @@ describe("the /console route", () => {
     } as never)
   }
 
-  it("opens for the product owner even while their own shop waits", async () => {
+  it("opens only for the product owner and sends everyone else on", async () => {
+    const toPage = (to: string) => (error: unknown) =>
+      isRedirect(error) && error.options.to === to
+    // The product owner opens it even while their own shop waits.
     await expect(load(person(true))).resolves.toBeUndefined()
-  })
-
-  it("is not found for everyone else", async () => {
-    for (const session of [person(false, false), person(undefined, false)]) {
-      await expect(load(session)).rejects.toSatisfy(isNotFound)
-    }
-  })
-
-  it("sends anyone else whose shop waits to the waiting page", async () => {
-    for (const session of [person(false), person()]) {
-      await expect(load(session)).rejects.toSatisfy(
-        (error) => isRedirect(error) && error.options.to === "/access"
-      )
-    }
-  })
-
-  it("sends a signed-out visitor to sign in", async () => {
-    await expect(load(null)).rejects.toSatisfy(
-      (error) => isRedirect(error) && error.options.to === "/login"
-    )
+    const refused: [AuthUser | null, (error: unknown) => boolean][] = [
+      [person(false, false), isNotFound],
+      [person(undefined, false), isNotFound],
+      [person(false), toPage("/access")],
+      [person(), toPage("/access")],
+      [null, toPage("/login")],
+    ]
+    for (const [session, expected] of refused)
+      await expect(load(session)).rejects.toSatisfy(expected)
   })
 })

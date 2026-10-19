@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -37,7 +37,7 @@ function renderGallery(canWrite = true) {
 }
 
 describe("VariantImageGallery", () => {
-  it("uploads compressed local bytes, sets primary, reorders, then deletes", async () => {
+  it("uploads compressed bytes, sets primary, reorders and deletes, and hides all writes from a cashier", async () => {
     let images = [{ ...first }, { ...second }]
     const requests: {
       method: string
@@ -144,9 +144,8 @@ describe("VariantImageGallery", () => {
     await waitFor(() =>
       expect(requests.some((entry) => entry.method === "DELETE")).toBe(true)
     )
-  })
 
-  it("shows local gallery but hides all writes from cashier", async () => {
+    cleanup()
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response(JSON.stringify([first])))

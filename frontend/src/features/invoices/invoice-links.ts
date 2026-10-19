@@ -11,17 +11,14 @@ export function startReturnLink(documentId: string) {
   return linkOptions({ to: "/invoices", search: { returnFor: documentId } })
 }
 
-/** Opens the customer payment task in Money with the customer preselected. */
-export function recordPaymentLink(partyId: string) {
-  return linkOptions({
-    to: "/money",
-    search: { task: "customer-payment", party: partyId },
-  })
+/** Opens a saved invoice in the Invoices register's side panel. */
+export function invoiceRecordLink(documentId: string) {
+  return linkOptions({ to: "/invoices", search: { invoice: documentId } })
 }
 
 /** Opens the customer profile. */
 export function viewCustomerLink(partyId: string) {
-  return linkOptions({ to: "/parties/$partyId", params: { partyId } })
+  return linkOptions({ to: "/customers", search: { customer: partyId } })
 }
 
 /**

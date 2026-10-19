@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vite-plus/test"
 import { emptyPartyProfile } from "@/lib/party-profile"
 import { PartyProfileFields } from "./party-profile-fields"
@@ -29,7 +29,7 @@ describe("optional party profile fields", () => {
   })
 })
 
-it("reveals company identity while keeping an empty person profile compact", () => {
+it("reveals company identity, labels contact facts with validation and pending locks and keeps a person's existing facts visible while saving", () => {
   const changed = () => {}
   const view = render(
     <PartyProfileFields
@@ -56,9 +56,8 @@ it("reveals company identity while keeping an empty person profile compact", () 
   )
   expect(screen.getByLabelText("Legal name (optional)")).not.toBeRequired()
   expect(screen.getByLabelText("Contact person (optional)")).not.toBeRequired()
-})
 
-it("labels contact facts separately with visible optional validation and pending locks", () => {
+  cleanup()
   render(<Profile />)
   const email = screen.getByLabelText("Contact email (optional)")
   const title = screen.getByLabelText("Contact job title (optional)")
@@ -72,9 +71,8 @@ it("labels contact facts separately with visible optional validation and pending
   expect(title).toHaveAccessibleDescription(
     /does not grant app access.*at most 200 characters/
   )
-})
 
-it("keeps existing contact facts visible for a person and disables them while saving", () => {
+  cleanup()
   render(
     <PartyProfileFields
       idPrefix="saved"

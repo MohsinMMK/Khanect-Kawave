@@ -139,7 +139,7 @@ describe("editorDraftFromWork", () => {
 describe("applyCustomerPrices", () => {
   const [base] = editorDraftFromWork(workWith([savedLine()])).lines
 
-  it("applies a resolved price only while the line's pricing is unchanged", () => {
+  it("applies a resolved price only while the line's pricing is unchanged, else keeps it", () => {
     const requested = linesFollowingCustomerPrice([base], true)
     const results = new Map(
       requested.map((line) => [
@@ -157,13 +157,12 @@ describe("applyCustomerPrices", () => {
     expect(applyCustomerPrices([edited], results)[0]).toBe(edited)
     const packed: EditorLine = { ...base, pack_version_id: "pack-1" }
     expect(applyCustomerPrices([packed], results)[0]).toBe(packed)
-  })
 
-  it("keeps the price when the new customer has none configured", () => {
-    const results = new Map([
+    // The price stays when the new customer has none configured.
+    const none = new Map([
       [base.local_id, { basis: base, resolved: price(null) }],
     ])
-    expect(applyCustomerPrices([base], results)[0]).toMatchObject({
+    expect(applyCustomerPrices([base], none)[0]).toMatchObject({
       unit_price: "10.00",
       configured_price: null,
       price_overridden: false,
@@ -178,7 +177,7 @@ describe("cashier pricing", () => {
     "4.00"
   )
 
-  it("replaces a cashier's first price when the new customer has a configured price", () => {
+  it("replaces a cashier's first price only when the new customer has a configured price", () => {
     const results = new Map([
       [firstPrice.local_id, { basis: firstPrice, resolved: price("8.00") }],
     ])
@@ -187,13 +186,11 @@ describe("cashier pricing", () => {
       configured_price: "8.00",
       price_overridden: false,
     })
-  })
-
-  it("keeps a cashier's first price when the new customer has none", () => {
-    const results = new Map([
+    // It stays when the new customer has none.
+    const none = new Map([
       [firstPrice.local_id, { basis: firstPrice, resolved: price(null) }],
     ])
-    expect(applyCustomerPrices([firstPrice], results)[0]).toMatchObject({
+    expect(applyCustomerPrices([firstPrice], none)[0]).toMatchObject({
       unit_price: "4.00",
       configured_price: null,
       price_overridden: true,
@@ -230,11 +227,8 @@ describe("cashier pricing", () => {
 describe("lineUnitPriceEditable", () => {
   const [line] = editorDraftFromWork(workWith([savedLine()])).lines
 
-  it("lets owners and accountants override any price", () => {
+  it("lets owners and accountants override any price, a cashier only a first price", () => {
     expect(lineUnitPriceEditable(line, true)).toBe(true)
-  })
-
-  it("lets a cashier enter a first price only when none is configured", () => {
     expect(lineUnitPriceEditable(line, false)).toBe(false)
     const unpriced = { ...line, configured_price: null }
     expect(lineUnitPriceEditable(unpriced, false)).toBe(true)

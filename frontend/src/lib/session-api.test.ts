@@ -7,7 +7,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe("authoritative session adoption", () => {
-  it("adopts the business returned by the server rather than the requested hint", async () => {
+  it("adopts the business returned by the server rather than the hint and clears authority on an expired session", async () => {
     const user = {
       id: "staff",
       username: "staff",
@@ -22,8 +22,7 @@ describe("authoritative session adoption", () => {
     expect(
       sessionRuntime.getSnapshot().user?.current_business?.business_id
     ).toBe("server-business")
-  })
-  it("clears authority on an expired session", async () => {
+
     sessionRuntime.adopt(
       { id: "staff", username: "staff", role: "owner" },
       true
@@ -35,9 +34,8 @@ describe("authoritative session adoption", () => {
     expect(await readCurrentSession()).toBeNull()
     expect(sessionRuntime.getSnapshot().phase).toBe("signed_out")
   })
-  it.each([200, 401])(
-    "discards a retired %s response and awaits fresh authority",
-    async (status) => {
+  it("discards a retired 200 or 401 response and awaits fresh authority", async () => {
+    for (const status of [200, 401]) {
       const responses: ((value: Response) => void)[] = []
       const fetch = vi.fn(
         () => new Promise<Response>((resolve) => responses.push(resolve))
@@ -49,17 +47,18 @@ describe("authoritative session adoption", () => {
         new Response('{"id":"old","username":"old","role":"owner"}', { status })
       )
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
-      expect(sessionRuntime.getSnapshot().user).toBeNull()
-      expect(sessionRuntime.getSnapshot().phase).toBe("checking")
+      expect(sessionRuntime.getSnapshot().user, `${status}`).toBeNull()
+      expect(sessionRuntime.getSnapshot().phase, `${status}`).toBe("checking")
       responses[1](
         new Response('{"id":"current","username":"current","role":"cashier"}', {
           status: 200,
         })
       )
-      expect(await result).toMatchObject({ id: "current" })
-      expect(sessionRuntime.getSnapshot().user?.id).toBe("current")
+      expect(await result, `${status}`).toMatchObject({ id: "current" })
+      expect(sessionRuntime.getSnapshot().user?.id, `${status}`).toBe("current")
+      sessionRuntime.adopt(null, true)
     }
-  )
+  })
   it("re-reads again if another epoch retires the replacement read", async () => {
     const responses: ((value: Response) => void)[] = []
     const fetch = vi.fn(
@@ -82,18 +81,21 @@ describe("authoritative session adoption", () => {
     expect(await result).toBeNull()
     expect(sessionRuntime.getSnapshot().phase).toBe("signed_out")
   })
-  it.each([503, null])(
-    "propagates current-epoch %s failure without retry or signed-out adoption",
-    async (status) => {
+  it("propagates a current-epoch 503 or network failure without retry or signed-out adoption", async () => {
+    for (const status of [503, null]) {
+      const label = `status ${status ?? "network"}`
       sessionRuntime.beginCheck()
       const fetch = vi.fn(async () => {
         if (status === null) throw new TypeError("Network unavailable")
         return new Response("{}", { status })
       })
       vi.stubGlobal("fetch", fetch)
-      await expect(readCurrentSession()).rejects.toBeInstanceOf(ApiRequestError)
-      expect(fetch).toHaveBeenCalledOnce()
-      expect(sessionRuntime.getSnapshot().phase).toBe("checking")
+      await expect(readCurrentSession(), label).rejects.toBeInstanceOf(
+        ApiRequestError
+      )
+      expect(fetch, label).toHaveBeenCalledOnce()
+      expect(sessionRuntime.getSnapshot().phase, label).toBe("checking")
+      sessionRuntime.adopt(null, true)
     }
-  )
+  })
 })

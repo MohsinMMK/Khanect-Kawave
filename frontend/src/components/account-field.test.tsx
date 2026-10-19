@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -36,10 +36,12 @@ function renderAccountField({
   initialValue = "",
   manualOnly = false,
   filter,
+  error,
 }: {
   initialValue?: string
   manualOnly?: boolean
   filter?: (account: Account) => boolean
+  error?: string
 } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -55,6 +57,7 @@ function renderAccountField({
           value={value}
           manualOnly={manualOnly}
           filter={filter}
+          error={error}
           onChange={(nextValue) => {
             changes.push(nextValue)
             setValue(nextValue)
@@ -77,16 +80,19 @@ afterEach(() => {
 })
 
 describe("AccountField prerequisite recovery", () => {
-  it("distinguishes pending accounts from a successful empty directory", async () => {
+  it("distinguishes pending accounts from a successful empty directory and shows a submit error on the field", async () => {
     let finishLoading!: (accounts: Account[]) => void
     fetchAccountsMock.mockImplementation(
       () => new Promise((resolve) => (finishLoading = resolve))
     )
-    renderAccountField()
+    renderAccountField({ error: "Choose an expense account." })
     expect(screen.getByText("Loading accounts.")).toBeInTheDocument()
-    expect(
-      screen.getByRole("combobox", { name: "Expense account" })
-    ).toBeDisabled()
+    const select = screen.getByRole("combobox", { name: "Expense account" })
+    expect(select).toBeDisabled()
+    expect(select).toHaveAttribute("aria-invalid", "true")
+    expect(select).toHaveAccessibleDescription(
+      /^Choose an expense account\. Loading accounts\./
+    )
     expect(
       screen.queryByText(/No accounts were returned/)
     ).not.toBeInTheDocument()
@@ -198,7 +204,7 @@ describe("AccountField prerequisite recovery", () => {
     expect(changes).toEqual(["expense-a"])
   })
 
-  it("distinguishes no manual accounts from no accounts matching the caller filter", async () => {
+  it("distinguishes no manual accounts from no filter matches and does not treat selected-option unmount as intent to clear", async () => {
     fetchAccountsMock.mockResolvedValue([
       account("control", { manual_posting_allowed: false }),
     ])
@@ -218,15 +224,14 @@ describe("AccountField prerequisite recovery", () => {
     expect(
       screen.queryByText(/No accounts can be used for manual entries/)
     ).not.toBeInTheDocument()
-  })
 
-  it("does not treat selected-option unmount as staff intent to clear or replace it", async () => {
+    cleanup()
     const user = userEvent.setup()
     fetchAccountsMock.mockResolvedValue([
       account("expense-a"),
       account("expense-b", { code: "6200", name: "Other expense" }),
     ])
-    const { queryClient, changes } = renderAccountField({
+    const { queryClient: filteredClient, changes } = renderAccountField({
       initialValue: "expense-a",
     })
     await waitFor(() =>
@@ -237,7 +242,7 @@ describe("AccountField prerequisite recovery", () => {
     await user.click(screen.getByRole("combobox"))
     await screen.findByRole("option", { name: "6100 Shop expense" })
     await act(async () =>
-      queryClient.setQueryData(keys.accounts, [
+      filteredClient.setQueryData(keys.accounts, [
         account("expense-b", { code: "6200", name: "Other expense" }),
       ])
     )

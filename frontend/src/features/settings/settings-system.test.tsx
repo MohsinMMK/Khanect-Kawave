@@ -5,7 +5,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen } from "@testing-library/react"
+import { cleanup, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vite-plus/test"
 
 import type { ShopSettings } from "@/lib/types"
@@ -40,7 +40,7 @@ async function renderSystem(shop: ShopSettings) {
 }
 
 describe("System information valuation", () => {
-  it("shows the moving average method in plain words, not the stored status", async () => {
+  it("names the cost method in plain words, not the stored status", async () => {
     await renderSystem(settings())
     expect(screen.getByText("Average cost")).toBeInTheDocument()
     expect(
@@ -51,9 +51,8 @@ describe("System information valuation", () => {
     expect(screen.queryByText(/provisional/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/review before/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/accountant review/i)).not.toBeInTheDocument()
-  })
+    cleanup()
 
-  it("names another cost method readably", async () => {
     await renderSystem(settings({ accessory_cost_method: "latest_purchase" }))
     expect(screen.getByText("Latest purchase")).toBeInTheDocument()
     expect(

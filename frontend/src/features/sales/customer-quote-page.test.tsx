@@ -6,7 +6,13 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -181,8 +187,8 @@ async function openDecline(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("CustomerQuotePage", () => {
-  it("brands the page with the frozen business identity and skips missing contacts", async () => {
-    stubPublicQuote()
+  it("brands the page with the frozen business identity and skips missing contacts and logo", async () => {
+    const { calls } = stubPublicQuote()
     renderCustomerQuote()
     const header = (
       await screen.findByRole("heading", { name: "Review quote", level: 1 })
@@ -194,11 +200,29 @@ describe("CustomerQuotePage", () => {
     expect(banner.getByText("sales@pearl.example")).toBeInTheDocument()
     expect(screen.queryByText("Khanect Kawave")).toBeNull()
     expect(screen.queryByText(/Powered by/i)).toBeNull()
+    // The revision froze no logo, so none is requested.
+    await screen.findByText("USB-C Cable")
+    expect(calls.some((call) => call.url.endsWith("/logo"))).toBe(false)
+    expect(screen.queryByText("Payment details")).toBeNull()
   })
 
-  it("declines with an optional reason bound to the reviewed revision", async () => {
-    const { declinePosts } = stubPublicQuote()
+  it("declines with an optional reason, or none, bound to the reviewed revision", async () => {
     const user = userEvent.setup()
+    // A reason left blank is sent as none.
+    const blank = stubPublicQuote()
+    renderCustomerQuote()
+    const blankDialog = await openDecline(user)
+    await user.click(
+      within(blankDialog).getByRole("button", { name: "Decline quote" })
+    )
+    await waitFor(() => expect(blank.declinePosts()).toHaveLength(1))
+    expect(
+      (blank.declinePosts()[0].body as { reason: unknown }).reason
+    ).toBeNull()
+    cleanup()
+    clearQuoteToken()
+
+    const { declinePosts } = stubPublicQuote()
     renderCustomerQuote()
     const dialog = await openDecline(user)
     await user.type(
@@ -228,18 +252,6 @@ describe("CustomerQuotePage", () => {
       screen.queryByRole("button", { name: "Accept this quote" })
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Decline" })).toBeNull()
-  })
-
-  it("sends no reason when it is left blank", async () => {
-    const { declinePosts } = stubPublicQuote()
-    const user = userEvent.setup()
-    renderCustomerQuote()
-    const dialog = await openDecline(user)
-    await user.click(
-      within(dialog).getByRole("button", { name: "Decline quote" })
-    )
-    await waitFor(() => expect(declinePosts()).toHaveLength(1))
-    expect((declinePosts()[0].body as { reason: unknown }).reason).toBeNull()
   })
 
   it("keeps an uncertain decline open and retries the identical command", async () => {
@@ -313,7 +325,7 @@ describe("CustomerQuotePage", () => {
     expect(screen.getByRole("button", { name: "Decline" })).toBeEnabled()
   })
 
-  it("retires the link when the server reports it unavailable", async () => {
+  it("retires the link when the server reports it unavailable and shows a declined quote without controls", async () => {
     stubPublicQuote({ decline: () => failure(404, "quote_link_unavailable") })
     const user = userEvent.setup()
     renderCustomerQuote()
@@ -326,6 +338,25 @@ describe("CustomerQuotePage", () => {
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("dialog", { name: "Decline this quote?" })
+    ).toBeNull()
+    cleanup()
+    clearQuoteToken()
+
+    // An already declined quotation shows no approval controls.
+    stubPublicQuote({
+      quotes: [
+        customerQuote({
+          state: "declined",
+          declined_at: "2026-10-05T07:15:00Z",
+        }),
+      ],
+    })
+    renderCustomerQuote()
+    expect(await screen.findByText("Quote declined")).toBeInTheDocument()
+    expect(screen.getByText(/This quote was declined on/)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Decline" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Accept this quote" })
     ).toBeNull()
   })
 
@@ -386,31 +417,5 @@ describe("CustomerQuotePage", () => {
     expect(revoke).toHaveBeenCalledWith("blob:frozen-logo")
     create.mockRestore()
     revoke.mockRestore()
-  })
-
-  it("requests no logo when the revision froze none", async () => {
-    const { calls } = stubPublicQuote()
-    renderCustomerQuote()
-    await screen.findByText("USB-C Cable")
-    expect(calls.some((call) => call.url.endsWith("/logo"))).toBe(false)
-    expect(screen.queryByText("Payment details")).toBeNull()
-  })
-
-  it("shows an already declined quotation without approval controls", async () => {
-    stubPublicQuote({
-      quotes: [
-        customerQuote({
-          state: "declined",
-          declined_at: "2026-10-05T07:15:00Z",
-        }),
-      ],
-    })
-    renderCustomerQuote()
-    expect(await screen.findByText("Quote declined")).toBeInTheDocument()
-    expect(screen.getByText(/This quote was declined on/)).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Decline" })).toBeNull()
-    expect(
-      screen.queryByRole("button", { name: "Accept this quote" })
-    ).toBeNull()
   })
 })

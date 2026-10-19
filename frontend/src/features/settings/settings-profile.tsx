@@ -106,6 +106,7 @@ export function ProfileSection() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <SectionHeader
+        section="profile"
         title={t("settings.section.profile")}
         description={t("settings.profile.description")}
       />

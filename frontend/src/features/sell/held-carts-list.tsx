@@ -6,16 +6,19 @@ import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import type { PosHeldCartSummary } from "@/lib/types"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { ShoppingCart01Icon } from "@hugeicons/core-free-icons"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyHeader,
-  EmptyTitle,
-  EmptyDescription,
-} from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorAlert } from "@/components/query-state"
+import { IconTile } from "@/components/icon-tile"
+import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
+import {
+  RecordsTable,
+  type RecordsTableColumn,
+} from "@/components/records-table"
+import { StatusDot } from "@/components/register-cells"
 import {
   AlertDialog,
   AlertDialogContent,
@@ -63,6 +66,114 @@ export function HeldCartsList({
     },
   })
   const items = pages.data?.pages.flatMap((page) => page.items) ?? []
+  const actionsLocked = locked || deletion.isPending
+  const columns: RecordsTableColumn<PosHeldCartSummary>[] = [
+    {
+      id: "customer",
+      header: "Customer",
+      cell: (cart) => (
+        <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68">
+          <IconTile size="sm">
+            <HugeiconsIcon icon={ShoppingCart01Icon} aria-hidden="true" />
+          </IconTile>
+          <bdi
+            className="min-w-0 truncate"
+            title={cart.party_name ?? undefined}
+          >
+            {cart.party_name ?? "Walk-in customer"}
+          </bdi>
+        </span>
+      ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      kind: "status",
+      hideOnMobile: true,
+      // The sale on screen came from this held sale; discarding it clears it.
+      cell: (cart) =>
+        cart.id === activeId ? (
+          <StatusDot tone="primary">On screen</StatusDot>
+        ) : (
+          <StatusDot tone="muted">Held</StatusDot>
+        ),
+    },
+    {
+      id: "lines",
+      header: "Lines",
+      numeric: true,
+      hideOnMobile: true,
+      cell: (cart) =>
+        `${cart.line_count} ${cart.line_count === 1 ? "line" : "lines"}`,
+    },
+    {
+      id: "subtotal",
+      header: "Estimated subtotal",
+      numeric: true,
+      width: "money",
+      cell: (cart) =>
+        cart.estimated_gross ? (
+          <MoneyText value={cart.estimated_gross} />
+        ) : (
+          "Unavailable"
+        ),
+    },
+    ...(booksRole
+      ? [
+          {
+            id: "heldBy",
+            header: "Held by",
+            hideOnMobile: true,
+            cell: (cart: PosHeldCartSummary) => (
+              <bdi className="truncate">{cart.created_by_name}</bdi>
+            ),
+          },
+        ]
+      : []),
+    {
+      id: "heldOn",
+      header: "Held on",
+      hideOnMobile: true,
+      cell: (cart) => (
+        <time dateTime={cart.created_at}>
+          {formatQatarPostedOn(cart.created_at)}
+        </time>
+      ),
+    },
+    {
+      id: "actions",
+      header: "Actions",
+      kind: "actions",
+      cell: (cart) => (
+        <span className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            disabled={actionsLocked}
+            onClick={() => {
+              if (!isLocked()) onResume(cart.id)
+            }}
+          >
+            Resume
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={actionsLocked}
+            onClick={() => {
+              if (!isLocked()) {
+                deletion.reset()
+                setDiscard(cart)
+              }
+            }}
+          >
+            Discard
+          </Button>
+        </span>
+      ),
+    },
+  ]
   return (
     <section className="flex min-w-0 flex-col gap-4" aria-label="Held sales">
       <p className="text-sm text-muted-foreground">
@@ -82,79 +193,27 @@ export function HeldCartsList({
           </Button>
         </>
       ) : null}
-      {!pages.isPending && !pages.isError && items.length === 0 ? (
-        <Empty kind="nothing-yet">
-          <EmptyHeader>
-            <EmptyTitle>No held sales yet</EmptyTitle>
-            <EmptyDescription>
-              Hold a sale to save it here and come back to it later.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+      {!pages.isPending && !pages.isError ? (
+        <RecordsTable
+          density="register"
+          dividers={false}
+          rows={items}
+          columns={columns}
+          caption="Held sales"
+          emptyKind="nothing-yet"
+          emptyTitle="No held sales yet"
+          emptyDescription="Hold a sale to save it here and come back to it later."
+          selectedRowId={activeId}
+          columnFit
+          pinFirstColumn
+          footer={heldTotal(items.length, Boolean(pages.hasNextPage))}
+        />
       ) : null}
-      <ul className="flex min-w-0 flex-col gap-4">
-        {items.map((cart) => (
-          <li
-            key={cart.id}
-            className="flex min-w-0 flex-col gap-2 border-b pb-4"
-          >
-            <p className="font-medium break-words">
-              {cart.party_name ?? "Walk-in customer"}
-            </p>
-            <p className="text-sm text-muted-foreground">
-              {cart.line_count} {cart.line_count === 1 ? "line" : "lines"} ·
-              Estimated subtotal{" "}
-              {cart.estimated_gross ? (
-                <MoneyText value={cart.estimated_gross} />
-              ) : (
-                "Unavailable"
-              )}
-            </p>
-            {booksRole ? (
-              <p className="text-sm text-muted-foreground">
-                Held by {cart.created_by_name}
-              </p>
-            ) : null}
-            <time
-              dateTime={cart.created_at}
-              className="text-sm text-muted-foreground"
-            >
-              {formatQatarPostedOn(cart.created_at)}
-            </time>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                disabled={locked || deletion.isPending}
-                onClick={() => {
-                  if (!isLocked()) onResume(cart.id)
-                }}
-              >
-                Resume
-              </Button>
-              <Button
-                variant="outline"
-                disabled={locked || deletion.isPending}
-                onClick={() => {
-                  if (!isLocked()) {
-                    deletion.reset()
-                    setDiscard(cart)
-                  }
-                }}
-              >
-                Discard
-              </Button>
-            </div>
-          </li>
-        ))}
-      </ul>
-      {pages.hasNextPage ? (
-        <Button
-          variant="outline"
-          disabled={pages.isFetchingNextPage}
-          onClick={() => void pages.fetchNextPage()}
-        >
-          {pages.isFetchingNextPage ? "Loading…" : "Load more"}
-        </Button>
-      ) : null}
+      <LoadMoreRecords
+        hasMore={Boolean(pages.hasNextPage)}
+        pending={pages.isFetchingNextPage}
+        onLoad={() => void pages.fetchNextPage()}
+      />
       <AlertDialog
         open={discard !== null}
         onOpenChange={(next) => {
@@ -205,4 +264,10 @@ export function HeldCartsList({
       </AlertDialog>
     </section>
   )
+}
+
+/** The table's total line; more pages make the count a lower bound. */
+function heldTotal(count: number, more: boolean) {
+  const shown = `${count.toLocaleString("en")}${more ? "+" : ""}`
+  return `Total: ${shown} held ${count === 1 && !more ? "sale" : "sales"}`
 }

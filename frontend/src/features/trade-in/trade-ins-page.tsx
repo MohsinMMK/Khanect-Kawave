@@ -1,0 +1,415 @@
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import {
+  Cancel01Icon,
+  CardExchange01Icon,
+  LeftToRightListBulletIcon,
+} from "@hugeicons/core-free-icons"
+import { toast } from "sonner"
+
+import { AppSelect } from "@/components/app-select"
+import { PermissionAlert } from "@/components/query-state"
+import { RegisterDisplayMenu } from "@/components/register-display-menu"
+import {
+  RegisterViewTabs,
+  type RegisterViewDefinition,
+} from "@/components/register-view-tabs"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Tabs } from "@/components/ui/tabs"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { PartyCreateSheet } from "@/features/parties/party-create-sheet"
+import {
+  RECORD_STATUS_OPTIONS,
+  REGISTER_PAGE_SIZE,
+  dateRangeChips,
+  recordStatusLabel,
+  useRegisterPages,
+} from "@/features/money/register-state"
+import {
+  DateRangeFields,
+  RegisterEmpty,
+  RegisterList,
+} from "@/features/money/register-parts"
+import {
+  fetchTradeInRegister,
+  type TradeInRegisterRow,
+  type TradeInSortKey,
+} from "@/lib/api-registers"
+import { fetchParties } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
+import { can } from "@/lib/permissions"
+import { keys } from "@/lib/query-keys"
+import { useRegisterTabs } from "@/lib/register-preferences"
+import { isBooksRole } from "@/lib/roles"
+import type { TradeInView as SavedTradeIn } from "@/lib/types"
+import { readSort, useRegisterColumns } from "@/lib/register-state"
+import { useUrlSearchText } from "@/lib/use-url-search-text"
+import {
+  DEFAULT_HIDDEN_TRADE_IN_COLUMNS,
+  DEFAULT_TRADE_IN_SORT,
+  OPTIONAL_TRADE_IN_COLUMNS,
+  TRADE_IN_COLUMN_IDS,
+  TRADE_IN_SORT_KEYS,
+  TRADE_IN_SORT_OPTIONS,
+  tradeInColumns,
+} from "./trade-in-register"
+import type { TradeInView, TradeInsSearch } from "./trade-in-search"
+import { TradeInSheet } from "./trade-in-sheet"
+
+/**
+ * The Trade-ins register on the Customers standard: the shared header with
+ * view tabs, server search, filters, Display, More (add a customer who
+ * can trade in, devices in stock) and the "New trade-in" primary action,
+ * the List with Load more, and one record sheet: the add form (`new=true`)
+ * that turns into the saved trade-in, or a saved trade-in with its
+ * purchase, sale and customer.
+ */
+
+const TRADE_IN_VIEWS: readonly RegisterViewDefinition<TradeInView>[] = [
+  {
+    value: "list",
+    label: "List",
+    description: "Every trade-in in a table",
+    icon: LeftToRightListBulletIcon,
+  },
+  {
+    value: "cancelled",
+    label: "Cancelled",
+    description: "Trade-ins that were cancelled",
+    icon: Cancel01Icon,
+  },
+]
+const DEFAULT_TRADE_IN_TABS: readonly TradeInView[] = ["list", "cancelled"]
+
+export function TradeInsPage({
+  search,
+  onSearchChange,
+  onCreate,
+}: {
+  search: TradeInsSearch
+  onSearchChange: (patch: Partial<TradeInsSearch>) => void
+  /** Opens the add form (`new=true`) as a new history entry. */
+  onCreate: () => void
+}) {
+  const { user } = useAuth()
+  const books = user ? isBooksRole(user.role) : false
+  // A trade-in records a purchase, so starting one needs that permission too.
+  const canWrite = books && can(user, "purchase_record")
+  const canAddCustomer = books && can(user, "party_write")
+
+  // Sidebar and command palette links ask with `create=true`; the open add
+  // form lives at `new=true`.
+  useEffect(() => {
+    if (search.create)
+      onSearchChange({ create: undefined, new: true, trade: undefined })
+  }, [search.create, onSearchChange])
+  const adding = canWrite && Boolean(search.new || search.create)
+  // A just-saved trade-in shows at once, before the URL catches up.
+  const [savedTradeId, setSavedTradeId] = useState<string | null>(null)
+  if (savedTradeId && search.trade === savedTradeId) setSavedTradeId(null)
+  const sheetTradeId = search.trade ?? savedTradeId ?? undefined
+
+  const [customerSheet, setCustomerSheet] = useState({ open: false, key: 0 })
+  const parties = useQuery({
+    queryKey: keys.parties,
+    queryFn: fetchParties,
+    enabled: customerSheet.open,
+  })
+  const view: TradeInView = search.view ?? "list"
+  const tabs = useRegisterTabs(
+    "kawave.trade-ins.tabs",
+    TRADE_IN_VIEWS,
+    DEFAULT_TRADE_IN_TABS
+  )
+  const shownTabs = tabs.tabs.includes(view)
+    ? tabs.tabs
+    : TRADE_IN_VIEWS.map((item) => item.value).filter(
+        (value) => value === view || tabs.tabs.includes(value)
+      )
+  const openView = useCallback(
+    (next: TradeInView) =>
+      onSearchChange({
+        view: next === "list" ? undefined : next,
+        status: undefined,
+        trade: undefined,
+      }),
+    [onSearchChange]
+  )
+
+  const [text, setText] = useUrlSearchText(search.q ?? "", (q) =>
+    onSearchChange({ q })
+  )
+  const settledSearch = (search.q ?? "").trim()
+  const sort = readSort(search.sort, TRADE_IN_SORT_KEYS, DEFAULT_TRADE_IN_SORT)
+  const sortValue = `${sort.key}_${sort.direction}` as const
+  function setSort(key: TradeInSortKey, next: "asc" | "desc") {
+    const value = `${key}_${next}`
+    onSearchChange({
+      sort: value === DEFAULT_TRADE_IN_SORT ? undefined : value,
+    })
+  }
+  const columnState = useRegisterColumns({
+    storageKey: "kawave.trade-ins",
+    ids: TRADE_IN_COLUMN_IDS,
+    optional: OPTIONAL_TRADE_IN_COLUMNS,
+    defaultHidden: DEFAULT_HIDDEN_TRADE_IN_COLUMNS,
+    onSort: (key, next) =>
+      next
+        ? setSort(key as TradeInSortKey, next)
+        : onSearchChange({ sort: undefined }),
+  })
+  const [openedRow, setOpenedRow] = useState<TradeInRegisterRow>()
+  const sheetRow =
+    openedRow && openedRow.id === search.trade ? openedRow : undefined
+  const openRow = useCallback(
+    (row: TradeInRegisterRow) => {
+      setOpenedRow(row)
+      onSearchChange({ trade: row.id })
+    },
+    [onSearchChange]
+  )
+  const columns = useMemo(() => {
+    const byId = tradeInColumns(openRow)
+    return columnState.shownIds.map((id) => byId[id])
+  }, [openRow, columnState.shownIds])
+
+  // The Cancelled view fixes the status; the Status filter is for List.
+  const status = view === "cancelled" ? "cancelled" : search.status
+  const query = {
+    status,
+    from: search.from,
+    to: search.to,
+    search: settledSearch,
+    sort: sortValue,
+  }
+  const register = useRegisterPages<TradeInRegisterRow>({
+    name: "trade-in-register",
+    query,
+    enabled: books,
+    fetchPage: (offset, signal) =>
+      fetchTradeInRegister(
+        {
+          status: query.status,
+          date_from: query.from,
+          date_to: query.to,
+          search: query.search || undefined,
+          sort: query.sort,
+          offset,
+          limit: REGISTER_PAGE_SIZE,
+        },
+        signal
+      ),
+  })
+
+  if (!books) {
+    return (
+      <div className="flex flex-col gap-6">
+        <WorkspaceToolbar title="Trade-ins" titleIcon={CardExchange01Icon} />
+        <PermissionAlert action="view trade-ins" />
+      </div>
+    )
+  }
+
+  const statusFilter = view === "list" ? search.status : undefined
+  const appliedCount =
+    (statusFilter ? 1 : 0) + (search.from ? 1 : 0) + (search.to ? 1 : 0)
+  const filtered = Boolean(settledSearch || appliedCount)
+  const clearFilters = { status: undefined, from: undefined, to: undefined }
+  const chips = [
+    ...(statusFilter
+      ? [
+          {
+            key: "status",
+            kind: "Status",
+            label: recordStatusLabel(statusFilter),
+            clearLabel: "Clear status filter",
+            onClear: () => onSearchChange({ status: undefined }),
+          },
+        ]
+      : []),
+    ...dateRangeChips(search.from, search.to, onSearchChange),
+  ]
+  const cancelledView = view === "cancelled"
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <Tabs
+        value={view}
+        onValueChange={(value) => openView(value as TradeInView)}
+      >
+        <WorkspaceToolbar
+          title="Trade-ins"
+          titleIcon={CardExchange01Icon}
+          viewRow
+          view={
+            <RegisterViewTabs
+              label="Trade-in views"
+              views={TRADE_IN_VIEWS}
+              tabs={shownTabs}
+              active={view}
+              onOpen={openView}
+              onAdd={tabs.add}
+              onRemove={tabs.remove}
+            />
+          }
+          search={{
+            id: "trade-in-search",
+            label: "Search trade-ins",
+            placeholder: "Find number, customer, item or note",
+            shortPlaceholder: "Search",
+            value: text,
+            onValueChange: setText,
+          }}
+          actions={
+            <RegisterDisplayMenu<
+              TradeInSortKey,
+              (typeof OPTIONAL_TRADE_IN_COLUMNS)[number]["id"]
+            >
+              sortKey={sort.key}
+              direction={sort.direction}
+              options={TRADE_IN_SORT_OPTIONS}
+              onSortChange={setSort}
+              columns={OPTIONAL_TRADE_IN_COLUMNS}
+              hiddenColumns={columnState.hidden}
+              onToggleColumn={columnState.toggle}
+            />
+          }
+          filters={{
+            appliedCount,
+            onClear: () => onSearchChange(clearFilters),
+            children: (
+              <FieldGroup>
+                {cancelledView ? null : (
+                  <Field>
+                    <FieldLabel htmlFor="trade-in-status-filter">
+                      Status
+                    </FieldLabel>
+                    <AppSelect
+                      id="trade-in-status-filter"
+                      placeholder="Any status"
+                      clearLabel="Any status"
+                      value={search.status ?? ""}
+                      onChange={(value) =>
+                        onSearchChange({
+                          status: RECORD_STATUS_OPTIONS.find(
+                            (option) => option.value === value
+                          )?.value,
+                        })
+                      }
+                      options={RECORD_STATUS_OPTIONS}
+                    />
+                  </Field>
+                )}
+                <DateRangeFields
+                  idPrefix="trade-in-date"
+                  from={search.from}
+                  to={search.to}
+                  onChange={onSearchChange}
+                />
+              </FieldGroup>
+            ),
+          }}
+          chips={chips}
+          moreLabel="More trade-in actions"
+          moreActions={[
+            ...(canAddCustomer
+              ? [
+                  {
+                    label: "Add trade-in customer",
+                    onSelect: () =>
+                      setCustomerSheet((current) => ({
+                        open: true,
+                        key: current.key + 1,
+                      })),
+                  },
+                ]
+              : []),
+            { label: "Devices in stock", render: <Link to="/devices" /> },
+          ]}
+          primaryAction={
+            canWrite
+              ? {
+                  label: "New trade-in",
+                  shortLabel: "New",
+                  onClick: () => {
+                    setSavedTradeId(null)
+                    onCreate()
+                  },
+                }
+              : null
+          }
+        />
+        <section
+          aria-label={cancelledView ? "Cancelled trade-ins" : "Trade-ins"}
+          className="flex min-w-0 flex-col gap-4 pt-4"
+          data-view={view}
+        >
+          <RegisterList
+            register={register}
+            columns={columns}
+            caption={cancelledView ? "Cancelled trade-ins" : "Trade-ins"}
+            empty={
+              <RegisterEmpty
+                icon={CardExchange01Icon}
+                title={
+                  filtered
+                    ? "No matching trade-ins"
+                    : cancelledView
+                      ? "No cancelled trade-ins"
+                      : "No trade-ins yet"
+                }
+                description={
+                  filtered
+                    ? "Try another number, customer, item or date."
+                    : cancelledView
+                      ? "Cancelled trade-ins appear here."
+                      : "Each trade-in you save appears here with what you bought and sold."
+                }
+                filtered={filtered}
+                onClearFilters={() => {
+                  setText("")
+                  onSearchChange({ ...clearFilters, q: undefined })
+                }}
+              />
+            }
+            selectedId={search.trade}
+            onOpen={openRow}
+            sort={sort}
+            columnMenu={columnState.menu}
+            noun={["trade-in", "trade-ins"]}
+            recovery="Trade-ins could not be loaded. Check the connection and try again."
+          />
+        </section>
+      </Tabs>
+      <TradeInSheet
+        tradeId={sheetTradeId}
+        row={sheetRow}
+        adding={adding}
+        onClose={() => {
+          setSavedTradeId(null)
+          onSearchChange({ trade: undefined, new: undefined })
+        }}
+        onSaved={(saved: SavedTradeIn) => {
+          // The sale's id opens the trade-in it belongs to.
+          setSavedTradeId(saved.sale.id)
+          onSearchChange({ new: undefined, trade: saved.sale.id })
+          toast.success("Trade-in saved.")
+        }}
+      />
+      {canAddCustomer ? (
+        <PartyCreateSheet
+          key={customerSheet.key}
+          open={customerSheet.open}
+          onOpenChange={(open) =>
+            setCustomerSheet((current) => ({ ...current, open }))
+          }
+          origin="trade_in"
+          kind="both"
+          existingParties={parties.data ?? []}
+          onSelected={() => undefined}
+        />
+      ) : null}
+    </div>
+  )
+}

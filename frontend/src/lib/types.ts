@@ -192,6 +192,63 @@ export type StockMovementPage = {
   limit: number
 }
 
+/** A batch's state on the Qatar calendar (`GET /api/inventory/lots`). */
+export type LotRegisterStatus = "open" | "expiring" | "expired" | "empty"
+export type LotRegisterSortKey =
+  | "expiry"
+  | "item"
+  | "batch"
+  | "quantity"
+  | "created"
+
+/** A batch's non-zero balance at one location. */
+export type LotRegisterPlace = {
+  location_id: string
+  location_code: string | null
+  location_name: string | null
+  in_transit: boolean
+  quantity: string
+}
+
+/** One identified batch on the Batches & expiry register. */
+export type LotRegisterRow = {
+  id: string
+  variant_id: string
+  product_name: string
+  variant_name: string
+  sku: string
+  supplier_id: string | null
+  supplier_name: string | null
+  /** The batch number. */
+  supplier_lot_code: string
+  expiry_date: string | null
+  created_at: string
+  /** Units left (all locations, or the filtered location). */
+  quantity: string
+  status: LotRegisterStatus
+  alert_window_days: number
+  locations: LotRegisterPlace[]
+}
+
+export type LotRegisterPage = {
+  rows: LotRegisterRow[]
+  has_more: boolean
+  total: number
+}
+
+export type LotRegisterFilters = {
+  location_id?: string
+  variant_id?: string
+  id?: string
+  status?: LotRegisterStatus
+  /** Leaves out batches with nothing left. */
+  in_stock?: boolean
+  search?: string
+  sort?: `${LotRegisterSortKey}_${"asc" | "desc"}`
+  offset?: number
+  limit?: number
+}
+
 export type StockMovementFilters = {
   from_date?: string
   to_date?: string
@@ -669,6 +726,11 @@ export type Party = {
   contact_phone?: string | null
   /** A maps link (https) for the shop or office; opened or copied only. */
   map_url?: string | null
+  /** More mobiles and emails for the party and its contact person; never printed on documents. */
+  extra_phones?: string[]
+  extra_emails?: string[]
+  contact_extra_phones?: string[]
+  contact_extra_emails?: string[]
   id: string
   display_name: string
   is_customer: boolean
@@ -689,6 +751,8 @@ export type Party = {
   effective_customer_payment_terms_days: number
   effective_supplier_payment_terms_days: number
   is_active: boolean
+  /** Changes whenever the profile picture changes; null without one. */
+  avatar_version?: string | null
 }
 
 /** Where a customer's receivables stand (`/api/parties/customers`). */
@@ -712,6 +776,18 @@ export type CustomerRegisterRow = Party & {
 export type CustomerRegisterPage = {
   rows: CustomerRegisterRow[]
   has_more: boolean
+  /** Every customer the filters match, across all pages. */
+  total: number
+}
+
+export type SupplierSort = `${"name" | "added"}_${"asc" | "desc"}`
+
+/** One page of the Suppliers register (`/api/parties/suppliers`). */
+export type SupplierRegisterPage = {
+  rows: Party[]
+  has_more: boolean
+  /** Every supplier the filters match, across all pages. */
+  total: number
 }
 
 export type PriceGroup = {
@@ -1754,6 +1830,8 @@ export type PartyNote = {
   created_at: string
   done_at: string | null
   done_by_name: string | null
+  /** Set when the author or the owner changed the text or follow-up date. */
+  edited_at: string | null
 }
 
 export type PartyNoteList = { rows: PartyNote[] }

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { render, screen } from "@testing-library/react"
+import { cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vite-plus/test"
 
@@ -26,7 +26,7 @@ function SearchExample({ disabled = false }: { disabled?: boolean }) {
 }
 
 describe("SearchField", () => {
-  it("resets caller scope and returns keyboard focus to the input after clearing", async () => {
+  it("resets caller scope and refocuses the input after clearing, and locks typing and clearing when disabled", async () => {
     const user = userEvent.setup()
     render(<SearchExample />)
     const input = screen.getByRole("textbox", { name: "Find items" })
@@ -38,10 +38,8 @@ describe("SearchField", () => {
     await user.type(input, "Accessory")
     expect(input).toHaveValue("Accessory")
     expect(screen.getByRole("button", { name: "Clear search" })).toBeEnabled()
-  })
 
-  it("locks both typing and clearing when the caller disables search", async () => {
-    const user = userEvent.setup()
+    cleanup()
     render(<SearchExample disabled />)
     const clearButton = screen.getByRole("button", { name: "Clear search" })
     expect(clearButton).toBeDisabled()

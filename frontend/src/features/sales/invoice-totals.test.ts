@@ -40,7 +40,7 @@ const invoice: DocumentView = {
 }
 
 describe("posted invoice totals", () => {
-  it("subtracts the posted discount without using tender as a sale balance", () => {
+  it("subtracts the posted discount without using tender and uses recorded refunds and signed original credit for discounted returns", () => {
     const discounted = {
       ...invoice,
       original_on_account: "90.00",
@@ -60,8 +60,7 @@ describe("posted invoice totals", () => {
       discount: "10.00",
       total: "90.00",
     })
-  })
-  it("uses recorded refunds and signed original credit for discounted returns", () => {
+
     const returned = {
       ...invoice,
       doc_type: "sale_return",

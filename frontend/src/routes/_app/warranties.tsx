@@ -1,23 +1,18 @@
-import { createFileRoute, useSearch } from "@tanstack/react-router"
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
+import {
+  validateWarrantySearch,
+  type WarrantySearch,
+} from "@/features/warranty/warranty-register-search"
 import { WarrantyWorkspace } from "@/features/warranty/warranty-workspace"
 import { prefetchWarranties } from "@/lib/prefetch"
+import { useBatchedSearchPatch } from "@/lib/route-search"
 
-const warrantyTabValues = new Set(["claims", "devices", "policies"])
-
-export type WarrantyUrlTab = "claims" | "devices" | "policies"
-
-/** `?tab=` deep link target; unknown values fall back to Claims. */
-export function validateWarrantySearch(search: Record<string, unknown>): {
-  tab?: WarrantyUrlTab
-} {
-  return {
-    tab: warrantyTabValues.has(String(search.tab))
-      ? (search.tab as WarrantyUrlTab)
-      : undefined,
-  }
-}
-
+/**
+ * `/warranties`: claim notes, device warranties and warranty terms. The
+ * view (`tab`), search (`q`) and status filter live in the URL; defaults
+ * stay out. `claim` opens that claim note in the record sheet.
+ */
 export const Route = createFileRoute("/_app/warranties")({
   loader: ({ context }) => prefetchWarranties(context.queryClient),
   validateSearch: validateWarrantySearch,
@@ -25,8 +20,14 @@ export const Route = createFileRoute("/_app/warranties")({
 })
 
 function WarrantyRoute() {
-  const search = useSearch({ from: "/_app/warranties" })
-  return (
-    <WarrantyWorkspace key={search.tab ?? "claims"} initialTab={search.tab} />
+  const search = Route.useSearch()
+  const navigate = useNavigate({ from: Route.fullPath })
+  const writeSearch = useBatchedSearchPatch<WarrantySearch>(
+    (patch) =>
+      void navigate({
+        search: (previous) => ({ ...previous, ...patch }),
+        replace: true,
+      })
   )
+  return <WarrantyWorkspace search={search} onSearchChange={writeSearch} />
 }

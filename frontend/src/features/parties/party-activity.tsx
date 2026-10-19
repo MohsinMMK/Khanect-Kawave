@@ -10,6 +10,7 @@ import { SectionTitle } from "@/components/workspace-heading"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { fetchPartyActivity } from "@/lib/api"
+import type { DocumentSummary } from "@/lib/types"
 import { formatPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
@@ -23,12 +24,26 @@ const GOODS_DOCUMENTS = new Set([
   "purchase_return",
 ])
 
+export type PartyActivityDocument = DocumentSummary
+
+/** Sales and sale returns open in the invoice panel; others open their page. */
+const PANEL_DOCUMENTS = new Set(["sale", "sale_return"])
+
+const ROW_CLASS =
+  "flex w-full min-w-0 items-center justify-between gap-3 px-4 py-3 text-start text-sm hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+
 export function PartyActivity({
   partyId,
   headingLevel = 3,
+  onOpenDocument,
 }: {
   partyId: string
   headingLevel?: 2 | 3
+  /**
+   * Opens a sale or sale return over the current screen instead of leaving
+   * it; other documents still open their own page.
+   */
+  onOpenDocument?: (document: PartyActivityDocument) => void
 }) {
   const [offset, setOffset] = useState(0)
   const activity = useQuery({
@@ -55,35 +70,23 @@ export function PartyActivity({
           <RecordPanel render={<ul />} divided>
             {activity.data.rows.map((document) => (
               <li key={document.id}>
-                <Link
-                  to="/documents/$documentId"
-                  params={{ documentId: document.id }}
-                  className="flex min-w-0 items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
-                >
-                  <span className="min-w-0">
-                    <span className="block font-medium">
-                      <bdi>{document.doc_number}</bdi>
-                    </span>
-                    <span className="mt-0.5 block text-xs text-foreground/65">
-                      {staffLabel(document.doc_type)} ·{" "}
-                      {formatPostedOn(document.posted_at)}
-                      {document.status === "reversed" || document.reversed
-                        ? " · Cancelled"
-                        : ""}
-                    </span>
-                  </span>
-                  {GOODS_DOCUMENTS.has(document.doc_type) ? (
-                    <span className="flex shrink-0 items-center gap-2">
-                      {document.doc_type === "sale" &&
-                      document.payment_state ? (
-                        <PaymentStatusBadge state={document.payment_state} />
-                      ) : null}
-                      <span className="font-medium tabular-nums">
-                        <MoneyText value={document.total} />
-                      </span>
-                    </span>
-                  ) : null}
-                </Link>
+                {onOpenDocument && PANEL_DOCUMENTS.has(document.doc_type) ? (
+                  <button
+                    type="button"
+                    className={ROW_CLASS}
+                    onClick={() => onOpenDocument(document)}
+                  >
+                    <ActivityRowContent document={document} />
+                  </button>
+                ) : (
+                  <Link
+                    to="/documents/$documentId"
+                    params={{ documentId: document.id }}
+                    className={ROW_CLASS}
+                  >
+                    <ActivityRowContent document={document} />
+                  </Link>
+                )}
               </li>
             ))}
           </RecordPanel>
@@ -125,5 +128,33 @@ export function PartyActivity({
         ) : null}
       </QueryGate>
     </section>
+  )
+}
+
+function ActivityRowContent({ document }: { document: PartyActivityDocument }) {
+  return (
+    <>
+      <span className="min-w-0">
+        <span className="block font-medium">
+          <bdi>{document.doc_number}</bdi>
+        </span>
+        <span className="mt-0.5 block text-xs text-foreground/65">
+          {staffLabel(document.doc_type)} · {formatPostedOn(document.posted_at)}
+          {document.status === "reversed" || document.reversed
+            ? " · Cancelled"
+            : ""}
+        </span>
+      </span>
+      {GOODS_DOCUMENTS.has(document.doc_type) ? (
+        <span className="flex shrink-0 items-center gap-2">
+          {document.doc_type === "sale" && document.payment_state ? (
+            <PaymentStatusBadge state={document.payment_state} />
+          ) : null}
+          <span className="font-medium tabular-nums">
+            <MoneyText value={document.total} />
+          </span>
+        </span>
+      ) : null}
+    </>
   )
 }

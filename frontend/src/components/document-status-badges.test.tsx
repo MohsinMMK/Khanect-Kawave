@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { cleanup, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vite-plus/test"
 import {
   paymentStatusPresentation,
@@ -12,34 +12,38 @@ import {
 } from "./document-status-badges"
 
 describe("document status presentation", () => {
-  it.each([
-    ["draft", "Draft", "outline"],
-    ["posted", "Saved", "secondary"],
-    ["reversed", "Cancelled", "destructive"],
-  ] as const)("labels %s documents", (state, label, variant) => {
-    render(<DocumentStatusBadge state={state} />)
-    expect(screen.getByText(label)).toHaveAttribute("data-variant", variant)
+  it("labels draft, saved and cancelled documents", () => {
+    for (const [state, label, variant] of [
+      ["draft", "Draft", "outline"],
+      ["posted", "Saved", "secondary"],
+      ["reversed", "Cancelled", "destructive"],
+    ] as const) {
+      const view = render(<DocumentStatusBadge state={state} />)
+      expect(screen.getByText(label)).toHaveAttribute("data-variant", variant)
+      view.unmount()
+    }
   })
 
-  it.each([
-    ["paid", "Paid", "success"],
-    ["partially_paid", "Partly paid", "warning"],
-    ["unpaid", "Unpaid", "secondary"],
-    ["overdue", "Overdue", "warning"],
-    ["mystery", "Unavailable", "outline"],
-    [null, "Unavailable", "outline"],
-  ] as const)("labels payment state %s", (state, label, variant) => {
-    render(<PaymentStatusBadge state={state} />)
-    expect(screen.getByText(label)).toHaveAttribute("data-variant", variant)
-  })
-
-  it("renders no payment badge when payment does not apply", () => {
+  it("labels payment and planned-sale states, omitting payment when it does not apply", () => {
+    for (const [state, label, variant] of [
+      ["paid", "Paid", "success"],
+      ["partially_paid", "Partly paid", "warning"],
+      ["unpaid", "Unpaid", "secondary"],
+      ["overdue", "Overdue", "warning"],
+      ["mystery", "Unavailable", "outline"],
+      [null, "Unavailable", "outline"],
+    ] as const) {
+      const view = render(<PaymentStatusBadge state={state} />)
+      expect(screen.getByText(label)).toHaveAttribute("data-variant", variant)
+      view.unmount()
+    }
+    // No payment badge when payment does not apply.
     const { container } = render(<PaymentStatusBadge state="not_applicable" />)
     expect(container).toBeEmptyDOMElement()
     expect(paymentStatusPresentation("not_applicable")).toBeNull()
-  })
+    cleanup()
 
-  it("keeps planned-sale wording and adds Declined for a declined revision", () => {
+    // Planned-sale wording, plus Declined for a declined revision.
     expect(salesWorkStatusLabel("partially_fulfilled")).toBe("Partly invoiced")
     expect(quoteStatusPresentation("accepted")).toEqual({
       label: "Accepted",

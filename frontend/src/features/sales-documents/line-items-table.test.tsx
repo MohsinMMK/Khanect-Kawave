@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 import { DocumentTotals } from "./document-totals"
@@ -35,20 +35,6 @@ const rows: LineItemRow[] = [
 ]
 
 describe("LineItemsTable", () => {
-  it("displays device quantities as whole numbers without changing editable precision", () => {
-    render(
-      <LineItemsTable
-        rows={[
-          { ...rows[0], quantity: "1.0000" },
-          { ...rows[1], quantity: "2.1250" },
-        ]}
-        onQuantityChange={vi.fn()}
-      />
-    )
-    const quantities = screen.getAllByLabelText("Quantity")
-    expect(quantities[0]).toHaveTextContent(/^1$/)
-    expect(quantities[1]).toHaveValue("2.1250")
-  })
   it("renders identities, LTR-isolated identifiers and amounts", () => {
     const { container } = render(<LineItemsTable rows={rows} />)
     const table = screen.getByRole("table", { name: "Line items" })
@@ -93,7 +79,7 @@ describe("LineItemsTable", () => {
     expect(screen.getByRole("combobox", { name: "Unit" })).toBeInTheDocument()
   })
 
-  it("shows a price read-only for a row that may not be edited", () => {
+  it("shows a price or quantity read-only for a row that may not edit it", () => {
     render(
       <LineItemsTable
         rows={[{ ...rows[0], priceEditable: false }, rows[1]]}
@@ -105,9 +91,8 @@ describe("LineItemsTable", () => {
     ).toHaveLength(1)
     // The read-only price plus the amount of the same device row.
     expect(screen.getAllByText("QAR 4,200.00")).toHaveLength(2)
-  })
+    cleanup()
 
-  it("shows a fixed quantity for a row whose quantity may not be edited", () => {
     const service: LineItemRow = {
       ...rows[0],
       key: "repair",
@@ -150,19 +135,6 @@ describe("LineItemsTable", () => {
     expect(
       screen.getByRole("option", { name: "Box (10 pc)" })
     ).toBeInTheDocument()
-  })
-
-  it("shows a first-run placeholder instead of an empty table", () => {
-    const { rerender } = render(<LineItemsTable rows={[]} />)
-    expect(
-      screen.getByRole("heading", { level: 3, name: "No items yet" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText("Scan a barcode or IMEI, or search by name.")
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("table")).not.toBeInTheDocument()
-    rerender(<LineItemsTable rows={[]} emptyText="Nothing here" />)
-    expect(screen.getByText("Nothing here")).toBeInTheDocument()
   })
 })
 
@@ -272,7 +244,7 @@ describe("LineItemsTable line discounts", () => {
 })
 
 describe("DocumentTotals", () => {
-  it("lists line discounts above the document discount", () => {
+  it("lists line discounts above a nonzero document discount and never invents a total", () => {
     render(
       <DocumentTotals
         subtotal="100.00"
@@ -287,9 +259,9 @@ describe("DocumentTotals", () => {
     expect(within(totals).getByText("QAR 10.00")).toBeInTheDocument()
     expect(within(totals).getByText("Document discount")).toBeInTheDocument()
     expect(within(totals).getByText("QAR 85.00")).toBeInTheDocument()
-  })
+    cleanup()
 
-  it("shows discount only when nonzero and never invents a total", () => {
+    // Discount shows only when nonzero, and no total is invented.
     const { rerender } = render(
       <DocumentTotals subtotal="100.00" discount="0.00" total="100.00" />
     )

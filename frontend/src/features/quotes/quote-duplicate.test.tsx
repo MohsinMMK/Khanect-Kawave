@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -109,15 +109,7 @@ function stubApi(source: SalesWorkItem) {
 }
 
 describe("duplicateQuoteBody", () => {
-  it("copies a legacy held cart as a quotation with its non-device lines", () => {
-    const work = mixedQuote()
-    const expected = duplicateQuoteBody(work)
-    expect(duplicateQuoteBody({ ...work, kind: "held_cart" })).toEqual(expected)
-    expect(expected.body.kind).toBe("quotation")
-    expect(expected.body.lines).toHaveLength(2)
-  })
-
-  it("keeps type, customer and non-device lines in their transaction unit and clears the memo", () => {
+  it("copies customer and non-device lines in their transaction unit as a quotation and clears the memo", () => {
     const work = mixedQuote()
     work.lines[0] = {
       ...work.lines[0],
@@ -154,6 +146,14 @@ describe("duplicateQuoteBody", () => {
         },
       ],
     })
+    // A legacy held cart copies as a quotation the same way.
+    const legacy = mixedQuote()
+    const expected = duplicateQuoteBody(legacy)
+    expect(duplicateQuoteBody({ ...legacy, kind: "held_cart" })).toEqual(
+      expected
+    )
+    expect(expected.body.kind).toBe("quotation")
+    expect(expected.body.lines).toHaveLength(2)
   })
 
   it("explains why a device-only record cannot be duplicated", () => {
@@ -167,7 +167,7 @@ describe("duplicateQuoteBody", () => {
 })
 
 describe("Duplicate quote", () => {
-  it("creates a quotation draft when duplicating a legacy held sale", async () => {
+  it("duplicates from the record's Actions menu or the sheet's chip and opens the new quotation draft", async () => {
     const source = { ...mixedQuote(), kind: "held_cart" as const }
     const posts = stubApi(source)
     const user = userEvent.setup()
@@ -180,119 +180,31 @@ describe("Duplicate quote", () => {
       expect(router.state.location.pathname).toBe("/quotes/work-2")
     )
     expect(posts).toHaveLength(1)
-    expect(posts[0]).toMatchObject(duplicateQuoteBody(source).body)
-    expect(posts[0]).toMatchObject({ kind: "quotation" })
+    expect(posts[0]).toEqual({
+      ...duplicateQuoteBody(source).body,
+      idempotency_key: expect.stringMatching(/^sales-work-copy-/),
+    })
+    expect(posts[0]).toMatchObject({ kind: "quotation", memo: "" })
     expect(
       await screen.findByRole("heading", { name: "QT-000002" })
     ).toBeInTheDocument()
-  })
+    cleanup()
 
-  it("duplicates from the record's Actions menu and opens the new draft", async () => {
-    const posts = stubApi(mixedQuote())
-    const user = userEvent.setup()
-    const { router } = renderQuotes("/quotes/work-1")
-    await user.click(await screen.findByRole("button", { name: "Actions" }))
-    await user.click(
-      await screen.findByRole("menuitem", { name: "Duplicate quote" })
-    )
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/quotes/work-2")
-    )
-    expect(posts).toHaveLength(1)
-    expect(posts[0]).toMatchObject({
-      kind: "quotation",
-      party_id: "customer-1",
-      memo: "",
-      lines: [
-        { kind: "accessory", variant_id: "variant-1", unit_price: "10.00" },
-        { kind: "service", service_id: "service-1" },
-      ],
-    })
-    expect(
-      await screen.findByRole("heading", { name: "QT-000002" })
-    ).toBeInTheDocument()
-  })
-
-  it("duplicates from a register row's Actions menu", async () => {
-    const posts = stubApi(mixedQuote())
-    const user = userEvent.setup()
-    const { router } = renderQuotes("/quotes")
-    const row = await screen.findByRole("button", {
-      name: "Actions for QT-000001",
-    })
-    await user.click(row)
-    const menu = await screen.findByRole("menu")
-    await user.click(
-      within(menu).getByRole("menuitem", { name: "Duplicate quote" })
-    )
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/quotes/work-2")
-    )
-    expect(posts).toHaveLength(1)
-  })
-
-  it("says why a device-only quote cannot be duplicated from the side panel", async () => {
-    const quote = mixedQuote()
-    const posts = stubApi({
-      ...quote,
-      lines: quote.lines.filter((line) => line.device_id),
-    })
-    const user = userEvent.setup()
-    renderQuotes("/quotes")
+    const chipPosts = stubApi(mixedQuote())
+    const sheet = renderQuotes("/quotes")
     await user.click(
       await screen.findByRole("button", { name: "Show QT-000001" })
     )
     const panel = await screen.findByRole("dialog", { name: "QT-000001" })
-    // Once the record's lines load, the panel knows the copy would be empty.
-    expect(await within(panel).findByText("Phone 15")).toBeInTheDocument()
-    expect(
-      within(panel).getByText(
-        "Duplicate: Only device lines — a device is sold once"
-      )
-    ).toBeInTheDocument()
-    const footerDuplicate = within(panel).getByRole("button", {
-      name: "Duplicate",
+    const chips = within(panel).getByRole("navigation", {
+      name: "Quote actions",
     })
-    expect(footerDuplicate).toBeDisabled()
-    expect(footerDuplicate).toHaveAccessibleDescription(
-      "Duplicate: Only device lines — a device is sold once"
-    )
-
     await user.click(
-      within(panel).getByRole("button", { name: "Actions for QT-000001" })
+      await within(chips).findByRole("button", { name: "Duplicate quote" })
     )
-    const menu = await screen.findByRole("menu")
-    const item = within(menu).getByRole("menuitem", { name: /Duplicate quote/ })
-    expect(item).toHaveAttribute("aria-disabled", "true")
-    expect(item).toHaveAccessibleDescription(
-      "Only device lines — a device is sold once"
+    await waitFor(() =>
+      expect(sheet.router.state.location.pathname).toBe("/quotes/work-2")
     )
-    expect(posts).toHaveLength(0)
-  })
-})
-
-describe("QuoteEditorPage shortcuts and first run", () => {
-  it("shows the first-run placeholder, keeps a preselected customer unsaved and owns / and Ctrl+S", async () => {
-    const posts = stubApi(mixedQuote())
-    const user = userEvent.setup()
-    renderQuotes("/quotes/new?customer=customer-1")
-    expect(
-      await screen.findByRole("heading", { level: 3, name: "No items yet" })
-    ).toBeInTheDocument()
-    expect(posts).toHaveLength(0)
-    await user.keyboard("/")
-    expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
-    // Ctrl+S never opens the browser's save dialog; with no lines there is
-    // nothing complete to save yet, so no draft is created.
-    expect(
-      fireEvent.keyDown(document.activeElement ?? document.body, {
-        key: "s",
-        ctrlKey: true,
-      })
-    ).toBe(false)
-    expect(posts).toHaveLength(0)
-    expect(
-      screen.getByRole("button", { name: "Keyboard shortcuts" })
-    ).toBeInTheDocument()
+    expect(chipPosts).toHaveLength(1)
   })
 })

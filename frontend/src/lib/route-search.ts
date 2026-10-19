@@ -4,8 +4,13 @@
  */
 import { useEffect, useRef } from "react"
 
-/** A non-blank string, otherwise undefined. */
+/**
+ * A non-blank string, otherwise undefined. A typed or pasted address such as
+ * `?q=356789012345678` arrives as a number, so a finite number reads back as
+ * its digits (an IMEI or a phone number search).
+ */
 export function optionalSearchText(value: unknown): string | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return String(value)
   return typeof value === "string" && value.trim() ? value : undefined
 }
 

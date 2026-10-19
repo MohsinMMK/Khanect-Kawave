@@ -40,15 +40,16 @@ Paths are relative to `backend/src/`.
 | `document_delivery/`, `document_runtime.rs`, `document_dispatch_guard.rs` | PDF artifacts, Chrome renderer, delivery queue and transport, reminders ([spec](specs/document-delivery.md)) |
 | `domain/posting.rs`, `ledger.rs`, `subledger.rs`, `reversal.rs`, `opening.rs`, `accounts.rs` | Posting, balanced journals, AR/AP, reversals, opening balances, chart |
 | `domain/catalog*.rs`, `devices.rs`, `pricing.rs`, `promotions.rs` | Catalog, import, media, units/packs, device identifiers, pricing, promotions |
-| `domain/purchase*.rs`, `reorder.rs`, `returns.rs`, `trade_in.rs` | Purchasing, receiving, linked returns, trade-ins |
+| `domain/purchase*.rs`, `reorder.rs`, `returns.rs`, `trade_in.rs`, `trade_in_register.rs` | Purchasing, receiving, linked returns, trade-ins and the Trade-ins register |
 | `domain/sale.rs`, `commerce.rs`, `sales_work.rs`, `fulfillment.rs`, `reservations.rs`, `credit.rs` | Direct sale, quotes/orders, fulfillment, stock holds, credit exposure |
 | `domain/invoice_drafts.rs`, `pos_held_carts.rs` | Server-saved invoice drafts and held sales (non-posting) |
 | `domain/quote_approval.rs`, `invoice_links.rs`, `invoice_reminders.rs`, `document_activity.rs` | Quote revisions and public links, public invoice links, reminders, document activity ([quotes](specs/quotes.md)) |
 | `domain/document_snapshot.rs`, `document_settings.rs` | Frozen `RenderDocument` snapshots, Invoices & quotes settings, logo ([documents](specs/documents.md)) |
 | `domain/payments.rs`, `payment_credits.rs`, `cash.rs`, `card.rs`, `daily_money.rs` | Allocations, credit notes and balances, tills, card clearing, daily money ([payments](specs/payments-credits.md)) |
+| `domain/money_registers.rs`, `http/money_registers.rs` | Read-only Payments, Expenses and Trade-ins [register pages](api.md#register-pages); its paging, sort and search helpers are shared with the batch register |
 | `domain/transaction_date.rs` | Backdated posting and Qatar business date ([spec](specs/transaction-dates.md)) |
-| `domain/stock*.rs`, `cost.rs`, `locations.rs`, `adjustments.rs`, `transfers.rs`, `lots.rs` | Stock, valuation, stocktakes, transfers, lots/expiry |
-| `domain/party.rs`, `party_import.rs` | Customers and suppliers, profile/contact fields, import ([parties](specs/parties.md)) |
+| `domain/stock*.rs`, `cost.rs`, `locations.rs`, `adjustments.rs`, `transfers.rs`, `lots.rs`, `lot_register.rs` | Stock, valuation, stocktakes, transfers, lots/expiry and the Batches & expiry register |
+| `domain/party.rs`, `party_import.rs`, `party_notes.rs`, `party_avatar.rs`, `customer_register.rs` | Customers and suppliers: profile/contact fields, import, staff notes, profile pictures, the Customers and Suppliers registers ([parties](specs/parties.md)) |
 | `domain/business_access.rs`, `business_setup.rs`, `users.rs` | Team membership, onboarding configuration, staff |
 | `domain/reports.rs`, `operational_reports.rs`, `readiness.rs`, `home_summary.rs` | Financial and operational reports, readiness, Home figures |
 | `domain/settings.rs`, `period.rs`, `warranty.rs` | Shop settings, accounting periods, warranties |
@@ -65,10 +66,10 @@ Paths are relative to `frontend/src/`.
 | `routes/` | File routes; `routeTree.gen.ts` is generated, never edit it |
 | `components/app-shell.tsx` | Sidebar, navigation, RTL, help, palette mount |
 | `components/ui/` | Installed shadcn/Base UI primitives (add named variants here, see [DESIGN.md](../DESIGN.md)) |
-| `components/` | Shared composites: `form-sheet`, `step-flow`, `records-table`, `search-field`, `settlement-fields`, `command-palette/`, `business-switcher`, `auth-layout`, `google-sign-in` |
+| `components/` | Shared composites: `workspace-toolbar`, `form-sheet`, `step-flow`, `records-table` (with `records-table-notices` for `registerFooter` and the hidden-column toast), `register-view-tabs`, `register-display-menu`, `record-profile` and `record-sheet-parts` (record sheets), `posting-date-row`, `search-field`, `settlement-fields`, `command-palette/`, `business-switcher`, `auth-layout`, `google-sign-in` |
 | `features/` | accounting, auth, catalog, devices, documents, home, inventory, invoices, money, onboarding, parties, purchases, quotes, reports, sales, sales-documents (shared invoice/quote editor parts), sell, settings, trade-in, warranty |
 | `features/sell/sale-workspace-provider.tsx` | One lazy global sale workspace and in-memory draft across routes; `use-new-sale.ts` opens it |
-| `lib/` | Typed API client (`api.ts`), session and business-context fencing, transaction dates, money, documents |
+| `lib/` | Typed API client (`api.ts`, `api-registers.ts`), session and business-context fencing, transaction dates, money, documents; register helpers: `register-state.ts` (stored columns and URL sort), `register-preferences.ts` (per-browser tabs, hidden columns, column order), `use-url-search-text.ts` (debounced `?q=` search), `keep-enter-from-posting.ts` (Enter in a posting sheet's field never posts) |
 | `qa/plain-copy.test.ts`, `../qa/` | Copy guard; design-token check and synthetic preview harnesses (not business logic) |
 
 TanStack Query owns server state; mutations invalidate affected queries. Every posting (sale, return, purchase, journal, opening balances, stocktake approval, transfer movement) refreshes through `postingRefreshKeys()`/`refreshAfterPosting()` in `lib/query-keys.ts`: business-scoped prefixes matched by TanStack Query's prefix rule (`inventory` covers lots and transfers), so a new query under an existing prefix is refreshed without editing the helper. Build every key with `businessQueryKey` once; never wrap an existing `keys.*` value again. Local form and cart state is a draft, never proof that something posted. Business switching retires the session generation and clears business-scoped queries and drafts.
@@ -84,7 +85,7 @@ Signed-in sidebar (role and capability restrictions apply):
 | Purchasing | Purchases `/purchases`, Purchase orders `/purchase-orders`, Trade-ins `/trade-ins` |
 | Inventory | Catalog `/catalog`, Devices `/devices` (`/devices/$deviceId`), Stock history `/stock-movements`, Stock counts `/stocktakes`, Stock corrections `/adjustments`, Transfers `/transfers`, Batches & expiry `/lots` |
 | Customers | `/customers` |
-| Suppliers | `/suppliers`. Both lists open the shared profile `/parties/$partyId?from=customer|supplier` (`from` picks the way back and the highlighted nav item); `/parties` redirects to `/customers` |
+| Suppliers | `/suppliers`. Both registers open a party in their own side sheet (`?customer=` or `?supplier=`). Old profile links `/parties/$partyId?from=customer|supplier` redirect to that sheet (`from` picks the register for a party that is both); `/parties` redirects to `/customers` |
 | Money | Cash & payments `/money`, Accounting `/accounting` |
 | Reports | `/reports` |
 | Settings | `/settings` (section list), `/settings/$section` (shop, locations, warranty, documents, team, system, appearance, devices, capabilities, readiness); `?section=` redirects |
@@ -119,8 +120,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (74 files, latest `0085_party_contact_phone_map_and_notes.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0011_shop_access.sql`).
-- **Next free business number: 0086.** Next free control number: 0012.
+- `backend/migrations/` holds business migrations (77 files, latest `0088_party_extra_contacts.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0011_shop_access.sql`).
+- **Next free business number: 0089.** Next free control number: 0012.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
 - Reserve a number by adding it to the table below in the same change that adds the SQL. Check `backend/migrations/` first.
@@ -144,5 +145,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | 0083 | Per-person staff permissions: `staff_permission_overrides`, `users.permissions_version` |
 | 0084 | Owner invoice corrections: `document_corrections`, `document_render_revisions`, guarded party, due-date and invoice-date moves on the corrected sale's document, journals, stock cost events, settlements and receivable; `economic_date_window` |
 | 0085 | Customer sheet: nullable `parties.contact_phone` and `parties.map_url`; `party_notes` (dated staff notes with optional follow-up, marked removed and never deleted) |
+| 0086 | Party note edits: `party_notes.edited_at` and `edited_by_user_id`; the guard trigger lets the author or owner change a live note's text or follow-up date only with the edit facts recorded |
+| 0087 | Party avatars: `party_avatars` (one PNG, WebP or JPEG up to 128 KiB per party, with its SHA-256 and who changed it) |
+| 0088 | Extra contacts: nullable `parties.extra_phones`, `extra_emails`, `contact_extra_phones`, `contact_extra_emails` (1–10 entries each, checked by `party_phone_list_valid`/`party_email_list_valid`; never captured on documents) |
 | Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |

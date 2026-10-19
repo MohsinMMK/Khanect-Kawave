@@ -32,19 +32,16 @@ function party(overrides: Partial<Party>): Party {
   } as Party
 }
 
-describe("isFullIdentifier", () => {
-  it("accepts only long identifier-shaped input", () => {
+describe("identifier shape", () => {
+  it("accepts only long identifier-shaped input and full IMEIs", () => {
     expect(isFullIdentifier("355123456789012")).toBe(true)
     expect(isFullIdentifier("SN-88412-Z")).toBe(true)
     expect(isFullIdentifier("INV-12")).toBe(false)
     expect(isFullIdentifier("short")).toBe(false)
     expect(isFullIdentifier("has space 12345")).toBe(false)
     expect(isFullIdentifier("")).toBe(false)
-  })
-})
 
-describe("isImeiIdentifier", () => {
-  it("matches only a full 15-digit IMEI", () => {
+    // Only a full 15-digit IMEI counts as an IMEI.
     expect(isImeiIdentifier("355123456789012")).toBe(true)
     expect(isImeiIdentifier(" 355123456789012 ")).toBe(true)
     expect(isImeiIdentifier("35512345678901")).toBe(false)
@@ -55,7 +52,7 @@ describe("isImeiIdentifier", () => {
   })
 })
 
-describe("filterParties", () => {
+describe("palette filters", () => {
   const parties = [
     party({ id: "a", display_name: "Sara Ahmed", phone: "5551234" }),
     party({ id: "b", display_name: "Doha Supplies", email: "hi@doha.qa" }),
@@ -69,9 +66,7 @@ describe("filterParties", () => {
     expect(filterParties(parties, "nobody")).toEqual([])
     expect(filterParties(parties, "")).toEqual([])
   })
-})
 
-describe("filterProducts", () => {
   const products = [
     {
       id: "p1",
@@ -84,14 +79,6 @@ describe("filterProducts", () => {
       is_active: true,
     } as Product,
   ]
-  it("matches product and brand names", () => {
-    expect(filterProducts(products, "galaxy")).toHaveLength(1)
-    expect(filterProducts(products, "samsung")).toHaveLength(1)
-    expect(filterProducts(products, "iphone")).toEqual([])
-  })
-})
-
-describe("filterVariants", () => {
   const variants = [
     {
       id: "v1",
@@ -108,7 +95,10 @@ describe("filterVariants", () => {
       is_active: true,
     } as Variant,
   ]
-  it("matches name, SKU and barcode", () => {
+  it("matches product, brand and variant name, SKU and barcode", () => {
+    expect(filterProducts(products, "galaxy")).toHaveLength(1)
+    expect(filterProducts(products, "samsung")).toHaveLength(1)
+    expect(filterProducts(products, "iphone")).toEqual([])
     expect(filterVariants(variants, "128gb")).toHaveLength(1)
     expect(filterVariants(variants, "sam-s24")).toHaveLength(1)
     expect(filterVariants(variants, "62910415")).toHaveLength(1)

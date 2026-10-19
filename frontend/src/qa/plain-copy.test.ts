@@ -1135,7 +1135,7 @@ describe("plain-copy scanner", () => {
     ).toEqual(["Transaction date"])
   })
 
-  it("ignores comments and URLs without missing later hits", () => {
+  it("ignores comments, URLs and JSX comments without missing later hits", () => {
     const clean = scanSource(
       "fixture.tsx",
       `// See https://example.com/server-setup for details.
@@ -1156,18 +1156,16 @@ export function Panel() {
 `
     )
     expect(flagged.map((hit) => hit.phrase)).toEqual(["server"])
-  })
-
-  it("ignores JSX comments after an apostrophe entity", () => {
-    const clean = scanSource(
+    // A JSX comment after an apostrophe entity is skipped too.
+    const cleanJsx = scanSource(
       "fixture.tsx",
       `export function Panel({ action }: { action: string }) {
   return <p>Your role can&apos;t {action}. {/* server note */} Ask the owner.</p>
 }
 `
     )
-    expect(clean).toEqual([])
-    const flagged = scanSource(
+    expect(cleanJsx).toEqual([])
+    const flaggedJsx = scanSource(
       "fixture.tsx",
       `export function Panel() {
   return (
@@ -1179,11 +1177,11 @@ export function Panel() {
 }
 `
     )
-    expect(flagged.map((hit) => hit.phrase)).toEqual(["server"])
+    expect(flaggedJsx.map((hit) => hit.phrase)).toEqual(["server"])
   })
 
-  it("ignores identifiers such as const server", () => {
-    const hits = scanSource(
+  it("ignores identifiers, code-only comparisons and multiline imports", () => {
+    const identifiers = scanSource(
       "fixture.ts",
       `const server = getStatus()
 const serverName = "main"
@@ -1192,11 +1190,8 @@ export function reload(status: string): boolean {
 }
 `
     )
-    expect(hits).toEqual([])
-  })
-
-  it("ignores code-only comparisons of internal values", () => {
-    const hits = scanSource(
+    expect(identifiers).toEqual([])
+    const comparisons = scanSource(
       "fixture.ts",
       `export function isProvisional(status: string): boolean {
   switch (status) {
@@ -1209,11 +1204,8 @@ export function reload(status: string): boolean {
 const known = ["draft", "provisional"].includes("draft")
 `
     )
-    expect(hits).toEqual([])
-  })
-
-  it("ignores multiline import specifiers", () => {
-    const hits = scanSource(
+    expect(comparisons).toEqual([])
+    const imports = scanSource(
       "fixture.tsx",
       `import {
   snapshotKind,
@@ -1225,11 +1217,11 @@ export function Panel() {
 }
 `
     )
-    expect(hits).toEqual([])
+    expect(imports).toEqual([])
   })
 
-  it("scans past a bare hash inside JSX text", () => {
-    const hits = scanSource(
+  it("scans past a bare hash in JSX text and decodes escapes before matching", () => {
+    const hash = scanSource(
       "fixture.tsx",
       `export function Panel() {
   return (
@@ -1245,7 +1237,16 @@ export function Panel() {
 }
 `
     )
-    expect(hits.map((hit) => hit.phrase)).toEqual(["server"])
+    expect(hash.map((hit) => hit.phrase)).toEqual(["server"])
+    const escaped = scanSource(
+      "fixture.tsx",
+      String.raw`const label = "The \u0073erver \u0073napshot is unavailable."
+export function Panel() {
+  return <p>{label}</p>
+}
+`
+    )
+    expect(escaped.map((hit) => hit.phrase)).toEqual(["server"])
   })
 
   it("flags review words on screen but not API keys and values", () => {
@@ -1268,17 +1269,5 @@ export function Panel() {
       "6 [SKU]",
       "7 [Cancel draft]",
     ])
-  })
-
-  it("decodes escapes before matching", () => {
-    const hits = scanSource(
-      "fixture.tsx",
-      String.raw`const label = "The \u0073erver \u0073napshot is unavailable."
-export function Panel() {
-  return <p>{label}</p>
-}
-`
-    )
-    expect(hits.map((hit) => hit.phrase)).toEqual(["server"])
   })
 })

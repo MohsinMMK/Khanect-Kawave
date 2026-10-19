@@ -14,7 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe("purpose-bound customer approval", () => {
-  it("removes fragment credentials from history and retains them only in memory for StrictMode", () => {
+  it("removes fragment credentials from history, keeps them only in memory and rejects malformed or oversized ones", () => {
     const state = { key: "existing-history" }
     window.history.replaceState(
       state,
@@ -27,8 +27,7 @@ describe("purpose-bound customer approval", () => {
     expect(captureQuoteToken()).toBe("private-link-token")
     clearQuoteToken()
     expect(captureQuoteToken()).toBeNull()
-  })
-  it("rejects malformed or oversized credentials and still clears the fragment", () => {
+
     for (const token of ["bad token", "a".repeat(2049)]) {
       window.history.replaceState(
         null,

@@ -1,40 +1,20 @@
 import { describe, expect, it } from "vite-plus/test"
 
 import {
-  COUNTRY_OPTIONS,
   contactEmailError,
-  countryError,
-  currencyForCountry,
-  currencyName,
   hasSavedContact,
   prefilledShopName,
-  SETUP_COUNTRY_OPTIONS,
   shopNameError,
 } from "./onboarding-model"
 
 describe("onboarding shop name", () => {
-  it("uses the signup name only while the stored name is still the default", () => {
+  it("uses the signup name only while the stored name is the default and measures 1 to 120 UTF-8 bytes", () => {
     expect(prefilledShopName("Khanect shop", " Al Noor ")).toBe("Al Noor")
     expect(prefilledShopName("Khanect shop", "  ")).toBe("")
     expect(prefilledShopName("Khanect shop", null)).toBe("")
     expect(prefilledShopName("Khanect shop", "Khanect shop")).toBe("")
     expect(prefilledShopName("Already named", "Al Noor")).toBe("Already named")
-  })
-
-  it("picks the currency from the location and allows only Qatar today", () => {
-    expect(COUNTRY_OPTIONS[0]).toEqual({ value: "QA", label: "Qatar" })
-    expect(currencyForCountry("QA")).toBe("QAR")
-    expect(currencyForCountry("IN")).toBe("INR")
-    expect(currencyName("QAR")).toBe("Qatari Riyal (QAR)")
-    expect(countryError("QA")).toBeNull()
-    expect(countryError("IN")).toMatch(/only available to shops in Qatar/)
-  })
-
-  it("offers only Qatar during setup", () => {
-    expect(SETUP_COUNTRY_OPTIONS).toEqual([{ value: "QA", label: "Qatar" }])
-  })
-
-  it("measures 1 to 120 UTF-8 bytes after trim", () => {
+    // The name is 1 to 120 UTF-8 bytes after trim.
     expect(shopNameError("  ")).toBe("Shop name is required.")
     expect(shopNameError("a".repeat(120))).toBeNull()
     expect(shopNameError("a".repeat(121))).toBe(
@@ -46,15 +26,13 @@ describe("onboarding shop name", () => {
     )
   })
 
-  it("accepts a blank contact email and rejects a malformed one", () => {
+  it("accepts a blank contact email, rejects a malformed one and treats any saved contact as collected", () => {
     expect(contactEmailError("  ")).toBeNull()
     expect(contactEmailError("owner@shop.test")).toBeNull()
     expect(contactEmailError("not-an-email")).toBe(
       "Enter a valid email address or leave it blank."
     )
-  })
-
-  it("treats any saved contact as already collected", () => {
+    // Any saved contact counts as already collected.
     expect(
       hasSavedContact({
         business_address: null,

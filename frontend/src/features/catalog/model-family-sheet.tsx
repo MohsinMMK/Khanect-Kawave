@@ -1,22 +1,34 @@
-import { useBusinessAction } from "@/lib/use-business-action"
-import { RecordPanel } from "@/components/ui/record-panel"
-import { useEffect, useState } from "react"
+import { useState, type FormEvent } from "react"
+import {
+  Folder01Icon,
+  PackageAddIcon,
+  SmartPhone01Icon,
+  FingerPrintIcon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
-import { StepFlow, StepPanel } from "@/components/step-flow"
+import {
+  RecordFieldRow,
+  RecordFieldSection,
+  RecordSections,
+} from "@/components/record-profile"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
   Field,
   FieldDescription,
-  FieldGroup,
+  FieldError,
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { RecordPanel } from "@/components/ui/record-panel"
 import { BrandPicker } from "@/features/catalog/brand-picker"
 import {
   commitCatalogImport,
@@ -26,7 +38,9 @@ import {
   previewCatalogImport,
 } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
-import type { CatalogImportPreview, CatalogImportRow } from "@/lib/types"
+import type { CatalogImportIssue, CatalogImportRow } from "@/lib/types"
+import { useBusinessAction } from "@/lib/use-business-action"
+
 import { marketModelsForBrand } from "./market-models"
 
 type OptionDraft = {
@@ -38,6 +52,17 @@ type OptionDraft = {
   barcode: string
   price: string
 }
+
+/** How the model's items are counted, as one choice. */
+type Tracking = "imei" | "serial" | "quantity"
+
+const TRACKING_CHOICES: { value: Tracking; label: string }[] = [
+  { value: "imei", label: "Device with an IMEI" },
+  { value: "serial", label: "Device with a serial number" },
+  { value: "quantity", label: "Accessory counted by quantity" },
+]
+
+const MAX_OPTIONS = 30
 
 function newOption(): OptionDraft {
   return {
@@ -75,6 +100,25 @@ function suggestedSku(
     .slice(0, 100)
 }
 
+function repeated(values: string[]) {
+  const seen = new Set<string>()
+  const twice = new Set<string>()
+  for (const value of values) {
+    if (!value) continue
+    if (seen.has(value)) twice.add(value)
+    seen.add(value)
+  }
+  return twice
+}
+
+type OptionProblems = { name?: string; sku?: string; price?: string }
+
+/**
+ * Add model and items as one record sheet, like Add item: the brand and
+ * model, how its items are counted, then one line per real color or size.
+ * Save items checks every line with the catalog and saves them together;
+ * the catalog's problems show here, and nothing is saved until all pass.
+ */
 export function ModelFamilySheet({
   open,
   onOpenChange,
@@ -91,32 +135,33 @@ export function ModelFamilySheet({
   const categories = useQuery({
     queryKey: keys.catalogCategories,
     queryFn: fetchCatalogCategories,
+    enabled: open,
   })
-  const products = useQuery({ queryKey: keys.products, queryFn: fetchProducts })
+  const products = useQuery({
+    queryKey: keys.products,
+    queryFn: fetchProducts,
+    enabled: open,
+  })
   const variants = useQuery({
     queryKey: keys.variants,
     queryFn: () => fetchVariants(),
+    enabled: open,
   })
   const [brandId, setBrandId] = useState<string | null>(null)
   const [brandName, setBrandName] = useState("")
   const [modelName, setModelName] = useState("")
   const [categoryId, setCategoryId] = useState("")
-  const [trackingMode, setTrackingMode] = useState<"serialized" | "quantity">(
-    "serialized"
-  )
-  const [identifierKind, setIdentifierKind] = useState<"imei" | "serial">(
-    "imei"
-  )
+  const [tracking, setTracking] = useState<Tracking>("imei")
   const [options, setOptions] = useState<OptionDraft[]>([newOption()])
-  const [activeStep, setActiveStep] = useState(0)
-  const [preview, setPreview] = useState<CatalogImportPreview | null>(null)
-  const [previewing, setPreviewing] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
+  const [pending, setPending] = useState<"checking" | "saving" | null>(null)
+  const [issues, setIssues] = useState<CatalogImportIssue[]>([])
   const [error, setError] = useState<string | null>(null)
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     crypto.randomUUID()
   )
 
+  const model = modelName.trim()
   const businessModels = brandName.trim()
     ? (products.data ?? []).filter(
         (product) =>
@@ -128,80 +173,72 @@ export function ModelFamilySheet({
   const marketModels = marketModelsForBrand(brandName)
   const selectedReference = marketModels.find(
     (reference) =>
-      reference.name.toLocaleLowerCase() ===
-      modelName.trim().toLocaleLowerCase()
+      reference.name.toLocaleLowerCase() === model.toLocaleLowerCase()
   )
   const existingProduct = businessModels.find(
-    (product) =>
-      product.name.toLocaleLowerCase() === modelName.trim().toLocaleLowerCase()
+    (product) => product.name.toLocaleLowerCase() === model.toLocaleLowerCase()
   )
-  const existingProductId = existingProduct?.id
+  const savedItems = existingProduct
+    ? (variants.data ?? []).filter(
+        (variant) => variant.product_id === existingProduct.id
+      )
+    : []
   const categoryName =
     (categories.data ?? []).find((category) => category.id === categoryId)
       ?.name ?? ""
+  const serialized = tracking !== "quantity"
   const rows: CatalogImportRow[] = options.map((option, index) => ({
     row_number: index + 1,
-    product_name: modelName.trim(),
+    product_name: model,
     brand: brandName.trim(),
-    category: existingProductId ? "" : categoryName,
+    category: existingProduct ? "" : categoryName,
     sku: option.sku.trim(),
     barcode: option.barcode.trim(),
     variant_name: optionName(option),
-    tracking_mode: trackingMode,
+    tracking_mode: serialized ? "serialized" : "quantity",
     condition_default: "new",
-    required_identifier_kind:
-      trackingMode === "serialized" ? identifierKind : "",
+    required_identifier_kind: serialized ? tracking : "",
     trim: option.edition.trim(),
     base_selling_price: option.price.trim(),
     attributes: [],
   }))
-  const previewRowsJson = JSON.stringify(rows)
-  const duplicateNames =
-    new Set(rows.map((row) => row.variant_name.toLocaleLowerCase())).size !==
-    rows.length
-  const duplicateSkus =
-    new Set(rows.map((row) => row.sku.toLocaleLowerCase())).size !== rows.length
-  const barcodes = rows.filter((row) => row.barcode).map((row) => row.barcode)
-  const duplicateBarcodes = new Set(barcodes).size !== barcodes.length
-  const optionsReady =
-    rows.length > 0 &&
-    rows.every(
-      (row) =>
-        row.variant_name &&
-        row.sku &&
-        (!row.base_selling_price ||
-          /^\d+(?:\.\d{1,2})?$/.test(row.base_selling_price))
-    ) &&
-    !duplicateNames &&
-    !duplicateSkus &&
-    !duplicateBarcodes
 
-  useEffect(() => {
-    if (!open || activeStep !== 2 || !optionsReady || !brandId) return
-    let cancelled = false
-    queueMicrotask(() => {
-      if (cancelled) return
-      setPreviewing(true)
-      setError(null)
-      void previewCatalogImport(
-        JSON.parse(previewRowsJson) as CatalogImportRow[]
-      )
-        .then(
-          (result) => {
-            if (!cancelled) setPreview(result)
-          },
-          (cause: unknown) => {
-            if (!cancelled) setError(errorMessage(cause))
-          }
-        )
-        .finally(() => {
-          if (!cancelled) setPreviewing(false)
-        })
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [activeStep, brandId, open, optionsReady, previewRowsJson])
+  const repeatedNames = repeated(
+    rows.map((row) => row.variant_name.toLocaleLowerCase())
+  )
+  const repeatedSkus = repeated(rows.map((row) => row.sku.toLocaleLowerCase()))
+  const repeatedBarcodes = repeated(rows.map((row) => row.barcode))
+  const optionProblems = rows.map((row): OptionProblems => {
+    const problems: OptionProblems = {}
+    if (!row.variant_name)
+      problems.name = "Add an edition, memory or color to name it."
+    else if (repeatedNames.has(row.variant_name.toLocaleLowerCase()))
+      problems.name = "Another item has the same name."
+    if (!row.sku) problems.sku = "Enter an item code."
+    else if (repeatedSkus.has(row.sku.toLocaleLowerCase()))
+      problems.sku = "Each item needs its own code."
+    else if (row.barcode && repeatedBarcodes.has(row.barcode))
+      problems.sku = "Each item needs its own barcode."
+    if (
+      row.base_selling_price &&
+      !/^\d+(?:\.\d{1,2})?$/.test(row.base_selling_price)
+    )
+      problems.price = "Enter a QAR amount, like 1299.00."
+    return problems
+  })
+  const brandProblem = brandId ? null : "Choose a brand."
+  const modelProblem = model ? null : "Enter the model name."
+  const ready =
+    !brandProblem &&
+    !modelProblem &&
+    optionProblems.every((problems) => Object.keys(problems).length === 0)
+  const shown = (problem: string | null | undefined) =>
+    submitted ? (problem ?? null) : null
+
+  function edited() {
+    setIssues([])
+    setError(null)
+  }
 
   function updateOption(id: string, patch: Partial<OptionDraft>) {
     setOptions((current) =>
@@ -209,7 +246,7 @@ export function ModelFamilySheet({
         option.id === id ? { ...option, ...patch } : option
       )
     )
-    setPreview(null)
+    edited()
   }
 
   function reset() {
@@ -217,20 +254,31 @@ export function ModelFamilySheet({
     setBrandName("")
     setModelName("")
     setCategoryId("")
-    setTrackingMode("serialized")
-    setIdentifierKind("imei")
+    setTracking("imei")
     setOptions([newOption()])
-    setPreview(null)
+    setSubmitted(false)
+    setIssues([])
     setError(null)
-    setActiveStep(0)
     setIdempotencyKey(crypto.randomUUID())
   }
 
-  async function save() {
-    if (!preview || preview.error_count > 0 || saving) return
-    setSaving(true)
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSubmitted(true)
+    if (!ready || pending) return
     setError(null)
+    setIssues([])
+    setPending("checking")
+    let committing = false
     try {
+      // The catalog checks every line first; nothing saves unless all pass.
+      const preview = await previewCatalogImport(rows)
+      if (preview.error_count > 0) {
+        setIssues(preview.issues)
+        return
+      }
+      committing = true
+      setPending("saving")
       const result = await businessAction(() =>
         commitCatalogImport({
           idempotency_key: idempotencyKey,
@@ -239,493 +287,470 @@ export function ModelFamilySheet({
         })
       )
       toast.success(
-        `Saved ${result.variants_created} item${result.variants_created === 1 ? "" : "s"}`
+        result.variants_created === 1
+          ? "Item saved."
+          : `${result.variants_created} items saved.`
       )
       await onCommitted()
       reset()
       onOpenChange(false)
     } catch (cause) {
-      setError(
-        `${errorMessage(cause)} Check the items and preview again before trying again.`
-      )
-      setPreview(null)
-      setIdempotencyKey(crypto.randomUUID())
+      setError(errorMessage(cause))
+      if (committing) setIdempotencyKey(crypto.randomUUID())
     } finally {
-      setSaving(false)
+      setPending(null)
     }
   }
+
+  const trackingLabel =
+    TRACKING_CHOICES.find((choice) => choice.value === tracking)?.label ?? ""
 
   return (
     <FormSheet
       open={open}
-      stepFooter
       onOpenChange={(nextOpen) => {
         if (!nextOpen) reset()
         onOpenChange(nextOpen)
       }}
       title="Add model and items"
-      description="Brand → model → items (color, storage). Add only the ones you actually stock."
-      size="xl"
+      headerLayout="record"
+      titleLeading={
+        <Avatar>
+          <AvatarFallback>
+            <HugeiconsIcon icon={PackageAddIcon} aria-hidden="true" />
+          </AvatarFallback>
+        </Avatar>
+      }
+      size="profile"
+      contentSizing="fill"
+      mobileDrawerSize="tall"
+      mobileClosePlacement="header"
+      footerDensity="band"
       dirty={Boolean(
         brandId ||
-        modelName.trim() ||
+        model ||
         options.some(
           (option) => option.sku || option.configuration || option.color
         )
       )}
-      pending={saving}
-      footer={null}
-    >
-      <StepFlow
-        fill
-        pending={saving || previewing}
-        onStepChange={setActiveStep}
-        finalAction={
-          <Button
-            type="button"
-            disabled={
-              !preview || preview.error_count > 0 || previewing || saving
-            }
-            onClick={() => void save()}
-          >
-            {saving ? "Saving…" : "Save items"}
+      pending={pending !== null}
+      form={{ onSubmit: (event) => void submit(event), noValidate: true }}
+      footer={
+        <div className="flex w-full min-w-0 items-center justify-between gap-3">
+          <span className="min-w-0 truncate text-sm text-muted-foreground">
+            {options.length} {options.length === 1 ? "item" : "items"} ·{" "}
+            {trackingLabel} · No stock added
+          </span>
+          <Button type="submit" disabled={pending !== null}>
+            {pending === "checking"
+              ? "Checking…"
+              : pending === "saving"
+                ? "Saving…"
+                : "Save items"}
           </Button>
-        }
-        steps={[
-          {
-            title: "Brand and model",
-            description:
-              "Use a saved brand, then choose or type the exact model.",
-            valid: Boolean(brandId && modelName.trim()),
-            hint: "Choose a brand and enter a model.",
-          },
-          {
-            title: "Items",
-            description: "One row per real color, capacity or configuration.",
-            valid: optionsReady,
-            hint: "Give each item a name and a unique item code. Enter a valid QAR amount or leave price blank.",
-          },
-          {
-            title: "Review",
-            description:
-              "The catalog checks every item before saving them together.",
-          },
-        ]}
-      >
-        <StepPanel step={0}>
-          <FieldGroup>
-            <BrandPicker
-              id="family-brand"
-              brandId={brandId}
-              brandName={brandName}
-              canWrite={canWrite}
-              requiredBrand
-              onChange={(id, name) => {
-                setBrandId(id)
-                setBrandName(name)
-                setModelName("")
-                setPreview(null)
+        </div>
+      }
+    >
+      <RecordSections>
+        <RecordFieldSection title="Model">
+          <BrandPicker
+            id="family-brand"
+            layout="row"
+            brandId={brandId}
+            brandName={brandName}
+            canWrite={canWrite}
+            requiredBrand
+            error={shown(brandProblem) ?? undefined}
+            onChange={(id, name) => {
+              setBrandId(id)
+              setBrandName(name)
+              setModelName("")
+              edited()
+            }}
+          />
+          <RecordFieldRow
+            icon={SmartPhone01Icon}
+            label="Model"
+            htmlFor="family-model"
+            invalid={Boolean(shown(modelProblem))}
+          >
+            <Input
+              id="family-model"
+              value={modelName}
+              maxLength={200}
+              autoComplete="off"
+              placeholder="iPhone 16 or USB-C cable"
+              aria-invalid={shown(modelProblem) ? true : undefined}
+              aria-describedby={
+                shown(modelProblem) ? "family-model-error" : undefined
+              }
+              disabled={pending !== null}
+              onChange={(event) => {
+                setModelName(event.target.value)
+                edited()
               }}
             />
-            <Field>
-              <FieldLabel htmlFor="family-model">
-                Model or accessory name
-              </FieldLabel>
-              <Input
-                id="family-model"
-                value={modelName}
-                maxLength={200}
-                placeholder="e.g. iPhone 16 or USB-C cable"
-                onChange={(event) => {
-                  setModelName(event.target.value)
-                  setPreview(null)
-                }}
-              />
+            {shown(modelProblem) ? (
+              <FieldError id="family-model-error">{modelProblem}</FieldError>
+            ) : existingProduct ? (
               <FieldDescription>
-                Edition, memory and color belong to the item when they vary.
+                {savedItems.length
+                  ? `Adds to ${existingProduct.name}. Saved items: ${savedItems
+                      .map((variant) => variant.name)
+                      .join(", ")}.`
+                  : `Adds to ${existingProduct.name}.`}
               </FieldDescription>
-            </Field>
-            {businessModels.length > 0 ? (
-              <div className="flex flex-col gap-2">
-                <p className="text-sm font-medium">Already in this shop</p>
-                <div className="flex flex-wrap gap-2">
-                  {businessModels.map((product) => (
-                    <Button
-                      key={product.id}
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setModelName(product.name)}
-                    >
-                      {product.name}
-                    </Button>
-                  ))}
-                </div>
-              </div>
             ) : null}
-            {existingProduct ? (
-              <div className="text-xs text-muted-foreground">
-                {(variants.data ?? []).filter(
-                  (variant) => variant.product_id === existingProduct.id
-                ).length > 0
-                  ? `Saved items: ${(variants.data ?? [])
-                      .filter(
-                        (variant) => variant.product_id === existingProduct.id
-                      )
-                      .map((variant) => `${variant.name} (${variant.sku})`)
-                      .join(", ")}`
-                  : "No items added for this model yet."}
-              </div>
-            ) : null}
-            {marketModels.length > 0 ? (
-              <div className="flex flex-col gap-2">
-                <p className="text-sm font-medium">Manufacturer examples</p>
-                <div className="flex flex-wrap gap-2">
-                  {marketModels.map((reference) => (
-                    <Button
-                      key={reference.name}
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setModelName(reference.name)
-                        setTrackingMode("serialized")
-                        setIdentifierKind(reference.identifierKind)
-                      }}
-                    >
-                      {reference.name}
-                    </Button>
-                  ))}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Reference only. Confirm regional availability and the exact
-                  box before adding an option.
-                </p>
-              </div>
-            ) : null}
+            <ModelSuggestions
+              label="Already in this shop"
+              names={businessModels.map((product) => product.name)}
+              onPick={(name) => {
+                setModelName(name)
+                edited()
+              }}
+            />
+            <ModelSuggestions
+              label="Manufacturer models"
+              names={marketModels.map((reference) => reference.name)}
+              onPick={(name) => {
+                const reference = marketModels.find(
+                  (entry) => entry.name === name
+                )
+                setModelName(name)
+                if (reference) setTracking(reference.identifierKind)
+                edited()
+              }}
+            />
             {selectedReference ? (
-              <a
-                className="self-start text-sm text-primary underline underline-offset-2"
-                href={selectedReference.sourceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+              <Button
+                variant="link"
+                size="text-link"
+                className="self-start"
+                render={
+                  <a
+                    href={selectedReference.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  />
+                }
+                nativeButton={false}
               >
                 View {selectedReference.brand} specifications
-              </a>
-            ) : null}
-            {!existingProduct ? (
-              <Field>
-                <FieldLabel htmlFor="family-category">
-                  Category (optional)
-                </FieldLabel>
-                <AppSelect
-                  id="family-category"
-                  value={categoryId}
-                  onChange={setCategoryId}
-                  placeholder="Choose category"
-                  options={(categories.data ?? [])
-                    .filter((category) => category.is_active)
-                    .map((category) => ({
-                      value: category.id,
-                      label: category.name,
-                    }))}
-                />
-              </Field>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Adding items to the existing {existingProduct.name} model.
-              </p>
-            )}
-          </FieldGroup>
-        </StepPanel>
-        <StepPanel step={1}>
-          <FieldGroup>
-            <Field>
-              <FieldLabel>Tracking</FieldLabel>
-              <RadioGroup
-                value={trackingMode}
-                onValueChange={(value) => {
-                  if (value === "serialized" || value === "quantity")
-                    setTrackingMode(value)
-                }}
-              >
-                <Field orientation="horizontal">
-                  <RadioGroupItem value="serialized" id="family-serialized" />
-                  <FieldLabel htmlFor="family-serialized">
-                    Device · IMEI or serial
-                  </FieldLabel>
-                </Field>
-                <Field orientation="horizontal">
-                  <RadioGroupItem value="quantity" id="family-quantity" />
-                  <FieldLabel htmlFor="family-quantity">
-                    Accessory · quantity
-                  </FieldLabel>
-                </Field>
-              </RadioGroup>
-            </Field>
-            {trackingMode === "serialized" ? (
-              <Field>
-                <FieldLabel htmlFor="family-identifier">
-                  Recorded when you receive the device
-                </FieldLabel>
-                <AppSelect
-                  id="family-identifier"
-                  value={identifierKind}
-                  placeholder="IMEI or serial number"
-                  onChange={(value) => {
-                    if (value === "imei" || value === "serial")
-                      setIdentifierKind(value)
-                  }}
-                  options={[
-                    { value: "imei", label: "IMEI" },
-                    { value: "serial", label: "Serial number" },
-                  ]}
-                />
-              </Field>
-            ) : null}
-            {selectedReference ? (
-              <p className="text-xs text-muted-foreground">
-                {selectedReference.brand} lists{" "}
-                {selectedReference.configurations.join(", ")} and{" "}
-                {selectedReference.colors.join(", ")}. These are separate
-                choices, not guaranteed combinations.
-              </p>
-            ) : null}
-            <div className="flex flex-col gap-3">
-              {options.map((option, index) => (
-                <RecordPanel
-                  key={option.id}
-                  padding="sm"
-                  className="flex flex-col"
-                  spacing="compact"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-medium">Item {index + 1}</p>
-                    {options.length > 1 ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setOptions((current) =>
-                            current.filter((entry) => entry.id !== option.id)
-                          )
-                          setPreview(null)
-                        }}
-                      >
-                        Remove
-                      </Button>
-                    ) : null}
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <Field>
-                      <FieldLabel htmlFor={`${option.id}-edition`}>
-                        Edition (optional)
-                      </FieldLabel>
-                      <Input
-                        id={`${option.id}-edition`}
-                        value={option.edition}
-                        placeholder="Pro, Ultra…"
-                        onChange={(event) =>
-                          updateOption(option.id, {
-                            edition: event.target.value,
-                          })
-                        }
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor={`${option.id}-configuration`}>
-                        Memory / size
-                      </FieldLabel>
-                      <Input
-                        id={`${option.id}-configuration`}
-                        value={option.configuration}
-                        list={
-                          selectedReference
-                            ? `${option.id}-configurations`
-                            : undefined
-                        }
-                        placeholder="256 GB or 12 GB / 256 GB"
-                        onChange={(event) =>
-                          updateOption(option.id, {
-                            configuration: event.target.value,
-                          })
-                        }
-                      />
-                      {selectedReference ? (
-                        <datalist id={`${option.id}-configurations`}>
-                          {selectedReference.configurations.map((value) => (
-                            <option key={value} value={value} />
-                          ))}
-                        </datalist>
-                      ) : null}
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor={`${option.id}-color`}>
-                        Color / finish
-                      </FieldLabel>
-                      <Input
-                        id={`${option.id}-color`}
-                        value={option.color}
-                        list={
-                          selectedReference ? `${option.id}-colors` : undefined
-                        }
-                        placeholder="Black"
-                        onChange={(event) =>
-                          updateOption(option.id, { color: event.target.value })
-                        }
-                      />
-                      {selectedReference ? (
-                        <datalist id={`${option.id}-colors`}>
-                          {selectedReference.colors.map((value) => (
-                            <option key={value} value={value} />
-                          ))}
-                        </datalist>
-                      ) : null}
-                    </Field>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <Field>
-                      <FieldLabel htmlFor={`${option.id}-sku`}>
-                        Item code
-                      </FieldLabel>
-                      <div className="flex gap-1">
-                        <Input
-                          id={`${option.id}-sku`}
-                          value={option.sku}
-                          placeholder="Unique item code"
-                          onChange={(event) =>
-                            updateOption(option.id, { sku: event.target.value })
-                          }
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={!modelName.trim() || !optionName(option)}
-                          onClick={() =>
-                            updateOption(option.id, {
-                              sku: suggestedSku(brandName, modelName, option),
-                            })
-                          }
-                        >
-                          Suggest
-                        </Button>
-                      </div>
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor={`${option.id}-barcode`}>
-                        Barcode (optional)
-                      </FieldLabel>
-                      <Input
-                        id={`${option.id}-barcode`}
-                        value={option.barcode}
-                        placeholder="Scan or type"
-                        onChange={(event) =>
-                          updateOption(option.id, {
-                            barcode: event.target.value,
-                          })
-                        }
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor={`${option.id}-price`}>
-                        Base price · QAR (optional)
-                      </FieldLabel>
-                      <Input
-                        id={`${option.id}-price`}
-                        value={option.price}
-                        inputMode="decimal"
-                        placeholder="Set later"
-                        onChange={(event) =>
-                          updateOption(option.id, { price: event.target.value })
-                        }
-                      />
-                    </Field>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {optionName(option) ||
-                      "Add an edition, capacity or color to name this option."}
-                  </p>
-                </RecordPanel>
-              ))}
-            </div>
-            {options.length < 30 ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="self-start"
-                onClick={() => {
-                  setOptions((current) => [...current, newOption()])
-                  setPreview(null)
-                }}
-              >
-                Add another item
               </Button>
             ) : null}
-            <p className="text-xs text-muted-foreground">
-              Catalog setup does not receive stock. Record IMEI or serial
-              numbers when receiving devices in Purchases.
-            </p>
-          </FieldGroup>
-        </StepPanel>
-        <StepPanel step={2}>
-          <FieldGroup>
-            <RecordPanel padding="sm">
-              <p className="font-medium">
-                {brandName} › {modelName}
-              </p>
-              <p className="text-muted-foreground">
-                {rows.length} item{rows.length === 1 ? "" : "s"} ·{" "}
-                {trackingMode === "serialized"
-                  ? identifierKind === "imei"
-                    ? "Devices with an IMEI"
-                    : "Devices with a serial number"
-                  : "Accessories counted by quantity"}
-              </p>
-            </RecordPanel>
-            {rows.map((row) => (
-              <div
-                key={row.row_number}
-                className="flex flex-wrap justify-between gap-2 border-b pb-2 text-sm"
-              >
-                <span>{row.variant_name}</span>
-                <span className="text-muted-foreground">
-                  {row.sku}
-                  {row.base_selling_price
-                    ? ` · QAR ${row.base_selling_price}`
-                    : " · price later"}
-                </span>
-              </div>
+          </RecordFieldRow>
+          {existingProduct ? null : (
+            <RecordFieldRow
+              icon={Folder01Icon}
+              label="Category"
+              htmlFor="family-category"
+            >
+              <AppSelect
+                id="family-category"
+                value={categoryId}
+                onChange={setCategoryId}
+                placeholder="No category"
+                clearLabel="No category"
+                options={(categories.data ?? [])
+                  .filter((category) => category.is_active)
+                  .map((category) => ({
+                    value: category.id,
+                    label: category.name,
+                  }))}
+              />
+            </RecordFieldRow>
+          )}
+          <RecordFieldRow
+            icon={FingerPrintIcon}
+            label="Counted as"
+            htmlFor="family-tracking"
+          >
+            <NativeSelect
+              id="family-tracking"
+              className="w-full"
+              value={tracking}
+              disabled={pending !== null}
+              onChange={(event) => {
+                const choice = TRACKING_CHOICES.find(
+                  (entry) => entry.value === event.target.value
+                )
+                if (choice) setTracking(choice.value)
+                edited()
+              }}
+            >
+              {TRACKING_CHOICES.map((choice) => (
+                <NativeSelectOption key={choice.value} value={choice.value}>
+                  {choice.label}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </RecordFieldRow>
+        </RecordFieldSection>
+        <RecordFieldSection title="Items">
+          <div className="flex flex-col gap-3">
+            {options.map((option, index) => (
+              <OptionLine
+                key={option.id}
+                index={index}
+                option={option}
+                problems={submitted ? optionProblems[index] : {}}
+                configurations={selectedReference?.configurations}
+                colors={selectedReference?.colors}
+                disabled={pending !== null}
+                canSuggest={Boolean(model && optionName(option))}
+                onChange={(patch) => updateOption(option.id, patch)}
+                onSuggest={() =>
+                  updateOption(option.id, {
+                    sku: suggestedSku(brandName, modelName, option),
+                  })
+                }
+                onRemove={
+                  options.length > 1
+                    ? () => {
+                        setOptions((current) =>
+                          current.filter((entry) => entry.id !== option.id)
+                        )
+                        edited()
+                      }
+                    : undefined
+                }
+              />
             ))}
-            {previewing ? (
-              <p role="status" className="text-sm">
-                Checking catalog…
-              </p>
-            ) : null}
-            {preview && preview.error_count === 0 ? (
-              <p role="status" className="text-sm text-foreground">
-                Ready to save {preview.variant_create_count} item
-                {preview.variant_create_count === 1 ? "" : "s"} together.
-              </p>
-            ) : null}
-            {preview?.issues.map((issue) => (
-              <p
-                key={`${issue.row_number}-${issue.field}`}
-                role="alert"
-                className="text-sm text-destructive"
-              >
-                Item {issue.row_number}: {issue.message}
-              </p>
-            ))}
-            {error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-          </FieldGroup>
-        </StepPanel>
-      </StepFlow>
+          </div>
+          {options.length < MAX_OPTIONS ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="self-start"
+              disabled={pending !== null}
+              onClick={() => {
+                setOptions((current) => [...current, newOption()])
+                edited()
+              }}
+            >
+              Add another item
+            </Button>
+          ) : null}
+        </RecordFieldSection>
+        {issues.length || error ? (
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>
+              {issues.length ? (
+                <ul className="flex flex-col gap-1">
+                  {issues.map((issue) => (
+                    <li key={`${issue.row_number}-${issue.field}`}>
+                      Item {issue.row_number}: {issue.message}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                error
+              )}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+      </RecordSections>
     </FormSheet>
+  )
+}
+
+/** Model names to pick with one tap: the shop's own, then the maker's. */
+function ModelSuggestions({
+  label,
+  names,
+  onPick,
+}: {
+  label: string
+  names: string[]
+  onPick: (name: string) => void
+}) {
+  if (!names.length) return null
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex flex-wrap items-center gap-1"
+    >
+      <span className="text-xs text-muted-foreground">{label}</span>
+      {names.map((name) => (
+        <Button
+          key={name}
+          type="button"
+          size="xs"
+          variant="outline"
+          onClick={() => onPick(name)}
+        >
+          {name}
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+/** One item line: what makes it different, its code, barcode and price. */
+function OptionLine({
+  index,
+  option,
+  problems,
+  configurations,
+  colors,
+  disabled,
+  canSuggest,
+  onChange,
+  onSuggest,
+  onRemove,
+}: {
+  index: number
+  option: OptionDraft
+  problems: OptionProblems
+  configurations?: readonly string[]
+  colors?: readonly string[]
+  disabled: boolean
+  canSuggest: boolean
+  onChange: (patch: Partial<OptionDraft>) => void
+  onSuggest: () => void
+  onRemove?: () => void
+}) {
+  const id = option.id
+  return (
+    <RecordPanel
+      padding="sm"
+      spacing="compact"
+      className="flex flex-col"
+      role="group"
+      aria-label={`Item ${index + 1}`}
+    >
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <p className="min-w-0 truncate text-sm">
+          <span className="font-medium">Item {index + 1}</span>
+          {optionName(option) ? (
+            <span className="text-muted-foreground">
+              {" "}
+              · {optionName(option)}
+            </span>
+          ) : null}
+        </p>
+        {onRemove ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={disabled}
+            aria-label={`Remove item ${index + 1}`}
+            onClick={onRemove}
+          >
+            Remove
+          </Button>
+        ) : null}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field>
+          <FieldLabel htmlFor={`${id}-edition`}>Edition</FieldLabel>
+          <Input
+            id={`${id}-edition`}
+            value={option.edition}
+            placeholder="Pro, Ultra…"
+            disabled={disabled}
+            onChange={(event) => onChange({ edition: event.target.value })}
+          />
+        </Field>
+        <Field data-invalid={problems.name ? true : undefined}>
+          <FieldLabel htmlFor={`${id}-configuration`}>Memory / size</FieldLabel>
+          <Input
+            id={`${id}-configuration`}
+            value={option.configuration}
+            list={configurations ? `${id}-configurations` : undefined}
+            placeholder="256 GB"
+            disabled={disabled}
+            aria-invalid={problems.name ? true : undefined}
+            onChange={(event) =>
+              onChange({ configuration: event.target.value })
+            }
+          />
+          {configurations ? (
+            <datalist id={`${id}-configurations`}>
+              {configurations.map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
+          ) : null}
+        </Field>
+        <Field data-invalid={problems.name ? true : undefined}>
+          <FieldLabel htmlFor={`${id}-color`}>Color / finish</FieldLabel>
+          <Input
+            id={`${id}-color`}
+            value={option.color}
+            list={colors ? `${id}-colors` : undefined}
+            placeholder="Black"
+            disabled={disabled}
+            aria-invalid={problems.name ? true : undefined}
+            onChange={(event) => onChange({ color: event.target.value })}
+          />
+          {colors ? (
+            <datalist id={`${id}-colors`}>
+              {colors.map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
+          ) : null}
+        </Field>
+      </div>
+      {problems.name ? <FieldError>{problems.name}</FieldError> : null}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field data-invalid={problems.sku ? true : undefined}>
+          <FieldLabel htmlFor={`${id}-sku`}>Item code</FieldLabel>
+          <div className="flex gap-1">
+            <Input
+              id={`${id}-sku`}
+              value={option.sku}
+              placeholder="Unique code"
+              disabled={disabled}
+              aria-invalid={problems.sku ? true : undefined}
+              aria-describedby={problems.sku ? `${id}-sku-error` : undefined}
+              onChange={(event) => onChange({ sku: event.target.value })}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={disabled || !canSuggest}
+              onClick={onSuggest}
+            >
+              Suggest
+            </Button>
+          </div>
+          {problems.sku ? (
+            <FieldError id={`${id}-sku-error`}>{problems.sku}</FieldError>
+          ) : null}
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${id}-barcode`}>Barcode</FieldLabel>
+          <Input
+            id={`${id}-barcode`}
+            value={option.barcode}
+            placeholder="Scan or type"
+            disabled={disabled}
+            onChange={(event) => onChange({ barcode: event.target.value })}
+          />
+        </Field>
+        <Field data-invalid={problems.price ? true : undefined}>
+          <FieldLabel htmlFor={`${id}-price`}>Price · QAR</FieldLabel>
+          <Input
+            id={`${id}-price`}
+            value={option.price}
+            inputMode="decimal"
+            placeholder="Set later"
+            disabled={disabled}
+            aria-invalid={problems.price ? true : undefined}
+            aria-describedby={problems.price ? `${id}-price-error` : undefined}
+            onChange={(event) => onChange({ price: event.target.value })}
+          />
+          {problems.price ? (
+            <FieldError id={`${id}-price-error`}>{problems.price}</FieldError>
+          ) : null}
+        </Field>
+      </div>
+    </RecordPanel>
   )
 }

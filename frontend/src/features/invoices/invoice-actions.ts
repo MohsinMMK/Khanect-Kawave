@@ -8,7 +8,6 @@ import {
   invoiceHasDuplicableLines,
 } from "./invoice-duplicate"
 import {
-  recordPaymentLinkElement,
   startReturnLinkElement,
   viewCustomerLinkElement,
 } from "./invoice-link-elements"
@@ -20,6 +19,13 @@ export type InvoiceFulfillmentState =
   | { state: "ready"; workspace: FulfillmentWorkspace }
 
 export type InvoiceActionHandlers = {
+  /** Opens Take payment over the invoice with the amount owed filled in. */
+  takePayment: () => void
+  /**
+   * Opens the return sheet in place; without it, Start return links to the
+   * invoices page with the sheet open.
+   */
+  startReturn?: () => void
   startReplacementSale: () => void
   addFulfillmentRecord: () => void
   issueAllowanceCredit: () => void
@@ -207,6 +213,27 @@ export function reminderReason(
   }
 }
 
+/** Why Take payment over the invoice cannot open now, or null when it can. */
+function owedReason(
+  context: Pick<InvoiceActionContext, "reversed" | "paymentState">
+): string | null {
+  if (context.reversed) return "Cancelled invoices take no payments"
+  switch (context.paymentState) {
+    case "unpaid":
+    case "partially_paid":
+    case "overdue":
+      return null
+    case "pending":
+      return "Checking the current balance…"
+    case "paid":
+      return "Nothing is still owed on this invoice"
+    case "not_applicable":
+      return "No balance to pay on this invoice"
+    default:
+      return "Current balance unavailable — reload to check"
+  }
+}
+
 /** Why a public link cannot be created for this invoice, or null when it can. */
 export function shareLinkReason(
   document: Pick<DocumentView, "status" | "render_document">,
@@ -258,9 +285,9 @@ export function invoiceActions(
       : "Only owner or accountant can give credit notes"
   const paymentReason = !allows(context, "customer_payment_record")
     ? "You do not have permission to record customer payments"
-    : partyId
-      ? null
-      : NO_CUSTOMER_ACCOUNT
+    : !partyId
+      ? NO_CUSTOMER_ACCOUNT
+      : owedReason(context)
   const emailReason = !allows(context, "delivery_request")
     ? "You do not have permission to email documents"
     : !document.render_document || !document.render_document_sha256
@@ -276,10 +303,7 @@ export function invoiceActions(
         {
           id: "record-payment",
           label: "Take payment",
-          link:
-            partyId && paymentReason === null
-              ? recordPaymentLinkElement(partyId)
-              : undefined,
+          onSelect: handlers.takePayment,
           disabledReason: reason(paymentReason),
         },
       ],
@@ -290,7 +314,11 @@ export function invoiceActions(
         {
           id: "start-return",
           label: "Start return",
-          link: returnReason ? undefined : startReturnLinkElement(document.id),
+          onSelect: handlers.startReturn,
+          link:
+            returnReason || handlers.startReturn
+              ? undefined
+              : startReturnLinkElement(document.id),
           disabledReason: reason(returnReason),
         },
         {

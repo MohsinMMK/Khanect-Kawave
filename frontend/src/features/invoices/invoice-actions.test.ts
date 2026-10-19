@@ -10,7 +10,7 @@ import {
   reverseInvoiceReason,
   type InvoiceActionContext,
 } from "./invoice-actions"
-import { recordPaymentLink, startReturnLink } from "./invoice-links"
+import { startReturnLink } from "./invoice-links"
 
 function snapshot(): RenderDocument {
   return {
@@ -165,6 +165,8 @@ function context(
     allowanceCredits: "ready",
     paymentState: "unpaid",
     handlers: {
+      takePayment: vi.fn(),
+      startReturn: vi.fn(),
       startReplacementSale: vi.fn(),
       addFulfillmentRecord: vi.fn(),
       issueAllowanceCredit: vi.fn(),
@@ -191,7 +193,7 @@ function byId(
 }
 
 describe("invoiceActions", () => {
-  it("lists every invoice action, enabled for an owner on a posted customer invoice", () => {
+  it("lists every invoice action, enabled for an owner, with walk-in reasons", () => {
     const ctx = context()
     const groups = invoiceActions(sale(), ctx)
     const actions = groups.flatMap((group) => group.actions)
@@ -217,55 +219,48 @@ describe("invoiceActions", () => {
         variant: "destructive",
       }),
     ])
-  })
 
-  it("routes link actions through the invoice link helpers", () => {
-    const actions = byId(sale(), context())
-    expect(actions["start-return"].link?.props).toMatchObject(
-      startReturnLink("sale-1")
+    const walkIn = sale({ party_id: null })
+    walkIn.render_document!.party_id = null
+    const walkInActions = byId(walkIn, context())
+    expect(walkInActions["record-payment"].disabledReason).toBe(
+      "No customer account on this invoice"
     )
-    expect(actions["record-payment"].link?.props).toMatchObject(
-      recordPaymentLink("customer-1")
-    )
-    expect(actions["view-customer"].link?.props).toMatchObject({
-      to: "/parties/$partyId",
-      params: { partyId: "customer-1" },
-    })
-  })
-
-  it("wires handler actions to the page callbacks", () => {
-    const ctx = context()
-    const actions = byId(sale(), ctx)
-    actions["start-replacement-sale"].onSelect?.()
-    actions["add-fulfillment"].onSelect?.()
-    actions["issue-allowance"].onSelect?.()
-    actions["email-invoice"].onSelect?.()
-    actions["send-reminder"].onSelect?.()
-    actions["share-link"].onSelect?.()
-    actions["duplicate-invoice"].onSelect?.()
-    actions["copy-document-id"].onSelect?.()
-    actions["reverse-invoice"].onSelect?.()
-    for (const handler of Object.values(ctx.handlers))
-      expect(handler).toHaveBeenCalledOnce()
-  })
-
-  it("keeps walk-in customer actions visible with their reason", () => {
-    const doc = sale({ party_id: null })
-    doc.render_document!.party_id = null
-    const actions = byId(doc, context())
-    expect(actions["record-payment"]).toMatchObject({
-      disabledReason: "No customer account on this invoice",
-      link: undefined,
-    })
-    expect(actions["view-customer"].disabledReason).toBe(
+    expect(walkInActions["view-customer"].disabledReason).toBe(
       "Walk-in sale has no customer profile"
     )
-    expect(actions["issue-allowance"].disabledReason).toBe(
+    expect(walkInActions["issue-allowance"].disabledReason).toBe(
       "No customer account on this invoice"
     )
   })
 
-  it("blocks return, fulfillment, allowance and reversal on a reversed invoice", () => {
+  it("wires handler actions to the page and links the rest", () => {
+    const ctx = context()
+    const actions = byId(sale(), ctx)
+    for (const action of Object.values(actions)) action.onSelect?.()
+    for (const handler of Object.values(ctx.handlers))
+      expect(handler).toHaveBeenCalledOnce()
+    expect(actions["start-return"].link).toBeUndefined()
+    expect(actions["view-customer"].link?.props).toMatchObject({
+      to: "/customers",
+      search: { customer: "customer-1" },
+    })
+    // Without an in-place sheet, Start return opens it on the invoices page.
+    const linked = byId(
+      sale(),
+      context({ handlers: { ...ctx.handlers, startReturn: undefined } })
+    )
+    expect(linked["start-return"].link?.props).toMatchObject(
+      startReturnLink("sale-1")
+    )
+  })
+
+  it("blocks payment, return, fulfillment, allowance and reversal on a reversed invoice", () => {
+    expect(invoiceIsReversed({ status: "posted" })).toBe(false)
+    expect(invoiceIsReversed({ status: "reversed" })).toBe(true)
+    expect(
+      invoiceIsReversed({ status: "posted" }, { sale_status: "reversed" })
+    ).toBe(true)
     const actions = byId(
       sale(),
       context({
@@ -275,6 +270,9 @@ describe("invoiceActions", () => {
           workspace: workspace({ sale_status: "reversed" }),
         },
       })
+    )
+    expect(actions["record-payment"].disabledReason).toBe(
+      "Cancelled invoices take no payments"
     )
     expect(actions["start-return"]).toMatchObject({
       disabledReason: "Cancelled invoices cannot be returned",
@@ -291,42 +289,46 @@ describe("invoiceActions", () => {
     )
   })
 
-  it("explains cashier limits for allowance, email and reversal", () => {
-    const actions = byId(
+  it("explains credit note limits by role, capability and list state", () => {
+    const cashier = byId(
       sale(),
       context({
         role: "cashier",
         capabilities: roleCapabilities("cashier", { delivery_request: false }),
       })
     )
-    expect(actions["issue-allowance"].disabledReason).toBe(
+    expect(cashier["issue-allowance"].disabledReason).toBe(
       "Only owner or accountant can give credit notes"
     )
-    expect(actions["email-invoice"].disabledReason).toBe(
+    expect(cashier["email-invoice"].disabledReason).toBe(
       "You do not have permission to email documents"
     )
-    expect(actions["reverse-invoice"].disabledReason).toBe(
+    expect(cashier["reverse-invoice"].disabledReason).toBe(
       "Only owner or accountant can cancel an invoice"
     )
     // Payment, return and replacement remain available to cashiers.
-    expect(actions["record-payment"].disabledReason).toBeUndefined()
-    expect(actions["start-return"].disabledReason).toBeUndefined()
-    expect(actions["start-replacement-sale"].disabledReason).toBeUndefined()
-  })
-
-  it("explains a books role without correction capability", () => {
-    const actions = byId(
-      sale(),
-      context({
-        role: "accountant",
-        capabilities: roleCapabilities("accountant", {
-          correction_issue: false,
-        }),
-      })
-    )
-    expect(actions["issue-allowance"].disabledReason).toBe(
-      "You do not have permission to give credit notes"
-    )
+    expect(cashier["record-payment"].disabledReason).toBeUndefined()
+    expect(cashier["start-return"].disabledReason).toBeUndefined()
+    expect(cashier["start-replacement-sale"].disabledReason).toBeUndefined()
+    expect(
+      byId(
+        sale(),
+        context({
+          role: "accountant",
+          capabilities: roleCapabilities("accountant", {
+            correction_issue: false,
+          }),
+        })
+      )["issue-allowance"].disabledReason
+    ).toBe("You do not have permission to give credit notes")
+    expect(
+      byId(sale(), context({ allowanceCredits: "pending" }))["issue-allowance"]
+        .disabledReason
+    ).toBe("Loading credit notes…")
+    expect(
+      byId(sale(), context({ allowanceCredits: "error" }))["issue-allowance"]
+        .disabledReason
+    ).toBe("Credit notes unavailable")
   })
 
   it("follows per-person permissions for returns, payments and cancelling", () => {
@@ -345,62 +347,47 @@ describe("invoiceActions", () => {
       link: undefined,
       disabledReason: "You do not have permission to take returns",
     })
-    expect(restricted["record-payment"]).toMatchObject({
-      link: undefined,
-      disabledReason: "You do not have permission to record customer payments",
-    })
+    expect(restricted["record-payment"].disabledReason).toBe(
+      "You do not have permission to record customer payments"
+    )
     expect(restricted["reverse-invoice"].disabledReason).toBe(
       "You do not have permission to cancel invoices"
     )
-    // A cashier with the role defaults keeps returns and payments.
-    const cashier = byId(
-      sale(),
-      context({ role: "cashier", capabilities: roleCapabilities("cashier") })
-    )
-    expect(cashier["start-return"].disabledReason).toBeUndefined()
-    expect(cashier["record-payment"].disabledReason).toBeUndefined()
   })
 
-  it("waits for the allowance credit list before a new proposal", () => {
-    expect(
-      byId(sale(), context({ allowanceCredits: "pending" }))["issue-allowance"]
-        .disabledReason
-    ).toBe("Loading credit notes…")
-    expect(
-      byId(sale(), context({ allowanceCredits: "error" }))["issue-allowance"]
-        .disabledReason
-    ).toBe("Credit notes unavailable")
-  })
-
-  it("offers a reminder only while the invoice has an open balance", () => {
-    for (const state of ["unpaid", "partially_paid", "overdue"] as const)
-      expect(
-        byId(sale(), context({ paymentState: state }))["send-reminder"]
-          .disabledReason
-      ).toBeUndefined()
+  it("offers payment and a reminder only while a balance is open, and a share link while posted", () => {
+    for (const state of ["unpaid", "partially_paid", "overdue"] as const) {
+      const actions = byId(sale(), context({ paymentState: state }))
+      expect(actions["send-reminder"].disabledReason).toBeUndefined()
+      expect(actions["record-payment"].disabledReason).toBeUndefined()
+    }
     const reasons = (paymentState: InvoiceActionContext["paymentState"]) =>
       byId(sale(), context({ paymentState }))["send-reminder"].disabledReason
     expect(reasons("paid")).toBe("Nothing is still owed on this invoice")
     expect(reasons("pending")).toBe("Checking the current balance…")
     expect(reasons(null)).toBe("Current balance unavailable — reload to check")
     expect(
+      byId(sale(), context({ paymentState: "paid" }))["record-payment"]
+        .disabledReason
+    ).toBe("Nothing is still owed on this invoice")
+    expect(
       byId(sale(), context({ reversed: true }))["send-reminder"].disabledReason
     ).toBe("Cancelled invoices take no reminders")
-    expect(
-      byId(
-        sale(),
-        context({
-          role: "accountant",
-          capabilities: roleCapabilities("accountant", {
-            delivery_request: false,
-          }),
-        })
-      )["send-reminder"].disabledReason
-    ).toBe("You do not have permission to send reminders")
-  })
-
-  it("offers a share link for posted, unreversed invoices to roles that can send", () => {
-    expect(byId(sale(), context())["share-link"].disabledReason).toBeUndefined()
+    const noDelivery = byId(
+      sale(),
+      context({
+        role: "accountant",
+        capabilities: roleCapabilities("accountant", {
+          delivery_request: false,
+        }),
+      })
+    )
+    expect(noDelivery["send-reminder"].disabledReason).toBe(
+      "You do not have permission to send reminders"
+    )
+    expect(noDelivery["share-link"].disabledReason).toBe(
+      "You do not have permission to share invoice links"
+    )
     // A paid invoice can still be shared.
     expect(
       byId(sale(), context({ paymentState: "paid" }))["share-link"]
@@ -410,31 +397,17 @@ describe("invoiceActions", () => {
       byId(sale(), context({ reversed: true }))["share-link"].disabledReason
     ).toBe("Cancelled invoices cannot be shared")
     expect(
-      byId(
-        sale(),
-        context({
-          role: "cashier",
-          capabilities: roleCapabilities("cashier", {
-            delivery_request: false,
-          }),
-        })
-      )["share-link"].disabledReason
-    ).toBe("You do not have permission to share invoice links")
-    expect(
       byId(sale({ render_document: undefined }), context())["share-link"]
         .disabledReason
     ).toBe("This invoice could not be loaded. Reload, then share again.")
   })
 
-  it("needs an issued snapshot to email", () => {
+  it("needs an issued snapshot and settled shop settings to email", () => {
     expect(
       byId(sale({ render_document_sha256: undefined }), context())[
         "email-invoice"
       ].disabledReason
     ).toBe("This invoice could not be loaded. Reload, then email again.")
-  })
-
-  it("holds email until shop settings answer", () => {
     expect(
       byId(sale(), context({ settingsSettled: false }))["email-invoice"]
         .disabledReason
@@ -468,10 +441,8 @@ describe("invoiceActions", () => {
       )["add-fulfillment"].disabledReason
     ).toBe("No items or services need a delivery or pickup record")
   })
-})
 
-describe("Duplicate as new invoice", () => {
-  it("is unavailable when every line is a device, and while a copy is being created", () => {
+  it("cannot duplicate a device-only invoice or while a copy is being created", () => {
     const deviceOnly = sale({
       lines: [
         {
@@ -493,42 +464,25 @@ describe("Duplicate as new invoice", () => {
 })
 
 describe("reverseInvoiceReason", () => {
-  it("keeps the existing reversal guards as visible reasons", () => {
+  it("keeps the reversal guards as visible reasons", () => {
     const ready = context()
     expect(reverseInvoiceReason(sale(), ready)).toBeNull()
     expect(
       reverseInvoiceReason(sale({ sales_work_item_id: "work-1" }), ready)
     ).toBe("Made from a sales order — use a return")
-    expect(
-      reverseInvoiceReason(
-        sale(),
-        context({
-          fulfillment: {
-            state: "ready",
-            workspace: workspace({
-              records: [
-                { status: "pending" } as FulfillmentWorkspace["records"][0],
-              ],
-            }),
-          },
-        })
-      )
-    ).toBe("Has delivery or pickup records")
-    expect(
-      reverseInvoiceReason(
-        sale(),
-        context({
-          fulfillment: {
-            state: "ready",
-            workspace: workspace({
-              records: [
-                { status: "cancelled" } as FulfillmentWorkspace["records"][0],
-              ],
-            }),
-          },
-        })
-      )
-    ).toBeNull()
+    const withRecord = (status: string) =>
+      context({
+        fulfillment: {
+          state: "ready",
+          workspace: workspace({
+            records: [{ status } as FulfillmentWorkspace["records"][0]],
+          }),
+        },
+      })
+    expect(reverseInvoiceReason(sale(), withRecord("pending"))).toBe(
+      "Has delivery or pickup records"
+    )
+    expect(reverseInvoiceReason(sale(), withRecord("cancelled"))).toBeNull()
     expect(
       reverseInvoiceReason(
         sale(),
@@ -538,24 +492,12 @@ describe("reverseInvoiceReason", () => {
     expect(reverseInvoiceReason(sale(), context({ role: "cashier" }))).toBe(
       "Only owner or accountant can cancel an invoice"
     )
-  })
-
-  it("refuses only a later payment or credit, not payment taken with the sale", () => {
+    // Only a later payment or credit refuses, not payment taken with the sale.
     expect(
       reverseInvoiceReason(sale(), context({ appliedToBalance: false }))
     ).toBeNull()
     expect(
       reverseInvoiceReason(sale(), context({ appliedToBalance: true }))
     ).toBe("A later payment or credit is applied — use a return or refund")
-  })
-})
-
-describe("invoiceIsReversed", () => {
-  it("reads the persisted status or a posted reversal", () => {
-    expect(invoiceIsReversed({ status: "posted" })).toBe(false)
-    expect(invoiceIsReversed({ status: "reversed" })).toBe(true)
-    expect(
-      invoiceIsReversed({ status: "posted" }, { sale_status: "reversed" })
-    ).toBe(true)
   })
 })

@@ -3,27 +3,21 @@ import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { InboxIcon, FileDollarIcon } from "@hugeicons/core-free-icons"
+import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
-import { DocumentActionsMenu } from "@/components/document-actions-menu"
-import { QuoteStatusBadge } from "@/components/document-status-badges"
+import { IconTile } from "@/components/icon-tile"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import {
   RecordsTable,
   type RecordsTableColumn,
+  type RecordsTableColumnMenu,
 } from "@/components/records-table"
-import {
-  RegisterDisplayMenu,
-  RegisterViewTabs,
-} from "@/components/register-view-controls"
-import {
-  nextRegisterSort,
-  registerTableSort,
-  useHiddenColumns,
-  useRegisterTabs,
-} from "@/components/register-view-state"
+import { TextCell } from "@/components/register-cells"
+import { RegisterDisplayMenu } from "@/components/register-display-menu"
+import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
@@ -39,19 +33,22 @@ import {
   WorkspaceToolbar,
   type WorkspaceToolbarChip,
 } from "@/components/workspace-toolbar"
-import { viewCustomerLink } from "@/features/invoices/invoice-links"
+import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
+import { QuoteStatusDot } from "@/features/sales-documents/document-status-dots"
 import { useRegisterRow } from "@/features/sales-documents/use-register-row"
-import type { DocumentActionGroup } from "@/lib/document-actions"
+import { useNewSale } from "@/features/sell/use-new-sale"
+import {
+  useRegisterTabs,
+  useStoredColumnOrder,
+  useStoredHiddenColumns,
+} from "@/lib/register-preferences"
 import { businessQueryKey } from "@/lib/session-runtime"
 import type {
   SalesWorkPage,
+  SalesWorkSort,
   SalesWorkSortKey,
   SalesWorkSummary,
 } from "@/lib/types"
-import {
-  quoteSubjectDuplicateReason,
-  useDuplicateQuote,
-} from "./quote-duplicate"
 import { kindLabel } from "./quote-lines"
 import {
   QUOTE_PAGE_SIZE,
@@ -71,15 +68,19 @@ import {
   type QuoteView,
   type QuotesSearch,
 } from "./quote-search"
-import { QuoteSidePanel, type QuotePanelSubject } from "./quote-side-panel"
+import { QuoteSidePanel } from "./quote-side-panel"
 import {
   DEFAULT_QUOTE_TABS,
+  OPTIONAL_QUOTE_COLUMN_IDS,
   OPTIONAL_QUOTE_COLUMNS,
+  QUOTE_COLUMN_IDS,
+  QUOTE_COLUMN_ORDER_STORAGE_KEY,
   QUOTE_COLUMNS_STORAGE_KEY,
   QUOTE_SORT_OPTIONS,
   QUOTE_TABS_STORAGE_KEY,
   QUOTE_VIEWS,
   type OptionalQuoteColumn,
+  type QuoteColumn,
 } from "./quote-views"
 import {
   STAGE_OPTIONS,
@@ -111,10 +112,14 @@ export function QuotesPage({
     QUOTE_VIEWS,
     DEFAULT_QUOTE_TABS
   )
-  const [hiddenColumns, toggleColumn] = useHiddenColumns(
-    QUOTE_COLUMNS_STORAGE_KEY,
-    OPTIONAL_QUOTE_COLUMNS
+  const { hidden: hiddenColumns, toggle: toggleColumn } =
+    useStoredHiddenColumns(QUOTE_COLUMNS_STORAGE_KEY, OPTIONAL_QUOTE_COLUMN_IDS)
+  const { order: columnOrder, move: moveColumn } = useStoredColumnOrder(
+    QUOTE_COLUMN_ORDER_STORAGE_KEY,
+    QUOTE_COLUMN_IDS
   )
+  const { openSale, warmSale } = useNewSale()
+  const settingsGroup = useDocumentSettingsActionGroup()
 
   const urlQuery = search.q ?? ""
   const [text, setText] = useState(urlQuery)
@@ -143,7 +148,6 @@ export function QuotesPage({
   const stage = view === "overview" ? undefined : search.stage
   const sort = quoteSort(search)
   const totals = useQuoteTotals({ settledSearch, kind })
-  const duplicate = useDuplicateQuote()
 
   // The register row a view handed over, so the panel shows it at once. The
   // panel reads the row's latest copy from the cached register pages, so a
@@ -165,11 +169,6 @@ export function QuotesPage({
     },
     [onSearchChange]
   )
-  const actionsFor = useCallback(
-    (row: QuotePanelSubject) =>
-      rowActions(row, duplicate.duplicate, duplicate.pending),
-    [duplicate.duplicate, duplicate.pending]
-  )
 
   function openView(next: QuoteView) {
     // Overview has no Stage filter, so entering it clears the stage rather
@@ -186,16 +185,52 @@ export function QuotesPage({
     onSearchChange({ q: undefined, type: undefined, stage: undefined })
   }
 
+  function setSort(next: SalesWorkSort) {
+    onSearchChange({ sort: next === DEFAULT_QUOTE_SORT ? undefined : next })
+  }
+  const [sortKey, sortDirection] = sort.split("_") as [
+    SalesWorkSortKey,
+    "asc" | "desc",
+  ]
+
+  const shownIds = useMemo(
+    () =>
+      columnOrder.filter(
+        (id) => !hiddenColumns.includes(id as OptionalQuoteColumn)
+      ),
+    [columnOrder, hiddenColumns]
+  )
+  const columns = useMemo(() => {
+    const byId = quoteColumns(openRow)
+    return shownIds.map((id) => byId[id])
+  }, [openRow, shownIds])
+  const columnMenu: RecordsTableColumnMenu = {
+    onSort: (key, next) =>
+      setSort(next ? `${key as SalesWorkSortKey}_${next}` : DEFAULT_QUOTE_SORT),
+    onMove: (id, offset) => moveColumn(id as QuoteColumn, offset, shownIds),
+    onHide: (id) => {
+      const column = id as OptionalQuoteColumn
+      toggleColumn(column, false)
+      const label =
+        OPTIONAL_QUOTE_COLUMNS.find((item) => item.id === column)?.label ??
+        "Column"
+      toast(`${label} hidden.`, {
+        description: "Show it again from Display.",
+        action: {
+          label: "Show again",
+          onClick: () => toggleColumn(column, true),
+        },
+      })
+    },
+  }
+
   const viewProps: QuoteViewProps = {
     query: { settledSearch, kind, sort },
     stage,
     totals: totals.data,
     selectedId: search.quote,
     onOpen: openRow,
-    onSortChange: (next) =>
-      onSearchChange({
-        sort: next === DEFAULT_QUOTE_SORT ? undefined : next,
-      }),
+    onSortChange: setSort,
   }
 
   const stageLabel = STAGE_OPTIONS.find((option) => option.value === stage)
@@ -252,14 +287,11 @@ export function QuotesPage({
           }}
           actions={
             view === "overview" ? undefined : (
-              <RegisterDisplayMenu
-                sort={sort}
+              <RegisterDisplayMenu<SalesWorkSortKey, OptionalQuoteColumn>
+                sortKey={sortKey}
+                direction={sortDirection}
                 options={QUOTE_SORT_OPTIONS}
-                onSortChange={(next) =>
-                  onSearchChange({
-                    sort: next === DEFAULT_QUOTE_SORT ? undefined : next,
-                  })
-                }
+                onSortChange={(key, next) => setSort(`${key}_${next}`)}
                 columns={view === "list" ? OPTIONAL_QUOTE_COLUMNS : undefined}
                 hiddenColumns={hiddenColumns}
                 onToggleColumn={toggleColumn}
@@ -310,6 +342,18 @@ export function QuotesPage({
             ),
           }}
           chips={chips}
+          moreLabel="More quote actions"
+          onMorePrefetch={warmSale}
+          moreActions={[
+            {
+              label: "New sale",
+              shortcut: "Alt+N",
+              onSelect: () => openSale(),
+            },
+            ...(settingsGroup?.actions.flatMap((action) =>
+              action.link ? [{ label: action.label, render: action.link }] : []
+            ) ?? []),
+          ]}
           primaryAction={{
             label: "New quote",
             shortLabel: "New",
@@ -322,16 +366,11 @@ export function QuotesPage({
           className="flex min-w-0 flex-col gap-4 pt-4"
           data-view={view}
         >
-          {kind === "held_cart" ? (
-            <p className="text-sm text-muted-foreground" role="status">
-              Older held sales are kept here. New ones are in New sale › Held.
-            </p>
-          ) : null}
           <QuoteViewContent
             view={view}
             viewProps={viewProps}
-            hiddenColumns={hiddenColumns}
-            actionsFor={actionsFor}
+            columns={columns}
+            columnMenu={columnMenu}
             totals={totals}
             filtered={Boolean(settledSearch || kind || stage)}
             onClearFilters={clearFilters}
@@ -344,7 +383,6 @@ export function QuotesPage({
       <QuoteSidePanel
         workId={search.quote}
         row={panelRow}
-        actionsFor={actionsFor}
         onClose={() => onSearchChange({ quote: undefined })}
       />
     </div>
@@ -355,8 +393,8 @@ export function QuotesPage({
 function QuoteViewContent({
   view,
   viewProps,
-  hiddenColumns,
-  actionsFor,
+  columns,
+  columnMenu,
   totals,
   filtered,
   onClearFilters,
@@ -364,26 +402,26 @@ function QuoteViewContent({
 }: {
   view: QuoteView
   viewProps: QuoteViewProps
-  hiddenColumns: readonly OptionalQuoteColumn[]
-  actionsFor: (row: QuotePanelSubject) => DocumentActionGroup[]
+  columns: RecordsTableColumn<SalesWorkSummary>[]
+  columnMenu: RecordsTableColumnMenu
   totals: ReturnType<typeof useQuoteTotals>
   filtered: boolean
   onClearFilters: () => void
   onShowStage: (stage: QuoteStage) => void
 }) {
-  const columns = useMemo(
-    () =>
-      quoteColumns(actionsFor, viewProps.onOpen).filter(
-        (column) => !hiddenColumns.includes(column.id as OptionalQuoteColumn)
-      ),
-    [actionsFor, viewProps.onOpen, hiddenColumns]
-  )
   const empty = (
     <QuotesEmpty filtered={filtered} onClearFilters={onClearFilters} />
   )
   switch (view) {
     case "list":
-      return <QuoteList {...viewProps} columns={columns} empty={empty} />
+      return (
+        <QuoteList
+          {...viewProps}
+          columns={columns}
+          columnMenu={columnMenu}
+          empty={empty}
+        />
+      )
     case "board":
       return <QuoteBoardView {...viewProps} />
     case "cards":
@@ -408,9 +446,10 @@ function QuoteList({
   stage,
   selectedId,
   onOpen,
-  onSortChange,
+  columnMenu,
 }: QuoteViewProps & {
   columns: RecordsTableColumn<SalesWorkSummary>[]
+  columnMenu: RecordsTableColumnMenu
   empty: ReactNode
 }) {
   const { pages, rows, hasMore } = useQuotePages({
@@ -418,11 +457,15 @@ function QuoteList({
     stage: stage ? quoteStageDefinition(stage).server : undefined,
     limit: QUOTE_PAGE_SIZE,
   })
+  // The register pages have no server count, so the footer counts the
+  // loaded rows and says "shown" while more pages wait.
+  const count = `${rows.length.toLocaleString("en")} ${rows.length === 1 ? "quote" : "quotes"}`
   return (
     <QueryGate
       isPending={pages.isPending}
       error={pages.isFetchNextPageError ? null : pages.error}
       onRetry={() => void pages.refetch()}
+      recovery="Quotes could not be loaded. Check the connection and try again."
     >
       {rows.length === 0 ? (
         empty
@@ -437,19 +480,11 @@ function QuoteList({
           emptyDescription=""
           onRowClick={onOpen}
           selectedRowId={selectedId}
-          sort={registerTableSort(query.sort)}
-          onSortChange={
-            onSortChange
-              ? (key) =>
-                  onSortChange(
-                    nextRegisterSort(
-                      query.sort,
-                      key as SalesWorkSortKey,
-                      QUOTE_SORT_OPTIONS
-                    )
-                  )
-              : undefined
-          }
+          sort={quoteTableSort(query.sort)}
+          columnMenu={columnMenu}
+          columnFit
+          pinFirstColumn
+          footer={hasMore ? `${count} shown` : `Total: ${count}`}
         />
       )}
       <LoadMoreRecords
@@ -490,8 +525,8 @@ function QuotesEmpty({
         </EmptyTitle>
         <EmptyDescription>
           {filtered
-            ? "Try another number, customer, type or stage. Held sales are in New sale › Held."
-            : "Quotes you save appear here. Nothing is reserved or recorded until you invoice. Held sales are in New sale › Held."}
+            ? "Try another number, customer, type or stage."
+            : "Saved quotes appear here."}
         </EmptyDescription>
       </EmptyHeader>
       {filtered ? (
@@ -510,140 +545,103 @@ function quoteRowsOf(page: SalesWorkPage): readonly SalesWorkSummary[] {
   return page.items
 }
 
-function rowActions(
-  row: QuotePanelSubject,
-  onDuplicate: (id: string) => void,
-  duplicating: boolean
-): DocumentActionGroup[] {
-  const noun = kindLabel(row.kind).toLocaleLowerCase()
-  const duplicateReason = quoteSubjectDuplicateReason(row)
-  return [
-    {
-      id: "record",
-      actions: [
-        {
-          id: "open",
-          label: `Open ${noun}`,
-          link: <Link to="/quotes/$workId" params={{ workId: row.id }} />,
-        },
-        {
-          id: "view-customer",
-          label: "View customer",
-          link: row.party_id ? (
-            <Link {...viewCustomerLink(row.party_id)} />
-          ) : undefined,
-          disabledReason: row.party_id
-            ? undefined
-            : "Walk-in customer has no profile",
-        },
-      ],
-    },
-    {
-      id: "copy",
-      actions: [
-        {
-          id: "duplicate",
-          label: "Duplicate quote",
-          disabledReason:
-            duplicateReason ?? (duplicating ? "Creating the copy…" : undefined),
-          onSelect: () => onDuplicate(row.id),
-        },
-      ],
-    },
-  ]
+/** The register order as `RecordsTable` reads it. */
+function quoteTableSort(sort: SalesWorkSort) {
+  const [key, direction] = sort.split("_") as [string, "asc" | "desc"]
+  return { key, direction }
 }
 
+/** Every List column by id; the viewer's order and hidden set pick from it. */
 function quoteColumns(
-  actionsFor: (row: QuotePanelSubject) => DocumentActionGroup[],
   /** Shows the row in the side panel. */
   onOpen: (row: SalesWorkSummary) => void
-): RecordsTableColumn<SalesWorkSummary>[] {
-  return [
-    // One line per record at every width, as on Invoices: narrower screens
-    // drop columns, the table scrolls sideways when it still does not fit,
-    // and the side panel holds the rest.
-    {
+): Record<QuoteColumn, RecordsTableColumn<SalesWorkSummary>> {
+  // One line per record at every width, as on Customers: narrower screens
+  // drop columns, the table scrolls sideways when it still does not fit,
+  // and the side panel holds the rest.
+  return {
+    number: {
       id: "number",
       header: "Quote",
       sortKey: "number",
       cell: (row) => (
-        <Button
-          type="button"
-          variant="link"
-          size="text-link"
-          className="whitespace-nowrap"
-          aria-label={`Show ${row.work_number}`}
-          onClick={() => onOpen(row)}
-        >
-          <bdi>{row.work_number}</bdi>
-        </Button>
+        <span className="flex min-w-0 items-center gap-2">
+          <IconTile size="sm" className="size-6">
+            <HugeiconsIcon
+              icon={FileDollarIcon}
+              aria-hidden="true"
+              className="size-4"
+            />
+          </IconTile>
+          <Button
+            type="button"
+            variant="link"
+            size="text-link"
+            className="whitespace-nowrap"
+            aria-label={`Show ${row.work_number}`}
+            onClick={() => onOpen(row)}
+          >
+            <bdi>{row.work_number}</bdi>
+          </Button>
+        </span>
       ),
     },
-    {
+    customer: {
       id: "customer",
       header: "Customer",
       sortKey: "customer",
-      cell: (row) => <span dir="auto">{salesWorkPartyName(row)}</span>,
+      hideable: true,
+      cell: (row) => <TextCell value={salesWorkPartyName(row)} />,
     },
-    {
+    type: {
       id: "type",
       header: "Type",
+      hideable: true,
       hideOnMobile: true,
-      hideBelowWide: true,
       cell: (row) => kindLabel(row.kind),
     },
-    {
+    status: {
       id: "status",
       header: "Status",
       kind: "status",
+      hideable: true,
       cell: (row) => (
-        <QuoteStatusBadge
+        <QuoteStatusDot
           status={row.status}
           revisionState={row.quote_state}
           expired={quoteExpired(row)}
         />
       ),
     },
-    {
+    created: {
       id: "created",
       header: "Created",
+      hideable: true,
       hideOnMobile: true,
-      hideBelowWide: true,
       cell: (row) => formatQuoteDay(row.created_at),
     },
-    {
+    expires: {
       id: "expires",
       header: "Valid until",
       sortKey: "expires",
+      hideable: true,
       hideOnMobile: true,
       cell: (row) => formatQuoteDay(row.expires_at),
     },
-    {
+    updated: {
       id: "updated",
       header: "Last change",
       sortKey: "date",
+      hideable: true,
       hideOnMobile: true,
       cell: (row) => formatQuoteDay(row.updated_at),
     },
-    {
+    total: {
       id: "total",
       header: "Total",
       sortKey: "total",
       numeric: true,
       cell: (row) => <MoneyText value={row.total} />,
     },
-    {
-      id: "actions",
-      header: "Actions",
-      kind: "actions",
-      hideOnMobile: true,
-      cell: (row) => (
-        <DocumentActionsMenu
-          trigger="row"
-          label={`Actions for ${row.work_number}`}
-          groups={actionsFor(row)}
-        />
-      ),
-    },
-  ]
+  }
 }

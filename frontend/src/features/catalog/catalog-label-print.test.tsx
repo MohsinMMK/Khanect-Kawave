@@ -51,7 +51,7 @@ async function waitForPrintReady(dialog: HTMLElement) {
 afterEach(() => vi.restoreAllMocks())
 
 describe("CatalogLabelPrint", () => {
-  it("preserves a leading-zero barcode and prints the selected quantity and layout", async () => {
+  it("preserves a leading-zero barcode, bounds the quantity and prints the selected quantity and layout", async () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => undefined)
     const selectedVariant = variant()
     const { unmount } = render(
@@ -77,6 +77,18 @@ describe("CatalogLabelPrint", () => {
     ).toBeInTheDocument()
 
     const quantity = within(dialog).getByLabelText("Quantity")
+    for (const outOfBounds of ["0", "101"]) {
+      await user.clear(quantity)
+      await user.type(quantity, outOfBounds)
+      expect(
+        within(dialog).getByText("Label quantity must be from 1 to 100")
+      ).toBeInTheDocument()
+      expect(
+        within(dialog).getByRole("button", { name: /Print/ })
+      ).toBeDisabled()
+      expect(document.querySelector(".catalog-label-print-root")).toBeNull()
+    }
+
     await user.clear(quantity)
     await user.type(quantity, "3")
     const width = within(dialog).getByLabelText("Width mm")
@@ -132,7 +144,7 @@ describe("CatalogLabelPrint", () => {
     expect(document.querySelector(".catalog-label-print-root")).toBeNull()
   })
 
-  it("prints every item of a batch in one run with its own count", async () => {
+  it("prints every item of a batch in one run with its own count and names one that does not fit", async () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => undefined)
     const black = variant({ base_selling_price: "45.00" })
     const clear = variant({
@@ -142,7 +154,7 @@ describe("CatalogLabelPrint", () => {
       name: "Clear",
     })
     const user = userEvent.setup()
-    render(
+    const { unmount } = render(
       <CatalogLabelPrint
         open
         onOpenChange={() => undefined}
@@ -210,9 +222,9 @@ describe("CatalogLabelPrint", () => {
       within(dialog).getByRole("button", { name: "Print 2 labels" })
     )
     await waitFor(() => expect(print).toHaveBeenCalledOnce())
-  })
+    unmount()
 
-  it("names the batch item whose label does not fit", async () => {
+    // A batch item whose copy does not fit is named and blocks the run.
     vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
       function (this: HTMLElement) {
         return this.closest('[data-label-item$="Clear"]') ? 500 : 10
@@ -221,40 +233,40 @@ describe("CatalogLabelPrint", () => {
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(10)
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100)
     vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(100)
-    const black = variant()
-    const clear = variant({ id: "variant-2", sku: "CASE-CLR", name: "Clear" })
+    const fitting = variant()
+    const clipped = variant({ id: "variant-2", sku: "CASE-CLR", name: "Clear" })
     render(
       <CatalogLabelPrint
         open
         onOpenChange={() => undefined}
         products={[product]}
-        variants={[black, clear]}
+        variants={[fitting, clipped]}
         items={[
-          { variantId: black.id, quantity: 1 },
-          { variantId: clear.id, quantity: 1 },
+          { variantId: fitting.id, quantity: 1 },
+          { variantId: clipped.id, quantity: 1 },
         ]}
       />
     )
-    const dialog = screen.getByRole("dialog", { name: "Print labels" })
+    const clippedDialog = screen.getByRole("dialog", { name: "Print labels" })
     expect(
-      await within(dialog).findByText(
+      await within(clippedDialog).findByText(
         `The name, price or item code of ${product.name} · Clear does not fit at this label size. Increase the label width or height, or leave the price off.`
       )
     ).toBeInTheDocument()
     expect(
-      within(dialog).getByRole("button", { name: "Print 2 labels" })
+      within(clippedDialog).getByRole("button", { name: "Print 2 labels" })
     ).toBeDisabled()
     expect(document.querySelector(".catalog-label-print-root")).toBeNull()
   })
 
-  it("prints identity and item code when the selected variant has no barcode", async () => {
+  it("prints identity and item code without a barcode and explains unsupported barcode characters", async () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => undefined)
     const withoutBarcode = variant({
       id: "variant-no-barcode",
       barcode: null,
       name: "Blue",
     })
-    render(
+    const { unmount } = render(
       <CatalogLabelPrint
         open
         onOpenChange={() => undefined}
@@ -287,43 +299,9 @@ describe("CatalogLabelPrint", () => {
       within(dialog).getByRole("button", { name: "Print 1 label" })
     )
     await waitFor(() => expect(print).toHaveBeenCalledOnce())
-  })
+    unmount()
 
-  it("blocks quantities outside the supported print-run bounds", async () => {
-    const selectedVariant = variant()
-    render(
-      <CatalogLabelPrint
-        open
-        onOpenChange={() => undefined}
-        products={[product]}
-        variants={[selectedVariant]}
-      />
-    )
-    const user = await selectVariant(
-      `${product.name} · ${selectedVariant.name} · ${selectedVariant.sku}`
-    )
-    const dialog = screen.getByRole("dialog", {
-      name: "Product label preview",
-    })
-    const quantity = within(dialog).getByLabelText("Quantity")
-
-    await user.clear(quantity)
-    await user.type(quantity, "0")
-    expect(
-      within(dialog).getByText("Label quantity must be from 1 to 100")
-    ).toBeInTheDocument()
-    expect(within(dialog).getByRole("button", { name: /Print/ })).toBeDisabled()
-    expect(document.querySelector(".catalog-label-print-root")).toBeNull()
-
-    await user.clear(quantity)
-    await user.type(quantity, "101")
-    expect(
-      within(dialog).getByText("Label quantity must be from 1 to 100")
-    ).toBeInTheDocument()
-    expect(within(dialog).getByRole("button", { name: /Print/ })).toBeDisabled()
-  })
-
-  it("explains unsupported stored barcode characters and permits identity-only printing", async () => {
+    // An unsupported stored barcode blocks printing until it is left off.
     const unsupported = variant({ barcode: "باركود-١٢٣", name: "Arabic" })
     render(
       <CatalogLabelPrint
@@ -333,21 +311,23 @@ describe("CatalogLabelPrint", () => {
         variants={[unsupported]}
       />
     )
-    const user = await selectVariant(
+    const unsupportedUser = await selectVariant(
       `${product.name} · ${unsupported.name} · ${unsupported.sku}`
     )
-    const dialog = screen.getByRole("dialog", {
+    const unsupportedDialog = screen.getByRole("dialog", {
       name: "Product label preview",
     })
 
     expect(
-      within(dialog).getByText(/can't be printed on a label/)
+      within(unsupportedDialog).getByText(/can't be printed on a label/)
     ).toBeInTheDocument()
-    const printButton = within(dialog).getByRole("button", { name: /Print/ })
+    const printButton = within(unsupportedDialog).getByRole("button", {
+      name: /Print/,
+    })
     expect(printButton).toBeDisabled()
 
-    await user.click(
-      within(dialog).getByRole("checkbox", {
+    await unsupportedUser.click(
+      within(unsupportedDialog).getByRole("checkbox", {
         name: "Include stored barcode",
       })
     )
@@ -404,7 +384,7 @@ describe("CatalogLabelPrint", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("blocks a minimum-size identity label when required copy is clipped", async () => {
+  it("blocks a clipped minimum-size identity label and permits long copy at the maximum dimensions", async () => {
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
       function (this: HTMLElement) {
         return this.classList.contains("catalog-product-label-copy") ? 55 : 100
@@ -419,7 +399,7 @@ describe("CatalogLabelPrint", () => {
     vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(100)
 
     const selectedVariant = variant({ barcode: null, sku: "QA-PHONE" })
-    render(
+    const { unmount } = render(
       <CatalogLabelPrint
         open
         onOpenChange={() => undefined}
@@ -447,10 +427,11 @@ describe("CatalogLabelPrint", () => {
     ).toBeInTheDocument()
     expect(within(dialog).getByRole("button", { name: /Print/ })).toBeDisabled()
     expect(document.querySelector(".catalog-label-print-root")).toBeNull()
-  })
+    unmount()
+    vi.restoreAllMocks()
 
-  it("permits long identity copy at the maximum dimensions when measurements fit", async () => {
-    const selectedVariant = variant({
+    // With real measurements, long copy fits at the maximum dimensions.
+    const longVariant = variant({
       barcode: null,
       sku: "QA-PHONE-128GB-EXTENDED-STOCK-KEEPING-UNIT",
     })
@@ -459,23 +440,23 @@ describe("CatalogLabelPrint", () => {
         open
         onOpenChange={() => undefined}
         products={[product]}
-        variants={[selectedVariant]}
+        variants={[longVariant]}
       />
     )
-    const user = await selectVariant(
-      `${product.name} · ${selectedVariant.name} · ${selectedVariant.sku}`
+    const longUser = await selectVariant(
+      `${product.name} · ${longVariant.name} · ${longVariant.sku}`
     )
-    const dialog = screen.getByRole("dialog", {
+    const longDialog = screen.getByRole("dialog", {
       name: "Product label preview",
     })
-    const width = within(dialog).getByLabelText("Width mm")
-    const height = within(dialog).getByLabelText("Height mm")
-    await user.clear(width)
-    await user.type(width, "120")
-    await user.clear(height)
-    await user.type(height, "80")
+    const longWidth = within(longDialog).getByLabelText("Width mm")
+    const longHeight = within(longDialog).getByLabelText("Height mm")
+    await longUser.clear(longWidth)
+    await longUser.type(longWidth, "120")
+    await longUser.clear(longHeight)
+    await longUser.type(longHeight, "80")
 
-    await waitForPrintReady(dialog)
+    await waitForPrintReady(longDialog)
     const printRoot = document.querySelector(".catalog-label-print-root")
     expect(printRoot).toHaveAttribute("data-label-width", "120mm")
     expect(printRoot).toHaveAttribute("data-label-height", "80mm")

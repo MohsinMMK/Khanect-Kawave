@@ -61,7 +61,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | O3 | One payment model (Sell's running list) for invoice review, quote conversion and Money |
 | O4 | Print receipt as the primary action after a sale |
 | O5 | Blind till count at close |
-| O6 | Auto-select period for conversion, adjustment, transfers and till close (also FU-01) |
+| O6 | Auto-select period for the transfer loss write-off (conversion, adjustments and till close already auto-select; also FU-01) |
 | O7 | Shorter cashier receipt page |
 | O8 | Identifiable held sales and a recent-sales list |
 | O9 | Onboarding richer choices, checklist rows that open create tasks |
@@ -81,7 +81,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 
 | ID | Item |
 | --- | --- |
-| FU-01 | Period auto-select for the ~15 other period selectors (adjustments, stocktakes, transfers, journals, returns, credit notes, conversions, trade-in, Money till/expense/card) |
+| FU-01 | Period auto-select for the remaining period fields: transfer loss write-off, device write-off, credit notes, journals and opening balances (Sell, returns, purchases, PO receipt, supplier returns, trade-in, invoice review and payment, conversions, adjustments, stock counts, reversals and Money already use `useDefaultPeriod`) |
 | FU-03 | Partial IMEI/serial and server-side product/party search (needs new endpoints) |
 | FU-06 | Warranties › Policies deep link and link back to Settings › Warranty |
 | FU-07 | More registers on `Empty` kinds; extra success next-actions; bare "Retry" labels in brand manager, Home figures and onboarding |
@@ -90,12 +90,12 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | FU-10 | Transfers draft: while a save is unconfirmed (`draftUncertain`) the sheet is held open with only "Try again", so a retry that keeps failing leaves no way out of the sheet; compare with the other uncertain-post flows |
 | FU-09 | Plain-copy guard (`frontend/src/qa/plain-copy.test.ts`) uses `typescript/unstable/ast`; may move on a TypeScript upgrade |
 | INV-1 | Invoices/quotes deferred: full vs partial return state, draft retention/purge, staff alerts for declined quotes, customer reference in register search, recurring invoices |
-| INV-2 | Invoice register views (List, Board, Cards, Overview, Grouped, Drafts, Returns, the + View picker, View and Filters menus, the side panel, the title icon with More beside it, Board drag to Paid that records the full payment, and server `sort` with multi-state `payment_state`) are built but not released. Release them through the push gate. Tabs and hidden columns are kept per browser, not per person |
-| QT-1 | Quotes register views (List, Board, Cards, Overview, side panel, server `sort`/`offset` and `GET /api/sales-work/summary`) and the aligned opened quote and editor are built but not released. Release them through the push gate. |
+| INV-2 | Invoice register views (List, Board, Cards, Overview, Grouped, Drafts, Returns, the + View picker, Display and Filters menus, the record sheet with action chips and More, the one-sheet Take payment, invoice review, return and cancel, the title icon with More beside it, Board drag to Paid that opens Take payment, and server `sort` with multi-state `payment_state`) are built but not released. Release them through the push gate. Tabs and hidden columns are kept per browser, not per person |
+| QT-1 | Quotes register views (List, Board, Cards, Overview, the record sheet with action chips and More, server `sort`/`offset` and `GET /api/sales-work/summary`), the aligned opened quote, the editor's Valid until, Reference and Terms rows, the short Send quote confirmation and the one-sheet Convert to invoice are built but not released. Release them through the push gate. |
 | INV-3 | Owner invoice correction (customer, due date, invoice date inside its window, reference and notes of an untouched posted invoice, side-panel edit, migration 0084) is built but not released. It adds a migration, so it ships through the [manual release](operations.md#manual-release), including the managed-business upgrade |
-| CUS-1 | Customers register redesign (List, Board and Archived views with the + View picker, server search, Filters and Display, sortable headings on the new `sort` keys, the `id` filter, and the CRM-style customer side sheet with Details first, contact mobile, map link, staff notes with follow-up dates and a Documents tab) is built but not released. Migration 0085 adds `contact_phone`, `map_url` and `party_notes`, so it ships with INV-3 in the same [manual release](operations.md#manual-release) |
-| CUS-2 | Suppliers still use the older master-detail list: give them the Customers register and side sheet. Invoices, Quotes and Customers each keep separate view tab and Display code (`invoice-register-controls.tsx`, `register-view-controls.tsx`, `register-view-tabs.tsx` and `register-display-menu.tsx`); merge them into one shared set with one test file. |
+| CUS-1 | Customers register redesign (List, Board and Archived views with the + View picker, server search, Filters and Display, sortable headings on the new `sort` keys, the `id` filter, and the CRM-style customer side sheet with Details first, contact mobile, map link, staff notes with follow-up dates, note editing, a profile picture, extra mobiles and emails, and a Documents tab) and the Suppliers register with the same side sheet are built but not released. Migrations 0085 (`contact_phone`, `map_url`, `party_notes`), 0086 (note edits), 0087 (party profile pictures) and 0088 (extra contacts) ship with INV-3 in the same [manual release](operations.md#manual-release) |
 | QT-2 | Quotes: the Expired badge uses the browser clock while the `expired` stage uses the server clock, so a quote can disagree for a moment around its expiry; send an `expired` flag in the register row |
+| QT-3 | A quote draft's Valid until, Reference and Terms are kept only in the browser tab (`sessionStorage`) until the quote is sent, so they are lost in another tab or browser; saving them on the draft needs a migration and owner approval |
 | ONB-1 | Setup: an owner who deliberately names the shop the placeholder name sees an empty name field on each revisit; track the placeholder separately. Location is checked only in the browser until O17 stores it |
 | ACC-1 | Signing up and then accepting an invite to the same email closes the pending signup, so that email can no longer start its own shop; decide whether a verified invited user may start a shop |
 | POS-1 | Multiple eligible tills: one open till per business is enforced by `cash_sessions_one_open`; decide whether multi-till is in scope |
@@ -111,11 +111,16 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | TEST-1 | `invoice-editor-page.test.tsx` terms/date case can time out under heavy parallel CPU load |
 | TEST-2 | `provider_transport::live_tests::required_pdf_shared_quota_and_provider_timeout_boundaries` loopback stub read can time out (3 s) under heavy parallel load; passes alone |
 | TEST-3 | `live_tests_tenancy::live::measured_connection_footprint_within_budget` can count one extra database connection (18 instead of 17) on a busy CI runner; passes on rerun |
-| FU-10 | Stock count page logs a Base UI warning (an uncontrolled `FieldControl` changes its default value); document pages cancel and resend their balances, activity, credit-notes and deliveries requests (`net::ERR_ABORTED`, data still loads) |
+| FU-14 | Stock count page logs a Base UI warning (an uncontrolled `FieldControl` changes its default value); document pages cancel and resend their balances, activity, credit-notes and deliveries requests (`net::ERR_ABORTED`, data still loads) |
 | REV-8 | The card refund guard on returns is business-wide: it refuses only when card clearing would go negative (`commerce.rs`), so a refund against a receipt already paid out still passes while other card sales await payout. Cancellation already checks the receipt's own payout (`reversal.rs`); give returns the same per-payment check (see REV-1) |
 | REV-9 | Every database statement timeout answers "The report took too long. Choose a shorter date range.", including non-report actions; word it per route |
 | FU-12 | Add item no longer sets product attributes (set them in product editing), and Trade-in has no New item |
 | FU-13 | Customer profile does not yet list the customer's devices under warranty; supplier contact person is only under More details in Add supplier |
+| RED-1 | The one-sheet redesigns of Cash & payments, Catalog, Reports, stock pages (batches, counts, corrections, transfers, history), purchasing, trade-ins and Warranties, the shared register footer and column menu, and the sidebar opening customer and supplier record sheets are built but not released. Release them through the push gate with CUS-1 |
+| RPT-1 | Report period presets work out Qatar's today from the device clock (`report-period.ts`); give them the server's Qatar business date so a wrong device clock cannot shift them |
+| CAT-1 | Catalog: decide whether adding a product or item still shows a success panel or simply opens the new record's sheet |
+| STK-1 | Stock counts start at the current location only; letting staff choose the location needs an API change and owner approval |
+| STK-2 | Stock history search filters only the rows already loaded, not the whole history; it needs a server `search` parameter |
 | COPY-2 | Leftover shop wording: CSV and report rows name the seeded location "Current shop" instead of the shop's location name (`reports.rs`, `stock_movements.rs`); `shortage-lot-editor.tsx` falls back to `loc_current_shop`; Purchases detail still uses its own layout instead of the invoice-style document; purchase accounting lines show raw account names |
 | DEMO-1 | Sample accessories without a unit can be quoted but not sold (quote rule in `sales_work.rs` differs from the sale rule in `ledger.rs`; samples come from `catalog_import.rs`); align the rules or give samples a unit |
 | I18N-1 | Arabic covers the shell, Settings and Home only: translate the remaining screens (Sell, invoices, quotes, purchasing, inventory, Money, accounting, reports, onboarding, login), server-sent text (errors, checklist steps, alerts) and the remaining English messages in `settings-model.ts`; dates and numbers still use English formatting |
@@ -125,8 +130,9 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | SET-4 | The login page cannot show a notice, so “Password changed, sign in again” after a Profile password change is a toast only |
 | SET-5 | Revising a quote is offered only to owners and accountants, while the server allows anyone with `sales_document_issue` (cashiers included); decide which is intended and align the UI or the server |
 | SET-6 | Warranty terms count characters on screen, but the server limits them to 4,000 bytes, so long Arabic text can pass the counter and still be rejected |
-| UI-1 | Page header (`WorkspaceToolbar`) gaps: `moreActions` has no radio items or label rows; `description` is hidden on phones; a route (`render`) primary action ignores `pending`, so Home's Checking states show no spinner; Batches & expiry keeps its own Load form although the primary action can now be disabled |
+| UI-1 | Page header (`WorkspaceToolbar`) gaps: `moreActions` has no radio items or label rows; `description` is hidden on phones; a route (`render`) primary action ignores `pending`, so Home's Checking states show no spinner |
 | UI-2 | New accounting period still opens its own form; move it to a `md` FormSheet under the create-flow rule in DESIGN.md (deferred by the owner on 17 Oct while `accounting-periods.tsx` had other work in progress) |
+| UI-3 | `DatePickerField` formats the chosen date in the browser's locale (for example US-style “Oct 19, 2026”) instead of the shop's “19 Oct 2026” format |
 | PERF-1 | The main JS chunk is 756 kB (221 kB gzip): `lib/i18n/i18n.ts` imports every English and Arabic catalog eagerly (Settings, Team, Profile, permissions, Home, shell), and the router update added about 80 kB. Load the Settings catalogs with the Settings route (the synchronous `t()` needs a loaded-catalog gate) and consider Rolldown `codeSplitting` groups for Base UI |
 | AUTH-1 | Microsoft sign-in (next provider after Google, owner decision 17 Oct 2026) |
 | AUTH-2 | Password reset when email is off: a person who loses their Google account before creating the required first password, or who forgets the password later, has no way back in, because reset needs email |

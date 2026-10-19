@@ -80,7 +80,7 @@ export function VariantEditSheet({
       }),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: keys.variants })
-      toast.success("Item updated")
+      toast.success("Item saved.")
       onClose()
     },
     onError: (cause) => setError(errorMessage(cause)),

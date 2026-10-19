@@ -106,6 +106,22 @@ function detail(overrides: Partial<StocktakeSession> = {}): StocktakeSession {
   }
 }
 
+/**
+ * Opens a count from the register: its record sheet first, then Continue
+ * counting (View stock count once applied) into the count itself.
+ */
+async function openCount(user: ReturnType<typeof userEvent.setup>, index = 0) {
+  const links = await screen.findAllByRole("button", {
+    name: /^Open stock count /,
+  })
+  await user.click(links[index])
+  const next = await screen.findByRole("button", {
+    name: /^(Continue counting|View stock count)$/,
+  })
+  await waitFor(() => expect(next).toBeEnabled())
+  await user.click(next)
+}
+
 function renderWorkspace() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -128,117 +144,43 @@ function renderWorkspace() {
 }
 
 describe("Stocktake approval", () => {
-  it("owner approves with reason and period, posting atomically", async () => {
-    const posts: { url: string; body: string }[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        if (input.endsWith("/api/stocktakes")) return json([summary()])
-        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(detail())
-        if (input.endsWith("/api/periods/open")) {
-          return json([
-            { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
-          ])
-        }
-        if (input.endsWith("/api/stocktakes/stocktake-1/approve")) {
-          posts.push({ url: input, body: (init?.body as string) ?? "" })
-          return json(
-            detail({
-              approval_reason: "loss verified",
-              posted_document_id: "doc-1",
-              posted_at: "2026-09-20T11:00:00Z",
-            })
-          )
-        }
-        return json({ error: { code: "not_found", message: input } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at Current location")
-
-    // Blocked until a period is chosen, and the reason is visible.
-    const review = screen.getByRole("button", { name: "Review count" })
-    expect(review).toBeDisabled()
-    expect(review).toHaveAccessibleDescription(
-      "Choose an accounting period before applying."
-    )
-    expect(posts).toHaveLength(0)
-  })
-
-  it("preselects the only open period that contains today", async () => {
+  it("accountant never sees the owner approval panel", async () => {
+    authMock.user = { id: "u2", username: "books", role: "accountant" }
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
         if (input.endsWith("/api/stocktakes")) return json([summary()])
         if (input.endsWith("/api/stocktakes/stocktake-1")) return json(detail())
-        if (input.endsWith("/api/periods/open")) {
-          return json([
-            {
-              id: "period-now",
-              name: "This month",
-              starts_on: "2000-01-01",
-              ends_on: "2999-12-31",
-              status: "open",
-            },
-          ])
-        }
         return json({ error: { code: "not_found", message: input } }, 404)
       })
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at Current location")
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Review count" })).toBeEnabled()
-    )
+    await openCount(user)
+    await screen.findByLabelText("Counted quantity for variant-q~")
+    expect(screen.queryByLabelText("Apply count")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Apply count" })
+    ).not.toBeInTheDocument()
   })
 
-  it("reviews the count before applying and says it can't be undone", async () => {
-    const posts: string[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        if (input.endsWith("/api/stocktakes")) return json([summary()])
-        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(detail())
-        if (input.endsWith("/api/periods/open")) {
-          return json([
-            { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
-          ])
-        }
-        if (input.endsWith("/approve") && init?.method === "POST") {
-          posts.push(input)
-        }
-        return json({ error: { code: "not_found", message: input } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await openAndChoosePeriod(user)
-    await user.click(screen.getByRole("button", { name: "Review count" }))
-    const sheet = await screen.findByRole("dialog", {
-      name: "Apply stock count",
-    })
-    expect(within(sheet).getByText("1 of 1")).toBeInTheDocument()
-    expect(
-      within(sheet).getByText("1 item differs · 1 short, 0 extra")
-    ).toBeInTheDocument()
-    expect(within(sheet).getByText("2026-09 2026-09-01")).toBeInTheDocument()
-    expect(
-      within(sheet).getByText("This changes stock and can't be undone.")
-    ).toBeInTheDocument()
-    await user.click(within(sheet).getByRole("button", { name: "Go back" }))
-    expect(posts).toHaveLength(0)
-  })
-
-  it("says why Apply is unavailable when nothing is counted", async () => {
+  it("says why Apply waits on an uncounted draft and drops the form once applied", async () => {
+    let applied = false
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
-        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes")) {
+          return json([summary(applied ? { posted_document_id: "doc-9" } : {})])
+        }
         if (input.endsWith("/api/stocktakes/stocktake-1")) {
+          if (applied)
+            return json(
+              detail({
+                approval_reason: "loss verified",
+                posted_document_id: "doc-9",
+                posted_at: "2026-09-20T11:00:00Z",
+              })
+            )
           const base = detail()
           return json({
             ...base,
@@ -259,62 +201,19 @@ describe("Stocktake approval", () => {
       })
     )
     const user = userEvent.setup()
-    renderWorkspace()
+    const { queryClient } = renderWorkspace()
     await openAndChoosePeriod(user)
-    const review = screen.getByRole("button", { name: "Review count" })
+    const review = screen.getByRole("button", { name: "Apply count" })
     expect(review).toBeDisabled()
     expect(review).toHaveAccessibleDescription(
       "Count at least one item and save before applying."
     )
-  })
 
-  it("accountant never sees the owner approval panel", async () => {
-    authMock.user = { id: "u2", username: "books", role: "accountant" }
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/stocktakes")) return json([summary()])
-        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(detail())
-        return json({ error: { code: "not_found", message: input } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at Current location")
-    expect(screen.queryByLabelText("Apply count")).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Review count" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Apply count" })
-    ).not.toBeInTheDocument()
-  })
-
-  it("posted sessions show the posted badge instead of the approval form", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/stocktakes")) {
-          return json([summary({ posted_document_id: "doc-9" })])
-        }
-        if (input.endsWith("/api/stocktakes/stocktake-1")) {
-          return json(
-            detail({
-              approval_reason: "loss verified",
-              posted_document_id: "doc-9",
-              posted_at: "2026-09-20T11:00:00Z",
-            })
-          )
-        }
-        return json({ error: { code: "not_found", message: input } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    expect((await screen.findAllByText("Applied"))[0]).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Open" }))
-    expect(await screen.findByText(/cannot be undone/)).toBeInTheDocument()
+    // Applied elsewhere: the count turns read-only with its Applied notice.
+    applied = true
+    await queryClient.invalidateQueries()
+    const sheet = screen.getByRole("dialog", { name: "Counter check" })
+    expect((await within(sheet).findAllByText(/^Applied/))[0]).toBeVisible()
     expect(
       screen.getByLabelText("Counted quantity for variant-q~")
     ).toBeDisabled()
@@ -323,7 +222,7 @@ describe("Stocktake approval", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("approve payload carries reason, period, and idempotency key", async () => {
+  it("owner applies with reason, period and idempotency key once a period is chosen", async () => {
     const posts: { body: string }[] = []
     let posted = false
     const postedDetail = () =>
@@ -357,8 +256,14 @@ describe("Stocktake approval", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at Current location")
+    await openCount(user)
+    await screen.findByLabelText("Counted quantity for variant-q~")
+    // Blocked until a period is chosen, and the reason is visible.
+    const apply = screen.getByRole("button", { name: "Apply count" })
+    expect(apply).toBeDisabled()
+    expect(apply).toHaveAccessibleDescription(
+      "Choose an accounting period before applying."
+    )
     await user.click(
       await screen.findByRole("combobox", { name: "Accounting period" })
     )
@@ -373,7 +278,8 @@ describe("Stocktake approval", () => {
     })
     expect(typeof body.idempotency_key).toBe("string")
     expect(body.idempotency_key.length).toBeGreaterThan(0)
-    expect(await screen.findByText(/cannot be undone/)).toBeInTheDocument()
+    const sheet = screen.getByRole("dialog", { name: "Counter check" })
+    expect((await within(sheet).findAllByText(/^Applied/))[0]).toBeVisible()
   })
 
   function stubApproval(
@@ -411,16 +317,14 @@ describe("Stocktake approval", () => {
   }
 
   async function confirmApply(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(screen.getByRole("button", { name: "Review count" }))
-    const sheet = await screen.findByRole("dialog", {
-      name: "Apply stock count",
-    })
-    await user.click(within(sheet).getByRole("button", { name: "Apply count" }))
+    const apply = screen.getByRole("button", { name: "Apply count" })
+    await waitFor(() => expect(apply).toBeEnabled())
+    await user.click(apply)
   }
 
   async function openAndChoosePeriod(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(await screen.findByRole("button", { name: "Open" }))
-    await screen.findByText("Draft at Current location")
+    await openCount(user)
+    await screen.findByLabelText("Counted quantity for variant-q~")
     await user.click(
       await screen.findByRole("combobox", { name: "Accounting period" })
     )

@@ -19,10 +19,10 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Textarea } from "@/components/ui/textarea"
 import { documentBalancesQueryKey } from "@/features/documents/document-query-keys"
+import { RecipientEmailInput } from "@/features/documents/recipient-email-input"
 import {
   fetchParty,
   fetchPaymentReminders,
@@ -226,15 +226,13 @@ export function SendReminderDialog({
             <FieldLabel htmlFor="reminder-recipient">
               Recipient email
             </FieldLabel>
-            <Input
+            <RecipientEmailInput
               id="reminder-recipient"
-              type="email"
-              autoComplete="off"
               value={email}
-              maxLength={254}
+              partyId={document.party_id}
               disabled={command.frozen}
-              onChange={(event) => {
-                setTypedEmail(event.target.value)
+              onChange={(value) => {
+                setTypedEmail(value)
                 edited()
               }}
             />

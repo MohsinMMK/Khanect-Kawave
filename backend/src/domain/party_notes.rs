@@ -1,7 +1,8 @@
 //! Staff notes about a customer or supplier, each with an optional follow-up
 //! date. Notes are descriptive only: they never change roles, terms, credit,
-//! balances or documents, and nothing reads them to decide anything. A note is
-//! never edited; it is marked done (when it has a follow-up) or removed.
+//! balances or documents, and nothing reads them to decide anything. The author
+//! or the owner may correct a note's text or follow-up date; a follow-up is
+//! marked done, and a note is removed rather than deleted.
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
@@ -24,6 +25,7 @@ pub struct PartyNote {
     pub created_at: String,
     pub done_at: Option<String>,
     pub done_by_name: Option<String>,
+    pub edited_at: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -47,7 +49,8 @@ pub struct PartyNoteDone {
 macro_rules! note_select_sql {
     () => {
         "SELECT n.id, n.party_id, n.body, n.follow_up_on, n.created_by_user_id,
-            cu.username AS created_by_name, n.created_at, n.done_at, du.username AS done_by_name
+            cu.username AS created_by_name, n.created_at, n.done_at, du.username AS done_by_name,
+            n.edited_at
          FROM party_notes n
          JOIN users cu ON cu.id = n.created_by_user_id
          LEFT JOIN users du ON du.id = n.done_by_user_id "
@@ -69,6 +72,9 @@ fn map_note(row: sqlx::postgres::PgRow) -> Result<PartyNote, AppError> {
             .try_get::<Option<DateTime<Utc>>, _>("done_at")?
             .map(|value| value.to_rfc3339()),
         done_by_name: row.try_get("done_by_name")?,
+        edited_at: row
+            .try_get::<Option<DateTime<Utc>>, _>("edited_at")?
+            .map(|value| value.to_rfc3339()),
     })
 }
 
@@ -114,7 +120,9 @@ pub async fn list_party_notes(pool: &PgPool, party_id: &str) -> Result<PartyNote
 fn validate_create(request: &PartyNoteCreate) -> Result<(String, Option<NaiveDate>), AppError> {
     let body = request.body.trim();
     if body.is_empty() || body.chars().count() > MAX_NOTE_CHARS {
-        return Err(AppError::validation("Write a note of 1 to 2000 characters."));
+        return Err(AppError::validation(
+            "Write a note of 1 to 2000 characters.",
+        ));
     }
     if body
         .chars()
@@ -196,7 +204,10 @@ pub async fn set_party_note_done(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::not_found("This note was not found. It may have been removed."))?;
-    if row.try_get::<Option<NaiveDate>, _>("follow_up_on")?.is_none() {
+    if row
+        .try_get::<Option<NaiveDate>, _>("follow_up_on")?
+        .is_none()
+    {
         return Err(AppError::validation(
             "Only a note with a follow-up date can be marked done.",
         ));
@@ -230,6 +241,72 @@ pub async fn set_party_note_done(
         })
         .bind(party_id)
         .bind(note_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    get_note(pool, party_id, note_id).await
+}
+
+/// Corrects a note's text or follow-up date. Only its author or the owner may
+/// edit it. Changing or clearing the follow-up date opens the follow-up again.
+pub async fn edit_party_note(
+    pool: &PgPool,
+    actor_id: &str,
+    actor_is_owner: bool,
+    party_id: &str,
+    note_id: &str,
+    request: PartyNoteCreate,
+) -> Result<PartyNote, AppError> {
+    let (body, follow_up_on) = validate_create(&request)?;
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query(
+        "SELECT created_by_user_id, body, follow_up_on FROM party_notes
+         WHERE id = $1 AND party_id = $2 AND removed_at IS NULL FOR UPDATE",
+    )
+    .bind(note_id)
+    .bind(party_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("This note was not found. It may have been removed."))?;
+    let author: String = row.try_get("created_by_user_id")?;
+    if author != actor_id && !actor_is_owner {
+        return Err(AppError::forbidden());
+    }
+    let old_body: String = row.try_get("body")?;
+    let old_follow_up: Option<NaiveDate> = row.try_get("follow_up_on")?;
+    if old_body != body || old_follow_up != follow_up_on {
+        sqlx::query(
+            "UPDATE party_notes
+             SET body = $3, follow_up_on = $4,
+                 done_at = CASE WHEN follow_up_on IS NOT DISTINCT FROM $4 THEN done_at END,
+                 done_by_user_id = CASE WHEN follow_up_on IS NOT DISTINCT FROM $4
+                     THEN done_by_user_id END,
+                 edited_at = clock_timestamp(), edited_by_user_id = $5
+             WHERE id = $1 AND party_id = $2",
+        )
+        .bind(note_id)
+        .bind(party_id)
+        .bind(&body)
+        .bind(follow_up_on)
+        .bind(actor_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+             VALUES ($1, $2, 'party_note.edit', 'party', $3,
+                jsonb_build_object('note_id', $4::text,
+                    'before', jsonb_build_object('body', $5::text, 'follow_up_on', $6::date),
+                    'after', jsonb_build_object('body', $7::text, 'follow_up_on', $8::date)))",
+        )
+        .bind(new_id())
+        .bind(actor_id)
+        .bind(party_id)
+        .bind(note_id)
+        .bind(&old_body)
+        .bind(old_follow_up)
+        .bind(&body)
+        .bind(follow_up_on)
         .execute(&mut *tx)
         .await?;
     }
@@ -315,7 +392,13 @@ mod tests {
             validate_create(&create("a", Some("2026-10-20"))).unwrap().1,
             NaiveDate::from_ymd_opt(2026, 10, 20)
         );
-        for bad in ["20-10-2026", "2026-02-30", "1999-12-31", "2101-01-01", "soon"] {
+        for bad in [
+            "20-10-2026",
+            "2026-02-30",
+            "1999-12-31",
+            "2101-01-01",
+            "soon",
+        ] {
             assert!(validate_create(&create("a", Some(bad))).is_err(), "{bad}");
         }
     }

@@ -2,7 +2,12 @@ import { useQuery } from "@tanstack/react-query"
 
 import { AppSelect } from "@/components/app-select"
 import { ErrorAlert } from "@/components/query-state"
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field"
 import { fetchAccounts } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { Account } from "@/lib/types"
@@ -14,6 +19,7 @@ export function AccountField({
   label = "Account",
   manualOnly = false,
   filter,
+  error,
 }: {
   id: string
   value: string
@@ -21,6 +27,8 @@ export function AccountField({
   label?: string
   manualOnly?: boolean
   filter?: (account: Account) => boolean
+  /** Shown on the field after a submit, such as "Choose an expense account." */
+  error?: string | null
 }) {
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: fetchAccounts })
   const manualAccounts = (accounts.data ?? []).filter(
@@ -33,8 +41,12 @@ export function AccountField({
     value !== "" && !selectableAccounts.some((account) => account.id === value)
   const unavailable = accounts.isPending || accounts.isError
   const descriptionId = `${id}-account-status`
+  const errorId = `${id}-error`
   return (
-    <Field data-disabled={unavailable || selectableAccounts.length === 0}>
+    <Field
+      data-disabled={unavailable || selectableAccounts.length === 0}
+      data-invalid={error ? true : undefined}
+    >
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <AppSelect
         id={id}
@@ -46,12 +58,14 @@ export function AccountField({
         }}
         placeholder="Account"
         disabled={unavailable || selectableAccounts.length === 0}
-        aria-describedby={descriptionId}
+        aria-describedby={error ? `${errorId} ${descriptionId}` : descriptionId}
+        aria-invalid={error ? true : undefined}
         options={selectableAccounts.map((account) => ({
           value: account.id,
           label: `${account.code} ${account.name}`,
         }))}
       />
+      {error ? <FieldError id={errorId}>{error}</FieldError> : null}
       <FieldDescription id={descriptionId} aria-live="polite">
         {accounts.isPending ? "Loading accounts." : null}
         {accounts.isError ? "Account choices could not be refreshed." : null}

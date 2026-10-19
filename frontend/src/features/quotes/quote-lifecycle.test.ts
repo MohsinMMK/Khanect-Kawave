@@ -50,16 +50,14 @@ describe("quotePath", () => {
     ).toBe("legacy")
   })
 
-  it("reads an issued quotation from its revision", () => {
+  it("reads an issued quotation from its revision and treats orders as legacy", () => {
     const issued = work("quotation", "issued")
     expect(quotePath(issued, pending, owner)).toBe("detailed")
     expect(quotePath(issued, { status: "missing" }, owner)).toBe("legacy")
     expect(quotePath(issued, { status: "error" }, owner)).toBe("unknown")
     expect(quotePath(issued, { status: "pending" }, owner)).toBe("unknown")
     expect(quotePath(issued, { status: "skipped" }, cashier)).toBe("legacy")
-  })
-
-  it("treats orders and held carts as legacy", () => {
+    // Orders and held carts have no revision.
     expect(quotePath(work("sales_order", "accepted"), pending, owner)).toBe(
       "legacy"
     )
@@ -67,7 +65,7 @@ describe("quotePath", () => {
 })
 
 describe("quotePrimaryAction", () => {
-  it("issues a draft quotation unless the draft or availability blocks it", () => {
+  it("issues a draft quotation unless the draft, availability or an unknown path blocks it", () => {
     const draft = work("quotation", "draft")
     const revision: RevisionRead = { status: "skipped" }
     expect(
@@ -108,6 +106,23 @@ describe("quotePrimaryAction", () => {
         caps: cashier,
       })?.disabledReason
     ).toBe("Check current prices and stock first.")
+    // No primary while the revision path is unknown.
+    const unknownIssued = work("quotation", "issued")
+    const unreadable: RevisionRead = { status: "error" }
+    expect(
+      quotePrimaryAction({
+        work: unknownIssued,
+        path: "unknown",
+        revision: unreadable,
+        caps: owner,
+      })
+    ).toBeNull()
+    expect(quotePathNotice(unknownIssued, "unknown", unreadable)).toBe(
+      "Quote could not be loaded — Reload"
+    )
+    expect(
+      quotePathNotice(unknownIssued, "unknown", { status: "pending" })
+    ).toBeNull()
   })
 
   it("accepts a draft sales order for books roles and leaves held carts alone", () => {
@@ -220,23 +235,6 @@ describe("quotePrimaryAction", () => {
     ).toBeNull()
   })
 
-  it("offers no primary while the revision path is unknown", () => {
-    const issued = work("quotation", "issued")
-    const revision: RevisionRead = { status: "error" }
-    expect(
-      quotePrimaryAction({
-        work: issued,
-        path: "unknown",
-        revision,
-        caps: owner,
-      })
-    ).toBeNull()
-    expect(quotePathNotice(issued, "unknown", revision)).toBe(
-      "Quote could not be loaded — Reload"
-    )
-    expect(quotePathNotice(issued, "unknown", { status: "pending" })).toBeNull()
-  })
-
   it("converts accepted orders, invoices the remainder, and stops when closed", () => {
     const revision: RevisionRead = { status: "skipped" }
     expect(
@@ -293,7 +291,7 @@ describe("quoteMenuActions", () => {
     ])
   })
 
-  it("keeps unavailable actions visible with their reason", () => {
+  it("keeps unavailable actions visible with their reason on both paths", () => {
     const issued = work("quotation", "issued")
     const actions = quoteMenuActions({
       work: issued,
@@ -310,6 +308,20 @@ describe("quoteMenuActions", () => {
       actions.find((action) => action.id === "download-pdf")?.disabledReason
     ).toBe("Your role cannot export documents.")
     expect(actions.at(-1)).toMatchObject({ id: "cancel", destructive: true })
+    // A cashier sees the legacy acceptance too, as unavailable.
+    expect(
+      quoteMenuActions({
+        work: work("quotation", "issued"),
+        path: "legacy",
+        revision: { status: "missing" },
+        caps: cashier,
+        primary: null,
+      })[0]
+    ).toEqual({
+      id: "record-acceptance",
+      label: "Mark as accepted",
+      disabledReason: "Owners and accountants mark quotes as accepted.",
+    })
   })
 
   it("does not repeat the primary action and drops Cancel when closed", () => {
@@ -337,22 +349,6 @@ describe("quoteMenuActions", () => {
         primary: null,
       })
     ).toEqual(["download-pdf", "reload"])
-  })
-
-  it("shows a cashier the legacy acceptance as unavailable", () => {
-    expect(
-      quoteMenuActions({
-        work: work("quotation", "issued"),
-        path: "legacy",
-        revision: { status: "missing" },
-        caps: cashier,
-        primary: null,
-      })[0]
-    ).toEqual({
-      id: "record-acceptance",
-      label: "Mark as accepted",
-      disabledReason: "Owners and accountants mark quotes as accepted.",
-    })
   })
 
   it("offers no acceptance for a declined revision and keeps Revise visible", () => {

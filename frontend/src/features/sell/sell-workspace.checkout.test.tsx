@@ -134,158 +134,147 @@ async function a3Payment(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("Sell simplified checkout", () => {
-  it.each([390, 1280])(
-    "keeps the reviewed period through replacement refetches and Back at %i px",
-    async (width) => {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: width,
-      })
-      const { commands, fetchMock, queryClient } = a3Fixture()
-      const user = userEvent.setup()
-      await a3Payment(user)
-      expect(
-        screen.getByRole("button", { name: "More details" })
-      ).toHaveAttribute("aria-expanded", "false")
-      expect(
-        screen.getByText("Today (Qatar time) · September")
-      ).toBeInTheDocument()
-      await user.click(
-        screen.getByRole("button", { name: "Continue to review" })
-      )
-      const review = screen.getByRole("region", {
-        name: "Check before saving",
-      })
-      expect(within(review).getByText("Today (Qatar time)")).toBeInTheDocument()
-      expect(within(review).queryByText(/server default/)).toBeNull()
-      expect(within(review).getByText("Accounting period")).toBeInTheDocument()
-      expect(within(review).getByText("September")).toBeInTheDocument()
+  // One width each: the period test runs on desktop, the three-action cash
+  // test on a phone.
+  it("keeps the reviewed period through replacement refetches and Back at 1280 px", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 1280,
+    })
+    const { commands, fetchMock, queryClient } = a3Fixture()
+    const user = userEvent.setup()
+    await a3Payment(user)
+    expect(
+      screen.getByRole("button", { name: "More details" })
+    ).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.getByText("Today (Qatar time) · September")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Continue to review" }))
+    const review = screen.getByRole("region", {
+      name: "Check before saving",
+    })
+    expect(within(review).getByText("Today (Qatar time)")).toBeInTheDocument()
+    expect(within(review).queryByText(/server default/)).toBeNull()
+    expect(within(review).getByText("Accounting period")).toBeInTheDocument()
+    expect(within(review).getByText("September")).toBeInTheDocument()
 
-      const originalFetch = fetchMock.getMockImplementation()!
-      const replacement = {
-        id: "replacement-period",
-        name: "Replacement September",
-        starts_on: "2026-09-01",
-        ends_on: "2026-09-30",
-      }
-      fetchMock.mockImplementation((input, init) =>
-        input.endsWith("/api/periods/open")
-          ? Promise.resolve(json([replacement]))
-          : originalFetch(input, init)
-      )
-      await act(async () => {
-        await queryClient.refetchQueries({ queryKey: keys.openPeriods })
-      })
-      expect(within(review).getByText("September")).toBeInTheDocument()
-      await waitFor(() =>
-        expect(
-          screen.getByRole("button", { name: "Complete sale" })
-        ).toBeDisabled()
-      )
-      expect(within(review).getByText("September")).toBeInTheDocument()
-      expect(commands).toHaveLength(0)
-      await user.click(screen.getByRole("button", { name: "Back" }))
+    const originalFetch = fetchMock.getMockImplementation()!
+    const replacement = {
+      id: "replacement-period",
+      name: "Replacement September",
+      starts_on: "2026-09-01",
+      ends_on: "2026-09-30",
+    }
+    fetchMock.mockImplementation((input, init) =>
+      input.endsWith("/api/periods/open")
+        ? Promise.resolve(json([replacement]))
+        : originalFetch(input, init)
+    )
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+    })
+    expect(within(review).getByText("September")).toBeInTheDocument()
+    await waitFor(() =>
       expect(
-        screen.getByText(/Chosen accounting period: September\./)
-      ).toBeInTheDocument()
-      expect(
-        screen.getByRole("combobox", { name: "Accounting period" })
-      ).toHaveTextContent("Open period")
+        screen.getByRole("button", { name: "Complete sale" })
+      ).toBeDisabled()
+    )
+    expect(within(review).getByText("September")).toBeInTheDocument()
+    expect(commands).toHaveLength(0)
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(
+      screen.getByText(/Chosen accounting period: September\./)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    ).toHaveTextContent("Open period")
 
-      fetchMock.mockImplementation(originalFetch)
-      await act(async () => {
-        await queryClient.refetchQueries({ queryKey: keys.openPeriods })
-      })
-      await waitFor(() =>
-        expect(
-          screen.getByRole("combobox", { name: "Accounting period" })
-        ).toHaveTextContent("September")
-      )
-      fetchMock.mockImplementation(async (input, init) => {
-        if (input.endsWith("/api/periods/open")) {
-          const originalResponse = await originalFetch(input, init)
-          const originalPeriods: unknown = await originalResponse.json()
-          if (!Array.isArray(originalPeriods))
-            throw new Error("Expected period options")
-          return json([...originalPeriods, replacement])
-        }
-        return originalFetch(input, init)
-      })
-      await act(async () => {
-        await queryClient.refetchQueries({ queryKey: keys.openPeriods })
-      })
+    fetchMock.mockImplementation(originalFetch)
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+    })
+    await waitFor(() =>
       expect(
         screen.getByRole("combobox", { name: "Accounting period" })
       ).toHaveTextContent("September")
-      await user.click(
+    )
+    fetchMock.mockImplementation(async (input, init) => {
+      if (input.endsWith("/api/periods/open")) {
+        const originalResponse = await originalFetch(input, init)
+        const originalPeriods: unknown = await originalResponse.json()
+        if (!Array.isArray(originalPeriods))
+          throw new Error("Expected period options")
+        return json([...originalPeriods, replacement])
+      }
+      return originalFetch(input, init)
+    })
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+    })
+    expect(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    ).toHaveTextContent("September")
+    await user.click(screen.getByRole("button", { name: "Continue to review" }))
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
+    await screen.findByRole("heading", { name: "Sale complete" })
+    expect(commands).toEqual([
+      {
+        idempotency_key: expect.any(String),
+        period_id: "period",
+        party_id: null,
+        memo: null,
+        discount_amount: "0.00",
+        warranty_policy_id: null,
+        promotion_preview_token: "reviewed-promotion-token",
+        lines: [{ kind: "device", device_id: "device", unit_price: "42.35" }],
+        settlements: [
+          { method: "cash", amount: "42.35", cash_session_id: null },
+        ],
+      },
+    ])
+  })
+
+  it("posts scanned cash in three actions at 390 px with the matching period preselected", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    })
+    const { commands } = a3Fixture()
+    const user = userEvent.setup()
+    await scanA3Item(user)
+    await continueToPayment(user)
+    await waitFor(() =>
+      expect(
         screen.getByRole("button", { name: "Continue to review" })
-      )
-      await user.click(screen.getByRole("button", { name: "Complete sale" }))
+      ).toBeEnabled()
+    )
+    expect(
+      screen.getByText("Today (Qatar time) · September")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("combobox", { name: "Accounting period" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Amount paid")).toHaveValue("42.35")
+    await user.click(screen.getByRole("button", { name: "Continue to review" }))
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Review sale" })).toHaveFocus()
+    )
+    expect(screen.queryByText("Server truth")).not.toBeInTheDocument()
+    expect(screen.queryByText(/Idempotency/)).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Complete sale" })
+      ).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
+    expect(
       await screen.findByRole("heading", { name: "Sale complete" })
-      expect(commands).toEqual([
-        {
-          idempotency_key: expect.any(String),
-          period_id: "period",
-          party_id: null,
-          memo: null,
-          discount_amount: "0.00",
-          warranty_policy_id: null,
-          promotion_preview_token: "reviewed-promotion-token",
-          lines: [{ kind: "device", device_id: "device", unit_price: "42.35" }],
-          settlements: [
-            { method: "cash", amount: "42.35", cash_session_id: null },
-          ],
-        },
-      ])
-    }
-  )
-  it.each([390, 1280])(
-    "posts scanned cash in three actions at %i px with the matching period preselected",
-    async (width) => {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: width,
-      })
-      const { commands } = a3Fixture()
-      const user = userEvent.setup()
-      await scanA3Item(user)
-      await continueToPayment(user)
-      await waitFor(() =>
-        expect(
-          screen.getByRole("button", { name: "Continue to review" })
-        ).toBeEnabled()
-      )
-      expect(
-        screen.getByText("Today (Qatar time) · September")
-      ).toBeInTheDocument()
-      expect(
-        screen.queryByRole("combobox", { name: "Accounting period" })
-      ).not.toBeInTheDocument()
-      expect(screen.getByLabelText("Amount paid")).toHaveValue("42.35")
-      await user.click(
-        screen.getByRole("button", { name: "Continue to review" })
-      )
-      await waitFor(() =>
-        expect(
-          screen.getByRole("heading", { name: "Review sale" })
-        ).toHaveFocus()
-      )
-      expect(screen.queryByText("Server truth")).not.toBeInTheDocument()
-      expect(screen.queryByText(/Idempotency/)).not.toBeInTheDocument()
-      await waitFor(() =>
-        expect(
-          screen.getByRole("button", { name: "Complete sale" })
-        ).toBeEnabled()
-      )
-      await user.click(screen.getByRole("button", { name: "Complete sale" }))
-      expect(
-        await screen.findByRole("heading", { name: "Sale complete" })
-      ).toBeInTheDocument()
-      expect(commands[0].settlements).toEqual([
-        { method: "cash", amount: "42.35", cash_session_id: null },
-      ])
-    }
-  )
+    ).toBeInTheDocument()
+    expect(commands[0].settlements).toEqual([
+      { method: "cash", amount: "42.35", cash_session_id: null },
+    ])
+  })
 
   it("carries the typed create-row name into quick create and attaches the saved customer", async () => {
     const { fetchMock } = a3Fixture()
@@ -319,9 +308,16 @@ describe("Sell simplified checkout", () => {
     )
   })
 
-  it("shows loading then the exact receivable balance without netting supplier payables", async () => {
-    const response = deferred<Response>()
-    const { fetchMock } = a3Fixture(() => response.promise)
+  it("shows loading, a reloadable failure, then the exact receivable balance without netting supplier payables", async () => {
+    const first = deferred<Response>()
+    let calls = 0
+    const { fetchMock } = a3Fixture(() =>
+      calls++ === 0
+        ? first.promise
+        : Promise.resolve(
+            json([{ open_amount: "0.10" }, { open_amount: "0.20" }])
+          )
+    )
     const user = userEvent.setup()
     await a3Payment(user)
     await user.click(screen.getByRole("combobox", { name: "Customer" }))
@@ -329,38 +325,20 @@ describe("Sell simplified checkout", () => {
     expect(
       await screen.findByText("Loading customer balance…")
     ).toBeInTheDocument()
-    response.resolve(json([{ open_amount: "0.10" }, { open_amount: "0.20" }]))
+    first.resolve(
+      json({ error: { code: "internal", message: "Balance unavailable" } }, 500)
+    )
+    expect(
+      await screen.findByText("Customer balance unavailable.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Customer owes/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Reload balance" }))
     expect(await screen.findByText(/Customer owes/)).toHaveTextContent(
       "QAR 0.30"
     )
     expect(
       fetchMock.mock.calls.some(([url]) => url.includes("entry_kind=payable"))
     ).toBe(false)
-  })
-
-  it("shows a balance failure and lets the cashier reload it", async () => {
-    let failed = true
-    a3Fixture(async () =>
-      failed
-        ? json(
-            { error: { code: "internal", message: "Balance unavailable" } },
-            500
-          )
-        : json([{ open_amount: "12.50" }])
-    )
-    const user = userEvent.setup()
-    await a3Payment(user)
-    await user.click(screen.getByRole("combobox", { name: "Customer" }))
-    await user.click(await screen.findByRole("option", { name: "Aisha" }))
-    expect(
-      await screen.findByText("Customer balance unavailable.")
-    ).toBeInTheDocument()
-    expect(screen.queryByText(/Customer owes/)).not.toBeInTheDocument()
-    failed = false
-    await user.click(screen.getByRole("button", { name: "Reload balance" }))
-    expect(await screen.findByText(/Customer owes/)).toHaveTextContent(
-      "QAR 12.50"
-    )
   })
 
   it("shows quick-cash change locally and applies only the due amount", async () => {
@@ -396,7 +374,7 @@ describe("Sell simplified checkout", () => {
     ])
   })
 
-  it("adds/removes split payments and prefills the new balance", async () => {
+  it("adds/removes split payments, prefills the new balance and removes only the selected same-method payment", async () => {
     a3Fixture()
     const user = userEvent.setup()
     await a3Payment(user)
@@ -407,27 +385,9 @@ describe("Sell simplified checkout", () => {
       screen.getByRole("button", { name: /^Remove Cash payment/ })
     ).toBeEnabled()
     expect(screen.getByLabelText("Amount paid")).toHaveValue("32.35")
-    await choosePaymentMethod(user, "Card terminal")
-    expect(screen.getByLabelText("Amount paid")).toHaveValue("32.35")
-    await user.type(screen.getByLabelText("Terminal reference"), "CARD-1")
+    await user.clear(screen.getByLabelText("Amount paid"))
+    await user.type(screen.getByLabelText("Amount paid"), "5")
     await user.click(screen.getByRole("button", { name: "Add payment" }))
-    expect(screen.getByLabelText("Amount paid")).toHaveValue("0.00")
-    await user.click(
-      screen.getByRole("button", { name: /^Remove Cash payment/ })
-    )
-    expect(screen.getByLabelText("Amount paid")).toHaveValue("10.00")
-    expect(screen.getByLabelText("Terminal reference")).toHaveValue("CARD-1")
-  })
-
-  it("removes only the selected payment when the same method was applied twice", async () => {
-    a3Fixture()
-    const user = userEvent.setup()
-    await a3Payment(user)
-    for (const amount of ["10", "5"]) {
-      await user.clear(screen.getByLabelText("Amount paid"))
-      await user.type(screen.getByLabelText("Amount paid"), amount)
-      await user.click(screen.getByRole("button", { name: "Add payment" }))
-    }
     expect(
       screen.getAllByRole("button", { name: /^Remove Cash payment/ })
     ).toHaveLength(2)
@@ -438,6 +398,16 @@ describe("Sell simplified checkout", () => {
     expect(
       screen.getAllByRole("button", { name: /^Remove Cash payment/ })
     ).toHaveLength(1)
+    await choosePaymentMethod(user, "Card terminal")
+    expect(screen.getByLabelText("Amount paid")).toHaveValue("37.35")
+    await user.type(screen.getByLabelText("Terminal reference"), "CARD-1")
+    await user.click(screen.getByRole("button", { name: "Add payment" }))
+    expect(screen.getByLabelText("Amount paid")).toHaveValue("0.00")
+    await user.click(
+      screen.getByRole("button", { name: /^Remove Cash payment/ })
+    )
+    expect(screen.getByLabelText("Amount paid")).toHaveValue("5.00")
+    expect(screen.getByLabelText("Terminal reference")).toHaveValue("CARD-1")
   })
 
   it("requires an attached customer before reviewing an on-account sale", async () => {

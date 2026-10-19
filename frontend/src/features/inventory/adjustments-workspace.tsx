@@ -1,64 +1,99 @@
-import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
-import { businessQueryKey } from "@/lib/session-runtime"
-import { toast } from "sonner"
-import { RecordPanel } from "@/components/ui/record-panel"
-import {
-  Empty,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-  EmptyDescription,
-} from "@/components/ui/empty"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { StepContinue, StepFlow, StepPanel } from "@/components/step-flow"
-import { ButtonGroup } from "@/components/ui/button-group"
 import { useEffect, useState } from "react"
-import { buildAdjustmentPayload } from "./adjustment-request"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-
-import { MoneyText } from "@/components/money-text"
 import { Link, useNavigate } from "@tanstack/react-router"
+import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Add01Icon,
+  Calendar03Icon,
+  Delete02Icon,
+  DeliveryTruck01Icon,
   File01Icon,
+  HelpCircleIcon,
+  Location01Icon,
   MinusSignIcon,
+  Note01Icon,
+  Settings02Icon,
+  Tag01Icon,
 } from "@hugeicons/core-free-icons"
-import { FormSheet } from "@/components/form-sheet"
-import { Textarea } from "@/components/ui/textarea"
-import { useIsMobile } from "@/hooks/use-mobile"
-import { addQuantity, isQuantityString } from "@/lib/money"
-import { PeriodField } from "@/components/period-field"
+
 import { AppSelect } from "@/components/app-select"
+import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
+import { FormSheet } from "@/components/form-sheet"
+import { PostingDateRows } from "@/components/posting-date-row"
 import { QueryGate } from "@/components/query-state"
+import {
+  RecordFieldRow,
+  RecordFieldSection,
+  RecordSections,
+} from "@/components/record-profile"
 import { RecordsTable } from "@/components/records-table"
+import { RegisterDisplayMenu } from "@/components/register-display-menu"
+import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Button, buttonVariants } from "@/components/ui/button"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Button } from "@/components/ui/button"
+import { ButtonGroup } from "@/components/ui/button-group"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { useAuth } from "@/lib/auth"
+import { Tabs } from "@/components/ui/tabs"
+import { Textarea } from "@/components/ui/textarea"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import {
   createAdjustment,
   fetchAdjustments,
-  fetchDevices,
   fetchInventoryLocations,
-  fetchParties,
-  fetchVariants,
   fetchOpenPeriods,
+  fetchVariants,
 } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
-import { keys, refreshAfterPosting } from "@/lib/query-keys"
-import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { locationLabel } from "@/lib/location-label"
+import { addQuantity, isQuantityString } from "@/lib/money"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { utcToQatarWall } from "@/lib/qatar"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
+import { useRegisterTabs } from "@/lib/register-preferences"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
+import { useTransactionDate } from "@/lib/use-transaction-date"
+import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
+import { readSort, useRegisterColumns } from "@/lib/register-state"
+import { registerFooter } from "@/components/records-table-notices"
+import { useUrlSearchText } from "@/lib/use-url-search-text"
+import { AdjustmentSheet } from "./adjustment-register"
+import { adjustmentColumns } from "./adjustment-register-columns"
+import {
+  ADJUSTMENT_COLUMN_IDS,
+  ADJUSTMENT_SORT_KEYS,
+  ADJUSTMENT_SORT_OPTIONS,
+  ADJUSTMENT_TABS_STORAGE_KEY,
+  ADJUSTMENT_VIEWS,
+  DEFAULT_ADJUSTMENT_SORT,
+  DEFAULT_ADJUSTMENT_TABS,
+  OPTIONAL_ADJUSTMENT_COLUMNS,
+  inAdjustmentView,
+  type AdjustmentColumn,
+  type AdjustmentSearch,
+  type AdjustmentSortKey,
+  type AdjustmentView,
+  type OptionalAdjustmentColumn,
+} from "./adjustment-register-model"
+import { buildAdjustmentPayload } from "./adjustment-request"
+import {
+  matchesSearch,
+  sortRows,
+  useInventorySearch,
+} from "./inventory-register"
 import { ShortageLotEditor, type ShortageLotRow } from "./shortage-lot-editor"
 
 const REASONS = [
@@ -70,6 +105,8 @@ const REASONS = [
 ]
 
 type DraftLine = {
+  /** Local row key only; never sent. */
+  id: string
   variant_id: string
   device_id: string
   quantity_change: string
@@ -80,15 +117,38 @@ type DraftLine = {
   shortage_lots: ShortageLotRow[]
 }
 
-const emptyLine = (): DraftLine => ({
-  variant_id: "",
-  device_id: "",
-  quantity_change: "",
+type LineRow = DraftLine & { index: number }
+
+type AdjustmentBody = Omit<
+  Parameters<typeof createAdjustment>[0],
+  "idempotency_key"
+>
+
+let lineSequence = 0
+const emptyLine = (): DraftLine => {
+  lineSequence += 1
+  return {
+    id: `line-${lineSequence}`,
+    variant_id: "",
+    device_id: "",
+    quantity_change: "",
+    unit_cost: "",
+    supplier_lot_code: "",
+    expiry_date: "",
+    supplier_id: "",
+    shortage_lots: [],
+  }
+}
+
+/** A quantity change drops the cost and batch details it decided. */
+const withQuantity = (line: DraftLine, quantity_change: string): DraftLine => ({
+  ...line,
+  quantity_change,
+  shortage_lots: [],
   unit_cost: "",
   supplier_lot_code: "",
-  expiry_date: "",
   supplier_id: "",
-  shortage_lots: [],
+  expiry_date: "",
 })
 
 function requestErrorMessage(error: unknown, fallback: string) {
@@ -97,65 +157,103 @@ function requestErrorMessage(error: unknown, fallback: string) {
   return fallback
 }
 
+function CorrectionAvatar() {
+  return (
+    <Avatar>
+      <AvatarFallback>
+        <HugeiconsIcon icon={Settings02Icon} aria-hidden="true" />
+      </AvatarFallback>
+    </Avatar>
+  )
+}
+
 export function AdjustmentsWorkspace({
   createRequested = false,
+  search: routeSearch,
+  onSearchChange: onRouteSearchChange,
 }: {
   createRequested?: boolean
+  /** The route's search params; without them the register keeps its own. */
+  search?: AdjustmentSearch
+  onSearchChange?: (patch: Partial<AdjustmentSearch>) => void
 }) {
   const { user } = useAuth()
-  const navigate = useNavigate()
+  const isOwner = user?.role === "owner"
+  const navigate = useNavigate({ from: "/adjustments" })
   const queryClient = useQueryClient()
-  const mobile = useIsMobile()
+  const [search, onSearchChange] = useInventorySearch(
+    routeSearch,
+    onRouteSearchChange
+  )
+  const [searchText, setSearchText] = useUrlSearchText(search.q ?? "", (q) =>
+    onSearchChange({ q })
+  )
+  const view: AdjustmentView = search.view ?? "all"
+  const setView = (next: AdjustmentView) =>
+    onSearchChange({ view: next === "all" ? undefined : next })
+  const tabs = useRegisterTabs(
+    ADJUSTMENT_TABS_STORAGE_KEY,
+    ADJUSTMENT_VIEWS,
+    DEFAULT_ADJUSTMENT_TABS
+  )
+  const sort = readSort(
+    search.sort,
+    ADJUSTMENT_SORT_KEYS,
+    DEFAULT_ADJUSTMENT_SORT
+  )
+  const setSort = (key: AdjustmentSortKey, direction: "asc" | "desc") => {
+    const next = `${key}_${direction}` as const
+    onSearchChange({
+      sort: next === DEFAULT_ADJUSTMENT_SORT ? undefined : next,
+    })
+  }
+  const registerColumns = useRegisterColumns<
+    AdjustmentColumn,
+    OptionalAdjustmentColumn
+  >({
+    storageKey: "kawave.adjustments",
+    ids: ADJUSTMENT_COLUMN_IDS,
+    optional: OPTIONAL_ADJUSTMENT_COLUMNS,
+    onSort: (key, direction) => {
+      if (direction) setSort(key as AdjustmentSortKey, direction)
+      else onSearchChange({ sort: undefined })
+    },
+  })
   const [open, setOpen] = useState(false)
-  const [step, setStep] = useState(0)
-  // An unconfirmed post may still have committed server-side. While set,
-  // navigation counts as pending: Back, step changes and editing lock, and
-  // Post stays available only as the identical retry with the same key.
+  // An unconfirmed save may still have committed server-side. While set,
+  // the sheet holds open, every field locks and Save correction only
+  // resends the identical body under the same key.
   const [uncertain, setUncertain] = useState(false)
   useEffect(() => {
-    if (!createRequested || user?.role !== "owner") return
+    if (!createRequested || !isOwner) return
     let active = true
     queueMicrotask(() => {
       if (!active) return
-      // An unconfirmed post may still have committed: land back on Review
-      // so the only way forward is the identical retry with the same key.
-      setStep(uncertain ? 2 : 0)
       setOpen(true)
+      // Only the create flag leaves the URL; the register's view stays.
       void navigate({
         to: "/adjustments",
-        search: { create: undefined },
+        search: (previous) => ({ ...previous, create: undefined }),
         replace: true,
       })
     })
     return () => {
       active = false
     }
-  }, [createRequested, navigate, uncertain, user?.role])
-  const [reviewedPayload, setReviewedPayload] = useState<Omit<
-    Parameters<typeof createAdjustment>[0],
-    "idempotency_key"
-  > | null>(null)
-  const [postedDocument, setPostedDocument] = useState<string | null>(null)
+  }, [createRequested, navigate, isOwner])
+  const [submitted, setSubmitted] = useState(false)
+  // The body actually sent: an unconfirmed outcome retries exactly this.
+  const [sentBody, setSentBody] = useState<AdjustmentBody | null>(null)
+  const [savedId, setSavedId] = useState<string | null>(null)
   const [periodId, setPeriodId] = useState("")
   const [locationId, setLocationId] = useState("")
   const [reason, setReason] = useState("count_correction")
   const [note, setNote] = useState("")
-  // The note lives behind "More details": hidden until the Other reason
-  // requires it, the note holds a value, or posting complains about it.
-  const [noteOpen, setNoteOpen] = useState(false)
-  const noteRequired = reason === "other"
-  const noteExpanded = noteOpen || noteRequired || note.trim() !== ""
-  const noteNeedsLatch = noteRequired || note.trim() !== ""
-  /* oxlint-disable react/set-state-in-effect -- latch More details open once the Other reason or a value reveals it */
-  useEffect(() => {
-    if (noteNeedsLatch) setNoteOpen(true)
-  }, [noteNeedsLatch])
-  /* oxlint-enable react/set-state-in-effect */
-  const [lines, setLines] = useState<DraftLine[]>([emptyLine()])
+  const [lines, setLines] = useState<DraftLine[]>(() => [emptyLine()])
   const [formError, setFormError] = useState<string | null>(null)
-  // The submitted key persists until the adjustment succeeds. If posting
-  // commits but its response is lost, retrying unchanged inputs replays
-  // instead of posting a second adjustment and GL document.
+  // The sent key persists until the correction succeeds or is definitely
+  // rejected. If saving commits but its response is lost, the retry
+  // replays instead of saving a second correction and GL document.
   const [adjKey, setAdjKey] = useState<string | null>(null)
   const nextAdjKey = () => {
     if (adjKey) return adjKey
@@ -167,47 +265,28 @@ export function AdjustmentsWorkspace({
   const list = useQuery({
     queryKey: keys.adjustments,
     queryFn: fetchAdjustments,
-    enabled: user?.role === "owner",
+    enabled: isOwner,
   })
   const locations = useQuery({
     queryKey: keys.inventoryLocations,
     queryFn: fetchInventoryLocations,
-    enabled: user?.role === "owner",
+    enabled: isOwner,
   })
-
   const variants = useQuery({
     queryKey: keys.variants,
     queryFn: () => fetchVariants(),
-    enabled: user?.role === "owner" && open,
-  })
-  // Review names (never raw ids): the supplier free text resolves to a party
-  // name when it matches a party id, and a known device id resolves to its
-  // identifiers. Anything typed free-form falls back to the entered text.
-  const parties = useQuery({
-    queryKey: keys.parties,
-    queryFn: fetchParties,
-    enabled: user?.role === "owner" && open,
-  })
-  const devices = useQuery({
-    queryKey: businessQueryKey(["devices", "adjustment-review"]),
-    queryFn: () => fetchDevices(),
-    enabled: user?.role === "owner" && open,
+    enabled: isOwner && open,
   })
   const periods = useQuery({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
-    enabled: user?.role === "owner" && open,
+    enabled: isOwner && open,
   })
-  // Corrections post at today's Qatar date: preselect the one open period
+  // Corrections save at today's Qatar date: preselect the one open period
   // that contains it, and keep it changeable.
   const [today] = useState(() => utcToQatarWall(new Date()).slice(0, 10))
-  const { markTouched: markPeriodTouched } = useDefaultPeriod({
-    periods: periods.data,
-    effectiveDate: today,
-    value: periodId,
-    onChange: setPeriodId,
-    locked: step > 0 || uncertain,
-  })
+  const correctionDate = useTransactionDate(periodId, {})
+
   const buildPayload = () =>
     buildAdjustmentPayload({
       periodId,
@@ -220,82 +299,69 @@ export function AdjustmentsWorkspace({
         tracking_mode: item.tracking_mode,
       })),
     })
-  const prepareReview = () => {
-    try {
-      setReviewedPayload(buildPayload())
-      setFormError(null)
-      setStep(2)
-    } catch (error) {
-      setFormError(
-        requestErrorMessage(error, "Check the stock correction details.")
-      )
-    }
-  }
-  const detailsValid =
-    Boolean(periodId) && (reason !== "other" || note.trim() !== "")
-  const detailsHint = !periodId
-    ? "Choose an accounting period."
-    : "Add a note for the Other reason."
-  let linesValid = true
+  let draftError: string | null = null
   try {
     buildPayload()
-  } catch {
-    linesValid = false
+  } catch (error) {
+    draftError = requestErrorMessage(error, "Check the stock correction.")
   }
+
   const create = useMutation({
-    mutationFn: () => {
-      if (!reviewedPayload)
-        throw new Error("Review the stock correction before saving.")
-      return createAdjustment({
-        ...reviewedPayload,
-        idempotency_key: nextAdjKey(),
-      })
-    },
+    mutationFn: (body: AdjustmentBody) =>
+      createAdjustment({ ...body, idempotency_key: nextAdjKey() }),
     onSuccess: async (saved) => {
-      setPostedDocument(saved.document_id)
+      setSavedId(saved.id)
       setOpen(false)
-      setStep(0)
+      // The saved correction opens in its sheet once the refresh lists it.
+      onSearchChange({ adjustment: saved.id })
       setUncertain(false)
+      setSubmitted(false)
+      setSentBody(null)
       setFormError(null)
       setAdjKey(null)
       setLines([emptyLine()])
       setNote("")
       // Stock, ledger, Home totals and reports changed, not only the list.
       void refreshAfterPosting(queryClient).then((refreshed) => {
-        if (!refreshed)
+        if (refreshed) toast.success("Stock correction saved.")
+        else
           toast.warning(
             "Stock correction saved. Reload the page to see the latest details."
           )
       })
     },
     onError: (error) => {
-      // A definite rejection resolves this attempt, but any earlier
-      // uncertainty is retained: the first attempt may still have committed.
-      setUncertain(
-        (current) =>
-          current ||
-          !(
-            error instanceof ApiRequestError &&
-            error.status >= 400 &&
-            error.status < 500
-          )
-      )
+      const definite =
+        error instanceof ApiRequestError &&
+        error.status >= 400 &&
+        error.status < 500
+      // A definite rejection recorded nothing: the next save gets a new
+      // key. Earlier uncertainty is kept, since that attempt may have
+      // committed.
+      if (definite && !uncertain) {
+        setAdjKey(null)
+        setSentBody(null)
+      }
+      setUncertain((current) => current || !definite)
       setFormError(
         requestErrorMessage(error, "Could not save the stock correction.")
       )
     },
   })
+  const busy = create.isPending || uncertain
+
+  const { markTouched: markPeriodTouched, isDefault: periodIsDefault } =
+    useDefaultPeriod({
+      periods: periods.data,
+      effectiveDate: today,
+      value: periodId,
+      onChange: setPeriodId,
+      locked: busy,
+    })
 
   useRetainedPostingGuard(() => create.isPending || uncertain)
-  useEffect(() => {
-    if (!postedDocument) return
-    const timer = window.setTimeout(() => {
-      document.getElementById("adjustment-posted-title")?.focus()
-    }, 0)
-    return () => window.clearTimeout(timer)
-  }, [postedDocument])
 
-  if (user?.role !== "owner") {
+  if (!isOwner) {
     return (
       <Empty kind="read-only" className="min-h-64">
         <EmptyHeader>
@@ -310,6 +376,38 @@ export function AdjustmentsWorkspace({
       </Empty>
     )
   }
+
+  const submit = () => {
+    if (create.isPending) return
+    setSubmitted(true)
+    if (uncertain && sentBody) {
+      // The identical retry: same body, same key.
+      create.mutate(sentBody)
+      return
+    }
+    let body: AdjustmentBody
+    try {
+      body = buildPayload()
+    } catch {
+      setFormError(null)
+      return
+    }
+    setFormError(null)
+    setSentBody(body)
+    create.mutate(body)
+  }
+
+  const updateLine = (index: number, next: (line: DraftLine) => DraftLine) =>
+    setLines((current) =>
+      current.map((row, rowIndex) => (rowIndex === index ? next(row) : row))
+    )
+  const variantOf = (line: DraftLine) =>
+    variants.data?.find((item) => item.id === line.variant_id)
+  const isSerialized = (line: DraftLine) =>
+    variantOf(line)?.tracking_mode === "serialized"
+  const itemOptions = (variants.data ?? [])
+    .filter((item) => item.is_active)
+    .map((item) => ({ value: item.id, label: `${item.name} · ${item.sku}` }))
 
   const locationOptions = (locations.data ?? [])
     .filter((location) => location.id !== "loc_transit")
@@ -331,696 +429,682 @@ export function AdjustmentsWorkspace({
     const found = locations.data?.find((item) => item.id === id)
     return found ? locationLabel(found) : "Unknown location"
   }
-  const supplierName = (id: string) =>
-    parties.data?.find((item) => item.id === id)?.display_name ?? id
-  const deviceLabel = (id: string) =>
-    devices.data
-      ?.find((item) => item.id === id)
-      ?.identifiers.map((identifier) => identifier.value)
-      .join(" · ") || id
-  const documentLink = (id: string) =>
-    id ? (
-      <Link
-        to="/documents/$documentId"
-        params={{ documentId: id }}
-        aria-label="View stock correction"
-        className={buttonVariants({ variant: "ghost", size: "icon" })}
-      >
-        <HugeiconsIcon icon={File01Icon} size={18} />
-      </Link>
-    ) : (
-      <span>Unavailable</span>
-    )
-  return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <WorkspaceToolbar
-        title="Stock corrections"
-        primaryAction={{
-          label: "New stock correction",
-          shortLabel: "New",
-          onClick: () => {
-            // Reopening while the outcome is unconfirmed lands on Review:
-            // the draft can only leave as the identical retry.
-            setStep(uncertain ? 2 : 0)
-            setOpen(true)
+  const reasonOptions = REASONS.map((item) => ({
+    value: item.value,
+    label: item.value === "other" ? "Other" : item.label,
+  }))
+  const allRows = list.data ?? []
+  const viewRows = allRows.filter((row) => inAdjustmentView(view, row))
+  const filteredRows = viewRows.filter(
+    (row) =>
+      (!search.reason || row.reason_code === search.reason) &&
+      (!search.location || row.location_id === search.location) &&
+      matchesSearch(searchText, [
+        reasonName(row.reason_code),
+        row.note,
+        locationName(row.location_id),
+      ])
+  )
+  const savedOrder = new Map(
+    allRows.map((row, index) => [row.id, allRows.length - index])
+  )
+  const rows = sortRows(filteredRows, sort.direction, (row) =>
+    sort.key === "saved"
+      ? (savedOrder.get(row.id) ?? 0)
+      : sort.key === "reason"
+        ? reasonName(row.reason_code)
+        : sort.key === "lines"
+          ? row.line_count
+          : Number(row.value_total)
+  )
+  const columnsById = adjustmentColumns({
+    reasonName,
+    locationName,
+    onOpen: (row) => onSearchChange({ adjustment: row.id }),
+  })
+  const columns = registerColumns.shownIds.map((id) => columnsById[id])
+  const filtered = Boolean(
+    searchText.trim() || search.reason || search.location
+  )
+  const clearFilters = () => {
+    setSearchText("")
+    onSearchChange({ q: undefined, reason: undefined, location: undefined })
+  }
+  const chips = [
+    ...(search.reason
+      ? [
+          {
+            key: "reason",
+            kind: "Reason",
+            label: reasonName(search.reason),
+            clearLabel: "Clear reason filter",
+            onClear: () => onSearchChange({ reason: undefined }),
           },
-        }}
-      />
-      {postedDocument && (
-        <Alert>
-          <AlertTitle
-            id="adjustment-posted-title"
-            tabIndex={-1}
-            role="heading"
-            aria-level={2}
-          >
-            Stock correction saved
-          </AlertTitle>
-          <AlertDescription>
-            <Link
-              className="underline"
-              to="/documents/$documentId"
-              params={{ documentId: postedDocument }}
-            >
-              View saved document
-            </Link>
-          </AlertDescription>
-        </Alert>
-      )}
-      <FormSheet
-        open={open}
-        onOpenChange={setOpen}
-        title={step === 2 ? "Review stock correction" : "New stock correction"}
-        size="xl"
-        // An unconfirmed outcome holds the sheet open for the identical retry.
-        pending={create.isPending || uncertain}
-        showMobileClose={!create.isPending && !uncertain}
-        mobileClosePlacement="header"
-        footer={null}
-      >
-        <div className="flex flex-col gap-4">
-          {formError ? (
-            <Alert variant="destructive">
-              <AlertTitle>Stock correction failed</AlertTitle>
-              <AlertDescription>
-                {formError}
-                {uncertain && ` ${UNCERTAIN_OUTCOME_MESSAGE}`}
-              </AlertDescription>
-            </Alert>
-          ) : null}
+        ]
+      : []),
+    ...(search.location
+      ? [
+          {
+            key: "location",
+            kind: "Location",
+            label: locationName(search.location),
+            clearLabel: "Clear location filter",
+            onClear: () => onSearchChange({ location: undefined }),
+          },
+        ]
+      : []),
+  ]
+  const openedRow = allRows.find((row) => row.id === search.adjustment)
+  const lineRows: LineRow[] = lines.map((line, index) => ({ ...line, index }))
+  const itemCount = lines.filter((line) => line.variant_id !== "").length
+  const noteMissing = reason === "other" && note.trim() === ""
+  const footerText = `${
+    itemCount > 0 ? `${itemCount} ${itemCount === 1 ? "item" : "items"} · ` : ""
+  }Saving changes stock and accounts and can't be undone.`
 
-          <StepFlow
-            step={step}
-            onStepChange={(next) => {
-              // Leaving review for editing (never while an outcome is
-              // unknown) releases the key, so a corrected adjustment posts
-              // under a new one, as "Back to edit" already does.
-              if (next < step && !uncertain) setAdjKey(null)
-              setStep(next)
-            }}
-            pending={create.isPending || uncertain}
-            steps={[
-              {
-                title: "Location and reason",
-                description: "Choose where and why stock changes.",
-                valid: create.isPending || uncertain || detailsValid,
-                hint: detailsHint,
-                inlineNavigation: true,
-              },
-              {
-                title: "Items",
-                description: "Enter the stock going in or out.",
-                valid: create.isPending || uncertain || linesValid,
-                hint: "Enter at least one valid item and quantity change.",
-                inlineNavigation: true,
-              },
-              {
-                title: "Review",
-                description: "Check the stock correction before saving.",
-              },
-            ]}
-            finalAction={
-              <Button
-                disabled={create.isPending}
-                onClick={() => create.mutate()}
-              >
-                {create.isPending ? "Saving…" : "Save stock correction"}
+  return (
+    <Tabs
+      value={view}
+      onValueChange={(value) => setView(value as AdjustmentView)}
+      className="min-w-0"
+    >
+      <div className="flex min-w-0 flex-col gap-6">
+        <WorkspaceToolbar
+          title="Stock corrections"
+          titleIcon={Settings02Icon}
+          viewRow
+          view={
+            <RegisterViewTabs
+              label="Stock correction views"
+              views={ADJUSTMENT_VIEWS}
+              tabs={tabs.tabs}
+              active={view}
+              onOpen={setView}
+              onAdd={tabs.add}
+              onRemove={tabs.remove}
+            />
+          }
+          search={{
+            id: "adjustment-search",
+            label: "Search stock corrections",
+            placeholder: "Find reason, note or location",
+            shortPlaceholder: "Search",
+            value: searchText,
+            onValueChange: setSearchText,
+          }}
+          actions={
+            <RegisterDisplayMenu<AdjustmentSortKey, OptionalAdjustmentColumn>
+              sortKey={sort.key}
+              direction={sort.direction}
+              options={ADJUSTMENT_SORT_OPTIONS}
+              onSortChange={setSort}
+              columns={OPTIONAL_ADJUSTMENT_COLUMNS}
+              hiddenColumns={registerColumns.hidden}
+              onToggleColumn={registerColumns.toggle}
+            />
+          }
+          filters={{
+            appliedCount: (search.reason ? 1 : 0) + (search.location ? 1 : 0),
+            onClear: () =>
+              onSearchChange({ reason: undefined, location: undefined }),
+            children: (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="adjustment-reason-filter">
+                    Reason
+                  </FieldLabel>
+                  <AppSelect
+                    id="adjustment-reason-filter"
+                    placeholder="Any reason"
+                    clearLabel="Any reason"
+                    value={search.reason ?? ""}
+                    onChange={(value) =>
+                      onSearchChange({ reason: value || undefined })
+                    }
+                    options={reasonOptions}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="adjustment-location-filter">
+                    Location
+                  </FieldLabel>
+                  <AppSelect
+                    id="adjustment-location-filter"
+                    placeholder="Any location"
+                    clearLabel="Any location"
+                    value={search.location ?? ""}
+                    onChange={(value) =>
+                      onSearchChange({ location: value || undefined })
+                    }
+                    options={locationOptions}
+                  />
+                </Field>
+              </>
+            ),
+          }}
+          chips={chips}
+          moreLabel="More stock correction actions"
+          moreActions={[
+            {
+              label: "Start stock count",
+              render: <Link to="/stocktakes" search={{ create: true }} />,
+            },
+            { label: "Stock history", render: <Link to="/stock-movements" /> },
+          ]}
+          primaryAction={{
+            label: "New correction",
+            shortLabel: "New",
+            onClick: () => setOpen(true),
+          }}
+        />
+        <FormSheet
+          open={open}
+          onOpenChange={setOpen}
+          title="New stock correction"
+          headerLayout="record"
+          titleLeading={<CorrectionAvatar />}
+          size="full"
+          contentSizing="fill"
+          mobileDrawerSize="tall"
+          mobileClosePlacement="header"
+          footerDensity="band"
+          // An unconfirmed outcome holds the sheet open for the identical retry.
+          pending={busy}
+          showMobileClose={!busy}
+          form={{
+            onSubmit: (event) => {
+              event.preventDefault()
+              submit()
+            },
+            noValidate: true,
+          }}
+          footer={
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <p className="min-w-0 text-sm text-muted-foreground">
+                {footerText}
+              </p>
+              <Button type="submit" disabled={create.isPending}>
+                {create.isPending ? "Saving…" : "Save correction"}
               </Button>
-            }
-          >
-            <StepPanel step={2}>
-              <div className="grid gap-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="justify-self-start"
-                  disabled={create.isPending || uncertain}
-                  onClick={() => {
-                    setStep(1)
-                    setFormError(null)
-                    setAdjKey(null)
-                  }}
-                >
-                  Back to edit
-                </Button>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 text-sm">
-                  <dt className="text-muted-foreground">Accounting period</dt>
-                  <dd>
-                    {periods.data?.find((period) => period.id === periodId)
-                      ?.name ?? periodId}
-                  </dd>
-                  <dt className="text-muted-foreground">Location</dt>
-                  <dd>
-                    {locationId
-                      ? locationName(locationId)
-                      : currentLocationName}
-                  </dd>
-                  <dt className="text-muted-foreground">Reason</dt>
-                  <dd>{reasonName(reason)}</dd>
-                  <dt className="text-muted-foreground">Note</dt>
-                  <dd className="break-words">{note || "No note"}</dd>
-                </dl>
-                <div className="divide-y border-y">
-                  {reviewedPayload?.lines.map((line, index) => (
-                    <div key={index} className="py-4 text-sm">
-                      <div className="flex justify-between gap-3">
-                        <strong>
-                          {variants.data?.find(
-                            (item) => item.id === line.variant_id
-                          )?.name ?? "Unknown item"}
-                        </strong>
-                        <span className="tabular-nums">
-                          {line.quantity_change}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {variants.data?.find(
-                          (item) => item.id === line.variant_id
-                        )?.sku ?? "Item code unavailable"}
-                      </p>
-                      {line.device_id && (
-                        <p>Device: {deviceLabel(line.device_id)}</p>
-                      )}
-                      {line.unit_cost && <p>Unit cost: {line.unit_cost}</p>}
-                      {line.supplier_lot_code && (
-                        <p>Batch: {line.supplier_lot_code}</p>
-                      )}
-                      {line.expiry_date && <p>Expiry: {line.expiry_date}</p>}
-                      {line.supplier_id && (
-                        <p>Supplier: {supplierName(line.supplier_id)}</p>
-                      )}
-                      {line.shortage_lots?.map((lot, lotIndex) => (
-                        <p key={lotIndex}>
-                          Batch {lot.lot_id || "Batch not recorded"}:{" "}
-                          {lot.quantity}
-                        </p>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-                <Alert>
-                  <AlertTitle>Saving is permanent</AlertTitle>
+            </div>
+          }
+        >
+          <div className="contents" onKeyDown={keepEnterFromPosting}>
+            <RecordSections>
+              {formError ? (
+                <Alert variant="destructive">
+                  <AlertTitle>Stock correction failed</AlertTitle>
                   <AlertDescription>
-                    Availability and the open accounting period are checked,
-                    then stock and accounts are updated together. The final
-                    value is confirmed after saving. There is no undo.
+                    {formError}
+                    {uncertain && ` ${UNCERTAIN_OUTCOME_MESSAGE}`}
                   </AlertDescription>
                 </Alert>
-              </div>
-            </StepPanel>
-            <StepPanel step={0}>
-              <section className="flex flex-col gap-6">
-                <FieldGroup>
-                  <PeriodField
-                    id="adjust-period"
-                    value={periodId}
-                    onChange={(value) => {
-                      markPeriodTouched()
-                      setPeriodId(value)
-                    }}
+              ) : submitted && draftError ? (
+                <Alert variant="destructive">
+                  <AlertTitle>Check the stock correction</AlertTitle>
+                  <AlertDescription>{draftError}</AlertDescription>
+                </Alert>
+              ) : null}
+              <RecordFieldSection title="Correction">
+                <RecordFieldRow
+                  icon={HelpCircleIcon}
+                  label="Reason"
+                  htmlFor="adjust-reason"
+                  labelWidth="wide"
+                >
+                  <AppSelect
+                    id="adjust-reason"
+                    value={reason}
+                    onChange={setReason}
+                    disabled={busy}
+                    placeholder="Select reason"
+                    options={REASONS}
                   />
-                  {periods.isSuccess && periods.data.length === 0 && (
-                    <p className="text-xs text-muted-foreground">
-                      No open accounting period. Open one in Accounting before
-                      reviewing a stock correction.
-                    </p>
-                  )}
-                  {locations.isError && (
+                </RecordFieldRow>
+                <RecordFieldRow
+                  icon={Location01Icon}
+                  label="Location"
+                  htmlFor="adjust-location"
+                  labelWidth="wide"
+                >
+                  <AppSelect
+                    id="adjust-location"
+                    value={locationId}
+                    onChange={(value) => {
+                      setLocationId(value)
+                      // Batches belong to a location: pick them again.
+                      setLines((current) =>
+                        current.map((line) => ({ ...line, shortage_lots: [] }))
+                      )
+                    }}
+                    disabled={busy}
+                    clearLabel={currentLocationName}
+                    placeholder={currentLocationName}
+                    options={locationOptions}
+                  />
+                  {locations.isError ? (
                     <p className="text-xs text-destructive">
                       Locations unavailable.{" "}
                       <button
+                        type="button"
                         className="underline"
                         onClick={() => void locations.refetch()}
                       >
                         Retry
                       </button>
                     </p>
-                  )}
-                  <Field>
-                    <FieldLabel htmlFor="adjust-location">Location</FieldLabel>
-                    <AppSelect
-                      id="adjust-location"
-                      value={locationId}
-                      onChange={(value) => {
-                        setLocationId(value)
-                        setLines((current) =>
-                          current.map((line) => ({
-                            ...line,
-                            shortage_lots: [],
-                          }))
-                        )
-                      }}
-                      clearLabel={currentLocationName}
-                      placeholder={currentLocationName}
-                      options={locationOptions}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="adjust-reason">Reason</FieldLabel>
-                    <AppSelect
-                      id="adjust-reason"
-                      value={reason}
-                      onChange={setReason}
-                      placeholder="Select reason"
-                      options={REASONS}
-                    />
-                  </Field>
-                </FieldGroup>
-                <Collapsible open={noteExpanded} onOpenChange={setNoteOpen}>
-                  <CollapsibleTrigger
-                    render={<Button type="button" variant="ghost" size="sm" />}
-                  >
-                    More details
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <Field>
-                      <FieldLabel htmlFor="adjust-note">
-                        Note
-                        {reason === "other" ? " (required)" : " (optional)"}
-                      </FieldLabel>
-                      <Textarea
-                        placeholder="Add a note…"
-                        className="min-h-14 md:min-h-20"
-                        id="adjust-note"
-                        value={note}
-                        onChange={(event) => setNote(event.target.value)}
-                        maxLength={500}
-                      />
-                    </Field>
-                  </CollapsibleContent>
-                </Collapsible>
-                <StepContinue />
-              </section>
-            </StepPanel>
-            <StepPanel step={1}>
-              <section className="flex flex-col gap-6">
-                {lines.map((line, index) => (
-                  <div
-                    key={index}
-                    className="grid gap-3 border-t pt-4 md:gap-4"
-                  >
-                    {lines.length > 1 ? (
-                      <h2 className="font-medium">Item {index + 1}</h2>
-                    ) : null}
-                    <Field>
-                      <FieldLabel htmlFor={`variant-${index}`}>Item</FieldLabel>
-                      <AppSelect
-                        id={`variant-${index}`}
-                        value={line.variant_id}
-                        onChange={(value) =>
-                          setLines((current) =>
-                            current.map((row, rowIndex) =>
-                              rowIndex === index
-                                ? { ...emptyLine(), variant_id: value }
-                                : row
-                            )
-                          )
-                        }
-                        placeholder={
-                          variants.isPending ? "Loading items…" : "Choose item"
-                        }
-                        options={(variants.data ?? [])
-                          .filter((item) => item.is_active)
-                          .map((item) => ({
-                            value: item.id,
-                            label: `${item.name} · ${item.sku}`,
-                          }))}
-                      />
-                      {variants.isError && (
-                        <p className="text-xs text-destructive">
-                          Items unavailable.{" "}
-                          <button
-                            className="underline"
-                            onClick={() => void variants.refetch()}
+                  ) : null}
+                </RecordFieldRow>
+                <PostingDateRows
+                  date={correctionDate}
+                  idPrefix="adjust"
+                  pending={busy}
+                  showErrors={submitted}
+                  period={{
+                    value: periodId,
+                    onChange: (value) => {
+                      markPeriodTouched()
+                      setPeriodId(value)
+                    },
+                    periods: periods.data,
+                    automatic: periodIsDefault,
+                  }}
+                />
+                {periods.isSuccess && periods.data.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No open accounting period. Open one in Accounting before
+                    saving a stock correction.
+                  </p>
+                ) : null}
+                <RecordFieldRow
+                  icon={Note01Icon}
+                  label={reason === "other" ? "Note (required)" : "Note"}
+                  htmlFor="adjust-note"
+                  labelWidth="wide"
+                  invalid={submitted && noteMissing}
+                >
+                  <Textarea
+                    id="adjust-note"
+                    placeholder="Add a note…"
+                    className="min-h-14"
+                    value={note}
+                    disabled={busy}
+                    required={reason === "other"}
+                    aria-invalid={submitted && noteMissing}
+                    onChange={(event) => setNote(event.target.value)}
+                    maxLength={500}
+                  />
+                </RecordFieldRow>
+              </RecordFieldSection>
+              <section
+                aria-label="Items"
+                className="flex min-w-0 flex-col gap-2"
+              >
+                {variants.isError ? (
+                  <p className="text-xs text-destructive">
+                    Items unavailable.{" "}
+                    <button
+                      type="button"
+                      className="underline"
+                      onClick={() => void variants.refetch()}
+                    >
+                      Retry
+                    </button>
+                  </p>
+                ) : null}
+                <RecordsTable
+                  rows={lineRows}
+                  caption="Items to correct"
+                  emptyTitle="No items yet"
+                  emptyDescription="Add an item to correct its stock."
+                  columns={[
+                    {
+                      id: "item",
+                      header: "Item",
+                      width: "identity",
+                      cell: (row) => (
+                        <div className="min-w-48">
+                          <label
+                            htmlFor={`variant-${row.index}`}
+                            className="sr-only"
                           >
-                            Retry
-                          </button>
-                        </p>
-                      )}
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor={`quantity-${index}`}>
-                        Quantity change
-                      </FieldLabel>{" "}
-                      <ButtonGroup
-                        className="w-full"
-                        aria-label={`Quantity controls row ${index + 1}`}
-                      >
+                            {`Item row ${row.index + 1}`}
+                          </label>
+                          <AppSelect
+                            id={`variant-${row.index}`}
+                            value={row.variant_id}
+                            disabled={busy}
+                            onChange={(value) =>
+                              updateLine(row.index, (line) => ({
+                                ...emptyLine(),
+                                id: line.id,
+                                variant_id: value,
+                              }))
+                            }
+                            placeholder={
+                              variants.isPending
+                                ? "Loading items…"
+                                : "Choose item"
+                            }
+                            options={itemOptions}
+                          />
+                        </div>
+                      ),
+                    },
+                    {
+                      id: "quantity",
+                      header: "Quantity change",
+                      cell: (row) => (
+                        <ButtonGroup
+                          className="w-40"
+                          aria-label={`Quantity controls row ${row.index + 1}`}
+                        >
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            aria-label={`Decrease quantity row ${row.index + 1}`}
+                            disabled={
+                              busy ||
+                              (!!row.quantity_change &&
+                                !isQuantityString(row.quantity_change))
+                            }
+                            onClick={() =>
+                              updateLine(row.index, (line) =>
+                                withQuantity(
+                                  line,
+                                  addQuantity(line.quantity_change || "0", "-1")
+                                )
+                              )
+                            }
+                          >
+                            <HugeiconsIcon
+                              icon={MinusSignIcon}
+                              aria-hidden="true"
+                            />
+                          </Button>
+                          <Input
+                            id={`quantity-${row.index}`}
+                            className="text-center"
+                            aria-label={`Quantity change row ${row.index + 1}`}
+                            placeholder="0"
+                            inputMode="decimal"
+                            disabled={busy}
+                            value={row.quantity_change}
+                            onChange={(event) =>
+                              updateLine(row.index, (line) =>
+                                withQuantity(line, event.target.value)
+                              )
+                            }
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            aria-label={`Increase quantity row ${row.index + 1}`}
+                            disabled={
+                              busy ||
+                              (!!row.quantity_change &&
+                                !isQuantityString(row.quantity_change))
+                            }
+                            onClick={() =>
+                              updateLine(row.index, (line) =>
+                                withQuantity(
+                                  line,
+                                  addQuantity(line.quantity_change || "0", "1")
+                                )
+                              )
+                            }
+                          >
+                            <HugeiconsIcon
+                              icon={Add01Icon}
+                              aria-hidden="true"
+                            />
+                          </Button>
+                        </ButtonGroup>
+                      ),
+                    },
+                    {
+                      id: "cost",
+                      header: "Cost or device",
+                      cell: (row) =>
+                        isSerialized(row) ? (
+                          <Input
+                            aria-label={`Device row ${row.index + 1}`}
+                            placeholder="IMEI or serial"
+                            className="min-w-36"
+                            disabled={busy}
+                            value={row.device_id}
+                            onChange={(event) =>
+                              updateLine(row.index, (line) => ({
+                                ...line,
+                                device_id: event.target.value,
+                              }))
+                            }
+                          />
+                        ) : Number(row.quantity_change) > 0 ? (
+                          <Input
+                            aria-label={`Unit cost row ${row.index + 1}`}
+                            placeholder="Unit cost"
+                            inputMode="decimal"
+                            className="min-w-28"
+                            disabled={busy}
+                            value={row.unit_cost}
+                            onChange={(event) =>
+                              updateLine(row.index, (line) => ({
+                                ...line,
+                                unit_cost: event.target.value,
+                              }))
+                            }
+                          />
+                        ) : (
+                          <span className="text-muted-foreground">
+                            Not needed
+                          </span>
+                        ),
+                    },
+                    {
+                      id: "remove",
+                      header: "Remove",
+                      kind: "actions",
+                      cell: (row) => (
                         <Button
-                          variant="outline"
+                          type="button"
+                          variant="ghost"
                           size="icon"
-                          aria-label={`Decrease quantity row ${index + 1}`}
-                          disabled={
-                            !!line.quantity_change &&
-                            !isQuantityString(line.quantity_change)
-                          }
+                          aria-label={`Remove row ${row.index + 1}`}
+                          disabled={busy || lines.length === 1}
                           onClick={() =>
                             setLines((current) =>
-                              current.map((row, rowIndex) =>
-                                rowIndex === index
-                                  ? {
-                                      ...row,
-                                      quantity_change: addQuantity(
-                                        row.quantity_change || "0",
-                                        "-1"
-                                      ),
-                                      shortage_lots: [],
-                                      unit_cost: "",
-                                      supplier_lot_code: "",
-                                      supplier_id: "",
-                                      expiry_date: "",
-                                    }
-                                  : row
-                              )
+                              current.filter((line) => line.id !== row.id)
                             )
                           }
                         >
-                          <HugeiconsIcon icon={MinusSignIcon} size={16} />
+                          <HugeiconsIcon
+                            icon={Delete02Icon}
+                            aria-hidden="true"
+                          />
                         </Button>
-                        <Input
-                          id={`quantity-${index}`}
-                          className="text-center"
-                          aria-label={`Quantity change row ${index + 1}`}
-                          placeholder="0"
-                          inputMode="decimal"
-                          value={line.quantity_change}
-                          onChange={(event) =>
-                            setLines((current) =>
-                              current.map((row, rowIndex) =>
-                                rowIndex === index
-                                  ? {
-                                      ...row,
-                                      quantity_change: event.target.value,
-                                      shortage_lots: [],
-                                      unit_cost: "",
-                                      supplier_lot_code: "",
-                                      supplier_id: "",
-                                      expiry_date: "",
-                                    }
-                                  : row
-                              )
-                            )
-                          }
-                        />
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          aria-label={`Increase quantity row ${index + 1}`}
-                          disabled={
-                            !!line.quantity_change &&
-                            !isQuantityString(line.quantity_change)
-                          }
-                          onClick={() =>
-                            setLines((current) =>
-                              current.map((row, rowIndex) =>
-                                rowIndex === index
-                                  ? {
-                                      ...row,
-                                      quantity_change: addQuantity(
-                                        row.quantity_change || "0",
-                                        "1"
-                                      ),
-                                      shortage_lots: [],
-                                      unit_cost: "",
-                                      supplier_lot_code: "",
-                                      supplier_id: "",
-                                      expiry_date: "",
-                                    }
-                                  : row
-                              )
-                            )
-                          }
-                        >
-                          <HugeiconsIcon icon={Add01Icon} size={16} />
-                        </Button>
-                      </ButtonGroup>
-                      <p className="text-xs text-muted-foreground">
-                        Negative removes stock; positive adds stock.
-                      </p>
-                    </Field>
-                    <details className="text-sm">
-                      <summary className="cursor-pointer py-1 font-medium">
-                        More stock details
-                      </summary>
-                      <div className="mt-4 grid gap-3">
-                        {variants.data?.find(
-                          (item) => item.id === line.variant_id
-                        )?.tracking_mode === "serialized" ? (
-                          <Field>
-                            <FieldLabel>Device</FieldLabel>
-                            <Input
-                              aria-label={`Device row ${index + 1}`}
-                              placeholder="Device (IMEI or serial)"
-                              value={line.device_id}
-                              onChange={(event) =>
-                                setLines((current) =>
-                                  current.map((row, rowIndex) =>
-                                    rowIndex === index
-                                      ? {
-                                          ...row,
-                                          device_id: event.target.value,
-                                        }
-                                      : row
-                                  )
-                                )
-                              }
-                            />
-                          </Field>
-                        ) : Number(line.quantity_change) > 0 ? (
-                          <>
-                            <Input
-                              aria-label={`Unit cost row ${index + 1}`}
-                              placeholder="Unit cost (added stock)"
-                              inputMode="decimal"
-                              value={line.unit_cost}
-                              onChange={(event) =>
-                                setLines((current) =>
-                                  current.map((row, rowIndex) =>
-                                    rowIndex === index
-                                      ? {
-                                          ...row,
-                                          unit_cost: event.target.value,
-                                        }
-                                      : row
-                                  )
-                                )
-                              }
-                            />
-                            <Input
-                              aria-label={`Supplier batch row ${index + 1}`}
-                              placeholder="Supplier batch (for extra stock)"
-                              value={line.supplier_lot_code}
-                              onChange={(event) =>
-                                setLines((current) =>
-                                  current.map((row, rowIndex) =>
-                                    rowIndex === index
-                                      ? {
-                                          ...row,
-                                          supplier_lot_code: event.target.value,
-                                        }
-                                      : row
-                                  )
-                                )
-                              }
-                            />
-                            <Input
-                              aria-label={`Expiry row ${index + 1}`}
-                              placeholder="Expiry YYYY-MM-DD"
-                              value={line.expiry_date}
-                              onChange={(event) =>
-                                setLines((current) =>
-                                  current.map((row, rowIndex) =>
-                                    rowIndex === index
-                                      ? {
-                                          ...row,
-                                          expiry_date: event.target.value,
-                                        }
-                                      : row
-                                  )
-                                )
-                              }
-                            />
-                            <Input
-                              aria-label={`Batch supplier row ${index + 1}`}
-                              placeholder="Batch supplier"
-                              value={line.supplier_id}
-                              onChange={(event) =>
-                                setLines((current) =>
-                                  current.map((row, rowIndex) =>
-                                    rowIndex === index
-                                      ? {
-                                          ...row,
-                                          supplier_id: event.target.value,
-                                        }
-                                      : row
-                                  )
-                                )
-                              }
-                            />
-                          </>
-                        ) : null}
-                        {line.quantity_change.trim().startsWith("-") &&
-                        variants.data?.find(
-                          (item) => item.id === line.variant_id
-                        )?.tracking_mode !== "serialized" ? (
-                          <div className="sm:col-span-full">
-                            <ShortageLotEditor
-                              idPrefix={`Shortage row ${index + 1}`}
-                              variantId={line.variant_id}
-                              locationId={locationId}
-                              value={line.shortage_lots}
-                              onChange={(shortage_lots) =>
-                                setLines((current) =>
-                                  current.map((row, rowIndex) =>
-                                    rowIndex === index
-                                      ? { ...row, shortage_lots }
-                                      : row
-                                  )
-                                )
-                              }
-                            />
-                          </div>
-                        ) : null}
-                      </div>
-                    </details>
-                    {lines.length > 1 && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() =>
-                          setLines((current) =>
-                            current.filter((_, rowIndex) => rowIndex !== index)
-                          )
-                        }
-                        disabled={lines.length === 1}
-                      >
-                        Remove
-                      </Button>
-                    )}
-                  </div>
-                ))}
-                <div className="flex flex-wrap gap-2">
+                      ),
+                    },
+                  ]}
+                />
+                <div>
                   <Button
                     type="button"
                     variant="outline"
+                    disabled={busy}
                     onClick={() =>
                       setLines((current) => [...current, emptyLine()])
                     }
                   >
-                    <HugeiconsIcon icon={Add01Icon} size={16} />
+                    <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
                     Add another line
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={prepareReview}
-                    disabled={!linesValid}
-                  >
-                    Review stock correction
                   </Button>
                 </div>
               </section>
-            </StepPanel>
-          </StepFlow>
-        </div>
-      </FormSheet>
-
-      <QueryGate
-        isPending={list.isPending}
-        error={list.error}
-        onRetry={() => list.refetch()}
-        isRetrying={list.isFetching}
-        errorTitle="Could not load stock corrections"
-      >
-        {!list.data?.length ? (
-          <Empty kind="nothing-yet" className="min-h-64">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <HugeiconsIcon icon={File01Icon} aria-hidden="true" />
-              </EmptyMedia>
-              <EmptyTitle>No stock corrections yet</EmptyTitle>
-              <EmptyDescription>
-                Saved stock corrections appear here with a link to their
-                document.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : mobile ? (
-          <div className="grid gap-2">
-            {list.data?.map((row) => (
-              <RecordPanel
-                key={row.id}
-                render={<article />}
-                padding="sm"
-                spacing="tight"
-                className="flex items-center"
-              >
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-sm font-medium">
-                    {reasonName(row.reason_code)}
-                  </h2>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {locationName(row.location_id)} · {row.line_count}{" "}
-                    {row.line_count === 1 ? "line" : "lines"}
-                  </p>
-                </div>
-                <MoneyText value={row.value_total} />
-                {documentLink(row.document_id)}
-              </RecordPanel>
-            ))}
+              {lines.map((line, index) =>
+                isSerialized(line) ? null : Number(line.quantity_change) > 0 ? (
+                  <RecordFieldSection
+                    key={line.id}
+                    title={`Row ${index + 1} new batch (optional)`}
+                  >
+                    <RecordFieldRow
+                      icon={Tag01Icon}
+                      label="Supplier batch"
+                      htmlFor={`adjust-batch-${index}`}
+                      labelWidth="wide"
+                    >
+                      <Input
+                        id={`adjust-batch-${index}`}
+                        aria-label={`Supplier batch row ${index + 1}`}
+                        disabled={busy}
+                        value={line.supplier_lot_code}
+                        onChange={(event) =>
+                          updateLine(index, (row) => ({
+                            ...row,
+                            supplier_lot_code: event.target.value,
+                          }))
+                        }
+                      />
+                    </RecordFieldRow>
+                    <RecordFieldRow
+                      icon={Calendar03Icon}
+                      label="Expiry"
+                      htmlFor={`adjust-expiry-${index}`}
+                      labelWidth="wide"
+                    >
+                      <Input
+                        id={`adjust-expiry-${index}`}
+                        aria-label={`Expiry row ${index + 1}`}
+                        placeholder="YYYY-MM-DD"
+                        disabled={busy}
+                        value={line.expiry_date}
+                        onChange={(event) =>
+                          updateLine(index, (row) => ({
+                            ...row,
+                            expiry_date: event.target.value,
+                          }))
+                        }
+                      />
+                    </RecordFieldRow>
+                    <RecordFieldRow
+                      icon={DeliveryTruck01Icon}
+                      label="Batch supplier"
+                      htmlFor={`adjust-supplier-${index}`}
+                      labelWidth="wide"
+                    >
+                      <Input
+                        id={`adjust-supplier-${index}`}
+                        aria-label={`Batch supplier row ${index + 1}`}
+                        disabled={busy}
+                        value={line.supplier_id}
+                        onChange={(event) =>
+                          updateLine(index, (row) => ({
+                            ...row,
+                            supplier_id: event.target.value,
+                          }))
+                        }
+                      />
+                    </RecordFieldRow>
+                  </RecordFieldSection>
+                ) : line.quantity_change.trim().startsWith("-") ? (
+                  <section
+                    key={line.id}
+                    aria-label={`Row ${index + 1} batches`}
+                    className="flex min-w-0 flex-col gap-1"
+                  >
+                    <ShortageLotEditor
+                      idPrefix={`Shortage row ${index + 1}`}
+                      variantId={line.variant_id}
+                      locationId={locationId}
+                      value={line.shortage_lots}
+                      disabled={busy}
+                      onChange={(shortage_lots) =>
+                        updateLine(index, (row) => ({ ...row, shortage_lots }))
+                      }
+                    />
+                  </section>
+                ) : null
+              )}
+            </RecordSections>
           </div>
-        ) : (
-          <RecordPanel scroll="horizontal">
-            <RecordsTable
-              rows={list.data ?? []}
-              caption="Saved stock corrections"
-              emptyTitle="No stock corrections yet"
-              emptyDescription="Saved stock corrections appear here with a link to their document."
-              columns={[
-                {
-                  id: "reason",
-                  header: "Reason",
-                  cell: (row) => (
-                    <span className="font-medium">
-                      {reasonName(row.reason_code)}
-                    </span>
-                  ),
-                },
-                {
-                  id: "note",
-                  header: "Note",
-                  wrap: true,
-                  cell: (row) => row.note || "—",
-                },
-                {
-                  id: "location",
-                  header: "Location",
-                  cell: (row) => locationName(row.location_id),
-                },
-                {
-                  id: "lines",
-                  header: "Lines",
-                  numeric: true,
-                  width: "compact",
-                  cell: (row) => `${row.line_count}`,
-                },
-                {
-                  id: "value",
-                  header: "Value",
-                  numeric: true,
-                  width: "money",
-                  cell: (row) => <MoneyText value={row.value_total} />,
-                },
-                {
-                  id: "document",
-                  header: "Document",
-                  width: "compact",
-                  cell: (row) => documentLink(row.document_id),
-                },
-              ]}
-            />
-          </RecordPanel>
-        )}
-      </QueryGate>
-    </div>
+        </FormSheet>
+
+        <section
+          aria-label="Stock corrections"
+          className="flex min-w-0 flex-col gap-4 pt-4"
+        >
+          <QueryGate
+            isPending={list.isPending}
+            error={list.error}
+            onRetry={() => list.refetch()}
+            isRetrying={list.isFetching}
+            errorTitle="Could not load stock corrections"
+          >
+            {rows.length === 0 ? (
+              <Empty
+                kind={filtered ? "no-results" : "nothing-yet"}
+                className="min-h-64"
+              >
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <HugeiconsIcon icon={File01Icon} aria-hidden="true" />
+                  </EmptyMedia>
+                  <EmptyTitle>
+                    {filtered
+                      ? "No matching stock corrections"
+                      : "No stock corrections yet"}
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    {filtered
+                      ? "Try another reason, note or location."
+                      : "Saved stock corrections appear here with a link to their document."}
+                  </EmptyDescription>
+                </EmptyHeader>
+                {filtered ? (
+                  <EmptyContent>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={clearFilters}
+                    >
+                      Clear filters
+                    </Button>
+                  </EmptyContent>
+                ) : null}
+              </Empty>
+            ) : (
+              <RecordsTable
+                density="register"
+                dividers={false}
+                rows={rows}
+                columns={columns}
+                caption="Saved stock corrections"
+                emptyTitle="No stock corrections yet"
+                emptyDescription=""
+                onRowClick={(row) => onSearchChange({ adjustment: row.id })}
+                // The correction just saved stays selected until another opens.
+                selectedRowId={search.adjustment ?? savedId ?? undefined}
+                sort={sort}
+                columnMenu={registerColumns.menu}
+                columnFit
+                pinFirstColumn
+                footer={registerFooter(rows.length, {
+                  one: "stock correction",
+                  many: "stock corrections",
+                })}
+              />
+            )}
+          </QueryGate>
+        </section>
+        <AdjustmentSheet
+          row={openedRow}
+          reasonName={reasonName}
+          locationName={locationName}
+          onClose={() => onSearchChange({ adjustment: undefined })}
+        />
+      </div>
+    </Tabs>
   )
 }

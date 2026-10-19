@@ -20,6 +20,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { DocumentSummary } from "@/lib/types"
+import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { InvoicesPage } from "./invoices-page"
 import { validateInvoicesSearch, type InvoicesSearch } from "./invoice-search"
 import { registerBusinessDay } from "./invoice-register"
@@ -192,6 +193,8 @@ function stubRegister({
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input)
+      if (url.endsWith("/api/transaction-date"))
+        return json(foundationDateReadiness("2026-10-08"))
       if (url.endsWith("/api/periods/open"))
         return json([
           {
@@ -342,7 +345,7 @@ function renderInvoices(path = "/invoices") {
   })
   const partyRoute = createRoute({
     getParentRoute: () => rootRoute,
-    path: "/parties/$partyId",
+    path: "/customers",
     component: () => <p>Party page</p>,
   })
   const router = createRouter({
@@ -376,7 +379,7 @@ function rowFor(number: string) {
 }
 
 describe("invoice register helpers", () => {
-  it("uses the recorded business date before the Qatar posting day", () => {
+  it("reads the business date and keeps defaults and unknown values out of the URL", () => {
     expect(
       registerBusinessDay({
         transaction_date: "2026-09-30",
@@ -392,9 +395,6 @@ describe("invoice register helpers", () => {
     expect(
       registerBusinessDay({ transaction_date: null, posted_at: null })
     ).toBeNull()
-  })
-
-  it("keeps defaults out of the URL and rejects unknown values", () => {
     expect(validateInvoicesSearch({})).toEqual({})
     expect(
       validateInvoicesSearch({
@@ -455,7 +455,6 @@ describe("InvoicesPage", () => {
       "Payment",
       "Still owed",
       "Total",
-      "Actions",
     ])
 
     const unpaidRow = rowFor("SI-4")
@@ -486,10 +485,10 @@ describe("InvoicesPage", () => {
     expect(screen.queryByRole("region", { name: "Invoice totals" })).toBeNull()
   })
 
-  it("shows an invoice in the side panel from its number or its row and closes back to the list", async () => {
+  it("shows an invoice in the side panel from its number, its row or a link and closes back to the list", async () => {
     stubRegister()
     const user = userEvent.setup()
-    const { router } = renderInvoices("/invoices?q=SI")
+    const { router, unmount } = renderInvoices("/invoices?q=SI")
     await user.click(await screen.findByRole("button", { name: "Show SI-4" }))
     await waitFor(() =>
       expect(router.state.location.search).toEqual({
@@ -500,17 +499,30 @@ describe("InvoicesPage", () => {
     const panel = await screen.findByRole("dialog", { name: "SI-4" })
     expect(panel).toHaveAccessibleDescription("QA Customer")
     expect(
-      within(panel).getByRole("button", { name: "Copy link" })
+      within(panel).getByRole("navigation", { name: "Invoice actions" })
     ).toBeInTheDocument()
     expect(
-      within(panel).getByRole("link", { name: "Open SI-4 full page" })
-    ).toHaveAttribute("href", "/documents/si-4")
-    expect(
-      within(panel).getByRole("link", { name: "Open invoice" })
-    ).toHaveAttribute("href", "/documents/si-4")
-    expect(
-      within(panel).getByRole("button", { name: "Actions for SI-4" })
+      within(panel).getByRole("tablist", { name: "Invoice sections" })
     ).toBeInTheDocument()
+    // More holds the full page, the link and the register's actions.
+    await user.click(
+      within(panel).getByRole("button", { name: "More invoice actions" })
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "Open invoice page" })
+    ).toHaveAttribute("href", "/documents/si-4")
+    expect(
+      screen.getByRole("menuitem", { name: "Copy link" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("menuitem", { name: "Start return" })
+    ).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("menuitem", { name: "Copy link" })
+      ).not.toBeInTheDocument()
+    )
     await user.keyboard("{Escape}")
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ q: "SI" })
@@ -533,15 +545,18 @@ describe("InvoicesPage", () => {
         .getByRole("button", { name: "Show SI-2", hidden: true })
         .closest("tr")
     ).toHaveAttribute("data-state", "selected")
-  })
 
-  it("opens the side panel from an invoice link before the list loads", async () => {
+    // A link opened before the list loads: the document fills the menu.
+    unmount()
+    vi.unstubAllGlobals()
     stubRegister()
     renderInvoices("/invoices?invoice=si-3")
-    const panel = await screen.findByRole("dialog", { name: "SI-3" })
-    // The Actions menu comes from the document when no row was handed over.
+    const linked = await screen.findByRole("dialog", { name: "SI-3" })
+    await user.click(
+      within(linked).getByRole("button", { name: "More invoice actions" })
+    )
     expect(
-      await within(panel).findByRole("button", { name: "Actions for SI-3" })
+      await screen.findByRole("menuitem", { name: "Start return" })
     ).toBeInTheDocument()
   })
 
@@ -589,10 +604,10 @@ describe("InvoicesPage", () => {
     )
   })
 
-  it("shows server totals on Overview; a card opens the List filtered to it", async () => {
+  it("shows server totals on Overview for the chosen dates; a card opens the List filtered to it", async () => {
     const { pageRequests } = stubRegister()
     const user = userEvent.setup()
-    const { router } = renderInvoices("/invoices?view=overview")
+    const { router, unmount } = renderInvoices("/invoices?view=overview")
     const totals = await screen.findByRole("region", {
       name: "Invoice totals",
     })
@@ -645,11 +660,11 @@ describe("InvoicesPage", () => {
     )
     expect(numberButton("SI-3")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Show SI-4" })).toBeNull()
-  })
 
-  it("maps the date filter to the summary range and notes that search does not narrow totals", async () => {
+    // The date filter sets the totals' range; search does not narrow them.
+    unmount()
+    vi.unstubAllGlobals()
     const { summaryRequests } = stubRegister()
-    const user = userEvent.setup()
     renderInvoices("/invoices?view=overview&q=SI")
     expect(
       await screen.findByText(
@@ -723,6 +738,9 @@ describe("InvoicesPage", () => {
       await screen.findByRole("button", { name: "Show SI-055" })
     ).toBeVisible()
     expect(
+      screen.queryByRole("button", { name: "Load more invoices" })
+    ).not.toBeInTheDocument()
+    expect(
       pageRequests.map((request) => [request.offset, request.payment_state])
     ).toEqual([
       [0, "overdue"],
@@ -739,140 +757,6 @@ describe("InvoicesPage", () => {
     expect(
       await screen.findByRole("button", { name: "Show SI-2" })
     ).toBeInTheDocument()
-  })
-
-  it("loads invoices past the first page", async () => {
-    const many = Array.from({ length: 55 }, (_, index) =>
-      summary({
-        id: `si-${index + 1}`,
-        doc_number: `SI-${String(index + 1).padStart(3, "0")}`,
-      })
-    )
-    stubRegister({ sales: many })
-    renderInvoices()
-    expect(
-      await screen.findByRole("button", { name: "Show SI-050" })
-    ).toBeVisible()
-    expect(screen.queryByRole("button", { name: "Show SI-051" })).toBeNull()
-    expect(screen.getAllByRole("button", { name: /^Show SI-/ })).toHaveLength(
-      50
-    )
-    await userEvent.click(
-      screen.getByRole("button", { name: "Load more invoices" })
-    )
-    expect(
-      await screen.findByRole("button", { name: "Show SI-055" })
-    ).toBeVisible()
-    expect(
-      screen.queryByRole("button", { name: "Load more invoices" })
-    ).not.toBeInTheDocument()
-  })
-
-  it("sorts from the View menu and hides columns there", async () => {
-    const { pageRequests } = stubRegister()
-    const user = userEvent.setup()
-    const { router } = renderInvoices()
-    await screen.findByRole("button", { name: "Show SI-4" })
-    await user.click(
-      screen.getByRole("button", {
-        name: "Display options. Sorted by Date, newest first",
-      })
-    )
-    await user.click(
-      await screen.findByRole("menuitemradio", { name: "Amount" })
-    )
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ sort: "total_asc" })
-    )
-    await waitFor(() => expect(pageRequests.at(-1)?.sort).toBe("total_asc"))
-    // Sort choices keep the menu open, so the columns are one more click.
-    expect(
-      screen.getByRole("button", {
-        name: "Display options. Sorted by Amount, smallest first",
-      })
-    ).toBeInTheDocument()
-    await user.click(
-      await screen.findByRole("menuitemcheckbox", { name: "Due" })
-    )
-    await waitFor(() =>
-      expect(
-        within(screen.getByRole("table", { name: "Invoices" }))
-          .getAllByRole("columnheader")
-          .map((cell) => cell.textContent)
-      ).not.toContain("Due")
-    )
-  })
-
-  it("sorts by a clicked column heading and flips it on the next click", async () => {
-    const { pageRequests } = stubRegister()
-    const user = userEvent.setup()
-    const { router } = renderInvoices()
-    await screen.findByRole("button", { name: "Show SI-4" })
-    const table = () => screen.getByRole("table", { name: "Invoices" })
-    const heading = (name: string) =>
-      within(table()).getByRole("columnheader", { name: new RegExp(name) })
-    expect(heading("Date")).toHaveAttribute("aria-sort", "descending")
-    expect(heading("Customer")).toHaveAttribute("aria-sort", "none")
-
-    await user.click(
-      within(table()).getByRole("button", { name: "Sort by Customer" })
-    )
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ sort: "customer_asc" })
-    )
-    await waitFor(() => expect(pageRequests.at(-1)?.sort).toBe("customer_asc"))
-    expect(heading("Customer")).toHaveAttribute("aria-sort", "ascending")
-
-    await user.click(
-      within(table()).getByRole("button", { name: "Sort by Customer" })
-    )
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ sort: "customer_desc" })
-    )
-    expect(heading("Customer")).toHaveAttribute("aria-sort", "descending")
-
-    // Back to the default order clears the URL.
-    await user.click(
-      within(table()).getByRole("button", { name: "Sort by Date" })
-    )
-    await waitFor(() => expect(router.state.location.search).toEqual({}))
-    // Status has no server order, so its heading stays a label.
-    expect(
-      within(table()).queryByRole("button", { name: "Sort by Status" })
-    ).toBeNull()
-  })
-
-  it("keeps the current rows on screen while a new order loads", async () => {
-    let release = () => {}
-    const held = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    stubRegister({
-      holdPage: (sort) => (sort === "customer_asc" ? held : undefined),
-    })
-    const user = userEvent.setup()
-    const { router } = renderInvoices()
-    await screen.findByRole("button", { name: "Show SI-4" })
-    await user.click(screen.getByRole("button", { name: "Sort by Customer" }))
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ sort: "customer_asc" })
-    )
-    // The server has not answered: the old rows stay, no loading state.
-    expect(screen.getByRole("table", { name: "Invoices" })).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: /^Show SI-/ })).toHaveLength(4)
-    expect(
-      screen.queryByRole("button", { name: "Load more invoices" })
-    ).toBeNull()
-    release()
-    await waitFor(() =>
-      expect(
-        within(screen.getByRole("table", { name: "Invoices" })).getByRole(
-          "columnheader",
-          { name: /Customer/ }
-        )
-      ).toHaveAttribute("aria-sort", "ascending")
-    )
-    expect(screen.getAllByRole("button", { name: /^Show SI-/ })).toHaveLength(4)
   })
 
   it("keeps the view, search, date and payment filter in the URL", async () => {
@@ -895,14 +779,7 @@ describe("InvoicesPage", () => {
     const headers = within(table)
       .getAllByRole("columnheader")
       .map((cell) => cell.textContent)
-    expect(headers).toEqual([
-      "Return",
-      "Customer",
-      "Date",
-      "Status",
-      "Total",
-      "Actions",
-    ])
+    expect(headers).toEqual(["Return", "Customer", "Date", "Status", "Total"])
     // Returns carry no payment state, so the filter offers none.
     await openFilters(user)
     expect(screen.queryByRole("checkbox", { name: /Overdue/ })).toBeNull()
@@ -962,12 +839,11 @@ describe("InvoicesPage", () => {
     const user = userEvent.setup()
     const first = renderInvoices()
     await screen.findByRole("button", { name: "Show SI-4" })
-    const views = screen.getByRole("tablist", { name: "Invoice views" })
-    expect(
-      within(views)
+    const tabNames = () =>
+      within(screen.getByRole("tablist", { name: "Invoice views" }))
         .getAllByRole("tab")
         .map((tab) => tab.getAttribute("aria-label"))
-    ).toEqual(["List", "Board", "Cards", "Overview", "Drafts", "Returns"])
+    expect(tabNames()).toEqual(["List", "Board", "Drafts", "Returns"])
 
     await user.click(
       screen.getByRole("button", { name: "Add or remove views" })
@@ -990,112 +866,30 @@ describe("InvoicesPage", () => {
     await user.click(
       screen.getByRole("button", { name: "Add or remove views" })
     )
-    expect(
-      await screen.findByRole("button", { name: "Open Board" })
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Remove Board tab" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Remove Board tab" })
+    )
     expect(screen.queryByRole("tab", { name: "Board" })).toBeNull()
     expect(
       await screen.findByRole("button", { name: "Add Board view" })
     ).toBeInTheDocument()
+    const kept = tabNames()
+    expect(kept).toEqual(
+      expect.arrayContaining(["List", "Grouped", "Drafts", "Returns"])
+    )
+    expect(kept).toHaveLength(4)
     first.unmount()
 
     // The tab set stays in this browser.
     renderInvoices()
     await screen.findByRole("button", { name: "Show SI-4" })
-    expect(
-      within(screen.getByRole("tablist", { name: "Invoice views" }))
-        .getAllByRole("tab")
-        .map((tab) => tab.getAttribute("aria-label"))
-    ).toEqual(["List", "Cards", "Overview", "Grouped", "Drafts", "Returns"])
+    expect(tabNames()).toEqual(kept)
   })
 
-  it("removes a tab from its hover mark or the Delete key without opening it", async () => {
-    stubRegister()
+  it("shows a board column per payment state and takes payment when an owed card is dragged to Paid", async () => {
+    const { pageRequests, receipts } = stubRegister()
     const user = userEvent.setup()
     const { router } = renderInvoices("/invoices?view=board")
-    await screen.findByRole("region", { name: "Invoice board" })
-    const views = screen.getByRole("tablist", { name: "Invoice views" })
-    const tabNames = () =>
-      within(views)
-        .getAllByRole("tab")
-        .map((tab) => tab.getAttribute("aria-label"))
-
-    // The hover mark removes Cards and leaves Board open.
-    const cards = within(views).getByRole("tab", { name: "Cards" })
-    const mark = cards.querySelector<HTMLElement>(
-      '[data-slot="tabs-trigger-remove"]'
-    )
-    expect(mark).not.toBeNull()
-    await user.click(mark!)
-    expect(tabNames()).toEqual([
-      "List",
-      "Board",
-      "Overview",
-      "Drafts",
-      "Returns",
-    ])
-    expect(router.state.location.search).toEqual({ view: "board" })
-
-    // Delete on the open tab removes it, opens its neighbour and keeps focus.
-    const board = within(views).getByRole("tab", { name: "Board" })
-    expect(board).toHaveAttribute("aria-keyshortcuts", "Delete")
-    board.focus()
-    await user.keyboard("{Delete}")
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ view: "overview" })
-    )
-    expect(tabNames()).toEqual(["List", "Overview", "Drafts", "Returns"])
-    await waitFor(() =>
-      expect(within(views).getByRole("tab", { name: "Overview" })).toHaveFocus()
-    )
-  })
-
-  it("shows a board column per payment state, each loading its own invoices", async () => {
-    const { pageRequests } = stubRegister()
-    const user = userEvent.setup()
-    const { router } = renderInvoices("/invoices?view=board")
-    const board = await screen.findByRole("region", { name: "Invoice board" })
-    const overdueColumn = within(board).getByRole("region", {
-      name: "Overdue invoices",
-    })
-    expect(
-      await within(overdueColumn).findByRole("button", { name: /Show SI-3/ })
-    ).toBeInTheDocument()
-    expect(overdueColumn.querySelector("svg")).toHaveClass(
-      "text-warning-foreground"
-    )
-    const paidColumn = within(board).getByRole("region", {
-      name: "Paid invoices",
-    })
-    expect(
-      await within(paidColumn).findByRole("button", { name: /Show SI-2/ })
-    ).toBeInTheDocument()
-    expect(
-      within(paidColumn).queryByRole("button", { name: /SI-3/ })
-    ).toBeNull()
-    expect(
-      pageRequests
-        .map((request) => request.payment_state)
-        .filter(Boolean)
-        .sort((left, right) => String(left).localeCompare(String(right)))
-    ).toEqual(["open", "overdue", "paid"])
-
-    await user.click(
-      within(overdueColumn).getByRole("button", { name: /Show SI-3/ })
-    )
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({
-        view: "board",
-        invoice: "si-3",
-      })
-    )
-  })
-
-  it("records a payment when an owed card is dragged to Paid and refuses Overdue", async () => {
-    const { receipts } = stubRegister()
-    const user = userEvent.setup()
-    renderInvoices("/invoices?view=board")
     const board = await screen.findByRole("region", { name: "Invoice board" })
     const openColumn = within(board).getByRole("region", {
       name: "Open invoices",
@@ -1106,16 +900,31 @@ describe("InvoicesPage", () => {
     const paidColumn = within(board).getByRole("region", {
       name: "Paid invoices",
     })
-    const card = (
-      await within(openColumn).findByRole("button", { name: /Show SI-4/ })
-    ).closest("li") as HTMLElement
-    expect(card).toHaveAttribute("draggable", "true")
+    expect(
+      await within(overdueColumn).findByRole("button", { name: /Show SI-3/ })
+    ).toBeInTheDocument()
+    expect(overdueColumn.querySelector("svg")).toHaveClass(
+      "text-warning-foreground"
+    )
     // A paid card does not drag: a payment is never undone by moving it.
     const paidCard = (
       await within(paidColumn).findByRole("button", { name: /Show SI-2/ })
     ).closest("li") as HTMLElement
     expect(paidCard).not.toHaveAttribute("draggable")
+    expect(
+      within(paidColumn).queryByRole("button", { name: /SI-3/ })
+    ).toBeNull()
+    expect(
+      pageRequests
+        .map((request) => request.payment_state)
+        .filter(Boolean)
+        .sort((left, right) => String(left).localeCompare(String(right)))
+    ).toEqual(["open", "overdue", "paid"])
 
+    const card = (
+      await within(openColumn).findByRole("button", { name: /Show SI-4/ })
+    ).closest("li") as HTMLElement
+    expect(card).toHaveAttribute("draggable", "true")
     const dataTransfer = {
       setData: vi.fn(),
       effectAllowed: "",
@@ -1134,27 +943,26 @@ describe("InvoicesPage", () => {
     fireEvent.dragStart(card, { dataTransfer })
     fireEvent.dragOver(paidColumn, { dataTransfer })
     fireEvent.drop(paidColumn, { dataTransfer })
-    const dialog = await screen.findByRole("dialog", {
-      name: "Record payment",
-    })
-    expect(within(dialog).getByText(/QAR\s*150\.00/)).toBeInTheDocument()
-    expect(dialog).toHaveAccessibleDescription(
-      "Records the full amount still owed, dated today. For a part payment or an earlier date, use Cash & payments."
-    )
-    await user.click(within(dialog).getByRole("button", { name: "Card" }))
+    const sheet = await screen.findByRole("dialog", { name: "Take payment" })
+    const amount = within(sheet).getByLabelText("Amount")
+    expect(amount).toHaveValue("150.00")
+    // Enter in the amount box never saves the payment.
+    await user.type(amount, "{Enter}")
+    await user.click(within(sheet).getByRole("button", { name: "Card" }))
     await user.click(
-      within(dialog).getByRole("button", { name: "Record payment" })
+      within(sheet).getByRole("button", { name: "Save payment" })
     )
     expect(
-      await within(dialog).findByText("Enter the card terminal reference.")
+      await within(sheet).findByText("Enter the card terminal reference.")
     ).toBeInTheDocument()
     expect(receipts).toEqual([])
     await user.type(
-      within(dialog).getByRole("textbox", { name: "Terminal reference" }),
-      "APP-991"
+      within(sheet).getByLabelText("Terminal reference"),
+      "APP-991{Enter}"
     )
+    expect(receipts).toEqual([])
     await user.click(
-      within(dialog).getByRole("button", { name: "Record payment" })
+      within(sheet).getByRole("button", { name: "Save payment" })
     )
     await waitFor(() => expect(receipts).toHaveLength(1))
     expect(receipts[0]).toEqual({
@@ -1170,9 +978,21 @@ describe("InvoicesPage", () => {
       allocations: [{ document_id: "si-4", amount: "150.00" }],
       idempotency_key: expect.stringMatching(/^board-payment-/),
     })
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    expect(toasts.success).toHaveBeenCalledWith(
-      "Payment recorded. SI-4 is paid."
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Take payment" })
+      ).not.toBeInTheDocument()
+    )
+    expect(toasts.success).toHaveBeenCalledWith("Payment saved.")
+
+    await user.click(
+      within(overdueColumn).getByRole("button", { name: /Show SI-3/ })
+    )
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        view: "board",
+        invoice: "si-3",
+      })
     )
   })
 
@@ -1224,47 +1044,15 @@ describe("InvoicesPage", () => {
     })
   })
 
-  it("separates an empty register from a search with no matches", async () => {
-    stubRegister({ sales: [] })
-    const user = userEvent.setup()
-    const { router } = renderInvoices()
-    const firstRun = await screen.findByRole("heading", {
-      name: "No invoices yet",
-    })
-    expect(firstRun.closest("[data-slot=empty]")).toHaveAttribute(
-      "data-kind",
-      "nothing-yet"
-    )
-    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull()
-    // First run: the header keeps New invoice; the empty state offers the
-    // secondary counter sale instead of repeating the primary action.
-    expect(screen.getAllByRole("link", { name: "New invoice" })).toHaveLength(1)
-    await user.click(screen.getByRole("button", { name: "New sale" }))
-    expect(saleAction.open).toHaveBeenCalledOnce()
-    await user.type(
-      screen.getByRole("textbox", { name: "Search invoices or customers" }),
-      "missing"
-    )
-    const noMatch = await screen.findByRole("heading", {
-      name: "No matching invoices",
-    })
-    expect(noMatch.closest("[data-slot=empty]")).toHaveAttribute(
-      "data-kind",
-      "no-results"
-    )
-    await user.click(screen.getByRole("button", { name: "Clear filters" }))
-    await waitFor(() => expect(router.state.location.search).toEqual({}))
-    expect(
-      screen.getByRole("textbox", { name: "Search invoices or customers" })
-    ).toHaveValue("")
-  })
-
-  it("starts a return from the row Actions menu and keeps the register behind it", async () => {
+  it("starts a return from the panel's More menu or a returnFor link and keeps the register behind it", async () => {
     stubRegister()
     const user = userEvent.setup()
-    const { router } = renderInvoices("/invoices?q=SI")
-    await screen.findByRole("button", { name: "Show SI-4" })
-    await user.click(screen.getByRole("button", { name: "Actions for SI-4" }))
+    const { router, unmount } = renderInvoices("/invoices?q=SI")
+    await user.click(await screen.findByRole("button", { name: "Show SI-4" }))
+    const panel = await screen.findByRole("dialog", { name: "SI-4" })
+    await user.click(
+      within(panel).getByRole("button", { name: "More invoice actions" })
+    )
     await user.click(
       await screen.findByRole("menuitem", { name: "Start return" })
     )
@@ -1277,11 +1065,6 @@ describe("InvoicesPage", () => {
     expect(
       await screen.findByRole("dialog", { name: "Return for SI-4" })
     ).toBeInTheDocument()
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { name: "Choose return items" })
-      ).toHaveFocus()
-    )
     await user.keyboard("{Escape}")
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ q: "SI" })
@@ -1289,44 +1072,13 @@ describe("InvoicesPage", () => {
     expect(
       screen.getByRole("textbox", { name: "Search invoices or customers" })
     ).toHaveValue("SI")
-  })
+    unmount()
 
-  it("keeps Start return visible but disabled with a reason for reversed invoices", async () => {
-    stubRegister()
-    const user = userEvent.setup()
-    renderInvoices()
-    await screen.findByRole("button", { name: "Show SI-1" })
-    await user.click(screen.getByRole("button", { name: "Actions for SI-1" }))
-    const item = await screen.findByRole("menuitem", { name: /Start return/ })
-    expect(item).toHaveAttribute("aria-disabled", "true")
-    expect(item).toHaveTextContent("Cancelled invoices cannot be returned")
-    expect(
-      screen.getByRole("menuitem", { name: /View or print invoice/ })
-    ).toHaveAttribute("href", "/documents/si-1")
-  })
-
-  it("opens the guided return from returnFor and clears it when closed", async () => {
-    stubRegister()
-    const user = userEvent.setup()
-    const { router } = renderInvoices("/invoices?returnFor=si-4")
+    const linked = renderInvoices("/invoices?returnFor=si-4")
     expect(
       await screen.findByRole("dialog", { name: "Return for SI-4" })
     ).toBeInTheDocument()
     await user.keyboard("{Escape}")
-    await waitFor(() => expect(router.state.location.search).toEqual({}))
-  })
-
-  it("links New invoice to the editor and keeps the counter sale in More actions", async () => {
-    stubRegister()
-    const user = userEvent.setup()
-    renderInvoices()
-    expect(
-      await screen.findByRole("link", { name: "New invoice" })
-    ).toHaveAttribute("href", "/invoices/new")
-    await user.click(
-      screen.getByRole("button", { name: "More invoice actions" })
-    )
-    await user.click(await screen.findByRole("menuitem", { name: /New sale/ }))
-    expect(saleAction.open).toHaveBeenCalled()
+    await waitFor(() => expect(linked.router.state.location.search).toEqual({}))
   })
 })

@@ -1,69 +1,26 @@
 import { useBusinessAction } from "@/lib/use-business-action"
-import { RecordPanel } from "@/components/ui/record-panel"
-import { SectionTitle } from "@/components/workspace-heading"
 import {
-  Add01Icon,
-  ArrowDown01Icon,
-  Edit02Icon,
-  Package01Icon,
-} from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  Fragment,
-  useCallback,
+  type ReactNode,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
-import { FormSheet } from "@/components/form-sheet"
-import { MoneyText } from "@/components/money-text"
 import { errorMessage } from "@/components/form-utils"
 import { PermissionAlert, QueryGate } from "@/components/query-state"
 import {
   RecordsTable,
   type RecordsTableColumn,
 } from "@/components/records-table"
-import { StatusBadge } from "@/components/staff-status"
-import { staffLabel } from "@/lib/staff-labels"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import {
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubTrigger,
-  DropdownMenuSubContent,
-} from "@/components/ui/dropdown-menu"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import {
-  createCatalogCategory,
   fetchCatalogCategories,
   fetchCatalogBaseUnits,
   fetchBrands,
@@ -71,7 +28,6 @@ import {
   fetchProducts,
   fetchServices,
   fetchVariants,
-  brandLogoUrl,
   updateProduct,
   updateVariant,
 } from "@/lib/api"
@@ -79,61 +35,54 @@ import { useAuth } from "@/lib/auth"
 import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
-import type { Product, Service, Variant } from "@/lib/types"
-import { cn } from "@/lib/utils"
+import type { Brand, Product, Variant } from "@/lib/types"
 
-import { CatalogImportSheet } from "./catalog-import-sheet"
-import { ModelFamilySheet } from "./model-family-sheet"
+import { type AddItemRequest } from "./add-item-model"
 import { CatalogBaseUnitsSheet } from "./catalog-base-units-sheet"
+import { CatalogBrandSheet } from "./catalog-brand-sheet"
+import { CatalogCategorySheet } from "./catalog-category-sheet"
+import { brandTemplate } from "./catalog-brand-model"
+import { CatalogImportSheet } from "./catalog-import-sheet"
 import { CatalogLabelPrint } from "./catalog-label-print"
 import { CatalogPricingSheet } from "./catalog-pricing-sheet"
-import { ProductEditSheet } from "./product-edit-sheet"
-import { CatalogIconAction, CatalogRowMenu } from "./catalog-actions"
-import { CatalogToolbar, type CatalogTab } from "./catalog-toolbar"
-import { copyCatalogText, variantWrite } from "./catalog-utils"
-import { CatalogVariantDetails } from "./catalog-variant-details"
-import { AddItemSheet } from "./add-item-flow"
-import { BrandManagerSheet } from "./brand-manager-sheet"
+import { CatalogProductSheet } from "./catalog-product-sheet"
+import {
+  brandColumns,
+  categoryColumns,
+  itemColumns,
+  productColumns,
+  serviceColumns,
+} from "./catalog-register-columns"
+import { useRegisterLayout } from "./catalog-register-layout"
+import {
+  BRAND_REGISTER,
+  BRAND_SORT,
+  CATEGORY_REGISTER,
+  CATEGORY_SORT,
+  type CatalogStatusFilter,
+  catalogCollator,
+  includesCatalogQuery,
+  ITEM_REGISTER,
+  ITEM_SORT,
+  type ItemRow,
+  matchesStatus,
+  PRODUCT_REGISTER,
+  PRODUCT_SORT,
+  SERVICE_REGISTER,
+  SERVICE_SORT,
+  sortRows,
+  summarizeBrands,
+  summarizeCategories,
+  summarizeProducts,
+} from "./catalog-register-model"
+import type { CatalogFilters, CatalogRecords } from "./catalog-search"
+import { CatalogToolbar } from "./catalog-toolbar"
+import type { CatalogTab } from "./catalog-views"
+import { variantWrite } from "./catalog-utils"
+import { CatalogItemSheet } from "./catalog-variant-details"
+import { ModelFamilySheet } from "./model-family-sheet"
 
-type ProductWithVariants = {
-  product: Product
-  variants: Variant[]
-}
-
-type ProductBrandGroup = {
-  id: string
-  label: string
-  logoId: string | null
-  products: ProductWithVariants[]
-}
-
-type SearchDisclosureState = {
-  revision: number
-  collapsedIds: Set<string>
-}
-
-const catalogCollator = new Intl.Collator(undefined, {
-  numeric: true,
-  sensitivity: "base",
-})
-
-function includesCatalogQuery(value: string | null | undefined, query: string) {
-  return String(value ?? "")
-    .toLocaleLowerCase()
-    .includes(query)
-}
-
-function variantMatchesQuery(variant: Variant, query: string) {
-  return [
-    variant.name,
-    variant.sku,
-    variant.barcode,
-    variant.trim_name,
-    variant.tracking_mode,
-    variant.required_identifier_kind,
-  ].some((value) => includesCatalogQuery(value, query))
-}
-
+/** Brand filter value for a product, matching the Brand filter options. */
 function matchesBrandFilter(
   product: Product | undefined,
   filter: string
@@ -152,77 +101,104 @@ function matchesBrandFilter(
   return product.brand_id === filter
 }
 
-function groupProductsByBrand(
-  products: Product[],
-  variants: Variant[],
-  query: string
-): ProductBrandGroup[] {
-  const variantsByProduct = new Map<string, Variant[]>()
-  for (const variant of variants) {
-    const productVariants = variantsByProduct.get(variant.product_id) ?? []
-    productVariants.push(variant)
-    variantsByProduct.set(variant.product_id, productVariants)
-  }
-
-  const groups = new Map<string, ProductBrandGroup>()
-  for (const product of products) {
-    const productVariants = variantsByProduct.get(product.id) ?? []
-    const productMatches = [
-      product.name,
-      product.brand_name ?? product.brand,
-      ...(product.attributes ?? []).flatMap((attribute) => [
-        attribute.name,
-        attribute.value,
-      ]),
-    ].some((value) => includesCatalogQuery(value, query))
-    const matchingVariants = query
-      ? productVariants.filter((variant) => variantMatchesQuery(variant, query))
-      : productVariants
-
-    if (query && !productMatches && matchingVariants.length === 0) continue
-
-    const brand = (product.brand_name ?? product.brand).trim()
-    const groupId = brand ? `brand:${brand.toLocaleLowerCase()}` : "unbranded"
-    const group = groups.get(groupId) ?? {
-      id: groupId,
-      label: brand || "Brand needed",
-      logoId: null,
-      products: [],
-    }
-    if (product.brand_id && product.brand_has_logo)
-      group.logoId = product.brand_id
-    group.products.push({
-      product,
-      variants: productMatches ? productVariants : matchingVariants,
-    })
-    groups.set(groupId, group)
-  }
-
-  return [...groups.values()]
-    .map((group) => ({
-      ...group,
-      products: group.products
-        .map((entry) => ({
-          ...entry,
-          variants: [...entry.variants].sort((left, right) =>
-            catalogCollator.compare(left.name, right.name)
-          ),
-        }))
-        .sort((left, right) =>
-          catalogCollator.compare(left.product.name, right.product.name)
-        ),
-    }))
-    .sort((left, right) => {
-      if (left.id === "unbranded") return 1
-      if (right.id === "unbranded") return -1
-      return catalogCollator.compare(left.label, right.label)
-    })
+function matchesBrandFilters(
+  product: Product | undefined,
+  filters: readonly string[]
+) {
+  return (
+    filters.length === 0 ||
+    filters.some((filter) => matchesBrandFilter(product, filter))
+  )
 }
 
+/** Brand names typed on older products that have no managed brand yet. */
+function legacyBrandOptions(products: readonly Product[]) {
+  const options = new Map<string, string>()
+  for (const product of products) {
+    if (product.brand_id) continue
+    const brand = (product.brand_name ?? product.brand).trim()
+    const value = brand ? `brand:${brand.toLocaleLowerCase()}` : "unbranded"
+    if (!options.has(value)) options.set(value, brand || "Brand needed")
+  }
+  return [...options.entries()]
+    .map(([value, label]) => ({ value, label }))
+    .sort((left, right) => catalogCollator.compare(left.label, right.label))
+}
+
+function productMatchesQuery(product: Product, query: string) {
+  return [
+    product.name,
+    product.brand_name ?? product.brand,
+    product.category_name,
+    ...(product.attributes ?? []).flatMap((attribute) => [
+      attribute.name,
+      attribute.value,
+    ]),
+  ].some((value) => includesCatalogQuery(value, query))
+}
+
+function variantMatchesQuery(variant: Variant, query: string) {
+  return [
+    variant.name,
+    variant.sku,
+    variant.barcode,
+    variant.trim_name,
+    variant.tracking_mode,
+    variant.required_identifier_kind,
+  ].some((value) => includesCatalogQuery(value, query))
+}
+
+const ACTIVE_STATUS_OPTIONS = [
+  { value: "active", label: "Active" },
+  { value: "archived", label: "Archived" },
+]
+const ENABLED_STATUS_OPTIONS = [
+  { value: "active", label: "Active" },
+  { value: "archived", label: "Inactive" },
+]
+
+const COUNT_WORDS: Record<CatalogTab, [string, string]> = {
+  products: ["product", "products"],
+  brands: ["brand", "brands"],
+  categories: ["category", "categories"],
+  variants: ["item", "items"],
+  services: ["service", "services"],
+}
+
+function totalLabel(tab: CatalogTab, count: number) {
+  const [one, many] = COUNT_WORDS[tab]
+  return `Total: ${count} ${count === 1 ? one : many}`
+}
+
+function pick<C extends string, T>(
+  ids: readonly C[],
+  columns: Record<C, RecordsTableColumn<T>>
+) {
+  return ids.map((id) => columns[id])
+}
+
+/**
+ * Catalog workspace on the Customers register pattern: Products (brand and
+ * model, the default), Brands, Categories, Items and Services registers
+ * with sort and columns from Display. A product, brand or item row opens
+ * its record sheet. The view, search, filters and open record live in the
+ * URL so they survive a reload. Add item and Add brand open the same
+ * sheets in add mode.
+ */
 export function CatalogWorkspace({
   createRequested = false,
+  records: linkedRecords,
+  onRecordsChange,
+  filters: linkedFilters,
+  onFiltersChange,
 }: {
   createRequested?: boolean
+  /** The open record sheets, from the URL. */
+  records?: CatalogRecords
+  onRecordsChange?: (patch: Partial<CatalogRecords>) => void
+  /** The view tab, search and filters, from the URL. */
+  filters?: CatalogFilters
+  onFiltersChange?: (patch: Partial<CatalogFilters>) => void
 }) {
   const businessAction = useBusinessAction()
 
@@ -239,37 +215,65 @@ export function CatalogWorkspace({
     queryKey: keys.variants,
     queryFn: () => fetchVariants(),
   })
-  const services = useQuery({ queryKey: keys.services, queryFn: fetchServices })
+
   const categories = useQuery({
     queryKey: keys.catalogCategories,
     queryFn: fetchCatalogCategories,
   })
   const brands = useQuery({ queryKey: keys.brands, queryFn: fetchBrands })
-  const baseUnits = useQuery({
-    queryKey: keys.catalogBaseUnits,
-    queryFn: fetchCatalogBaseUnits,
+
+  // Without a route (tests, embedded use) the open records stay local.
+  const [localRecords, setLocalRecords] = useState<CatalogRecords>({})
+  const records = linkedRecords ?? localRecords
+  function changeRecords(patch: Partial<CatalogRecords>) {
+    if (onRecordsChange) onRecordsChange(patch)
+    else setLocalRecords((current) => ({ ...current, ...patch }))
+  }
+
+  const [localFilters, setLocalFilters] = useState<CatalogFilters>({})
+  const filters = linkedFilters ?? localFilters
+  function changeFilters(patch: Partial<CatalogFilters>) {
+    if (onFiltersChange) onFiltersChange(patch)
+    else setLocalFilters((current) => ({ ...current, ...patch }))
+  }
+  const activeTab: CatalogTab = filters.view ?? "products"
+  const categoryFilter = filters.category ?? ""
+  const brandFilter = useMemo(() => filters.brands ?? [], [filters.brands])
+  const statusFilter: CatalogStatusFilter = filters.status ?? ""
+
+  // The register filters as the person types; the URL follows a beat later.
+  const urlSearch = filters.q ?? ""
+  const [search, setSearch] = useState(urlSearch)
+  const latestFilters = useRef({ changeFilters, urlSearch })
+  useEffect(() => {
+    latestFilters.current = { changeFilters, urlSearch }
   })
-  const unitProfiles = useQuery({
-    queryKey: keys.catalogUnitProfiles,
-    queryFn: fetchVariantUnitProfiles,
-  })
-  const [search, setSearch] = useState("")
-  const [categoryFilter, setCategoryFilter] = useState("")
-  const [brandFilter, setBrandFilter] = useState("")
-  const [activeTab, setActiveTab] = useState<CatalogTab>("products")
-  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(
-    null
-  )
-  const [searchRevision, setSearchRevision] = useState(0)
-  const [sheetOpen, setSheetOpen] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const next = search.trim()
+      if (next !== latestFilters.current.urlSearch.trim())
+        latestFilters.current.changeFilters({ q: next || undefined })
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [search])
+  // Adopt a search changed from outside the page, such as Back.
+  const [previousUrlSearch, setPreviousUrlSearch] = useState(urlSearch)
+  if (previousUrlSearch !== urlSearch) {
+    setPreviousUrlSearch(urlSearch)
+    if (urlSearch.trim() !== search.trim()) setSearch(urlSearch)
+  }
+  const [addRequest, setAddRequest] = useState<AddItemRequest>({ key: 0 })
+  const [addingItem, setAddingItem] = useState(false)
+  const [addedItemId, setAddedItemId] = useState<string | undefined>()
+  const [addingBrand, setAddingBrand] = useState(false)
+  const [addedBrandId, setAddedBrandId] = useState<string | undefined>()
   const [categorySheetOpen, setCategorySheetOpen] = useState(false)
-  const [brandContext, setBrandContext] = useState<Product | null>(null)
-  const [brandManagerSearch, setBrandManagerSearch] = useState("")
+  // A saved category has no profile; its row stays selected instead.
+  const [addedCategoryId, setAddedCategoryId] = useState<string | undefined>()
   const [labelProductId, setLabelProductId] = useState<string | null>(null)
   const [labelVariantId, setLabelVariantId] = useState<string | null>(null)
   // Remounts the label dialog so each opening starts from its own item.
   const [labelKey, setLabelKey] = useState(0)
-  const [brandManagerOpen, setBrandManagerOpen] = useState(false)
   const [baseUnitsSheetOpen, setBaseUnitsSheetOpen] = useState(false)
   const [importSheetOpen, setImportSheetOpen] = useState(false)
   const [modelFamilyOpen, setModelFamilyOpen] = useState(false)
@@ -278,19 +282,40 @@ export function CatalogWorkspace({
   const [pricingInitialVariantId, setPricingInitialVariantId] = useState<
     string | null
   >(null)
-  const [editingProduct, setEditingProduct] = useState<Product | null>(null)
-  const [formKey, setFormKey] = useState(0)
-  const [productForVariant, setProductForVariant] = useState<
-    string | undefined
-  >()
+  // Services, units and pack profiles load only where they are shown: the
+  // Services view, Manage pricing and Manage units. Once loaded they stay
+  // cached for the next visit.
+  const services = useQuery({
+    queryKey: keys.services,
+    queryFn: fetchServices,
+    enabled: activeTab === "services" || pricingSheetOpen,
+  })
+  const baseUnits = useQuery({
+    queryKey: keys.catalogBaseUnits,
+    queryFn: fetchCatalogBaseUnits,
+    enabled: canWrite && baseUnitsSheetOpen,
+  })
+  const unitProfiles = useQuery({
+    queryKey: keys.catalogUnitProfiles,
+    queryFn: fetchVariantUnitProfiles,
+    enabled: canWrite && baseUnitsSheetOpen,
+  })
+
+  function requestAdd(request: Omit<AddItemRequest, "key">) {
+    setAddedItemId(undefined)
+    setAddRequest((current) => ({ ...request, key: current.key + 1 }))
+    setAddingItem(true)
+    changeRecords({ item: undefined })
+  }
+
   useEffect(() => {
     if (!createRequested || !canWrite) return
     let active = true
     queueMicrotask(() => {
       if (!active) return
-      setProductForVariant(undefined)
-      setFormKey((value) => value + 1)
-      setSheetOpen(true)
+      setAddedItemId(undefined)
+      setAddRequest((current) => ({ key: current.key + 1 }))
+      setAddingItem(true)
       void navigate({
         to: "/catalog",
         search: { create: undefined },
@@ -301,62 +326,181 @@ export function CatalogWorkspace({
       active = false
     }
   }, [canWrite, createRequested, navigate])
-  const query = search.trim().toLowerCase()
 
-  const groupedProducts = useMemo(
-    () =>
-      groupProductsByBrand(
-        (products.data ?? []).filter(
-          (product) =>
-            (!categoryFilter || product.category_id === categoryFilter) &&
-            matchesBrandFilter(product, brandFilter)
-        ),
-        variants.data ?? [],
-        query
-      ),
-    [brandFilter, categoryFilter, products.data, query, variants.data]
-  )
+  // Typing stays quick on a large catalog: the registers filter a beat later.
+  const query = useDeferredValue(search).trim().toLowerCase()
+  const productList = useMemo(() => products.data ?? [], [products.data])
+  const variantList = useMemo(() => variants.data ?? [], [variants.data])
   const productsById = useMemo(
-    () =>
-      new Map((products.data ?? []).map((product) => [product.id, product])),
-    [products.data]
+    () => new Map(productList.map((product) => [product.id, product])),
+    [productList]
   )
-  const selectedVariant =
-    variants.data?.find((variant) => variant.id === selectedVariantId) ?? null
-  const selectedProduct = selectedVariant
-    ? (productsById.get(selectedVariant.product_id) ?? null)
-    : null
-  const variantRows = useMemo(
+  const productSummaries = useMemo(
+    () => summarizeProducts(productList, variantList),
+    [productList, variantList]
+  )
+  const brandSummaries = useMemo(
+    () => summarizeBrands(brands.data ?? [], productSummaries),
+    [brands.data, productSummaries]
+  )
+  const categorySummaries = useMemo(
+    () => summarizeCategories(categories.data ?? [], productSummaries),
+    [categories.data, productSummaries]
+  )
+
+  const productLayout = useRegisterLayout(PRODUCT_REGISTER)
+  const brandLayout = useRegisterLayout(BRAND_REGISTER)
+  const categoryLayout = useRegisterLayout(CATEGORY_REGISTER)
+  const itemLayout = useRegisterLayout(ITEM_REGISTER)
+  const serviceLayout = useRegisterLayout(SERVICE_REGISTER)
+
+  const productRows = useMemo(
     () =>
-      (variants.data ?? []).filter((row) => {
-        const product = productsById.get(row.product_id)
-        if (!matchesBrandFilter(product, brandFilter)) return false
-        return [
-          row.sku,
-          row.barcode,
-          row.name,
-          row.trim_name,
-          row.tracking_mode,
-          row.required_identifier_kind,
-          product?.name,
-          product?.brand_name ?? product?.brand,
-          ...(product?.attributes ?? []).flatMap((attribute) => [
-            attribute.name,
-            attribute.value,
-          ]),
-        ].some((value) => includesCatalogQuery(value, query))
-      }),
-    [brandFilter, productsById, query, variants.data]
+      activeTab !== "products"
+        ? []
+        : sortRows(
+            productSummaries.filter(
+              (entry) =>
+                (!categoryFilter ||
+                  entry.product.category_id === categoryFilter) &&
+                matchesBrandFilters(entry.product, brandFilter) &&
+                matchesStatus(entry.product.is_active, statusFilter) &&
+                (!query ||
+                  productMatchesQuery(entry.product, query) ||
+                  entry.items.some((item) => variantMatchesQuery(item, query)))
+            ),
+            productLayout.sort,
+            PRODUCT_SORT
+          ),
+    [
+      activeTab,
+      brandFilter,
+      categoryFilter,
+      productLayout.sort,
+      productSummaries,
+      query,
+      statusFilter,
+    ]
+  )
+  const brandRows = useMemo(
+    () =>
+      activeTab !== "brands"
+        ? []
+        : sortRows(
+            brandSummaries.filter(
+              (entry) =>
+                matchesStatus(entry.brand.is_active, statusFilter) &&
+                includesCatalogQuery(entry.brand.name, query)
+            ),
+            brandLayout.sort,
+            BRAND_SORT
+          ),
+    [activeTab, brandLayout.sort, brandSummaries, query, statusFilter]
+  )
+  const categoryRows = useMemo(
+    () =>
+      activeTab !== "categories"
+        ? []
+        : sortRows(
+            categorySummaries.filter(
+              (entry) =>
+                matchesStatus(entry.category.is_active, statusFilter) &&
+                includesCatalogQuery(entry.category.name, query)
+            ),
+            categoryLayout.sort,
+            CATEGORY_SORT
+          ),
+    [activeTab, categoryLayout.sort, categorySummaries, query, statusFilter]
+  )
+  const itemRows = useMemo(
+    () =>
+      activeTab !== "variants"
+        ? []
+        : sortRows(
+            variantList
+              .map((variant): ItemRow => ({
+                ...variant,
+                product: productsById.get(variant.product_id),
+              }))
+              .filter(
+                (row) =>
+                  (!categoryFilter ||
+                    row.product?.category_id === categoryFilter) &&
+                  matchesBrandFilters(row.product, brandFilter) &&
+                  matchesStatus(row.is_active, statusFilter) &&
+                  (!query ||
+                    variantMatchesQuery(row, query) ||
+                    (row.product
+                      ? productMatchesQuery(row.product, query)
+                      : false))
+              ),
+            itemLayout.sort,
+            ITEM_SORT
+          ),
+    [
+      activeTab,
+      brandFilter,
+      categoryFilter,
+      itemLayout.sort,
+      productsById,
+      query,
+      statusFilter,
+      variantList,
+    ]
   )
   const serviceRows = useMemo(
     () =>
-      (services.data ?? []).filter((row) =>
-        [row.name, row.notes].some((value) =>
-          includesCatalogQuery(value, query)
-        )
-      ),
-    [query, services.data]
+      activeTab !== "services"
+        ? []
+        : sortRows(
+            (services.data ?? []).filter(
+              (row) =>
+                matchesStatus(row.is_active, statusFilter) &&
+                [row.name, row.notes].some((value) =>
+                  includesCatalogQuery(value, query)
+                )
+            ),
+            serviceLayout.sort,
+            SERVICE_SORT
+          ),
+    [activeTab, query, serviceLayout.sort, services.data, statusFilter]
   )
+
+  function openProduct(productId: string) {
+    setAddingItem(false)
+    setAddedItemId(undefined)
+    changeRecords({ product: productId, item: undefined, brand: undefined })
+  }
+  function openItem(itemId: string) {
+    setAddingItem(false)
+    setAddedItemId(undefined)
+    changeRecords({ item: itemId, product: undefined, brand: undefined })
+  }
+  function openBrand(brandId: string) {
+    setAddingBrand(false)
+    setAddedBrandId(undefined)
+    setAddingItem(false)
+    setAddedItemId(undefined)
+    changeRecords({ brand: brandId, product: undefined, item: undefined })
+  }
+  function closeAllRecords() {
+    setAddingItem(false)
+    setAddedItemId(undefined)
+    setAddingBrand(false)
+    setAddedBrandId(undefined)
+    changeRecords({ brand: undefined, product: undefined, item: undefined })
+  }
+
+  // Rebuilt each render so the open handlers see the latest records.
+  const productCols = productColumns((row) => openProduct(row.id))
+  const brandCols = brandColumns((row) => openBrand(row.id))
+  const categoryCols = categoryColumns((row) => showCategoryProducts(row.id))
+  const itemCols = itemColumns((row) => openItem(row.id))
+  const serviceCols = serviceColumns()
+
+  function showCategoryProducts(categoryId: string) {
+    changeFilters({ view: undefined, category: categoryId })
+  }
 
   const statusChangePending = useRef(false)
   async function changeProductStatus(product: Product) {
@@ -370,7 +514,9 @@ export function CatalogWorkspace({
         })
       )
       await queryClient.invalidateQueries({ queryKey: keys.products })
-      toast.success(product.is_active ? "Product archived" : "Product restored")
+      toast.success(
+        product.is_active ? "Product archived." : "Product restored."
+      )
     } catch (cause) {
       toast.error(errorMessage(cause))
     } finally {
@@ -389,180 +535,12 @@ export function CatalogWorkspace({
         })
       )
       await queryClient.invalidateQueries({ queryKey: keys.variants })
-      toast.success(variant.is_active ? "Item archived" : "Item restored")
+      toast.success(variant.is_active ? "Item archived." : "Item restored.")
     } catch (cause) {
       toast.error(errorMessage(cause))
     } finally {
       statusChangePending.current = false
     }
-  }
-
-  const variantColumns = useMemo<RecordsTableColumn<Variant>[]>(
-    () => [
-      {
-        id: "sku",
-        header: "Item code",
-        hideOnMobile: true,
-        cell: (row) => row.sku,
-      },
-      {
-        id: "name",
-        header: "Name",
-        wrap: true,
-        cell: (row) => (
-          <div className="flex min-w-0 items-center justify-between gap-2 md:block">
-            <div className="min-w-0">
-              <button
-                type="button"
-                className="text-start font-medium text-foreground hover:underline"
-                aria-label={`View details for ${row.name}`}
-                onClick={() => setSelectedVariantId(row.id)}
-              >
-                <bdi>{row.name}</bdi>
-              </button>
-              <div className="mt-1 text-xs text-muted-foreground md:hidden">
-                <bdi>{row.sku}</bdi> · {staffLabel(row.tracking_mode)}
-              </div>
-            </div>
-          </div>
-        ),
-      },
-      {
-        id: "product",
-        header: "Product",
-        hideOnMobile: true,
-        cell: (row) => productsById.get(row.product_id)?.name ?? "—",
-      },
-      {
-        id: "trim",
-        header: "Edition",
-        hideOnMobile: true,
-        cell: (row) => row.trim_name ?? "—",
-      },
-      {
-        id: "price",
-        header: "Base price",
-        hideOnMobile: true,
-        cell: (row) =>
-          row.base_selling_price ? (
-            <MoneyText value={row.base_selling_price} />
-          ) : (
-            "Manual"
-          ),
-      },
-      {
-        id: "mode",
-        header: "Tracking",
-        kind: "status",
-        hideOnMobile: true,
-        cell: (row) => <StatusBadge value={row.tracking_mode} />,
-      },
-      {
-        id: "unit",
-        header: "Unit",
-        hideOnMobile: true,
-        cell: (row) =>
-          row.tracking_mode === "quantity"
-            ? row.base_unit_symbol || "Not recorded"
-            : "One item",
-      },
-      {
-        id: "ident",
-        header: "IMEI or serial number",
-        hideOnMobile: true,
-        cell: (row) =>
-          row.required_identifier_kind
-            ? staffLabel(row.required_identifier_kind)
-            : "—",
-      },
-      {
-        id: "actions",
-        header: "Actions",
-        cell: (row) => (
-          <CatalogRowMenu label={`Actions for ${row.sku} item`} title={row.sku}>
-            <DropdownMenuGroup>
-              <DropdownMenuItem onClick={() => setSelectedVariantId(row.id)}>
-                View item details
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => void copyCatalogText(row.sku)}>
-                Copy item code
-              </DropdownMenuItem>
-              <DropdownMenuLabel>
-                Status: {row.is_active ? "Active" : "Archived"}
-              </DropdownMenuLabel>
-            </DropdownMenuGroup>
-          </CatalogRowMenu>
-        ),
-      },
-    ],
-    [productsById]
-  )
-  const serviceColumns = useMemo<RecordsTableColumn<Service>[]>(
-    () => [
-      {
-        id: "name",
-        header: "Name",
-        wrap: true,
-        cell: (row) => (
-          <div className="flex items-center justify-between gap-2 md:block">
-            <div className="min-w-0">
-              <bdi className="font-medium">{row.name}</bdi>
-              <span className="mt-1 block text-xs text-muted-foreground md:hidden">
-                {row.base_selling_price ? (
-                  <MoneyText value={row.base_selling_price} />
-                ) : (
-                  "Manual price"
-                )}
-              </span>
-            </div>
-            <span className="shrink-0 md:hidden">
-              <StatusBadge value={row.is_active ? "active" : "inactive"} />
-            </span>
-          </div>
-        ),
-      },
-      {
-        id: "notes",
-        header: "Notes",
-        cell: (row) => row.notes || "—",
-        hideOnMobile: true,
-      },
-      {
-        id: "price",
-        header: "Base price",
-        hideOnMobile: true,
-        cell: (row) =>
-          row.base_selling_price ? (
-            <MoneyText value={row.base_selling_price} />
-          ) : (
-            "Manual"
-          ),
-      },
-      {
-        id: "active",
-        header: "Active",
-        kind: "status",
-        hideOnMobile: true,
-        cell: (row) => (
-          <StatusBadge value={row.is_active ? "active" : "inactive"} />
-        ),
-      },
-    ],
-    []
-  )
-
-  function openAdd() {
-    setBrandContext(null)
-    setProductForVariant(undefined)
-    setFormKey((value) => value + 1)
-    setSheetOpen(true)
-  }
-
-  function openAddVariant(productId: string) {
-    setBrandContext(null)
-    setProductForVariant(productId)
-    setFormKey((value) => value + 1)
-    setSheetOpen(true)
   }
 
   function openLabels({
@@ -578,20 +556,26 @@ export function CatalogWorkspace({
     setLabelPrintOpen(true)
   }
 
-  function closeAdd() {
-    setSheetOpen(false)
-    setFormKey((value) => value + 1)
+  function openPricing(variantId: string | null) {
+    if (variantId) closeAllRecords()
+    setPricingInitialVariantId(variantId)
+    setPricingSheetOpen(true)
   }
 
-  function updateSearch(value: string) {
-    setSearch(value)
-    setSearchRevision((revision) => revision + 1)
-  }
-
-  const clearSearch = useCallback(() => {
+  function clearSearch() {
     setSearch("")
-    setSearchRevision((revision) => revision + 1)
-  }, [])
+    changeFilters({ q: undefined })
+  }
+
+  function changeTab(tab: CatalogTab) {
+    changeFilters({
+      view: tab === "products" ? undefined : tab,
+      // Brand and category filter only the Products and Items registers.
+      ...(tab !== "products" && tab !== "variants"
+        ? { brands: undefined, category: undefined }
+        : {}),
+    })
+  }
 
   const moreActions = [
     {
@@ -601,22 +585,12 @@ export function CatalogWorkspace({
     ...(canWrite
       ? [
           {
-            label: "Manage brands",
-            onSelect: () => {
-              setBrandManagerSearch("")
-              setBrandManagerOpen(true)
-            },
-          },
-          {
             label: "Manage units",
             onSelect: () => setBaseUnitsSheetOpen(true),
           },
           {
             label: "Manage pricing",
-            onSelect: () => {
-              setPricingInitialVariantId(null)
-              setPricingSheetOpen(true)
-            },
+            onSelect: () => openPricing(null),
           },
           {
             label: "Import products",
@@ -636,42 +610,137 @@ export function CatalogWorkspace({
       value: brand.id,
       label: brand.name,
     })),
-    ...groupProductsByBrand(
-      (products.data ?? []).filter((product) => !product.brand_id),
-      [],
-      ""
-    ).map((group) => ({ value: group.id, label: group.label })),
-    ...((products.data ?? []).some((product) => !product.brand_id)
+    ...legacyBrandOptions(productList),
+    ...(productList.some((product) => !product.brand_id)
       ? [{ value: "__legacy__", label: "Needs brand" }]
       : []),
   ]
+  const filtersProducts = activeTab === "products" || activeTab === "variants"
+  const statusOptions =
+    activeTab === "products" || activeTab === "variants"
+      ? ACTIVE_STATUS_OPTIONS
+      : ENABLED_STATUS_OPTIONS
+
+  const primaryAction = !canWrite
+    ? null
+    : activeTab === "brands"
+      ? {
+          label: "Add brand",
+          onClick: () => {
+            closeAllRecords()
+            setAddingBrand(true)
+          },
+        }
+      : activeTab === "categories"
+        ? { label: "Add category", onClick: () => setCategorySheetOpen(true) }
+        : { label: "Add item", onClick: () => requestAdd({}) }
+
+  const display: Record<CatalogTab, ReactNode> = {
+    products: productLayout.display,
+    brands: brandLayout.display,
+    categories: categoryLayout.display,
+    variants: itemLayout.display,
+    services: serviceLayout.display,
+  }
+
+  function emptyAction() {
+    return query ? (
+      <Button type="button" variant="outline" onClick={clearSearch}>
+        Clear search
+      </Button>
+    ) : undefined
+  }
+
+  const catalogLoading = products.isPending || variants.isPending
+  const brandSheetId = records.brand ?? addedBrandId
+  const brandHost = Boolean(brandSheetId)
+  const productHost = Boolean(records.product)
+  const itemSheetId = records.item ?? addedItemId
+
+  const itemSheet = (
+    <CatalogItemSheet
+      itemId={itemSheetId}
+      variants={variantList}
+      products={productList}
+      loading={catalogLoading}
+      onClose={() => {
+        setAddingItem(false)
+        setAddedItemId(undefined)
+        changeRecords({ item: undefined })
+      }}
+      adding={canWrite && addingItem}
+      addRequest={addRequest}
+      onAdded={(saved) => {
+        setAddingItem(false)
+        setAddedItemId(saved.variant.id)
+        changeRecords({ item: saved.variant.id })
+      }}
+      onOpenModelFamily={() => {
+        setAddingItem(false)
+        setModelFamilyOpen(true)
+      }}
+      canWrite={canWrite}
+      canViewSuppliers={books}
+      canReceiveStock={canReceiveStock}
+      onManagePricing={(variantId) => openPricing(variantId)}
+      onAddVariant={(productId) => requestAdd({ productId })}
+      onPrintLabels={(productId, variantId) =>
+        openLabels({ productId, variantId })
+      }
+      onChangeStatus={(variant) => void changeVariantStatus(variant)}
+      layered={productHost || brandHost}
+    />
+  )
+  const productSheet = (
+    <CatalogProductSheet
+      productId={records.product}
+      products={productSummaries}
+      loading={catalogLoading}
+      onClose={() => changeRecords({ product: undefined, item: undefined })}
+      canWrite={canWrite}
+      onOpenItem={(itemId) => {
+        setAddingItem(false)
+        setAddedItemId(undefined)
+        changeRecords({ item: itemId })
+      }}
+      onAddItem={(productId) => requestAdd({ productId })}
+      onPrintLabels={(productId) => openLabels({ productId })}
+      onChangeStatus={(product) => void changeProductStatus(product)}
+      layered={brandHost}
+      nested={productHost ? itemSheet : null}
+    />
+  )
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <Tabs
         value={activeTab}
-        onValueChange={(value) => setActiveTab(value as CatalogTab)}
+        onValueChange={(value) => changeTab(value as CatalogTab)}
       >
         <CatalogToolbar
+          activeTab={activeTab}
+          onTabChange={changeTab}
           search={search}
-          onSearchChange={updateSearch}
+          onSearchChange={setSearch}
           onClearSearch={clearSearch}
           brand={
-            activeTab !== "services"
+            filtersProducts
               ? {
                   value: brandFilter,
-                  onChange: setBrandFilter,
+                  onChange: (value) =>
+                    changeFilters({
+                      brands: value.length ? [...value] : undefined,
+                    }),
                   options: brandFilterOptions,
                 }
               : null
           }
           category={
-            activeTab === "products" &&
-            categories.data &&
-            categories.data.length > 0
+            filtersProducts && categories.data && categories.data.length > 0
               ? {
                   value: categoryFilter,
-                  onChange: setCategoryFilter,
+                  onChange: (value) =>
+                    changeFilters({ category: value || undefined }),
                   options: categories.data.map((category) => ({
                     value: category.id,
                     label: category.name,
@@ -679,29 +748,33 @@ export function CatalogWorkspace({
                 }
               : null
           }
+          status={{
+            value: statusFilter,
+            onChange: (value) =>
+              changeFilters({
+                status:
+                  value === "active" || value === "archived"
+                    ? value
+                    : undefined,
+              }),
+            options: statusOptions,
+          }}
+          actions={display[activeTab]}
           moreActions={moreActions}
-          onAdd={canWrite ? openAdd : null}
+          primaryAction={primaryAction}
         />
         <TabsContent value="products" motion="fade">
-          <div className="flex flex-col gap-4">
-            {categories.error ? (
-              <Alert variant="destructive" role="status">
-                <AlertDescription layout="inline-action">
-                  <span>Categories could not be loaded.</span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={categories.isFetching}
-                    onClick={() => void categories.refetch()}
-                  >
-                    Retry categories
-                  </Button>
-                </AlertDescription>
-              </Alert>
-            ) : null}
+          <section
+            aria-label="Products"
+            className="flex min-w-0 flex-col gap-4 pt-4"
+          >
+            <CategoriesAlert
+              failed={Boolean(categories.error)}
+              retrying={categories.isFetching}
+              onRetry={() => void categories.refetch()}
+            />
             <QueryGate
-              isPending={products.isPending || variants.isPending}
+              isPending={catalogLoading}
               error={products.error ?? variants.error}
               onRetry={() => {
                 void products.refetch()
@@ -711,48 +784,145 @@ export function CatalogWorkspace({
               errorTitle="Could not load catalog"
               recovery="We couldn’t load products and items. Try again to continue."
             >
-              <ProductBrandGroups
-                groups={groupedProducts}
-                hasProducts={(products.data?.length ?? 0) > 0}
-                query={query}
-                searchRevision={searchRevision}
-                canWrite={canWrite}
-                onClearSearch={clearSearch}
-                onAddVariant={openAddVariant}
-                onEditProduct={setEditingProduct}
-                onOpenVariant={setSelectedVariantId}
-                onProductStatus={changeProductStatus}
-                onVariantStatus={changeVariantStatus}
-                onFilterBrand={(group) => {
-                  const brandId = group.products[0]?.product.brand_id
-                  setBrandFilter(brandId ?? group.id)
-                }}
-                onManageBrand={(group) => {
-                  setBrandManagerSearch(
-                    group.id === "unbranded" ? "" : group.label
-                  )
-                  setBrandManagerOpen(true)
-                }}
-                onAddProduct={(group) => {
-                  setBrandContext(group.products[0]?.product ?? null)
-                  setProductForVariant(undefined)
-                  setFormKey((value) => value + 1)
-                  setSheetOpen(true)
-                }}
-                onPrintLabels={(productId) => openLabels({ productId })}
-                onManagePricing={(variantId) => {
-                  setPricingInitialVariantId(variantId)
-                  setPricingSheetOpen(true)
-                }}
+              <RecordsTable
+                density="register"
+                dividers={false}
+                columnFit
+                pinFirstColumn
+                caption="Products"
+                rows={productRows}
+                columns={pick(productLayout.shownIds, productCols)}
+                sort={productLayout.sort}
+                columnMenu={productLayout.columnMenu}
+                selectedRowId={records.product}
+                onRowClick={(row) => openProduct(row.id)}
+                footer={totalLabel("products", productRows.length)}
+                emptyKind={
+                  productList.length
+                    ? "no-results"
+                    : canWrite
+                      ? "nothing-yet"
+                      : "read-only"
+                }
+                emptyTitle={
+                  productList.length
+                    ? "No matching products"
+                    : "No products yet"
+                }
+                emptyDescription={
+                  productList.length
+                    ? "Try another product, brand, item code or filter."
+                    : ""
+                }
+                emptyAction={emptyAction()}
               />
             </QueryGate>
             {canWrite ? null : <PermissionAlert action="write catalog" />}
-          </div>
+          </section>
+        </TabsContent>
+        <TabsContent value="brands" motion="fade">
+          <section
+            aria-label="Brands"
+            className="flex min-w-0 flex-col gap-4 pt-4"
+          >
+            <QueryGate
+              isPending={brands.isPending || catalogLoading}
+              error={brands.error ?? products.error ?? variants.error}
+              onRetry={() => {
+                void brands.refetch()
+                void products.refetch()
+                void variants.refetch()
+              }}
+              isRetrying={brands.isFetching || products.isFetching}
+              errorTitle="Could not load brands"
+              recovery="We couldn’t load brands and their products. Try again to continue."
+            >
+              <RecordsTable
+                density="register"
+                dividers={false}
+                columnFit
+                pinFirstColumn
+                caption="Brands"
+                rows={brandRows}
+                columns={pick(brandLayout.shownIds, brandCols)}
+                sort={brandLayout.sort}
+                columnMenu={brandLayout.columnMenu}
+                selectedRowId={brandSheetId}
+                onRowClick={(row) => openBrand(row.id)}
+                footer={totalLabel("brands", brandRows.length)}
+                emptyKind={
+                  (brands.data ?? []).length ? "no-results" : "nothing-yet"
+                }
+                emptyTitle={
+                  (brands.data ?? []).length
+                    ? "No matching brands"
+                    : "No brands yet"
+                }
+                emptyDescription={
+                  (brands.data ?? []).length
+                    ? "Try another brand name or status."
+                    : ""
+                }
+                emptyAction={emptyAction()}
+              />
+            </QueryGate>
+          </section>
+        </TabsContent>
+        <TabsContent value="categories" motion="fade">
+          <section
+            aria-label="Categories"
+            className="flex min-w-0 flex-col gap-4 pt-4"
+          >
+            <QueryGate
+              isPending={categories.isPending || catalogLoading}
+              error={categories.error ?? products.error ?? variants.error}
+              onRetry={() => {
+                void categories.refetch()
+                void products.refetch()
+                void variants.refetch()
+              }}
+              isRetrying={categories.isFetching || products.isFetching}
+              errorTitle="Could not load categories"
+              recovery="We couldn’t load categories. Try again to continue."
+            >
+              <RecordsTable
+                density="register"
+                dividers={false}
+                columnFit
+                pinFirstColumn
+                caption="Categories"
+                rows={categoryRows}
+                selectedRowId={addedCategoryId}
+                columns={pick(categoryLayout.shownIds, categoryCols)}
+                sort={categoryLayout.sort}
+                columnMenu={categoryLayout.columnMenu}
+                onRowClick={(row) => showCategoryProducts(row.id)}
+                footer={totalLabel("categories", categoryRows.length)}
+                emptyKind={
+                  (categories.data ?? []).length ? "no-results" : "nothing-yet"
+                }
+                emptyTitle={
+                  (categories.data ?? []).length
+                    ? "No matching categories"
+                    : "No categories yet"
+                }
+                emptyDescription={
+                  (categories.data ?? []).length
+                    ? "Try another category name or status."
+                    : ""
+                }
+                emptyAction={emptyAction()}
+              />
+            </QueryGate>
+          </section>
         </TabsContent>
         <TabsContent value="variants" motion="fade">
-          <div className="flex flex-col gap-4">
+          <section
+            aria-label="Items"
+            className="flex min-w-0 flex-col gap-4 pt-4"
+          >
             <QueryGate
-              isPending={variants.isPending || products.isPending}
+              isPending={catalogLoading}
               error={variants.error ?? products.error}
               onRetry={() => {
                 void variants.refetch()
@@ -763,33 +933,37 @@ export function CatalogWorkspace({
               recovery="We couldn’t load items and their products. Try again to continue."
             >
               <RecordsTable
-                rows={variantRows}
-                fixedLayout
-                emptyKind={query ? "no-results" : "nothing-yet"}
-                emptyTitle={query ? "No matching items" : "No items"}
+                density="register"
+                dividers={false}
+                columnFit
+                pinFirstColumn
+                caption="Items"
+                rows={itemRows}
+                columns={pick(itemLayout.shownIds, itemCols)}
+                sort={itemLayout.sort}
+                columnMenu={itemLayout.columnMenu}
+                selectedRowId={itemSheetId}
+                onRowClick={(row) => openItem(row.id)}
+                footer={totalLabel("variants", itemRows.length)}
+                emptyKind={variantList.length ? "no-results" : "nothing-yet"}
+                emptyTitle={
+                  variantList.length ? "No matching items" : "No items yet"
+                }
                 emptyDescription={
-                  query
+                  variantList.length
                     ? "Try another item name, product, brand, item code or tracking type."
-                    : "Phones need an IMEI or serial number. Accessories are counted by quantity."
+                    : ""
                 }
-                emptyAction={
-                  query ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={clearSearch}
-                    >
-                      Clear search
-                    </Button>
-                  ) : undefined
-                }
-                columns={variantColumns}
+                emptyAction={emptyAction()}
               />
             </QueryGate>
-          </div>
+          </section>
         </TabsContent>
         <TabsContent value="services" motion="fade">
-          <div className="flex flex-col gap-4">
+          <section
+            aria-label="Services"
+            className="flex min-w-0 flex-col gap-4 pt-4"
+          >
             <QueryGate
               isPending={services.isPending}
               error={services.error}
@@ -799,107 +973,97 @@ export function CatalogWorkspace({
               recovery="We couldn’t load service fees. Try again to continue."
             >
               <RecordsTable
+                density="register"
+                dividers={false}
+                columnFit
+                pinFirstColumn
+                caption="Services"
                 rows={serviceRows}
-                fixedLayout
-                emptyKind={query ? "no-results" : "nothing-yet"}
-                emptyTitle={query ? "No matching services" : "No services"}
+                columns={pick(serviceLayout.shownIds, serviceCols)}
+                sort={serviceLayout.sort}
+                columnMenu={serviceLayout.columnMenu}
+                footer={totalLabel("services", serviceRows.length)}
+                emptyKind={
+                  (services.data ?? []).length ? "no-results" : "nothing-yet"
+                }
+                emptyTitle={
+                  (services.data ?? []).length
+                    ? "No matching services"
+                    : "No services yet"
+                }
                 emptyDescription={
-                  query
+                  (services.data ?? []).length
                     ? "Try another service name or note."
-                    : "Fees you charge for work such as repairs or setup."
+                    : ""
                 }
-                emptyAction={
-                  query ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={clearSearch}
-                    >
-                      Clear search
-                    </Button>
-                  ) : undefined
-                }
-                columns={serviceColumns}
+                emptyAction={emptyAction()}
               />
             </QueryGate>
-          </div>
+          </section>
         </TabsContent>
       </Tabs>
-      <CatalogVariantDetails
-        variant={selectedVariant}
-        product={selectedProduct}
-        canWrite={canWrite}
-        canViewSuppliers={books}
-        canReceiveStock={canReceiveStock}
-        onAddVariant={openAddVariant}
-        onPrintLabels={(productId, variantId) =>
-          openLabels({ productId, variantId })
-        }
-        onClose={() => setSelectedVariantId(null)}
-        onManagePricing={(variantId) => {
-          setPricingInitialVariantId(variantId)
-          setSelectedVariantId(null)
-          setPricingSheetOpen(true)
+      <CatalogBrandSheet
+        brandId={brandSheetId}
+        brands={brands.data ?? []}
+        products={productSummaries}
+        loading={brands.isPending || catalogLoading}
+        onClose={closeAllRecords}
+        adding={canWrite && addingBrand}
+        onAdded={(brand: Brand) => {
+          setAddingBrand(false)
+          setAddedBrandId(brand.id)
+          changeRecords({ brand: brand.id })
         }}
+        canWrite={canWrite}
+        onOpenProduct={(productId) => {
+          setAddingItem(false)
+          setAddedItemId(undefined)
+          changeRecords({ product: productId, item: undefined })
+        }}
+        onAddProduct={(brand) => requestAdd({ brand: brandTemplate(brand) })}
+        nested={
+          brandHost ? (
+            <>
+              {productSheet}
+              {productHost ? null : itemSheet}
+            </>
+          ) : null
+        }
       />
+      {brandHost ? null : productSheet}
+      {brandHost || productHost ? null : itemSheet}
       <CatalogLabelPrint
         key={labelKey}
         initialVariantId={labelVariantId ?? undefined}
         open={labelPrintOpen}
         onOpenChange={setLabelPrintOpen}
-        products={(products.data ?? []).filter(
+        products={productList.filter(
           (product) => !labelProductId || product.id === labelProductId
         )}
-        variants={(variants.data ?? []).filter(
+        variants={variantList.filter(
           (variant) => !labelProductId || variant.product_id === labelProductId
         )}
       />
       {canWrite ? (
         <>
-          <AddItemSheet
-            key={formKey}
-            open={sheetOpen}
-            onOpenChange={(open) => {
-              if (open) {
-                setSheetOpen(true)
-                return
-              }
-              closeAdd()
-            }}
-            initialProductId={productForVariant}
-            initialBrand={brandContext}
-            onOpenModelFamily={() => {
-              closeAdd()
-              setModelFamilyOpen(true)
-            }}
-            onPrintLabels={(variant) => {
-              closeAdd()
-              openLabels({ variantId: variant.id })
-            }}
-            onAddAnother={openAddVariant}
-          />
-          <CategorySheet
+          <CatalogCategorySheet
             open={categorySheetOpen}
             onOpenChange={setCategorySheetOpen}
-            onCreated={async () => {
+            onCreated={async (category) => {
               await queryClient.invalidateQueries({
                 queryKey: keys.catalogCategories,
               })
+              setAddedCategoryId(category.id)
+              changeTab("categories")
             }}
-          />
-          <BrandManagerSheet
-            key={brandManagerSearch}
-            initialSearch={brandManagerSearch}
-            open={brandManagerOpen}
-            onOpenChange={setBrandManagerOpen}
-            products={products.data ?? []}
           />
           <CatalogBaseUnitsSheet
             open={baseUnitsSheetOpen}
             onOpenChange={setBaseUnitsSheetOpen}
             units={baseUnits.data ?? []}
-            products={products.data ?? []}
-            variants={variants.data ?? []}
+            loading={baseUnits.isPending}
+            products={productList}
+            variants={variantList}
             profiles={unitProfiles.data ?? []}
             onChanged={async () => {
               await Promise.all([
@@ -939,23 +1103,8 @@ export function CatalogWorkspace({
             open={pricingSheetOpen}
             onOpenChange={setPricingSheetOpen}
             initialVariantId={pricingInitialVariantId}
-            variants={variants.data ?? []}
+            variants={variantList}
             services={services.data ?? []}
-          />
-          <ProductEditSheet
-            key={editingProduct?.id ?? "no-product"}
-            product={editingProduct}
-            canWrite={canWrite}
-            categoryOptions={(categories.data ?? []).map((category) => ({
-              value: category.id,
-              label: category.name,
-            }))}
-            onOpenChange={(open) => {
-              if (!open) setEditingProduct(null)
-            }}
-            onUpdated={async () => {
-              await queryClient.invalidateQueries({ queryKey: keys.products })
-            }}
           />
         </>
       ) : null}
@@ -963,756 +1112,30 @@ export function CatalogWorkspace({
   )
 }
 
-function CategorySheet({
-  open,
-  onOpenChange,
-  onCreated,
+function CategoriesAlert({
+  failed,
+  retrying,
+  onRetry,
 }: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onCreated: () => Promise<void>
+  failed: boolean
+  retrying: boolean
+  onRetry: () => void
 }) {
-  const [name, setName] = useState("")
-  const [error, setError] = useState<string | null>(null)
-  const create = useMutation({
-    mutationFn: () => createCatalogCategory({ name: name.trim() }),
-    onSuccess: async (category) => {
-      toast.success(`${category.name} category saved`)
-      await onCreated()
-      setName("")
-      onOpenChange(false)
-    },
-    onError: (reason) => setError(errorMessage(reason)),
-  })
-
+  if (!failed) return null
   return (
-    <FormSheet
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Add category"
-      description="Create a reusable category for products. Existing products remain unchanged until assigned."
-      dirty={Boolean(name.trim())}
-      pending={create.isPending}
-      footer={null}
-      onDiscard={() => {
-        setName("")
-        setError(null)
-      }}
-      form={{
-        onSubmit: (event) => {
-          event.preventDefault()
-          if (name.trim()) create.mutate()
-        },
-      }}
-    >
-      <FieldGroup>
-        <Field>
-          <FieldLabel htmlFor="catalog-category-name">Name</FieldLabel>
-          <Input
-            id="catalog-category-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </Field>
-        {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
-        <Button type="submit" disabled={create.isPending || !name.trim()}>
-          Save category
+    <Alert variant="destructive" role="status">
+      <AlertDescription layout="inline-action">
+        <span>Categories could not be loaded.</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={retrying}
+          onClick={onRetry}
+        >
+          Retry categories
         </Button>
-      </FieldGroup>
-    </FormSheet>
-  )
-}
-
-function ProductBrandGroups({
-  groups,
-  hasProducts,
-  query,
-  searchRevision,
-  canWrite,
-  onClearSearch,
-  onAddVariant,
-  onEditProduct,
-  onOpenVariant,
-  onFilterBrand,
-  onManageBrand,
-  onAddProduct,
-  onPrintLabels,
-  onManagePricing,
-  onProductStatus,
-  onVariantStatus,
-}: {
-  groups: ProductBrandGroup[]
-  hasProducts: boolean
-  query: string
-  searchRevision: number
-  canWrite: boolean
-  onClearSearch: () => void
-  onAddVariant: (productId: string) => void
-  onEditProduct: (product: Product) => void
-  onOpenVariant: (variantId: string) => void
-  onFilterBrand: (group: ProductBrandGroup) => void
-  onManageBrand: (group: ProductBrandGroup) => void
-  onAddProduct: (group: ProductBrandGroup) => void
-  onPrintLabels: (productId: string) => void
-  onManagePricing: (variantId: string) => void
-  onProductStatus: (product: Product) => Promise<void>
-  onVariantStatus: (variant: Variant) => Promise<void>
-}) {
-  const [expandedProductIds, setExpandedProductIds] = useState<Set<string>>(
-    () => new Set()
-  )
-  const [expandedBrandIds, setExpandedBrandIds] = useState<Set<string>>(
-    () => new Set()
-  )
-  const [searchDisclosure, setSearchDisclosure] =
-    useState<SearchDisclosureState>(() => ({
-      revision: 0,
-      collapsedIds: new Set(),
-    }))
-  const [searchBrandDisclosure, setSearchBrandDisclosure] =
-    useState<SearchDisclosureState>(() => ({
-      revision: 0,
-      collapsedIds: new Set(),
-    }))
-  const initializedExpansion = useRef(false)
-  const initializedBrandExpansion = useRef(false)
-  const firstProductId = groups[0]?.products[0]?.product.id
-  const firstBrandId = groups[0]?.id
-
-  useEffect(() => {
-    if (query || initializedExpansion.current || !firstProductId) return
-    initializedExpansion.current = true
-    setExpandedProductIds(new Set([firstProductId]))
-  }, [firstProductId, query])
-
-  useEffect(() => {
-    if (query || initializedBrandExpansion.current || !firstBrandId) return
-    initializedBrandExpansion.current = true
-    setExpandedBrandIds(new Set([firstBrandId]))
-  }, [firstBrandId, query])
-
-  if (groups.length === 0) {
-    return (
-      <Empty className="min-h-64" kind={query ? "no-results" : "nothing-yet"}>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
-          </EmptyMedia>
-          <EmptyTitle>
-            {query ? "No catalog matches" : "No products"}
-          </EmptyTitle>
-          <EmptyDescription>
-            {query
-              ? "Try another product, brand, item, item code or tracking type."
-              : "Add a product, then add an item before selling or buying it."}
-          </EmptyDescription>
-        </EmptyHeader>
-        {query && hasProducts ? (
-          <EmptyContent>
-            <Button type="button" variant="outline" onClick={onClearSearch}>
-              Clear search
-            </Button>
-          </EmptyContent>
-        ) : null}
-      </Empty>
-    )
-  }
-
-  function toggleProduct(productId: string) {
-    if (query) {
-      setSearchDisclosure((current) => {
-        const nextCollapsedProductIds = new Set(
-          current.revision === searchRevision ? current.collapsedIds : []
-        )
-        if (nextCollapsedProductIds.has(productId)) {
-          nextCollapsedProductIds.delete(productId)
-        } else {
-          nextCollapsedProductIds.add(productId)
-        }
-        return {
-          revision: searchRevision,
-          collapsedIds: nextCollapsedProductIds,
-        }
-      })
-      return
-    }
-
-    setExpandedProductIds((current) => {
-      const next = new Set(current)
-      if (next.has(productId)) next.delete(productId)
-      else next.add(productId)
-      return next
-    })
-  }
-
-  function toggleBrand(brandId: string) {
-    if (query) {
-      setSearchBrandDisclosure((current) => {
-        const nextCollapsedBrandIds = new Set(
-          current.revision === searchRevision ? current.collapsedIds : []
-        )
-        if (nextCollapsedBrandIds.has(brandId)) {
-          nextCollapsedBrandIds.delete(brandId)
-        } else {
-          nextCollapsedBrandIds.add(brandId)
-        }
-        return {
-          revision: searchRevision,
-          collapsedIds: nextCollapsedBrandIds,
-        }
-      })
-      return
-    }
-
-    setExpandedBrandIds((current) => {
-      const next = new Set(current)
-      if (next.has(brandId)) next.delete(brandId)
-      else next.add(brandId)
-      return next
-    })
-  }
-
-  function setBrandProductsExpanded(
-    group: ProductBrandGroup,
-    expanded: boolean
-  ) {
-    if (query) {
-      setSearchDisclosure((current) => {
-        const collapsedIds = new Set(
-          current.revision === searchRevision ? current.collapsedIds : []
-        )
-        for (const { product } of group.products) {
-          if (expanded) collapsedIds.delete(product.id)
-          else collapsedIds.add(product.id)
-        }
-        return { revision: searchRevision, collapsedIds }
-      })
-      setSearchBrandDisclosure((current) => {
-        const collapsedIds = new Set(
-          current.revision === searchRevision ? current.collapsedIds : []
-        )
-        collapsedIds.delete(group.id)
-        return { revision: searchRevision, collapsedIds }
-      })
-    } else {
-      setExpandedBrandIds((current) => new Set([...current, group.id]))
-      setExpandedProductIds((current) => {
-        const next = new Set(current)
-        for (const { product } of group.products) {
-          if (expanded) next.add(product.id)
-          else next.delete(product.id)
-        }
-        return next
-      })
-    }
-  }
-
-  return (
-    <RecordPanel>
-      <Table aria-label="Products grouped by brand" className="lg:table-fixed">
-        <TableHeader variant="grouped">
-          <TableRow variant="column-heading">
-            <TableHead>Product / item</TableHead>
-            <TableHead className="w-28">Item code</TableHead>
-            <TableHead className="w-32">Tracking</TableHead>
-            <TableHead className="w-36">Category</TableHead>
-            <TableHead className="w-40 md:w-36">
-              <span className="sr-only">Actions</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        {groups.map((group) => {
-          const brandHeadingId = `catalog-brand-${encodeURIComponent(group.id)}`
-          const isBrandCollapsedDuringSearch =
-            searchBrandDisclosure.revision === searchRevision &&
-            searchBrandDisclosure.collapsedIds.has(group.id)
-          const isBrandExpanded = query
-            ? !isBrandCollapsedDuringSearch
-            : expandedBrandIds.has(group.id)
-          return (
-            <TableBody key={group.id} aria-labelledby={brandHeadingId}>
-              <TableRow variant="group-heading">
-                <TableCell colSpan={5} variant="group-heading">
-                  <div className="flex items-center gap-3">
-                    <SectionTitle
-                      level={2}
-                      size="sm"
-                      id={brandHeadingId}
-                      className="min-w-0 flex-1"
-                    >
-                      <button
-                        type="button"
-                        className="flex min-h-11 items-center gap-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        aria-expanded={isBrandExpanded}
-                        aria-label={`${isBrandExpanded ? "Collapse" : "Expand"} ${group.id === "unbranded" ? "items needing a brand" : `${group.label} brand`}`}
-                        onClick={() => toggleBrand(group.id)}
-                      >
-                        <HugeiconsIcon
-                          icon={ArrowDown01Icon}
-                          size={16}
-                          className={cn(
-                            "shrink-0 transition-transform duration-200 motion-reduce:transition-none",
-                            !isBrandExpanded && "-rotate-90 rtl:rotate-90"
-                          )}
-                          aria-hidden="true"
-                        />
-                        {group.logoId ? (
-                          <img
-                            src={brandLogoUrl(group.logoId)}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                            className="size-6 shrink-0 object-contain"
-                          />
-                        ) : (
-                          <Avatar size="sm" aria-hidden="true">
-                            <AvatarFallback variant="brand-compact">
-                              {group.id === "unbranded"
-                                ? "?"
-                                : group.label
-                                    .split(/\s+/)
-                                    .map((word) => word[0])
-                                    .slice(0, 2)
-                                    .join("")
-                                    .toLocaleUpperCase()}
-                            </AvatarFallback>
-                          </Avatar>
-                        )}
-                        <bdi className="[overflow-wrap:anywhere] whitespace-normal">
-                          {group.label}{" "}
-                          <span
-                            className="font-normal whitespace-nowrap text-muted-foreground"
-                            title={`${group.products.length} ${group.products.length === 1 ? "product" : "products"}`}
-                          >
-                            ({group.products.length})
-                          </span>
-                        </bdi>
-                      </button>
-                    </SectionTitle>
-                    <CatalogRowMenu
-                      label={`Actions for ${group.label} brand`}
-                      title={group.label}
-                    >
-                      <DropdownMenuGroup>
-                        <DropdownMenuItem
-                          onClick={() => setBrandProductsExpanded(group, true)}
-                        >
-                          Expand all products
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() => setBrandProductsExpanded(group, false)}
-                        >
-                          Collapse all products
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => onFilterBrand(group)}>
-                          Show only this brand
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() => void copyCatalogText(group.label)}
-                        >
-                          Copy brand name
-                        </DropdownMenuItem>
-                      </DropdownMenuGroup>
-                      {canWrite ? (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuGroup>
-                            <DropdownMenuItem
-                              onClick={() => onManageBrand(group)}
-                            >
-                              Manage brand & logo
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => onAddProduct(group)}
-                            >
-                              Add product to this brand
-                            </DropdownMenuItem>
-                          </DropdownMenuGroup>
-                        </>
-                      ) : null}
-                    </CatalogRowMenu>
-                  </div>
-                </TableCell>
-              </TableRow>
-              {isBrandExpanded &&
-                group.products.map(
-                  ({ product, variants: productVariants }, productIndex) => {
-                    const isCollapsedDuringSearch =
-                      searchDisclosure.revision === searchRevision &&
-                      searchDisclosure.collapsedIds.has(product.id)
-                    const isExpanded = query
-                      ? !isCollapsedDuringSearch
-                      : expandedProductIds.has(product.id)
-                    return (
-                      <Fragment key={product.id}>
-                        <TableRow variant="group-item">
-                          <TableCell
-                            variant="catalog-branch"
-                            treeLevel={1}
-                            treeLast={
-                              productIndex === group.products.length - 1
-                            }
-                            className="w-full lg:w-2/5"
-                          >
-                            <button
-                              type="button"
-                              className="group flex min-h-11 w-full min-w-0 items-center gap-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              aria-expanded={isExpanded}
-                              aria-label={`${isExpanded ? "Collapse" : "Expand"} ${product.name}`}
-                              onClick={() => toggleProduct(product.id)}
-                            >
-                              <HugeiconsIcon
-                                icon={ArrowDown01Icon}
-                                size={17}
-                                strokeWidth={2}
-                                className={cn(
-                                  "shrink-0 transition-transform duration-200 motion-reduce:transition-none",
-                                  !isExpanded && "-rotate-90 rtl:rotate-90"
-                                )}
-                                aria-hidden="true"
-                              />
-                              <span className="min-w-0">
-                                <span className="block font-medium [overflow-wrap:anywhere]">
-                                  <bdi>{product.name}</bdi>
-                                </span>
-                                <span className="mt-0.5 block text-xs text-muted-foreground">
-                                  {productVariants.length}{" "}
-                                  {productVariants.length === 1
-                                    ? "item"
-                                    : "items"}
-                                </span>
-                              </span>
-                            </button>
-                          </TableCell>
-                          <TableCell
-                            aria-label="Products do not have item codes"
-                            className="hidden lg:table-cell"
-                          >
-                            <span className="text-muted-foreground">—</span>
-                          </TableCell>
-                          <TableCell
-                            aria-label="Tracking is set on items"
-                            className="hidden lg:table-cell"
-                          >
-                            <span className="text-muted-foreground">—</span>
-                          </TableCell>
-                          <TableCell className="hidden [overflow-wrap:anywhere] whitespace-normal lg:table-cell">
-                            <bdi>{product.category_name || "—"}</bdi>
-                          </TableCell>
-                          <TableCell variant="catalog-actions">
-                            <div className="flex items-center justify-end gap-1">
-                              {canWrite ? (
-                                <>
-                                  <CatalogIconAction
-                                    label={`Edit ${product.name} product`}
-                                    icon={Edit02Icon}
-                                    onClick={() => onEditProduct(product)}
-                                  />
-                                  <CatalogIconAction
-                                    label={`Add item to ${product.name}`}
-                                    icon={Add01Icon}
-                                    onClick={() => onAddVariant(product.id)}
-                                  />
-                                </>
-                              ) : null}
-                              <CatalogRowMenu
-                                label={`Actions for ${product.name} product`}
-                                title={product.name}
-                              >
-                                <DropdownMenuGroup>
-                                  <DropdownMenuItem
-                                    onClick={() => toggleProduct(product.id)}
-                                  >
-                                    {isExpanded
-                                      ? "Collapse items"
-                                      : "Expand items"}
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    onClick={() =>
-                                      void copyCatalogText(product.name)
-                                    }
-                                  >
-                                    Copy product name
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    disabled={!productVariants.length}
-                                    onClick={() => onPrintLabels(product.id)}
-                                  >
-                                    Print product labels
-                                  </DropdownMenuItem>
-                                  {productVariants.length ? (
-                                    <DropdownMenuSub>
-                                      <DropdownMenuSubTrigger>
-                                        View item details
-                                      </DropdownMenuSubTrigger>
-                                      <DropdownMenuSubContent>
-                                        <DropdownMenuGroup>
-                                          {productVariants.map((variant) => (
-                                            <DropdownMenuItem
-                                              key={variant.id}
-                                              onClick={() =>
-                                                onOpenVariant(variant.id)
-                                              }
-                                            >
-                                              {variant.name} · {variant.sku}
-                                            </DropdownMenuItem>
-                                          ))}
-                                        </DropdownMenuGroup>
-                                      </DropdownMenuSubContent>
-                                    </DropdownMenuSub>
-                                  ) : null}
-                                </DropdownMenuGroup>
-                                {canWrite ? (
-                                  <>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuGroup>
-                                      <DropdownMenuItem
-                                        onClick={() => onEditProduct(product)}
-                                      >
-                                        Edit product & information
-                                      </DropdownMenuItem>
-                                      <DropdownMenuItem
-                                        onClick={() => onAddVariant(product.id)}
-                                      >
-                                        Add item
-                                      </DropdownMenuItem>
-                                      {productVariants.length ? (
-                                        <DropdownMenuSub>
-                                          <DropdownMenuSubTrigger>
-                                            Manage item pricing
-                                          </DropdownMenuSubTrigger>
-                                          <DropdownMenuSubContent>
-                                            <DropdownMenuGroup>
-                                              {productVariants.map(
-                                                (variant) => (
-                                                  <DropdownMenuItem
-                                                    key={variant.id}
-                                                    onClick={() =>
-                                                      onManagePricing(
-                                                        variant.id
-                                                      )
-                                                    }
-                                                  >
-                                                    {variant.name} ·{" "}
-                                                    {variant.sku}
-                                                  </DropdownMenuItem>
-                                                )
-                                              )}
-                                            </DropdownMenuGroup>
-                                          </DropdownMenuSubContent>
-                                        </DropdownMenuSub>
-                                      ) : null}
-                                    </DropdownMenuGroup>
-                                  </>
-                                ) : null}
-                                <DropdownMenuSeparator />
-                                <DropdownMenuGroup>
-                                  <DropdownMenuLabel>
-                                    Status:{" "}
-                                    {product.is_active ? "Active" : "Archived"}
-                                  </DropdownMenuLabel>
-                                  {canWrite ? (
-                                    <DropdownMenuItem
-                                      onClick={() =>
-                                        void onProductStatus(product)
-                                      }
-                                    >
-                                      {product.is_active
-                                        ? "Archive product"
-                                        : "Restore product"}
-                                    </DropdownMenuItem>
-                                  ) : null}
-                                </DropdownMenuGroup>
-                              </CatalogRowMenu>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                        {isExpanded ? (
-                          <>
-                            {product.category_name ||
-                            product.attributes?.length ? (
-                              <TableRow variant="group-detail">
-                                <TableCell
-                                  colSpan={5}
-                                  variant="catalog-branch"
-                                  treeLevel={2}
-                                  branchHidden
-                                  treeLast
-                                  parentContinues={
-                                    productIndex < group.products.length - 1
-                                  }
-                                >
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    {product.category_name ? (
-                                      <span className="rounded-full border bg-background px-3 py-1 text-muted-foreground">
-                                        <bdi>{product.category_name}</bdi>
-                                      </span>
-                                    ) : null}
-                                    {(product.attributes ?? []).map(
-                                      (attribute) => (
-                                        <span
-                                          key={attribute.name}
-                                          className="rounded-full border bg-background px-3 py-1"
-                                        >
-                                          <bdi>
-                                            {attribute.name}: {attribute.value}
-                                          </bdi>
-                                        </span>
-                                      )
-                                    )}
-                                  </div>
-                                </TableCell>
-                              </TableRow>
-                            ) : null}
-                            {productVariants.length > 0 ? (
-                              productVariants.map((variant, variantIndex) => (
-                                <TableRow key={variant.id} variant="tree-item">
-                                  <TableCell
-                                    variant="catalog-branch"
-                                    treeLevel={2}
-                                    treeLast={
-                                      variantIndex ===
-                                      productVariants.length - 1
-                                    }
-                                    parentContinues={
-                                      productIndex < group.products.length - 1
-                                    }
-                                  >
-                                    <button
-                                      type="button"
-                                      className="relative flex min-h-11 w-full min-w-0 flex-col justify-center text-start outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
-                                      aria-label={`View details for ${product.name} ${variant.name}`}
-                                      onClick={() => onOpenVariant(variant.id)}
-                                    >
-                                      <span className="block w-full font-medium [overflow-wrap:anywhere]">
-                                        <bdi>{variant.name}</bdi>
-                                      </span>
-                                      {variant.trim_name ? (
-                                        <span className="mt-0.5 block w-full text-xs [overflow-wrap:anywhere] text-muted-foreground">
-                                          <bdi>{variant.trim_name}</bdi>
-                                        </span>
-                                      ) : null}
-                                      <span className="mt-0.5 block w-full text-xs [overflow-wrap:anywhere] text-muted-foreground lg:hidden">
-                                        <bdi>
-                                          {variant.sku} ·{" "}
-                                          {staffLabel(variant.tracking_mode)}
-                                          {variant.base_unit_symbol
-                                            ? ` · ${variant.base_unit_symbol}`
-                                            : ""}
-                                        </bdi>
-                                      </span>
-                                    </button>
-                                  </TableCell>
-                                  <TableCell className="hidden [overflow-wrap:anywhere] whitespace-normal lg:table-cell">
-                                    <bdi>{variant.sku}</bdi>
-                                  </TableCell>
-                                  <TableCell className="hidden whitespace-normal lg:table-cell">
-                                    {staffLabel(variant.tracking_mode)}
-                                    {variant.base_unit_symbol
-                                      ? ` · ${variant.base_unit_symbol}`
-                                      : ""}
-                                  </TableCell>
-                                  <TableCell className="hidden [overflow-wrap:anywhere] whitespace-normal lg:table-cell">
-                                    <bdi>{product.category_name || "—"}</bdi>
-                                  </TableCell>
-                                  <TableCell variant="catalog-actions">
-                                    <CatalogRowMenu
-                                      label={`Actions for ${variant.sku} item`}
-                                      title={`${variant.name} · ${variant.sku}`}
-                                    >
-                                      <DropdownMenuGroup>
-                                        <DropdownMenuItem
-                                          onClick={() =>
-                                            onOpenVariant(variant.id)
-                                          }
-                                        >
-                                          View item details
-                                        </DropdownMenuItem>
-                                        <DropdownMenuItem
-                                          onClick={() =>
-                                            void copyCatalogText(variant.sku)
-                                          }
-                                        >
-                                          Copy item code
-                                        </DropdownMenuItem>
-                                      </DropdownMenuGroup>
-                                      {canWrite ? (
-                                        <>
-                                          <DropdownMenuSeparator />
-                                          <DropdownMenuGroup>
-                                            <DropdownMenuItem
-                                              onClick={() =>
-                                                onAddVariant(product.id)
-                                              }
-                                            >
-                                              Add another item
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem
-                                              onClick={() =>
-                                                onManagePricing(variant.id)
-                                              }
-                                            >
-                                              Manage pricing
-                                            </DropdownMenuItem>
-                                          </DropdownMenuGroup>
-                                        </>
-                                      ) : null}
-                                      <DropdownMenuSeparator />
-                                      <DropdownMenuGroup>
-                                        <DropdownMenuLabel>
-                                          Status:{" "}
-                                          {variant.is_active
-                                            ? "Active"
-                                            : "Archived"}
-                                        </DropdownMenuLabel>
-                                        {canWrite ? (
-                                          <DropdownMenuItem
-                                            onClick={() =>
-                                              void onVariantStatus(variant)
-                                            }
-                                          >
-                                            {variant.is_active
-                                              ? "Archive item"
-                                              : "Restore item"}
-                                          </DropdownMenuItem>
-                                        ) : null}
-                                      </DropdownMenuGroup>
-                                    </CatalogRowMenu>
-                                  </TableCell>
-                                </TableRow>
-                              ))
-                            ) : (
-                              <TableRow variant="group-item">
-                                <TableCell
-                                  colSpan={5}
-                                  variant="catalog-branch"
-                                  treeLevel={2}
-                                  treeLast
-                                  parentContinues={
-                                    productIndex < group.products.length - 1
-                                  }
-                                >
-                                  <span className="text-muted-foreground">
-                                    No items yet. A product alone cannot be
-                                    sold.
-                                  </span>
-                                </TableCell>
-                              </TableRow>
-                            )}
-                          </>
-                        ) : null}
-                      </Fragment>
-                    )
-                  }
-                )}
-            </TableBody>
-          )
-        })}
-      </Table>
-    </RecordPanel>
+      </AlertDescription>
+    </Alert>
   )
 }

@@ -7,14 +7,18 @@ function Avatar({
   size = "default",
   ...props
 }: AvatarPrimitive.Root.Props & {
-  size?: "default" | "sm" | "lg"
+  /**
+   * `profile` is the 48px picture in a record's Profile editor; `hero` the
+   * 64px one under a full record page's header.
+   */
+  size?: "default" | "sm" | "lg" | "profile" | "hero"
 }) {
   return (
     <AvatarPrimitive.Root
       data-slot="avatar"
       data-size={size}
       className={cn(
-        "group/avatar relative flex size-8 shrink-0 rounded-full select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken data-[size=lg]:size-10 data-[size=sm]:size-6 dark:after:mix-blend-lighten",
+        "group/avatar relative flex size-8 shrink-0 rounded-full select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken data-[size=hero]:size-16 data-[size=lg]:size-10 data-[size=profile]:size-12 data-[size=sm]:size-6 dark:after:mix-blend-lighten",
         className
       )}
       {...props}
@@ -47,7 +51,7 @@ function AvatarFallback({
       data-slot="avatar-fallback"
       data-variant={variant}
       className={cn(
-        "flex size-full items-center justify-center rounded-full bg-muted text-sm text-muted-foreground group-data-[size=sm]/avatar:text-xs",
+        "flex size-full items-center justify-center rounded-full bg-muted text-sm text-muted-foreground group-data-[size=hero]/avatar:text-xl group-data-[size=hero]/avatar:font-medium group-data-[size=profile]/avatar:text-base group-data-[size=profile]/avatar:font-medium group-data-[size=sm]/avatar:text-xs",
         variant === "brand" &&
           "bg-primary text-xs font-medium text-primary-foreground",
         variant === "brand-compact" &&

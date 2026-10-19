@@ -1,12 +1,19 @@
 import { businessQueryKey } from "@/lib/session-runtime"
 import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { Package01Icon, SmartPhone01Icon } from "@hugeicons/core-free-icons"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { FormSheet } from "@/components/form-sheet"
+import { IconTile } from "@/components/icon-tile"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
+import {
+  RecordsTable,
+  type RecordsTableColumn,
+} from "@/components/records-table"
+import { StatusDot, type StatusTone } from "@/components/register-cells"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -20,48 +27,123 @@ import { useIdempotencyKey } from "@/lib/idempotency"
 import { formatQatar, qatarWallToUtc } from "@/lib/qatar"
 import type { OrderReservation, SalesWorkItem } from "@/lib/types"
 
-function statusVariant(status: OrderReservation["status"]) {
-  return status === "active" ? "secondary" : "outline"
+const RESERVATION_STATUS: Record<
+  OrderReservation["status"],
+  { label: string; tone: StatusTone }
+> = {
+  active: { label: "Reserved", tone: "primary" },
+  consumed: { label: "Invoiced", tone: "success" },
+  released: { label: "Released", tone: "muted" },
+  expired: { label: "Expired", tone: "muted" },
 }
 
-const RESERVATION_STATUS_LABELS: Record<OrderReservation["status"], string> = {
-  active: "Reserved",
-  consumed: "Invoiced",
-  released: "Released",
-  expired: "Expired",
+/**
+ * The reserved-stock table's columns, as the customer register lays them
+ * out: the item first, then its status as a dot and word, where it is held
+ * and until when, and the row's actions when there are any.
+ */
+function holdColumns(
+  holds: OrderReservation[],
+  lines: SalesWorkItem["lines"],
+  actions?: (hold: OrderReservation) => ReactNode
+): RecordsTableColumn<OrderReservation>[] {
+  const columns: RecordsTableColumn<OrderReservation>[] = [
+    {
+      id: "item",
+      header: "Item",
+      cell: (hold) => {
+        const itemName =
+          lines.find((line) => line.id === hold.work_line_id)?.item_name ??
+          (hold.device_id ? "Device" : "Item")
+        return (
+          <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68">
+            <IconTile size="sm">
+              <HugeiconsIcon
+                icon={hold.device_id ? SmartPhone01Icon : Package01Icon}
+                aria-hidden="true"
+              />
+            </IconTile>
+            <bdi className="min-w-0 truncate">
+              {hold.device_id
+                ? itemName
+                : `${itemName} · ${hold.quantity} units`}
+            </bdi>
+          </span>
+        )
+      },
+    },
+    {
+      id: "status",
+      header: "Status",
+      kind: "status",
+      cell: (hold) => {
+        const status = RESERVATION_STATUS[hold.status] ?? {
+          label: "Reserved",
+          tone: "primary" as const,
+        }
+        return <StatusDot tone={status.tone}>{status.label}</StatusDot>
+      },
+    },
+    {
+      id: "held",
+      header: "Held at",
+      hideOnMobile: true,
+      cell: (hold) => (
+        <span>
+          {hold.location_code ?? "Location not shown"}
+          {hold.expires_at
+            ? ` · expires ${formatQatar(hold.expires_at)} (Qatar time)`
+            : " · no expiry"}
+        </span>
+      ),
+    },
+  ]
+  // Why a reservation was released, only when one of them says.
+  if (holds.some((hold) => hold.status === "released" && hold.release_reason))
+    columns.push({
+      id: "reason",
+      header: "Reason",
+      hideOnMobile: true,
+      wrap: true,
+      cell: (hold) =>
+        hold.status === "released" && hold.release_reason
+          ? hold.release_reason
+          : "",
+    })
+  if (actions)
+    columns.push({
+      id: "actions",
+      header: "Actions",
+      kind: "actions",
+      cell: actions,
+    })
+  return columns
 }
 
-function HoldRow({
-  hold,
+function HoldsTable({
+  holds,
   lines,
+  caption,
   actions,
 }: {
-  hold: OrderReservation
+  holds: OrderReservation[]
   lines: SalesWorkItem["lines"]
-  actions?: ReactNode
+  caption: string
+  actions?: (hold: OrderReservation) => ReactNode
 }) {
-  const itemName =
-    lines.find((line) => line.id === hold.work_line_id)?.item_name ??
-    (hold.device_id ? "Device" : "Item")
   return (
-    <li className="flex flex-wrap items-center gap-2 border-b py-2 last:border-b-0">
-      <Badge variant={statusVariant(hold.status)}>
-        {RESERVATION_STATUS_LABELS[hold.status] ?? "Reserved"}
-      </Badge>
-      <span>
-        {hold.device_id ? itemName : `${itemName} · ${hold.quantity} units`}
-      </span>
-      <span className="text-muted-foreground">
-        {hold.location_code ?? "Location not shown"}
-        {hold.expires_at
-          ? ` · expires ${formatQatar(hold.expires_at)} (Qatar time)`
-          : " · no expiry"}
-      </span>
-      {hold.status === "released" && hold.release_reason ? (
-        <span className="text-muted-foreground">· {hold.release_reason}</span>
-      ) : null}
-      {actions}
-    </li>
+    <RecordsTable
+      density="register"
+      dividers={false}
+      rows={holds}
+      columns={holdColumns(holds, lines, actions)}
+      caption={caption}
+      emptyTitle="No reserved stock"
+      emptyDescription=""
+      columnFit
+      pinFirstColumn
+      footer={`Total: ${holds.length} ${holds.length === 1 ? "reservation" : "reservations"}`}
+    />
   )
 }
 
@@ -204,11 +286,11 @@ export function SalesReservationsPanel({
             still limits what you can invoice.
           </p>
         ) : (
-          <ul className="flex flex-col text-sm">
-            {holds.map((hold) => (
-              <HoldRow key={hold.id} hold={hold} lines={work.lines} />
-            ))}
-          </ul>
+          <HoldsTable
+            holds={holds}
+            lines={work.lines}
+            caption="Reserved stock"
+          />
         )}
       </QueryGate>
       {!canReserve ? (
@@ -223,6 +305,8 @@ export function SalesReservationsPanel({
           onOpenChange={setSheetOpen}
           title="Reserve stock"
           description={`Set aside exact devices or quantities for ${work.work_number}.`}
+          // Fields plus the order's existing reservations to release or extend.
+          size="lg"
           pending={pending}
           footer={
             <Button disabled={pending} onClick={() => reserve.mutate()}>
@@ -243,40 +327,31 @@ export function SalesReservationsPanel({
             </Alert>
             {actionError ? <ErrorAlert error={actionError} /> : null}
             {holds.some((hold) => hold.status === "active") ? (
-              <ul
-                className="flex flex-col text-sm"
-                aria-label="Active reservations"
-              >
-                {holds
-                  .filter((hold) => hold.status === "active")
-                  .map((hold) => (
-                    <HoldRow
-                      key={hold.id}
-                      hold={hold}
-                      lines={work.lines}
-                      actions={
-                        <span className="flex gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={pending || reason.trim() === ""}
-                            onClick={() => release.mutate(hold.id)}
-                          >
-                            Release
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={pending || reason.trim() === ""}
-                            onClick={() => extend.mutate(hold.id)}
-                          >
-                            Extend
-                          </Button>
-                        </span>
-                      }
-                    />
-                  ))}
-              </ul>
+              <HoldsTable
+                holds={holds.filter((hold) => hold.status === "active")}
+                lines={work.lines}
+                caption="Active reservations"
+                actions={(hold) => (
+                  <span className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={pending || reason.trim() === ""}
+                      onClick={() => release.mutate(hold.id)}
+                    >
+                      Release
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={pending || reason.trim() === ""}
+                      onClick={() => extend.mutate(hold.id)}
+                    >
+                      Extend
+                    </Button>
+                  </span>
+                )}
+              />
             ) : null}
             <div className="grid gap-3">
               {work.lines

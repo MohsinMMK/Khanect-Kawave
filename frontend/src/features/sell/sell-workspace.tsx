@@ -32,13 +32,22 @@ import {
   type RefObject,
   type KeyboardEvent,
 } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import {
   Add01Icon,
   BarcodeScanIcon,
+  Calendar03Icon,
+  CheckmarkCircle02Icon,
   CircleQuestionMarkIcon,
+  DiscountIcon,
+  Invoice01Icon,
+  Note01Icon,
+  NoteEditIcon,
+  PauseIcon,
   Search01Icon,
+  Shield01Icon,
   ShoppingCart01Icon,
+  Wallet01Icon,
 } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -72,6 +81,13 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer"
 import { FormSheet } from "@/components/form-sheet"
+import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
+import { SheetMoreMenu } from "@/components/record-sheet-parts"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import {
+  DropdownMenuGroup,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu"
 import { AmountFigure, MoneyText } from "@/components/money-text"
 import { SectionTitle } from "@/components/workspace-heading"
 import {
@@ -1524,12 +1540,14 @@ export function SellWorkspace({
         open={open}
         onOpenChange={changeOpen}
         title="New sale"
-        description="Your draft is kept when you close this panel."
+        headerLayout="record"
+        titleLeading={<SaleSheetIcon icon={ShoppingCart01Icon} />}
         presentation="sale"
         size={checkoutStep === 0 && lines.length === 0 ? "lg" : "xl"}
         pending={checkoutPending}
         returnFocusRef={returnFocusRef}
         showMobileClose={false}
+        footerDensity="band"
         footer={
           <Button
             variant="outline"
@@ -1552,11 +1570,14 @@ export function SellWorkspace({
         onOpenChange={changeOpen}
         title="Sale complete"
         description={postedSale.doc_number}
+        headerLayout="record"
+        titleLeading={<SaleSheetIcon icon={CheckmarkCircle02Icon} />}
         presentation="sale"
         size="xl"
         pending={checkoutPending}
         returnFocusRef={returnFocusRef}
         showMobileClose={false}
+        footerDensity="band"
         footer={
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
             <Button
@@ -1645,6 +1666,9 @@ export function SellWorkspace({
   const cartReady = Boolean(lines.length > 0 && draftGross)
   const checkoutTitles = ["New sale", "Payment details", "Review sale"]
   const checkoutTitle = checkoutTitles[checkoutStep] ?? "New sale"
+  const checkoutIcon =
+    [ShoppingCart01Icon, Wallet01Icon, Invoice01Icon][checkoutStep] ??
+    ShoppingCart01Icon
 
   function openCart() {
     setCheckoutStep(0)
@@ -1810,7 +1834,7 @@ export function SellWorkspace({
     ) : null
   const checkoutFooter =
     checkoutStep === 0 ? (
-      <div className="flex w-full flex-col gap-2">
+      <div className="flex w-full flex-col gap-2 py-3">
         <RecordPanel
           variant="muted"
           padding="sm"
@@ -1865,7 +1889,12 @@ export function SellWorkspace({
         </div>
       </div>
     ) : checkoutStep === 1 ? (
-      <div className="flex w-full flex-wrap items-center justify-between gap-3">
+      <div
+        className={cn(
+          "flex w-full flex-wrap items-center justify-between gap-3",
+          reviewBlockedReason && "py-3"
+        )}
+      >
         {holdAction}
         <Button
           type="button"
@@ -2047,10 +2076,14 @@ export function SellWorkspace({
           open={open}
           onOpenChange={changeOpen}
           title="Held sales"
+          headerLayout="record"
+          titleLeading={<SaleSheetIcon icon={PauseIcon} />}
           presentation="sale"
           size="xl"
           pending={checkoutPending}
           returnFocusRef={returnFocusRef}
+          mobileClosePlacement="header"
+          footerDensity="band"
           footer={
             <Button
               variant="outline"
@@ -2103,8 +2136,41 @@ export function SellWorkspace({
         open={open}
         onOpenChange={changeOpen}
         title={checkoutTitle}
+        headerLayout="record"
+        titleLeading={<SaleSheetIcon icon={checkoutIcon} />}
+        headerActions={
+          <>
+            {/* Waiting held sales stay in sight for the cashier. */}
+            {checkoutStep === 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={
+                  checkoutPending ||
+                  held.pending ||
+                  held.uncertain ||
+                  resumePending
+                }
+                onClick={() => setHeldListOpen(true)}
+              >
+                Held
+                {heldCount !== undefined
+                  ? ` (${heldCount}${heldPages.hasNextPage ? "+" : ""})`
+                  : ""}
+              </Button>
+            ) : null}
+            <SheetMoreMenu label="More sale actions">
+              <DropdownMenuGroup>
+                <DropdownMenuItem onClick={() => setShortcutsOpen(true)}>
+                  Keyboard shortcuts
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </SheetMoreMenu>
+          </>
+        }
         footer={checkoutFooter}
-        footerDensity="compact"
+        footerDensity="band"
         presentation="sale"
         contentSizing={checkoutStep === 0 ? "content" : "fill"}
         desktopContentSizing="fill"
@@ -2227,17 +2293,6 @@ export function SellWorkspace({
                     {policyHelp}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={checkoutPending}
-                      onClick={() => setHeldListOpen(true)}
-                    >
-                      Held
-                      {heldCount !== undefined
-                        ? ` (${heldCount}${heldPages.hasNextPage ? "+" : ""})`
-                        : ""}
-                    </Button>
                     <Button
                       type="button"
                       variant="outline"
@@ -2935,10 +2990,13 @@ export function SellWorkspace({
                       </Alert>
                     ) : null}
                   </div>
-                  <Field>
-                    <FieldLabel htmlFor="sell-warranty">
-                      Warranty terms
-                    </FieldLabel>
+                </FieldGroup>
+                <RecordFieldSection title="Sale details">
+                  <RecordFieldRow
+                    icon={Shield01Icon}
+                    label="Warranty terms"
+                    htmlFor="sell-warranty"
+                  >
                     <AppSelect
                       id="sell-warranty"
                       value={warrantyId}
@@ -2950,9 +3008,13 @@ export function SellWorkspace({
                       }))}
                     />
                     <FieldDescription>Saved with the sale.</FieldDescription>
-                  </Field>
-                  <Field data-invalid={Boolean(discountError)}>
-                    <FieldLabel htmlFor="discount">Manual discount</FieldLabel>
+                  </RecordFieldRow>
+                  <RecordFieldRow
+                    icon={DiscountIcon}
+                    label="Manual discount"
+                    htmlFor="discount"
+                    invalid={Boolean(discountError)}
+                  >
                     <Input
                       id="discount"
                       inputMode="decimal"
@@ -2972,12 +3034,13 @@ export function SellWorkspace({
                         {discountError}
                       </FieldError>
                     ) : null}
-                  </Field>
+                  </RecordFieldRow>
                   {canOverridePrice && discount !== "0.00" ? (
-                    <Field>
-                      <FieldLabel htmlFor="manual-discount-reason">
-                        Promotion replacement reason
-                      </FieldLabel>
+                    <RecordFieldRow
+                      icon={Note01Icon}
+                      label="Promotion replacement reason"
+                      htmlFor="manual-discount-reason"
+                    >
                       <Input
                         id="manual-discount-reason"
                         value={manualDiscountReason}
@@ -2990,13 +3053,14 @@ export function SellWorkspace({
                       <FieldDescription>
                         Required only when replacing an automatic promotion.
                       </FieldDescription>
-                    </Field>
+                    </RecordFieldRow>
                   ) : null}
                   {hasOnAccount && user?.role === "owner" ? (
-                    <Field>
-                      <FieldLabel htmlFor="sale-credit-override">
-                        Reason for extra credit
-                      </FieldLabel>
+                    <RecordFieldRow
+                      icon={Note01Icon}
+                      label="Reason for extra credit"
+                      htmlFor="sale-credit-override"
+                    >
                       <Input
                         id="sale-credit-override"
                         value={creditOverrideReason}
@@ -3010,9 +3074,9 @@ export function SellWorkspace({
                         Leave blank normally. Needed only when the owner allows
                         an on-account sale above the customer’s limit.
                       </FieldDescription>
-                    </Field>
+                    </RecordFieldRow>
                   ) : null}
-                </FieldGroup>
+                </RecordFieldSection>
                 <Collapsible
                   open={moreDetailsExpanded}
                   onOpenChange={setMoreDetailsOpen}
@@ -3037,39 +3101,45 @@ export function SellWorkspace({
                       idPrefix="sell"
                       pending={checkoutPending}
                     />
-                    <FieldGroup density="form-compact" className="mt-4">
-                      <Field>
-                        <FieldLabel htmlFor="sell-period">
-                          Accounting period
-                        </FieldLabel>
-                        <AppSelect
-                          id="sell-period"
-                          value={reviewedPeriodUnavailable ? "" : periodId}
-                          onChange={(value) => {
-                            markPeriodTouched()
-                            setReviewPeriodLabel(undefined)
-                            setPeriodId(value)
-                          }}
-                          placeholder="Open period"
-                          options={openPeriodOptions}
-                        />
-                        {reviewedPeriodUnavailable ? (
-                          <FieldDescription>
-                            Chosen accounting period: {reviewPeriodLabel}. It is
-                            unavailable; choose another period to continue.
-                          </FieldDescription>
-                        ) : null}
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="sale-memo">Memo</FieldLabel>
-                        <Input
-                          id="sale-memo"
-                          value={memo}
-                          onChange={(event) => setMemo(event.target.value)}
-                          autoComplete="off"
-                        />
-                      </Field>
-                    </FieldGroup>
+                    <div className="mt-4">
+                      <RecordFieldSection title="Other details">
+                        <RecordFieldRow
+                          icon={Calendar03Icon}
+                          label="Accounting period"
+                          htmlFor="sell-period"
+                        >
+                          <AppSelect
+                            id="sell-period"
+                            value={reviewedPeriodUnavailable ? "" : periodId}
+                            onChange={(value) => {
+                              markPeriodTouched()
+                              setReviewPeriodLabel(undefined)
+                              setPeriodId(value)
+                            }}
+                            placeholder="Open period"
+                            options={openPeriodOptions}
+                          />
+                          {reviewedPeriodUnavailable ? (
+                            <FieldDescription>
+                              Chosen accounting period: {reviewPeriodLabel}. It
+                              is unavailable; choose another period to continue.
+                            </FieldDescription>
+                          ) : null}
+                        </RecordFieldRow>
+                        <RecordFieldRow
+                          icon={NoteEditIcon}
+                          label="Memo"
+                          htmlFor="sale-memo"
+                        >
+                          <Input
+                            id="sale-memo"
+                            value={memo}
+                            onChange={(event) => setMemo(event.target.value)}
+                            autoComplete="off"
+                          />
+                        </RecordFieldRow>
+                      </RecordFieldSection>
+                    </div>
                   </CollapsibleContent>
                 </Collapsible>
                 {savedTillUnavailable && cashTillSelectionMissing ? (
@@ -3309,5 +3379,16 @@ export function SellWorkspace({
         </AlertDialogContent>
       </AlertDialog>
     </>
+  )
+}
+
+/** The task sheet's header icon, where a record sheet shows its picture. */
+function SaleSheetIcon({ icon }: { icon: IconSvgElement }) {
+  return (
+    <Avatar>
+      <AvatarFallback>
+        <HugeiconsIcon icon={icon} aria-hidden="true" />
+      </AvatarFallback>
+    </Avatar>
   )
 }

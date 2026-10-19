@@ -55,7 +55,6 @@ export function DocumentActionsMenu({
   groups,
   disabled = false,
   compactOnPhone = false,
-  trigger = "header",
 }: {
   label?: string
   groups: readonly DocumentActionGroup[]
@@ -65,12 +64,6 @@ export function DocumentActionsMenu({
    * leaving room for a record number in a single-row phone header.
    */
   compactOnPhone?: boolean
-  /**
-   * `header` is the text Actions button of a record header; `row` is a small
-   * labelled three-dot icon for a register row (name the record in `label`,
-   * for example “Actions for SI-1”).
-   */
-  trigger?: "header" | "row"
 }) {
   const ordered = orderDocumentActionGroups(groups)
   if (!ordered.length) return null
@@ -78,18 +71,9 @@ export function DocumentActionsMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         disabled={disabled}
-        aria-label={trigger === "row" ? label : undefined}
-        render={
-          trigger === "row" ? (
-            <Button type="button" variant="ghost" size="icon-sm" />
-          ) : (
-            <Button type="button" variant="outline" size="header-action" />
-          )
-        }
+        render={<Button type="button" variant="outline" size="header-action" />}
       >
-        {trigger === "row" ? (
-          <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
-        ) : compactOnPhone ? (
+        {compactOnPhone ? (
           <>
             <HugeiconsIcon
               icon={MoreHorizontalIcon}

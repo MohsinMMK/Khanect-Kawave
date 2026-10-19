@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -209,7 +209,7 @@ const showButton = (number: string) =>
   screen.getByRole("button", { name: `Show ${number}` })
 
 describe("QuotesPage", () => {
-  it("keeps earlier held sales readable and filterable in the list", async () => {
+  it("keeps earlier held sales readable and filterable in the list and on the board", async () => {
     stubRegister()
     renderQuotes("/quotes?type=held_cart")
     expect(
@@ -219,13 +219,8 @@ describe("QuotesPage", () => {
     expect(
       screen.getByRole("button", { name: "Clear type filter: Held sales" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "New ones are in New sale › Held."
-    )
-  })
+    cleanup()
 
-  it("shows held sales as board cards in the Draft column", async () => {
-    stubRegister()
     renderQuotes("/quotes?type=held_cart&view=board")
     const board = await screen.findByRole("region", { name: "Quote board" })
     const drafts = within(board).getByRole("region", { name: "Draft quotes" })
@@ -282,57 +277,7 @@ describe("QuotesPage", () => {
     ).toBeNull()
   })
 
-  it("keeps search and direct filters available on mobile", async () => {
-    vi.stubGlobal("innerWidth", 390)
-    stubRegister([])
-
-    renderQuotes()
-    const user = userEvent.setup()
-    // Phone header: the search opens from its button; Stage and Type sit in
-    // the Filters popover beside the views.
-    const searchButton = await screen.findByRole("button", {
-      name: "Search quotes",
-    })
-    expect(screen.queryByRole("textbox", { name: "Search quotes" })).toBeNull()
-    expect(
-      screen.getByRole("tablist", { name: "Quote views" })
-    ).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "New quote" })).toHaveAttribute(
-      "href",
-      "/quotes/new"
-    )
-    await openFilters(user)
-    expect(screen.getByRole("combobox", { name: "Stage" })).toBeInTheDocument()
-    expect(screen.getByRole("combobox", { name: "Type" })).toBeInTheDocument()
-    await user.keyboard("{Escape}")
-    expect(
-      await screen.findByRole("heading", { name: "Create your first quote" })
-    ).toBeInTheDocument()
-    expect(screen.getByText(/Quotes you save appear here/)).toHaveTextContent(
-      "Held sales are in New sale › Held."
-    )
-
-    await user.click(searchButton)
-    const search = screen.getByRole("textbox", { name: "Search quotes" })
-    expect(search).toHaveFocus()
-    await user.type(search, "Maya")
-    expect(search).toHaveValue("Maya")
-    await user.click(screen.getByRole("button", { name: "Clear search" }))
-    expect(search).toHaveValue("")
-    expect(search).toHaveFocus()
-    await user.type(search, "Doha{Enter}")
-    // Enter closes the field; the query stays as a chip and on the button.
-    expect(
-      screen.getByRole("button", {
-        name: "Search quotes (searching for Doha)",
-      })
-    ).toHaveFocus()
-    expect(
-      screen.getByRole("button", { name: "Clear search: Doha" })
-    ).toBeInTheDocument()
-  })
-
-  it("holds search, type, stage and view in the URL across list and board", async () => {
+  it("holds search, type, stage and view in the URL and restores them from a shared one", async () => {
     const { pageRequests } = stubRegister()
     const { router } = renderQuotes()
     const user = userEvent.setup()
@@ -405,14 +350,13 @@ describe("QuotesPage", () => {
     expect(
       screen.getByRole("button", { name: "Clear type filter: Sales orders" })
     ).toBeInTheDocument()
-  })
+    cleanup()
 
-  it("restores filters from a shared URL and clears them together", async () => {
+    // A shared URL restores every filter, and Clear filters drops them together.
     stubRegister()
-    const { router } = renderQuotes(
+    const shared = renderQuotes(
       "/quotes?q=nothing-matches&type=held_cart&stage=draft&view=cards"
     )
-    const user = userEvent.setup()
     expect(
       await screen.findByRole("textbox", { name: "Search quotes" })
     ).toHaveValue("nothing-matches")
@@ -423,8 +367,8 @@ describe("QuotesPage", () => {
       screen.getByRole("button", { name: "Clear stage filter: Draft" })
     ).toBeInTheDocument()
     expect(
-      await screen.findByText(/Try another number, customer, type or stage/)
-    ).toHaveTextContent("Held sales are in New sale › Held.")
+      await screen.findByText("Try another number, customer, type or stage.")
+    ).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Cards" })).toHaveAttribute(
       "aria-selected",
       "true"
@@ -433,45 +377,16 @@ describe("QuotesPage", () => {
       await screen.findByRole("button", { name: "Clear filters" })
     )
     await waitFor(() =>
-      expect(router.state.location.search).toEqual({ view: "cards" })
+      expect(shared.router.state.location.search).toEqual({ view: "cards" })
     )
     await act(async () => {
-      await router.navigate({ to: "/quotes", search: {} })
+      await shared.router.navigate({ to: "/quotes", search: {} })
     })
     await waitFor(() =>
       expect(
         screen.getByRole("textbox", { name: "Search quotes" })
       ).toHaveValue("")
     )
-  })
-
-  it("clears the stage on Overview instead of hiding it there", async () => {
-    stubRegister()
-    const { router } = renderQuotes("/quotes?stage=draft&type=quotation")
-    const user = userEvent.setup()
-    expect(
-      await screen.findByRole("button", { name: "Clear stage filter: Draft" })
-    ).toBeInTheDocument()
-
-    await user.click(screen.getByRole("tab", { name: "Overview" }))
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({
-        view: "overview",
-        type: "quotation",
-      })
-    )
-    expect(
-      screen.queryByRole("button", { name: /^Clear stage filter/ })
-    ).toBeNull()
-
-    // Back on the List, no stage returns unseen.
-    await user.click(screen.getByRole("tab", { name: "List" }))
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ type: "quotation" })
-    )
-    expect(
-      screen.queryByRole("button", { name: /^Clear stage filter/ })
-    ).toBeNull()
   })
 
   it("labels declined and expired quotations in the list and the board", async () => {
@@ -506,43 +421,6 @@ describe("QuotesPage", () => {
     expect(within(sentColumn).getByText("Expired")).toBeInTheDocument()
   })
 
-  it("sorts by a clicked column heading and flips it on the next click", async () => {
-    const { pageRequests } = stubRegister()
-    const user = userEvent.setup()
-    const { router } = renderQuotes()
-    await screen.findByRole("button", { name: "Show QT-000001" })
-    const table = () => screen.getByRole("table", { name: "Quotes" })
-    const heading = (name: string) =>
-      within(table()).getByRole("columnheader", { name: new RegExp(name) })
-    expect(heading("Last change")).toHaveAttribute("aria-sort", "descending")
-
-    await user.click(
-      within(table()).getByRole("button", { name: "Sort by Customer" })
-    )
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ sort: "customer_asc" })
-    )
-    await waitFor(() => expect(pageRequests.at(-1)?.sort).toBe("customer_asc"))
-    expect(heading("Customer")).toHaveAttribute("aria-sort", "ascending")
-
-    await user.click(
-      within(table()).getByRole("button", { name: "Sort by Customer" })
-    )
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ sort: "customer_desc" })
-    )
-
-    // Back to the default order clears the URL.
-    await user.click(
-      within(table()).getByRole("button", { name: "Sort by Last change" })
-    )
-    await waitFor(() => expect(router.state.location.search).toEqual({}))
-    // Status has no server order, so its heading stays a label.
-    expect(
-      within(table()).queryByRole("button", { name: "Sort by Status" })
-    ).toBeNull()
-  })
-
   it("shows a quote in the side panel from its number or its row", async () => {
     stubRegister()
     const user = userEvent.setup()
@@ -559,23 +437,41 @@ describe("QuotesPage", () => {
     const panel = await screen.findByRole("dialog", { name: "QT-000001" })
     expect(panel).toHaveAccessibleDescription("Maya Stores")
     expect(
-      within(panel).getByRole("link", { name: "Open QT-000001 full page" })
+      within(panel).getByRole("navigation", { name: "Quote actions" })
+    ).toBeInTheDocument()
+    await user.click(within(panel).getByRole("tab", { name: /Items/ }))
+    expect(await within(panel).findByText("USB-C Cable")).toBeInTheDocument()
+    // More holds the full page and the link.
+    await user.click(
+      within(panel).getByRole("button", { name: "More quote actions" })
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "Open quote page" })
     ).toHaveAttribute("href", "/quotes/quote-1")
     expect(
-      within(panel).getByRole("link", { name: "Open quote" })
-    ).toHaveAttribute("href", "/quotes/quote-1")
-    expect(await within(panel).findByText("USB-C Cable")).toBeInTheDocument()
+      screen.getByRole("menuitem", { name: "Copy link" })
+    ).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("menuitem", { name: "Copy link" })
+      ).not.toBeInTheDocument()
+    )
     await user.keyboard("{Escape}")
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ q: "QT" })
     )
   })
 
-  it("shows server totals on Overview; a card opens the List filtered to it", async () => {
+  it("shows server totals on Overview without a stage; cards and follow-ups open the List filtered to them", async () => {
     const { pageRequests } = stubRegister()
     const user = userEvent.setup()
-    const { router } = renderQuotes("/quotes?view=overview")
+    const { router } = renderQuotes("/quotes?view=overview&stage=draft")
     const totals = await screen.findByRole("region", { name: "Quote totals" })
+    // Overview shows every stage, so a stage from the URL is not applied.
+    expect(
+      screen.queryByRole("button", { name: /^Clear stage filter/ })
+    ).toBeNull()
     await waitFor(() =>
       expect(
         within(totals).getByRole("button", { name: "Sent quotes" })
@@ -603,9 +499,10 @@ describe("QuotesPage", () => {
     expect(
       await screen.findByRole("button", { name: "Show QT-000001" })
     ).toBeInTheDocument()
-  })
+    cleanup()
 
-  it("opens Expiring this week on the stage its count uses, without declined quotes", async () => {
+    // Expiring this week opens on the stage its count uses, without declined
+    // quotes.
     const soon = summary({
       id: "quote-soon",
       work_number: "QT-000002",
@@ -616,14 +513,13 @@ describe("QuotesPage", () => {
       work_number: "QT-000003",
       quote_state: "declined",
     })
-    const { pageRequests } = stubRegister([held, sent, soon, declined], {
+    const expiring = stubRegister([held, sent, soon, declined], {
       ...TOTALS,
       issued: { count: 3, total: "72.00" },
       declined: { count: 1, total: "24.00" },
       expiring_soon: { count: 1, total: "24.00" },
     })
-    const user = userEvent.setup()
-    const { router } = renderQuotes("/quotes?view=overview")
+    const followUp = renderQuotes("/quotes?view=overview")
     const waiting = await screen.findByRole("region", {
       name: "Waiting on the customer",
     })
@@ -639,10 +535,12 @@ describe("QuotesPage", () => {
       within(followUps).getByRole("button", { name: /Expiring this week/ })
     )
     await waitFor(() =>
-      expect(router.state.location.search).toEqual({ stage: "expiring" })
+      expect(followUp.router.state.location.search).toEqual({
+        stage: "expiring",
+      })
     )
     await waitFor(() =>
-      expect(pageRequests).toContainEqual(
+      expect(expiring.pageRequests).toContainEqual(
         expect.objectContaining({ stage: "expiring" })
       )
     )

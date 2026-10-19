@@ -1,5 +1,5 @@
 import { useRef, useState } from "react"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -124,9 +124,9 @@ describe("FormSheet", () => {
     )
   })
 
-  it("focuses first task field when opened and scrolls the body", async () => {
+  it("focuses the first task field, scrolls the body and falls back to the first control without a ref", async () => {
     const user = userEvent.setup()
-    render(<SheetHarness />)
+    const harness = render(<SheetHarness />)
     await user.click(screen.getByRole("button", { name: "Open sheet" }))
     const name = await screen.findByLabelText("Name")
     await waitFor(() => expect(name).toHaveFocus())
@@ -136,9 +136,8 @@ describe("FormSheet", () => {
     expect(
       document.querySelector('[data-slot="sheet-content"]')
     ).toHaveAttribute("data-side", "right")
-  })
+    harness.unmount()
 
-  it("falls back to first task control when no explicit ref exists", async () => {
     render(
       <FormSheet
         open
@@ -153,7 +152,7 @@ describe("FormSheet", () => {
     await waitFor(() => expect(input).toHaveFocus())
   })
 
-  it("asks to discard dirty state and keeps values after a failed submit", async () => {
+  it("asks to discard dirty state, keeps values after a failed submit and uses the RTL end side", async () => {
     const user = userEvent.setup()
     render(<SheetHarness fail />)
     await user.click(screen.getByRole("button", { name: "Open sheet" }))
@@ -171,10 +170,8 @@ describe("FormSheet", () => {
     )
     expect(screen.getByLabelText("Name")).toHaveValue("Phone")
     expect(screen.getByText("Add item")).toBeInTheDocument()
-  })
 
-  it("uses the RTL end side", async () => {
-    const user = userEvent.setup()
+    cleanup()
     render(
       <DirectionProvider direction="rtl">
         <SheetHarness />
@@ -338,7 +335,7 @@ describe("presentation across the phone breakpoint", () => {
     listeners.clear()
   })
 
-  it("holds a kept-mounted draft's presentation so a resize keeps entered values", async () => {
+  it("holds an open task's presentation across a resize, keeps a kept-mounted draft's values and takes the new presentation when reopened", async () => {
     resize(1024)
     const user = userEvent.setup()
     render(<ResizeHarness />)
@@ -359,11 +356,9 @@ describe("presentation across the phone breakpoint", () => {
     )
     await user.click(screen.getByRole("button", { name: "Open draft" }))
     expect(await screen.findByLabelText("Draft note")).toHaveValue("Keep me")
-  })
 
-  it("holds any open task's presentation and takes the new one when reopened", async () => {
+    cleanup()
     resize(390)
-    const user = userEvent.setup()
     render(<ResizeHarness keepMounted={false} />)
     await user.click(screen.getByRole("button", { name: "Open draft" }))
     await user.type(await screen.findByLabelText("Draft note"), "Keep me")

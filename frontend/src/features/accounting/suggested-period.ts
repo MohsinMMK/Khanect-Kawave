@@ -1,7 +1,7 @@
 import { utcToQatarWall } from "@/lib/qatar"
 import type { Period } from "@/lib/types"
 
-export type PeriodDraft = { name: string; start: string; end: string }
+type PeriodDraft = { name: string; start: string; end: string }
 
 function shiftDay(date: string, days: number): string {
   const [year, month, day] = date.split("-").map(Number)

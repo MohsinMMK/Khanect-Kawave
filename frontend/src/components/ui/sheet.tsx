@@ -29,7 +29,7 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
     <SheetPrimitive.Backdrop
       data-slot="sheet-overlay"
       className={cn(
-        "fixed inset-0 z-50 bg-black/30 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 supports-backdrop-filter:backdrop-blur-sm",
+        "fixed inset-0 z-50 bg-black/30 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 supports-backdrop-filter:backdrop-blur-xs",
         className
       )}
       {...props}
@@ -42,6 +42,7 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
+  closePlacement = "default",
   overlayClassName,
   variant = "default",
   printHidden = false,
@@ -52,12 +53,14 @@ function SheetContent({
 }: SheetPrimitive.Popup.Props & {
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
+  /** `band` centres the close button on a 56px record header band. */
+  closePlacement?: "default" | "band"
   overlayClassName?: string
   variant?: "default" | "content-height" | "adaptive-width" | "catalog-profile"
   printHidden?: boolean
   motion?: "default" | "layered"
   /** Side-sheet width preset from DESIGN.md; `default` keeps the stock 24rem. */
-  size?: "default" | "md" | "lg" | "xl" | "half" | "profile"
+  size?: "default" | "md" | "lg" | "xl" | "half" | "profile" | "full"
   /** Keep the closed sheet in the DOM so an unsaved draft survives reopening. */
   keepMounted?: boolean
 }) {
@@ -74,7 +77,7 @@ function SheetContent({
         data-motion={motion}
         data-size={size}
         className={cn(
-          "fixed z-50 flex max-w-[calc(100vw-1rem)] flex-col rounded-4xl bg-popover bg-clip-padding text-sm text-popover-foreground shadow-xl transition duration-200 ease-in-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:max-w-none data-[side=bottom]:rounded-none data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:top-2 data-[side=left]:bottom-2 data-[side=left]:left-2 data-[side=left]:h-[calc(100dvh-1rem)] data-[side=left]:w-3/4 data-[side=left]:overflow-hidden data-[side=left]:border data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:top-2 data-[side=right]:right-2 data-[side=right]:bottom-2 data-[side=right]:h-[calc(100dvh-1rem)] data-[side=right]:w-3/4 data-[side=right]:overflow-hidden data-[side=right]:border data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:max-w-none data-[side=top]:rounded-none data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem] data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm data-[side=left]:lg:top-3 data-[side=left]:lg:bottom-3 data-[side=left]:lg:h-[calc(100dvh-1.5rem)] data-[side=right]:lg:top-3 data-[side=right]:lg:bottom-3 data-[side=right]:lg:h-[calc(100dvh-1.5rem)] rtl:data-[side=left]:data-ending-style:-translate-x-[-2.5rem] rtl:data-[side=left]:data-starting-style:-translate-x-[-2.5rem] rtl:data-[side=right]:data-ending-style:-translate-x-[2.5rem] rtl:data-[side=right]:data-starting-style:-translate-x-[2.5rem]",
+          "fixed z-50 flex max-w-[calc(100vw-1rem)] flex-col rounded-4xl bg-popover bg-clip-padding text-sm text-popover-foreground shadow-xl transition duration-200 ease-in-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:max-w-none data-[side=bottom]:rounded-none data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:top-2 data-[side=left]:bottom-2 data-[side=left]:left-2 data-[side=left]:h-[calc(100dvh-1rem)] data-[side=left]:w-3/4 data-[side=left]:overflow-hidden data-[side=left]:border data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:top-2 data-[side=right]:right-2 data-[side=right]:bottom-2 data-[side=right]:h-[calc(100dvh-1rem)] data-[side=right]:w-3/4 data-[side=right]:overflow-hidden data-[side=right]:border data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:max-w-none data-[side=top]:rounded-none data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem] data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm rtl:data-[side=left]:data-ending-style:-translate-x-[-2.5rem] rtl:data-[side=left]:data-starting-style:-translate-x-[-2.5rem] rtl:data-[side=right]:data-ending-style:-translate-x-[2.5rem] rtl:data-[side=right]:data-starting-style:-translate-x-[2.5rem]",
           size !== "default" &&
             "data-[side=left]:w-full data-[side=right]:w-full",
           size === "md" &&
@@ -85,6 +88,8 @@ function SheetContent({
             "data-[side=left]:sm:max-w-(--sheet-width-xl) data-[side=right]:sm:max-w-(--sheet-width-xl) data-[side=left]:lg:max-w-(--sheet-width-xl-wide) data-[side=right]:lg:max-w-(--sheet-width-xl-wide)",
           size === "half" &&
             "data-[side=left]:w-[max(var(--sheet-width-half),var(--sheet-width-lg))] data-[side=right]:w-[max(var(--sheet-width-half),var(--sheet-width-lg))] data-[side=left]:sm:max-w-[calc(100vw-1rem)] data-[side=right]:sm:max-w-[calc(100vw-1rem)]",
+          size === "full" &&
+            "data-[side=left]:sm:max-w-[calc(100vw-1rem)] data-[side=right]:sm:max-w-[calc(100vw-1rem)]",
           size === "profile" &&
             "data-[side=left]:sm:max-w-(--sheet-width-profile) data-[side=right]:sm:max-w-(--sheet-width-profile) data-[side=left]:lg:max-w-(--sheet-width-profile-wide) data-[side=right]:lg:max-w-(--sheet-width-profile-wide)",
           variant === "catalog-profile" &&
@@ -106,7 +111,10 @@ function SheetContent({
             render={
               <Button
                 variant="ghost"
-                className="absolute end-4 top-4 bg-secondary"
+                className={cn(
+                  "absolute end-4 bg-secondary",
+                  closePlacement === "band" ? "top-3" : "top-4"
+                )}
                 size="icon-sm"
               />
             }

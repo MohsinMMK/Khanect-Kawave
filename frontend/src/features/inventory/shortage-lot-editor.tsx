@@ -39,12 +39,15 @@ export function ShortageLotEditor({
   locationId,
   value,
   onChange,
+  disabled = false,
 }: {
   idPrefix: string
   variantId: string
   locationId?: string
   value: ShortageLotRow[]
   onChange: (next: ShortageLotRow[]) => void
+  /** Locks the batches while a save is pending or its outcome is unknown. */
+  disabled?: boolean
 }) {
   const trimmedVariant = variantId.trim()
   const selectedLocation = locationId || "loc_current_shop"
@@ -63,9 +66,7 @@ export function ShortageLotEditor({
   )
   return (
     <Field>
-      <FieldLabel>
-        Batches that are short (required for items with batch tracking)
-      </FieldLabel>
+      <FieldLabel>Short batches</FieldLabel>
       {balances.isError ? (
         <p className="text-xs text-destructive">
           Could not load batches.{" "}
@@ -83,6 +84,7 @@ export function ShortageLotEditor({
           <NativeSelect
             aria-label={`${idPrefix} batch ${rowIndex + 1}`}
             className="min-w-0 flex-1"
+            disabled={disabled}
             value={row.lot_id}
             onChange={(event) =>
               onChange(
@@ -111,6 +113,7 @@ export function ShortageLotEditor({
             placeholder="Quantity"
             inputMode="decimal"
             className="w-24"
+            disabled={disabled}
             value={row.quantity}
             onChange={(event) =>
               onChange(
@@ -125,6 +128,7 @@ export function ShortageLotEditor({
           <Button
             type="button"
             variant="outline"
+            disabled={disabled}
             onClick={() =>
               onChange(
                 value.filter((_, currentIndex) => currentIndex !== rowIndex)
@@ -139,6 +143,7 @@ export function ShortageLotEditor({
         <Button
           type="button"
           variant="outline"
+          disabled={disabled}
           onClick={() => onChange([...value, { lot_id: "", quantity: "" }])}
         >
           Add batch

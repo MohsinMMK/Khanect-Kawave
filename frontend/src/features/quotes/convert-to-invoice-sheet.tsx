@@ -1,25 +1,24 @@
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import { Invoice01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
+import { toast } from "sonner"
 
 import { FormSheet } from "@/components/form-sheet"
+import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
-import { PeriodField } from "@/components/period-field"
-import { PostingReview } from "@/components/posting-review"
+import { PostingDateRows } from "@/components/posting-date-row"
 import { ErrorAlert } from "@/components/query-state"
+import { RecordFieldSection, RecordSections } from "@/components/record-profile"
 import { SettlementFields } from "@/components/settlement-fields"
-import { StepFlow, StepPanel } from "@/components/step-flow"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field"
+import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { invoiceRecordLink } from "@/features/invoices/invoice-links"
+import { qatarToday } from "@/features/invoices/invoice-terms"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
-import { PostedInvoiceActions } from "@/features/invoices/posted-invoice-actions"
 import { fetchOpenPeriods, fulfillSalesWork } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { isQuantityString } from "@/lib/money"
@@ -27,7 +26,6 @@ import { keys } from "@/lib/query-keys"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
-  settlementsDraftTotal,
   type SettlementDraft,
 } from "@/lib/settlement"
 import type {
@@ -36,6 +34,8 @@ import type {
   SalesWorkLine,
 } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { useDefaultPeriod } from "@/lib/use-default-period"
+import { useTransactionDate } from "@/lib/use-transaction-date"
 import {
   fulfillmentSettlementMatches,
   fulfillmentTotal,
@@ -57,13 +57,11 @@ function defaultQuantities(work: SalesWorkItem): Record<string, string> {
   )
 }
 
-function entitlementDescription(line: SalesWorkLine): string {
-  return line.fulfillment_value_mode === "legacy_per_movement"
-    ? "Older order: amounts are rounded for each delivery."
-    : line.remaining_net_entitlement !== null &&
-        line.remaining_net_entitlement !== undefined
-      ? `Net remaining: QAR ${line.remaining_net_entitlement}${line.fulfilled_net_entitlement ? ` · already invoiced QAR ${line.fulfilled_net_entitlement}` : ""}`
-      : `Remaining: QAR ${line.remaining_amount ?? line.line_amount}`
+/** What is left to invoice on the line, in money. */
+function remainingAmount(line: SalesWorkLine): string {
+  return (
+    line.remaining_net_entitlement ?? line.remaining_amount ?? line.line_amount
+  )
 }
 
 function quantityError(line: SalesWorkLine, raw: string | undefined) {
@@ -76,11 +74,17 @@ function quantityError(line: SalesWorkLine, raw: string | undefined) {
   return null
 }
 
+/** Enter in a quantity box never saves the invoice. */
+function stopEnter(event: KeyboardEvent<HTMLInputElement>) {
+  if (event.key === "Enter") event.preventDefault()
+}
+
 /**
- * Convert to invoice: a guided sheet that posts one fulfillment sale for an
- * accepted (or partly fulfilled) order. Quantities → Payment → Review →
- * posted result. This is the only step that reduces stock and posts the
- * sale; a rejection keeps every entry and the same request key.
+ * Convert to invoice: one sheet that posts one fulfillment sale for an
+ * accepted (or partly fulfilled) order: quantities (remaining filled in),
+ * date and payment, with the invoice total and Save invoice in the footer.
+ * This is the only step that reduces stock and posts the sale; a rejection
+ * keeps every entry and the same request key.
  */
 export function ConvertToInvoiceSheet({
   open,
@@ -94,6 +98,7 @@ export function ConvertToInvoiceSheet({
   /** Receives the updated order after a committed posting. */
   onPosted: (result: SalesWorkFulfillmentResult) => Promise<void>
 }) {
+  const navigate = useNavigate()
   const fulfillmentKey = useIdempotencyKey("sales-work-fulfillment")
   const requestLock = useRef(false)
   const [draftVersion, setDraftVersion] = useState(work.version)
@@ -101,17 +106,15 @@ export function ConvertToInvoiceSheet({
   const [periodId, setPeriodId] = useState("")
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
-  const [step, setStep] = useState(0)
-  const [posted, setPosted] = useState<SalesWorkFulfillmentResult | null>(null)
-  const successHeading = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (open && posted) successHeading.current?.focus()
-  }, [open, posted])
+  const [showErrors, setShowErrors] = useState(false)
   const periods = useQuery({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
     enabled: open,
   })
+  // The order converts at today's Qatar date; the server sets it.
+  const transactionDate = useTransactionDate(periodId, {})
+  const [today] = useState(qatarToday)
 
   const fulfill = useMutation({
     mutationFn: () =>
@@ -130,7 +133,14 @@ export function ConvertToInvoiceSheet({
       }),
     onSuccess: async (result) => {
       fulfillmentKey.rotate()
-      setPosted(result)
+      setShowErrors(false)
+      onOpenChange(false)
+      toast.success(`Invoice ${result.document.doc_number} saved.`, {
+        action: {
+          label: "View invoice",
+          onClick: () => void navigate(invoiceRecordLink(result.document.id)),
+        },
+      })
       await onPosted(result)
     },
     onSettled: () => {
@@ -138,6 +148,14 @@ export function ConvertToInvoiceSheet({
     },
   })
   const posting = fulfill.isPending
+  const { markTouched: markPeriodTouched, isDefault: periodIsDefault } =
+    useDefaultPeriod({
+      periods: periods.data,
+      effectiveDate: today,
+      value: periodId,
+      onChange: setPeriodId,
+      locked: posting || !open,
+    })
 
   // A new order version (for example after this sheet posted) starts a
   // fresh draft from the new remaining quantities.
@@ -145,7 +163,6 @@ export function ConvertToInvoiceSheet({
     setDraftVersion(work.version)
     setQuantities(defaultQuantities(work))
     setSettlement(EMPTY_SETTLEMENT)
-    setStep(0)
   }
 
   const allowOnAccount = Boolean(work.party_id)
@@ -167,26 +184,21 @@ export function ConvertToInvoiceSheet({
       settlement,
       total,
     }) && settlementMatches
-  const selectedLines = work.lines.filter(
-    (line) => Number(quantities[line.id] ?? "0") > 0
-  )
-  const periodName =
-    periods.data?.find((period) => period.id === periodId)?.name ?? "—"
-  const tendered = settlementsDraftTotal(settlement, allowOnAccount)
 
-  function post() {
-    if (requestLock.current || posting || !paymentValid) return
+  function post(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setShowErrors(true)
+    markPeriodTouched()
+    if (requestLock.current || posting || !quantitiesValid || !paymentValid)
+      return
     requestLock.current = true
     fulfill.mutate()
   }
 
   function close() {
     if (posting) return
+    setShowErrors(false)
     onOpenChange(false)
-    if (posted) {
-      setPosted(null)
-      fulfill.reset()
-    }
   }
 
   return (
@@ -194,126 +206,75 @@ export function ConvertToInvoiceSheet({
       open={open}
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
       title={
-        posted
-          ? "Invoice saved"
-          : work.status === "partially_fulfilled"
-            ? `Invoice remaining · ${work.work_number}`
-            : `Convert ${work.work_number} to invoice`
+        work.status === "partially_fulfilled"
+          ? "Invoice remaining"
+          : "Convert to invoice"
       }
-      description={
-        posted
-          ? "The invoice is saved. View it or return to the order."
-          : "Choose quantities and payment, then check them before saving."
+      description={`${work.work_number} · ${work.party_name ?? "Walk-in"}`}
+      headerLayout="record"
+      titleLeading={
+        <IconTile size="sm" className="size-8">
+          <HugeiconsIcon
+            icon={Invoice01Icon}
+            aria-hidden="true"
+            className="size-5"
+          />
+        </IconTile>
       }
-      size="lg"
+      size="profile"
+      keepMounted
+      mobileDrawerSize="tall"
+      mobileClosePlacement="header"
+      footerDensity="band"
       pending={posting}
-      footer={null}
-      showMobileClose={false}
-    >
-      {posted ? (
-        <div className="flex flex-col gap-4">
-          <Alert>
-            <AlertTitle
-              ref={successHeading}
-              role="heading"
-              aria-level={2}
-              tabIndex={-1}
-            >
-              Invoice {posted.document.doc_number} saved
-            </AlertTitle>
-            <AlertDescription>
-              Stock and accounts are updated.{" "}
-              {posted.work_item.status === "fulfilled"
-                ? "The order is fully invoiced."
-                : "Remaining quantities stay open on the order."}
-            </AlertDescription>
-          </Alert>
-          <PostedInvoiceActions document={posted.document}>
-            <Button variant="outline" onClick={close}>
-              Done
-            </Button>
-          </PostedInvoiceActions>
+      form={{ onSubmit: post, noValidate: true }}
+      footer={
+        <div className="flex w-full min-w-0 items-center justify-between gap-3">
+          <span className="min-w-0 truncate text-sm text-muted-foreground">
+            Total <MoneyText value={total} />
+          </span>
+          <Button type="submit" disabled={posting}>
+            {posting ? (
+              <>
+                <Spinner data-icon="inline-start" />
+                Saving…
+              </>
+            ) : (
+              "Save invoice"
+            )}
+          </Button>
         </div>
-      ) : (
-        <div className="flex min-h-full flex-col gap-4">
-          {fulfill.error ? (
-            <div className="flex flex-col gap-2">
-              <ErrorAlert error={fulfill.error} title="Invoice not saved" />
-              <p className="text-sm text-muted-foreground">
-                Your quantities and payment are kept. Check them and save again.
-              </p>
-            </div>
-          ) : null}
-          <StepFlow
-            pending={posting}
-            fill
-            step={step}
-            onStepChange={setStep}
-            onClose={close}
-            finalAction={
-              <Button
-                type="button"
-                disabled={posting || !paymentValid}
-                onClick={post}
-              >
-                {posting ? (
-                  <>
-                    <Spinner data-icon="inline-start" />
-                    Saving…
-                  </>
-                ) : (
-                  "Save invoice"
-                )}
-              </Button>
-            }
-            steps={[
-              {
-                title: "Quantities",
-                description: "Choose what to invoice now.",
-                valid: quantitiesValid,
-                hint: "Enter at least one quantity within what remains.",
-              },
-              {
-                title: "Payment",
-                description: "Record how the invoice is paid.",
-                valid: paymentValid,
-                hint:
-                  total === "0.00"
-                    ? "Choose an open period."
-                    : `Choose an open period and pay exactly QAR ${total}.`,
-              },
-              {
-                title: "Review invoice",
-                description: "Check the invoice before saving.",
-              },
-            ]}
-          >
-            <StepPanel step={0}>
-              <p className="text-sm text-muted-foreground">
-                Remaining quantities are filled in. Partial quantities stay open
-                on the order.
-              </p>
-              <div className="grid gap-4">
-                {lines.map((line) => {
-                  const error = quantityError(line, quantities[line.id])
-                  return (
-                    <Field key={line.id} data-invalid={Boolean(error)}>
-                      <FieldLabel htmlFor={`fulfill-${line.id}`}>
-                        {line.item_name} · up to{" "}
-                        {displayQuantity(line.remaining_quantity)}
-                      </FieldLabel>
-                      <FieldDescription>
-                        {entitlementDescription(line)}
-                      </FieldDescription>
+      }
+    >
+      <fieldset disabled={posting} className="m-0 min-w-0 border-0 p-0">
+        <RecordSections>
+          <RecordFieldSection title="Items">
+            <ul className="flex min-w-0 flex-col divide-y">
+              {lines.map((line) => {
+                const error = quantityError(line, quantities[line.id])
+                const id = `fulfill-${line.id}`
+                return (
+                  <li
+                    key={line.id}
+                    className="flex min-w-0 flex-col gap-1 py-2 first:pt-0"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <label htmlFor={id} className="min-w-0 flex-1 text-sm">
+                        <span className="block truncate">{line.item_name}</span>
+                        <span className="block text-muted-foreground">
+                          Up to {displayQuantity(line.remaining_quantity)} ·{" "}
+                          <MoneyText value={remainingAmount(line)} />
+                        </span>
+                      </label>
                       <Input
-                        id={`fulfill-${line.id}`}
+                        id={id}
+                        className="w-24 shrink-0 text-end"
                         inputMode="decimal"
                         placeholder="0"
                         value={quantities[line.id] ?? ""}
                         aria-invalid={Boolean(error) || undefined}
-                        aria-describedby={
-                          error ? `fulfill-${line.id}-error` : undefined
-                        }
+                        aria-describedby={error ? `${id}-error` : undefined}
+                        onKeyDown={stopEnter}
                         onChange={(event) =>
                           setQuantities((current) => ({
                             ...current,
@@ -321,81 +282,58 @@ export function ConvertToInvoiceSheet({
                           }))
                         }
                       />
-                      {error ? (
-                        <FieldError id={`fulfill-${line.id}-error`}>
-                          {error}
-                        </FieldError>
-                      ) : null}
-                    </Field>
-                  )
-                })}
-              </div>
-              <p className="text-sm">
-                Invoice total <MoneyText value={total} />
-              </p>
-            </StepPanel>
-            <StepPanel step={1}>
-              <PeriodField
-                id="sales-work-period"
-                value={periodId}
-                onChange={setPeriodId}
-              />
-              <p className="text-sm text-muted-foreground">
-                The invoice is dated today in Qatar.
-              </p>
-              <SettlementFields
-                value={settlement}
-                onChange={setSettlement}
-                allowOnAccount={allowOnAccount}
-                showCashSession
-              />
-              {!settlementMatches && tendered !== "0.00" ? (
-                <p className="text-sm text-destructive">
-                  Payment must equal QAR {total}.
-                </p>
-              ) : null}
-            </StepPanel>
-            <StepPanel step={2}>
-              <PostingReview
-                items={[
-                  { label: "Order", value: work.work_number },
-                  {
-                    label: "Customer",
-                    value: work.party_name ?? "Walk-in customer",
-                  },
-                  { label: "Accounting period", value: periodName },
-                  {
-                    label: "Items",
-                    value: selectedLines
-                      .map(
-                        (line) =>
-                          `${line.item_name} × ${displayQuantity(quantities[line.id] ?? "")}`
-                      )
-                      .join(", "),
-                  },
-                  {
-                    label: "Invoice total",
-                    value: <MoneyText value={total} />,
-                  },
-                  {
-                    label: "Paid",
-                    value: <MoneyText value={tendered ?? "0.00"} />,
-                  },
-                ]}
-                warning={
-                  <Alert>
-                    <AlertTitle>Ready to save QAR {total}</AlertTitle>
-                    <AlertDescription>
-                      Saving creates the invoice, reduces stock and records the
-                      payment. It cannot be edited afterward.
-                    </AlertDescription>
-                  </Alert>
-                }
-              />
-            </StepPanel>
-          </StepFlow>
-        </div>
-      )}
+                    </div>
+                    {error ? (
+                      <FieldError id={`${id}-error`}>{error}</FieldError>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ul>
+            {showErrors && !quantitiesValid ? (
+              <FieldError>Enter at least one quantity.</FieldError>
+            ) : null}
+          </RecordFieldSection>
+
+          <RecordFieldSection title="Invoice">
+            <PostingDateRows
+              date={transactionDate}
+              idPrefix="sales-work"
+              pending={posting}
+              showErrors={showErrors}
+              period={{
+                value: periodId,
+                onChange: (value) => {
+                  markPeriodTouched()
+                  setPeriodId(value)
+                },
+                periods: periods.data,
+                automatic: periodIsDefault,
+                error:
+                  showErrors && !periodId
+                    ? "Choose an open accounting period."
+                    : null,
+              }}
+            />
+          </RecordFieldSection>
+
+          <RecordFieldSection title="Payment">
+            <SettlementFields
+              value={settlement}
+              onChange={setSettlement}
+              allowOnAccount={allowOnAccount}
+              showCashSession
+            />
+            {showErrors && !settlementMatches ? (
+              <FieldError>Payment must equal QAR {total}.</FieldError>
+            ) : null}
+          </RecordFieldSection>
+
+          {fulfill.error ? (
+            <ErrorAlert error={fulfill.error} title="Invoice not saved" />
+          ) : null}
+        </RecordSections>
+      </fieldset>
     </FormSheet>
   )
 }

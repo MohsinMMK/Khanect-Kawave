@@ -9,21 +9,25 @@ import {
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Invoice01Icon, Package01Icon } from "@hugeicons/core-free-icons"
+import {
+  ArrowTurnBackwardIcon,
+  Invoice01Icon,
+} from "@hugeicons/core-free-icons"
+import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
-import { DocumentActionsMenu } from "@/components/document-actions-menu"
-import {
-  DocumentStatusBadge,
-  PaymentStatusBadge,
-} from "@/components/document-status-badges"
+import { IconTile } from "@/components/icon-tile"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import {
   RecordsTable,
   type RecordsTableColumn,
+  type RecordsTableColumnMenu,
 } from "@/components/records-table"
+import { RegisterDisplayMenu } from "@/components/register-display-menu"
+import { RegisterViewTabs } from "@/components/register-view-tabs"
+import { TextCell } from "@/components/register-cells"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
@@ -36,12 +40,21 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
+import {
+  DocumentStatusDot,
+  PaymentStatusDot,
+} from "@/features/sales-documents/document-status-dots"
 import { useRegisterRow } from "@/features/sales-documents/use-register-row"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { fetchSalesSummary } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import type { DocumentActionGroup } from "@/lib/document-actions"
 import { can } from "@/lib/permissions"
+import {
+  useRegisterTabs,
+  useStoredColumnOrder,
+  useStoredHiddenColumns,
+} from "@/lib/register-preferences"
 import { businessQueryKey } from "@/lib/session-runtime"
 import type {
   DocumentPage,
@@ -55,11 +68,7 @@ import {
   registerBusinessDay,
   registerCustomerName,
 } from "./invoice-register"
-import {
-  InvoiceViewMenu,
-  InvoiceViewTabs,
-  PaymentStatusFilter,
-} from "./invoice-register-controls"
+import { PaymentStatusFilter } from "./invoice-register-controls"
 import {
   InvoiceBoardView,
   InvoiceCardsView,
@@ -73,11 +82,10 @@ import {
   useRegisterPages,
   type RegisterQuery,
 } from "./invoice-register-query"
-import { newInvoiceLink, viewCustomerLink } from "./invoice-links"
+import { newInvoiceLink } from "./invoice-links"
 import {
   DEFAULT_INVOICE_SORT,
   invoiceTableSort,
-  nextInvoiceSort,
   invoicePaymentFilters,
   invoiceSort,
   invoiceView,
@@ -87,13 +95,23 @@ import {
   type InvoiceView,
   type InvoicesSearch,
 } from "./invoice-search"
-import { InvoiceSidePanel, type PanelActionSubject } from "./invoice-side-panel"
+import { InvoiceSidePanel } from "./invoice-side-panel"
 import { InvoiceSummaryCards } from "./invoice-summary-cards"
 import { qatarToday } from "./invoice-terms"
 import {
+  DEFAULT_INVOICE_TABS,
+  INVOICE_COLUMN_IDS,
+  INVOICE_COLUMN_ORDER_STORAGE_KEY,
+  INVOICE_COLUMNS_STORAGE_KEY,
+  INVOICE_ONLY_COLUMNS,
+  INVOICE_TABS_STORAGE_KEY,
+  INVOICE_VIEWS,
+  OPTIONAL_INVOICE_COLUMN_IDS,
   OPTIONAL_INVOICE_COLUMNS,
+  invoiceColumnOptions,
+  invoiceSortOptions,
   paymentFilterLabel,
-  useInvoiceTabs,
+  type InvoiceColumn,
   type OptionalInvoiceColumn,
 } from "./invoice-views"
 import { InvoiceDraftsList } from "./invoice-drafts-list"
@@ -101,45 +119,6 @@ import { SaleReturnSheet } from "./sale-return-sheet"
 
 /** "All dates" is the select's clear choice, so only Today is an option. */
 const DATE_OPTIONS = [{ value: "today", label: "Today" }]
-
-const COLUMNS_STORAGE_KEY = "kawave.invoices.hidden-columns"
-
-function readHiddenColumns(): OptionalInvoiceColumn[] {
-  try {
-    const parsed: unknown = JSON.parse(
-      window.localStorage.getItem(COLUMNS_STORAGE_KEY) ?? "[]"
-    )
-    if (!Array.isArray(parsed)) return []
-    return OPTIONAL_INVOICE_COLUMNS.map((column) => column.id).filter((id) =>
-      parsed.includes(id)
-    )
-  } catch {
-    return []
-  }
-}
-
-/** List columns this viewer hid in the View menu, kept in this browser. */
-function useHiddenColumns() {
-  const [hidden, setHidden] =
-    useState<OptionalInvoiceColumn[]>(readHiddenColumns)
-  const toggle = useCallback(
-    (column: OptionalInvoiceColumn, shown: boolean) => {
-      setHidden((current) => {
-        const next = shown
-          ? current.filter((id) => id !== column)
-          : [...current, column]
-        try {
-          window.localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify(next))
-        } catch {
-          // Storage can be unavailable (private window); the choice still applies.
-        }
-        return next
-      })
-    },
-    []
-  )
-  return [hidden, toggle] as const
-}
 
 /** The rows of one cached invoice register page. */
 function invoiceRowsOf(page: DocumentPage): readonly DocumentSummary[] {
@@ -170,12 +149,25 @@ export function InvoicesPage({
   onSearchChange: (patch: Partial<InvoicesSearch>) => void
 }) {
   const { openSale, warmSale } = useNewSale()
+  const settingsGroup = useDocumentSettingsActionGroup()
   const { user } = useAuth()
   // A `returnFor` link opens the return only for people who may take returns.
   const canReturn = can(user, "sale_return")
   const view = invoiceView(search)
-  const tabs = useInvoiceTabs()
-  const [hiddenColumns, toggleColumn] = useHiddenColumns()
+  const tabs = useRegisterTabs(
+    INVOICE_TABS_STORAGE_KEY,
+    INVOICE_VIEWS,
+    DEFAULT_INVOICE_TABS
+  )
+  const { hidden: hiddenColumns, toggle: toggleColumn } =
+    useStoredHiddenColumns(
+      INVOICE_COLUMNS_STORAGE_KEY,
+      OPTIONAL_INVOICE_COLUMN_IDS
+    )
+  const { order: columnOrder, move: moveColumn } = useStoredColumnOrder(
+    INVOICE_COLUMN_ORDER_STORAGE_KEY,
+    INVOICE_COLUMN_IDS
+  )
 
   const urlQuery = search.q ?? ""
   const [text, setText] = useState(urlQuery)
@@ -209,10 +201,18 @@ export function InvoicesPage({
   const dateApplied = search.date === "today"
   const today = dateApplied ? qatarToday() : undefined
   const range = useMemo(() => ({ date_from: today, date_to: today }), [today])
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  // The summary feeds the Board, Grouped and Overview counts and the
+  // payment counts inside Filters; List loads it only once Filters opens.
   const summary = useQuery({
     queryKey: salesSummaryQueryKey(range),
     queryFn: () => fetchSalesSummary(range),
-    enabled: invoices,
+    enabled:
+      invoices &&
+      (view === "board" ||
+        view === "grouped" ||
+        view === "overview" ||
+        filtersOpen),
   })
   const settledSearch = urlQuery.trim()
 
@@ -239,8 +239,8 @@ export function InvoicesPage({
   const startReturn = useMemo(
     () =>
       canReturn
-        ? (row: PanelActionSubject) =>
-            onSearchChange({ returnFor: row.id, invoice: undefined })
+        ? (documentId: string) =>
+            onSearchChange({ returnFor: documentId, invoice: undefined })
         : null,
     [canReturn, onSearchChange]
   )
@@ -266,16 +266,59 @@ export function InvoicesPage({
     today,
     sort: sortForScope(invoiceSort(search), scope === "sale"),
   }
+  function setSort(next: RegisterSort) {
+    onSearchChange({ sort: next === DEFAULT_INVOICE_SORT ? undefined : next })
+  }
+  const [sortKey, sortDirection] = query.sort.split("_") as [
+    RegisterSortKey,
+    "asc" | "desc",
+  ]
+
+  // The List, Grouped and Returns tables show the viewer's columns in the
+  // viewer's order; returns have no due date, payment or amount owed.
+  const shownIds = useMemo(
+    () =>
+      columnOrder.filter(
+        (id) =>
+          !hiddenColumns.includes(id as OptionalInvoiceColumn) &&
+          (invoices || !INVOICE_ONLY_COLUMNS.includes(id))
+      ),
+    [columnOrder, hiddenColumns, invoices]
+  )
+  const columns = useMemo(() => {
+    const byId = registerColumns(invoices, openRow)
+    return shownIds.map((id) => byId[id])
+  }, [invoices, openRow, shownIds])
+  const columnMenu: RecordsTableColumnMenu = {
+    onSort: (key, next) =>
+      setSort(
+        next ? `${key as RegisterSortKey}_${next}` : DEFAULT_INVOICE_SORT
+      ),
+    onMove: (id, offset) => moveColumn(id as InvoiceColumn, offset, shownIds),
+    onHide: (id) => {
+      const column = id as OptionalInvoiceColumn
+      toggleColumn(column, false)
+      const label =
+        OPTIONAL_INVOICE_COLUMNS.find((item) => item.id === column)?.label ??
+        "Column"
+      toast(`${label} hidden.`, {
+        description: "Show it again from Display.",
+        action: {
+          label: "Show again",
+          onClick: () => toggleColumn(column, true),
+        },
+      })
+    },
+  }
+
   const viewProps: RegisterViewProps = {
     query,
     payment,
     summary: summary.data,
     selectedId: search.invoice,
     onOpen: openRow,
-    onSortChange: (next) =>
-      onSearchChange({
-        sort: next === DEFAULT_INVOICE_SORT ? undefined : next,
-      }),
+    onSortChange: setSort,
+    columnMenu,
   }
 
   const chips = [
@@ -310,7 +353,9 @@ export function InvoicesPage({
           titleIcon={Invoice01Icon}
           viewRow
           view={
-            <InvoiceViewTabs
+            <RegisterViewTabs
+              label="Invoice views"
+              views={INVOICE_VIEWS}
               tabs={tabs.tabs}
               active={view}
               onOpen={openView}
@@ -344,16 +389,15 @@ export function InvoicesPage({
           }
           actions={
             drafts || view === "overview" ? undefined : (
-              <InvoiceViewMenu
-                sort={query.sort}
-                onSortChange={(next) =>
-                  onSearchChange({
-                    sort: next === DEFAULT_INVOICE_SORT ? undefined : next,
-                  })
-                }
-                invoices={invoices}
+              <RegisterDisplayMenu<RegisterSortKey, OptionalInvoiceColumn>
+                sortKey={sortKey}
+                direction={sortDirection}
+                options={invoiceSortOptions(invoices)}
+                onSortChange={(key, next) => setSort(`${key}_${next}`)}
                 columns={
                   view === "list" || view === "grouped" || view === "returns"
+                    ? invoiceColumnOptions(invoices)
+                    : undefined
                 }
                 hiddenColumns={hiddenColumns}
                 onToggleColumn={toggleColumn}
@@ -365,6 +409,8 @@ export function InvoicesPage({
               ? undefined
               : {
                   appliedCount: (dateApplied ? 1 : 0) + payment.length,
+                  open: filtersOpen,
+                  onOpenChange: setFiltersOpen,
                   onClear: () =>
                     onSearchChange({ date: undefined, payment: undefined }),
                   children: (
@@ -406,6 +452,9 @@ export function InvoicesPage({
               shortcut: "Alt+N",
               onSelect: () => openSale(),
             },
+            ...(settingsGroup?.actions.flatMap((action) =>
+              action.link ? [{ label: action.label, render: action.link }] : []
+            ) ?? []),
           ]}
           primaryAction={{
             label: "New invoice",
@@ -423,8 +472,7 @@ export function InvoicesPage({
           <RegisterViewContent
             view={view}
             viewProps={viewProps}
-            hiddenColumns={hiddenColumns}
-            onStartReturn={startReturn}
+            columns={columns}
             filtered={Boolean(settledSearch || dateApplied || payment.length)}
             onClearFilters={clearFilters}
             onNewSale={() => openSale()}
@@ -443,9 +491,7 @@ export function InvoicesPage({
       <InvoiceSidePanel
         documentId={search.invoice}
         row={panelRow}
-        actionsFor={(subject) =>
-          rowActions(subject, subject.doc_type === "sale", startReturn)
-        }
+        onStartReturn={startReturn}
         onClose={() => onSearchChange({ invoice: undefined })}
       />
       <SaleReturnSheet
@@ -460,8 +506,7 @@ export function InvoicesPage({
 function RegisterViewContent({
   view,
   viewProps,
-  hiddenColumns,
-  onStartReturn,
+  columns,
   filtered,
   onClearFilters,
   onNewSale,
@@ -472,8 +517,7 @@ function RegisterViewContent({
 }: {
   view: InvoiceView
   viewProps: RegisterViewProps
-  hiddenColumns: readonly OptionalInvoiceColumn[]
-  onStartReturn: ((row: PanelActionSubject) => void) | null
+  columns: RecordsTableColumn<DocumentSummary>[]
   filtered: boolean
   onClearFilters: () => void
   onNewSale: () => void
@@ -483,13 +527,6 @@ function RegisterViewContent({
   onDraftsSearchChange: (value: string) => void
 }) {
   const invoices = view !== "returns"
-  const columns = useMemo(
-    () =>
-      registerColumns(invoices, onStartReturn, viewProps.onOpen).filter(
-        (column) => !hiddenColumns.includes(column.id as OptionalInvoiceColumn)
-      ),
-    [invoices, onStartReturn, viewProps.onOpen, hiddenColumns]
-  )
   const empty = (
     <RegisterEmptyState
       invoices={invoices}
@@ -537,11 +574,16 @@ function RegisterList({
     limit: REGISTER_PAGE_SIZE,
   })
   const noun = invoices ? "invoices" : "returns"
+  const one = invoices ? "invoice" : "return"
+  // The register pages have no server count, so the footer counts the
+  // loaded rows and says "shown" while more pages wait.
+  const count = `${rows.length.toLocaleString("en")} ${rows.length === 1 ? one : noun}`
   return (
     <QueryGate
       isPending={pages.isPending}
       error={pages.isFetchNextPageError ? null : pages.error}
       onRetry={() => void pages.refetch()}
+      recovery={`${invoices ? "Invoices" : "Returns"} could not be loaded. Check the connection and try again.`}
     >
       {rows.length === 0 ? (
         empty
@@ -557,14 +599,10 @@ function RegisterList({
           onRowClick={props.onOpen}
           selectedRowId={props.selectedId}
           sort={invoiceTableSort(props.query.sort)}
-          onSortChange={
-            props.onSortChange
-              ? (key) =>
-                  props.onSortChange?.(
-                    nextInvoiceSort(props.query.sort, key as RegisterSortKey)
-                  )
-              : undefined
-          }
+          columnMenu={props.columnMenu}
+          columnFit
+          pinFirstColumn
+          footer={hasMore ? `${count} shown` : `Total: ${count}`}
         />
       )}
       <LoadMoreRecords
@@ -663,12 +701,12 @@ function RegisterEmptyState({
       }
       description={
         payment.length
-          ? "No invoice matches this payment status for the current search and date."
+          ? "No invoice matches this payment status."
           : filtered
             ? "Try another invoice number, customer or date."
             : invoices
-              ? "Build a full invoice with New invoice, or ring up a quick sale. Saved invoices and sales appear here."
-              : "Returns start from a saved invoice: open it and choose Start return in its Actions menu."
+              ? "Saved invoices appear here."
+              : "Returns start from a saved invoice."
       }
       action={
         filtered ? (
@@ -707,7 +745,7 @@ function RegisterEmpty({
     <Empty className="min-h-64" kind={kind}>
       <EmptyHeader>
         <EmptyMedia variant="icon">
-          <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
+          <HugeiconsIcon icon={Invoice01Icon} aria-hidden="true" />
         </EmptyMedia>
         <EmptyTitle role="heading" aria-level={2}>
           {title}
@@ -719,135 +757,77 @@ function RegisterEmpty({
   )
 }
 
-function startReturnReason(row: PanelActionSubject): string | undefined {
-  if (row.reversed || row.status === "reversed")
-    return "Cancelled invoices cannot be returned"
-  if (row.status !== "posted")
-    return "Drafts can't be returned. Save the invoice first."
-  return undefined
-}
-
-function rowActions(
-  row: PanelActionSubject,
-  invoices: boolean,
-  /** Null when the person may not take returns; the action is then hidden. */
-  onStartReturn: ((row: PanelActionSubject) => void) | null
-): DocumentActionGroup[] {
-  const noun = invoices ? "invoice" : "return"
-  const returnReason = startReturnReason(row)
-  return [
-    {
-      id: "record",
-      actions: [
-        {
-          id: "view",
-          label: `View or print ${noun}`,
-          link: (
-            <Link to="/documents/$documentId" params={{ documentId: row.id }} />
-          ),
-        },
-        ...(invoices
-          ? onStartReturn
-            ? [
-                {
-                  id: "start-return",
-                  label: "Start return",
-                  disabledReason: returnReason,
-                  onSelect: () => onStartReturn(row),
-                },
-              ]
-            : []
-          : row.originating_document_id
-            ? [
-                {
-                  id: "view-original",
-                  label: "View original invoice",
-                  link: (
-                    <Link
-                      to="/documents/$documentId"
-                      params={{ documentId: row.originating_document_id }}
-                    />
-                  ),
-                },
-              ]
-            : []),
-        {
-          id: "view-customer",
-          label: "View customer",
-          link: row.party_id ? (
-            <Link {...viewCustomerLink(row.party_id)} />
-          ) : undefined,
-          disabledReason: row.party_id
-            ? undefined
-            : "Walk-in sale has no customer profile",
-        },
-      ],
-    },
-  ]
-}
-
+/** Every List column by id; the viewer's order and hidden set pick from it. */
 function registerColumns(
   invoices: boolean,
-  onStartReturn: ((row: PanelActionSubject) => void) | null,
   /** Shows the row in the side panel. */
   onOpen: (row: DocumentSummary) => void
-): RecordsTableColumn<DocumentSummary>[] {
+): Record<InvoiceColumn, RecordsTableColumn<DocumentSummary>> {
   const reversed = (row: DocumentSummary) =>
     row.reversed || row.status === "reversed"
-  const columns: (RecordsTableColumn<DocumentSummary> | null)[] = [
-    // One line per record at every width (owner direction, 18 Oct 2026):
-    // narrower screens drop columns instead of folding them under the
-    // number, the table scrolls sideways when it still does not fit, and
-    // the side panel holds the rest.
-    {
+  // One line per record at every width (owner direction, 18 Oct 2026):
+  // narrower screens drop columns instead of folding them under the
+  // number, the table scrolls sideways when it still does not fit, and
+  // the side panel holds the rest.
+  return {
+    number: {
       id: "number",
       header: invoices ? "Invoice" : "Return",
       sortKey: "number",
       cell: (row) => (
-        <Button
-          type="button"
-          variant="link"
-          size="text-link"
-          className="whitespace-nowrap"
-          aria-label={`Show ${row.doc_number}`}
-          onClick={() => onOpen(row)}
-        >
-          <bdi>{row.doc_number}</bdi>
-        </Button>
+        <span className="flex min-w-0 items-center gap-2">
+          <IconTile size="sm" className="size-6">
+            <HugeiconsIcon
+              icon={invoices ? Invoice01Icon : ArrowTurnBackwardIcon}
+              aria-hidden="true"
+              className="size-4"
+            />
+          </IconTile>
+          <Button
+            type="button"
+            variant="link"
+            size="text-link"
+            className="whitespace-nowrap"
+            aria-label={`Show ${row.doc_number}`}
+            onClick={() => onOpen(row)}
+          >
+            <bdi>{row.doc_number}</bdi>
+          </Button>
+        </span>
       ),
     },
-    {
+    customer: {
       id: "customer",
       header: "Customer",
       sortKey: "customer",
-      cell: (row) => <span dir="auto">{registerCustomerName(row)}</span>,
+      hideable: true,
+      cell: (row) => <TextCell value={registerCustomerName(row)} />,
     },
-    {
+    date: {
       id: "date",
       header: "Date",
       sortKey: "date",
+      hideable: true,
       hideOnMobile: true,
       cell: (row) => formatBusinessDate(registerBusinessDay(row)),
     },
-    invoices
-      ? {
-          id: "due",
-          header: "Due",
-          sortKey: "due",
-          hideOnMobile: true,
-          hideBelowWide: true,
-          cell: (row) => formatBusinessDate(row.due_on),
-        }
-      : null,
-    {
+    due: {
+      id: "due",
+      header: "Due",
+      sortKey: "due",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => formatBusinessDate(row.due_on),
+    },
+    status: {
       id: "status",
       header: "Status",
       kind: "status",
+      hideable: true,
       hideOnMobile: true,
-      hideBelowWide: true,
       cell: (row) => (
         <span className="flex items-center gap-2">
-          <DocumentStatusBadge
+          <DocumentStatusDot
             state={
               reversed(row)
                 ? "reversed"
@@ -862,43 +842,34 @@ function registerColumns(
         </span>
       ),
     },
-    invoices
-      ? {
-          id: "payment",
-          header: "Payment",
-          kind: "status",
-          cell: (row) =>
-            // The Status column shows from 1280px; a cancelled invoice says
-            // so here below it.
-            reversed(row) ? (
-              <>
-                <span className="xl:hidden">
-                  <DocumentStatusBadge state="reversed" />
-                </span>
-                <span className="max-xl:hidden">
-                  <PaymentStatusBadge state={row.payment_state} />
-                </span>
-              </>
-            ) : (
-              <PaymentStatusBadge state={row.payment_state} />
-            ),
-        }
-      : null,
-    invoices
-      ? {
-          id: "outstanding",
-          header: "Still owed",
-          hideOnMobile: true,
-          numeric: true,
-          cell: (row) =>
-            row.outstanding_amount === null || reversed(row) ? (
-              "—"
-            ) : (
-              <MoneyText value={row.outstanding_amount} />
-            ),
-        }
-      : null,
-    {
+    payment: {
+      id: "payment",
+      header: "Payment",
+      kind: "status",
+      hideable: true,
+      // A cancelled invoice says so here, so phones without the Status
+      // column still see it.
+      cell: (row) =>
+        reversed(row) ? (
+          <DocumentStatusDot state="reversed" />
+        ) : (
+          <PaymentStatusDot state={row.payment_state} />
+        ),
+    },
+    outstanding: {
+      id: "outstanding",
+      header: "Still owed",
+      hideable: true,
+      hideOnMobile: true,
+      numeric: true,
+      cell: (row) =>
+        row.outstanding_amount === null || reversed(row) ? (
+          "—"
+        ) : (
+          <MoneyText value={row.outstanding_amount} />
+        ),
+    },
+    total: {
       id: "total",
       header: "Total",
       // Returns have no amount order on the server; see `sortForScope`.
@@ -906,21 +877,5 @@ function registerColumns(
       numeric: true,
       cell: (row) => <MoneyText value={row.total} />,
     },
-    {
-      id: "actions",
-      header: "Actions",
-      kind: "actions",
-      hideOnMobile: true,
-      cell: (row) => (
-        <DocumentActionsMenu
-          trigger="row"
-          label={`Actions for ${row.doc_number}`}
-          groups={rowActions(row, invoices, onStartReturn)}
-        />
-      ),
-    },
-  ]
-  return columns.filter(
-    (column): column is RecordsTableColumn<DocumentSummary> => column !== null
-  )
+  }
 }

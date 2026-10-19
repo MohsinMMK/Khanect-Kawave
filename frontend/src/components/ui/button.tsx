@@ -45,9 +45,20 @@ const buttonVariants = cva(
         // with no fill on hover (headings are labels, not records).
         "column-sort":
           "rounded-lg font-[inherit] text-[length:inherit] text-inherit",
-        // A read value that turns into its field on click (record side panels).
-        "inline-edit":
-          "max-w-full justify-end rounded-lg text-end font-normal break-words whitespace-normal text-foreground hover:bg-muted dark:hover:bg-muted/50",
+        // A read value in a label and value row that turns into its field on
+        // click (record side sheets).
+        "inline-edit-start":
+          "max-w-full min-w-0 shrink justify-start rounded-lg text-start font-normal [overflow-wrap:anywhere] whitespace-pre-line text-foreground hover:bg-muted dark:hover:bg-muted/50",
+        // A one-tap action in a record header's chip row (Sale, Invoice,
+        // Call on the customer sheet): the open register view tab's pill, so
+        // the row reads like the Customers page's List and Board.
+        "view-chip":
+          "bg-muted text-foreground hover:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_6%)] aria-expanded:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_6%)]",
+        // A record's profile picture that opens its profile editor (the
+        // customer sheet header): a ring on hover or while open, no fill; a
+        // 44px pointer target around the 32px picture.
+        "avatar-trigger":
+          "relative rounded-full bg-transparent p-0 before:absolute before:-inset-1.5 hover:ring-2 hover:ring-border aria-expanded:ring-2 aria-expanded:ring-ring/50",
       },
       size: {
         "receipt-code": "size-20 p-2",
@@ -57,9 +68,12 @@ const buttonVariants = cva(
           "h-9 gap-1.5 px-3 has-data-[icon=inline-end]:pe-2.5 has-data-[icon=inline-start]:ps-2.5 max-md:h-11",
         xs: "h-6 gap-1 px-2.5 text-xs has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 [&_svg:not([class*='size-'])]:size-3",
         sm: "h-8 gap-1 px-3 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2",
-        // Icon button on phones that shows its text label from the tablet
-        // breakpoint (the label span carries `max-md:hidden`).
-        "label-from-md": "h-9 gap-1.5 px-3 max-md:size-11 max-md:px-0",
+        // A register view row's Filters and Display: an icon alone only when
+        // the row's labels would not fit on one line (useFitLabels marks the
+        // row; the label span carries `in-data-[labels=icons]:hidden`); a
+        // 44px target on phones, like the view chips beside it.
+        "fit-label":
+          "h-8 gap-1.5 px-3 in-data-[labels=icons]:size-8 in-data-[labels=icons]:px-0 max-md:h-11 max-md:in-data-[labels=icons]:size-11",
         lg: "h-10 gap-1.5 px-4 has-data-[icon=inline-end]:pe-3 has-data-[icon=inline-start]:ps-3 max-md:h-11",
         // Full-width submit of a short account form; matches Input `lg`.
         "account-submit": "h-11 gap-1.5 px-5 text-base",
@@ -71,17 +85,21 @@ const buttonVariants = cva(
         "menu-row": "min-h-11 w-full gap-2.5 px-2.5 md:min-h-10",
         "summary-card":
           "h-auto min-h-16 w-full gap-1 p-3 max-sm:gap-0.5 max-sm:p-2",
-        // Icon over a short label in a record's one-tap action row
-        // (sale, invoice, call, email on the customer sheet).
-        "quick-action":
-          "h-auto min-h-16 w-full flex-col gap-1 px-1 py-2.5 text-xs",
         icon: "size-9 max-md:size-11",
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-8",
         "icon-lg": "size-10 max-md:size-11",
         "column-sort":
           "-mx-1 h-7 gap-1 px-1 [&_svg:not([class*='size-'])]:size-3.5",
-        "inline-edit": "-me-2 h-auto min-h-8 gap-1.5 px-2 py-1 max-md:min-h-11",
+        "inline-edit-start":
+          "-ms-2 h-auto min-h-8 gap-1.5 px-2 py-1 max-md:min-h-11",
+        // Matches a register view tab in the 44px view row; a 44px target
+        // on phones (DESIGN touch height).
+        "view-chip": "h-8 gap-2 px-2.5 max-md:h-11 max-md:px-3.5",
+        // Matches Avatar `default`, the record header's picture.
+        avatar: "size-8",
+        // Matches Avatar `hero`, the picture under a full record page's header.
+        "avatar-hero": "size-16",
       },
     },
     defaultVariants: {

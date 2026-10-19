@@ -6,7 +6,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen } from "@testing-library/react"
+import { cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 
@@ -79,41 +79,75 @@ describe("RecordsTable", () => {
     expect(onSortChange).toHaveBeenCalledWith("name")
   })
 
-  it("draws no lines under the header or between rows when dividers is off", () => {
+  it("opens a column menu from each heading to sort, move and hide", async () => {
+    const menu = { onSort: vi.fn(), onMove: vi.fn(), onHide: vi.fn() }
     const columns = [
-      { id: "name", header: "Name", cell: (row: { name: string }) => row.name },
+      {
+        id: "name",
+        header: "Name",
+        sortKey: "name",
+        cell: (row: { name: string }) => row.name,
+      },
+      { id: "note", header: "Note", hideable: true, cell: () => "" },
     ]
-    const rows = [
-      { id: "a", name: "First" },
-      { id: "b", name: "Second" },
-    ]
-    const { rerender } = render(
+    render(
       <RecordsTable
-        rows={rows}
+        rows={[{ id: "a", name: "First" }]}
         emptyTitle="None"
         emptyDescription="Empty"
         columns={columns}
+        sort={{ key: "name", direction: "asc" }}
+        columnMenu={menu}
+        footer="Total: 1 account"
       />
     )
-    const first = () =>
-      screen.getByRole("cell", { name: "First" }).closest("tr")
-    const header = () =>
-      screen.getByRole("columnheader", { name: "Name" }).closest("thead")
-    expect(first()).toHaveAttribute("data-variant", "default")
-    expect(header()).toHaveAttribute("data-variant", "default")
-    rerender(
-      <RecordsTable
-        rows={rows}
-        emptyTitle="None"
-        emptyDescription="Empty"
-        columns={columns}
-        dividers={false}
-      />
+    expect(screen.getByRole("columnheader", { name: /Name/ })).toHaveAttribute(
+      "aria-sort",
+      "ascending"
     )
-    expect(first()).toHaveAttribute("data-variant", "borderless")
-    expect(first()).toHaveClass("border-0")
-    expect(header()).toHaveAttribute("data-variant", "borderless")
-    expect(header()).toHaveClass("[&_tr]:border-0")
+    await userEvent.click(
+      screen.getByRole("button", { name: "Name column options" })
+    )
+    expect(
+      await screen.findByRole("menuitemradio", { name: "Ascending" })
+    ).toHaveAttribute("aria-checked", "true")
+    // The first column cannot move further left; the name cannot be hidden.
+    expect(
+      await screen.findByRole("menuitem", { name: "Move left" })
+    ).toHaveAttribute("aria-disabled", "true")
+    expect(screen.queryByRole("menuitem", { name: "Hide column" })).toBeNull()
+    await userEvent.click(
+      await screen.findByRole("menuitemradio", { name: "Descending" })
+    )
+    expect(menu.onSort).toHaveBeenCalledWith("name", "desc")
+    await userEvent.click(
+      screen.getByRole("button", { name: "Name column options" })
+    )
+    await userEvent.click(
+      await screen.findByRole("menuitemradio", { name: "No sorting" })
+    )
+    expect(menu.onSort).toHaveBeenLastCalledWith("name", null)
+
+    // A heading that cannot sort still moves and hides.
+    await userEvent.click(
+      screen.getByRole("button", { name: "Note column options" })
+    )
+    expect(screen.queryByRole("menuitemradio")).toBeNull()
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Move left" })
+    )
+    expect(menu.onMove).toHaveBeenCalledWith("note", -1)
+    await userEvent.click(
+      screen.getByRole("button", { name: "Note column options" })
+    )
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Hide column" })
+    )
+    expect(menu.onHide).toHaveBeenCalledWith("note")
+
+    expect(
+      screen.getByText("Total: 1 account").closest("tfoot")
+    ).toHaveAttribute("data-variant", "register")
   })
 
   it("retains edited values and input focus when records reorder and columns change identity", async () => {
@@ -149,7 +183,7 @@ describe("RecordsTable", () => {
     expect(screen.getByRole("textbox", { name: "b" })).toHaveValue("Second")
   })
 
-  it("opens a row on click but not from its own controls, and marks the selected row", async () => {
+  it("opens a row on click but not from its own controls, marks the selected row and navigates with a real Open link from keyboard", async () => {
     const user = userEvent.setup()
     const onRowClick = vi.fn()
     render(
@@ -183,10 +217,8 @@ describe("RecordsTable", () => {
     expect(screen.getByText("First").closest("tr")).not.toHaveAttribute(
       "data-state"
     )
-  })
 
-  it("navigates with a real Open link from keyboard", async () => {
-    const user = userEvent.setup()
+    cleanup()
     renderLinkedTable()
     const link = await screen.findByRole("link", { name: "Open" })
     expect(link).toHaveAttribute("href", "/documents/d1")

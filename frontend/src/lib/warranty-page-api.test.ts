@@ -33,7 +33,7 @@ describe("fetchWarrantySnapshotPage", () => {
     expect(lastFetchUrl(fetchMock)).toBe("/api/device-warranties/page")
   })
 
-  it("URL-encodes search, status, opaque cursor and limit", async () => {
+  it("URL-encodes search, status, opaque cursor and limit, and omits null cursor and absent filters", async () => {
     const fetchMock = vi.fn(async () =>
       json({
         items: [{ snapshot: { id: "w9" }, device: { id: "dev-9" } }],
@@ -55,28 +55,26 @@ describe("fetchWarrantySnapshotPage", () => {
     expect(url.searchParams.get("status")).toBe("active")
     expect(url.searchParams.get("cursor")).toBe("2026-01-02T00:00:00+00:00~w9")
     expect(url.searchParams.get("limit")).toBe("25")
-  })
 
-  it("omits null cursor and absent filters", async () => {
-    const fetchMock = vi.fn(async () =>
+    const emptyFetch = vi.fn(async () =>
       json({ items: [], next_cursor: "next" })
     )
-    vi.stubGlobal("fetch", fetchMock)
+    vi.stubGlobal("fetch", emptyFetch)
 
     await expect(
       fetchWarrantySnapshotPage({ status: "expired", cursor: null })
     ).resolves.toEqual({ items: [], next_cursor: "next" })
 
-    const url = new URL(lastFetchUrl(fetchMock), "http://local")
-    expect(url.searchParams.get("status")).toBe("expired")
-    expect(url.searchParams.has("cursor")).toBe(false)
-    expect(url.searchParams.has("search")).toBe(false)
-    expect(url.searchParams.has("limit")).toBe(false)
+    const bare = new URL(lastFetchUrl(emptyFetch), "http://local")
+    expect(bare.searchParams.get("status")).toBe("expired")
+    expect(bare.searchParams.has("cursor")).toBe(false)
+    expect(bare.searchParams.has("search")).toBe(false)
+    expect(bare.searchParams.has("limit")).toBe(false)
   })
 })
 
 describe("warranty snapshot page keys", () => {
-  it("scopes filtered pages under the device-warranties invalidation prefix", () => {
+  it("scopes filtered pages under the device-warranties prefix and keeps devices and picker caches separate", () => {
     const filter = {
       scope: "devices",
       search: "serial-9",
@@ -93,9 +91,7 @@ describe("warranty snapshot page keys", () => {
     ).not.toEqual(
       keys.warrantyPages({ scope: "devices", search: "b", status: "all" })
     )
-  })
 
-  it("keeps devices and picker caches separate for colliding search/status text", () => {
     // Devices search "claim:active" with status "all" previously serialized
     // to the same string as picker search "all" with status "active".
     const devicesKey = keys.warrantyPages({
@@ -109,7 +105,6 @@ describe("warranty snapshot page keys", () => {
       status: "active",
     })
     expect(devicesKey).not.toEqual(pickerKey)
-    const prefix = keys.deviceWarranties as readonly unknown[]
     for (const pageKey of [devicesKey, pickerKey] as const) {
       expect((pageKey as readonly unknown[]).slice(0, prefix.length)).toEqual([
         ...prefix,

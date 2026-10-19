@@ -1,12 +1,30 @@
+import {
+  Alert02Icon,
+  CheckmarkBadge01Icon,
+  DashboardSquare01Icon,
+  HourglassIcon,
+  Settings02Icon,
+  Store01Icon,
+  UserBlock01Icon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { useCallback, useMemo } from "react"
 
+import { AppSelect } from "@/components/app-select"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
-  SettingsGroup,
-  SettingsList,
-  SettingsListItem,
-} from "@/components/settings-rows"
+  RecordsTable,
+  type RecordsTableColumn,
+  type RecordsTableColumnMenu,
+} from "@/components/records-table"
+import { announceHiddenColumn } from "@/components/records-table-notices"
+import { TextCell } from "@/components/register-cells"
+import { RegisterDisplayMenu } from "@/components/register-display-menu"
+import {
+  RegisterViewTabs,
+  type RegisterViewDefinition,
+} from "@/components/register-view-tabs"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -14,10 +32,19 @@ import {
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
+  EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { WorkspaceTitle } from "@/components/workspace-heading"
-import { useT } from "@/lib/i18n/i18n"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Tabs } from "@/components/ui/tabs"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import {
+  useRegisterTabs,
+  useStoredColumnOrder,
+  useStoredHiddenColumns,
+} from "@/lib/register-preferences"
+import type { MessageKey } from "@/lib/i18n/i18n"
+import { useUrlSearchText } from "@/lib/use-url-search-text"
 
 import {
   CONSOLE_PAGE_REFRESH_MS,
@@ -28,24 +55,123 @@ import {
   type ConsoleShop,
 } from "./console-api"
 import {
-  activeUsersLabel,
   formatConsoleDate,
-  formatRelativeTime,
-  lastActiveLabel,
-  ownerWithEmail,
-  shopBadges,
+  lastActiveWhen,
   useConsoleWords,
-  userCountLabel,
   type ConsoleWords,
 } from "./console-format"
+import {
+  CONSOLE_ACTIVITIES,
+  CONSOLE_COLUMN_IDS,
+  CONSOLE_COLUMN_ORDER_STORAGE_KEY,
+  CONSOLE_COLUMNS_STORAGE_KEY,
+  CONSOLE_TABS_STORAGE_KEY,
+  DEFAULT_CONSOLE_SORT,
+  DEFAULT_CONSOLE_TABS,
+  OPTIONAL_CONSOLE_COLUMN_IDS,
+  consoleSort,
+  inConsoleView,
+  initialConsoleDirection,
+  matchesShopActivity,
+  matchesShopSearch,
+  sortShops,
+  type ConsoleActivity,
+  type ConsoleColumn,
+  type ConsoleSearch,
+  type ConsoleSort,
+  type ConsoleSortKey,
+  type ConsoleView,
+  type OptionalConsoleColumn,
+} from "./console-register"
+import { ConsoleShopSheet } from "./console-shop-sheet"
+import {
+  ConsoleUnavailable,
+  ShopStatus,
+  ShopTile,
+} from "./console-shop-profile"
 import { useNow } from "./use-now"
 
+export { ConsoleUnavailable } from "./console-shop-profile"
+
+type ShopRow = ConsoleShop & { id: string }
+
+const VIEW_ICONS = {
+  all: Store01Icon,
+  waiting: HourglassIcon,
+  approved: CheckmarkBadge01Icon,
+  setup: Settings02Icon,
+  suspended: UserBlock01Icon,
+  failed: Alert02Icon,
+} as const satisfies Record<ConsoleView, unknown>
+
+const VIEW_LABEL_KEYS = {
+  all: "console.allShops",
+  waiting: "console.home.waiting",
+  approved: "console.badge.approved",
+  setup: "console.badge.settingUp",
+  suspended: "console.badge.suspended",
+  failed: "console.badge.failed",
+} as const satisfies Record<ConsoleView, string>
+
+const VIEW_NOTE_KEYS = {
+  all: "console.register.viewNote.all",
+  waiting: "console.register.viewNote.waiting",
+  approved: "console.register.viewNote.approved",
+  setup: "console.register.viewNote.setup",
+  suspended: "console.register.viewNote.suspended",
+  failed: "console.register.viewNote.failed",
+} as const satisfies Record<ConsoleView, MessageKey>
+
+/** Each sort's two directions, ascending then descending. */
+const DIRECTION_KEYS = {
+  created: ["console.register.oldestFirst", "console.register.newestFirst"],
+  name: ["console.register.aToZ", "console.register.zToA"],
+  active: ["console.register.oldestFirst", "console.register.newestFirst"],
+} as const satisfies Record<ConsoleSortKey, readonly [MessageKey, MessageKey]>
+
+/** Columns the viewer may hide, by their label. */
+const OPTIONAL_COLUMN_LABEL_KEYS = {
+  status: "console.register.status",
+  owner: "console.detail.owner",
+  email: "console.register.ownerEmail",
+  users: "console.detail.users",
+  active: "console.detail.lastActive",
+  created: "console.detail.created",
+  finished: "console.detail.finishedSetup",
+} as const satisfies Record<OptionalConsoleColumn, MessageKey>
+
+function consoleViews({
+  t,
+}: ConsoleWords): RegisterViewDefinition<ConsoleView>[] {
+  return (Object.keys(VIEW_LABEL_KEYS) as ConsoleView[]).map((view) => ({
+    value: view,
+    label: t(VIEW_LABEL_KEYS[view]),
+    description: t(VIEW_NOTE_KEYS[view]),
+    icon: VIEW_ICONS[view],
+  }))
+}
+
+function columnLabel(id: OptionalConsoleColumn, { t }: ConsoleWords): string {
+  return t(OPTIONAL_COLUMN_LABEL_KEYS[id])
+}
+
 /**
- * The Console page: shops waiting for approval, then every shop. The list
- * is reread every 30 seconds and on window focus; the shell keeps the
- * waiting count for the account menu on its own poll.
+ * `/console`: every shop that signed up, as a register. Views (All shops,
+ * Waiting for approval, Approved, Still setting up, Suspended, Failed),
+ * search, the activity filter, sort and the open shop live in the URL
+ * (defaults omitted). The list is reread every 30 seconds and on window
+ * focus; the shell keeps the waiting count for the account menu on its own
+ * poll. A shop opens in a record sheet over the list; `/console/$id` stays
+ * as the shop's own page. Shops sign up themselves, so there is no Add.
  */
-export function ConsoleHome() {
+export function ConsoleHome({
+  search,
+  onSearchChange,
+}: {
+  search: ConsoleSearch
+  /** Writes changed register state to the URL, replacing history. */
+  onSearchChange: (patch: Partial<ConsoleSearch>) => void
+}) {
   const words = useConsoleWords()
   const { t } = words
   const now = useNow()
@@ -59,246 +185,429 @@ export function ConsoleHome() {
     retry: false,
   })
   const list = shops.data?.shops
-  const waiting = list?.filter(isWaitingForApproval) ?? []
+
+  const views = useMemo(() => consoleViews(words), [words])
+  const view: ConsoleView = search.view ?? "all"
+  const tabs = useRegisterTabs(
+    CONSOLE_TABS_STORAGE_KEY,
+    views,
+    DEFAULT_CONSOLE_TABS
+  )
+  const { hidden, toggle: toggleColumn } = useStoredHiddenColumns(
+    CONSOLE_COLUMNS_STORAGE_KEY,
+    OPTIONAL_CONSOLE_COLUMN_IDS
+  )
+  const { order, move: moveColumn } = useStoredColumnOrder(
+    CONSOLE_COLUMN_ORDER_STORAGE_KEY,
+    CONSOLE_COLUMN_IDS
+  )
+
+  const urlQuery = search.q ?? ""
+  const [text, setText] = useUrlSearchText(urlQuery, (q) =>
+    onSearchChange({ q })
+  )
+  const settledSearch = urlQuery.trim()
+
+  const { key: sortKey, direction } = consoleSort(search)
+  function setSort(next: ConsoleSort) {
+    onSearchChange({ sort: next === DEFAULT_CONSOLE_SORT ? undefined : next })
+  }
+  const sortOptions = (
+    [
+      ["created", t("console.detail.created")],
+      ["name", t("console.register.name")],
+      ["active", t("console.detail.lastActive")],
+    ] as const
+  ).map(([key, label]) => ({
+    key,
+    label,
+    directions: [t(DIRECTION_KEYS[key][0]), t(DIRECTION_KEYS[key][1])] as const,
+    initial: initialConsoleDirection(key),
+  }))
+
+  const openRow = useCallback(
+    (row: ShopRow) => onSearchChange({ shop: row.business_id }),
+    [onSearchChange]
+  )
+
+  const filtered = Boolean(settledSearch || search.activity)
+  const rows: ShopRow[] = useMemo(
+    () =>
+      sortShops(
+        (list ?? []).filter(
+          (shop) =>
+            inConsoleView(shop, view) &&
+            matchesShopSearch(shop, settledSearch) &&
+            matchesShopActivity(shop, search.activity)
+        ),
+        sortKey,
+        direction
+      ).map((shop) => ({ ...shop, id: shop.business_id })),
+    [list, view, settledSearch, search.activity, sortKey, direction]
+  )
+  const waitingCount = list?.filter(isWaitingForApproval).length ?? 0
+  const sheetRow = list?.find((shop) => shop.business_id === search.shop)
+
+  const activityLabels: Record<ConsoleActivity, string> = {
+    opened: t("console.register.activityOpened"),
+    never: t("console.notOpenedYet"),
+  }
+  const chips = search.activity
+    ? [
+        {
+          key: "activity",
+          kind: t("console.register.activity"),
+          label: activityLabels[search.activity],
+          clearLabel: t("console.register.clearActivity"),
+          onClear: () => onSearchChange({ activity: undefined }),
+        },
+      ]
+    : []
+
+  function clearFilters() {
+    setText("")
+    onSearchChange({ q: undefined, activity: undefined })
+  }
+
+  const shownIds = useMemo(
+    () => order.filter((id) => !hidden.includes(id as OptionalConsoleColumn)),
+    [order, hidden]
+  )
+  const columns = useMemo(() => {
+    const byId = shopColumns(openRow, now, words)
+    return shownIds.map((id) => byId[id])
+  }, [openRow, now, words, shownIds])
+  const optionalColumns = OPTIONAL_CONSOLE_COLUMN_IDS.map((id) => ({
+    id,
+    label: columnLabel(id, words),
+  }))
+  const columnMenu: RecordsTableColumnMenu = {
+    onSort: (key, next) =>
+      setSort(next ? `${key as ConsoleSortKey}_${next}` : DEFAULT_CONSOLE_SORT),
+    onMove: (id, offset) => moveColumn(id as ConsoleColumn, offset, shownIds),
+    onHide: (id) => {
+      const column = id as OptionalConsoleColumn
+      toggleColumn(column, false)
+      announceHiddenColumn(
+        columnLabel(column, words),
+        () => toggleColumn(column, true),
+        t
+      )
+    },
+  }
+
+  const retry = () => void shops.refetch()
+  const total = rows.length
 
   return (
-    <>
-      <div className="flex flex-col gap-2">
-        <WorkspaceTitle>{t("console.title")}</WorkspaceTitle>
-        <p className="text-sm text-muted-foreground">
-          {t("console.home.description")}
-        </p>
-      </div>
-      {shops.isPending ? (
-        <LoadingBlock label={t("console.home.loading")} />
-      ) : shops.isError && consoleGone(shops.error) ? (
-        <ConsoleUnavailable />
-      ) : shops.isError && !list ? (
-        <ErrorAlert
-          error={shops.error}
-          title={t("console.home.loadFailed")}
-          onRetry={() => void shops.refetch()}
-          isRetrying={shops.isFetching}
+    <div className="flex min-w-0 flex-col gap-6">
+      <Tabs
+        value={view}
+        onValueChange={(value) =>
+          onSearchChange({
+            view:
+              value === "all"
+                ? undefined
+                : (value as Exclude<ConsoleView, "all">),
+          })
+        }
+      >
+        <WorkspaceToolbar
+          title={t("console.title")}
+          titleIcon={DashboardSquare01Icon}
+          // The Console has its own frame, without the app's sidebar, so
+          // the phone header has no sidebar button; it sits under the
+          // site header, which stays at the top.
+          leading={false}
+          className="max-md:top-16"
+          viewRow
+          view={
+            <RegisterViewTabs
+              label={t("console.register.views")}
+              views={views}
+              tabs={tabs.tabs}
+              active={view}
+              onOpen={(next) =>
+                onSearchChange({ view: next === "all" ? undefined : next })
+              }
+              onAdd={tabs.add}
+              onRemove={tabs.remove}
+              badges={
+                waitingCount > 0
+                  ? {
+                      waiting: {
+                        node: <Badge variant="count">{waitingCount}</Badge>,
+                        label: t("console.register.waitingBadge", {
+                          count: waitingCount,
+                        }),
+                      },
+                    }
+                  : undefined
+              }
+            />
+          }
+          search={{
+            id: "console-shop-search",
+            label: t("console.register.searchLabel"),
+            placeholder: t("console.register.searchPlaceholder"),
+            shortPlaceholder: t("toolbar.search"),
+            value: text,
+            onValueChange: setText,
+          }}
+          filters={{
+            appliedCount: search.activity ? 1 : 0,
+            onClear: () => onSearchChange({ activity: undefined }),
+            children: (
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor="console-activity-filter">
+                    {t("console.register.activity")}
+                  </FieldLabel>
+                  <AppSelect
+                    id="console-activity-filter"
+                    placeholder={t("console.register.activityAny")}
+                    clearLabel={t("console.register.activityAny")}
+                    value={search.activity ?? ""}
+                    onChange={(value) =>
+                      onSearchChange({
+                        activity: CONSOLE_ACTIVITIES.find(
+                          (activity) => activity === value
+                        ),
+                      })
+                    }
+                    options={CONSOLE_ACTIVITIES.map((activity) => ({
+                      value: activity,
+                      label: activityLabels[activity],
+                    }))}
+                  />
+                </Field>
+              </FieldGroup>
+            ),
+          }}
+          chips={chips}
+          actions={
+            <RegisterDisplayMenu<ConsoleSortKey, OptionalConsoleColumn>
+              sortKey={sortKey}
+              direction={direction}
+              options={sortOptions}
+              onSortChange={(key, next) => setSort(`${key}_${next}`)}
+              columns={optionalColumns}
+              hiddenColumns={hidden}
+              onToggleColumn={toggleColumn}
+            />
+          }
+          moreLabel={t("console.register.more")}
+          moreActions={[
+            { label: t("console.register.refresh"), onSelect: retry },
+          ]}
         />
-      ) : list ? (
-        <>
-          {shops.isError ? (
+        <section
+          aria-label={t(VIEW_LABEL_KEYS[view])}
+          className="flex min-w-0 flex-col gap-4 pt-4"
+          data-view={view}
+        >
+          {shops.isPending ? (
+            <LoadingBlock label={t("console.home.loading")} />
+          ) : shops.isError && consoleGone(shops.error) ? (
+            <ConsoleUnavailable />
+          ) : shops.isError && !list ? (
             <ErrorAlert
               error={shops.error}
-              title={t("console.home.refreshFailed")}
-              onRetry={() => void shops.refetch()}
+              title={t("console.home.loadFailed")}
+              onRetry={retry}
               isRetrying={shops.isFetching}
             />
-          ) : null}
-          <SettingsGroup
-            title={t("console.home.waiting")}
-            note={
-              waiting.length > 0
-                ? t(
-                    waiting.length === 1
-                      ? "console.home.waitingNoteOne"
-                      : "console.home.waitingNoteMany",
-                    { count: waiting.length }
-                  )
-                : undefined
-            }
-          >
-            {waiting.length === 0 ? (
-              <Empty variant="compact" kind="no-results">
-                <EmptyHeader>
-                  <EmptyTitle>{t("console.home.noneWaiting")}</EmptyTitle>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <SettingsList>
-                {waiting.map((shop) => (
-                  <WaitingShopRow
-                    key={shop.business_id}
-                    shop={shop}
-                    now={now}
-                    words={words}
-                  />
-                ))}
-              </SettingsList>
-            )}
-          </SettingsGroup>
-          <SettingsGroup
-            title={t("console.allShops")}
-            note={
-              list.length > 0
-                ? t(
-                    list.length === 1
-                      ? "console.home.shopCountOne"
-                      : "console.home.shopCountMany",
-                    { count: list.length }
-                  )
-                : undefined
-            }
-          >
-            {list.length === 0 ? (
-              <Empty variant="compact" kind="nothing-yet">
-                <EmptyHeader>
-                  <EmptyTitle>{t("console.home.noShops")}</EmptyTitle>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <SettingsList>
-                {list.map((shop) => (
-                  <ShopListRow
-                    key={shop.business_id}
-                    shop={shop}
-                    now={now}
-                    words={words}
-                  />
-                ))}
-              </SettingsList>
-            )}
-          </SettingsGroup>
-        </>
-      ) : null}
-    </>
+          ) : (
+            <>
+              {shops.isError ? (
+                <ErrorAlert
+                  error={shops.error}
+                  title={t("console.home.refreshFailed")}
+                  onRetry={retry}
+                  isRetrying={shops.isFetching}
+                />
+              ) : null}
+              {rows.length === 0 ? (
+                <ShopsEmpty
+                  view={view}
+                  filtered={filtered}
+                  onClearFilters={clearFilters}
+                />
+              ) : (
+                <RecordsTable
+                  density="register"
+                  dividers={false}
+                  rows={rows}
+                  columns={columns}
+                  caption={t(VIEW_LABEL_KEYS[view])}
+                  emptyTitle={t("console.register.emptyView")}
+                  emptyDescription=""
+                  onRowClick={openRow}
+                  selectedRowId={search.shop}
+                  sort={{ key: sortKey, direction }}
+                  columnMenu={columnMenu}
+                  columnFit
+                  pinFirstColumn
+                  footer={t("console.register.total", {
+                    shops: t(
+                      total === 1
+                        ? "console.home.shopCountOne"
+                        : "console.home.shopCountMany",
+                      { count: total }
+                    ),
+                  })}
+                />
+              )}
+            </>
+          )}
+        </section>
+      </Tabs>
+      <ConsoleShopSheet
+        businessId={search.shop}
+        row={sheetRow}
+        onClose={() => onSearchChange({ shop: undefined })}
+      />
+    </div>
   )
 }
 
-/** Shown once the server says this person no longer has the Console. */
-export function ConsoleUnavailable() {
-  const t = useT()
+function ShopsEmpty({
+  view,
+  filtered,
+  onClearFilters,
+}: {
+  view: ConsoleView
+  filtered: boolean
+  onClearFilters: () => void
+}) {
+  const { t } = useConsoleWords()
+  const title = filtered
+    ? t("console.register.noMatch")
+    : view === "waiting"
+      ? t("console.home.noneWaiting")
+      : view === "all"
+        ? t("console.home.noShops")
+        : t("console.register.emptyView")
   return (
-    <Empty variant="compact" kind="read-only">
+    <Empty className="min-h-64" kind={filtered ? "no-results" : "nothing-yet"}>
       <EmptyHeader>
-        <EmptyTitle>{t("console.home.unavailable")}</EmptyTitle>
-        <EmptyDescription>{t("console.home.unavailableNote")}</EmptyDescription>
+        <EmptyMedia variant="icon">
+          <HugeiconsIcon icon={VIEW_ICONS[view]} aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle role="heading" aria-level={2}>
+          {title}
+        </EmptyTitle>
+        {filtered ? (
+          <EmptyDescription>
+            {t("console.register.noMatchNote")}
+          </EmptyDescription>
+        ) : null}
       </EmptyHeader>
-      <EmptyContent>
-        <Button
-          role="link"
-          nativeButton={false}
-          variant="outline"
-          render={<Link to="/" />}
-        >
-          {t("console.backToApp")}
-        </Button>
-      </EmptyContent>
+      {filtered ? (
+        <EmptyContent>
+          <Button type="button" variant="outline" onClick={onClearFilters}>
+            {t("console.register.clearFilters")}
+          </Button>
+        </EmptyContent>
+      ) : null}
     </Empty>
   )
 }
 
-function ShopBadges({ shop }: { shop: ConsoleShop }) {
-  const t = useT()
-  return shopBadges(shop, t).map((badge) => (
-    <Badge key={badge.label} variant={badge.variant}>
-      {badge.label}
-    </Badge>
-  ))
-}
-
-function OpenShopButton({
-  shop,
-  label,
-  accessibleName,
-}: {
-  shop: ConsoleShop
-  label: string
-  accessibleName: string
-}) {
-  return (
-    <Button
-      role="link"
-      nativeButton={false}
-      variant="outline"
-      size="sm"
-      aria-label={accessibleName}
-      render={
-        <Link
-          to="/console/$businessId"
-          params={{ businessId: shop.business_id }}
-        />
-      }
-    >
-      {label}
-    </Button>
-  )
-}
-
-function ShopTitle({ shop, badges }: { shop: ConsoleShop; badges: boolean }) {
-  return (
-    <span className="flex min-w-0 flex-wrap items-center gap-2">
-      <span className="min-w-0 break-words">{shop.shop_name}</span>
-      {badges ? <ShopBadges shop={shop} /> : null}
-    </span>
-  )
-}
-
-function WaitingShopRow({
-  shop,
-  now,
-  words,
-}: {
-  shop: ConsoleShop
-  now: number
+/** Every List column by id; the viewer's order and hidden set pick from it. */
+function shopColumns(
+  onOpen: (row: ShopRow) => void,
+  now: number,
   words: ConsoleWords
-}) {
-  const { t } = words
-  const finished = shop.requested_at ?? shop.created_at
-  return (
-    <SettingsListItem
-      title={<ShopTitle shop={shop} badges={false} />}
-      description={
-        <>
-          <span className="block break-words">{ownerWithEmail(shop)}</span>
-          <span className="block">
-            {t("console.home.finishedSetup", {
-              when: formatRelativeTime(finished, now, words),
-            })}{" "}
-            · {userCountLabel(shop.members_total, t)}
-          </span>
-        </>
-      }
-      actions={
-        <OpenShopButton
-          shop={shop}
-          label={t("console.home.review")}
-          accessibleName={t("console.home.reviewShop", {
-            name: shop.shop_name,
-          })}
-        />
-      }
-    />
-  )
-}
-
-function ShopListRow({
-  shop,
-  now,
-  words,
-}: {
-  shop: ConsoleShop
-  now: number
-  words: ConsoleWords
-}) {
+): Record<ConsoleColumn, RecordsTableColumn<ShopRow>> {
   const { t, language } = words
-  return (
-    <SettingsListItem
-      title={<ShopTitle shop={shop} badges />}
-      description={
-        <>
-          <span className="block break-words">{shop.owner_email}</span>
-          <span className="block">
-            {activeUsersLabel(shop, t)} ·{" "}
-            {lastActiveLabel(shop.last_seen_at, now, words)} ·{" "}
-            {t("console.home.created", {
-              date: formatConsoleDate(shop.created_at, language),
-            })}
-          </span>
-        </>
-      }
-      actions={
-        <OpenShopButton
-          shop={shop}
-          label={t("console.home.view")}
-          accessibleName={t("console.home.viewShop", { name: shop.shop_name })}
-        />
-      }
-    />
-  )
+  return {
+    name: {
+      id: "name",
+      header: t("console.detail.shop"),
+      sortKey: "name",
+      cell: (row) => (
+        <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
+          <ShopTile size="row" />
+          <Button
+            type="button"
+            variant="link"
+            size="text-link"
+            className="max-w-full min-w-0 shrink whitespace-nowrap"
+            aria-label={t(
+              isWaitingForApproval(row)
+                ? "console.home.reviewShop"
+                : "console.home.viewShop",
+              { name: row.shop_name }
+            )}
+            title={row.shop_name}
+            onClick={() => onOpen(row)}
+          >
+            <bdi className="min-w-0 truncate">{row.shop_name}</bdi>
+          </Button>
+        </span>
+      ),
+    },
+    // Where the shop stands is the deciding fact, so it stays on phones.
+    status: {
+      id: "status",
+      header: t("console.register.status"),
+      kind: "status",
+      hideable: true,
+      cell: (row) => <ShopStatus shop={row} />,
+    },
+    owner: {
+      id: "owner",
+      header: t("console.detail.owner"),
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => <TextCell value={row.owner_name.trim() || null} />,
+    },
+    email: {
+      id: "email",
+      header: t("console.register.ownerEmail"),
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => <bdi dir="ltr">{row.owner_email}</bdi>,
+    },
+    users: {
+      id: "users",
+      header: t("console.detail.users"),
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) =>
+        t("console.detail.usersActive", {
+          active: row.members_active,
+          total: row.members_total,
+        }),
+    },
+    active: {
+      id: "active",
+      header: t("console.detail.lastActive"),
+      sortKey: "active",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => lastActiveWhen(row.last_seen_at, now, words),
+    },
+    created: {
+      id: "created",
+      header: t("console.detail.created"),
+      sortKey: "created",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => formatConsoleDate(row.created_at, language),
+    },
+    finished: {
+      id: "finished",
+      header: t("console.detail.finishedSetup"),
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) =>
+        row.setup_finished
+          ? row.requested_at
+            ? formatConsoleDate(row.requested_at, language)
+            : t("console.detail.yes")
+          : t("console.detail.notYet"),
+    },
+  }
 }

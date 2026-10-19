@@ -16,7 +16,7 @@ describe("locationLabel", () => {
     expect(locationLabel({ name: "Current shop" })).toBe("Main shop")
   })
 
-  it("keeps a renamed default and other locations by name, without the code", () => {
+  it("keeps a renamed default and other locations by name, then falls back to the code and a plain phrase", () => {
     expect(
       locationLabel({ id: "loc_current_shop", code: "MAIN", name: "Souq" })
     ).toBe("Souq")
@@ -24,9 +24,7 @@ describe("locationLabel", () => {
       locationLabel({ id: "loc_2", code: "STORE", name: "Current shop" })
     ).toBe("Current shop")
     expect(locationLabel({ code: "WH", name: "Warehouse" })).toBe("Warehouse")
-  })
 
-  it("falls back to the code, then a plain phrase", () => {
     expect(locationLabel({ code: "WH", name: "" })).toBe("WH")
     expect(locationLabel({})).toBe("Unknown location")
   })

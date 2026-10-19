@@ -1,76 +1,238 @@
-import { useState, type ReactNode } from "react"
-import { SectionTitle } from "@/components/workspace-heading"
+import {
+  useId,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Add01Icon, Cancel01Icon, Edit02Icon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { cn } from "cn"
+import {
+  Add01Icon,
+  Award01Icon,
+  BarCode01Icon,
+  BarCode02Icon,
+  Cancel01Icon,
+  CheckmarkCircle02Icon,
+  Copy01Icon,
+  DeliveryBox01Icon,
+  FingerPrintIcon,
+  Folder01Icon,
+  Image01Icon,
+  InformationCircleIcon,
+  Layers01Icon,
+  Money03Icon,
+  Note01Icon,
+  Package01Icon,
+  PackageReceiveIcon,
+  PencilEdit02Icon,
+  PrinterIcon,
+  RulerIcon,
+  SmartPhone01Icon,
+  Store01Icon,
+  Tag01Icon,
+  TextIcon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
+import { toast } from "sonner"
 
 import { FormSheet } from "@/components/form-sheet"
+import { errorMessage } from "@/components/form-utils"
+import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
-import { Button, buttonVariants } from "@/components/ui/button"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import {
+  NotAdded,
+  RecordProfileColumns,
+  RecordRow,
+  RecordSection,
+  RecordSections,
+} from "@/components/record-profile"
+import {
+  ActionChipLabel,
+  RecordActionChips,
+  SheetLayoutMenu,
+  SheetMoreMenu,
+} from "@/components/record-sheet-parts"
+import {
+  ACTION_CHIP_CLASS,
+  ACTION_PICKER_WORDS,
+  useSheetLayout,
+} from "@/components/record-sheet-model"
+import { StatusDot } from "@/components/register-cells"
+import type { RegisterViewDefinition } from "@/components/register-view-tabs"
+import { Button } from "@/components/ui/button"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
-import {
-  Drawer,
-  DrawerContent,
-  DrawerHeader,
-  DrawerTitle,
-} from "@/components/ui/drawer"
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
-import { useDirection } from "@/components/ui/direction"
-import { useIsMobile } from "@/hooks/use-mobile"
-import { staffLabel } from "@/lib/staff-labels"
+import { FieldError } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Spinner } from "@/components/ui/spinner"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   brandLogoUrl,
   fetchCatalogCategories,
   fetchVariantImages,
   fetchVariantSuppliers,
+  updateVariant,
   variantImageUrl,
 } from "@/lib/api"
-import { keys } from "@/lib/query-keys"
 import { formatQatarPostedOn } from "@/lib/posted-on"
-import type { Product, Variant } from "@/lib/types"
-import { CatalogIconAction, CatalogRowMenu } from "./catalog-actions"
-import { copyCatalogText } from "./catalog-utils"
+import { keys } from "@/lib/query-keys"
+import { staffLabel } from "@/lib/staff-labels"
+import type { Product, Variant, VariantImage } from "@/lib/types"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+
+import { type AddItemRequest, type SavedItem } from "./add-item-model"
+import { useAddItem } from "./use-add-item"
+import { copyCatalogText, variantWrite } from "./catalog-utils"
 import { CatalogVariantStock } from "./catalog-variant-stock"
 import { ProductEditSheet } from "./product-edit-sheet"
 import { VariantEditSheet } from "./variant-edit-sheet"
 import { VariantImageGallery } from "./variant-image-gallery"
 
-function DetailField({ label, value }: { label: string; value: ReactNode }) {
+const NO_ADD_REQUEST: AddItemRequest = { key: 0 }
+
+type ItemSection = "details" | "photos" | "stock" | "suppliers"
+
+type ItemAction = "labels" | "add" | "pricing" | "receive" | "devices" | "copy"
+
+/** The header's one-tap actions, in chip and + Action picker order. */
+const ITEM_ACTIONS: readonly RegisterViewDefinition<ItemAction>[] = [
+  {
+    value: "labels",
+    label: "Labels",
+    description: "Print price and barcode labels",
+    icon: PrinterIcon,
+  },
+  {
+    value: "add",
+    label: "Add item",
+    description: "Add another color or size of this product",
+    icon: Add01Icon,
+  },
+  {
+    value: "pricing",
+    label: "Pricing",
+    description: "Set its selling and group prices",
+    icon: Money03Icon,
+  },
+  {
+    value: "receive",
+    label: "Receive",
+    description: "Receive stock in a purchase",
+    icon: PackageReceiveIcon,
+  },
+  {
+    value: "devices",
+    label: "Devices",
+    description: "See its devices by IMEI or serial number",
+    icon: SmartPhone01Icon,
+  },
+  {
+    value: "copy",
+    label: "Copy code",
+    description: "Copy the item code",
+    icon: Copy01Icon,
+  },
+]
+
+const DEFAULT_ITEM_ACTIONS: readonly ItemAction[] = ITEM_ACTIONS.map(
+  (action) => action.value
+)
+
+const ACTIONS_STORAGE_KEY = "kawave.catalog.sheet-actions"
+
+const LAYOUT_STORAGE_KEY = "kawave.catalog.sheet-layout"
+
+type ItemEditor = "product" | "variant" | "images"
+
+function brandOf(product: Product | undefined): string {
+  return product?.brand_name || product?.brand || ""
+}
+
+/**
+ * The picture beside a catalog item's name, in registers and the sheet
+ * header: the brand logo when it has one, else the kind's icon.
+ */
+export function CatalogItemTile({
+  variant,
+  product,
+  photoUrl,
+  size = "sm",
+}: {
+  variant: Variant
+  product: Product | undefined
+  /** The item's own photo, when the sheet has loaded it. */
+  photoUrl?: string
+  size?: "sm" | "default"
+}) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 py-2">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 font-medium break-words" dir="auto">
-        {value}
-      </dd>
-    </div>
+    <IconTile size={size}>
+      {photoUrl ? (
+        <img src={photoUrl} alt="" className="size-full object-contain" />
+      ) : product?.brand_id && product.brand_has_logo ? (
+        <img
+          src={brandLogoUrl(product.brand_id)}
+          alt=""
+          className="size-full object-contain p-1"
+        />
+      ) : (
+        <HugeiconsIcon
+          icon={
+            variant.tracking_mode === "serialized"
+              ? SmartPhone01Icon
+              : Package01Icon
+          }
+          aria-hidden="true"
+        />
+      )}
+    </IconTile>
   )
 }
 
-export function CatalogVariantDetails({
-  variant,
-  product,
+/**
+ * Catalog item profile beside the register (`item=<id>`), shaped like the
+ * customer sheet: its picture and name in the header, one-tap actions
+ * (labels, add another item, pricing, receive stock, devices, copy code)
+ * with + Action, Drawer or Full page and a More menu, then Details, Photos,
+ * Stock and Suppliers tabs. The name, item code and barcode are edited in
+ * place; the rest of the item and its product keep their editors, opened
+ * over the profile. With `adding` and no item yet, the same sheet holds the
+ * add form; once saved it becomes that item's profile without closing.
+ */
+export function CatalogItemSheet({
+  itemId,
+  variants,
+  products,
+  loading,
   onClose,
+  adding = false,
+  addRequest = NO_ADD_REQUEST,
+  onAdded,
+  onOpenModelFamily,
   canWrite,
   canViewSuppliers = canWrite,
   canReceiveStock = canWrite,
   onManagePricing,
   onAddVariant,
   onPrintLabels,
+  onChangeStatus,
+  layered = false,
 }: {
-  variant: Variant | null
-  product: Product | null
+  itemId: string | undefined
+  variants: readonly Variant[]
+  products: readonly Product[]
+  /** The catalog is still loading, so a linked item may yet appear. */
+  loading: boolean
   onClose: () => void
+  /** Open on the add form while no item is shown. */
+  adding?: boolean
+  addRequest?: AddItemRequest
+  /** An item was saved from the add form: show its profile. */
+  onAdded?: (saved: SavedItem) => void
+  onOpenModelFamily?: () => void
   /** Catalog edits: the per-person catalog permission. */
   canWrite: boolean
   /** Supplier purchase history: owner and accountant roles. */
@@ -80,29 +242,39 @@ export function CatalogVariantDetails({
   onManagePricing: (variantId: string) => void
   onAddVariant: (productId: string) => void
   onPrintLabels: (productId: string, variantId: string) => void
+  onChangeStatus: (variant: Variant) => void
+  /** Opened over another record sheet (a product or brand profile). */
+  layered?: boolean
 }) {
-  const isMobile = useIsMobile()
-  const direction = useDirection()
-  const client = useQueryClient()
-  const [editor, setEditor] = useState<"product" | "variant" | "images" | null>(
-    null
-  )
-  const variantId = variant?.id ?? ""
-  const open = Boolean(variant)
-  const suppliers = useQuery({
-    queryKey: keys.variantSuppliers(variantId),
-    queryFn: () => fetchVariantSuppliers(variantId),
-    enabled: open && canViewSuppliers,
+  const addMode = adding && !itemId
+  const add = useAddItem({
+    active: addMode,
+    request: addRequest,
+    onOpenModelFamily,
+    onSaved: onAdded,
+    onDone: onClose,
   })
+  const open = Boolean(itemId) || adding
+  // A closing sheet keeps what it showed until it has slid away, so the add
+  // form or profile never turns into something else on its way out.
+  const [shownId, setShownId] = useState(itemId)
+  if (itemId && itemId !== shownId) setShownId(itemId)
+  const [addShown, setAddShown] = useState(addMode)
+  if (addMode && !addShown) setAddShown(true)
+  if (itemId && addShown) setAddShown(false)
+  const viewId = itemId ?? shownId
+  const sheetLayout = useSheetLayout(LAYOUT_STORAGE_KEY)
+  const fullPage = sheetLayout.fullPage
+  const variant = viewId
+    ? variants.find((entry) => entry.id === viewId)
+    : undefined
+  const product = variant
+    ? products.find((entry) => entry.id === variant.product_id)
+    : undefined
   const images = useQuery({
-    queryKey: keys.variantImages(variantId),
-    queryFn: () => fetchVariantImages(variantId),
-    enabled: open,
-  })
-  const categories = useQuery({
-    queryKey: keys.catalogCategories,
-    queryFn: fetchCatalogCategories,
-    enabled: open && canWrite,
+    queryKey: keys.variantImages(variant?.id ?? ""),
+    queryFn: () => fetchVariantImages(variant?.id ?? ""),
+    enabled: open && Boolean(variant),
   })
   const visibleImages = (images.data ?? [])
     .filter((image) => image.is_active)
@@ -110,92 +282,90 @@ export function CatalogVariantDetails({
       (a, b) =>
         Number(b.is_primary) - Number(a.is_primary) || a.position - b.position
     )
-  const [selectedImageId, setSelectedImageId] = useState<string | null>(null)
-  const selectedImage =
-    visibleImages.find((image) => image.id === selectedImageId) ??
-    visibleImages[0]
-  const brand = product?.brand_name || product?.brand || "Brand not set"
-  const Header = isMobile ? DrawerHeader : SheetHeader
-  const Title = isMobile ? DrawerTitle : SheetTitle
-  const handleClose = () => {
-    setEditor(null)
-    setSelectedImageId(null)
-    onClose()
-  }
-  // Cashiers only get a footer link where there is something to browse:
-  // accessories have no devices, so their read-only profile has no footer.
-  const hasFooter =
-    canWrite || canReceiveStock || variant?.tracking_mode === "serialized"
-  const content = variant ? (
-    <>
-      <Header className="shrink-0 border-b p-4 text-start sm:px-6">
-        <div className="flex min-w-0 items-center gap-3 sm:pe-6">
-          {product?.brand_id && product.brand_has_logo ? (
-            <img
-              src={brandLogoUrl(product.brand_id)}
-              alt={`${brand} logo`}
-              className="size-10 shrink-0 object-contain"
-            />
-          ) : (
-            <Avatar size="lg">
-              <AvatarFallback>{brand.slice(0, 2).toUpperCase()}</AvatarFallback>
-            </Avatar>
-          )}
-          <div className="min-w-0 flex-1">
-            <Title dir="auto">{brand}</Title>
-            <p className="mt-1 text-sm text-muted-foreground" dir="auto">
-              {product?.name}
-            </p>
-          </div>
-          {isMobile ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Close"
-              onClick={handleClose}
-            >
-              <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
-            </Button>
-          ) : null}
-        </div>
-      </Header>
-      <div
-        className={cn(
-          "min-h-0 flex-1 overflow-y-auto px-4 pt-4 text-sm sm:px-6",
-          hasFooter ? "pb-4" : "safe-area-footer"
-        )}
+  const [editor, setEditor] = useState<ItemEditor | null>(null)
+
+  if (addMode || (addShown && !open))
+    return (
+      <FormSheet
+        {...add.sheet}
+        open={addMode}
+        onOpenChange={(next) => {
+          if (!next) onClose()
+        }}
+        onCloseComplete={() => {
+          setAddShown(false)
+          add.reset()
+        }}
+        size="profile"
+        contentSizing="fill"
+        mobileDrawerSize="tall"
+        mobileClosePlacement="header"
+        footerDensity="band"
       >
-        <div className="mb-4 flex min-w-0 items-center justify-between gap-2">
-          <div className="min-w-0">
-            <SectionTitle level={2} className="break-words" dir="auto">
-              {variant.name}
-            </SectionTitle>
-            <p className="mt-1 text-xs text-muted-foreground" dir="auto">
-              {variant.sku}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {canWrite && product ? (
-              <>
-                <CatalogIconAction
-                  label="Edit product information"
-                  icon={Edit02Icon}
-                  onClick={() => setEditor("product")}
-                />
-                <CatalogIconAction
-                  label="Add item"
-                  icon={Add01Icon}
-                  onClick={() => {
-                    handleClose()
-                    onAddVariant(product.id)
-                  }}
-                />
-              </>
+        {add.body}
+      </FormSheet>
+    )
+
+  const brand = brandOf(product)
+  const primaryImage = visibleImages[0]
+  return (
+    <FormSheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
+      }}
+      onCloseComplete={() => setEditor(null)}
+      motion={layered ? "layered" : "default"}
+      title={variant?.name ?? "Item"}
+      headerLayout="record"
+      titleLeading={
+        variant ? (
+          <CatalogItemTile
+            variant={variant}
+            product={product}
+            size="default"
+            photoUrl={
+              primaryImage
+                ? variantImageUrl(variant.id, primaryImage.id)
+                : undefined
+            }
+          />
+        ) : undefined
+      }
+      description={
+        variant
+          ? [brand, product?.name, variant.is_active ? "" : "Archived"]
+              .filter(Boolean)
+              .join(" · ") || undefined
+          : undefined
+      }
+      headerRow={
+        variant ? (
+          <ItemActionChips
+            variant={variant}
+            product={product}
+            canWrite={canWrite}
+            canReceiveStock={canReceiveStock}
+            onManagePricing={onManagePricing}
+            onAddVariant={onAddVariant}
+            onPrintLabels={onPrintLabels}
+          />
+        ) : undefined
+      }
+      size={fullPage ? "full" : "profile"}
+      contentSizing="fill"
+      mobileDrawerSize="tall"
+      mobileClosePlacement="header"
+      headerActions={
+        variant ? (
+          <>
+            {sheetLayout.showMenu ? (
+              <SheetLayoutMenu
+                layout={sheetLayout.layout}
+                onLayoutChange={sheetLayout.setLayout}
+              />
             ) : null}
-            <CatalogRowMenu
-              label="Profile actions"
-              title={product?.name ?? variant.name}
-            >
+            <SheetMoreMenu label="More item actions">
               <DropdownMenuGroup>
                 <DropdownMenuItem
                   onClick={() => void copyCatalogText(variant.sku)}
@@ -212,22 +382,24 @@ export function CatalogVariantDetails({
                 </DropdownMenuItem>
                 {product ? (
                   <DropdownMenuItem
-                    onClick={() => {
-                      handleClose()
-                      onPrintLabels(product.id, variant.id)
-                    }}
+                    onClick={() => onPrintLabels(product.id, variant.id)}
                   >
                     Print labels
                   </DropdownMenuItem>
                 ) : null}
-                <DropdownMenuLabel>
-                  Status: {variant.is_active ? "Active" : "Archived"}
-                </DropdownMenuLabel>
-                {canWrite ? (
-                  <>
+              </DropdownMenuGroup>
+              {canWrite ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuGroup>
                     <DropdownMenuItem onClick={() => setEditor("variant")}>
                       Edit item & IMEI or serial rule
                     </DropdownMenuItem>
+                    {product ? (
+                      <DropdownMenuItem onClick={() => setEditor("product")}>
+                        Edit product information
+                      </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuItem onClick={() => setEditor("images")}>
                       Manage photos
                     </DropdownMenuItem>
@@ -236,275 +408,271 @@ export function CatalogVariantDetails({
                     >
                       Manage pricing
                     </DropdownMenuItem>
-                  </>
-                ) : null}
-              </DropdownMenuGroup>
-            </CatalogRowMenu>
-          </div>
-        </div>
-        {images.isPending ? (
-          <p role="status" className="py-6 text-muted-foreground">
-            Loading product photo…
-          </p>
-        ) : images.isError ? (
-          <div className="flex items-center gap-2 py-6">
-            <p role="alert">Photo unavailable.</p>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void images.refetch()}
-            >
-              Retry photo
-            </Button>
-          </div>
-        ) : selectedImage ? (
-          <figure className="mb-6 flex flex-col gap-3">
-            <img
-              src={variantImageUrl(variant.id, selectedImage.id)}
-              alt={`${brand} ${product?.name ?? "product"} — ${variant.name}`}
-              className="aspect-square max-h-64 w-full object-contain"
-            />
-            <figcaption className="text-center text-xs text-muted-foreground">
-              Model reference · color may differ
-            </figcaption>
-            {visibleImages.length > 1 ? (
-              <div className="flex justify-center gap-2">
-                {visibleImages.map((image, index) => (
-                  <Button
-                    key={image.id}
-                    size="icon"
-                    variant={
-                      image.id === selectedImage.id ? "outline" : "ghost"
-                    }
-                    aria-label={`Show photo ${index + 1}`}
-                    aria-pressed={image.id === selectedImage.id}
-                    onClick={() => setSelectedImageId(image.id)}
-                  >
-                    <img
-                      src={variantImageUrl(variant.id, image.id)}
-                      alt=""
-                      className="size-8 object-contain"
-                    />
-                  </Button>
-                ))}
-              </div>
-            ) : null}
-          </figure>
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem onClick={() => onChangeStatus(variant)}>
+                      {variant.is_active ? "Archive item" : "Restore item"}
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                </>
+              ) : null}
+            </SheetMoreMenu>
+          </>
+        ) : null
+      }
+      footer={null}
+    >
+      {variant ? (
+        <SheetBody
+          key={variant.id}
+          variant={variant}
+          product={product}
+          open={open}
+          fullPage={fullPage}
+          canWrite={canWrite}
+          canViewSuppliers={canViewSuppliers}
+          images={images}
+          visibleImages={visibleImages}
+          editor={editor}
+          onEditorChange={setEditor}
+        />
+      ) : viewId && loading ? (
+        <p role="status" className="text-sm text-foreground/70">
+          Loading item…
+        </p>
+      ) : viewId ? (
+        <p role="alert" className="text-sm text-foreground/70">
+          This item could not be found. It may have been removed.
+        </p>
+      ) : null}
+    </FormSheet>
+  )
+}
+
+/**
+ * The header's second row: one-tap actions as chips, with + Action to
+ * choose which show. An action this item or person cannot take leaves its
+ * chip out.
+ */
+function ItemActionChips({
+  variant,
+  product,
+  canWrite,
+  canReceiveStock,
+  onManagePricing,
+  onAddVariant,
+  onPrintLabels,
+}: {
+  variant: Variant
+  product: Product | undefined
+  canWrite: boolean
+  canReceiveStock: boolean
+  onManagePricing: (variantId: string) => void
+  onAddVariant: (productId: string) => void
+  onPrintLabels: (productId: string, variantId: string) => void
+}) {
+  function chip(action: ItemAction): ReactNode {
+    switch (action) {
+      case "labels":
+        return product ? (
+          <Button
+            type="button"
+            variant="view-chip"
+            size="view-chip"
+            aria-label="Print labels"
+            onClick={() => onPrintLabels(product.id, variant.id)}
+          >
+            <ActionChipLabel icon={PrinterIcon} label="Labels" />
+          </Button>
+        ) : null
+      case "add":
+        return canWrite && product ? (
+          <Button
+            type="button"
+            variant="view-chip"
+            size="view-chip"
+            aria-label={`Add another item to ${product.name}`}
+            onClick={() => onAddVariant(product.id)}
+          >
+            <ActionChipLabel icon={Add01Icon} label="Add item" />
+          </Button>
+        ) : null
+      case "pricing":
+        return canWrite ? (
+          <Button
+            type="button"
+            variant="view-chip"
+            size="view-chip"
+            aria-label="Manage pricing"
+            onClick={() => onManagePricing(variant.id)}
+          >
+            <ActionChipLabel icon={Money03Icon} label="Pricing" />
+          </Button>
+        ) : null
+      case "receive":
+        return canReceiveStock && variant.is_active ? (
+          <a
+            href="/purchases?create=true"
+            aria-label="Receive stock"
+            className={ACTION_CHIP_CLASS}
+          >
+            <ActionChipLabel icon={PackageReceiveIcon} label="Receive" />
+          </a>
+        ) : null
+      case "devices":
+        return variant.tracking_mode === "serialized" ? (
+          <a
+            href="/devices"
+            aria-label="Browse devices"
+            className={ACTION_CHIP_CLASS}
+          >
+            <ActionChipLabel icon={SmartPhone01Icon} label="Devices" />
+          </a>
+        ) : null
+      case "copy":
+        return (
+          <Button
+            type="button"
+            variant="view-chip"
+            size="view-chip"
+            aria-label="Copy item code"
+            onClick={() => void copyCatalogText(variant.sku)}
+          >
+            <ActionChipLabel icon={Copy01Icon} label="Copy code" />
+          </Button>
+        )
+    }
+  }
+
+  return (
+    <RecordActionChips
+      label="Item actions"
+      actions={ITEM_ACTIONS}
+      defaults={DEFAULT_ITEM_ACTIONS}
+      storageKey={ACTIONS_STORAGE_KEY}
+      words={ACTION_PICKER_WORDS}
+      chip={chip}
+    />
+  )
+}
+
+function SheetBody({
+  variant,
+  product,
+  open,
+  fullPage,
+  canWrite,
+  canViewSuppliers,
+  images,
+  visibleImages,
+  editor,
+  onEditorChange,
+}: {
+  variant: Variant
+  product: Product | undefined
+  open: boolean
+  fullPage: boolean
+  canWrite: boolean
+  canViewSuppliers: boolean
+  images: { isPending: boolean; isError: boolean; refetch: () => unknown }
+  visibleImages: readonly VariantImage[]
+  editor: ItemEditor | null
+  onEditorChange: (editor: ItemEditor | null) => void
+}) {
+  const client = useQueryClient()
+  const [section, setSection] = useState<ItemSection>("details")
+  const categories = useQuery({
+    queryKey: keys.catalogCategories,
+    queryFn: fetchCatalogCategories,
+    enabled: open && canWrite,
+  })
+  // Details sit in the left column on the full page, so its tabs start at
+  // Photos.
+  const shownSection: ItemSection =
+    fullPage && section === "details" ? "photos" : section
+
+  const details = (
+    <ItemDetails variant={variant} product={product} canWrite={canWrite} />
+  )
+
+  const tabs = (
+    <Tabs
+      value={shownSection}
+      onValueChange={(value) => setSection(value as ItemSection)}
+      className="min-w-0"
+    >
+      <TabsList variant="bar" aria-label="Item sections">
+        {fullPage ? null : (
+          <TabsTrigger value="details">
+            <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
+            Details
+          </TabsTrigger>
+        )}
+        <TabsTrigger value="photos">
+          <HugeiconsIcon icon={Image01Icon} aria-hidden="true" />
+          Photos
+        </TabsTrigger>
+        <TabsTrigger value="stock">
+          <HugeiconsIcon icon={Layers01Icon} aria-hidden="true" />
+          Stock
+        </TabsTrigger>
+        {canViewSuppliers ? (
+          <TabsTrigger value="suppliers">
+            <HugeiconsIcon icon={Store01Icon} aria-hidden="true" />
+            Suppliers
+          </TabsTrigger>
+        ) : null}
+      </TabsList>
+      {fullPage ? null : (
+        <TabsContent value="details" className="mt-2">
+          {details}
+        </TabsContent>
+      )}
+      <TabsContent value="photos" className="mt-2">
+        <ItemPhotos
+          variant={variant}
+          product={product}
+          images={images}
+          visibleImages={visibleImages}
+          canWrite={canWrite}
+          onManage={() => onEditorChange("images")}
+        />
+      </TabsContent>
+      <TabsContent value="stock" className="mt-2">
+        {variant.tracking_mode === "quantity" ? (
+          <CatalogVariantStock variantId={variant.id} enabled={open} />
         ) : (
-          <div className="mb-6 flex items-center justify-between gap-3 py-4">
-            <p className="text-muted-foreground">No product photo yet</p>
-            {canWrite ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setEditor("images")}
-              >
-                Add photo
-              </Button>
-            ) : null}
+          <div className="flex min-w-0 flex-col items-start gap-3 py-2 text-sm">
+            <p className="text-foreground/70">
+              Each device of this item is kept by its{" "}
+              {variant.required_identifier_kind === "serial"
+                ? "serial number"
+                : "IMEI or serial number"}
+              .
+            </p>
+            <a href="/devices" className={ACTION_CHIP_CLASS}>
+              <ActionChipLabel icon={SmartPhone01Icon} label="View devices" />
+            </a>
           </div>
         )}
-        <section aria-label="Item details" className="mb-6">
-          <div className="flex items-center justify-between gap-2">
-            <SectionTitle level={3} size="sm">
-              Item details
-            </SectionTitle>
-            {canWrite ? (
-              <CatalogIconAction
-                label="Edit item details"
-                icon={Edit02Icon}
-                onClick={() => setEditor("variant")}
-              />
-            ) : null}
-          </div>
-          <dl className="grid grid-cols-2 gap-x-6">
-            <DetailField label="Product" value={product?.name ?? "—"} />
-            <DetailField
-              label="Category"
-              value={product?.category_name || "Not set"}
-            />
-            {variant.trim_name ? (
-              <DetailField label="Edition" value={variant.trim_name} />
-            ) : null}
-            <DetailField
-              label="Base price"
-              value={
-                variant.base_selling_price ? (
-                  <MoneyText value={variant.base_selling_price} />
-                ) : (
-                  "Manual at sale"
-                )
-              }
-            />
-            <DetailField
-              label="Condition"
-              value={staffLabel(variant.condition_default)}
-            />
-          </dl>
-        </section>
-        <section aria-label="Product specifications" className="mb-6">
-          <div className="flex items-center justify-between gap-2">
-            <SectionTitle level={3} size="sm">
-              Specifications
-            </SectionTitle>
-            {canWrite && product ? (
-              <CatalogIconAction
-                label="Edit specifications"
-                icon={Edit02Icon}
-                onClick={() => setEditor("product")}
-              />
-            ) : null}
-          </div>
-          {product?.attributes.length ? (
-            <dl className="grid grid-cols-2 gap-x-6">
-              {product.attributes.map((attribute) => (
-                <DetailField
-                  key={attribute.name}
-                  label={attribute.name}
-                  value={attribute.value}
-                />
-              ))}
-            </dl>
-          ) : (
-            <p className="mt-2 text-muted-foreground">
-              No specifications recorded.
-            </p>
-          )}
-          {product?.notes ? (
-            <p
-              className="mt-3 whitespace-pre-wrap text-muted-foreground"
-              dir="auto"
-            >
-              {product.notes}
-            </p>
-          ) : null}
-        </section>
-        <section aria-label="Stock and IMEI or serial numbers" className="mb-6">
-          <SectionTitle level={3} size="sm">
-            Stock & IMEI or serial numbers
-          </SectionTitle>
-          <dl className="grid grid-cols-2 gap-x-6">
-            <DetailField label="Item code" value={variant.sku} />
-            <DetailField label="Barcode" value={variant.barcode || "Not set"} />
-            <DetailField
-              label="Tracking"
-              value={staffLabel(variant.tracking_mode)}
-            />
-            <DetailField
-              label="IMEI or serial number"
-              value={
-                variant.required_identifier_kind
-                  ? staffLabel(variant.required_identifier_kind)
-                  : "Not required"
-              }
-            />
-            {variant.tracking_mode === "quantity" ? (
-              <DetailField
-                label="Unit"
-                value={variant.base_unit_name || "Not configured"}
-              />
-            ) : null}
-          </dl>
-          {variant.tracking_mode === "quantity" ? (
-            <CatalogVariantStock variantId={variant.id} enabled={open} />
-          ) : null}
-          {variant.tracking_mode === "serialized" ? (
-            <a
-              href="/devices"
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-            >
-              View devices
-            </a>
-          ) : null}
-        </section>
-        {canViewSuppliers ? (
-          <section aria-label="Suppliers from purchases">
-            <SectionTitle level={3} size="sm">
-              Suppliers
-            </SectionTitle>
-            {suppliers.isPending ? (
-              <p role="status" className="mt-2 text-muted-foreground">
-                Loading suppliers…
-              </p>
-            ) : null}
-            {suppliers.isError ? (
-              <div className="flex items-center gap-2">
-                <p role="alert">Could not load suppliers.</p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void suppliers.refetch()}
-                >
-                  Try again
-                </Button>
-              </div>
-            ) : null}
-            {suppliers.isSuccess && !suppliers.data.length ? (
-              <p className="mt-2 text-muted-foreground">
-                No supplier purchases for this item code yet.
-              </p>
-            ) : null}
-            {suppliers.isSuccess ? (
-              <ul className="mt-3 flex flex-col gap-3">
-                {suppliers.data.map((supplier) => (
-                  <li key={supplier.supplier_id}>
-                    <a
-                      href={`/parties/${supplier.supplier_id}`}
-                      className="font-medium underline underline-offset-4"
-                    >
-                      <bdi>{supplier.supplier_name}</bdi>
-                    </a>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {supplier.receipt_count}{" "}
-                      {supplier.receipt_count === 1 ? "purchase" : "purchases"}{" "}
-                      · Last received{" "}
-                      {formatQatarPostedOn(supplier.last_received_at)}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </section>
-        ) : null}
-      </div>
-      {hasFooter ? (
-        <div className="flex shrink-0 gap-2 border-t p-4 safe-area-footer">
-          {canWrite || canReceiveStock ? (
-            <>
-              {canWrite ? (
-                <Button className="flex-1" onClick={() => setEditor("variant")}>
-                  Edit item
-                </Button>
-              ) : null}
-              {canReceiveStock ? (
-                <a
-                  href="/purchases?create=true"
-                  className={cn(
-                    buttonVariants({
-                      variant: "outline",
-                      className: "flex-1",
-                    })
-                  )}
-                >
-                  Receive stock
-                </a>
-              ) : null}
-            </>
-          ) : (
-            <a
-              href="/devices"
-              className={cn(
-                buttonVariants({
-                  variant: "outline",
-                  className: "flex-1",
-                })
-              )}
-            >
-              Browse devices
-            </a>
-          )}
-        </div>
+      </TabsContent>
+      {canViewSuppliers ? (
+        <TabsContent value="suppliers" className="mt-2">
+          <ItemSuppliers variantId={variant.id} enabled={open} />
+        </TabsContent>
       ) : null}
+    </Tabs>
+  )
+
+  return (
+    <>
+      {fullPage ? (
+        <RecordProfileColumns details={details}>{tabs}</RecordProfileColumns>
+      ) : (
+        tabs
+      )}
+      {/* Editors open over the profile, so closing one comes back here. */}
       {canWrite && editor === "product" && product ? (
         <ProductEditSheet
           key={product.id}
@@ -515,7 +683,7 @@ export function CatalogVariantDetails({
             label: category.name,
           }))}
           onOpenChange={(next) => {
-            if (!next) setEditor(null)
+            if (!next) onEditorChange(null)
           }}
           onUpdated={async () => {
             await client.invalidateQueries({ queryKey: keys.products })
@@ -526,7 +694,7 @@ export function CatalogVariantDetails({
         <VariantEditSheet
           key={variant.id}
           variant={variant}
-          onClose={() => setEditor(null)}
+          onClose={() => onEditorChange(null)}
         />
       ) : null}
       {canWrite && editor === "images" ? (
@@ -534,7 +702,7 @@ export function CatalogVariantDetails({
           motion="layered"
           open
           onOpenChange={(next) => {
-            if (!next) setEditor(null)
+            if (!next) onEditorChange(null)
           }}
           title="Product photos"
           size="lg"
@@ -553,33 +721,467 @@ export function CatalogVariantDetails({
         </FormSheet>
       ) : null}
     </>
+  )
+}
+
+/** Saves one changed item field with the rest of the item as it is. */
+function useItemFieldSave(variant: Variant) {
+  const client = useQueryClient()
+  return async (patch: Partial<ReturnType<typeof variantWrite>>) => {
+    await updateVariant(variant.id, { ...variantWrite(variant), ...patch })
+    await client.invalidateQueries({ queryKey: keys.variants })
+  }
+}
+
+/** Matches the backend barcode rule: 1–80 characters, no control characters. */
+function barcodeProblem(value: string): string | undefined {
+  if (value.length > 80) return "A barcode can have at most 80 characters."
+  // oxlint-disable-next-line no-control-regex -- control characters are exactly what the rule rejects
+  if (/[\u0000-\u001f\u007f]/.test(value))
+    return "This barcode has characters a scanner can’t send. Scan it again."
+  return undefined
+}
+
+function ItemDetails({
+  variant,
+  product,
+  canWrite,
+}: {
+  variant: Variant
+  product: Product | undefined
+  canWrite: boolean
+}) {
+  const save = useItemFieldSave(variant)
+  const brand = brandOf(product)
+  return (
+    <RecordSections>
+      <RecordSection title="Item">
+        <CatalogInlineField
+          icon={TextIcon}
+          label="Name"
+          value={variant.name}
+          addLabel="Add name"
+          maxLength={200}
+          canEdit={canWrite}
+          validate={(value) =>
+            value.trim() ? undefined : "Enter the item name."
+          }
+          onSave={(value) => save({ name: value.trim() })}
+        />
+        <RecordRow icon={Package01Icon} label="Product">
+          {product ? (
+            <bdi>{[brand, product.name].filter(Boolean).join(" · ")}</bdi>
+          ) : (
+            <NotAdded />
+          )}
+        </RecordRow>
+        <RecordRow icon={Folder01Icon} label="Category">
+          {product?.category_name || <NotAdded>Not set</NotAdded>}
+        </RecordRow>
+        {variant.trim_name ? (
+          <RecordRow icon={Award01Icon} label="Edition">
+            {variant.trim_name}
+          </RecordRow>
+        ) : null}
+        <RecordRow icon={Money03Icon} label="Selling price">
+          {variant.base_selling_price ? (
+            <MoneyText value={variant.base_selling_price} />
+          ) : (
+            <NotAdded>Manual at sale</NotAdded>
+          )}
+        </RecordRow>
+        <RecordRow icon={Tag01Icon} label="Condition">
+          {staffLabel(variant.condition_default)}
+        </RecordRow>
+        <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+          <StatusDot tone={variant.is_active ? "success" : "muted"}>
+            {variant.is_active ? "Active" : "Archived"}
+          </StatusDot>
+        </RecordRow>
+      </RecordSection>
+      <RecordSection title="Codes and tracking">
+        <CatalogInlineField
+          icon={BarCode02Icon}
+          label="Item code"
+          value={variant.sku}
+          addLabel="Add item code"
+          maxLength={200}
+          ltr
+          canEdit={canWrite}
+          validate={(value) =>
+            value.trim() ? undefined : "Enter an item code."
+          }
+          onSave={(value) => save({ sku: value.trim() })}
+        />
+        <CatalogInlineField
+          icon={BarCode01Icon}
+          label="Barcode"
+          value={variant.barcode ?? ""}
+          addLabel="Add barcode"
+          maxLength={80}
+          ltr
+          canEdit={canWrite}
+          validate={(value) => barcodeProblem(value.trim())}
+          onSave={(value) => save({ barcode: value.trim() || null })}
+        />
+        <RecordRow icon={DeliveryBox01Icon} label="Tracking">
+          {staffLabel(variant.tracking_mode)}
+        </RecordRow>
+        <RecordRow icon={FingerPrintIcon} label="IMEI or serial">
+          {variant.required_identifier_kind ? (
+            staffLabel(variant.required_identifier_kind)
+          ) : (
+            <NotAdded>Not required</NotAdded>
+          )}
+        </RecordRow>
+        {variant.tracking_mode === "quantity" ? (
+          <RecordRow icon={RulerIcon} label="Unit">
+            {variant.base_unit_name || <NotAdded>Not configured</NotAdded>}
+          </RecordRow>
+        ) : null}
+      </RecordSection>
+      <RecordSection title="Specifications">
+        {product?.attributes.length ? (
+          product.attributes.map((attribute) => (
+            <RecordRow
+              key={attribute.name}
+              icon={InformationCircleIcon}
+              label={attribute.name}
+            >
+              {attribute.value}
+            </RecordRow>
+          ))
+        ) : (
+          <RecordRow icon={InformationCircleIcon} label="Details">
+            <NotAdded>No specifications recorded.</NotAdded>
+          </RecordRow>
+        )}
+        {product?.notes ? (
+          <RecordRow icon={Note01Icon} label="Notes">
+            {product.notes}
+          </RecordRow>
+        ) : null}
+      </RecordSection>
+    </RecordSections>
+  )
+}
+
+function ItemPhotos({
+  variant,
+  product,
+  images,
+  visibleImages,
+  canWrite,
+  onManage,
+}: {
+  variant: Variant
+  product: Product | undefined
+  images: { isPending: boolean; isError: boolean; refetch: () => unknown }
+  visibleImages: readonly VariantImage[]
+  canWrite: boolean
+  onManage: () => void
+}) {
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(null)
+  const selectedImage =
+    visibleImages.find((image) => image.id === selectedImageId) ??
+    visibleImages[0]
+  const brand = brandOf(product) || "Brand not set"
+  const manage = canWrite ? (
+    <Button type="button" variant="outline" size="sm" onClick={onManage}>
+      {selectedImage ? "Manage photos" : "Add photo"}
+    </Button>
   ) : null
-  return isMobile ? (
-    <Drawer
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) handleClose()
-      }}
-      showSwipeHandle
-    >
-      <DrawerContent size="tall" fill className="min-h-0">
-        {content}
-      </DrawerContent>
-    </Drawer>
-  ) : (
-    <Sheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) handleClose()
-      }}
-    >
-      <SheetContent
-        variant="catalog-profile"
-        size="profile"
-        side={direction === "rtl" ? "left" : "right"}
-      >
-        {content}
-      </SheetContent>
-    </Sheet>
+
+  if (images.isPending)
+    return (
+      <p role="status" className="py-6 text-sm text-foreground/70">
+        Loading product photo…
+      </p>
+    )
+  if (images.isError)
+    return (
+      <div className="flex items-center gap-2 py-6 text-sm">
+        <p role="alert">Photo unavailable.</p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => void images.refetch()}
+        >
+          Retry photo
+        </Button>
+      </div>
+    )
+  if (!selectedImage)
+    return (
+      <div className="flex items-center justify-between gap-3 py-4 text-sm">
+        <p className="text-foreground/70">No product photo yet</p>
+        {manage}
+      </div>
+    )
+  return (
+    <figure className="flex flex-col gap-3 py-2">
+      <img
+        src={variantImageUrl(variant.id, selectedImage.id)}
+        alt={`${brand} ${product?.name ?? "product"} — ${variant.name}`}
+        className="aspect-square max-h-64 w-full object-contain"
+      />
+      <figcaption className="text-center text-xs text-foreground/70">
+        Model reference · color may differ
+      </figcaption>
+      {visibleImages.length > 1 ? (
+        <div className="flex justify-center gap-2">
+          {visibleImages.map((image, index) => (
+            <Button
+              key={image.id}
+              type="button"
+              size="icon"
+              variant={image.id === selectedImage.id ? "outline" : "ghost"}
+              aria-label={`Show photo ${index + 1}`}
+              aria-pressed={image.id === selectedImage.id}
+              onClick={() => setSelectedImageId(image.id)}
+            >
+              <img
+                src={variantImageUrl(variant.id, image.id)}
+                alt=""
+                className="size-8 object-contain"
+              />
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {manage ? <div className="flex justify-center">{manage}</div> : null}
+    </figure>
+  )
+}
+
+function ItemSuppliers({
+  variantId,
+  enabled,
+}: {
+  variantId: string
+  enabled: boolean
+}) {
+  const suppliers = useQuery({
+    queryKey: keys.variantSuppliers(variantId),
+    queryFn: () => fetchVariantSuppliers(variantId),
+    enabled,
+  })
+  if (suppliers.isPending)
+    return (
+      <p role="status" className="py-2 text-sm text-foreground/70">
+        Loading suppliers…
+      </p>
+    )
+  if (suppliers.isError)
+    return (
+      <div className="flex items-center gap-2 py-2 text-sm">
+        <p role="alert">Could not load suppliers.</p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => void suppliers.refetch()}
+        >
+          Try again
+        </Button>
+      </div>
+    )
+  if (!suppliers.data.length)
+    return (
+      <p className="py-2 text-sm text-foreground/70">
+        No supplier purchases for this item code yet.
+      </p>
+    )
+  return (
+    <RecordSection title="Bought from">
+      {suppliers.data.map((supplier) => (
+        <RecordRow
+          key={supplier.supplier_id}
+          icon={Store01Icon}
+          label={`${supplier.receipt_count} ${
+            supplier.receipt_count === 1 ? "purchase" : "purchases"
+          }`}
+        >
+          <span className="flex min-w-0 flex-col">
+            <a
+              href={`/suppliers?supplier=${encodeURIComponent(supplier.supplier_id)}`}
+              className="underline underline-offset-4"
+            >
+              <bdi>{supplier.supplier_name}</bdi>
+            </a>
+            <span className="text-xs text-foreground/70">
+              Last received {formatQatarPostedOn(supplier.last_received_at)}
+            </span>
+          </span>
+        </RecordRow>
+      ))}
+    </RecordSection>
+  )
+}
+
+/**
+ * An item detail that turns into its field with one click, as on the
+ * customer profile: Save (or Enter) keeps it, Cancel (or Escape) puts the
+ * value back. Without edit rights it is plain text.
+ */
+export function CatalogInlineField({
+  icon,
+  label,
+  value,
+  addLabel,
+  maxLength,
+  ltr = false,
+  canEdit,
+  validate,
+  onSave,
+}: {
+  icon: IconSvgElement
+  label: string
+  value: string
+  addLabel: string
+  maxLength?: number
+  /** Codes read left to right whatever the page direction. */
+  ltr?: boolean
+  canEdit: boolean
+  validate?: (value: string) => string | undefined
+  onSave: (value: string) => Promise<unknown>
+}) {
+  const labelId = useId()
+  const errorId = useId()
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(value)
+  const [problem, setProblem] = useState<string | null>(null)
+  const save = useMutation({
+    mutationFn: (next: string) => onSave(next),
+    onSuccess: () => {
+      setEditing(false)
+      toast.success(`${label} saved.`)
+    },
+  })
+
+  function start() {
+    setDraft(value)
+    setProblem(null)
+    save.reset()
+    setEditing(true)
+  }
+
+  function cancel() {
+    setEditing(false)
+    setProblem(null)
+    save.reset()
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (save.isPending) return
+    if (draft.trim() === value.trim()) {
+      cancel()
+      return
+    }
+    const issue = validate?.(draft)
+    if (issue) {
+      setProblem(issue)
+      return
+    }
+    setProblem(null)
+    save.mutate(draft)
+  }
+
+  // Escape leaves the field without closing the sheet around it.
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== "Escape") return
+    event.preventDefault()
+    event.stopPropagation()
+    cancel()
+  }
+
+  const failure = problem ?? (save.error ? errorMessage(save.error) : null)
+  const blank = !value.trim()
+
+  if (editing)
+    return (
+      <div className="grid min-h-11 grid-cols-1 gap-1 py-1 @sm:grid-cols-[minmax(0,7rem)_minmax(0,1fr)] @sm:gap-3">
+        <dt
+          id={labelId}
+          className="flex min-w-0 items-center gap-2 text-foreground/70 @sm:h-9"
+        >
+          <HugeiconsIcon icon={icon} aria-hidden="true" className="shrink-0" />
+          <span className="truncate">{label}</span>
+        </dt>
+        <dd className="min-w-0">
+          <form className="flex min-w-0 items-start gap-1" onSubmit={submit}>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <Input
+                aria-labelledby={labelId}
+                aria-invalid={failure ? true : undefined}
+                aria-describedby={failure ? errorId : undefined}
+                disabled={save.isPending}
+                autoFocus
+                onKeyDown={onKeyDown}
+                dir={ltr ? "ltr" : "auto"}
+                spellCheck={ltr ? false : undefined}
+                value={draft}
+                maxLength={maxLength}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+              {failure ? <FieldError id={errorId}>{failure}</FieldError> : null}
+            </div>
+            <Button
+              type="submit"
+              variant="ghost"
+              size="icon"
+              aria-label={
+                save.isPending ? "Saving" : `Save ${label.toLowerCase()}`
+              }
+              disabled={save.isPending}
+            >
+              {save.isPending ? (
+                <Spinner aria-hidden="true" />
+              ) : (
+                <HugeiconsIcon icon={Tick02Icon} aria-hidden="true" />
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Cancel"
+              disabled={save.isPending}
+              onClick={cancel}
+            >
+              <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
+            </Button>
+          </form>
+        </dd>
+      </div>
+    )
+
+  const shown = blank ? null : ltr ? <bdi dir="ltr">{value}</bdi> : value
+  return (
+    <RecordRow icon={icon} label={label}>
+      {canEdit ? (
+        <Button
+          type="button"
+          variant="inline-edit-start"
+          size="inline-edit-start"
+          aria-label={blank ? addLabel : `Edit ${label.toLowerCase()}`}
+          onClick={start}
+        >
+          <span className={blank ? "min-w-0 text-muted-foreground" : "min-w-0"}>
+            {shown ?? addLabel}
+          </span>
+          <HugeiconsIcon
+            icon={PencilEdit02Icon}
+            aria-hidden="true"
+            data-icon="inline-end"
+            className="text-muted-foreground"
+          />
+        </Button>
+      ) : (
+        (shown ?? <NotAdded />)
+      )}
+    </RecordRow>
   )
 }

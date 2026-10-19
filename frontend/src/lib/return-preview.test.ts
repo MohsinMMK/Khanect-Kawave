@@ -56,9 +56,8 @@ const original: DocumentView = {
 }
 
 describe("return preview", () => {
-  it.each(["abc", "1.00001", "-1", "0", " ", "1e2"])(
-    "fails closed for invalid quantity %s",
-    (quantity) => {
+  it("fails closed for every invalid quantity", () => {
+    for (const quantity of ["abc", "1.00001", "-1", "0", " ", "1e2"]) {
       const document = {
         ...original,
         lines: [
@@ -66,20 +65,23 @@ describe("return preview", () => {
         ],
       }
       expect(
-        selectedSaleReturnGross(document, [], { v: quantity }, [], {})
+        selectedSaleReturnGross(document, [], { v: quantity }, [], {}),
+        `sale ${quantity}`
       ).toBeNull()
       expect(
-        selectedPurchaseReturnTotal(document, [], { v: quantity })
+        selectedPurchaseReturnTotal(document, [], { v: quantity }),
+        `purchase ${quantity}`
       ).toBeNull()
       const service = {
         ...original,
         lines: [line("service", "10.00", { service_id: "s" })],
       }
       expect(
-        selectedSaleReturnGross(service, [], {}, ["s"], { s: quantity })
+        selectedSaleReturnGross(service, [], {}, ["s"], { s: quantity }),
+        `service ${quantity}`
       ).toBeNull()
     }
-  )
+  })
 
   it("does not invent missing purchase costs", () => {
     const accessory = {
@@ -137,7 +139,7 @@ describe("return preview", () => {
     )
   })
 
-  it("allocates packed sale gross from remaining quantity and amount", () => {
+  it("allocates packed sale gross and purchase value from remaining quantity and amount", () => {
     const packedSale = {
       ...original,
       id: "packed-sale",
@@ -175,9 +177,7 @@ describe("return preview", () => {
         firstReturn,
       ])
     ).toBe("133.34")
-  })
 
-  it("allocates packed purchase value from remaining quantity and amount", () => {
     const packedPurchase = {
       ...original,
       id: "purchase",

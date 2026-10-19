@@ -468,16 +468,35 @@ function isPlainClick(event: MouseEvent<HTMLElement>): boolean {
   )
 }
 
+/** A customer's full page (`/customers/<id>`). */
+const CUSTOMER_PAGE_PATH = /^\/customers\/([^/]+)$/
+
 /**
- * A customer or supplier profile (/parties/<id>) belongs to the list it was
- * opened from: Suppliers when `from=supplier`, otherwise Customers.
+ * A pinned or recent entry is the current page when its path matches and
+ * every search value it names is in the address, so a customer's entry
+ * (`/customers?customer=<id>`) lights up only while that customer is open,
+ * in the sheet or on their full page.
  */
-function navPathname(location: {
-  pathname: string
-  search: Record<string, unknown>
-}): string {
-  if (!location.pathname.startsWith("/parties/")) return location.pathname
-  return location.search.from === "supplier" ? "/suppliers/" : "/customers/"
+function navEntryIsCurrent(
+  href: string,
+  location: { pathname: string; search: Record<string, unknown> }
+): boolean {
+  const customerPage = CUSTOMER_PAGE_PATH.exec(location.pathname)
+  const pathname = customerPage ? "/customers" : location.pathname
+  const search = customerPage
+    ? { customer: decodeURIComponent(customerPage[1]) }
+    : location.search
+  const [path, query = ""] = href.split("?")
+  if (path !== pathname) return false
+  for (const [key, value] of new URLSearchParams(query)) {
+    const current = search[key]
+    const text =
+      typeof current === "string" || typeof current === "number"
+        ? String(current)
+        : ""
+    if (text !== value) return false
+  }
+  return true
 }
 
 function pathIsActive(pathname: string, to: AppPath): boolean {
@@ -799,17 +818,17 @@ function AccountMenu({
 /** A pinned or recent record; opens through the router on a plain click. */
 function NavMemoryRow({
   entry,
-  pathname,
   action,
 }: {
   entry: NavMemoryEntry
-  pathname: string
   action: ReactNode
 }) {
   const t = useT()
   const navigate = useNavigate()
   const { setOpenMobile } = useSidebar()
-  const active = entry.href.split("?")[0] === pathname
+  const active = useRouterState({
+    select: (state) => navEntryIsCurrent(entry.href, state.location),
+  })
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
@@ -820,6 +839,8 @@ function NavMemoryRow({
           setOpenMobile(false)
           if (!isPlainClick(event)) return
           event.preventDefault()
+          // Already open (a customer's full page included): stay put.
+          if (active) return
           void navigate({ href: entry.href })
         }}
       >
@@ -894,10 +915,6 @@ function AppSidebar({
   const memory = useNavMemory()
   const [guideOpen, setGuideOpen] = useState(false)
   const pathname = useRouterState({
-    select: (state) => navPathname(state.location),
-  })
-  // Pinned and recent records match the real address, not the panel alias.
-  const locationPathname = useRouterState({
     select: (state) => state.location.pathname,
   })
   const draftsActive = useRouterState({
@@ -1070,7 +1087,7 @@ function AppSidebar({
             }
           : shownPanel.id === "finance" && can(user, "customer_payment_record")
             ? {
-                label: t("shell.recordPayment"),
+                label: t("shell.takePayment"),
                 onSelect: () => {
                   closeMobile()
                   void navigate({
@@ -1189,7 +1206,7 @@ function AppSidebar({
       >
         <div className="flex size-full min-h-0 overflow-hidden">
           <div className="flex w-(--sidebar-width-icon) shrink-0 flex-col items-center gap-2 border-e border-sidebar-border py-2 group-data-[collapsible=icon]:border-e-0">
-            <SidebarTrigger className="size-10 max-md:size-11" />
+            <SidebarTrigger className="size-11" />
             <nav
               aria-label={t("shell.sections")}
               className="flex min-h-0 flex-1 flex-col justify-between gap-2"
@@ -1219,9 +1236,9 @@ function AppSidebar({
             className="flex min-w-0 flex-1 flex-col group-data-[collapsible=icon]:hidden"
           >
             {/* The title row lines up with the rail's toggle and each row
-                below with a rail icon: 40px rows on a 44px step. */}
+                below with a rail icon: 44px rows on a 48px step. */}
             <SidebarHeader size="compact">
-              <div className="mb-1 flex h-10 min-w-0 items-center gap-2 ps-3 max-md:h-11">
+              <div className="mb-1 flex h-11 min-w-0 items-center gap-2 ps-3">
                 <p
                   id="sidebar-panel-title"
                   className="min-w-0 flex-1 truncate font-heading text-base font-medium"
@@ -1273,7 +1290,7 @@ function AppSidebar({
                         <SidebarMenu>
                           {group.sections.map((section) => {
                             const href = `/settings/${section.value}`
-                            const active = locationPathname === href
+                            const active = pathname === href
                             return (
                               <SidebarMenuItem key={section.value}>
                                 <SidebarMenuButton
@@ -1392,7 +1409,6 @@ function AppSidebar({
                                   <NavMemoryRow
                                     key={entry.href}
                                     entry={entry}
-                                    pathname={locationPathname}
                                     action={
                                       <SidebarMenuAction
                                         showOnHover
@@ -1412,7 +1428,7 @@ function AppSidebar({
                                 ))}
                               </SidebarMenu>
                             ) : (
-                              <p className="flex min-h-10 items-center px-3 text-xs text-sidebar-foreground/70 max-md:min-h-11">
+                              <p className="flex min-h-11 items-center px-3 text-xs text-sidebar-foreground/70">
                                 {t("shell.pinnedEmpty")}
                               </p>
                             )}
@@ -1429,13 +1445,12 @@ function AppSidebar({
                                 <NavMemoryRow
                                   key={entry.href}
                                   entry={entry}
-                                  pathname={locationPathname}
                                   action={null}
                                 />
                               ))}
                             </SidebarMenu>
                           ) : (
-                            <p className="flex min-h-10 items-center px-3 text-xs text-sidebar-foreground/70 max-md:min-h-11">
+                            <p className="flex min-h-11 items-center px-3 text-xs text-sidebar-foreground/70">
                               {t("shell.recentEmpty")}
                             </p>
                           )}
@@ -1960,8 +1975,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     pathname.startsWith("/documents/") ||
     pathname.startsWith("/devices/") ||
     pathname === "/customers" ||
+    pathname.startsWith("/customers/") ||
     pathname === "/suppliers" ||
-    pathname.startsWith("/parties/") ||
     pathname === "/catalog" ||
     pathname === "/devices" ||
     pathname === "/warranties" ||

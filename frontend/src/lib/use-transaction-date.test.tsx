@@ -70,7 +70,7 @@ describe("business-scoped date admission controls", () => {
     await act(async () => view.result.current.refresh())
     expect(view.result.current.prepare()).toEqual({})
   })
-  it("retains submitted historical envelope and does not block authoritative replay behind a new cursor", async () => {
+  it("retains a submitted historical envelope, does not block authoritative replay behind a new cursor and blocks a new today draft until its reason is cleared", async () => {
     const view = setup()
     await earlier(view)
     const expected = {
@@ -94,6 +94,21 @@ describe("business-scoped date admission controls", () => {
       view.result.current.setDraft({ date: "2026-06-16", reason: "Edited" })
     )
     expect(view.result.current.canPost).toBe(false)
+
+    // A newly selected today draft blocks until its earlier reason is cleared.
+    act(() =>
+      view.result.current.setDraft({
+        date: ready.today,
+        reason: "  Late record  ",
+      })
+    )
+    expect(view.result.current.canPost).toBe(false)
+    expect(view.result.current.state.reasonError).toMatch(/Clear the reason/)
+    act(() => view.result.current.setDraft({ date: ready.today, reason: "" }))
+    expect(view.result.current.canPost).toBe(true)
+    expect(view.result.current.prepare()).toEqual({
+      transaction_date: ready.today,
+    })
   })
   it("honors server enablement independently of role eligibility", async () => {
     const view = setup()
@@ -181,36 +196,5 @@ describe("business-scoped date admission controls", () => {
     expect(view.result.current.rules?.historicalUnsupportedReason).toBe(
       "Past-dated entries are not turned on for this shop."
     )
-  })
-})
-
-it("keeps an already-dispatched date/reason envelope unchanged while blocking a newly selected today draft", async () => {
-  const view = setup()
-  await earlier(view)
-  const submitted = {
-    transaction_date: "2026-06-15",
-    backdate_reason: "  Late record  ",
-  }
-  act(() => {
-    expect(view.result.current.prepare()).toEqual(submitted)
-  })
-  vi.mocked(fetchTransactionDateReadiness).mockResolvedValue({
-    ...ready,
-    earliest_transaction_date: "2026-07-01",
-  })
-  await act(async () => view.result.current.refresh())
-  expect(view.result.current.prepare()).toEqual(submitted)
-  act(() =>
-    view.result.current.setDraft({
-      date: ready.today,
-      reason: "  Late record  ",
-    })
-  )
-  expect(view.result.current.canPost).toBe(false)
-  expect(view.result.current.state.reasonError).toMatch(/Clear the reason/)
-  act(() => view.result.current.setDraft({ date: ready.today, reason: "" }))
-  expect(view.result.current.canPost).toBe(true)
-  expect(view.result.current.prepare()).toEqual({
-    transaction_date: ready.today,
   })
 })

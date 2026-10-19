@@ -8,7 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast } from "sonner"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
@@ -138,23 +138,29 @@ async function redirectTo(
   }
 }
 
-afterEach(() => {
+function resetCase() {
   signedIn.user = undefined
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   window.history.replaceState(null, "", "/")
-})
+}
+
+/** Clears one rendered case so the next case in the same test starts fresh. */
+function resetRenderedCase() {
+  cleanup()
+  resetCase()
+}
+
+afterEach(resetCase)
 
 describe("a new shop waits for approval", () => {
-  it("is waiting only when the server says so", () => {
+  it("waits only when the server says so, keeps Home and the workspace closed, and finishes setup first without a loop", async () => {
     expect(waitingForAccess(owner(true))).toBe(true)
     expect(waitingForAccess(owner(false))).toBe(false)
     // Older servers omit the flag; those shops are open.
     expect(waitingForAccess(owner(undefined))).toBe(false)
     expect(waitingForAccess(null)).toBe(false)
-  })
 
-  it("keeps Home and the workspace closed after setup", async () => {
     expect(await redirectTo(IndexRoute.options.beforeLoad, owner(true))).toBe(
       "/access"
     )
@@ -164,9 +170,7 @@ describe("a new shop waits for approval", () => {
     expect(await redirectTo(AppRoute.options.beforeLoad, owner(false))).toBe(
       null
     )
-  })
 
-  it("finishes shop setup first and opens the waiting page without a loop", async () => {
     expect(
       await redirectTo(IndexRoute.options.beforeLoad, owner(true, false))
     ).toBe("/onboarding")
@@ -186,20 +190,9 @@ describe("a new shop waits for approval", () => {
 })
 
 describe("access code", () => {
-  it("checks the format before sending anything", async () => {
+  it("checks the format before sending anything, then says a wrong code is wrong and clears it", async () => {
     readCurrentSession.mockResolvedValue(owner(true))
-    const calls = mockFetch()
-    renderAt("/access", () => <AccessCodeForm />)
-    const user = userEvent.setup()
-    await user.type(await screen.findByLabelText("Access code"), "12a")
-    await user.click(screen.getByRole("button", { name: "Open my shop" }))
-    expect(screen.getByText("Enter the 6-digit access code.")).toBeVisible()
-    expect(calls).toHaveLength(0)
-  })
-
-  it("says a wrong code is wrong and clears it", async () => {
-    readCurrentSession.mockResolvedValue(owner(true))
-    mockFetch(
+    const calls = mockFetch(
       json(
         {
           error: {
@@ -213,6 +206,12 @@ describe("access code", () => {
     renderAt("/access", () => <AccessCodeForm />)
     const user = userEvent.setup()
     const input = await screen.findByLabelText("Access code")
+    await user.type(input, "12a")
+    await user.click(screen.getByRole("button", { name: "Open my shop" }))
+    expect(screen.getByText("Enter the 6-digit access code.")).toBeVisible()
+    expect(calls).toHaveLength(0)
+
+    await user.clear(input)
     await user.type(input, "123 456")
     await user.click(screen.getByRole("button", { name: "Open my shop" }))
     expect(
@@ -221,7 +220,7 @@ describe("access code", () => {
     expect(input).toHaveValue("")
   })
 
-  it("sends the digits and opens Home on the right code", async () => {
+  it("sends the digits and opens Home on the right code, or on its own once the shop is approved", async () => {
     readCurrentSession.mockResolvedValue(owner(true))
     const calls = mockFetch(json({ access_pending: false }))
     const router = renderAt("/access", () => <AccessCodeForm />)
@@ -232,6 +231,15 @@ describe("access code", () => {
     expect(calls[0]?.url).toContain("/api/business/access")
     expect(calls[0]?.body).toEqual({ code: "123456" })
     expect(refreshSession).toHaveBeenCalled()
+
+    resetRenderedCase()
+    signedIn.user = owner(true)
+    readCurrentSession.mockResolvedValue(owner(false))
+    mockFetch()
+    const approvedRouter = renderAt("/access", () => <AccessCodeForm />)
+    await waitFor(() =>
+      expect(approvedRouter.state.location.pathname).toBe("/")
+    )
   })
 
   it("shows one approval toast when the code and the recheck both open the shop", async () => {
@@ -250,14 +258,6 @@ describe("access code", () => {
     expect(new Set(ids)).toEqual(new Set(["shop-access-approved"]))
   })
 
-  it("opens Home on its own once the shop is approved", async () => {
-    signedIn.user = owner(true)
-    readCurrentSession.mockResolvedValue(owner(false))
-    mockFetch()
-    const router = renderAt("/access", () => <AccessCodeForm />)
-    await waitFor(() => expect(router.state.location.pathname).toBe("/"))
-  })
-
   it("goes to sign-in when the session ends while waiting", async () => {
     readCurrentSession.mockResolvedValue(null)
     mockFetch()
@@ -266,35 +266,33 @@ describe("access code", () => {
     expect(toast.success).not.toHaveBeenCalled()
   })
 
-  it("does not call another open shop an approval", async () => {
-    signedIn.user = owner(true)
+  it("does not call a shop approval when another shop is open or the shop was open from the start", async () => {
     const other = owner(false)
     other.current_business = {
       business_id: "b2",
       display_name: "Second Shop",
       access_pending: false,
     }
-    readCurrentSession.mockResolvedValue(other)
-    mockFetch()
-    renderAt("/access", () => <AccessCodeForm />)
-    await screen.findByLabelText("Access code")
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(toast.success).not.toHaveBeenCalled()
-  })
-  it("does not call a shop approval when it was open from the start", async () => {
-    // The form can mount on the new shop while a switch is finishing.
-    signedIn.user = owner(false)
-    readCurrentSession.mockResolvedValue(owner(false))
-    mockFetch()
-    renderAt("/access", () => <AccessCodeForm />)
-    await screen.findByLabelText("Access code")
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(toast.success).not.toHaveBeenCalled()
+    // The form can also mount on the new shop while a switch is finishing.
+    const cases = [
+      { signedInAs: owner(true), session: other },
+      { signedInAs: owner(false), session: owner(false) },
+    ]
+    for (const { signedInAs, session } of cases) {
+      signedIn.user = signedInAs
+      readCurrentSession.mockResolvedValue(session)
+      mockFetch()
+      renderAt("/access", () => <AccessCodeForm />)
+      await screen.findByLabelText("Access code")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(toast.success).not.toHaveBeenCalled()
+      resetRenderedCase()
+    }
   })
 })
 
 describe("other shops while waiting", () => {
-  it("lists only the person's other open shops and opens one", async () => {
+  it("lists only the person's other open shops and opens one, and shows nothing when there is none", async () => {
     signedIn.user = owner(true)
     mockFetch(
       json({
@@ -327,9 +325,8 @@ describe("other shops while waiting", () => {
     await userEvent.setup().click(open)
     expect(switchBusiness).toHaveBeenCalledWith("b2")
     await waitFor(() => expect(router.state.location.pathname).toBe("/"))
-  })
 
-  it("shows nothing when there is no other open shop", async () => {
+    resetRenderedCase()
     signedIn.user = owner(true)
     const calls = mockFetch(
       json({
@@ -359,43 +356,38 @@ describe("the Console while waiting", () => {
     return { ...user, identity: { ...user.identity!, console: true } }
   }
 
-  it("links the product owner to the Console", async () => {
+  it("links only the product owner with a password set to the Console", async () => {
     signedIn.user = productOwner()
     const router = renderAt("/access", () => <ConsoleAccessLink />)
     const link = await screen.findByRole("link", { name: "Open Console" })
     await userEvent.setup().click(link)
     await waitFor(() => expect(router.state.location.pathname).toBe("/console"))
-  })
 
-  it("shows nothing for anyone else", async () => {
-    signedIn.user = owner(true)
-    renderAt("/access", () => (
-      <>
-        <p>Waiting page</p>
-        <ConsoleAccessLink />
-      </>
-    ))
-    await screen.findByText("Waiting page")
-    expect(screen.queryByRole("link", { name: "Open Console" })).toBeNull()
-  })
-
-  it("shows nothing before the first password is set", async () => {
-    const user = productOwner()
-    signedIn.user = {
-      ...user,
-      identity: {
-        ...user.identity!,
-        sign_in: { password: false, google: false },
+    const consoleOwner = productOwner()
+    const hiddenFrom: AuthUser[] = [
+      // Anyone else.
+      owner(true),
+      // The product owner before the first password is set.
+      {
+        ...consoleOwner,
+        identity: {
+          ...consoleOwner.identity!,
+          sign_in: { password: false, google: false },
+        },
       },
+    ]
+    for (const person of hiddenFrom) {
+      resetRenderedCase()
+      signedIn.user = person
+      renderAt("/access", () => (
+        <>
+          <p>Waiting page</p>
+          <ConsoleAccessLink />
+        </>
+      ))
+      await screen.findByText("Waiting page")
+      expect(screen.queryByRole("link", { name: "Open Console" })).toBeNull()
     }
-    renderAt("/access", () => (
-      <>
-        <p>Waiting page</p>
-        <ConsoleAccessLink />
-      </>
-    ))
-    await screen.findByText("Waiting page")
-    expect(screen.queryByRole("link", { name: "Open Console" })).toBeNull()
   })
 })
 
@@ -422,7 +414,7 @@ describe("emailed approve link", () => {
     expect(calls[1]?.body).toEqual({ token: "link-token-1" })
   })
 
-  it("says the link is unavailable when it is unknown or already used", async () => {
+  it("says the link is unavailable when it is unknown, already used or has no token", async () => {
     window.history.replaceState(null, "", "/approve-shop#t=used-token")
     mockFetch(
       json(
@@ -437,9 +429,8 @@ describe("emailed approve link", () => {
     )
     renderAt("/approve-shop", () => <ApproveShopForm />)
     expect(await screen.findByText("Link unavailable")).toBeVisible()
-  })
 
-  it("says the link is unavailable without a token", async () => {
+    resetRenderedCase()
     const calls = mockFetch()
     renderAt("/approve-shop", () => <ApproveShopForm />)
     expect(await screen.findByText("Link unavailable")).toBeVisible()

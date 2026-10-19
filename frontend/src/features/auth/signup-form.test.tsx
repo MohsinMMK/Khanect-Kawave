@@ -5,7 +5,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { googleNavigation, type GoogleResultCode } from "@/lib/google-sign-in"
@@ -34,24 +34,7 @@ const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status })
 const PASSWORD = "correct horse battery staple"
 describe("email registration", () => {
-  it("validates and focuses the first invalid field without requesting registration", async () => {
-    const fetch = vi.fn(async () =>
-      json({
-        signup_open: true,
-        registration_enabled: true,
-        email_configured: true,
-      })
-    )
-    vi.stubGlobal("fetch", fetch)
-    renderSignup()
-    await userEvent
-      .setup()
-      .click(await screen.findByRole("button", { name: "Create account" }))
-    expect(screen.getByText("Enter a valid email address.")).toBeInTheDocument()
-    expect(screen.getByLabelText("Email address")).toHaveFocus()
-    expect(fetch).toHaveBeenCalledOnce()
-  })
-  it("asks for 15 characters and for the same password twice", async () => {
+  it("focuses the first invalid field, asks for 15 characters and the same password twice, and sends nothing", async () => {
     const fetch = vi.fn(async (path: string) =>
       String(path).endsWith("/api/auth/signup")
         ? json({ accepted: true }, 202)
@@ -60,10 +43,12 @@ describe("email registration", () => {
     vi.stubGlobal("fetch", fetch)
     renderSignup()
     const user = userEvent.setup()
-    await user.type(
-      await screen.findByLabelText("Email address"),
-      "alex@example.test"
+    await user.click(
+      await screen.findByRole("button", { name: "Create account" })
     )
+    expect(screen.getByText("Enter a valid email address.")).toBeInTheDocument()
+    expect(screen.getByLabelText("Email address")).toHaveFocus()
+    await user.type(screen.getByLabelText("Email address"), "alex@example.test")
     await user.type(screen.getByLabelText("Password"), "too short")
     await user.click(screen.getByRole("button", { name: "Create account" }))
     expect(
@@ -175,7 +160,7 @@ describe("Google business registration", () => {
     return fetch
   }
 
-  it("starts Google signup without asking anything first", async () => {
+  it("starts Google signup without asking first, offers it only when open and shows the result it came back with", async () => {
     const assign = vi
       .spyOn(googleNavigation, "assign")
       .mockImplementation(() => undefined)
@@ -200,9 +185,9 @@ describe("Google business registration", () => {
     expect(
       fetch.mock.calls.some(([path]) => path.endsWith("/api/auth/signup"))
     ).toBe(false)
-  })
 
-  it("offers Google signup even when email signup is closed", async () => {
+    // Google signup is offered only when it is open, even with email closed.
+    cleanup()
     stubSignupApi({ signup_open: false, google_signup_open: true })
     renderSignup()
     expect(
@@ -214,9 +199,9 @@ describe("Google business registration", () => {
       screen.queryByRole("button", { name: "Create account" })
     ).not.toBeInTheDocument()
     expect(screen.queryByText("Registration unavailable")).toBeNull()
-  })
+    cleanup()
 
-  it("has no Google button when Google signup is closed", async () => {
+    // No Google button when Google signup is closed.
     stubSignupApi({ signup_open: true, google_signup_open: false })
     renderSignup()
     expect(
@@ -225,9 +210,9 @@ describe("Google business registration", () => {
     expect(
       screen.queryByRole("button", { name: "Continue with Google" })
     ).not.toBeInTheDocument()
-  })
 
-  it("shows the Google result the signup page came back with", async () => {
+    // The page shows the Google result it came back with.
+    cleanup()
     stubSignupApi({ signup_open: true, google_signup_open: true })
     renderSignup("signup_closed")
     expect(await screen.findByText("Sign-up is closed")).toBeInTheDocument()

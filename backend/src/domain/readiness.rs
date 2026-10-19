@@ -43,24 +43,31 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
               AND (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date BETWEEN starts_on AND ends_on) AS current_open_periods,
           (SELECT COUNT(*) FROM stock_cost_events e
             JOIN documents d ON d.id=e.document_id
-            WHERE d.status='posted' AND d.reversed_by_document_id IS NULL) AS stock_events,
-          (SELECT COUNT(*) FROM documents WHERE status='posted'
-            AND reversed_by_document_id IS NULL
-            AND doc_type IN ('supplier_purchase','customer_purchase')) AS purchases,
-          (SELECT COUNT(*) FROM documents WHERE status='posted'
-            AND reversed_by_document_id IS NULL AND doc_type='sale') AS sales,
+            WHERE d.status='posted' AND d.doc_type<>'reversal'
+              AND NOT EXISTS (SELECT 1 FROM documents r WHERE r.originating_document_id=d.id
+              AND r.doc_type='reversal' AND r.status='posted')) AS stock_events,
+          (SELECT COUNT(*) FROM documents d WHERE d.status='posted'
+            AND d.doc_type IN ('supplier_purchase','customer_purchase')
+            AND NOT EXISTS (SELECT 1 FROM documents r WHERE r.originating_document_id=d.id
+              AND r.doc_type='reversal' AND r.status='posted')) AS purchases,
+          (SELECT COUNT(*) FROM documents d WHERE d.status='posted' AND d.doc_type='sale'
+            AND NOT EXISTS (SELECT 1 FROM documents r WHERE r.originating_document_id=d.id
+              AND r.doc_type='reversal' AND r.status='posted')) AS sales,
           (SELECT COUNT(DISTINCT d.id) FROM documents d
             JOIN allocations a ON a.document_id=d.id
             JOIN subledger_entries target ON target.id=a.target_entry_id
             JOIN documents target_document ON target_document.id=target.document_id
-            WHERE d.status='posted' AND d.reversed_by_document_id IS NULL
-              AND d.doc_type='customer_receipt' AND target.entry_kind='receivable'
+            WHERE d.status='posted' AND d.doc_type='customer_receipt'
+              AND NOT EXISTS (SELECT 1 FROM documents r WHERE r.originating_document_id=d.id
+              AND r.doc_type='reversal' AND r.status='posted') AND target.entry_kind='receivable'
               AND a.amount < ABS(target.amount)
               AND target_document.status='posted'
-              AND target_document.reversed_by_document_id IS NULL) AS partial_receipts,
-          (SELECT COUNT(*) FROM documents WHERE status='posted'
-            AND reversed_by_document_id IS NULL
-            AND doc_type IN ('sale_return','purchase_return')) AS returns,
+              AND NOT EXISTS (SELECT 1 FROM documents tr WHERE tr.originating_document_id=target_document.id
+              AND tr.doc_type='reversal' AND tr.status='posted')) AS partial_receipts,
+          (SELECT COUNT(*) FROM documents d WHERE d.status='posted'
+            AND d.doc_type IN ('sale_return','purchase_return')
+            AND NOT EXISTS (SELECT 1 FROM documents r WHERE r.originating_document_id=d.id
+              AND r.doc_type='reversal' AND r.status='posted')) AS returns,
           (SELECT COUNT(*) FROM cash_sessions
             WHERE status='closed' AND variance_amount=0) AS closed_tills,
           (SELECT COUNT(*) FROM audit_events) AS audit_events

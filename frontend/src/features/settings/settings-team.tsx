@@ -8,11 +8,10 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import {
-  Add01Icon,
   Cancel01Icon,
   InformationCircleIcon,
   Key01Icon,
-  MoreHorizontalIcon,
+  MoreVerticalIcon,
   Shield01Icon,
   UserBlock01Icon,
   UserCheck01Icon,
@@ -201,26 +200,21 @@ export function TeamSection({
       aria-labelledby="team-heading"
     >
       <SectionHeader
+        section="team"
         id="team-heading"
         title={t("settings.section.team")}
         description={t("settings.team.members.description")}
-        action={
-          canManage ? (
-            <Button
-              type="button"
-              onClick={() => {
-                setCreateUserSession((session) => session + 1)
-                setCreateOpen(true)
-              }}
-            >
-              <HugeiconsIcon
-                icon={Add01Icon}
-                data-icon="inline-start"
-                aria-hidden="true"
-              />
-              {t("settings.team.members.add")}
-            </Button>
-          ) : undefined
+        primaryAction={
+          canManage
+            ? {
+                label: t("settings.team.members.add"),
+                shortLabel: t("settings.team.members.addShort"),
+                onClick: () => {
+                  setCreateUserSession((session) => session + 1)
+                  setCreateOpen(true)
+                },
+              }
+            : null
         }
       />
       {!canManage ? (
@@ -502,7 +496,7 @@ export function UserActions({
             />
           }
         >
-          <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
+          <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           {row.is_active ? (

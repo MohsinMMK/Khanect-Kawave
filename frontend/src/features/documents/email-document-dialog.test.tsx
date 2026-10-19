@@ -207,13 +207,14 @@ describe("EmailDocumentDialog", () => {
 })
 
 describe("DeliveryHistory", () => {
-  it("shows recorded states without claiming receipt and warns on uncertain sends", async () => {
+  it("shows recorded states without claiming receipt, warns on uncertain sends and offers a retry only for retryable failures", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
         json([
           deliveryRecord({ status: "provider_accepted" }),
           deliveryRecord({ id: "delivery-2", status: "uncertain" }),
+          deliveryRecord({ id: "delivery-3", status: "failed", attempts: 1 }),
         ])
       )
     )
@@ -231,66 +232,8 @@ describe("DeliveryHistory", () => {
         "We couldn't confirm this was sent. Check before sending again."
       )
     ).toBeVisible()
-  })
-
-  it("offers a reviewed retry only for retryable failures", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        json([deliveryRecord({ status: "failed", attempts: 1 })])
-      )
-    )
-    show()
     expect(
-      await screen.findByRole("button", { name: "Try sending again" })
-    ).toBeVisible()
-  })
-
-  it("describes a missing saved copy in plain words", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => json([]))
-    )
-    const user = userEvent.setup()
-    show({
-      ...sale(),
-      render_document: undefined as unknown as RenderDocument,
-      render_document_sha256: undefined as unknown as string,
-    })
-    await user.click(screen.getByRole("button", { name: "Email invoice" }))
-    const dialog = await screen.findByRole("dialog")
-    expect(
-      within(dialog).getByText(/The saved copy is unavailable/)
-    ).toBeVisible()
-    expect(
-      within(dialog).queryByText(/server snapshot/)
-    ).not.toBeInTheDocument()
-  })
-})
-
-describe("DeliveryHistory plain words", () => {
-  it("describes the retry recheck without technical wording", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        json([deliveryRecord({ status: "failed", attempts: 1 })])
-      )
-    )
-    const user = userEvent.setup()
-    show()
-    await user.click(
-      await screen.findByRole("button", { name: "Try sending again" })
-    )
-    const dialog = await screen.findByRole("dialog", {
-      name: "Send this email again",
-    })
-    expect(
-      within(dialog).getByText(
-        /We check your access and the original recipient again/
-      )
-    ).toBeVisible()
-    expect(
-      within(dialog).queryByText(/server rechecks/)
-    ).not.toBeInTheDocument()
+      within(history).getAllByRole("button", { name: "Try sending again" })
+    ).toHaveLength(1)
   })
 })

@@ -3,26 +3,24 @@ import { describe, expect, it } from "vite-plus/test"
 import {
   gmailComposeHref,
   mapLinkLabel,
+  partyEmailChoices,
+  partyPhoneChoices,
   telHref,
   whatsAppHref,
 } from "./party-contact-links"
 
 describe("party contact links", () => {
-  it("dials and chats with the number's country code", () => {
+  it("dials, chats, opens Gmail to the encoded address and names a map link by its place, the address or the service", () => {
     expect(telHref("+974 5555-1234")).toBe("tel:+97455551234")
     expect(whatsAppHref("+974 5555 1234")).toBe("https://wa.me/97455551234")
     expect(whatsAppHref("0097455551234")).toBe("https://wa.me/97455551234")
     expect(whatsAppHref("5555 1234")).toBe("https://wa.me/97455551234")
     expect(whatsAppHref("12345")).toBeUndefined()
-  })
 
-  it("opens a Gmail message to the encoded address", () => {
     expect(gmailComposeHref(" a+b@example.test ")).toBe(
       "https://mail.google.com/mail/?view=cm&fs=1&to=a%2Bb%40example.test"
     )
-  })
 
-  it("names a map link by its place, the address, or the service", () => {
     expect(
       mapLinkLabel(
         "https://www.google.com/maps/place/Souq+Waqif,+Doha/@25.28,51.53,17z"
@@ -50,5 +48,35 @@ describe("party contact links", () => {
       label: "maps.example.test",
       provider: "maps.example.test",
     })
+  })
+})
+
+describe("saved contact choices", () => {
+  it("names every saved mobile as the sheet does without repeats, skips blanks and names an unnamed contact person", () => {
+    expect(
+      partyPhoneChoices({
+        phone: "+974 5555 1234",
+        extra_phones: ["+974 6666 1234", "+974 5555 1234"],
+        contact_name: "Khalid Rahman",
+        contact_phone: "+974 7777 1234",
+        contact_extra_phones: ["+974 3333 1234"],
+      })
+    ).toEqual([
+      { label: "Mobile", value: "+974 5555 1234" },
+      { label: "Mobile 2", value: "+974 6666 1234" },
+      { label: "Khalid Rahman", value: "+974 7777 1234" },
+      { label: "Khalid Rahman · Mobile 2", value: "+974 3333 1234" },
+    ])
+
+    expect(
+      partyEmailChoices({
+        extra_emails: ["Shop@Example.qa"],
+        contact_email: "shop@example.qa",
+        contact_extra_emails: ["owner@example.qa"],
+      })
+    ).toEqual([
+      { label: "Email 2", value: "Shop@Example.qa" },
+      { label: "Contact person · Email 2", value: "owner@example.qa" },
+    ])
   })
 })

@@ -4,7 +4,7 @@ import type { DocumentListRow, DocumentView, Party } from "@/lib/types"
 import { buildPurchaseBillsCsv } from "./purchase-bill-csv"
 
 describe("buildPurchaseBillsCsv", () => {
-  it("exports filtered posted facts while neutralizing formulas and preserving long identifiers", () => {
+  it("exports filtered posted facts while neutralizing formulas, tabs and carriage returns and preserving long identifiers", () => {
     const documents = [
       {
         id: "ret-1",
@@ -79,10 +79,9 @@ describe("buildPurchaseBillsCsv", () => {
     expect(csv).toContain("'222222222222222")
     expect(csv).toContain("'=unsafe")
     expect(csv).toContain('"\'-900.00"')
-  })
 
-  it("neutralizes values that start with a tab or carriage return", () => {
-    const documents = [
+    // Values that start with a tab or carriage return are neutralized too.
+    const controlDocuments = [
       {
         id: "p-1",
         doc_type: "purchase",
@@ -93,9 +92,13 @@ describe("buildPurchaseBillsCsv", () => {
         total: "10.00",
       },
     ] as unknown as DocumentListRow[]
-    const csv = buildPurchaseBillsCsv(documents, [], () => "12 Sept 2026")
+    const controlCsv = buildPurchaseBillsCsv(
+      controlDocuments,
+      [],
+      () => "12 Sept 2026"
+    )
 
-    expect(csv).toContain('"\'\t=cmd"')
-    expect(csv).toContain('"\'\rlead"')
+    expect(controlCsv).toContain('"\'\t=cmd"')
+    expect(controlCsv).toContain('"\'\rlead"')
   })
 })

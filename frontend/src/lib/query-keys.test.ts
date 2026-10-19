@@ -26,7 +26,7 @@ describe("lot query keys", () => {
     const queries = [
       keys.lotSettings("variant-1"),
       keys.lotBalances("variant-1"),
-      keys.lotAlerts,
+      keys.lotRegister("{}"),
     ]
     for (const queryKey of queries) {
       expect(queryKey.slice(0, keys.lots.length)).toEqual(keys.lots)
@@ -65,7 +65,7 @@ describe("posting refresh keys", () => {
     keys.fulfillmentPreview("invoice-1"),
   ]
 
-  it("reach registers, stock, lots, till, balances and reports by prefix", async () => {
+  it("reach registers, stock, lots, till, balances and reports by prefix without listing a key twice or beneath another", async () => {
     const client = new QueryClient()
     for (const queryKey of cached()) client.setQueryData(queryKey, [])
     const unrelated = keys.users
@@ -80,9 +80,7 @@ describe("posting refresh keys", () => {
     expect(client.getQueryState(unrelated)?.isInvalidated).toBe(false)
     expect(client.getQueryState(otherBusiness)?.isInvalidated).toBe(false)
     client.clear()
-  })
 
-  it("never lists a key twice or beneath another entry", () => {
     const list = postingRefreshKeys()
     for (const [index, key] of list.entries())
       for (const [otherIndex, other] of list.entries()) {

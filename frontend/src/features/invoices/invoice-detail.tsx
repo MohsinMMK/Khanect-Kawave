@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { toast } from "sonner"
 
 import { CopyableId } from "@/components/copyable-id"
 import { DocumentActionsMenu } from "@/components/document-actions-menu"
@@ -27,7 +26,10 @@ import { InvoicePrint } from "@/features/documents/invoice-print"
 import { LiveBalances } from "@/features/documents/live-balances"
 import { initialPrintChoice } from "@/features/documents/print-choice"
 import { SalesInvoice } from "@/features/documents/sales-invoice"
-import { invoiceRecordedAccount } from "@/features/documents/invoice-labels"
+import {
+  invoiceCustomerName,
+  invoiceRecordedAccount,
+} from "@/features/documents/invoice-labels"
 import { ActivityTimeline } from "@/features/sales-documents/activity-timeline"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
@@ -48,28 +50,20 @@ import {
 } from "./invoice-actions"
 import { duplicateInvoiceFromDocument } from "./invoice-duplicate"
 import { invoiceActivityQueryKey } from "./invoice-followup-keys"
+import type { PayableInvoice } from "./invoice-payment"
+import { InvoicePaymentSheet } from "./invoice-payment-sheet"
 import {
   deriveInvoicePaymentState,
   invoiceReceivable,
   qatarToday,
 } from "./invoice-terms"
+import { copySupportReference } from "./invoice-support-reference"
 import { SendReminderDialog } from "./send-reminder-dialog"
 import { ShareLinkDialog } from "./share-link-dialog"
 import { useDuplicateInvoiceDraft } from "./use-duplicate-invoice"
 
 /** Below this width the paper preview is not shown inline; Print / PDF opens it. */
 const INLINE_PAPER_MIN_WIDTH = 768
-
-async function copyDocumentId(id: string) {
-  try {
-    await navigator.clipboard.writeText(id)
-    toast.success("Support reference copied")
-  } catch {
-    toast.error(
-      "Could not copy. Open Technical details below to copy the reference by hand."
-    )
-  }
-}
 
 /**
  * Posted sales invoice: the header owns the single title, status badges, the
@@ -118,6 +112,7 @@ export function InvoiceDetail({
   const [emailOpen, setEmailOpen] = useState(false)
   const [reminderOpen, setReminderOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [paying, setPaying] = useState<PayableInvoice | null>(null)
   const role = user?.role ?? null
   const capabilities = user?.capabilities
   const canExport = capabilities?.includes("document_export") ?? false
@@ -201,6 +196,16 @@ export function InvoiceDetail({
     appliedToBalance,
     settingsSettled,
     handlers: {
+      takePayment: () => {
+        if (!receivable || !document.party_id) return
+        setPaying({
+          id: document.id,
+          docNumber: document.doc_number,
+          partyId: document.party_id,
+          customer: invoiceCustomerName(document, partyName),
+          owed: receivable.outstanding,
+        })
+      },
       startReplacementSale: () => openSale(document.id),
       addFulfillmentRecord: () => setFulfillmentOpen(true),
       issueAllowanceCredit: () => setAllowanceOpen(true),
@@ -212,7 +217,7 @@ export function InvoiceDetail({
           source: document.id,
           label: document.doc_number,
         }),
-      copyDocumentId: () => void copyDocumentId(document.id),
+      copyDocumentId: () => void copySupportReference(document.id),
       reverseInvoice: onReverse,
     },
   })
@@ -303,6 +308,12 @@ export function InvoiceDetail({
           </PaperPreview>
         ) : null}
       </div>
+      <InvoicePaymentSheet
+        invoice={paying}
+        onOpenChange={(open) => {
+          if (!open) setPaying(null)
+        }}
+      />
       {canSend && settingsSettled ? (
         <EmailDocumentDialog
           key={`${document.id}:${document.render_document_sha256 ?? "unavailable"}`}

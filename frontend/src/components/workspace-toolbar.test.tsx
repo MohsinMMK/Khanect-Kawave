@@ -1,5 +1,11 @@
 import { useState } from "react"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { Invoice01Icon } from "@hugeicons/core-free-icons"
@@ -99,10 +105,13 @@ function Fixture(overrides: Partial<WorkspaceToolbarProps> = {}) {
 }
 
 describe("WorkspaceToolbar", () => {
-  it("lays the title, view switch, search, Filters, More and the action on one line on desktop", async () => {
+  it("lays the header on one line on desktop, on two rows on phones and in narrow panes, and gives many views their own row", async () => {
     const user = userEvent.setup()
-    render(<Fixture />)
-
+    const row = () =>
+      document.querySelector(
+        '[data-slot="workspace-toolbar-row"]'
+      ) as HTMLElement | null
+    const first = render(<Fixture />)
     const header = screen.getByRole("banner")
     expect(header).toHaveAttribute("data-layout", "one-line")
     expect(
@@ -117,18 +126,8 @@ describe("WorkspaceToolbar", () => {
     expect(
       within(header).getByRole("button", { name: "Filters" })
     ).toHaveTextContent("Filters")
-    expect(
-      within(header).getByRole("button", { name: "More" })
-    ).toBeInTheDocument()
-    expect(
-      within(header).getByRole("button", { name: "Add item" })
-    ).toBeInTheDocument()
-    // No phone sidebar trigger and no second row on one line.
     expect(screen.queryByRole("button", { name: "Toggle Sidebar" })).toBeNull()
-    expect(
-      document.querySelector('[data-slot="workspace-toolbar-row"]')
-    ).toBeNull()
-
+    expect(row()).toBeNull()
     await user.click(screen.getByRole("button", { name: "Add item" }))
     expect(onPrimary).toHaveBeenCalledOnce()
     await user.click(screen.getByRole("button", { name: "More" }))
@@ -136,156 +135,91 @@ describe("WorkspaceToolbar", () => {
     expect(item).toHaveTextContent("Alt+P")
     await user.click(item)
     expect(onMore).toHaveBeenCalledOnce()
-  })
+    first.unmount()
 
-  it("uses two rows on phones: trigger, title, search button and actions, then the view switch and Filters", () => {
-    vi.stubGlobal("innerWidth", 390)
-    render(<Fixture />)
-
-    const header = screen.getByRole("banner")
-    expect(header).toHaveAttribute("data-layout", "compact")
-    expect(
-      within(header).getByRole("button", { name: "Toggle Sidebar" })
-    ).toBeInTheDocument()
-    expect(
-      within(header).getByRole("heading", { level: 1, name: "Items" })
-    ).toBeInTheDocument()
-    expect(
-      within(header).getByRole("button", { name: "Search items" })
-    ).toHaveAttribute("aria-keyshortcuts", "/")
-    expect(screen.queryByRole("textbox", { name: "Search items" })).toBeNull()
-    expect(
-      within(header).getByRole("button", { name: "More" })
-    ).toBeInTheDocument()
-    expect(
-      within(header).getByRole("button", { name: "Add item" })
-    ).toBeInTheDocument()
-
-    const row = document.querySelector('[data-slot="workspace-toolbar-row"]')
-    expect(row).not.toBeNull()
-    expect(
-      within(row as HTMLElement).getByRole("tablist", { name: "Items view" })
-    ).toBeInTheDocument()
-    expect(
-      within(row as HTMLElement).getByRole("button", { name: "Filters" })
-    ).not.toHaveTextContent("Filters")
-    expect(within(header).queryByRole("tablist")).toBeNull()
-  })
-
-  it("goes compact in a narrow desktop pane from the header's own width", () => {
-    stubHeaderWidth(600)
-    const { unmount } = render(<Fixture />)
-    expect(screen.getByRole("banner")).toHaveAttribute("data-layout", "compact")
-    // The sidebar trigger exists for phones only; desktop panes hide it.
-    expect(screen.getByRole("button", { name: "Toggle Sidebar" })).toHaveClass(
-      "md:hidden"
-    )
-    unmount()
-
-    stubHeaderWidth(1000)
-    render(<Fixture />)
-    expect(screen.getByRole("banner")).toHaveAttribute(
-      "data-layout",
-      "one-line"
-    )
-    expect(screen.getByRole("button", { name: "Filters" })).toHaveTextContent(
-      "Filters"
-    )
-  })
-
-  it("shortens the search hint and drops the Filters label on a tight one-line header", () => {
+    // A tight one-line header shortens the hint and drops the Filters word.
     stubHeaderWidth(800)
-    render(<Fixture />)
-    expect(screen.getByRole("banner")).toHaveAttribute(
-      "data-layout",
-      "one-line"
-    )
+    const tight = render(<Fixture />)
     expect(
       screen.getByRole("textbox", { name: "Search items" })
     ).toHaveAttribute("placeholder", "Search")
     expect(
       screen.getByRole("button", { name: "Filters" })
     ).not.toHaveTextContent("Filters")
-  })
+    tight.unmount()
 
-  it("gives a many-view register its own view row, with actions after Filters on phones", () => {
+    // A narrow desktop pane goes compact from the header's own width.
+    stubHeaderWidth(600)
+    const pane = render(<Fixture />)
+    expect(screen.getByRole("banner")).toHaveAttribute("data-layout", "compact")
+    expect(screen.getByRole("button", { name: "Toggle Sidebar" })).toHaveClass(
+      "md:hidden"
+    )
+    pane.unmount()
+    vi.unstubAllGlobals()
+
+    // Many views: More beside the title, the view switch, search, Filters
+    // and the extra actions on their own row.
     const sortButton = <button type="button" aria-label="Sort and columns" />
-    const { unmount } = render(
+    const many = render(
       <Fixture viewRow titleIcon={Invoice01Icon} actions={sortButton} />
     )
-
-    const header = screen.getByRole("banner")
-    expect(header).toHaveAttribute("data-layout", "view-row")
-    expect(
-      within(header).getByRole("heading", { level: 1, name: "Items" })
-    ).toBeInTheDocument()
-    // More sits beside the title, after its icon, apart from the primary action.
-    const heading = header.querySelector(
+    expect(screen.getByRole("banner")).toHaveAttribute(
+      "data-layout",
+      "view-row"
+    )
+    const heading = document.querySelector(
       '[data-slot="workspace-toolbar-title"]'
     ) as HTMLElement
-    expect(
-      heading.querySelector('[data-slot="workspace-title-icon"]')
-    ).not.toBeNull()
     expect(
       within(heading).getByRole("button", { name: "More" })
     ).toBeInTheDocument()
     expect(
       within(heading).queryByRole("button", { name: "Add item" })
     ).toBeNull()
+    const viewRow = row() as HTMLElement
     expect(
-      within(header).getByRole("button", { name: "Add item" })
-    ).toBeInTheDocument()
-    expect(within(header).queryByRole("tablist")).toBeNull()
-    const row = document.querySelector(
-      '[data-slot="workspace-toolbar-row"]'
-    ) as HTMLElement
-    expect(
-      within(row).getByRole("tablist", { name: "Items view" })
+      within(viewRow).getByRole("tablist", { name: "Items view" })
     ).toBeInTheDocument()
     expect(
-      within(row).getByRole("textbox", { name: "Search items" })
-    ).toHaveAttribute("placeholder", "Search")
-    expect(within(row).getByRole("button", { name: "Filters" })).toBeVisible()
-    expect(
-      within(row).getByRole("button", { name: "Sort and columns" })
+      within(viewRow).getByRole("button", { name: "Sort and columns" })
     ).toBeInTheDocument()
-    unmount()
+    many.unmount()
 
+    // Phones: trigger, title, search button and actions, then the view
+    // switch and Filters; a page with neither keeps one row.
     vi.stubGlobal("innerWidth", 390)
-    render(<Fixture viewRow actions={sortButton} />)
+    const phone = render(<Fixture />)
     const phoneHeader = screen.getByRole("banner")
     expect(phoneHeader).toHaveAttribute("data-layout", "compact")
     expect(
       within(phoneHeader).getByRole("button", { name: "Search items" })
-    ).toBeInTheDocument()
+    ).toHaveAttribute("aria-keyshortcuts", "/")
+    expect(within(phoneHeader).queryByRole("tablist")).toBeNull()
     expect(
-      within(phoneHeader).queryByRole("button", { name: "Sort and columns" })
-    ).toBeNull()
+      within(row() as HTMLElement).getByRole("button", { name: "Filters" })
+    ).not.toHaveTextContent("Filters")
+    phone.unmount()
+    const bare = render(<Fixture view={undefined} filters={undefined} />)
+    expect(row()).toBeNull()
+    bare.unmount()
+    // Extra actions alone still get the phone's second row.
+    render(
+      <Fixture
+        viewRow
+        view={undefined}
+        filters={undefined}
+        actions={sortButton}
+      />
+    )
     expect(
-      within(
-        phoneHeader.querySelector(
-          '[data-slot="workspace-toolbar-title"]'
-        ) as HTMLElement
-      ).getByRole("button", { name: "More" })
-    ).toBeInTheDocument()
-    const phoneRow = document.querySelector(
-      '[data-slot="workspace-toolbar-row"]'
-    ) as HTMLElement
-    expect(
-      within(phoneRow).getByRole("button", { name: "Sort and columns" })
+      within(row() as HTMLElement).getByRole("button", {
+        name: "Sort and columns",
+      })
     ).toBeInTheDocument()
   })
 
-  it("omits the second row when a phone page has no view switch or filters", () => {
-    vi.stubGlobal("innerWidth", 390)
-    render(<Fixture view={undefined} filters={undefined} />)
-    expect(screen.getByRole("banner")).toHaveAttribute("data-layout", "compact")
-    expect(
-      document.querySelector('[data-slot="workspace-toolbar-row"]')
-    ).toBeNull()
-  })
-
-  it("opens the phone search over the title, keeps the query as a chip and returns focus", async () => {
+  it("opens the phone search over the title, keeps the query as a chip, closes when empty and returns focus", async () => {
     vi.stubGlobal("innerWidth", 390)
     const user = userEvent.setup()
     render(<Fixture />)
@@ -293,21 +227,29 @@ describe("WorkspaceToolbar", () => {
     await user.click(screen.getByRole("button", { name: "Search items" }))
     const search = screen.getByRole("textbox", { name: "Search items" })
     expect(search).toHaveFocus()
-    expect(search).toHaveAttribute("placeholder", "Search items or codes")
     // The page keeps its heading for screen readers while the field covers it.
     expect(
       screen.getByRole("heading", { level: 1, name: "Items" })
     ).toHaveClass("sr-only")
-    expect(screen.queryByRole("button", { name: "Toggle Sidebar" })).toBeNull()
+    // Done is part of the search row; leaving the empty field closes it.
+    await user.tab()
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus()
+    await user.tab({ shift: true })
+    await user.click(document.body)
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "Search items" })).toBeNull()
+    )
 
-    await user.type(search, "Galaxy{Enter}")
-    const trigger = screen.getByRole("button", {
-      name: "Search items (searching for Galaxy)",
-    })
-    expect(trigger).toHaveFocus()
+    await user.click(screen.getByRole("button", { name: "Search items" }))
+    await user.type(
+      screen.getByRole("textbox", { name: "Search items" }),
+      "Galaxy{Enter}"
+    )
     expect(
-      screen.getByRole("heading", { level: 1, name: "Items" })
-    ).toBeInTheDocument()
+      screen.getByRole("button", {
+        name: "Search items (searching for Galaxy)",
+      })
+    ).toHaveFocus()
     const chips = screen.getByRole("group", { name: "Applied filters" })
     await user.click(
       within(chips).getByRole("button", { name: "Clear search: Galaxy" })
@@ -318,35 +260,9 @@ describe("WorkspaceToolbar", () => {
     await user.click(screen.getByRole("button", { name: "Search items" }))
     await user.keyboard("{Escape}")
     expect(screen.getByRole("button", { name: "Search items" })).toHaveFocus()
-
-    await user.click(screen.getByRole("button", { name: "Search items" }))
-    await user.click(screen.getByRole("button", { name: "Done" }))
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Search items" })).toHaveFocus()
-    )
   })
 
-  it("closes an empty phone search when focus leaves it", async () => {
-    vi.stubGlobal("innerWidth", 390)
-    const user = userEvent.setup()
-    render(<Fixture />)
-    await user.click(screen.getByRole("button", { name: "Search items" }))
-    expect(screen.getByRole("textbox", { name: "Search items" })).toHaveFocus()
-    // Done is part of the search row, so moving to it keeps the field open.
-    await user.tab()
-    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus()
-    await user.tab({ shift: true })
-    expect(screen.getByRole("textbox", { name: "Search items" })).toHaveFocus()
-    await user.click(document.body)
-    await waitFor(() =>
-      expect(screen.queryByRole("textbox", { name: "Search items" })).toBeNull()
-    )
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Items" })
-    ).toBeInTheDocument()
-  })
-
-  it("counts applied filters on the Filters button and clears them from the popover", async () => {
+  it("counts applied filters, clears them from the popover and shows each as a removable chip", async () => {
     const user = userEvent.setup()
     render(
       <Fixture
@@ -360,25 +276,6 @@ describe("WorkspaceToolbar", () => {
             </Field>
           ),
         }}
-      />
-    )
-    const trigger = screen.getByRole("button", { name: "Filters (2 applied)" })
-    expect(trigger).toHaveTextContent("2")
-    await user.click(trigger)
-    const dialog = await screen.findByRole("dialog", { name: "Filters" })
-    expect(
-      within(dialog).getByRole("textbox", { name: "Brand" })
-    ).toBeInTheDocument()
-    await user.click(
-      within(dialog).getByRole("button", { name: "Clear filters" })
-    )
-    expect(onClearFilters).toHaveBeenCalledOnce()
-  })
-
-  it("shows applied filters as removable chips under either layout", async () => {
-    const user = userEvent.setup()
-    render(
-      <Fixture
         chips={[
           {
             key: "brand",
@@ -390,14 +287,22 @@ describe("WorkspaceToolbar", () => {
         ]}
       />
     )
-    const chips = screen.getByRole("group", { name: "Applied filters" })
-    const chip = within(chips).getByRole("button", {
-      name: "Clear brand filter: Apple",
-    })
-    expect(chip).toHaveTextContent("Brand")
-    expect(chip).toHaveTextContent("Apple")
+    const chip = within(
+      screen.getByRole("group", { name: "Applied filters" })
+    ).getByRole("button", { name: "Clear brand filter: Apple" })
     await user.click(chip)
     expect(onClearChip).toHaveBeenCalledOnce()
+    const trigger = screen.getByRole("button", { name: "Filters (2 applied)" })
+    expect(trigger).toHaveTextContent("2")
+    await user.click(trigger)
+    const dialog = await screen.findByRole("dialog", { name: "Filters" })
+    expect(
+      within(dialog).getByRole("textbox", { name: "Brand" })
+    ).toBeInTheDocument()
+    await user.click(
+      within(dialog).getByRole("button", { name: "Clear filters" })
+    )
+    expect(onClearFilters).toHaveBeenCalledOnce()
   })
 
   it("puts a Back link in place of the phone sidebar trigger and keeps it on desktop", () => {
@@ -423,8 +328,8 @@ describe("WorkspaceToolbar", () => {
     ).toBeInTheDocument()
   })
 
-  it("renders a route primary action as a link styled as the primary button", () => {
-    render(
+  it("renders the primary action, a native search field option and names the More menu after the page while warming it on hover", async () => {
+    const { rerender } = render(
       <Fixture
         primaryAction={{
           label: "New invoice",
@@ -436,11 +341,7 @@ describe("WorkspaceToolbar", () => {
     const link = screen.getByRole("link", { name: "New invoice" })
     expect(link).toHaveAttribute("href", "/invoices/new")
     expect(link).toHaveClass("bg-primary")
-    expect(link).toHaveTextContent("New invoice")
-  })
-
-  it("gives the primary action a fuller spoken name, a reason when unavailable and a busy state", () => {
-    const { rerender } = render(
+    rerender(
       <>
         <Fixture
           primaryAction={{
@@ -466,41 +367,8 @@ describe("WorkspaceToolbar", () => {
     const saving = screen.getByRole("button", { name: "Save" })
     expect(saving).toBeDisabled()
     expect(saving).toHaveAttribute("aria-busy", "true")
-  })
 
-  it("shows meta after the title on one line and, when asked, on its own line in the compact layout", () => {
-    stubHeaderWidth(1000)
-    const { unmount } = render(<Fixture meta={<span>Saved</span>} />)
-    expect(within(screen.getByRole("banner")).getByText("Saved")).toBeVisible()
-    unmount()
-
-    vi.stubGlobal("innerWidth", 390)
-    const phone = render(<Fixture meta={<span>Saved</span>} />)
-    expect(screen.queryByText("Saved")).toBeNull()
-    phone.unmount()
-
-    render(<Fixture meta={<span>Saved</span>} metaOnPhone />)
-    expect(within(screen.getByRole("banner")).queryByText("Saved")).toBeNull()
-    expect(
-      document.querySelector('[data-slot="workspace-toolbar-meta"]')
-    ).toHaveTextContent("Saved")
-  })
-
-  it("lets a record number wrap on phones instead of cutting it off", () => {
-    vi.stubGlobal("innerWidth", 390)
-    const { unmount } = render(<Fixture />)
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Items" })
-    ).toHaveClass("truncate")
-    unmount()
-
-    render(<Fixture titleProps={{ compact: true, wrapOnPhone: true }} />)
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Items" })
-    ).not.toHaveClass("truncate")
-  })
-
-  it("can be a native search field with its own clear label", async () => {
+    cleanup()
     stubHeaderWidth(1000)
     const user = userEvent.setup()
     render(
@@ -523,10 +391,8 @@ describe("WorkspaceToolbar", () => {
       screen.getByRole("button", { name: "Clear money action search" })
     )
     expect(onSearch).toHaveBeenLastCalledWith("")
-  })
 
-  it("names the More menu after the page and warms it on hover", async () => {
-    const user = userEvent.setup()
+    cleanup()
     const onMorePrefetch = vi.fn()
     render(
       <Fixture

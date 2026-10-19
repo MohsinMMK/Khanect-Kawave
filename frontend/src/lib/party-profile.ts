@@ -80,6 +80,21 @@ export function isValidPhone(value: string) {
 }
 
 /** A pasted link without a scheme is read as https. */
+/** The main mobile's problem, if any (same rule as the server). */
+export function partyPhoneProblem(value: string) {
+  return value.trim() && !isValidPhone(value.trim())
+    ? "The mobile number must have 7 to 15 digits."
+    : undefined
+}
+
+/** The main email's problem, if any. */
+export function partyEmailProblem(value: string) {
+  const trimmed = value.trim()
+  return trimmed && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(trimmed)
+    ? "Enter an email like name@example.com."
+    : undefined
+}
+
 export function normalizedMapUrl(value: string) {
   const trimmed = value.trim()
   if (!trimmed || /^https?:\/\//i.test(trimmed)) return trimmed

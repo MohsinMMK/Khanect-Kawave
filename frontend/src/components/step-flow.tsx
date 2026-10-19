@@ -23,68 +23,11 @@ type Step = {
   titleAction?: ReactNode
   valid?: boolean
   hint?: string
-  inlineNavigation?: boolean
   optional?: boolean
   /** Optional step-specific cleanup before advancing. */
   onSkip?: () => void
 }
 const StepContext = createContext(0)
-const NavigationContext = createContext<{
-  disabled: boolean
-  hint?: string
-  next: () => void
-  skip?: () => void
-  pending: boolean
-} | null>(null)
-
-/** Places the same guarded Continue action beside a task summary. */
-export function StepContinue({
-  children = "Continue",
-  className,
-}: {
-  children?: ReactNode
-  className?: string
-}) {
-  const navigation = useContext(NavigationContext)
-  const hintId = useId()
-  if (!navigation) return null
-  const continueAction = (
-    <Button
-      type="button"
-      className={className}
-      disabled={navigation.disabled}
-      aria-describedby={navigation.hint ? hintId : undefined}
-      onClick={navigation.next}
-    >
-      {children}
-    </Button>
-  )
-  return (
-    <div className="flex flex-col gap-2">
-      {navigation.skip ? (
-        <div className="flex flex-wrap items-center gap-3">
-          {continueAction}
-          <Button
-            type="button"
-            variant="link"
-            size="text-link"
-            disabled={navigation.pending}
-            onClick={navigation.skip}
-          >
-            Skip for now
-          </Button>
-        </div>
-      ) : (
-        continueAction
-      )}
-      {navigation.hint ? (
-        <p id={hintId} className="text-sm text-muted-foreground">
-          {navigation.hint}
-        </p>
-      ) : null}
-    </div>
-  )
-}
 
 /** Draft values belong to the caller so going back never clears completed work. */
 export function StepFlow({
@@ -244,36 +187,15 @@ export function StepFlow({
       </header>
       <fieldset disabled={pending} className="min-w-0">
         <StepContext.Provider value={activeStep}>
-          <NavigationContext.Provider
-            value={{
-              disabled:
-                pending ||
-                current.valid === false ||
-                activeStep === steps.length - 1,
-              hint: current.valid === false ? current.hint : undefined,
-              skip,
-              pending,
-              next: () => {
-                if (
-                  !pending &&
-                  current.valid !== false &&
-                  activeStep < steps.length - 1
-                )
-                  requestStep(activeStep + 1)
-              },
-            }}
-          >
-            {children}
-          </NavigationContext.Provider>
+          {children}
         </StepContext.Provider>
       </fieldset>
-      {current.valid === false && current.hint && !current.inlineNavigation ? (
+      {current.valid === false && current.hint ? (
         <p id={hintId} className="text-sm text-muted-foreground">
           {current.hint}
         </p>
       ) : null}
-      {!current.inlineNavigation &&
-      (closeAction || activeStep < steps.length - 1 || finalAction) ? (
+      {closeAction || activeStep < steps.length - 1 || finalAction ? (
         // Inside a FormSheet the bar stays contained through its context.
         <TaskActionBar layout={closeAction ? "paired" : "single"}>
           {closeAction ? (

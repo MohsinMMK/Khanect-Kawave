@@ -17,11 +17,8 @@ afterEach(() => {
 })
 
 describe("http client", () => {
-  it("reads CSRF cookie", () => {
+  it("reads the CSRF cookie, sends it on mutating calls and skips it on login", async () => {
     expect(readCsrfToken("khanect_csrf=abc%2Fdef; other=1")).toBe("abc/def")
-  })
-
-  it("sends CSRF header on mutating calls", async () => {
     document.cookie = "khanect_csrf=token-1; path=/"
     const fetchMock = vi.fn(
       async () =>
@@ -38,6 +35,17 @@ describe("http client", () => {
     const headers = call[1].headers as Record<string, string>
     expect(headers["X-CSRF-Token"]).toBe("token-1")
     expect(call[1].credentials).toBe("include")
+
+    await apiRequest("POST", "/api/auth/login", {
+      skipCsrf: true,
+      body: { username: "o", password: "x" },
+    })
+    const loginCall = fetchMock.mock.calls[1] as unknown as [
+      string,
+      RequestInit,
+    ]
+    const loginHeaders = loginCall[1].headers as Record<string, string>
+    expect(loginHeaders["X-CSRF-Token"]).toBeUndefined()
   })
 
   it("sends an unfinished account step to its page without a loop", () => {
@@ -75,47 +83,53 @@ describe("http client", () => {
     }
   })
 
-  it("skips CSRF on login", async () => {
-    document.cookie = "khanect_csrf=token-1; path=/"
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({ id: "1", username: "o", role: "owner" }),
-          {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          }
-        )
-    )
-    vi.stubGlobal("fetch", fetchMock)
-
-    await apiRequest("POST", "/api/auth/login", {
-      skipCsrf: true,
-      body: { username: "o", password: "x" },
-    })
-
-    const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    const headers = call[1].headers as Record<string, string>
-    expect(headers["X-CSRF-Token"]).toBeUndefined()
-  })
-
-  it.each([500, 503])(
-    "normalizes %s server failure as retryable service outage",
-    async (status) => {
+  it("normalizes 500 and 503 failures, hidden server codes and rejected fetch as retryable service outage", async () => {
+    for (const status of [500, 503]) {
       vi.stubGlobal(
         "fetch",
         vi.fn(async () => new Response("proxy error", { status }))
       )
 
-      await expect(apiRequest("POST", "/api/auth/login")).rejects.toMatchObject(
-        {
-          status,
-          code: "service_unavailable",
-          message: "Service unavailable. Check connection and retry.",
-        }
-      )
+      await expect(
+        apiRequest("POST", "/api/auth/login"),
+        `status ${status}`
+      ).rejects.toMatchObject({
+        status,
+        code: "service_unavailable",
+        message: "Service unavailable. Check connection and retry.",
+      })
     }
-  )
+
+    // Other server failure codes stay behind the outage message.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: { code: "internal", message: "database exploded" },
+            }),
+            { status: 500, headers: { "Content-Type": "application/json" } }
+          )
+      )
+    )
+    await expect(apiRequest("POST", "/api/sales")).rejects.toMatchObject({
+      status: 500,
+      code: "service_unavailable",
+      message: "Service unavailable. Check connection and retry.",
+    })
+
+    // A rejected fetch is an outage too.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Promise.reject(new TypeError("Failed to fetch")))
+    )
+    await expect(apiRequest("POST", "/api/auth/login")).rejects.toMatchObject({
+      status: 0,
+      code: "service_unavailable",
+      message: "Service unavailable. Check connection and retry.",
+    })
+  })
 
   it("keeps the backend's try-again reason and leaves the outcome uncertain", async () => {
     const message =
@@ -169,40 +183,6 @@ describe("http client", () => {
     expect(isDefiniteRejection(error)).toBe(false)
   })
 
-  it("still hides other server failure codes behind the outage message", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        async () =>
-          new Response(
-            JSON.stringify({
-              error: { code: "internal", message: "database exploded" },
-            }),
-            { status: 500, headers: { "Content-Type": "application/json" } }
-          )
-      )
-    )
-
-    await expect(apiRequest("POST", "/api/sales")).rejects.toMatchObject({
-      status: 500,
-      code: "service_unavailable",
-      message: "Service unavailable. Check connection and retry.",
-    })
-  })
-
-  it("normalizes rejected fetch as retryable service outage", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Promise.reject(new TypeError("Failed to fetch")))
-    )
-
-    await expect(apiRequest("POST", "/api/auth/login")).rejects.toMatchObject({
-      status: 0,
-      code: "service_unavailable",
-      message: "Service unavailable. Check connection and retry.",
-    })
-  })
-
   it("parses API error envelope", async () => {
     vi.stubGlobal(
       "fetch",
@@ -232,7 +212,7 @@ describe("http client", () => {
 })
 
 describe("HTTP revision and workspace recovery", () => {
-  it("retains validated field errors and current revision from the existing envelope", async () => {
+  it("retains validated field errors, per-field codes and the current revision from the envelope", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -260,8 +240,8 @@ describe("HTTP revision and workspace recovery", () => {
       requestId: "request-1",
       fieldErrors: { memo: "Too long" },
     })
-  })
-  it("reads per-field codes from details.fields", async () => {
+
+    // Per-field codes come from details.fields.
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -285,9 +265,8 @@ describe("HTTP revision and workspace recovery", () => {
       fieldErrors: { backdate: "not_adjustable" },
     })
   })
-  it.each(["json", "csv"])(
-    "rejects late old-business %s responses instead of exposing their data",
-    async (format) => {
+  it("rejects late old-business json and csv responses instead of exposing their data", async () => {
+    for (const format of ["json", "csv"]) {
       const controller = new BusinessScopeController()
       controller.activate({ businessId: "a", membershipId: "a-member" })
       const captured = controller.capture()
@@ -315,11 +294,11 @@ describe("HTTP revision and workspace recovery", () => {
           format === "json" ? JSON.stringify({ private: "a" }) : "private,a"
         )
       )
-      await expect(pending).rejects.toMatchObject({
+      await expect(pending, format).rejects.toMatchObject({
         name: "BusinessScopeChangedError",
       })
     }
-  )
+  })
   it("passes abort signals and distinguishes cancellation from network failure", async () => {
     const controller = new AbortController()
     const fetchMock = vi.fn(async () => {
@@ -348,77 +327,83 @@ describe("definite application rejection", () => {
     [409, "version_conflict"],
   ]
 
-  it.each(basePairs)("recognizes only %s %s", (status, code) => {
-    expect(
-      isDefiniteRejection(new ApiRequestError("rejected", status, code))
-    ).toBe(true)
-    for (const mismatchedStatus of [0, 400, 401, 403, 404, 409, 500, 503]) {
-      if (mismatchedStatus === status) continue
+  it("recognizes only each listed status and code pair", () => {
+    for (const [status, code] of basePairs) {
       expect(
-        isDefiniteRejection(
-          new ApiRequestError("uncertain", mismatchedStatus, code),
-          { 400: [code], 401: [code], 403: [code], 404: [code], 409: [code] }
-        )
-      ).toBe(false)
+        isDefiniteRejection(new ApiRequestError("rejected", status, code)),
+        `${status} ${code}`
+      ).toBe(true)
+      for (const mismatchedStatus of [0, 400, 401, 403, 404, 409, 500, 503]) {
+        if (mismatchedStatus === status) continue
+        expect(
+          isDefiniteRejection(
+            new ApiRequestError("uncertain", mismatchedStatus, code),
+            { 400: [code], 401: [code], 403: [code], 404: [code], 409: [code] }
+          ),
+          `${code} at ${mismatchedStatus}`
+        ).toBe(false)
+      }
     }
   })
 
-  it.each([400, 409, 500, 503])(
-    "keeps unknown codes and key mismatches uncertain at %s",
-    (status) => {
+  it("keeps unknown codes and key mismatches uncertain at 400, 409, 500 and 503", () => {
+    for (const status of [400, 409, 500, 503]) {
       expect(
         isDefiniteRejection(
           new ApiRequestError("unknown", status, "unknown_code")
-        )
+        ),
+        `unknown_code at ${status}`
       ).toBe(false)
       expect(
         isDefiniteRejection(
           new ApiRequestError("mismatch", status, "idempotency_mismatch"),
           { 400: ["idempotency_mismatch"], 409: ["idempotency_mismatch"] }
-        )
+        ),
+        `idempotency_mismatch at ${status}`
       ).toBe(false)
     }
-  )
+  })
 
-  it.each([0, 400, 409, 500, 503])(
-    "requires the explicit journal opt-in and HTTP 400 at %s",
-    (status) => {
+  it("requires the explicit journal opt-in at HTTP 400 and team opt-in at HTTP 409", () => {
+    for (const status of [0, 400, 409, 500, 503]) {
       const error = new ApiRequestError(
         "unbalanced",
         status,
         "unbalanced_journal"
       )
-      expect(isDefiniteRejection(error)).toBe(false)
-      expect(isDefiniteRejection(error, { 400: ["unbalanced_journal"] })).toBe(
-        status === 400
-      )
+      expect(isDefiniteRejection(error), `no opt-in at ${status}`).toBe(false)
+      expect(
+        isDefiniteRejection(error, { 400: ["unbalanced_journal"] }),
+        `opt-in at ${status}`
+      ).toBe(status === 400)
     }
-  )
-
-  it.each([0, 400, 409, 500, 503])(
-    "requires the explicit team opt-in and HTTP 409 at %s",
-    (status) => {
+    for (const status of [0, 400, 409, 500, 503]) {
       const error = new ApiRequestError(
         "last admin",
         status,
         "last_active_admin"
       )
-      expect(isDefiniteRejection(error)).toBe(false)
-      expect(isDefiniteRejection(error, { 409: ["last_active_admin"] })).toBe(
-        status === 409
-      )
-      expect(isDefiniteRejection(error, { 400: ["unbalanced_journal"] })).toBe(
-        false
-      )
+      expect(isDefiniteRejection(error), `no opt-in at ${status}`).toBe(false)
+      expect(
+        isDefiniteRejection(error, { 409: ["last_active_admin"] }),
+        `team opt-in at ${status}`
+      ).toBe(status === 409)
+      expect(
+        isDefiniteRejection(error, { 400: ["unbalanced_journal"] }),
+        `journal opt-in at ${status}`
+      ).toBe(false)
     }
-  )
+  })
 
-  it.each([
-    new TypeError("Failed to fetch"),
-    { status: 400, code: "validation_failed" },
-    null,
-    undefined,
-  ])("keeps non-API errors uncertain", (error: unknown) => {
-    expect(isDefiniteRejection(error)).toBe(false)
+  it("keeps non-API errors uncertain", () => {
+    const errors: unknown[] = [
+      new TypeError("Failed to fetch"),
+      { status: 400, code: "validation_failed" },
+      null,
+      undefined,
+    ]
+    for (const error of errors) {
+      expect(isDefiniteRejection(error), String(error)).toBe(false)
+    }
   })
 })

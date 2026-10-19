@@ -53,31 +53,33 @@ function useHarness({
 }
 
 describe("useDefaultPeriod", () => {
-  it.each([
-    ["no match", [february], ""],
-    ["one match", [january], "january"],
-    ["two matches", [january, { ...january, id: "overlap" }], ""],
-    ["closed period", [{ ...january, status: "closed" }], ""],
-  ] as const)("handles %s", (_name, periods, expected) => {
-    const onChange = vi.fn()
-    renderHook(() =>
-      useDefaultPeriod({
-        periods,
-        effectiveDate: "2026-01-15",
-        value: "",
-        onChange,
-      })
-    )
-    if (expected) expect(onChange).toHaveBeenCalledExactlyOnceWith(expected)
-    else expect(onChange).not.toHaveBeenCalled()
-  })
+  it("selects only a single open match, including both boundaries and open-only records", () => {
+    const cases = [
+      ["no match", [february], ""],
+      ["one match", [january], "january"],
+      ["two matches", [january, { ...january, id: "overlap" }], ""],
+      ["closed period", [{ ...january, status: "closed" }], ""],
+    ] as const
+    for (const [name, periods, expected] of cases) {
+      const onChange = vi.fn()
+      const { unmount } = renderHook(() =>
+        useDefaultPeriod({
+          periods,
+          effectiveDate: "2026-01-15",
+          value: "",
+          onChange,
+        })
+      )
+      if (expected)
+        expect(onChange, name).toHaveBeenCalledExactlyOnceWith(expected)
+      else expect(onChange, name).not.toHaveBeenCalled()
+      unmount()
+    }
 
-  it.each(["2026-01-01", "2026-01-31"])(
-    "includes boundary %s and open-only records",
-    (effectiveDate) => {
+    for (const effectiveDate of ["2026-01-01", "2026-01-31"]) {
       const onChange = vi.fn()
       const { status: _status, ...openPeriod } = january
-      renderHook(() =>
+      const { unmount } = renderHook(() =>
         useDefaultPeriod({
           periods: [openPeriod],
           effectiveDate,
@@ -85,27 +87,26 @@ describe("useDefaultPeriod", () => {
           onChange,
         })
       )
-      expect(onChange).toHaveBeenCalledExactlyOnceWith("january")
+      expect(onChange, effectiveDate).toHaveBeenCalledExactlyOnceWith("january")
+      unmount()
     }
-  )
+  })
 
-  it.each(["manual", ""])(
-    "keeps manual choice %j through date and period changes",
-    (manual) => {
-      const { result, rerender } = renderHook(useHarness, {
+  it("keeps a manual, cleared or preexisting choice through date and period changes", () => {
+    for (const manual of ["manual", ""]) {
+      const { result, rerender, unmount } = renderHook(useHarness, {
         initialProps: {
           effectiveDate: "2026-01-15",
           periods: [january, february],
         },
       })
-      expect(result.current.value).toBe("january")
+      expect(result.current.value, JSON.stringify(manual)).toBe("january")
       act(() => result.current.choose(manual))
       rerender({ effectiveDate: "2026-02-15", periods: [february] })
-      expect(result.current.value).toBe(manual)
+      expect(result.current.value, JSON.stringify(manual)).toBe(manual)
+      unmount()
     }
-  )
 
-  it("keeps a preexisting selection without replacing it", () => {
     const { result } = renderHook(() => useHarness({ initialValue: "manual" }))
     expect(result.current.value).toBe("manual")
   })
@@ -146,7 +147,7 @@ describe("useDefaultPeriod", () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith("january")
   })
 
-  it("does nothing while locked, then re-evaluates on unlock", () => {
+  it("does nothing while locked or for an empty or invalid date, then re-evaluates on unlock", () => {
     const { result, rerender } = renderHook(useHarness, {
       initialProps: { locked: true, effectiveDate: "2026-01-15" },
     })
@@ -157,13 +158,10 @@ describe("useDefaultPeriod", () => {
     expect(result.current.value).toBe("january")
     rerender({ locked: false, effectiveDate: "2026-02-15" })
     expect(result.current.value).toBe("february")
-  })
 
-  it.each(["", "2026-02-30", "invalid"])(
-    "does not guess from an invalid date %j",
-    (effectiveDate) => {
+    for (const effectiveDate of ["", "2026-02-30", "invalid"]) {
       const onChange = vi.fn()
-      renderHook(() =>
+      const { unmount } = renderHook(() =>
         useDefaultPeriod({
           periods: [january],
           effectiveDate,
@@ -171,25 +169,26 @@ describe("useDefaultPeriod", () => {
           onChange,
         })
       )
-      expect(onChange).not.toHaveBeenCalled()
+      expect(onChange, JSON.stringify(effectiveDate)).not.toHaveBeenCalled()
+      unmount()
     }
-  )
+  })
 
-  it("reports an automatic value as a default, not a user edit", () => {
+  it("reports an automatic value as a default and selects again after reset for another task", () => {
     const { result } = renderHook(() => useHarness({}))
     expect(result.current.value).toBe("january")
     expect(result.current.isDefault).toBe(true)
     act(() => result.current.choose("february"))
     expect(result.current.value).toBe("february")
     expect(result.current.isDefault).toBe(false)
-  })
 
-  it("selects again after reset when a completed task starts another", () => {
-    const { result } = renderHook(() => useHarness({ periods: [january] }))
-    act(() => result.current.choose(""))
-    expect(result.current.value).toBe("")
-    act(() => result.current.startAnother())
-    expect(result.current.value).toBe("january")
-    expect(result.current.isDefault).toBe(true)
+    const { result: another } = renderHook(() =>
+      useHarness({ periods: [january] })
+    )
+    act(() => another.current.choose(""))
+    expect(another.current.value).toBe("")
+    act(() => another.current.startAnother())
+    expect(another.current.value).toBe("january")
+    expect(another.current.isDefault).toBe(true)
   })
 })

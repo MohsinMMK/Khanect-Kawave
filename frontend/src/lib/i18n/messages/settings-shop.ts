@@ -104,6 +104,7 @@ export const settingsShopEn = {
     "Location name must be 120 characters or fewer.",
   "settings.locations.description": "The places where you keep stock.",
   "settings.locations.add": "Add location",
+  "settings.locations.addShort": "Add",
   "settings.locations.byLocationTitle": "Stock by location",
   "settings.locations.byLocationDescription":
     "Move stock between active locations. Stock on the way is counted separately until it arrives or is sent back.",
@@ -276,6 +277,7 @@ export const settingsShopAr: Record<keyof typeof settingsShopEn, string> = {
   "settings.locations.nameTooLong": "يجب ألا يزيد اسم الموقع على 120 حرفًا.",
   "settings.locations.description": "الأماكن التي تحفظ فيها المخزون.",
   "settings.locations.add": "إضافة موقع",
+  "settings.locations.addShort": "إضافة",
   "settings.locations.byLocationTitle": "المخزون حسب الموقع",
   "settings.locations.byLocationDescription":
     "انقل المخزون بين المواقع النشطة. يُحتسب المخزون قيد النقل منفصلًا حتى يصل أو يُعاد.",

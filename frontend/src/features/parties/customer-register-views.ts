@@ -73,19 +73,53 @@ export const CUSTOMER_SORT_OPTIONS: readonly RegisterSortOption<CustomerSortKey>
     initial: initialCustomerDirection(key),
   }))
 
-export type OptionalCustomerColumn =
-  | "phone"
-  | "email"
-  | "group"
-  | "activity"
-  | "added"
+export const CUSTOMER_COLUMN_ORDER_STORAGE_KEY = "kawave.customers.column-order"
 
-/** List columns the viewer may hide in the Display menu. */
+/** Every List column, in its default order. */
+export const CUSTOMER_COLUMN_IDS = [
+  "name",
+  "type",
+  "phone",
+  "email",
+  "legal",
+  "contact",
+  "role",
+  "contactPhone",
+  "contactEmail",
+  "location",
+  "address",
+  "about",
+  "group",
+  "balance",
+  "owed",
+  "overdue",
+  "activity",
+  "added",
+] as const
+
+export type CustomerColumn = (typeof CUSTOMER_COLUMN_IDS)[number]
+
+/** The customer's name always shows; every other column may be hidden. */
+export type OptionalCustomerColumn = Exclude<CustomerColumn, "name">
+
+/** List columns the viewer may hide, as the Display menu lists them. */
 export const OPTIONAL_CUSTOMER_COLUMNS: readonly RegisterColumnOption<OptionalCustomerColumn>[] =
   [
-    { id: "phone", label: "Phone" },
+    { id: "type", label: "Type" },
+    { id: "phone", label: "Mobile" },
     { id: "email", label: "Email" },
+    { id: "legal", label: "Legal name" },
+    { id: "contact", label: "Contact person" },
+    { id: "role", label: "Job title" },
+    { id: "contactPhone", label: "Contact mobile" },
+    { id: "contactEmail", label: "Contact email" },
+    { id: "location", label: "Location" },
+    { id: "address", label: "Address" },
+    { id: "about", label: "About" },
     { id: "group", label: "Group" },
+    { id: "balance", label: "Balance" },
+    { id: "owed", label: "Still owed" },
+    { id: "overdue", label: "Overdue" },
     { id: "activity", label: "Last activity" },
     { id: "added", label: "Added" },
   ]
@@ -94,16 +128,23 @@ export const OPTIONAL_CUSTOMER_COLUMN_IDS = OPTIONAL_CUSTOMER_COLUMNS.map(
   (column) => column.id
 )
 
+/**
+ * Hidden until the viewer first chooses: none. Every detail the side sheet
+ * holds has a column (owner direction, 18 Oct 2026); long text truncates and
+ * the Display menu hides what a shop does not use.
+ */
+export const DEFAULT_HIDDEN_CUSTOMER_COLUMNS: readonly OptionalCustomerColumn[] =
+  []
+
 export function customerBalanceLabel(state: CustomerBalance): string {
   if (state === "overdue") return "Overdue"
   if (state === "owing") return "Owes"
   return "Settled"
 }
 
+/** A customer not yet classified reads as a person, as on the sheet. */
 export function customerTypeLabel(type: PartyEntityType): string {
-  if (type === "company") return "Company"
-  if (type === "person") return "Person"
-  return "Not set"
+  return type === "company" ? "Company" : "Person"
 }
 
 /** Up to two letters for the identity tile: first letters of the first two words. */

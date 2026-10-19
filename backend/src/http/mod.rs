@@ -30,6 +30,7 @@ mod invoice_followup;
 mod journals;
 mod locations;
 mod lots;
+mod money_registers;
 mod parties;
 mod periods;
 mod pos;
@@ -163,6 +164,7 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/periods/{id}/reopen", post(periods::reopen))
         .route("/api/parties", get(parties::list).post(parties::create))
         .route("/api/parties/customers", get(parties::customer_register))
+        .route("/api/parties/suppliers", get(parties::supplier_register))
         .route(
             "/api/parties/imports/preview",
             post(parties::preview_import),
@@ -176,12 +178,22 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/parties/{id}/restore", post(parties::restore))
         .route("/api/parties/{id}/activity", get(parties::activity))
         .route(
+            "/api/parties/{id}/avatar",
+            get(parties::avatar)
+                .post(parties::set_avatar)
+                .delete(parties::remove_avatar),
+        )
+        .route(
             "/api/parties/{id}/notes",
             get(parties::notes).post(parties::create_note),
         )
         .route(
             "/api/parties/{id}/notes/{note_id}/done",
             post(parties::set_note_done),
+        )
+        .route(
+            "/api/parties/{id}/notes/{note_id}/edit",
+            post(parties::edit_note),
         )
         .route(
             "/api/parties/{id}/notes/{note_id}/remove",
@@ -419,14 +431,26 @@ pub(crate) fn router_with_document_dependencies(
             "/api/purchases/returns",
             post(business::create_purchase_return),
         )
-        .route("/api/trade-ins", post(business::create_trade_in))
+        .route(
+            "/api/trade-ins",
+            get(money_registers::trade_in_register).post(business::create_trade_in),
+        )
+        .route("/api/trade-ins/{id}", get(money_registers::trade_in_detail))
         .route("/api/receipts", post(business::create_receipt))
-        .route("/api/payments", post(business::create_payment))
+        .route(
+            "/api/payments",
+            get(money_registers::payment_register).post(business::create_payment),
+        )
+        .route("/api/payments/{id}", get(money_registers::payment_detail))
         .route("/api/deposits", post(business::create_deposit))
         .route("/api/deposits/refunds", post(business::refund_deposit))
         .route("/api/advances", post(business::create_advance))
         .route("/api/advances/refunds", post(business::refund_advance))
-        .route("/api/expenses", post(business::create_expense))
+        .route(
+            "/api/expenses",
+            get(money_registers::expense_register).post(business::create_expense),
+        )
+        .route("/api/expenses/{id}", get(money_registers::expense_detail))
         .route(
             "/api/expense-categories",
             get(business::expense_categories_list).post(business::expense_categories_create),
@@ -552,6 +576,7 @@ pub(crate) fn router_with_document_dependencies(
             post(lots::attribute_route),
         )
         .route("/api/inventory/lot-alerts", get(lots::alerts_route))
+        .route("/api/inventory/lots", get(lots::register_route))
         .route(
             "/api/inventory/adjustments",
             get(inventory::list_adjustments).post(inventory::create_adjustment),

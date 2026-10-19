@@ -255,19 +255,7 @@ describe("payment terms and line discounts (0081)", () => {
 })
 
 describe("invoice lines", () => {
-  it("adds another unit of an accessory and refuses a repeated service", () => {
-    const first = addInvoiceLine([], cable, "whole")
-    expect(first.lines).toHaveLength(1)
-    const second = addInvoiceLine(first.lines, cable, "whole")
-    expect(second.lines).toHaveLength(1)
-    expect(second.lines[0].quantity).toBe("2")
-    const withService = addInvoiceLine(second.lines, repair).lines
-    const repeated = addInvoiceLine(withService, repair)
-    expect(repeated.lines).toHaveLength(2)
-    expect(repeated.message).toBe("Screen repair is already on this invoice")
-  })
-
-  it("needs confirmation for a changed price and records an override", () => {
+  it("adds units, refuses a repeated service, and confirms a changed price as an override", () => {
     const changed = withEnteredInvoicePrice(line(), "12.00")
     expect(changed).toMatchObject({
       unit_price: "12.00",
@@ -283,6 +271,15 @@ describe("invoice lines", () => {
       unit_price: "12.",
       price_needs_confirmation: false,
     })
+    const first = addInvoiceLine([], cable, "whole")
+    expect(first.lines).toHaveLength(1)
+    const second = addInvoiceLine(first.lines, cable, "whole")
+    expect(second.lines).toHaveLength(1)
+    expect(second.lines[0].quantity).toBe("2")
+    const withService = addInvoiceLine(second.lines, repair).lines
+    const repeated = addInvoiceLine(withService, repair)
+    expect(repeated.lines).toHaveLength(2)
+    expect(repeated.message).toBe("Screen repair is already on this invoice")
   })
 
   it("rejects fractional whole-unit quantities and requires a pack price", () => {
@@ -343,7 +340,7 @@ describe("hydrateInvoiceDraftLines", () => {
     warranties: [],
   }
 
-  it("keeps missing or unsellable items as lines needing attention", async () => {
+  it("keeps missing or unsellable items as lines needing attention until staff choose another unit", async () => {
     const resolvePrice = vi.fn(async () => saved("15.00"))
     const fetchDevice = vi.fn(async (id: string) => {
       if (id === "device-1") return device
@@ -409,9 +406,6 @@ describe("hydrateInvoiceDraftLines", () => {
       "variant-cable",
       "customer-1"
     )
-  })
-
-  it("clears a reloaded unit's attention once staff choose another unit", async () => {
     const profile = {
       variant_id: "variant-cable",
       base_unit_symbol: "pc",

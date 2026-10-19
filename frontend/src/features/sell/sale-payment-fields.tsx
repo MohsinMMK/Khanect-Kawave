@@ -1,13 +1,15 @@
 import { AppSelect } from "@/components/app-select"
 import { MoneyText } from "@/components/money-text"
-import { Button } from "@/components/ui/button"
 import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
+  Cash01Icon,
+  CashierIcon,
+  CreditCardPosIcon,
+  Money03Icon,
+  Wallet01Icon,
+} from "@hugeicons/core-free-icons"
+import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
+import { Button } from "@/components/ui/button"
+import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   moneyAtLeast,
@@ -116,9 +118,13 @@ export function SalePaymentFields({
           )}
         </p>
       </div>
-      <FieldGroup density="compact">
-        <Field>
-          <FieldLabel htmlFor="sell-payment-method">Payment method</FieldLabel>
+      <RecordFieldSection title="Next payment">
+        <RecordFieldRow
+          labelWidth="wide"
+          icon={Wallet01Icon}
+          label="Payment method"
+          htmlFor="sell-payment-method"
+        >
           <AppSelect
             id="sell-payment-method"
             placeholder="Choose payment method"
@@ -132,9 +138,14 @@ export function SalePaymentFields({
               label: salePaymentLabels[paymentMethod],
             }))}
           />
-        </Field>
-        <Field data-invalid={invalidAmount || undefined}>
-          <FieldLabel htmlFor="sell-next-payment">Amount paid</FieldLabel>
+        </RecordFieldRow>
+        <RecordFieldRow
+          labelWidth="wide"
+          icon={Money03Icon}
+          label="Amount paid"
+          htmlFor="sell-next-payment"
+          invalid={invalidAmount}
+        >
           <Input
             id="sell-next-payment"
             aria-invalid={invalidAmount}
@@ -152,12 +163,15 @@ export function SalePaymentFields({
               Enter a positive amount up to the balance due.
             </FieldError>
           ) : null}
-        </Field>
+        </RecordFieldRow>
         {method === "card" || value.card ? (
-          <Field data-invalid={missingReference || undefined}>
-            <FieldLabel htmlFor="sell-terminal-reference">
-              Terminal reference
-            </FieldLabel>
+          <RecordFieldRow
+            labelWidth="wide"
+            icon={CreditCardPosIcon}
+            label="Terminal reference"
+            htmlFor="sell-terminal-reference"
+            invalid={missingReference}
+          >
             <Input
               id="sell-terminal-reference"
               aria-invalid={missingReference}
@@ -171,14 +185,16 @@ export function SalePaymentFields({
               Use one reference for all card payments in this sale. Never enter
               a card number.
             </FieldDescription>
-          </Field>
+          </RecordFieldRow>
         ) : null}
         {method === "cash" ? (
           <>
-            <Field>
-              <FieldLabel htmlFor="sell-cash-received">
-                Cash handed over
-              </FieldLabel>
+            <RecordFieldRow
+              labelWidth="wide"
+              icon={Cash01Icon}
+              label="Cash handed over"
+              htmlFor="sell-cash-received"
+            >
               <Input
                 id="sell-cash-received"
                 disabled={!moneyPositive(amount)}
@@ -218,14 +234,18 @@ export function SalePaymentFields({
                   </>
                 )}
               </FieldDescription>
-            </Field>
+            </RecordFieldRow>
           </>
         ) : null}
         {method === "cash" ||
         moneyPositive(value.cash) ||
         requireTillSelection ? (
-          <Field>
-            <FieldLabel htmlFor="sell-cash-session">Till</FieldLabel>
+          <RecordFieldRow
+            labelWidth="wide"
+            icon={CashierIcon}
+            label="Till"
+            htmlFor="sell-cash-session"
+          >
             <AppSelect
               id="sell-cash-session"
               value={value.cash_session_id}
@@ -249,9 +269,9 @@ export function SalePaymentFields({
                     ? "Cash goes into the selected till. If only one till is open, it is picked for you."
                     : "No open till. You can still take cash; it just isn't linked to a till."}
             </FieldDescription>
-          </Field>
+          </RecordFieldRow>
         ) : null}
-      </FieldGroup>
+      </RecordFieldSection>
       <Button
         type="button"
         variant="outline"

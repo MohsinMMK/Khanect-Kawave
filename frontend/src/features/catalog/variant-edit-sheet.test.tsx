@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import {
@@ -73,7 +73,7 @@ describe("VariantEditSheet", () => {
     )
   })
 
-  it("blocks invalid capacities without calling the API", async () => {
+  it("blocks invalid capacities without calling the API and keeps edits visible on an identifier conflict", async () => {
     const user = userEvent.setup()
     renderEditor()
     await user.clear(await screen.findByRole("textbox", { name: "Storage" }))
@@ -84,13 +84,11 @@ describe("VariantEditSheet", () => {
       "true"
     )
     expect(updateVariant).not.toHaveBeenCalled()
-  })
 
-  it("keeps edits visible when the server rejects an identifier conflict", async () => {
+    cleanup()
     vi.mocked(updateVariant).mockRejectedValue(
       new Error("Barcode already belongs to another variant")
     )
-    const user = userEvent.setup()
     const onClose = renderEditor()
     await user.type(
       await screen.findByRole("textbox", { name: "Item code" }),

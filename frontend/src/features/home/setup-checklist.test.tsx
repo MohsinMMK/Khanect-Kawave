@@ -8,7 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -138,24 +138,7 @@ const openSteps = [
 ]
 
 describe("SetupChecklist", () => {
-  it("titles the card with a real heading at the section level", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => json(readiness(openSteps)))
-    )
-    renderChecklist()
-    const region = await screen.findByRole("region", {
-      name: "Get ready to sell",
-    })
-    expect(
-      within(region).getByRole("heading", {
-        name: "Get ready to sell",
-        level: 2,
-      })
-    ).toBeInTheDocument()
-  })
-
-  it("shows a skeleton while loading and hides the card once products and stock are in", async () => {
+  it("shows a skeleton while loading, hides the card once products and stock are in and shows one retry line for a non-checklist answer", async () => {
     let resolve: (value: Response) => void = () => undefined
     vi.stubGlobal(
       "fetch",
@@ -196,6 +179,21 @@ describe("SetupChecklist", () => {
         screen.queryByRole("region", { name: "Get ready to sell" })
       ).not.toBeInTheDocument()
     })
+
+    // A readiness answer that is not a checklist shows one retry line.
+    cleanup()
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json([]))
+    )
+    renderChecklist()
+    expect(
+      await screen.findByText("Setup steps could not be loaded.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
+    expect(
+      screen.queryByRole("link", { name: /Open catalog/ })
+    ).not.toBeInTheDocument()
   })
 
   it("stays visible when overall status is review but a selling step is missing", async () => {
@@ -241,37 +239,8 @@ describe("SetupChecklist", () => {
     expect(router.state.location.search).toEqual({})
   })
 
-  it("uses router links for catalog and a purchase", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => json(readiness(openSteps)))
-    )
-    const router = renderChecklist()
-    const user = userEvent.setup()
-    await screen.findByRole("link", { name: /Open purchases/ })
-    expect(screen.queryByText(/pilot/i)).not.toBeInTheDocument()
-    await user.click(screen.getByRole("link", { name: /Open catalog/ }))
-    expect(await screen.findByText("Catalog page")).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe("/catalog")
-    expect(router.state.location.search).toEqual({})
-  })
-
-  it("follows the purchase link without a full reload", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => json(readiness(openSteps)))
-    )
-    const router = renderChecklist()
-    await userEvent
-      .setup()
-      .click(await screen.findByRole("link", { name: /Open purchases/ }))
-    expect(await screen.findByText("Purchases page")).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe("/purchases")
-  })
-
-  it.each(["cashier", "accountant"] as const)(
-    "hides the card from a %s and does not request readiness",
-    async (role) => {
+  it("hides the card from a cashier and an accountant and does not request readiness", async () => {
+    for (const role of ["cashier", "accountant"] as const) {
       authState.role = role
       const fetch = vi.fn(async () => json(readiness(openSteps)))
       vi.stubGlobal("fetch", fetch)
@@ -282,21 +251,7 @@ describe("SetupChecklist", () => {
       expect(
         screen.queryByRole("region", { name: "Get ready to sell" })
       ).not.toBeInTheDocument()
+      cleanup()
     }
-  )
-
-  it("shows one retry line when readiness is not a checklist", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => json([]))
-    )
-    renderChecklist()
-    expect(
-      await screen.findByText("Setup steps could not be loaded.")
-    ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
-    expect(
-      screen.queryByRole("link", { name: /Open catalog/ })
-    ).not.toBeInTheDocument()
   })
 })

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -15,7 +15,7 @@ function json(data: unknown) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe("ModelFamilySheet", () => {
-  it("previews one chosen configuration and commits it without an invented price", async () => {
+  it("checks and saves the chosen items in one step without an invented price, and saves nothing on catalog problems", async () => {
     const previews: unknown[] = []
     const commits: unknown[] = []
     const onCommitted = vi.fn(async () => {})
@@ -73,14 +73,23 @@ describe("ModelFamilySheet", () => {
       </QueryClientProvider>
     )
 
+    // Errors wait for the first save.
+    expect(screen.queryByText("Choose a brand.")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save items" }))
+    expect(await screen.findByText("Choose a brand.")).toBeInTheDocument()
+    expect(screen.getByText("Enter an item code.")).toBeInTheDocument()
+    expect(previews).toHaveLength(0)
+
     await user.click(await screen.findByRole("combobox", { name: "Brand" }))
     await user.click(await screen.findByRole("option", { name: "Apple" }))
     await user.click(screen.getByRole("button", { name: /^iPhone 16$/ }))
-    await user.click(screen.getByRole("button", { name: "Continue" }))
     await user.type(screen.getByLabelText("Memory / size"), "256 GB")
     await user.type(screen.getByLabelText("Color / finish"), "Black")
     await user.click(screen.getByRole("button", { name: "Suggest" }))
-    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(
+      screen.queryByRole("button", { name: "Continue" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save items" }))
     await waitFor(() => expect(previews).toHaveLength(1))
     expect(previews[0]).toMatchObject({
       rows: [
@@ -93,12 +102,71 @@ describe("ModelFamilySheet", () => {
         },
       ],
     })
-    await user.click(await screen.findByRole("button", { name: "Save items" }))
     await waitFor(() => expect(commits).toHaveLength(1))
     expect(commits[0]).toMatchObject({
       preview_token: "reviewed-token",
       rows: (previews[0] as { rows: unknown[] }).rows,
     })
     expect(onCommitted).toHaveBeenCalledTimes(1)
+
+    cleanup()
+    const problemCommits: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        if (url.endsWith("/api/brands"))
+          return json([
+            { id: "apple", name: "Apple", has_logo: false, is_active: true },
+          ])
+        if (url.endsWith("/api/catalog/imports/preview"))
+          return json({
+            preview_token: "bad-token",
+            row_count: 1,
+            product_create_count: 0,
+            variant_create_count: 0,
+            service_create_count: 0,
+            error_count: 1,
+            rows: [],
+            issues: [
+              { row_number: 1, field: "sku", message: "Item code is in use." },
+            ],
+          })
+        if (url.endsWith("/api/catalog/imports/commit")) {
+          problemCommits.push(url)
+          return json({})
+        }
+        return json([])
+      })
+    )
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ModelFamilySheet
+          open
+          onOpenChange={() => {}}
+          canWrite
+          onCommitted={async () => {}}
+        />
+      </QueryClientProvider>
+    )
+
+    await user.click(await screen.findByRole("combobox", { name: "Brand" }))
+    await user.click(await screen.findByRole("option", { name: "Apple" }))
+    await user.type(screen.getByRole("textbox", { name: "Model" }), "Cable")
+    await user.selectOptions(
+      screen.getByLabelText("Counted as"),
+      "Accessory counted by quantity"
+    )
+    await user.type(screen.getByLabelText("Color / finish"), "White")
+    await user.type(screen.getByLabelText("Item code"), "CABLE-W")
+    await user.click(screen.getByRole("button", { name: "Save items" }))
+    expect(
+      await screen.findByText("Item 1: Item code is in use.")
+    ).toBeInTheDocument()
+    expect(problemCommits).toHaveLength(0)
   })
 })

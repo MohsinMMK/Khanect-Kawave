@@ -125,10 +125,17 @@ const sara: StaffRow = {
 afterEach(() => vi.unstubAllGlobals())
 
 describe("legacy team", () => {
-  it("protects the owner row and offers staff actions in a menu", async () => {
-    server([owner, sara], () => json({}))
+  it("protects the owner row and saves a staff member's permissions with one PUT of the differences", async () => {
+    const state = server([owner, sara], () =>
+      json({
+        user_id: "u-sara",
+        permissions: permissionsFor("cashier", { backdate: true }),
+        permissions_version: 3,
+      })
+    )
     const user = userEvent.setup()
     setup()
+    // The owner row is protected; staff actions sit in a menu.
     const list = await screen.findByRole("list", { name: "Staff accounts" })
     expect(within(list).getByText("Protected")).toBeVisible()
     expect(
@@ -141,23 +148,8 @@ describe("legacy team", () => {
         .getAllByRole("menuitem")
         .map((item) => item.textContent)
     ).toEqual(["Permissions…", "Reset password", "Disable account"])
-  })
-
-  it("saves a staff member's permissions with one PUT of the differences", async () => {
-    const state = server([owner, sara], () =>
-      json({
-        user_id: "u-sara",
-        permissions: permissionsFor("cashier", { backdate: true }),
-        permissions_version: 3,
-      })
-    )
-    const user = userEvent.setup()
-    setup()
     await user.click(
-      await screen.findByRole("button", { name: "Actions for sara" })
-    )
-    await user.click(
-      await screen.findByRole("menuitem", { name: "Permissions…" })
+      within(menu).getByRole("menuitem", { name: "Permissions…" })
     )
     const form = screen.getByRole("form", { name: "Permissions for sara" })
     await user.click(

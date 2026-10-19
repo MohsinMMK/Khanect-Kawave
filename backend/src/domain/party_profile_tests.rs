@@ -1105,7 +1105,7 @@ async fn party_contact_details_roundtrip_preservation_clear_audit_and_no_backfil
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs Docker; customer sheet 0085 owned DB slot only"]
+#[ignore = "needs Docker; customer sheet 0085/0086/0088 owned DB slot only"]
 async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
     let _guard = LIVE_DB.lock().await;
     let postgres = OwnedTestPostgres::spawn();
@@ -1130,8 +1130,7 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
     let path = format!("/api/parties/{id}");
     assert_eq!(created["contact_phone"], "+974 5555 1234");
     assert_eq!(created["map_url"], map);
-    let compatible =
-        json!({"display_name":"Sheet Company","is_customer":true,"is_supplier":false});
+    let compatible = json!({"display_name":"Sheet Company","is_customer":true,"is_supplier":false});
     assert_eq!(
         write_profile(
             &router,
@@ -1146,7 +1145,12 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
     );
     // The contact mobile is searchable in the customer register.
     let register = json_body(
-        get_authed(router.clone(), "/api/parties/customers?search=55551234", &owner).await,
+        get_authed(
+            router.clone(),
+            "/api/parties/customers?search=55551234",
+            &owner,
+        )
+        .await,
     )
     .await;
     assert!(
@@ -1192,6 +1196,91 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
     assert!(audits.iter().any(|p| p["before"]["map_url"] == map
         && p["after"]["map_url"].is_null()
         && p["before"]["contact_phone"] == "+974 5555 1234"));
+
+    // Extra mobiles and emails: a list replaces, omitted keeps, empty clears.
+    let mut extras = compatible.clone();
+    extras["extra_phones"] = json!([" +966 55 123 4567 "]);
+    extras["extra_emails"] = json!(["sales@sheet.example"]);
+    extras["contact_extra_phones"] = json!(["+974 6666 7777", "+91 98765 43210"]);
+    extras["contact_extra_emails"] = json!(["day@sheet.example"]);
+    let listed = write_profile(
+        &router,
+        &owner,
+        Method::PATCH,
+        &path,
+        extras,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(listed["extra_phones"], json!(["+966 55 123 4567"]));
+    assert_eq!(
+        listed["contact_extra_phones"],
+        json!(["+974 6666 7777", "+91 98765 43210"])
+    );
+    assert_eq!(
+        write_profile(
+            &router,
+            &owner,
+            Method::PATCH,
+            &path,
+            compatible.clone(),
+            StatusCode::OK
+        )
+        .await["contact_extra_emails"],
+        json!(["day@sheet.example"])
+    );
+    for (field, value) in [
+        ("extra_phones", json!(["12345"])),
+        ("extra_phones", json!(["  "])),
+        ("contact_extra_emails", json!(["not-an-email"])),
+        ("extra_emails", json!(vec!["a@b.example"; 11])),
+    ] {
+        let mut invalid = compatible.clone();
+        invalid[field] = value;
+        let rejected = write_profile(
+            &router,
+            &owner,
+            Method::PATCH,
+            &path,
+            invalid,
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+        assert_eq!(rejected["error"]["code"], "validation_failed");
+    }
+    let mut clear_extras = compatible.clone();
+    clear_extras["extra_phones"] = json!([]);
+    let cleared_extras = write_profile(
+        &router,
+        &owner,
+        Method::PATCH,
+        &path,
+        clear_extras,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(cleared_extras["extra_phones"], json!([]));
+    assert_eq!(
+        cleared_extras["extra_emails"],
+        json!(["sales@sheet.example"])
+    );
+    let stored: Option<Vec<String>> =
+        sqlx::query_scalar("SELECT extra_phones FROM parties WHERE id=$1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(stored.is_none());
+    let extra_audits: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload FROM audit_events WHERE entity_id=$1 AND action='party.update'",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(extra_audits.iter().any(|p| p["before"]["extra_phones"]
+        == json!(["+966 55 123 4567"])
+        && p["after"]["extra_phones"].is_null()));
 
     // Notes: newest first, follow-ups can be done and reopened, removal hides.
     let notes_path = format!("{path}/notes");
@@ -1305,6 +1394,68 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
         StatusCode::CREATED,
     )
     .await;
+    // The author or the owner may edit; a new follow-up date opens it again.
+    let edit = |note: &Value| format!("{notes_path}/{}/edit", note["id"].as_str().unwrap());
+    write_profile(
+        &router,
+        &cashier,
+        Method::POST,
+        &edit(&plain),
+        json!({"body":"Not mine"}),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    let own_edited = write_profile(
+        &router,
+        &cashier,
+        Method::POST,
+        &edit(&own),
+        json!({"body":"  Asked for delivery on Monday ","follow_up_on":null}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(own_edited["body"], "Asked for delivery on Monday");
+    assert!(own_edited["edited_at"].is_string());
+    assert!(own["edited_at"].is_null());
+    write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &done_path,
+        json!({"done":true}),
+        StatusCode::OK,
+    )
+    .await;
+    let reworded = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &edit(&follow_up),
+        json!({"body":"Send the revised quote by email","follow_up_on":"2026-10-25"}),
+        StatusCode::OK,
+    )
+    .await;
+    assert!(reworded["done_at"].is_string());
+    let moved = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &edit(&follow_up),
+        json!({"body":"Send the revised quote by email","follow_up_on":"2026-10-28"}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(moved["follow_up_on"], "2026-10-28");
+    assert!(moved["done_at"].is_null());
+    write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &edit(&follow_up),
+        json!({"body":" "}),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
     let remove = |note: &Value| format!("{notes_path}/{}/remove", note["id"].as_str().unwrap());
     write_profile(
         &router,
@@ -1338,7 +1489,80 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
     let missing = get_authed(router.clone(), "/api/parties/missing/notes", &owner).await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 
-    // Stored rows are never deleted or rewritten.
+    // Another staff member may not reword the owner's note.
+    write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        "/api/users",
+        json!({"username":"sheet_books","password":"sheet-books-pass","role":"accountant"}),
+        StatusCode::CREATED,
+    )
+    .await;
+    let accountant = login(&router, "sheet_books", "sheet-books-pass").await;
+    write_profile(
+        &router,
+        &accountant,
+        Method::POST,
+        &edit(&follow_up),
+        json!({"body":"Not mine either"}),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+
+    // A cashier may set a picture until the owner takes party changes away;
+    // an unknown customer is not found.
+    {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let mut webp = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
+        webp.resize(2048, 7);
+        let picture = json!({"bytes_base64": STANDARD.encode(&webp), "mime": "image/webp"});
+        let avatar_path = format!("{path}/avatar");
+        write_profile(
+            &router,
+            &cashier,
+            Method::POST,
+            &avatar_path,
+            picture.clone(),
+            StatusCode::OK,
+        )
+        .await;
+        write_profile(
+            &router,
+            &owner,
+            Method::POST,
+            "/api/parties/missing/avatar",
+            picture.clone(),
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+        let cashier_id =
+            sqlx::query_scalar::<_, String>("SELECT id FROM users WHERE username = 'sheet_till'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        write_profile(
+            &router,
+            &owner,
+            Method::PUT,
+            &format!("/api/business/staff/{cashier_id}/permissions"),
+            json!({"overrides":{"party_write":false},"expected_permissions_version":1,
+                "current_password":"sheet-owner-pass"}),
+            StatusCode::OK,
+        )
+        .await;
+        write_profile(
+            &router,
+            &cashier,
+            Method::POST,
+            &avatar_path,
+            picture,
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    }
+
+    // Stored rows are never deleted, and text never changes without an edit record.
     assert!(
         sqlx::query("DELETE FROM party_notes WHERE id = $1")
             .bind(plain["id"].as_str().unwrap())
@@ -1365,6 +1589,7 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
         "party_note.create",
         "party_note.done",
         "party_note.reopen",
+        "party_note.edit",
         "party_note.remove",
     ] {
         assert!(actions.iter().any(|value| value == action), "{actions:?}");
@@ -1374,6 +1599,180 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
             .iter()
             .filter(|value| *value == "party_note.done")
             .count(),
-        1
+        2
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; customer sheet 0087 owned DB slot only"]
+async fn party_avatar_upload_read_replace_remove_and_audit() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    crate::bootstrap_owner(&pool, "owner", "avatar-owner-pass")
+        .await
+        .unwrap();
+    let owner = login(&router, "owner", "avatar-owner-pass").await;
+    let created = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        "/api/parties",
+        json!({"display_name":"Avatar Customer","is_customer":true,"is_supplier":false}),
+        StatusCode::CREATED,
+    )
+    .await;
+    let id = created["id"].as_str().unwrap();
+    assert!(created["avatar_version"].is_null());
+    let avatar_path = format!("/api/parties/{id}/avatar");
+    assert_eq!(
+        get_authed(router.clone(), &avatar_path, &owner)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+
+    let mut webp = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
+    webp.resize(2048, 7);
+    let set = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &avatar_path,
+        json!({"bytes_base64": STANDARD.encode(&webp), "mime": "image/webp"}),
+        StatusCode::OK,
+    )
+    .await;
+    let version = set["avatar_version"].as_str().unwrap().to_owned();
+    assert_eq!(version.len(), 16);
+    let image = get_authed(router.clone(), &avatar_path, &owner).await;
+    assert_eq!(image.status(), StatusCode::OK);
+    assert_eq!(image.headers()["content-type"], "image/webp");
+    let register = json_body(
+        get_authed(
+            router.clone(),
+            &format!("/api/parties/customers?id={id}"),
+            &owner,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(register["rows"][0]["avatar_version"], version.as_str());
+
+    // A mismatched type, a vector image and an oversized picture are refused
+    // and leave the saved one in place.
+    for body in [
+        json!({"bytes_base64": STANDARD.encode(&webp), "mime": "image/png"}),
+        json!({"bytes_base64": STANDARD.encode(b"<svg/>"), "mime": "image/svg+xml"}),
+        json!({"bytes_base64": STANDARD.encode(vec![0xffu8; 140 * 1024]), "mime": "image/jpeg"}),
+    ] {
+        let response = send(
+            router.clone(),
+            json_request(Method::POST, &avatar_path, body, Some(&owner), true),
+        )
+        .await;
+        assert!(response.status().is_client_error(), "{}", response.status());
+    }
+    let party =
+        json_body(get_authed(router.clone(), &format!("/api/parties/{id}"), &owner).await).await;
+    assert_eq!(party["avatar_version"], version.as_str());
+
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.resize(1024, 3);
+    let replaced = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &avatar_path,
+        json!({"bytes_base64": STANDARD.encode(&png), "mime": "image/png"}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_ne!(replaced["avatar_version"], version.as_str());
+
+    let removed = write_profile(
+        &router,
+        &owner,
+        Method::DELETE,
+        &avatar_path,
+        json!({}),
+        StatusCode::OK,
+    )
+    .await;
+    assert!(removed["avatar_version"].is_null());
+    assert_eq!(
+        get_authed(router.clone(), &avatar_path, &owner)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_events WHERE entity_id=$1 AND action LIKE 'party.avatar_%'
+         ORDER BY occurred_at, id",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        actions,
+        [
+            "party.avatar_set",
+            "party.avatar_set",
+            "party.avatar_remove"
+        ]
+    );
+}
+
+#[test]
+fn extra_contact_lists_preserve_replace_and_validate() {
+    let omitted: PartyWrite = serde_json::from_value(profile_body()).unwrap();
+    assert!(omitted.extra_phones.is_none());
+    assert_eq!(stored_list(&omitted.extra_phones, None), None);
+    let mut body = profile_body();
+    body["extra_phones"] = Value::Null;
+    body["contact_extra_emails"] = json!([" a@b.example "]);
+    let write: PartyWrite = serde_json::from_value(body).unwrap();
+    assert!(write.extra_phones.is_none());
+    assert_eq!(
+        stored_list(&write.contact_extra_emails, None),
+        Some(vec!["a@b.example".to_owned()])
+    );
+    assert!(validate(&write).is_ok());
+    let mut empty = profile_body();
+    empty["extra_emails"] = json!([]);
+    let write: PartyWrite = serde_json::from_value(empty).unwrap();
+    assert_eq!(write.extra_emails, Some(vec![]));
+    assert_eq!(stored_list(&write.extra_emails, None), None);
+    // Repeats, and the main mobile or email again, are stored once.
+    let mut repeated = profile_body();
+    repeated["phone"] = json!("+974 5555 1234");
+    repeated["email"] = json!("a@b.example");
+    repeated["extra_phones"] = json!(["+97455551234", "+974 6666 1234", "+974-6666-1234"]);
+    repeated["extra_emails"] = json!(["A@b.example"]);
+    repeated["contact_phone"] = json!("+974 7777 1234");
+    repeated["contact_extra_phones"] = json!(["+974 7777 1234", "+974 8888 1234"]);
+    let write: PartyWrite = serde_json::from_value(repeated).unwrap();
+    assert_eq!(
+        stored_lists(&write),
+        [
+            Some(vec!["+974 6666 1234".to_owned()]),
+            None,
+            Some(vec!["+974 8888 1234".to_owned()]),
+            None,
+        ]
+    );
+    for (field, value) in [
+        ("extra_phones", json!(["55"])),
+        ("contact_extra_phones", json!([""])),
+        ("extra_emails", json!(["no-at-sign"])),
+        ("contact_extra_phones", json!(vec!["+974 5555 1234"; 11])),
+    ] {
+        let mut invalid = profile_body();
+        invalid[field] = value;
+        assert!(validate(&serde_json::from_value(invalid).unwrap()).is_err());
+    }
 }

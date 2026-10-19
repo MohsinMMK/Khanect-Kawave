@@ -38,7 +38,7 @@ function storageKeyFor(user: AuthUser): string {
 }
 
 const customer: NavMemoryEntry = {
-  href: "/parties/c1?from=customer",
+  href: "/customers?customer=c1",
   label: "Maya Stores",
   kind: "customer",
 }
@@ -64,7 +64,7 @@ afterEach(() => {
 })
 
 describe("useNavMemory", () => {
-  it("keeps Recent newest first, unique by href and capped", () => {
+  it("keeps Recent newest first, unique by href, capped and stable between renders", () => {
     signIn()
     const hook = renderHook(() => useNavMemory())
     act(() => {
@@ -91,9 +91,18 @@ describe("useNavMemory", () => {
     expect(
       hook.result.current.recent.some((entry) => entry.href === customer.href)
     ).toBe(false)
+
+    act(() => {
+      hook.result.current.pin(page)
+      hook.result.current.recordVisit(customer)
+    })
+    const { pinned, recent } = hook.result.current
+    hook.rerender()
+    expect(hook.result.current.pinned).toBe(pinned)
+    expect(hook.result.current.recent).toBe(recent)
   })
 
-  it("pins in order, reports pins, unpins and ignores pins past the cap", () => {
+  it("pins in order, reports pins, unpins, ignores pins past the cap and refreshes a pinned label on a new visit", () => {
     signIn()
     const hook = renderHook(() => useNavMemory())
     act(() => {
@@ -126,39 +135,35 @@ describe("useNavMemory", () => {
     })
     expect(hook.result.current.pinned).toHaveLength(NAV_MEMORY_PINNED_MAX)
     expect(hook.result.current.pinned[0]).toEqual(customer)
-  })
+    hook.unmount()
 
-  it("refreshes a pinned entry's label when the record is visited again", () => {
-    signIn()
-    const hook = renderHook(() => useNavMemory())
+    localStorage.clear()
+    const fresh = renderHook(() => useNavMemory())
     act(() => {
-      hook.result.current.pin(customer)
-      hook.result.current.pin(page)
-      hook.result.current.recordVisit({ ...customer, label: "Maya Trading" })
+      fresh.result.current.pin(customer)
+      fresh.result.current.pin(page)
+      fresh.result.current.recordVisit({ ...customer, label: "Maya Trading" })
     })
-    expect(hook.result.current.pinned.map((entry) => entry.label)).toEqual([
+    expect(fresh.result.current.pinned.map((entry) => entry.label)).toEqual([
       "Maya Trading",
       page.label,
     ])
-    expect(hook.result.current.recent[0]?.label).toBe("Maya Trading")
+    expect(fresh.result.current.recent[0]?.label).toBe("Maya Trading")
   })
 
-  it("returns stable snapshots between renders", () => {
-    signIn()
+  it("is empty while signed out and keeps lists separate per user and per shop", () => {
     const hook = renderHook(() => useNavMemory())
     act(() => {
       hook.result.current.pin(page)
       hook.result.current.recordVisit(customer)
     })
-    const { pinned, recent } = hook.result.current
-    hook.rerender()
-    expect(hook.result.current.pinned).toBe(pinned)
-    expect(hook.result.current.recent).toBe(recent)
-  })
+    expect(hook.result.current.pinned).toEqual([])
+    expect(hook.result.current.recent).toEqual([])
+    expect(hook.result.current.isPinned(page.href)).toBe(false)
+    expect(localStorage.length).toBe(0)
 
-  it("keeps lists separate per user and per shop", () => {
     const first = signIn("shop-1")
-    const hook = renderHook(() => useNavMemory())
+    hook.rerender()
     act(() => {
       hook.result.current.pin(page)
       hook.result.current.recordVisit(customer)
@@ -187,19 +192,7 @@ describe("useNavMemory", () => {
     expect(localStorage.getItem(storageKeyFor(first))).toContain(page.href)
   })
 
-  it("is empty and ignores writes while signed out", () => {
-    const hook = renderHook(() => useNavMemory())
-    act(() => {
-      hook.result.current.pin(page)
-      hook.result.current.recordVisit(customer)
-    })
-    expect(hook.result.current.pinned).toEqual([])
-    expect(hook.result.current.recent).toEqual([])
-    expect(hook.result.current.isPinned(page.href)).toBe(false)
-    expect(localStorage.length).toBe(0)
-  })
-
-  it("drops malformed stored data and keeps the valid entries", () => {
+  it("drops malformed stored data, keeps the valid entries and works in memory when storage throws", () => {
     const user = signIn()
     localStorage.setItem(
       storageKeyFor(user),
@@ -211,14 +204,24 @@ describe("useNavMemory", () => {
           { href: "/parties/y", label: "Odd kind", kind: "mystery" },
           "not-an-object",
           null,
-          { ...customer },
+          // Saved before the sheets: now opens the register's sheet.
+          {
+            href: "/parties/c1?from=customer",
+            label: "Maya Stores",
+            kind: "customer",
+          },
           { ...customer, label: "Duplicate" },
+          { href: "/parties/s1", label: "Gulf Parts", kind: "supplier" },
         ],
         recent: "nope",
       })
     )
     const hook = renderHook(() => useNavMemory())
-    expect(hook.result.current.pinned).toEqual([page, customer])
+    expect(hook.result.current.pinned).toEqual([
+      page,
+      customer,
+      { href: "/suppliers?supplier=s1", label: "Gulf Parts", kind: "supplier" },
+    ])
     expect(hook.result.current.recent).toEqual([])
 
     localStorage.setItem(storageKeyFor(user), "{not json")
@@ -229,9 +232,10 @@ describe("useNavMemory", () => {
     localStorage.setItem(storageKeyFor(user), JSON.stringify([page]))
     const list = renderHook(() => useNavMemory())
     expect(list.result.current.pinned).toEqual([])
-  })
+    hook.unmount()
+    broken.unmount()
+    list.unmount()
 
-  it("works in memory when storage throws", () => {
     signIn()
     vi.stubGlobal("localStorage", {
       getItem: () => {
@@ -249,14 +253,14 @@ describe("useNavMemory", () => {
       key: () => null,
       length: 0,
     })
-    const hook = renderHook(() => useNavMemory())
-    expect(hook.result.current.pinned).toEqual([])
+    const blocked = renderHook(() => useNavMemory())
+    expect(blocked.result.current.pinned).toEqual([])
     act(() => {
-      hook.result.current.pin(page)
-      hook.result.current.recordVisit(customer)
+      blocked.result.current.pin(page)
+      blocked.result.current.recordVisit(customer)
     })
-    expect(hook.result.current.pinned).toEqual([page])
-    expect(hook.result.current.recent).toEqual([customer])
+    expect(blocked.result.current.pinned).toEqual([page])
+    expect(blocked.result.current.recent).toEqual([customer])
   })
 
   it("updates every subscriber, including on storage events from other tabs", () => {

@@ -98,18 +98,13 @@ afterEach(() => {
 })
 
 describe("Create a password after a Google signup", () => {
-  it("shows the Google email locked and asks for no username", async () => {
-    mockPasswordSet()
+  it("shows the Google email locked and checks the rule and the match before sending anything", async () => {
+    const calls = mockPasswordSet()
     renderForm()
     const email = await screen.findByLabelText("Email")
     expect(email).toHaveValue("owner@gmail.com")
     expect(email).toHaveAttribute("readonly")
     expect(screen.queryByLabelText(/username/i)).not.toBeInTheDocument()
-  })
-
-  it("checks the rule and the match before sending anything", async () => {
-    const calls = mockPasswordSet()
-    renderForm()
     let user = await fill("short")
     await user.click(screen.getByRole("button", { name: "Create password" }))
     expect(

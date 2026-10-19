@@ -1,191 +1,174 @@
-import { IconTile } from "@/components/icon-tile"
-import { RecordPanel } from "@/components/ui/record-panel"
-import { ArrowRight01Icon, Package01Icon } from "@hugeicons/core-free-icons"
+import { useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
+import {
+  ArrowRight01Icon,
+  BarCode01Icon,
+  Clock01Icon,
+  Coins01Icon,
+  Exchange01Icon,
+  File01Icon,
+  Location01Icon,
+  Money03Icon,
+  Note01Icon,
+  Package01Icon,
+  PackageReceive01Icon,
+  SmartPhone01Icon,
+  UserIcon,
+} from "@hugeicons/core-free-icons"
 import { Link } from "@tanstack/react-router"
-import type { ReactNode } from "react"
 
 import { CopyableId } from "@/components/copyable-id"
+import { FormSheet } from "@/components/form-sheet"
+import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
-import { ReadOnlyDetailDrawer } from "@/components/read-only-detail-drawer"
+import {
+  RecordRow,
+  RecordSection,
+  RecordSections,
+} from "@/components/record-profile"
+import { StatusDot } from "@/components/register-cells"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { buttonVariants } from "@/components/ui/button"
-import { SectionTitle } from "@/components/workspace-heading"
-import { staffLabel } from "@/lib/staff-labels"
 import type { StockMovement } from "@/lib/types"
 import { cn } from "@/lib/utils"
-
 import {
   formatOccurredAt,
+  movementDirection,
   movementLabel,
   movementLocation,
   movementQuantity,
 } from "./stock-movement-display"
+import { movementItemName, movementSource } from "./stock-movement-model"
 
-function DetailRow({
-  label,
-  children,
-}: {
-  label: string
-  children: ReactNode
-}) {
-  return (
-    <div className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] gap-3 border-b border-border/70 py-3 last:border-0">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 font-medium break-words" dir="auto">
-        {children}
-      </dd>
-    </div>
-  )
-}
-
-function DetailsBody({
+/**
+ * One stock history entry over the register: what changed, where, by how
+ * much and at what value, then the record it came from. Stock history is
+ * posted fact, so nothing here edits.
+ */
+export function StockMovementSheet({
   movement,
-  deviceLabel,
-}: {
-  movement: StockMovement
-  deviceLabel: (deviceId: string) => string
-}) {
-  return (
-    <>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm">
-        <div className="mb-4 flex min-w-0 items-start gap-3 border-b pb-4">
-          <IconTile>
-            <HugeiconsIcon
-              icon={Package01Icon}
-              size={21}
-              strokeWidth={1.6}
-              aria-hidden="true"
-            />
-          </IconTile>
-          <div className="min-w-0">
-            <SectionTitle level={3} size="sm" className="break-words">
-              {movement.product_name} · {movement.variant_name}
-            </SectionTitle>
-            <p
-              className="mt-1 text-xs break-all text-muted-foreground"
-              dir="auto"
-            >
-              {movement.sku}
-            </p>
-          </div>
-        </div>
-        <dl>
-          <DetailRow label="Type">{movementLabel(movement)}</DetailRow>
-          <DetailRow label="Date (Qatar time)">
-            <span className="tabular-nums" dir="ltr">
-              {formatOccurredAt(movement.occurred_at)}
-            </span>
-          </DetailRow>
-          <DetailRow label="Location">{movementLocation(movement)}</DetailRow>
-          <DetailRow label="Quantity">
-            <span className="tabular-nums" dir="ltr">
-              {movementQuantity(movement)}
-            </span>
-          </DetailRow>
-          <DetailRow label="Value">
-            <MoneyText value={movement.value_amount} />
-          </DetailRow>
-          <DetailRow label="Unit cost">
-            <MoneyText value={movement.unit_cost} />
-          </DetailRow>
-          {movement.device_id ? (
-            <DetailRow label="Device">
-              {deviceLabel(movement.device_id)}
-            </DetailRow>
-          ) : null}
-          <DetailRow label="Source">
-            {movement.document_number ??
-              (movement.document_type
-                ? staffLabel(movement.document_type)
-                : "No document")}
-          </DetailRow>
-          <DetailRow label="By">
-            {movement.actor_username || "System"}
-          </DetailRow>
-          {movement.reason ? (
-            <DetailRow label="Reason">{movement.reason}</DetailRow>
-          ) : null}
-        </dl>
-        {movement.journal_id ? (
-          <div className="mt-4">
-            <CopyableId value={movement.journal_id} label="Accounting entry" />
-          </div>
-        ) : null}
-        {movement.location_provenance === "legacy_current_shop_backfill" ? (
-          <Alert variant="warning" className="mt-4">
-            <AlertDescription>
-              Added during an upgrade. The original location was not recorded.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-      </div>
-      {movement.document_id ? (
-        <div className="shrink-0 border-t bg-background px-4 py-4">
-          <Link
-            to="/documents/$documentId"
-            params={{ documentId: movement.document_id }}
-            className={cn(
-              buttonVariants({ variant: "outline" }),
-              "w-full justify-between"
-            )}
-          >
-            Open source document
-            <HugeiconsIcon
-              icon={ArrowRight01Icon}
-              size={16}
-              strokeWidth={1.8}
-              className="rtl:rotate-180"
-              aria-hidden="true"
-            />
-          </Link>
-        </div>
-      ) : null}
-    </>
-  )
-}
-
-export function StockMovementDetails({
-  movement,
-  wide,
-  open,
   onClose,
   deviceLabel,
 }: {
-  movement: StockMovement | null
-  wide: boolean
-  open: boolean
+  movement: StockMovement | undefined
   onClose: () => void
   /** Names a device by IMEI or serial number, never its record id. */
   deviceLabel: (deviceId: string) => string
 }) {
-  if (wide) {
-    return movement ? (
-      <RecordPanel
-        aria-label="Selected stock history details"
-        render={<aside />}
-        className="flex h-[38rem] min-w-0 flex-col"
-      >
-        <div className="shrink-0 border-b px-4 py-4">
-          <SectionTitle>Details</SectionTitle>
-        </div>
-        <DetailsBody movement={movement} deviceLabel={deviceLabel} />
-      </RecordPanel>
-    ) : null
-  }
-
+  const open = Boolean(movement)
+  // A closing sheet keeps what it showed until it has slid away.
+  const [shown, setShown] = useState(movement)
+  if (movement && movement !== shown) setShown(movement)
+  const view = movement ?? shown
   return (
-    <ReadOnlyDetailDrawer
-      open={open && movement !== null}
-      onOpenChange={(nextOpen) => !nextOpen && onClose()}
-      title="Stock history details"
-      description="What changed and the record it came from."
-      closeLabel="Close details"
-      height="compact"
+    <FormSheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
+      }}
+      title={view ? movementItemName(view) : "Stock history"}
+      headerLayout="record"
+      titleLeading={
+        <IconTile size="sm" className="size-8">
+          <HugeiconsIcon
+            icon={PackageReceive01Icon}
+            aria-hidden="true"
+            className="size-5"
+          />
+        </IconTile>
+      }
+      description={view ? movementLabel(view) : undefined}
+      size="profile"
+      contentSizing="fill"
+      mobileDrawerSize="tall"
+      mobileClosePlacement="header"
+      footer={null}
     >
-      {movement ? (
-        <DetailsBody movement={movement} deviceLabel={deviceLabel} />
+      {view ? (
+        <RecordSections>
+          <RecordSection title="Details">
+            <RecordRow icon={Exchange01Icon} label="Type">
+              <StatusDot
+                tone={movementDirection(view) === "in" ? "success" : "muted"}
+              >
+                {movementLabel(view)}
+              </StatusDot>
+            </RecordRow>
+            <RecordRow icon={Clock01Icon} label="Date (Qatar time)">
+              <span className="tabular-nums" dir="ltr">
+                {formatOccurredAt(view.occurred_at)}
+              </span>
+            </RecordRow>
+            <RecordRow icon={Package01Icon} label="Item">
+              {movementItemName(view)}
+            </RecordRow>
+            <RecordRow icon={BarCode01Icon} label="Item code">
+              <bdi dir="ltr">{view.sku}</bdi>
+            </RecordRow>
+            {view.device_id ? (
+              <RecordRow icon={SmartPhone01Icon} label="Device">
+                <bdi dir="ltr">{deviceLabel(view.device_id)}</bdi>
+              </RecordRow>
+            ) : null}
+            <RecordRow icon={Location01Icon} label="Location">
+              {movementLocation(view)}
+            </RecordRow>
+            <RecordRow icon={Package01Icon} label="Quantity">
+              <span className="tabular-nums" dir="ltr">
+                {movementQuantity(view)}
+              </span>
+            </RecordRow>
+            <RecordRow icon={Money03Icon} label="Value">
+              <MoneyText value={view.value_amount} />
+            </RecordRow>
+            <RecordRow icon={Coins01Icon} label="Unit cost">
+              <MoneyText value={view.unit_cost} />
+            </RecordRow>
+          </RecordSection>
+          <RecordSection title="Source">
+            <RecordRow icon={File01Icon} label="Record">
+              {view.document_id ? (
+                <Link
+                  to="/documents/$documentId"
+                  params={{ documentId: view.document_id }}
+                  aria-label={`Open source document ${movementSource(view)}`}
+                  className={cn(
+                    buttonVariants({ variant: "link", size: "text-link" }),
+                    "gap-1"
+                  )}
+                >
+                  {movementSource(view)}
+                  <HugeiconsIcon
+                    icon={ArrowRight01Icon}
+                    className="rtl:rotate-180"
+                    aria-hidden="true"
+                  />
+                </Link>
+              ) : (
+                movementSource(view)
+              )}
+            </RecordRow>
+            <RecordRow icon={UserIcon} label="By">
+              {view.actor_username || "System"}
+            </RecordRow>
+            {view.reason ? (
+              <RecordRow icon={Note01Icon} label="Reason">
+                {view.reason}
+              </RecordRow>
+            ) : null}
+          </RecordSection>
+          {view.location_provenance === "legacy_current_shop_backfill" ? (
+            <Alert variant="warning">
+              <AlertDescription>
+                Added during an upgrade. The original location was not recorded.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {view.journal_id ? (
+            <CopyableId value={view.journal_id} label="Accounting entry" />
+          ) : null}
+        </RecordSections>
       ) : null}
-    </ReadOnlyDetailDrawer>
+    </FormSheet>
   )
 }

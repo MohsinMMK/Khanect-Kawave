@@ -1,7 +1,8 @@
 /**
  * Per-viewer register preferences kept in this browser only: which view
- * tabs a register shows and which optional List columns are hidden. They
- * are conveniences; when storage is unavailable the defaults apply.
+ * tabs a register shows, which optional List columns are hidden and the
+ * order of the columns. They are conveniences; when storage is unavailable
+ * the defaults apply.
  */
 import { useCallback, useState } from "react"
 
@@ -63,27 +64,34 @@ export function useRegisterTabs<V extends string>(
 
 function readHidden<C extends string>(
   storageKey: string,
-  ids: readonly C[]
+  ids: readonly C[],
+  defaults: readonly C[]
 ): C[] {
   try {
     const raw = window.localStorage.getItem(storageKey)
-    if (!raw) return []
+    if (!raw) return [...defaults]
     const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed) ? ids.filter((id) => parsed.includes(id)) : []
+    return Array.isArray(parsed)
+      ? ids.filter((id) => parsed.includes(id))
+      : [...defaults]
   } catch {
-    return []
+    return [...defaults]
   }
 }
 
 /**
  * Optional List columns the viewer hid, kept in this browser only under
- * `storageKey`. Unknown ids from older versions are dropped.
+ * `storageKey`; `defaults` are hidden until the viewer first chooses.
+ * Unknown ids from older versions are dropped.
  */
 export function useStoredHiddenColumns<C extends string>(
   storageKey: string,
-  ids: readonly C[]
+  ids: readonly C[],
+  defaults: readonly C[] = []
 ) {
-  const [hidden, setHidden] = useState<C[]>(() => readHidden(storageKey, ids))
+  const [hidden, setHidden] = useState<C[]>(() =>
+    readHidden(storageKey, ids, defaults)
+  )
   const toggle = useCallback(
     (column: C, shown: boolean) => {
       setHidden((previous) => {
@@ -101,4 +109,57 @@ export function useStoredHiddenColumns<C extends string>(
     [ids, storageKey]
   )
   return { hidden, toggle }
+}
+
+function readOrder<C extends string>(
+  storageKey: string,
+  ids: readonly C[]
+): C[] {
+  try {
+    const raw = window.localStorage.getItem(storageKey)
+    if (!raw) return [...ids]
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return [...ids]
+    const known = parsed.filter(
+      (id, index): id is C =>
+        ids.includes(id as C) && parsed.indexOf(id) === index
+    )
+    // Columns added since the order was saved go at the end.
+    const added = ids.filter((id) => !known.includes(id))
+    return [...known, ...added]
+  } catch {
+    return [...ids]
+  }
+}
+
+/**
+ * The viewer's order of a register's List columns, kept in this browser
+ * only under `storageKey`. `move` swaps a column with its nearest shown
+ * neighbour, so a hidden column never swallows the step.
+ */
+export function useStoredColumnOrder<C extends string>(
+  storageKey: string,
+  ids: readonly C[]
+) {
+  const [order, setOrder] = useState<C[]>(() => readOrder(storageKey, ids))
+  const move = useCallback(
+    (column: C, offset: -1 | 1, shown: readonly C[]) => {
+      setOrder((previous) => {
+        const visible = previous.filter((id) => shown.includes(id))
+        const neighbour = visible[visible.indexOf(column) + offset]
+        if (!neighbour || !visible.includes(column)) return previous
+        const next = previous.map((id) =>
+          id === column ? neighbour : id === neighbour ? column : id
+        )
+        try {
+          window.localStorage.setItem(storageKey, JSON.stringify(next))
+        } catch {
+          // Storage can be unavailable (private window); the order still applies.
+        }
+        return next
+      })
+    },
+    [storageKey]
+  )
+  return { order, move }
 }

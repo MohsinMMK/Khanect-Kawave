@@ -67,11 +67,21 @@ async fn customer_register_filters_sorts_and_pages_on_the_server() {
            VALUES('crm-dana','Dana Old',TRUE,FALSE,FALSE);
          INSERT INTO parties(id,display_name,is_customer,is_supplier,is_active)
            VALUES('crm-supplier','Only Supplier',FALSE,TRUE,TRUE);
+         INSERT INTO parties(id,display_name,is_customer,is_supplier,is_active,entity_type)
+           VALUES('crm-fig','Fig Wholesale',FALSE,TRUE,FALSE,'company');
          UPDATE parties SET customer_payment_terms_days=7 WHERE id='crm-amal';",
     )
     .execute(&pool)
     .await
     .expect("customer register fixture");
+    sqlx::query(
+        "INSERT INTO party_avatars(party_id,bytes,mime,sha256,updated_by_user_id)
+         VALUES('crm-amal','\\x01'::bytea,'image/png',repeat('ab',32),$1)",
+    )
+    .bind(&actor)
+    .execute(&pool)
+    .await
+    .expect("avatar fixture");
     let today: NaiveDate =
         sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date")
             .fetch_one(&pool)
@@ -146,12 +156,15 @@ async fn customer_register_filters_sorts_and_pages_on_the_server() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(names(&body), ["Amal Trading", "badr Mobiles", "Cedar Cafe"]);
     assert_eq!(body["has_more"], false);
+    assert_eq!(body["total"], 3);
     let amal = &body["rows"][0];
     assert_eq!(amal["owed"], "100.00");
     assert_eq!(amal["overdue_amount"], "100.00");
     assert_eq!(amal["balance"], "overdue");
     assert_eq!(amal["has_overdue_receivables"], true);
     assert_eq!(amal["customer_group_name"], "Trade");
+    assert_eq!(amal["avatar_version"], "abababababababab");
+    assert!(body["rows"][1]["avatar_version"].is_null());
     assert_eq!(amal["effective_customer_credit_limit"], "500.00");
     assert_eq!(
         amal["last_activity_on"],
@@ -179,10 +192,12 @@ async fn customer_register_filters_sorts_and_pages_on_the_server() {
     )
     .await;
     assert_eq!(names(&body), ["Amal Trading", "badr Mobiles"]);
+    assert_eq!(body["total"], 2);
     let (_, body) = page("/api/parties/customers?balance=settled".into(), &owner).await;
     assert_eq!(names(&body), ["Cedar Cafe"]);
+    // Person includes the unclassified customer the register shows as a person.
     let (_, body) = page("/api/parties/customers?entity_type=person".into(), &owner).await;
-    assert_eq!(names(&body), ["badr Mobiles"]);
+    assert_eq!(names(&body), ["badr Mobiles", "Cedar Cafe"]);
     let (_, body) = page("/api/parties/customers?entity_type=unknown".into(), &owner).await;
     assert_eq!(names(&body), ["Cedar Cafe"]);
     let (_, body) = page(
@@ -215,6 +230,8 @@ async fn customer_register_filters_sorts_and_pages_on_the_server() {
     let (_, body) = page("/api/parties/customers?limit=2".into(), &owner).await;
     assert_eq!(names(&body), ["Amal Trading", "badr Mobiles"]);
     assert_eq!(body["has_more"], true);
+    // The total counts every matching customer, not just this page.
+    assert_eq!(body["total"], 3);
     let (_, body) = page("/api/parties/customers?limit=2&offset=2".into(), &owner).await;
     assert_eq!(names(&body), ["Cedar Cafe"]);
     assert_eq!(body["has_more"], false);
@@ -226,8 +243,43 @@ async fn customer_register_filters_sorts_and_pages_on_the_server() {
     assert!(body["rows"][0]["effective_customer_credit_limit"].is_null());
     assert!(body["rows"][0]["customer_credit_limit"].is_null());
 
+    // Suppliers page the same way: active by name, type, search, archived, one id.
+    let (status, body) = page("/api/parties/suppliers".into(), &owner).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(names(&body), ["badr Mobiles", "Only Supplier"]);
+    assert_eq!(body["total"], 2);
+    assert_eq!(body["has_more"], false);
+    let (_, body) = page("/api/parties/suppliers?sort=name_desc".into(), &owner).await;
+    assert_eq!(names(&body), ["Only Supplier", "badr Mobiles"]);
+    let (_, body) = page("/api/parties/suppliers?entity_type=person".into(), &owner).await;
+    assert_eq!(names(&body), ["badr Mobiles", "Only Supplier"]);
+    let (_, body) = page("/api/parties/suppliers?entity_type=company".into(), &owner).await;
+    assert!(names(&body).is_empty());
+    let (_, body) = page("/api/parties/suppliers?search=55551234".into(), &owner).await;
+    assert_eq!(names(&body), ["badr Mobiles"]);
+    let (_, body) = page(
+        "/api/parties/suppliers?status=archived&entity_type=company".into(),
+        &owner,
+    )
+    .await;
+    assert_eq!(names(&body), ["Fig Wholesale"]);
+    let (_, body) = page("/api/parties/suppliers?id=crm-amal".into(), &owner).await;
+    assert!(names(&body).is_empty());
+    let (_, body) = page("/api/parties/suppliers?limit=1".into(), &owner).await;
+    assert_eq!(names(&body), ["badr Mobiles"]);
+    assert_eq!(body["has_more"], true);
+    assert_eq!(body["total"], 2);
+    let (status, body) = page("/api/parties/suppliers?id=crm-badr".into(), &cashier).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(names(&body), ["badr Mobiles"]);
+    assert!(body["rows"][0]["effective_customer_credit_limit"].is_null());
+
     // Invalid input is a validation error.
     for path in [
+        "/api/parties/suppliers?sort=owed_desc",
+        "/api/parties/suppliers?entity_type=unknown",
+        "/api/parties/suppliers?status=deleted",
+        "/api/parties/suppliers?limit=101",
         "/api/parties/customers?sort=total_desc",
         "/api/parties/customers?balance=paid",
         "/api/parties/customers?status=deleted",
@@ -239,4 +291,35 @@ async fn customer_register_filters_sorts_and_pages_on_the_server() {
         let (status, _) = page(path.into(), &owner).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
     }
+
+    // A reversed sale is not activity, and it leaves nothing owed.
+    sqlx::query("UPDATE parties SET is_customer=TRUE WHERE id='crm-supplier'")
+        .execute(&pool)
+        .await
+        .expect("supplier becomes a customer");
+    let sale = post_sale(
+        &pool,
+        &actor,
+        true,
+        on_account_sale("crm-supplier-1", "crm-supplier", "on_account"),
+    )
+    .await
+    .expect("sale to reverse");
+    crate::domain::reversal::reverse_document(
+        &pool,
+        &actor,
+        &sale.id,
+        crate::domain::reversal::ReverseRequest {
+            idempotency_key: "crm-supplier-reverse".into(),
+            period_id: "crm-period".into(),
+            memo: None,
+        },
+    )
+    .await
+    .expect("reverse the sale");
+    let (_, body) = page("/api/parties/customers?id=crm-supplier".into(), &owner).await;
+    assert_eq!(names(&body), ["Only Supplier"]);
+    assert!(body["rows"][0]["last_activity_on"].is_null());
+    assert_eq!(body["rows"][0]["owed"], "0.00");
+    assert_eq!(body["rows"][0]["balance"], "settled");
 }

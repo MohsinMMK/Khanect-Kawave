@@ -1,6 +1,4 @@
 import { useBusinessAction } from "@/lib/use-business-action"
-import { Add01Icon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query"
 import { useRef, useState } from "react"
 import { toast } from "sonner"
@@ -203,23 +201,22 @@ export function LocationsSection({
       aria-labelledby="locations-heading"
     >
       <SectionHeader
+        section="locations"
         id="locations-heading"
         title={t("settings.section.locations")}
         description={t("settings.locations.description")}
-        action={
-          canManage ? (
-            <Button
-              type="button"
-              onClick={() => {
-                // A finished add starts the next one blank.
-                if (stage === "success") resetDraft()
-                setCreateOpen(true)
-              }}
-            >
-              <HugeiconsIcon icon={Add01Icon} data-icon="inline-start" />
-              {t("settings.locations.add")}
-            </Button>
-          ) : undefined
+        primaryAction={
+          canManage
+            ? {
+                label: t("settings.locations.add"),
+                shortLabel: t("settings.locations.addShort"),
+                onClick: () => {
+                  // A finished add starts the next one blank.
+                  if (stage === "success") resetDraft()
+                  setCreateOpen(true)
+                },
+              }
+            : null
         }
       />
       {!canManage ? (

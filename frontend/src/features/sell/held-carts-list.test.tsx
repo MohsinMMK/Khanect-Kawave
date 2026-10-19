@@ -31,7 +31,7 @@ function setup(booksRole: boolean, locked = false) {
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
   const onResume = vi.fn()
-  render(
+  const { unmount } = render(
     <HeldCartsList
       booksRole={booksRole}
       locked={locked}
@@ -40,7 +40,7 @@ function setup(booksRole: boolean, locked = false) {
     />,
     { wrapper }
   )
-  return { onResume }
+  return { onResume, unmount }
 }
 beforeEach(() => {
   vi.mocked(fetchPosHeldCartPage)
@@ -49,27 +49,22 @@ beforeEach(() => {
   vi.mocked(discardPosHeldCart).mockReset().mockResolvedValue(undefined)
 })
 describe("held list scope, paging and history-safe discard", () => {
-  it("shows the Qatar holding date and time without seconds across midnight", async () => {
-    setup(true)
-    const time = await screen.findByText("10 Oct 2026, 01:50")
-    expect(time.tagName).toBe("TIME")
-    expect(time).toHaveAttribute("datetime", cart.created_at)
-  })
-  it.each([true, false])(
-    "labels server scope and only shows creator for booksRole=%s",
-    async (booksRole) => {
-      setup(booksRole)
+  it("labels server scope and only shows the creator to books roles", async () => {
+    for (const booksRole of [true, false]) {
+      const { unmount } = setup(booksRole)
       expect(
         await screen.findByText(
           booksRole ? "Everyone’s held sales" : "Your held sales"
         )
       ).toBeInTheDocument()
-      await screen.findByText("Customer")
-      expect(Boolean(screen.queryByText("Held by Cashier name"))).toBe(
-        booksRole
-      )
+      await screen.findByRole("cell", { name: "Customer" })
+      expect(
+        Boolean(screen.queryByRole("columnheader", { name: "Held by" }))
+      ).toBe(booksRole)
+      expect(Boolean(screen.queryByText("Cashier name"))).toBe(booksRole)
+      unmount()
     }
-  )
+  })
   it("confirms discard and sends the reviewed version only after confirmation", async () => {
     setup(false)
     const user = userEvent.setup()
@@ -88,7 +83,7 @@ describe("held list scope, paging and history-safe discard", () => {
       expect(discardPosHeldCart).toHaveBeenCalledWith("held", 3)
     )
   })
-  it("uses the cursor to load more without dropping the first page", async () => {
+  it("shows the Qatar holding time and loads more without dropping the first page", async () => {
     vi.mocked(fetchPosHeldCartPage)
       .mockResolvedValueOnce({ items: [cart], next_cursor: "next" })
       .mockResolvedValueOnce({
@@ -96,18 +91,20 @@ describe("held list scope, paging and history-safe discard", () => {
         next_cursor: null,
       })
     setup(true)
+    const time = await screen.findByText("10 Oct 2026, 01:50")
+    expect(time.tagName).toBe("TIME")
+    expect(time).toHaveAttribute("datetime", cart.created_at)
     const user = userEvent.setup()
     await user.click(await screen.findByRole("button", { name: "Load more" }))
     expect(await screen.findByText("Second customer")).toBeInTheDocument()
-    expect(screen.getByText("Customer")).toBeInTheDocument()
+    expect(screen.getByRole("cell", { name: "Customer" })).toBeInTheDocument()
     expect(fetchPosHeldCartPage).toHaveBeenLastCalledWith("next")
   })
-  it("uses the nothing-yet Empty and blocks discard/resume during posting", async () => {
-    setup(false, true)
+  it("blocks discard/resume during posting and uses the nothing-yet Empty", async () => {
+    const { unmount } = setup(false, true)
     expect(await screen.findByRole("button", { name: "Resume" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled()
-  })
-  it("uses the nothing-yet Empty for no held sales", async () => {
+    unmount()
     vi.mocked(fetchPosHeldCartPage).mockResolvedValue({
       items: [],
       next_cursor: null,

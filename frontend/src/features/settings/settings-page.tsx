@@ -333,7 +333,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
         >
           {/* Each section titles the page; this covers loading and errors. */}
           {!allowed || (!isPersonalSection && !settings.data) ? (
-            <SectionHeader title={sectionTitle} />
+            <SectionHeader section={section} title={sectionTitle} />
           ) : null}
           {!allowed ? null : isPersonalSection ? (
             section === "profile" ? (

@@ -118,8 +118,8 @@ describe("correctionAccess", () => {
     ).toBe(false)
   })
 
-  it("keeps the customer of a sale paid in full when sold", () => {
-    const access = correctionAccess({
+  it("keeps the customer of a sale paid in full or in part when sold", () => {
+    const paid = correctionAccess({
       user: owner,
       document: sale({
         settlements: [settlement("card_terminal", "150.00")],
@@ -128,14 +128,7 @@ describe("correctionAccess", () => {
       outstanding: "0.00",
       reversed: false,
     })
-    expect(access.any).toBe(true)
-    expect(access.customer).toBe(false)
-    expect(access.customerLocked).toBe(PAID_CUSTOMER_LOCKED)
-    expect(access.date).toBe(true)
-  })
-
-  it("keeps the customer of a sale partly paid when sold", () => {
-    const access = correctionAccess({
+    const partlyPaid = correctionAccess({
       user: owner,
       document: sale({
         settlements: [settlement("cash", "50.00")],
@@ -144,10 +137,13 @@ describe("correctionAccess", () => {
       outstanding: "100.00",
       reversed: false,
     })
-    expect(access.any).toBe(true)
-    expect(access.customer).toBe(false)
-    expect(access.customerLocked).toBe(PAID_CUSTOMER_LOCKED)
-    expect(access.due).toBe(true)
+    for (const access of [paid, partlyPaid]) {
+      expect(access.any).toBe(true)
+      expect(access.customer).toBe(false)
+      expect(access.customerLocked).toBe(PAID_CUSTOMER_LOCKED)
+    }
+    expect(paid.date).toBe(true)
+    expect(partlyPaid.due).toBe(true)
   })
 
   it("gives no reason when the sale has no customer to keep", () => {

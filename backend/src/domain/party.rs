@@ -50,6 +50,12 @@ pub struct Party {
     pub contact_phone: Option<String>,
     /// A shared map link (https) for directions; descriptive only.
     pub map_url: Option<String>,
+    /// More mobiles and emails beside `phone`/`email` and the contact
+    /// person's; descriptive only, never captured on documents.
+    pub extra_phones: Vec<String>,
+    pub extra_emails: Vec<String>,
+    pub contact_extra_phones: Vec<String>,
+    pub contact_extra_emails: Vec<String>,
     pub is_customer: bool,
     pub is_supplier: bool,
     pub notes: String,
@@ -68,6 +74,8 @@ pub struct Party {
     pub effective_customer_payment_terms_days: i32,
     pub effective_supplier_payment_terms_days: i32,
     pub is_active: bool,
+    /// Changes whenever the profile picture changes; none without one.
+    pub avatar_version: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -91,6 +99,15 @@ pub struct PartyWrite {
     pub contact_phone: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
     pub map_url: Option<Option<String>>,
+    /// Omitted or null preserves; a list replaces the saved one (empty clears).
+    #[serde(default)]
+    pub extra_phones: Option<Vec<String>>,
+    #[serde(default)]
+    pub extra_emails: Option<Vec<String>>,
+    #[serde(default)]
+    pub contact_extra_phones: Option<Vec<String>>,
+    #[serde(default)]
+    pub contact_extra_emails: Option<Vec<String>>,
     pub is_customer: bool,
     pub is_supplier: bool,
     pub notes: Option<String>,
@@ -176,6 +193,22 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
     }
     if let Some(email) = normalized_profile_value(&write.contact_email) {
         validate_email(email, "contact_email")?;
+    }
+    for (list, noun) in [
+        (&write.extra_phones, "mobile"),
+        (&write.contact_extra_phones, "contact mobile"),
+    ] {
+        for phone in validate_list(list, noun)? {
+            validate_phone(phone, &format!("Each {noun} must have 7 to 15 digits."))?;
+        }
+    }
+    for (list, field) in [
+        (&write.extra_emails, "email"),
+        (&write.contact_extra_emails, "contact_email"),
+    ] {
+        for email in validate_list(list, &crate::error::field_label(field))? {
+            validate_email(email, field)?;
+        }
     }
     if write.source_context.as_ref().is_some_and(|source| {
         !matches!(
@@ -307,6 +340,67 @@ fn validate_email(email: &str, field: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+/// At most 10 extra mobiles or emails per list, none blank.
+fn validate_list<'a>(list: &'a Option<Vec<String>>, noun: &str) -> Result<Vec<&'a str>, AppError> {
+    let values: Vec<&str> = list.iter().flatten().map(|value| value.trim()).collect();
+    if values.len() > 10 {
+        return Err(AppError::validation(format!(
+            "Add at most 10 extra {noun}s."
+        )));
+    }
+    if values.iter().any(|value| value.is_empty()) {
+        return Err(AppError::validation(format!(
+            "Fill in or remove the empty {noun}."
+        )));
+    }
+    Ok(values)
+}
+
+/// The stored form of an extra-contact list: trimmed, without repeats or the
+/// main mobile or email it sits under, NULL when empty. Mobiles compare by
+/// their digits and emails without case, so `+974 5555 1234` and
+/// `+97455551234` are one number.
+fn stored_list(list: &Option<Vec<String>>, primary: Option<&str>) -> Option<Vec<String>> {
+    fn contact_key(value: &str) -> String {
+        if value.contains('@') {
+            value.to_lowercase()
+        } else {
+            value.chars().filter(char::is_ascii_digit).collect()
+        }
+    }
+    let mut seen: Vec<String> = primary
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(contact_key)
+        .into_iter()
+        .collect();
+    let mut values = Vec::new();
+    for value in list.iter().flatten().map(|value| value.trim()) {
+        let key = contact_key(value);
+        if !seen.contains(&key) {
+            seen.push(key);
+            values.push(value.to_owned());
+        }
+    }
+    (!values.is_empty()).then_some(values)
+}
+
+/// Each extra-contact list as stored, beside the main value it extends.
+fn stored_lists(write: &PartyWrite) -> [Option<Vec<String>>; 4] {
+    [
+        stored_list(&write.extra_phones, write.phone.as_deref()),
+        stored_list(&write.extra_emails, write.email.as_deref()),
+        stored_list(
+            &write.contact_extra_phones,
+            normalized_profile_value(&write.contact_phone),
+        ),
+        stored_list(
+            &write.contact_extra_emails,
+            normalized_profile_value(&write.contact_email),
+        ),
+    ]
+}
+
 /// A nullable profile field has three states. Keep omission separate from the
 /// normalized value so a blank/null clears while an old client preserves it.
 fn normalized_profile_value(value: &Option<Option<String>>) -> Option<&str> {
@@ -383,6 +477,7 @@ pub async fn list_parties(pool: &PgPool) -> Result<Vec<Party>, AppError> {
                 p.phone, p.email, p.source_context, p.created_at,
                 p.legal_name, p.address, p.contact_name, p.entity_type, p.contact_email, p.contact_role,
                 p.contact_phone, p.map_url,
+                p.extra_phones, p.extra_emails, p.contact_extra_phones, p.contact_extra_emails,
                 p.customer_group_id, cg.name AS customer_group_name,
                 p.customer_payment_terms_days, p.customer_credit_limit,
                 cg.credit_limit AS customer_group_credit_limit,
@@ -393,9 +488,11 @@ pub async fn list_parties(pool: &PgPool) -> Result<Vec<Party>, AppError> {
                     AS effective_customer_payment_terms_days,
                 COALESCE(p.supplier_payment_terms_days, 0)
                     AS effective_supplier_payment_terms_days,
-                p.is_active
+                p.is_active,
+                left(pa.sha256, 16) AS avatar_version
          FROM parties p
          LEFT JOIN customer_groups cg ON cg.id = p.customer_group_id
+         LEFT JOIN party_avatars pa ON pa.party_id = p.id
          LEFT JOIN (
             SELECT DISTINCT party_id
             FROM subledger_entries
@@ -416,6 +513,7 @@ pub async fn get_party(pool: &PgPool, id: &str) -> Result<Party, AppError> {
                 p.phone, p.email, p.source_context, p.created_at,
                 p.legal_name, p.address, p.contact_name, p.entity_type, p.contact_email, p.contact_role,
                 p.contact_phone, p.map_url,
+                p.extra_phones, p.extra_emails, p.contact_extra_phones, p.contact_extra_emails,
                 p.customer_group_id, cg.name AS customer_group_name,
                 p.customer_payment_terms_days, p.customer_credit_limit,
                 cg.credit_limit AS customer_group_credit_limit,
@@ -426,9 +524,11 @@ pub async fn get_party(pool: &PgPool, id: &str) -> Result<Party, AppError> {
                     AS effective_customer_payment_terms_days,
                 COALESCE(p.supplier_payment_terms_days, 0)
                     AS effective_supplier_payment_terms_days,
-                p.is_active
+                p.is_active,
+                left(pa.sha256, 16) AS avatar_version
          FROM parties p
          LEFT JOIN customer_groups cg ON cg.id = p.customer_group_id
+         LEFT JOIN party_avatars pa ON pa.party_id = p.id
          LEFT JOIN (
             SELECT DISTINCT party_id
             FROM subledger_entries
@@ -469,6 +569,7 @@ pub async fn create_party(
     )
     .await?;
     let id = new_id();
+    let lists = stored_lists(&write);
     let mut tx = pool.begin().await?;
     sqlx::query(
         "INSERT INTO parties (
@@ -476,8 +577,10 @@ pub async fn create_party(
             customer_group_id, customer_payment_terms_days, customer_credit_limit,
             supplier_payment_terms_days, phone, email, source_context,
             legal_name, address, contact_name, entity_type, contact_email, contact_role,
-            contact_phone, map_url
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)",
+            contact_phone, map_url, extra_phones, extra_emails, contact_extra_phones,
+            contact_extra_emails
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,
+                   $22,$23,$24,$25)",
     )
     .bind(&id)
     .bind(write.display_name.trim())
@@ -521,6 +624,10 @@ pub async fn create_party(
     .bind(normalized_profile_value(&write.contact_role))
     .bind(normalized_profile_value(&write.contact_phone))
     .bind(normalized_profile_value(&write.map_url))
+    .bind(lists[0].clone())
+    .bind(lists[1].clone())
+    .bind(lists[2].clone())
+    .bind(lists[3].clone())
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -535,7 +642,9 @@ pub async fn create_party(
                 'legal_name', $9::text, 'address', $10::text, 'contact_name', $11::text,
                 'entity_type', COALESCE($12::text, 'unknown'), 'display_name', $13::text,
                 'contact_email', $14::text, 'contact_role', $15::text,
-                'contact_phone', $16::text, 'map_url', $17::text
+                'contact_phone', $16::text, 'map_url', $17::text,
+                'extra_phones', $18::text[], 'extra_emails', $19::text[],
+                'contact_extra_phones', $20::text[], 'contact_extra_emails', $21::text[]
             ))",
     )
     .bind(new_id())
@@ -576,6 +685,10 @@ pub async fn create_party(
     .bind(normalized_profile_value(&write.contact_role))
     .bind(normalized_profile_value(&write.contact_phone))
     .bind(normalized_profile_value(&write.map_url))
+    .bind(lists[0].clone())
+    .bind(lists[1].clone())
+    .bind(lists[2].clone())
+    .bind(lists[3].clone())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -606,6 +719,7 @@ pub async fn update_party(
             .and_then(|value| value.as_deref()),
     )
     .await?;
+    let lists = stored_lists(&write);
     let mut tx = pool.begin().await?;
     super::credit::lock_credit_truth(&mut tx).await?;
     super::pricing::lock_pricing_truth(&mut tx).await?;
@@ -621,7 +735,10 @@ pub async fn update_party(
             'supplier_payment_terms_days', supplier_payment_terms_days,
             'legal_name', legal_name, 'address', address, 'contact_name', contact_name,
             'contact_email', contact_email, 'contact_role', contact_role,
-            'contact_phone', contact_phone, 'map_url', map_url
+            'contact_phone', contact_phone, 'map_url', map_url,
+            'extra_phones', extra_phones, 'extra_emails', extra_emails,
+            'contact_extra_phones', contact_extra_phones,
+            'contact_extra_emails', contact_extra_emails
          ) FROM parties WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
@@ -654,6 +771,10 @@ pub async fn update_party(
             contact_role = CASE WHEN $26 THEN $27 ELSE contact_role END,
             contact_phone = CASE WHEN $28 THEN $29 ELSE contact_phone END,
             map_url = CASE WHEN $30 THEN $31 ELSE map_url END,
+            extra_phones = CASE WHEN $32 THEN $33 ELSE extra_phones END,
+            extra_emails = CASE WHEN $34 THEN $35 ELSE extra_emails END,
+            contact_extra_phones = CASE WHEN $36 THEN $37 ELSE contact_extra_phones END,
+            contact_extra_emails = CASE WHEN $38 THEN $39 ELSE contact_extra_emails END,
             updated_at = now()
          WHERE id = $1",
     )
@@ -706,6 +827,14 @@ pub async fn update_party(
     .bind(normalized_profile_value(&write.contact_phone))
     .bind(write.map_url.is_some())
     .bind(normalized_profile_value(&write.map_url))
+    .bind(write.extra_phones.is_some())
+    .bind(lists[0].clone())
+    .bind(write.extra_emails.is_some())
+    .bind(lists[1].clone())
+    .bind(write.contact_extra_phones.is_some())
+    .bind(lists[2].clone())
+    .bind(write.contact_extra_emails.is_some())
+    .bind(lists[3].clone())
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
@@ -723,7 +852,10 @@ pub async fn update_party(
             'supplier_payment_terms_days', supplier_payment_terms_days,
             'legal_name', legal_name, 'address', address, 'contact_name', contact_name,
             'contact_email', contact_email, 'contact_role', contact_role,
-            'contact_phone', contact_phone, 'map_url', map_url
+            'contact_phone', contact_phone, 'map_url', map_url,
+            'extra_phones', extra_phones, 'extra_emails', extra_emails,
+            'contact_extra_phones', contact_extra_phones,
+            'contact_extra_emails', contact_extra_emails
          ) FROM parties WHERE id = $1",
     )
     .bind(id)
@@ -844,6 +976,18 @@ pub(super) fn map_party(row: sqlx::postgres::PgRow) -> Result<Party, AppError> {
         contact_role: row.try_get("contact_role")?,
         contact_phone: row.try_get("contact_phone")?,
         map_url: row.try_get("map_url")?,
+        extra_phones: row
+            .try_get::<Option<Vec<String>>, _>("extra_phones")?
+            .unwrap_or_default(),
+        extra_emails: row
+            .try_get::<Option<Vec<String>>, _>("extra_emails")?
+            .unwrap_or_default(),
+        contact_extra_phones: row
+            .try_get::<Option<Vec<String>>, _>("contact_extra_phones")?
+            .unwrap_or_default(),
+        contact_extra_emails: row
+            .try_get::<Option<Vec<String>>, _>("contact_extra_emails")?
+            .unwrap_or_default(),
         is_customer: row.try_get("is_customer")?,
         is_supplier: row.try_get("is_supplier")?,
         notes: row.try_get("notes")?,
@@ -872,6 +1016,7 @@ pub(super) fn map_party(row: sqlx::postgres::PgRow) -> Result<Party, AppError> {
         effective_supplier_payment_terms_days: row
             .try_get("effective_supplier_payment_terms_days")?,
         is_active: row.try_get("is_active")?,
+        avatar_version: row.try_get("avatar_version")?,
     })
 }
 

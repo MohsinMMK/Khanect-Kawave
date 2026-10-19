@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react"
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { Add01Icon, Cancel01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
 
@@ -28,9 +35,8 @@ export type RegisterViewDefinition<V extends string> = {
 }
 
 /**
- * A register's view tabs and the + View picker, for registers other than
- * Invoices (which keeps its own copy in invoice-register-controls.tsx). Each
- * tab shows its icon and name (phones keep only the open view's name);
+ * A register's view tabs and the + View picker, shared by every register.
+ * Each tab shows its icon and name (phones, and rows short of room, keep only the open view's name);
  * hovering a tab shows a small remove mark, and Delete removes the focused
  * tab. The picker adds a view (and opens it) or removes one; at least one
  * tab always stays. Render inside the page's `Tabs` root.
@@ -43,6 +49,8 @@ export function RegisterViewTabs<V extends string>({
   onOpen,
   onAdd,
   onRemove,
+  badges,
+  tabActions,
 }: {
   /** Accessible name of the tab list, for example "Customer views". */
   label: string
@@ -52,6 +60,13 @@ export function RegisterViewTabs<V extends string>({
   onOpen: (view: V) => void
   onAdd: (view: V) => void
   onRemove: (view: V) => void
+  /**
+   * A count shown inside a tab after its name (for example due notes); its
+   * label joins the tab's accessible name.
+   */
+  badges?: Partial<Record<V, { node: ReactNode; label: string }>>
+  /** A small button right after a tab (for example + beside Notes). */
+  tabActions?: Partial<Record<V, ReactNode>>
 }) {
   const listRef = useRef<HTMLDivElement>(null)
   const focusAfterRemove = useRef<V | null>(null)
@@ -94,60 +109,121 @@ export function RegisterViewTabs<V extends string>({
         {shown.map((value) => {
           const view = definition(value)
           const removable = tabs.includes(value) && tabs.length > 1
+          const badge = badges?.[value]
           return (
-            <TabsTrigger
-              key={value}
-              value={value}
-              data-view={value}
-              aria-label={view.label}
-              aria-keyshortcuts={removable ? "Delete" : undefined}
-              onKeyDown={(event) => {
-                if (
-                  removable &&
-                  (event.key === "Delete" || event.key === "Backspace")
-                ) {
-                  event.preventDefault()
-                  removeTab(value, true)
+            <Fragment key={value}>
+              <TabsTrigger
+                value={value}
+                data-view={value}
+                aria-label={
+                  badge ? `${view.label}, ${badge.label}` : view.label
                 }
-              }}
-            >
-              <HugeiconsIcon icon={view.icon} aria-hidden="true" />
-              <span
-                aria-hidden="true"
-                className={value === active ? undefined : "max-sm:sr-only"}
+                aria-keyshortcuts={removable ? "Delete" : undefined}
+                onKeyDown={(event) => {
+                  if (
+                    removable &&
+                    (event.key === "Delete" || event.key === "Backspace")
+                  ) {
+                    event.preventDefault()
+                    removeTab(value, true)
+                  }
+                }}
               >
-                {view.label}
-              </span>
-              {removable ? (
-                <TabsTriggerRemove onRemove={() => removeTab(value, false)} />
-              ) : null}
-            </TabsTrigger>
+                <HugeiconsIcon icon={view.icon} aria-hidden="true" />
+                <span
+                  aria-hidden="true"
+                  className={
+                    value === active
+                      ? undefined
+                      : "in-data-[labels=icons]:sr-only max-sm:sr-only"
+                  }
+                >
+                  {view.label}
+                </span>
+                {badge?.node}
+                {removable ? (
+                  <TabsTriggerRemove onRemove={() => removeTab(value, false)} />
+                ) : null}
+              </TabsTrigger>
+              {tabActions?.[value]}
+            </Fragment>
           )
         })}
       </TabsList>
-      <RegisterViewPicker
-        views={views}
-        tabs={tabs}
-        onOpen={onOpen}
-        onAdd={onAdd}
+      <RegisterItemPicker
+        items={views}
+        added={tabs}
+        words={VIEW_PICKER_WORDS}
+        onPick={(value, added) => {
+          if (!added) onAdd(value)
+          onOpen(value)
+        }}
         onRemove={(value) => removeTab(value, false)}
       />
     </div>
   )
 }
 
-function RegisterViewPicker<V extends string>({
-  views,
-  tabs,
-  onOpen,
-  onAdd,
+/** What a + picker calls its items: views here, actions on a record. */
+export type RegisterPickerWords = {
+  /** Button text after the + (from the laptop breakpoint). */
+  button: string
+  /** The + button's accessible name, for example "Add or remove views". */
+  buttonLabel: string
+  /** Plural heading, for example "Views". */
+  title: string
+  /** Search placeholder, for example "Find a view". */
+  find: string
+  /** Name of a row that is already shown. */
+  open: (label: string) => string
+  /** Name of a row that adds the item. */
+  add: (label: string) => string
+  /** Name of the row's remove button. */
+  remove: (label: string) => string
+  /** Remove tooltip, and the one shown when the last item must stay. */
+  removeHint: string
+  keepOne: string
+  noMatch: string
+}
+
+const VIEW_PICKER_WORDS: RegisterPickerWords = {
+  button: "View",
+  buttonLabel: "Add or remove views",
+  title: "Views",
+  find: "Find a view",
+  open: (label) => `Open ${label}`,
+  add: (label) => `Add ${label} view`,
+  remove: (label) => `Remove ${label} tab`,
+  removeHint: "Remove tab",
+  keepOne: "Keep at least one tab",
+  noMatch: "No view matches.",
+}
+
+/**
+ * The + picker beside a row of register chips: find an item, add it or
+ * remove it. At least one item always stays. Register view tabs use it as
+ * + View; a record header uses it for its one-tap actions.
+ */
+export function RegisterItemPicker<V extends string>({
+  items: views,
+  added: tabs,
+  words,
+  onPick,
   onRemove,
+  chip = false,
 }: {
-  views: readonly RegisterViewDefinition<V>[]
-  tabs: readonly V[]
-  onOpen: (view: V) => void
-  onAdd: (view: V) => void
-  onRemove: (view: V) => void
+  items: readonly RegisterViewDefinition<V>[]
+  added: readonly V[]
+  words: RegisterPickerWords
+  /** A row was chosen; `added` says whether it was already shown. */
+  onPick: (value: V, added: boolean) => void
+  onRemove: (value: V) => void
+  /**
+   * Sized like the record action chips beside it (44px on phones), its
+   * label dropped only when the row's labels do not fit (or, on a full
+   * record page, when that alone keeps the chips to fewer lines).
+   */
+  chip?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
@@ -171,8 +247,8 @@ function RegisterViewPicker<V extends string>({
           <Button
             type="button"
             variant="quiet"
-            size="sm"
-            aria-label="Add or remove views"
+            size={chip ? "view-chip" : "sm"}
+            aria-label={words.buttonLabel}
           />
         }
       >
@@ -181,26 +257,33 @@ function RegisterViewPicker<V extends string>({
           data-icon="inline-start"
           aria-hidden="true"
         />
-        <span aria-hidden="true" className="max-lg:sr-only">
-          View
+        <span
+          aria-hidden="true"
+          className={
+            chip
+              ? "in-data-[labels=icons]:hidden in-data-[picker=icon]:hidden"
+              : "max-lg:sr-only"
+          }
+        >
+          {words.button}
         </span>
       </PopoverTrigger>
       <PopoverContent align="start" variant="compact-menu" className="w-80">
         <PopoverHeader className="sr-only">
-          <PopoverTitle>Views</PopoverTitle>
+          <PopoverTitle>{words.title}</PopoverTitle>
         </PopoverHeader>
         <label htmlFor={searchId} className="sr-only">
-          Find a view
+          {words.find}
         </label>
         <Input
           id={searchId}
           type="search"
           value={query}
-          placeholder="Find a view"
+          placeholder={words.find}
           autoComplete="off"
           onChange={(event) => setQuery(event.target.value)}
         />
-        <ul className="mt-2 flex flex-col gap-1" aria-label="Views">
+        <ul className="mt-2 flex flex-col gap-1" aria-label={words.title}>
           {matches.map((view) => {
             const added = tabs.includes(view.value)
             const last = added && tabs.length === 1
@@ -212,11 +295,10 @@ function RegisterViewPicker<V extends string>({
                   size="menu-row"
                   className="min-w-0 flex-1"
                   aria-label={
-                    added ? `Open ${view.label}` : `Add ${view.label} view`
+                    added ? words.open(view.label) : words.add(view.label)
                   }
                   onClick={() => {
-                    if (!added) onAdd(view.value)
-                    onOpen(view.value)
+                    onPick(view.value, added)
                     setOpen(false)
                     setQuery("")
                   }}
@@ -244,7 +326,7 @@ function RegisterViewPicker<V extends string>({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          aria-label={`Remove ${view.label} tab`}
+                          aria-label={words.remove(view.label)}
                           disabled={last}
                           onClick={() => onRemove(view.value)}
                         />
@@ -253,7 +335,7 @@ function RegisterViewPicker<V extends string>({
                       <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
                     </TooltipTrigger>
                     <TooltipContent>
-                      {last ? "Keep at least one tab" : "Remove tab"}
+                      {last ? words.keepOne : words.removeHint}
                     </TooltipContent>
                   </Tooltip>
                 ) : (
@@ -264,7 +346,7 @@ function RegisterViewPicker<V extends string>({
           })}
           {matches.length === 0 ? (
             <li className="px-3 py-2 text-sm text-muted-foreground">
-              No view matches.
+              {words.noMatch}
             </li>
           ) : null}
         </ul>

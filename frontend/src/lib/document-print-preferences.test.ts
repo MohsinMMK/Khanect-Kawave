@@ -14,7 +14,7 @@ function storage() {
   }
 }
 describe("scoped document print defaults", () => {
-  it("separates choices between businesses and staff instead of a shared global default", () => {
+  it("separates choices between businesses and staff and fails safely when browser storage is unavailable or corrupt", () => {
     const local = storage()
     saveDocumentPrintPreference(local, "business-a:user-1", {
       template: "simple",
@@ -32,8 +32,7 @@ describe("scoped document print defaults", () => {
         paper: "a4",
       })
     ).toBe(false)
-  })
-  it("fails safely when browser storage is unavailable or corrupt", () => {
+
     expect(
       readDocumentPrintPreference(
         { getItem: () => "{", setItem: () => undefined },

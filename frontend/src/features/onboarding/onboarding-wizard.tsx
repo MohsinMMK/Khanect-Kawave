@@ -8,7 +8,6 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useRouter } from "@tanstack/react-router"
 
-import { AppSelect } from "@/components/app-select"
 import { StepFlow, StepPanel } from "@/components/step-flow"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
@@ -56,17 +55,12 @@ import {
 } from "./onboarding-access"
 import {
   CONTACT_STEP,
-  DEFAULT_COUNTRY,
   DOCUMENTS_STEP,
   DONE_STEP,
   ONBOARDING_STEPS,
   PROFILE_STEP,
-  SETUP_COUNTRY_OPTIONS,
   SHOP_STEP,
   contactEmailError,
-  countryError,
-  currencyForCountry,
-  currencyName,
   hasSavedContact,
   prefilledShopName,
   shopNameError,
@@ -111,13 +105,10 @@ function knownProfile(value: string) {
 /** The first required step before `before` that StepFlow will not leave. */
 function firstUnmetStep(
   before: number,
-  shop: { name: string; personError: string | null; country: string },
+  shop: { name: string; personError: string | null },
   profile: string
 ): number | null {
-  if (
-    before > SHOP_STEP &&
-    (shopNameError(shop.name) || shop.personError || countryError(shop.country))
-  )
+  if (before > SHOP_STEP && (shopNameError(shop.name) || shop.personError))
     return SHOP_STEP
   if (before > PROFILE_STEP && !knownProfile(profile)) return PROFILE_STEP
   return null
@@ -176,9 +167,8 @@ function WizardEditor({
   const [personName, setPersonName] = useState(
     () => user?.identity?.display_name ?? ""
   )
-  // Location is not stored yet: it shows the books' currency. Setup offers
-  // only the locations the books support (Qatar today).
-  const [country, setCountry] = useState(DEFAULT_COUNTRY)
+  /** The server's reason the name was refused, shown under "Your name". */
+  const [personRefusal, setPersonRefusal] = useState<string | null>(null)
   const [left, setLeft] = useState({ shop: false, person: false })
   const [profile, setProfile] = useState(initial.settings.business_profile)
   const [address, setAddress] = useState(
@@ -201,7 +191,6 @@ function WizardEditor({
   const savedRef = useRef(saved)
   const shopRef = useRef(shopName)
   const personRef = useRef(personName)
-  const countryRef = useRef(country)
   const savedPersonRef = useRef(user?.identity?.display_name ?? "")
   const managedRef = useRef(managed)
   const profileRef = useRef(profile)
@@ -237,7 +226,6 @@ function WizardEditor({
     savedRef.current = saved
     shopRef.current = shopName
     personRef.current = personName
-    countryRef.current = country
     managedRef.current = managed
     profileRef.current = profile
     addressRef.current = address
@@ -392,11 +380,26 @@ function WizardEditor({
       setInFlight(true)
       setError(null)
       setNotice("")
+      setPersonRefusal(null)
       void (async () => {
+        let renamed = false
         try {
           if (operation.displayName !== undefined) {
-            await updateDisplayName(operation.displayName)
+            // The person's name is its own save, before the shop's: its
+            // refusal belongs under "Your name" and never holds the shop step.
+            try {
+              await updateDisplayName(operation.displayName)
+            } catch (failure) {
+              const refusal =
+                failure instanceof ApiRequestError
+                  ? failure.fieldErrors.display_name
+                  : undefined
+              if (refusal) setPersonRefusal(refusal)
+              else setError(failure)
+              return
+            }
             savedPersonRef.current = operation.displayName
+            renamed = true
           }
           const result = await mutationRef.current.mutateAsync(operation)
           if (
@@ -460,6 +463,8 @@ function WizardEditor({
         } finally {
           lock.current = false
           setInFlight(false)
+          // The shell shows the new name at once, and a remount starts from it.
+          if (renamed) void refreshObservedSession().catch(() => undefined)
         }
       })()
     },
@@ -491,7 +496,6 @@ function WizardEditor({
                 managedRef.current,
                 personRef.current
               ),
-              country: countryRef.current,
             },
             profileRef.current
           ) === next
@@ -541,8 +545,7 @@ function WizardEditor({
   // field is left, not before anything is typed.
   const shownNameError = shopName === "" && !left.shop ? null : nameError
   const shownPersonError =
-    personName === "" && !left.person ? null : personError
-  const currency = currencyForCountry(country)
+    (personName === "" && !left.person ? null : personError) ?? personRefusal
   const emailError = contactEmailError(email)
   const held = Boolean(uncertain) || Boolean(blocked) || awaitingSession
   const frozen = inFlight || held || reloading
@@ -726,7 +729,10 @@ function WizardEditor({
                       ? "onboarding-person-name-error"
                       : "onboarding-person-name-hint"
                   }
-                  onChange={(event) => setPersonName(event.target.value)}
+                  onChange={(event) => {
+                    setPersonName(event.target.value)
+                    setPersonRefusal(null)
+                  }}
                   onBlur={() => setLeft((was) => ({ ...was, person: true }))}
                 />
                 {shownPersonError ? (
@@ -740,32 +746,10 @@ function WizardEditor({
                 )}
               </Field>
             ) : null}
+            {/* Shops are in Qatar and books are kept in riyal (O17). */}
             <Field>
-              <FieldLabel htmlFor="onboarding-country">Location</FieldLabel>
-              <AppSelect
-                id="onboarding-country"
-                value={country}
-                placeholder="Country"
-                options={[...SETUP_COUNTRY_OPTIONS]}
-                disabled={frozen}
-                aria-describedby="onboarding-country-hint"
-                onChange={(next) => {
-                  if (next) setCountry(next)
-                }}
-              />
-              <FieldDescription id="onboarding-country-hint">
-                Only Qatar for now. Books are kept in Qatari riyal.
-              </FieldDescription>
-            </Field>
-            {/* Read-only fact, not a field: the location sets the currency. */}
-            <Field>
-              <FieldTitle>Currency</FieldTitle>
-              <p className="text-sm">
-                {currency ? currencyName(currency) : "—"}
-              </p>
-              <FieldDescription>
-                Set by the location. Your books, prices and documents use it.
-              </FieldDescription>
+              <FieldTitle>Location</FieldTitle>
+              <p className="text-sm">Qatar · Qatari Riyal (QAR)</p>
             </Field>
           </FieldGroup>
         </StepPanel>

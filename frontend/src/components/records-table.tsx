@@ -2,13 +2,26 @@ import type { MouseEvent, ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowDown01Icon,
+  ArrowLeft02Icon,
+  ArrowRight02Icon,
   ArrowUp01Icon,
   ArrowUpDownIcon,
   Package01Icon,
+  ViewOffSlashIcon,
 } from "@hugeicons/core-free-icons"
 import { Link } from "@tanstack/react-router"
 
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   Empty,
   EmptyContent,
@@ -21,11 +34,12 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { cn } from "@/lib/utils"
+import { useLanguage, useT, type Translate } from "@/lib/i18n/i18n"
 
 export type RecordsTableColumn<T> = {
   id: string
@@ -40,14 +54,26 @@ export type RecordsTableColumn<T> = {
   numeric?: boolean
   /** Makes the heading a sort button for this key (see `sort`). */
   sortKey?: string
+  /** The heading menu offers Hide column (see `columnMenu`). */
+  hideable?: boolean
 }
 
 /** The table's current order; the sorted heading shows its direction. */
 export type RecordsTableSort = { key: string; direction: "asc" | "desc" }
 
+/**
+ * Heading menus for a register whose viewer arranges its columns: sort a
+ * column either way or drop its sort, move it one place, or hide it.
+ */
+export type RecordsTableColumnMenu = {
+  /** `null` drops this column's sort, returning to the register's default. */
+  onSort: (key: string, direction: "asc" | "desc" | null) => void
+  onMove: (columnId: string, offset: -1 | 1) => void
+  onHide: (columnId: string) => void
+}
+
 export type RecordsTableRowLink =
   | { to: "/documents/$documentId"; params: { documentId: string } }
-  | { to: "/parties/$partyId"; params: { partyId: string } }
   | { to: "/devices/$deviceId"; params: { deviceId: string } }
 
 /** Controls inside a row keep their own click; the row ignores them. */
@@ -75,12 +101,15 @@ export function RecordsTable<T extends { id: string }>({
   rowActions,
   onRowClick,
   selectedRowId,
-  fixedLayout,
   density,
   scrollHint,
   dividers = true,
   sort,
   onSortChange,
+  columnMenu,
+  footer,
+  columnFit,
+  pinFirstColumn,
 }: {
   rows: T[]
   columns: RecordsTableColumn<T>[]
@@ -101,8 +130,6 @@ export function RecordsTable<T extends { id: string }>({
   onRowClick?: (row: T) => void
   /** The row shown elsewhere (for example in a side panel) is marked. */
   selectedRowId?: string
-  /** Fixed table layout with stable header widths across filtering. */
-  fixedLayout?: boolean
   density?: "default" | "compact" | "compact-mobile" | "register"
   /** Fade the clipped edge on phones when columns scroll sideways. */
   scrollHint?: boolean
@@ -111,7 +138,19 @@ export function RecordsTable<T extends { id: string }>({
   sort?: RecordsTableSort
   /** A sortable heading was chosen; the caller decides the direction. */
   onSortChange?: (key: string) => void
+  /** Every heading opens a column menu instead of sorting on click. */
+  columnMenu?: RecordsTableColumnMenu
+  /** A summary line under the rows, such as the register's total. */
+  footer?: ReactNode
+  /** Columns as wide as their content (see `Table`'s `columnFit`). */
+  columnFit?: boolean
+  /**
+   * The first column (the record's name) stays in view while the others
+   * scroll sideways, and the far edge fades (see `Table`'s `pinStart`).
+   */
+  pinFirstColumn?: boolean
 }) {
+  const t = useT()
   if (rows.length === 0)
     return (
       <Empty className="min-h-64" kind={emptyKind}>
@@ -130,15 +169,17 @@ export function RecordsTable<T extends { id: string }>({
     <Table
       density={density}
       scrollHint={scrollHint}
-      className={cn("min-w-full", fixedLayout && "md:table-fixed")}
+      columnFit={columnFit}
+      pinStart={pinFirstColumn}
+      className="min-w-full"
     >
       {caption ? <caption className="sr-only">{caption}</caption> : null}
       <TableHeader variant={dividers ? "default" : "borderless"}>
         <TableRow>
           {rowLink ? (
-            <TableHead>{rowLinkColumn?.header ?? "Open"}</TableHead>
+            <TableHead>{rowLinkColumn?.header ?? t("table.open")}</TableHead>
           ) : null}
-          {columns.map((column) => (
+          {columns.map((column, index) => (
             <TableHead
               key={column.id}
               variant="records"
@@ -146,8 +187,9 @@ export function RecordsTable<T extends { id: string }>({
               hideOnMobile={column.hideOnMobile}
               hideBelowWide={column.hideBelowWide}
               numeric={column.numeric}
+              pinned={pinFirstColumn && !rowLink && index === 0}
               aria-sort={
-                column.sortKey && onSortChange
+                column.sortKey && (onSortChange || columnMenu)
                   ? sort?.key === column.sortKey
                     ? sort.direction === "asc"
                       ? "ascending"
@@ -156,20 +198,39 @@ export function RecordsTable<T extends { id: string }>({
                   : undefined
               }
             >
-              {column.sortKey && onSortChange ? (
+              {columnMenu ? (
+                <ColumnMenu
+                  column={column}
+                  direction={
+                    column.sortKey && sort?.key === column.sortKey
+                      ? sort.direction
+                      : undefined
+                  }
+                  // A pinned first column stays first: it does not move, and
+                  // no other column moves in front of it.
+                  movable={!(pinFirstColumn && !rowLink && index === 0)}
+                  first={
+                    index === 0 ||
+                    (pinFirstColumn === true && !rowLink && index === 1)
+                  }
+                  last={index === columns.length - 1}
+                  menu={columnMenu}
+                />
+              ) : column.sortKey && onSortChange ? (
                 <SortHeading
                   label={column.header}
                   direction={
                     sort?.key === column.sortKey ? sort.direction : undefined
                   }
                   onSort={() => onSortChange(column.sortKey!)}
+                  t={t}
                 />
               ) : (
                 column.header
               )}
             </TableHead>
           ))}
-          {rowActions ? <TableHead>Actions</TableHead> : null}
+          {rowActions ? <TableHead>{t("table.actions")}</TableHead> : null}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -196,11 +257,11 @@ export function RecordsTable<T extends { id: string }>({
                     params={link.params}
                     className="whitespace-nowrap underline underline-offset-4"
                   >
-                    {rowLinkColumn?.label(row) ?? "Open"}
+                    {rowLinkColumn?.label(row) ?? t("table.open")}
                   </Link>
                 </TableCell>
               ) : null}
-              {columns.map((column) => (
+              {columns.map((column, index) => (
                 <TableCell
                   key={column.id}
                   variant="records"
@@ -208,6 +269,7 @@ export function RecordsTable<T extends { id: string }>({
                   hideOnMobile={column.hideOnMobile}
                   hideBelowWide={column.hideBelowWide}
                   numeric={column.numeric}
+                  pinned={pinFirstColumn && !rowLink && index === 0}
                   wrap={
                     column.kind === "status" ||
                     column.kind === "actions" ||
@@ -227,7 +289,150 @@ export function RecordsTable<T extends { id: string }>({
           )
         })}
       </TableBody>
+      {footer ? (
+        <TableFooter variant="register">
+          <TableRow variant="borderless">
+            <TableCell
+              variant="records"
+              wrap={pinFirstColumn}
+              colSpan={
+                columns.length + (rowLink ? 1 : 0) + (rowActions ? 1 : 0)
+              }
+            >
+              {/* Stays in view with the pinned column while the rest scrolls. */}
+              {pinFirstColumn ? (
+                <span className="sticky start-3 inline-block">{footer}</span>
+              ) : (
+                footer
+              )}
+            </TableCell>
+          </TableRow>
+        </TableFooter>
+      ) : null}
     </Table>
+  )
+}
+
+function ColumnMenu<T>({
+  column,
+  direction,
+  movable,
+  first,
+  last,
+  menu,
+}: {
+  column: RecordsTableColumn<T>
+  direction: "asc" | "desc" | undefined
+  movable: boolean
+  first: boolean
+  last: boolean
+  menu: RecordsTableColumnMenu
+}) {
+  const t = useT()
+  // Columns run from the reading start: in Arabic an earlier place is to
+  // the right, so the words and arrows follow the page direction.
+  const rtl = useLanguage() === "ar"
+  const sortKey = column.sortKey
+  // A pinned heading with nothing to sort or hide has no menu.
+  if (!movable && !sortKey && !column.hideable) return column.header
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="column-sort"
+            size="column-sort"
+            aria-label={t("table.columnOptions", { label: column.header })}
+          />
+        }
+      >
+        {column.header}
+        <HugeiconsIcon
+          icon={
+            direction === "asc"
+              ? ArrowUp01Icon
+              : direction === "desc"
+                ? ArrowDown01Icon
+                : sortKey
+                  ? ArrowUpDownIcon
+                  : ArrowDown01Icon
+          }
+          aria-hidden="true"
+          data-icon="inline-end"
+          // An unsorted heading shows its menu mark faintly; a heading
+          // that cannot sort shows it only on hover.
+          className={
+            direction
+              ? undefined
+              : sortKey
+                ? "opacity-40"
+                : "opacity-0 group-hover/button:opacity-40 group-focus-visible/button:opacity-40"
+          }
+        />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-44">
+        {sortKey ? (
+          <>
+            <DropdownMenuGroup>
+              <DropdownMenuRadioGroup
+                value={direction ?? "none"}
+                onValueChange={(next: "asc" | "desc" | "none") => {
+                  if (next !== "none") menu.onSort(sortKey, next)
+                  else if (direction) menu.onSort(sortKey, null)
+                }}
+              >
+                <DropdownMenuRadioItem value="asc" closeOnClick>
+                  {t("table.ascending")}
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="desc" closeOnClick>
+                  {t("table.descending")}
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="none" closeOnClick>
+                  {t("table.noSorting")}
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+            {movable || column.hideable ? <DropdownMenuSeparator /> : null}
+          </>
+        ) : null}
+        {movable ? (
+          <DropdownMenuGroup>
+            <DropdownMenuItem
+              disabled={first}
+              onClick={() => menu.onMove(column.id, -1)}
+            >
+              <HugeiconsIcon
+                icon={rtl ? ArrowRight02Icon : ArrowLeft02Icon}
+                aria-hidden="true"
+              />
+              {t(rtl ? "table.moveRight" : "table.moveLeft")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={last}
+              onClick={() => menu.onMove(column.id, 1)}
+            >
+              <HugeiconsIcon
+                icon={rtl ? ArrowLeft02Icon : ArrowRight02Icon}
+                aria-hidden="true"
+              />
+              {t(rtl ? "table.moveLeft" : "table.moveRight")}
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        ) : null}
+        {column.hideable ? (
+          <>
+            {movable ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => menu.onHide(column.id)}>
+                <HugeiconsIcon icon={ViewOffSlashIcon} aria-hidden="true" />
+                {t("table.hideColumn")}
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -235,17 +440,19 @@ function SortHeading({
   label,
   direction,
   onSort,
+  t,
 }: {
   label: string
   direction: "asc" | "desc" | undefined
   onSort: () => void
+  t: Translate
 }) {
   return (
     <Button
       type="button"
       variant="column-sort"
       size="column-sort"
-      aria-label={`Sort by ${label}`}
+      aria-label={t("table.sortBy", { label })}
       onClick={onSort}
     >
       {label}

@@ -121,7 +121,6 @@ import {
   CUSTOMER_NOTES_MAX_LENGTH,
   CUSTOMER_REFERENCE_MAX_LENGTH,
   CUSTOMER_TERMS,
-  defaultInvoiceNotes,
   invoiceCartLines,
   invoiceDeviceIds,
   invoiceDraftContent,
@@ -142,7 +141,7 @@ import {
   type InvoiceEditorState,
 } from "./invoice-editor-model"
 import { duplicateInvoiceFromDraft } from "./invoice-duplicate"
-import { invoiceDraftsLink } from "./invoice-links"
+import { invoiceDraftsLink, invoiceRecordLink } from "./invoice-links"
 import { InvoiceReviewSheet } from "./invoice-review-sheet"
 import { InvoiceTermsField } from "./invoice-terms-field"
 import { invoiceTermsError, plannedInvoiceTerms } from "./invoice-terms"
@@ -237,7 +236,6 @@ export function InvoiceEditorPage({
   const navigate = useNavigate()
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
   const settingsActions = useDocumentSettingsActionGroup()
-  const defaultNotes = defaultInvoiceNotes(settings.data?.invoice_default_notes)
   const parties = useQuery({ queryKey: keys.parties, queryFn: fetchParties })
   const unitProfiles = useQuery({
     queryKey: keys.catalogUnitProfiles,
@@ -671,7 +669,11 @@ export function InvoiceEditorPage({
       setLeaving(true)
       toast.success("Draft discarded")
       void queryClient.invalidateQueries({ queryKey: keys.invoiceDraftPages })
-      void navigate({ ...invoiceDraftsLink(), replace: true })
+      void navigate({
+        ...invoiceDraftsLink(),
+        replace: true,
+        ignoreBlocker: true,
+      })
     },
     onError: (error) => {
       if (!isInvoiceDraftClosed(error) || !draft) return
@@ -797,11 +799,11 @@ export function InvoiceEditorPage({
     <Button
       size="header-action"
       disabled={Boolean(block) || busy || reviewOpen}
-      aria-describedby={block ? "invoice-review-reason" : undefined}
+      title={block ?? undefined}
       onClick={() => void openReview()}
     >
       {preparing ? <Spinner data-icon="inline-start" /> : null}
-      Review invoice
+      Save invoice
     </Button>
   )
 
@@ -839,7 +841,7 @@ export function InvoiceEditorPage({
       }
       actions={
         <>
-          <EditorShortcutsHelp primaryLabel="Review invoice" />
+          <EditorShortcutsHelp primaryLabel="Save invoice" />
           {draft || settingsActions ? (
             <DocumentActionsMenu
               disabled={
@@ -891,11 +893,6 @@ export function InvoiceEditorPage({
       className="flex min-w-0 flex-col gap-6 pb-4"
     >
       <legend className="sr-only">Invoice details</legend>
-      {block && state.lines.length ? (
-        <p id="invoice-review-reason" className="text-sm text-muted-foreground">
-          Review invoice: {block}
-        </p>
-      ) : null}
       {actionError ? (
         <ErrorAlert error={actionError} title="Could not continue" />
       ) : null}
@@ -1007,15 +1004,14 @@ export function InvoiceEditorPage({
         }
         total={net}
         pending={totalsPending}
-        note="Estimate only. The saved invoice has the final amounts."
       />
       {replacedBy ? (
         <p role="status" className="text-sm text-muted-foreground">
-          Automatic promotions are replaced by your discounts
+          Your discounts replace promotions
           {replacedPromotion && !moneyEqual(replacedPromotion, "0.00")
-            ? ` (they would have given QAR ${replacedPromotion})`
+            ? ` (QAR ${replacedPromotion})`
             : ""}
-          . They never stack.
+          .
         </p>
       ) : null}
       {complete && totals.promotionPreview.isError && !staffDiscountActive ? (
@@ -1044,10 +1040,6 @@ export function InvoiceEditorPage({
                 autoComplete="off"
                 onChange={(event) => patch({ discount: event.target.value })}
               />
-              <FieldDescription>
-                Eligible promotions apply automatically. A manual discount or
-                line discounts replace them; they never stack.
-              </FieldDescription>
             </Field>
             {canOverridePrice && manualDiscountActive && !lineDiscountActive ? (
               <Field>
@@ -1063,9 +1055,6 @@ export function InvoiceEditorPage({
                     patch({ manual_discount_reason: event.target.value })
                   }
                 />
-                <FieldDescription>
-                  Required only when replacing an automatic promotion.
-                </FieldDescription>
               </Field>
             ) : null}
             {warrantiesEnabled ? (
@@ -1088,9 +1077,6 @@ export function InvoiceEditorPage({
                     label: policy.name,
                   }))}
                 />
-                <FieldDescription>
-                  Saved with each sold device when the invoice is saved.
-                </FieldDescription>
               </Field>
             ) : null}
             <Field>
@@ -1107,9 +1093,6 @@ export function InvoiceEditorPage({
                   patch({ customer_reference: singleLine(event.target.value) })
                 }
               />
-              <FieldDescription>
-                Printed on the invoice. Optional.
-              </FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="invoice-notes">
@@ -1124,11 +1107,6 @@ export function InvoiceEditorPage({
                   patch({ customer_notes: event.target.value })
                 }
               />
-              <FieldDescription>
-                {defaultNotes && state.customer_notes.trim() === defaultNotes
-                  ? "Default notes from Invoices & quotes settings. Edit or clear them for this invoice; they print exactly as written."
-                  : "Printed on the invoice exactly as written."}
-              </FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="invoice-memo">Internal memo</FieldLabel>
@@ -1139,17 +1117,11 @@ export function InvoiceEditorPage({
                 dir="auto"
                 onChange={(event) => patch({ memo: event.target.value })}
               />
-              <FieldDescription>
-                Staff only. Never printed on the invoice.
-              </FieldDescription>
+              <FieldDescription>Not printed.</FieldDescription>
             </Field>
           </FieldGroup>
         </CollapsibleContent>
       </Collapsible>
-      <p className="text-sm text-muted-foreground">
-        Saving a draft does not reserve stock or move money. Prices, stock and
-        credit are checked again when you save the invoice.
-      </p>
     </fieldset>
   )
 
@@ -1242,6 +1214,8 @@ export function InvoiceEditorPage({
           onPosted={(document) => {
             setPostError(null)
             setPosted(document)
+            setLeaving(true)
+            setReviewOpen(false)
             queryClient.setQueryData(
               keys.invoiceDraft(draft.id),
               (current: InvoiceDraftView | undefined) =>
@@ -1262,6 +1236,13 @@ export function InvoiceEditorPage({
                 queryKey: businessQueryKey(["documents"]),
               }),
             ])
+            // The draft is now the invoice: nothing is left to lose, and the
+            // leave guard still holds this render's open sheet.
+            void navigate({
+              ...invoiceRecordLink(document.id),
+              replace: true,
+              ignoreBlocker: true,
+            })
           }}
           onRejected={(error) => {
             // Another save made the reviewed version stale: review the
@@ -1295,11 +1276,6 @@ export function InvoiceEditorPage({
               setReviewOpen(false)
               setPostError(error)
             }
-          }}
-          onClose={() => {
-            setLeaving(true)
-            setReviewOpen(false)
-            void navigate({ to: "/invoices", replace: true })
           }}
         />
       ) : null}

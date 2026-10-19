@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -54,7 +54,7 @@ describe("BrandPicker", () => {
     expect(onChange).toHaveBeenCalledWith("apple", "Apple")
   })
 
-  it("allows accountant to create brand with uploaded logo and selects it", async () => {
+  it("allows an accountant to create a brand with an uploaded logo and hides brand creation from a cashier", async () => {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
       init?.method === "POST"
         ? new Response(
@@ -93,9 +93,8 @@ describe("BrandPicker", () => {
       logo_base64: "eA==",
       logo_mime: "image/png",
     })
-  })
 
-  it("hides brand creation from cashier", async () => {
+    cleanup()
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response(JSON.stringify([])))

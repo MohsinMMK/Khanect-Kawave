@@ -14,6 +14,8 @@ import { RecordsTable } from "@/components/records-table"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
+import { StatusDot } from "@/components/register-cells"
+import { staffLabel } from "@/lib/staff-labels"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -34,10 +36,10 @@ import {
   fetchTrialBalance,
   fetchTrialBalanceCsv,
 } from "@/lib/api"
+import { downloadCsv } from "@/lib/csv-download"
 import { keys } from "@/lib/query-keys"
 import { moneyEqual } from "@/lib/money"
 import {
-  download,
   REPORTS,
   isBalanceSheet,
   isLedgerLines,
@@ -138,13 +140,13 @@ export function ReportsPanel({
     try {
       switch (report) {
         case "trial_balance":
-          download(
+          downloadCsv(
             "trial-balance.csv",
             await fetchTrialBalanceCsv(appliedAsOf || undefined)
           )
           break
         case "profit_loss":
-          download(
+          downloadCsv(
             "profit-and-loss.csv",
             await fetchProfitAndLossCsv(
               appliedFrom || undefined,
@@ -153,19 +155,19 @@ export function ReportsPanel({
           )
           break
         case "balance_sheet":
-          download(
+          downloadCsv(
             "balance-sheet.csv",
             await fetchBalanceSheetCsv(appliedAsOf || undefined)
           )
           break
         case "stock":
-          download("stock-valuation.csv", await fetchStockValuationCsv())
+          downloadCsv("stock-valuation.csv", await fetchStockValuationCsv())
           break
         case "receivables":
-          download("receivables.csv", await fetchArCsv())
+          downloadCsv("receivables.csv", await fetchArCsv())
           break
         case "payables":
-          download("payables.csv", await fetchApCsv())
+          downloadCsv("payables.csv", await fetchApCsv())
           break
         case "general_ledger":
           return
@@ -358,11 +360,21 @@ export function ReportsPanel({
               Devices
             </SectionTitle>
             <RecordsTable
+              density="register"
+              dividers={false}
+              columnFit
               rows={data.devices.map((row) => ({ ...row, id: row.device_id }))}
               emptyTitle="No valued devices"
               emptyDescription="Only stock you have now is included."
               columns={[
-                { id: "status", header: "Status", cell: (row) => row.status },
+                {
+                  id: "status",
+                  header: "Status",
+                  kind: "status",
+                  cell: (row) => (
+                    <StatusDot tone="muted">{staffLabel(row.status)}</StatusDot>
+                  ),
+                },
                 {
                   id: "location",
                   header: "Location",
@@ -382,6 +394,9 @@ export function ReportsPanel({
               Accessories
             </SectionTitle>
             <RecordsTable
+              density="register"
+              dividers={false}
+              columnFit
               rows={data.accessories.map((row) => ({
                 ...row,
                 id: row.variant_id,
@@ -444,6 +459,9 @@ export function ReportsPanel({
             />
           </Field>
           <RecordsTable
+            density="register"
+            dividers={false}
+            columnFit
             rows={rows}
             emptyTitle={
               search ? "No matching customers or suppliers" : "Nothing open"
@@ -491,6 +509,9 @@ export function ReportsPanel({
     if (!isLedgerLines(data)) return <InvalidReport onRetry={retry} />
     return (
       <RecordsTable
+        density="register"
+        dividers={false}
+        columnFit
         rows={data.map((row, index) => ({
           ...row,
           id: `${row.journal_id}-${index}`,

@@ -197,11 +197,12 @@ export function AppearanceSection() {
       aria-labelledby="appearance-heading"
     >
       <SectionHeader
+        section="appearance"
         id="appearance-heading"
         title={t("settings.section.appearance")}
         description={t("settings.appearance.description")}
-        action={
-          <div className="flex shrink-0 flex-wrap gap-2">
+        actions={
+          <>
             <Button
               type="button"
               variant="outline"
@@ -232,7 +233,7 @@ export function AppearanceSection() {
               <HugeiconsIcon icon={Refresh01Icon} data-icon="inline-start" />
               {t("settings.appearance.resetDefaults")}
             </Button>
-          </div>
+          </>
         }
       />
 

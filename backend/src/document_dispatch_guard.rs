@@ -122,17 +122,23 @@ impl CanonicalDispatchGuard {
         {
             return Ok(GuardDecision::Suppress("document_binding_mismatch"));
         }
-        let document: Option<(String, String, Option<String>)> = sqlx::query_as(
-            "SELECT doc_type,status,reversed_by_document_id FROM documents WHERE id=$1 FOR SHARE",
+        // A reversal is its own posted document pointing back at the original;
+        // `reversed_by_document_id` is never written, so it cannot tell.
+        let document: Option<(String, String, bool)> = sqlx::query_as(
+            "SELECT d.doc_type, d.status,
+                    EXISTS (SELECT 1 FROM documents rev
+                            WHERE rev.originating_document_id = d.id
+                              AND rev.doc_type = 'reversal' AND rev.status = 'posted')
+             FROM documents d WHERE d.id=$1 FOR SHARE OF d",
         )
         .bind(&claim.delivery.document_id)
         .fetch_optional(&mut **tx)
         .await?;
-        let Some((kind, status, reversal)) = document else {
+        let Some((kind, status, reversed)) = document else {
             return Ok(GuardDecision::Suppress("document_unavailable"));
         };
         if status != "posted"
-            || reversal.is_some()
+            || reversed
             || !crate::document_delivery::snapshot_adapter::supported_document_type(&kind)
         {
             return Ok(GuardDecision::Suppress("document_no_longer_eligible"));

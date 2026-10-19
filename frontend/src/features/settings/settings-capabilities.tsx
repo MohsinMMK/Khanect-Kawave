@@ -196,6 +196,7 @@ export function CapabilitiesSection({
       aria-labelledby="capabilities-heading"
     >
       <SectionHeader
+        section="capabilities"
         id="capabilities-heading"
         title={t("settings.section.capabilities")}
         description={t("settings.capabilities.description")}

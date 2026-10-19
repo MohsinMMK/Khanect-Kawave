@@ -5,7 +5,7 @@ import type {
   ServiceImportRow,
 } from "@/lib/types"
 
-export const catalogImportHeaders = [
+const catalogImportHeaders = [
   "product_name",
   "brand",
   "category",

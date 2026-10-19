@@ -26,7 +26,8 @@ describe("sequence-guard", () => {
     expect(isKeySequencePending()).toBe(false)
   })
 
-  it("consume reports pending and clears in a microtask", async () => {
+  it("consume reports pending and clears in a microtask, and false with none pending", async () => {
+    expect(consumeKeySequence()).toBe(false)
     beginKeySequence()
     expect(consumeKeySequence()).toBe(true)
     // The marker survives the current dispatch so every listener on the
@@ -34,9 +35,5 @@ describe("sequence-guard", () => {
     expect(isKeySequencePending()).toBe(true)
     await Promise.resolve()
     expect(isKeySequencePending()).toBe(false)
-  })
-
-  it("consume reports false when no sequence is pending", () => {
-    expect(consumeKeySequence()).toBe(false)
   })
 })

@@ -74,7 +74,7 @@ afterEach(() => {
 })
 
 describe("useSaleTotals", () => {
-  it("debounces the promotion preview and derives net from it", async () => {
+  it("debounces the promotion preview, derives net and sends editor discounts", async () => {
     sessionRuntime.adopt(owner, true)
     vi.mocked(previewPromotions).mockResolvedValue({
       discount: "2.00",
@@ -103,20 +103,17 @@ describe("useSaleTotals", () => {
     // The POS never sends its manual discount to the preview.
     await new Promise((resolve) => setTimeout(resolve, 350))
     expect(previewPromotions).toHaveBeenCalledTimes(1)
-  })
 
-  it("sends editor line and manual discounts to the preview and nets them", async () => {
-    sessionRuntime.adopt(owner, true)
-    vi.mocked(previewPromotions).mockResolvedValue({
+    // The editor sends its line and manual discounts to the preview.
+    vi.mocked(previewPromotions).mockReset().mockResolvedValue({
       discount: "2.00",
       net: "18.00",
       token: "token",
       promotions_applied: false,
       promotions_replaced_by: "line_discount",
     })
-    const { wrapper } = createWrapper()
     const discounted: CartLine = { ...service, discount_percent: "25.00" }
-    const { result } = renderHook(
+    const editor = renderHook(
       () =>
         useSaleTotals({
           lines: [discounted],
@@ -126,8 +123,8 @@ describe("useSaleTotals", () => {
         }),
       { wrapper }
     )
-    await waitFor(() => expect(result.current.draftNet).toBe("14.00"))
-    expect(result.current.lineDiscount).toBe("5.00")
+    await waitFor(() => expect(editor.result.current.draftNet).toBe("14.00"))
+    expect(editor.result.current.lineDiscount).toBe("5.00")
     expect(previewPromotions).toHaveBeenCalledWith({
       party_id: "customer-1",
       lines: [
@@ -211,9 +208,8 @@ describe("useSalePosting", () => {
     expect(callbacks.onRejected).not.toHaveBeenCalled()
   })
 
-  it.each(["pos_held_cart_changed", "pos_held_cart_closed"])(
-    "ends an uncertain attempt on a later %s conflict so the cart can reload",
-    async (code) => {
+  it("ends an uncertain attempt on a later held-cart conflict so the cart can reload", async () => {
+    for (const code of ["pos_held_cart_changed", "pos_held_cart_closed"]) {
       const conflict = new ApiRequestError("Held cart", 409, code)
       vi.mocked(postSale)
         .mockRejectedValueOnce(new TypeError("network"))
@@ -229,7 +225,7 @@ describe("useSalePosting", () => {
       expect(hook.result.current.uncertain).toBe(false)
       expect(hook.result.current.isRetained()).toBe(false)
     }
-  )
+  })
 
   it("does not dispatch when preparation is cancelled", () => {
     const { hook } = renderPosting()
@@ -246,9 +242,18 @@ describe("useSalePosting", () => {
     expect(callbacks.onPosted).not.toHaveBeenCalled()
   })
 
-  it("refreshes registers, stock, till and balances after success", async () => {
+  it("refreshes registers, stock, till and balances and marks business-scoped totals stale after success", async () => {
     vi.mocked(postSale).mockResolvedValueOnce(posted)
     const { client, callbacks, hook } = renderPosting()
+    const seeded = [
+      salesSummaryQueryKey({}),
+      keys.documentPages("invoices"),
+      keys.devicePages("all"),
+      keys.dueQueue("receivables"),
+      keys.reports.ar,
+    ]
+    for (const queryKey of seeded)
+      client.setQueryData(queryKey, { seeded: true })
     const invalidate = vi.spyOn(client, "invalidateQueries")
     act(() => hook.result.current.submit(() => ({ command, review: [] })))
     await waitFor(() => expect(callbacks.onPosted).toHaveBeenCalled())
@@ -258,6 +263,13 @@ describe("useSalePosting", () => {
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: businessQueryKey(["documents"]),
     })
+    await waitFor(() =>
+      expect(
+        seeded.map(
+          (queryKey) => client.getQueryState(queryKey)?.isInvalidated ?? false
+        )
+      ).toEqual(seeded.map(() => true))
+    )
   })
 
   it("reports a posted sale as a success, never an error, when the refresh fails", async () => {
@@ -272,33 +284,10 @@ describe("useSalePosting", () => {
     act(() => hook.result.current.submit(() => ({ command, review: [] })))
     await waitFor(() => expect(callbacks.onPosted).toHaveBeenCalledWith(posted))
     await waitFor(() => expect(toast.warning).toHaveBeenCalledOnce())
-    expect(toast.success).toHaveBeenCalledWith("Sale INV-1 complete")
+    expect(toast.success).toHaveBeenCalledWith("Invoice INV-1 saved.")
     expect(toast.warning).toHaveBeenCalledWith(
       "Sale saved. Reload the page to see the latest totals."
     )
     expect(toast.error).not.toHaveBeenCalled()
-  })
-
-  it("marks the business-scoped invoice totals, registers and reports stale", async () => {
-    vi.mocked(postSale).mockResolvedValueOnce(posted)
-    const { client, callbacks, hook } = renderPosting()
-    const seeded = [
-      salesSummaryQueryKey({}),
-      keys.documentPages("invoices"),
-      keys.devicePages("all"),
-      keys.dueQueue("receivables"),
-      keys.reports.ar,
-    ]
-    for (const queryKey of seeded)
-      client.setQueryData(queryKey, { seeded: true })
-    act(() => hook.result.current.submit(() => ({ command, review: [] })))
-    await waitFor(() => expect(callbacks.onPosted).toHaveBeenCalled())
-    await waitFor(() =>
-      expect(
-        seeded.map(
-          (queryKey) => client.getQueryState(queryKey)?.isInvalidated ?? false
-        )
-      ).toEqual(seeded.map(() => true))
-    )
   })
 })

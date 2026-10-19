@@ -12,6 +12,7 @@ import { QueryGate } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
+import { formatPhone } from "@/lib/phone-number"
 import type { CustomerBalance, CustomerRegisterRow } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import {
@@ -21,6 +22,7 @@ import {
 } from "./customer-register-query"
 import { CUSTOMER_BALANCES } from "./customer-register-search"
 import { customerBalanceLabel } from "./customer-register-views"
+import { PartyAvatar } from "./party-avatar"
 
 type BalanceColumn = {
   value: CustomerBalance
@@ -163,7 +165,8 @@ function CustomerCard({
   onOpen: (row: CustomerRegisterRow) => void
   selected: boolean
 }) {
-  const contact = row.phone || row.email || row.contact_name
+  const contact =
+    (row.phone ? formatPhone(row.phone) : "") || row.email || row.contact_name
   // The card's visible text is its accessible name, so screen readers hear
   // the contact, what is owed and the last activity, not just the name.
   // The card opens the side sheet; the open customer is marked current.
@@ -177,13 +180,16 @@ function CustomerCard({
       interactive="card"
       className="flex min-h-28 w-full flex-col text-start"
     >
-      <bdi
-        dir="auto"
-        className="max-w-full truncate font-medium"
-        title={row.display_name}
-      >
-        {row.display_name}
-      </bdi>
+      <span className="flex max-w-full min-w-0 items-center gap-2">
+        <PartyAvatar party={row} size="sm" />
+        <bdi
+          dir="auto"
+          className="min-w-0 truncate font-medium"
+          title={row.display_name}
+        >
+          {row.display_name}
+        </bdi>
+      </span>
       {contact ? (
         <bdi dir="auto" className="max-w-full truncate text-foreground/75">
           {contact}

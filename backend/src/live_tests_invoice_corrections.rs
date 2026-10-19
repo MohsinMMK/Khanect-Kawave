@@ -245,10 +245,9 @@ async fn legacy_owner_corrects_posted_invoice_with_sealed_revision() {
     .await;
     let rows = page["rows"].as_array().unwrap();
     assert!(
-        rows.iter()
-            .any(|row| row["id"] == id.as_str()
-                && row["party_name"] == "Badr Mobiles"
-                && row["party_name_provenance"] == "owner_correction"),
+        rows.iter().any(|row| row["id"] == id.as_str()
+            && row["party_name"] == "Badr Mobiles"
+            && row["party_name_provenance"] == "owner_correction"),
         "{page}"
     );
     let (_, activity) = get(&router, &format!("/api/documents/{id}/activity"), &owner).await;

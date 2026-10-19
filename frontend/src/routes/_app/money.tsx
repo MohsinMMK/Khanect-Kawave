@@ -1,61 +1,34 @@
-import { createFileRoute, useSearch } from "@tanstack/react-router"
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
-import { MoneyWorkspace } from "@/features/money/money-workspace"
+import { MoneyPage } from "@/features/money/money-page"
+import {
+  validateMoneySearch,
+  type MoneySearch,
+} from "@/features/money/money-search"
 import { prefetchPosWorkspace } from "@/lib/prefetch"
+import { useBatchedSearchPatch } from "@/lib/route-search"
 
-type MoneyTask =
-  | "receipt"
-  | "payment"
-  | "cash"
-  | "customer-payment"
-  | "customer-deposit"
-  | "customer-deposit-refund"
-  | "supplier-payment"
-  | "supplier-advance"
-  | "supplier-advance-refund"
-  | "cash-shift"
-  | "cash-movement"
-  | "expense"
-  | "expense-categories"
-  | "card-settlement"
-  | "due-queue"
-
-const moneyTaskValues = new Set<MoneyTask>([
-  "receipt",
-  "payment",
-  "cash",
-  "customer-payment",
-  "customer-deposit",
-  "customer-deposit-refund",
-  "supplier-payment",
-  "supplier-advance",
-  "supplier-advance-refund",
-  "cash-shift",
-  "cash-movement",
-  "expense",
-  "expense-categories",
-  "card-settlement",
-  "due-queue",
-])
-
+/**
+ * `/money`: Cash & payments. `task` (and `party`) open a money task as
+ * before; `view` picks the Payments or Expenses register, with its search,
+ * filters, sort and the record shown in the sheet. Defaults stay out of
+ * the URL.
+ */
 export const Route = createFileRoute("/_app/money")({
   loader: ({ context }) => prefetchPosWorkspace(context.queryClient),
-  validateSearch: (search: Record<string, unknown>) => ({
-    task: moneyTaskValues.has(String(search.task) as MoneyTask)
-      ? (search.task as MoneyTask)
-      : undefined,
-    party: typeof search.party === "string" ? search.party : undefined,
-  }),
+  validateSearch: validateMoneySearch,
   component: MoneyRoute,
 })
 
 function MoneyRoute() {
-  const search = useSearch({ from: "/_app/money" })
-  return (
-    <MoneyWorkspace
-      key={`${search.task ?? "actions"}:${search.party ?? ""}`}
-      initialTab={search.task}
-      initialPartyId={search.party}
-    />
+  const search = Route.useSearch()
+  const navigate = useNavigate({ from: Route.fullPath })
+  const writeSearch = useBatchedSearchPatch<MoneySearch>(
+    (patch) =>
+      void navigate({
+        search: (previous) => ({ ...previous, ...patch }),
+        replace: true,
+      })
   )
+  return <MoneyPage search={search} onSearchChange={writeSearch} />
 }

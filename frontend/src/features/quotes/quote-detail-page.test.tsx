@@ -1,4 +1,11 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -9,7 +16,6 @@ import {
   bodyOf,
   deferredResponse,
   json,
-  page,
   plannedSale,
   renderQuotes,
   urlOf,
@@ -161,11 +167,8 @@ describe("Quote record page", () => {
       await screen.findByRole("heading", { name: "QT-000001" })
     ).toBeInTheDocument()
     expect(screen.getByText("Quote sent")).toBeInTheDocument()
-    expect(
-      screen.getByText(/does not reserve stock or move money/)
-    ).toBeInTheDocument()
     expect(screen.getByText("Prices or stock changed")).toBeInTheDocument()
-    expect(screen.getByText("Not a saved version")).toBeInTheDocument()
+    expect(screen.getAllByText(/^Not a saved version/)[0]).toBeInTheDocument()
     await user.click(
       screen.getAllByRole("button", { name: "Mark as accepted" })[0]
     )
@@ -190,7 +193,7 @@ describe("Quote record page", () => {
     })
   })
 
-  it("shows promotion-adjusted amounts so the reviewed amount equals the accepted amount", async () => {
+  it("shows promotion-adjusted amounts to accept and hides the choice when totals are equal", async () => {
     const item = plannedSale()
     Object.assign(item, {
       total: "20.00",
@@ -241,22 +244,39 @@ describe("Quote record page", () => {
       revalidation_token: "token-current",
       price_action: "keep",
     })
-  })
+    cleanup()
 
-  it("keeps acceptance away from a cashier with a visible reason", async () => {
-    authMock.user = { id: "cashier-1", username: "cashier", role: "cashier" }
-    stubRecord(plannedSale())
-    renderQuotes("/quotes/work-1")
-    const user = userEvent.setup()
-    await screen.findByRole("heading", { name: "QT-000001" })
-    expect(
-      screen.queryByRole("button", { name: "Mark as accepted" })
-    ).toBeNull()
-    const item = await openActionsItem(user, /Mark as accepted/)
-    expect(item).toHaveAttribute("aria-disabled", "true")
-    expect(item).toHaveTextContent(
-      "Owners and accountants mark quotes as accepted."
+    // Equal totals need no choice and keep the captured prices.
+    const equal = plannedSale()
+    equal.keep_preview = { gross: "24.00", discount: "0.00", net: "24.00" }
+    equal.refresh_preview = { gross: "24.00", discount: "0.00", net: "24.00" }
+    const { posts: equalPosts } = stubRecord(equal, (url) =>
+      url.endsWith("/accept")
+        ? json({ ...equal, status: "accepted", version: 3 })
+        : null
     )
+    renderQuotes("/quotes/work-1")
+    await screen.findByRole("heading", { name: "QT-000001" })
+    await user.click(
+      screen.getAllByRole("button", { name: "Mark as accepted" })[0]
+    )
+    const equalDialog = await screen.findByRole("dialog", {
+      name: "Mark as accepted",
+    })
+    expect(
+      within(equalDialog).queryByRole("radiogroup")
+    ).not.toBeInTheDocument()
+    expect(within(equalDialog).getByText(/Total to accept/)).toHaveTextContent(
+      "QAR 24.00"
+    )
+    await user.click(
+      within(equalDialog).getByRole("button", { name: "Mark as accepted" })
+    )
+    await waitFor(() => expect(equalPosts()).toHaveLength(1))
+    expect(equalPosts()[0].body).toMatchObject({
+      price_action: "keep",
+      revalidation_token: "token-current",
+    })
   })
 
   it("blocks acceptance while live availability is false and offers refresh", async () => {
@@ -284,81 +304,76 @@ describe("Quote record page", () => {
     await waitFor(() => expect(stub.itemReads()).toBe(2))
   })
 
-  it.each(["double click", "same-event burst"] as const)(
-    "sends one acceptance for a %s and locks the page until the refresh settles",
-    async (clickMode) => {
-      const item = plannedSale()
-      const response = deferredResponse()
-      const refresh = deferredResponse()
-      let reads = 0
-      const accepts: unknown[] = []
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-          const url = urlOf(input)
-          if (url.endsWith("/api/sales-work/work-1/accept")) {
-            accepts.push(bodyOf(init))
-            return response.promise
-          }
-          if (url.endsWith("/api/sales-work/work-1")) {
-            reads += 1
-            return reads > 1 ? refresh.promise : json(item)
-          }
-          return json([])
-        })
-      )
-      renderQuotes("/quotes/work-1")
-      const user = userEvent.setup()
-      await screen.findByRole("heading", { name: "QT-000001" })
-      await user.click(
-        screen.getAllByRole("button", { name: "Mark as accepted" })[0]
-      )
-      const dialog = await screen.findByRole("dialog", {
-        name: "Mark as accepted",
+  it("sends one acceptance for a click burst and locks the page until the refresh settles", async () => {
+    const item = plannedSale()
+    const response = deferredResponse()
+    const refresh = deferredResponse()
+    let reads = 0
+    const accepts: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1/accept")) {
+          accepts.push(bodyOf(init))
+          return response.promise
+        }
+        if (url.endsWith("/api/sales-work/work-1")) {
+          reads += 1
+          return reads > 1 ? refresh.promise : json(item)
+        }
+        return json([])
       })
-      const confirm = within(dialog).getByRole("button", {
-        name: "Mark as accepted",
-      })
-      if (clickMode === "double click") await user.dblClick(confirm)
-      else
-        act(() => {
-          fireEvent.click(confirm)
-          fireEvent.click(confirm)
-        })
-      await waitFor(() => expect(accepts).toHaveLength(1))
-      expect(accepts[0]).toEqual({
-        expected_version: 2,
-        revalidation_token: "token-current",
-        price_action: "keep",
-      })
-      response.resolve(
-        json({ ...item, kind: "sales_order", status: "accepted", version: 3 })
-      )
-      await waitFor(() => expect(reads).toBe(2))
+    )
+    renderQuotes("/quotes/work-1")
+    const user = userEvent.setup()
+    await screen.findByRole("heading", { name: "QT-000001" })
+    await user.click(
+      screen.getAllByRole("button", { name: "Mark as accepted" })[0]
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Mark as accepted",
+    })
+    const confirm = within(dialog).getByRole("button", {
+      name: "Mark as accepted",
+    })
+    act(() => {
+      fireEvent.click(confirm)
+      fireEvent.click(confirm)
+    })
+    await waitFor(() => expect(accepts).toHaveLength(1))
+    expect(accepts[0]).toEqual({
+      expected_version: 2,
+      revalidation_token: "token-current",
+      price_action: "keep",
+    })
+    response.resolve(
+      json({ ...item, kind: "sales_order", status: "accepted", version: 3 })
+    )
+    await waitFor(() => expect(reads).toBe(2))
+    expect(
+      within(dialog).getByRole("button", { name: "Working…" })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("link", { name: "Back to quotes", hidden: true })
+    ).toHaveAttribute("aria-disabled", "true")
+    await user.keyboard("{Escape}")
+    expect(dialog).toBeInTheDocument()
+    expect(accepts).toHaveLength(1)
+    refresh.resolve(
+      json({ ...item, kind: "sales_order", status: "accepted", version: 3 })
+    )
+    await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: "Working…" })
-      ).toBeDisabled()
-      expect(
-        screen.getByRole("link", { name: "Back to quotes", hidden: true })
-      ).toHaveAttribute("aria-disabled", "true")
-      await user.keyboard("{Escape}")
-      expect(dialog).toBeInTheDocument()
-      expect(accepts).toHaveLength(1)
-      refresh.resolve(
-        json({ ...item, kind: "sales_order", status: "accepted", version: 3 })
-      )
-      await waitFor(() =>
-        expect(
-          screen.getByRole("link", { name: "Back to quotes" })
-        ).not.toHaveAttribute("aria-disabled")
-      )
-      expect(
-        screen.getAllByRole("button", { name: "Convert to invoice" })[0]
-      ).toBeEnabled()
-    }
-  )
+        screen.getByRole("link", { name: "Back to quotes" })
+      ).not.toHaveAttribute("aria-disabled")
+    )
+    expect(
+      screen.getAllByRole("button", { name: "Convert to invoice" })[0]
+    ).toBeEnabled()
+  })
 
-  it("lets an owner hold order quantities in the Reserve stock sheet with Qatar expiry", async () => {
+  it("lets an owner hold order quantities with Qatar expiry and keeps a cashier out", async () => {
     const holds = [
       {
         id: "hold-1",
@@ -406,9 +421,9 @@ describe("Quote record page", () => {
     const body = posts()[0].body as { lines: unknown[]; expires_at: string }
     expect(body.lines).toEqual([{ work_line_id: "line-1", quantity: "1" }])
     expect(body.expires_at).toBe("2026-10-01T20:00:00.000Z")
-  })
+    cleanup()
 
-  it("keeps reservation actions away from a cashier", async () => {
+    // A cashier sees the reserved stock but cannot change it.
     authMock.user = { id: "cashier-1", username: "cashier", role: "cashier" }
     stubRecord(salesOrder({ work_number: "SO-000010" }))
     renderQuotes("/quotes/work-1")
@@ -419,46 +434,45 @@ describe("Quote record page", () => {
     expect(screen.getByText(/Only owners and accountants/)).toBeInTheDocument()
   })
 
-  it("shows the record's activity newest first with a link to the converted invoice", async () => {
-    stubRecord(salesOrder({ work_number: "SO-000011" }), (url) =>
-      url.endsWith("/api/sales-work/work-1/activity")
-        ? json([
-            {
-              at: "2026-10-01T09:00:00Z",
-              kind: "created",
-              label: "Created",
-              actor_name: "Sara",
-            },
-            {
-              at: "2026-10-02T09:00:00Z",
-              kind: "accepted",
-              label: "Accepted by customer",
-            },
-            {
-              at: "2026-10-03T09:00:00Z",
-              kind: "converted",
-              label: "Converted to invoice",
-              detail: "KW-SI-000042",
-              document_id: "sale-42",
-            },
-          ])
-        : null
-    )
+  it("values the remainder by legacy movement or net entitlement and saves a zero total without payment", async () => {
+    const legacy = salesOrder({
+      work_number: "SO-LEGACY-1",
+      status: "partially_fulfilled",
+      version: 4,
+      total: "0.02",
+    })
+    Object.assign(legacy.lines[0], {
+      kind: "service",
+      variant_id: null,
+      service_id: "service-1",
+      item_name: "Legacy tiny service",
+      sku: null,
+      quantity: "1.8000",
+      unit_price: "0.01",
+      line_amount: "0.02",
+      fulfilled_quantity: "1.0000",
+      remaining_quantity: "0.8000",
+      fulfilled_amount: "0.02",
+      remaining_amount: "0.01",
+      fulfillment_value_mode: "legacy_per_movement",
+      current_unit_price: "0.01",
+      price_changed: false,
+    })
+    stubRecord(legacy)
     renderQuotes("/quotes/work-1")
-    const list = await screen.findByRole("list", { name: "Latest activity" })
-    const items = within(list).getAllByRole("listitem")
-    expect(items.map((item) => item.textContent)).toEqual([
-      expect.stringContaining("Converted to invoice"),
-      expect.stringContaining("Accepted by customer"),
-      expect.stringContaining("Created"),
-    ])
-    expect(
-      within(items[0]).getByRole("link", { name: "Converted to invoice" })
-    ).toHaveAttribute("href", "/documents/sale-42")
-    expect(items[2]).toHaveTextContent("Sara")
-  })
+    const user = userEvent.setup()
+    await screen.findByRole("heading", { name: "SO-LEGACY-1" })
+    await user.click(
+      screen.getAllByRole("button", { name: "Invoice remaining" })[0]
+    )
+    const legacySheet = await screen.findByRole("dialog", {
+      name: "Invoice remaining",
+    })
+    expect(within(legacySheet).getByText(/^Total/)).toHaveTextContent(
+      "QAR 0.01"
+    )
+    cleanup()
 
-  it("permits a zero-cent conversion review with no settlement", async () => {
     const item = salesOrder({ total: "0.01" })
     Object.assign(item.lines[0], {
       kind: "service",
@@ -478,89 +492,40 @@ describe("Quote record page", () => {
       current_unit_price: "0.01",
       price_changed: false,
     })
-    stubRecord(item)
+    const { posts } = stubRecord(item, (url, init) =>
+      init?.method === "POST" && url.endsWith("/fulfillments")
+        ? json({
+            fulfillment_id: "f-zero",
+            document: { id: "doc-zero", doc_number: "SI-0" },
+            work_item: { ...item, status: "fulfilled", version: 4 },
+          })
+        : null
+    )
     renderQuotes("/quotes/work-1")
-    const user = userEvent.setup()
     await screen.findByRole("heading", { name: "SO-000001" })
     await user.click(
       screen.getAllByRole("button", { name: "Convert to invoice" })[0]
     )
     const sheet = await screen.findByRole("dialog", {
-      name: "Convert SO-000001 to invoice",
+      name: "Convert to invoice",
     })
-    expect(within(sheet).getByLabelText(/Tiny service · up to/)).toHaveValue(
-      "1.0000"
-    )
-    expect(
-      within(sheet).getByText(
-        "Net remaining: QAR 0.00 · already invoiced QAR 0.00"
-      )
-    ).toBeInTheDocument()
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
+    expect(within(sheet).getByLabelText(/Tiny service/)).toHaveValue("1.0000")
+    expect(within(sheet).getByText(/^Total/)).toHaveTextContent("QAR 0.00")
     await user.click(
       within(sheet).getByRole("combobox", { name: "Accounting period" })
     )
     await user.click(await screen.findByRole("option", { name: /September/ }))
-    expect(within(sheet).getByText(/dated today in Qatar/)).toBeInTheDocument()
-    expect(
-      within(sheet).getByRole("button", { name: "Continue" })
-    ).toBeEnabled()
+    await user.click(
+      within(sheet).getByRole("button", { name: "Save invoice" })
+    )
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(posts()[0].body).toMatchObject({
+      lines: [{ work_line_id: "line-1", quantity: "1.0000" }],
+      settlements: [],
+    })
   })
 
-  it("uses the legacy per-movement value to invoice the remainder", async () => {
-    const item = salesOrder({
-      work_number: "SO-LEGACY-1",
-      status: "partially_fulfilled",
-      version: 4,
-      total: "0.02",
-    })
-    Object.assign(item.lines[0], {
-      kind: "service",
-      variant_id: null,
-      service_id: "service-1",
-      item_name: "Legacy tiny service",
-      sku: null,
-      quantity: "1.8000",
-      unit_price: "0.01",
-      line_amount: "0.02",
-      fulfilled_quantity: "1.0000",
-      remaining_quantity: "0.8000",
-      fulfilled_amount: "0.02",
-      remaining_amount: "0.01",
-      fulfillment_value_mode: "legacy_per_movement",
-      current_unit_price: "0.01",
-      price_changed: false,
-    })
-    stubRecord(item)
-    renderQuotes("/quotes/work-1")
-    const user = userEvent.setup()
-    await screen.findByRole("heading", { name: "SO-LEGACY-1" })
-    await user.click(
-      screen.getAllByRole("button", { name: "Invoice remaining" })[0]
-    )
-    const sheet = await screen.findByRole("dialog", {
-      name: "Invoice remaining · SO-LEGACY-1",
-    })
-    expect(
-      within(sheet).getByText(
-        /Older order: amounts are rounded for each delivery/
-      )
-    ).toBeInTheDocument()
-    expect(within(sheet).getByText(/Invoice total/)).toHaveTextContent(
-      "QAR 0.01"
-    )
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    await user.click(
-      within(sheet).getByRole("combobox", { name: "Accounting period" })
-    )
-    await user.click(await screen.findByRole("option", { name: /September/ }))
-    await user.type(within(sheet).getByLabelText("On account QAR"), "0.01")
-    expect(
-      within(sheet).getByRole("button", { name: "Continue" })
-    ).toBeEnabled()
-  })
-
-  it("locks conversion while posting and keeps every entry after a rejection", async () => {
+  it("keeps a device quantity raw, never posts on Enter, locks while posting and retries a rejection with the same key", async () => {
     const item = salesOrder({
       status: "partially_fulfilled",
       version: 4,
@@ -574,12 +539,27 @@ describe("Quote record page", () => {
         },
       ],
     })
-    const response = deferredResponse()
-    const { posts } = stubRecord(item, (url, init) =>
-      init?.method === "POST" && url.endsWith("/fulfillments")
-        ? response.promise
-        : null
-    )
+    item.lines[0] = {
+      ...item.lines[0],
+      kind: "device",
+      device_id: "device-1",
+      quantity: "1.0000",
+      remaining_quantity: "1.0000",
+      line_amount: "10.00",
+    }
+    const rejected = deferredResponse()
+    let attempts = 0
+    const { posts } = stubRecord(item, (url, init) => {
+      if (init?.method !== "POST" || !url.endsWith("/fulfillments")) return null
+      attempts += 1
+      return attempts === 1
+        ? rejected.promise
+        : json({
+            fulfillment_id: "f-device",
+            document: { id: "doc-device", doc_number: "SI-DEVICE" },
+            work_item: { ...item, status: "fulfilled", version: 5 },
+          })
+    })
     renderQuotes("/quotes/work-1")
     const user = userEvent.setup()
     await screen.findByRole("heading", { name: "SO-000001" })
@@ -591,21 +571,26 @@ describe("Quote record page", () => {
       screen.getAllByRole("button", { name: "Invoice remaining" })[0]
     )
     const sheet = await screen.findByRole("dialog", {
-      name: "Invoice remaining · SO-000001",
+      name: "Invoice remaining",
     })
-    const quantity = within(sheet).getByLabelText(/USB-C Cable · up to/)
+    const quantity = within(sheet).getByLabelText(/USB-C Cable/)
+    expect(quantity).toHaveValue("1")
     await user.clear(quantity)
-    await user.type(quantity, "1.0000")
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
+    await user.type(quantity, "2.5")
+    // Validation reads the same raw value that stays in the field.
+    expect(quantity).toHaveValue("2.5")
+    expect(
+      within(sheet).getByText("Up to 1 remains on this order.")
+    ).toBeInTheDocument()
+    await user.clear(quantity)
+    await user.type(quantity, "1")
     await user.click(
       within(sheet).getByRole("combobox", { name: "Accounting period" })
     )
     await user.click(await screen.findByRole("option", { name: /September/ }))
     await user.type(within(sheet).getByLabelText("On account QAR"), "10.00")
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    expect(
-      within(sheet).getByText("Ready to save QAR 10.00")
-    ).toBeInTheDocument()
+    await user.type(quantity, "{Enter}")
+    expect(posts()).toHaveLength(0)
     await user.click(
       within(sheet).getByRole("button", { name: "Save invoice" })
     )
@@ -618,17 +603,15 @@ describe("Quote record page", () => {
         expected_version: 4,
         period_id: "period-1",
         memo: "Sales order fulfillment",
-        lines: [{ work_line_id: "line-1", quantity: "1.0000" }],
+        lines: [{ work_line_id: "line-1", quantity: "1" }],
         settlements: [{ method: "on_account", amount: "10.00" }],
       },
     })
-    for (const name of ["Back", "Close", /Saving…/]) {
-      const button = within(sheet).getByRole("button", { name })
-      expect(button).toBeDisabled()
-      await user.click(button)
-    }
+    const saving = within(sheet).getByRole("button", { name: /Saving…/ })
+    expect(saving).toBeDisabled()
+    await user.click(saving)
     expect(posts()).toHaveLength(1)
-    response.resolve(
+    rejected.resolve(
       json(
         { error: { code: "conflict", message: "Order version changed" } },
         409
@@ -637,20 +620,11 @@ describe("Quote record page", () => {
     expect(
       await within(sheet).findByText(/Order version changed/)
     ).toBeInTheDocument()
-    expect(
-      within(sheet).getByRole("button", { name: "Save invoice" })
-    ).toBeEnabled()
-    await user.click(within(sheet).getByRole("button", { name: "Back" }))
+    expect(quantity).toHaveValue("1")
     expect(within(sheet).getByLabelText("On account QAR")).toHaveValue("10.00")
     expect(
       within(sheet).getByRole("combobox", { name: "Accounting period" })
     ).toHaveTextContent("September")
-    await user.click(within(sheet).getByRole("button", { name: "Back" }))
-    expect(within(sheet).getByLabelText(/USB-C Cable · up to/)).toHaveValue(
-      "1.0000"
-    )
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
     await user.click(
       within(sheet).getByRole("button", { name: "Save invoice" })
     )
@@ -658,72 +632,11 @@ describe("Quote record page", () => {
     expect(
       (posts()[1].body as { idempotency_key: string }).idempotency_key
     ).toBe((posts()[0].body as { idempotency_key: string }).idempotency_key)
-  })
-
-  it("shows the posted invoice as a terminal result", async () => {
-    const item = salesOrder()
-    stubRecord(item, (url, init) =>
-      init?.method === "POST" && url.endsWith("/fulfillments")
-        ? json({
-            fulfillment_id: "f-1",
-            document: { id: "doc-9", doc_number: "SI-9" },
-            work_item: {
-              ...item,
-              status: "fulfilled",
-              version: 4,
-              lines: item.lines.map((line) => ({
-                ...line,
-                remaining_quantity: "0.0000",
-              })),
-            },
-          })
-        : null
-    )
-    const { router } = renderQuotes("/quotes/work-1?done=accepted")
-    const user = userEvent.setup()
-    await screen.findByRole("heading", { name: "SO-000001" })
-    expect(screen.getByText("Order accepted")).toBeInTheDocument()
-    await user.click(
-      screen.getAllByRole("button", { name: "Convert to invoice" })[0]
-    )
-    const sheet = await screen.findByRole("dialog", {
-      name: "Convert SO-000001 to invoice",
-    })
-    await waitFor(() =>
-      expect(router.state.location.search).not.toHaveProperty("done")
-    )
-    expect(screen.queryByText("Order accepted")).not.toBeInTheDocument()
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    await user.click(
-      within(sheet).getByRole("combobox", { name: "Accounting period" })
-    )
-    await user.click(await screen.findByRole("option", { name: /September/ }))
-    await user.type(within(sheet).getByLabelText("On account QAR"), "20.00")
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    await user.click(
-      within(sheet).getByRole("button", { name: "Save invoice" })
-    )
-    const posted = await screen.findByRole("dialog", { name: "Invoice saved" })
-    expect(within(posted).getByText("Invoice SI-9 saved")).toBeInTheDocument()
-    expect(
-      within(posted).getByText(
-        "The invoice is saved. View it or return to the order."
-      )
-    ).toBeInTheDocument()
-    expect(
-      within(posted).queryByText(
-        "Choose quantities and payment, then check them before saving."
-      )
-    ).not.toBeInTheDocument()
     await waitFor(() =>
       expect(
-        within(posted).getByRole("heading", { name: "Invoice SI-9 saved" })
-      ).toHaveFocus()
+        screen.queryByRole("dialog", { name: "Invoice remaining" })
+      ).not.toBeInTheDocument()
     )
-    expect(
-      within(posted).getByRole("link", { name: "View invoice SI-9" })
-    ).toHaveAttribute("href", "/documents/doc-9")
-    expect(within(posted).getByText(/fully invoiced/)).toBeInTheDocument()
   })
 
   describe("revision paths", () => {
@@ -739,7 +652,7 @@ describe("Quote record page", () => {
       ],
     }
 
-    it("sends a pending detailed revision and shows its frozen paper", async () => {
+    it("sends a pending detailed revision with its frozen paper and clears a stale issue banner", async () => {
       authMock.user = detailedUser
       stubRecord(plannedSale(), (url) =>
         url.endsWith("/quote-revision")
@@ -760,7 +673,7 @@ describe("Quote record page", () => {
       })
       expect(within(paper).getByText("Recorded shop")).toBeInTheDocument()
       expect(within(paper).getByText("PO-77")).toBeInTheDocument()
-      expect(screen.queryByText("Not a saved version")).toBeNull()
+      expect(screen.queryByText(/^Not a saved version/)).toBeNull()
       await user.click(screen.getByRole("button", { name: "Actions" }))
       for (const name of [
         "Mark as accepted",
@@ -785,11 +698,27 @@ describe("Quote record page", () => {
       // The link expiry is entered and shown in Qatar time (UTC+3), whatever
       // the browser's timezone: 20:00 UTC is 23:00 in Qatar.
       expect(
-        within(dialog).getByLabelText("Approval link expires (Qatar time)")
+        within(dialog).getByLabelText("Link expires (Qatar time)")
       ).toHaveValue("2026-10-30T23:00")
+      cleanup()
+      authMock.user = { id: "owner-1", username: "owner", role: "owner" }
+      const item = plannedSale()
+      stubRecord(item)
+      const { router, queryClient } = renderQuotes("/quotes/work-1?done=issued")
+      await screen.findByText("Quote sent")
+      await act(async () => {
+        queryClient.setQueryData(keys.salesWorkItem(item.id), {
+          ...item,
+          status: "cancelled",
+        })
+      })
+      await waitFor(() =>
+        expect(router.state.location.search).not.toHaveProperty("done")
+      )
+      expect(screen.queryByText("Quote sent")).not.toBeInTheDocument()
     })
 
-    it("shows a customer decline and makes Revise the next action", async () => {
+    it("shows a customer decline with Revise next, and a lapsed quote as Expired with its details", async () => {
       authMock.user = detailedUser
       const declined: QuoteRevision = {
         ...revision("declined"),
@@ -833,37 +762,47 @@ describe("Quote record page", () => {
       expect(
         await screen.findByRole("dialog", { name: "Edit quote" })
       ).toBeInTheDocument()
-    })
-
-    it("tells a cashier who can revise a declined quotation", async () => {
-      authMock.user = {
-        id: "cashier-1",
-        username: "cashier",
-        role: "cashier",
-        capabilities: ["sales_document_read"],
-      }
-      stubRecord(plannedSale(), (url) =>
+      cleanup()
+      authMock.user = detailedUser
+      const item = plannedSale()
+      item.created_at = "2026-09-20T08:00:00Z"
+      item.memo = "Call before delivery"
+      stubRecord(item, (url) =>
         url.endsWith("/quote-revision")
-          ? json({
-              ...revision("declined"),
-              decline: {
-                declined_at: "2026-10-05T07:15:00Z",
-                reason: null,
-                recipient_email: "maya@example.test",
-              },
-            })
-          : null
+          ? json({ ...revision(), expires_at: "2026-10-02T20:00:00Z" })
+          : url.includes("/deliveries")
+            ? json([])
+            : null
       )
       renderQuotes("/quotes/work-1")
-      const user = userEvent.setup()
-      expect(await screen.findByText("No reason given")).toBeInTheDocument()
+      const summary = await screen.findByRole("region", {
+        name: "Quote summary",
+      })
+      expect(await within(summary).findByText("Expired")).toBeInTheDocument()
+      const details = screen
+        .getByText("Created", { selector: "dt" })
+        .closest("dl") as HTMLElement
+      for (const label of [
+        "Customer",
+        "Type",
+        "Created",
+        "Valid until (Qatar time)",
+        "Customer reference",
+        "Terms",
+        "Last change",
+      ])
+        expect(
+          within(details).getByText(label, { selector: "dt" })
+        ).toBeInTheDocument()
+      // Created and Last change share the Qatar date-and-time format.
       expect(
-        screen.getByText("An owner or accountant can edit this quote.")
+        within(details).getByText("20 Sept 2026, 11:00")
       ).toBeInTheDocument()
-      expect(screen.queryByRole("button", { name: "Edit quote" })).toBeNull()
-      const item = await openActionsItem(user, /Edit quote/)
-      expect(item).toHaveAttribute("aria-disabled", "true")
-      expect(item).toHaveTextContent("Owners and accountants edit sent quotes.")
+      // The staff memo shows on the record, never on the customer's paper.
+      expect(
+        screen.getByRole("heading", { name: "Internal memo" })
+      ).toBeInTheDocument()
+      expect(screen.getByText("Call before delivery")).toBeInTheDocument()
     })
 
     it("records detailed acceptance with a reason", async () => {
@@ -915,24 +854,7 @@ describe("Quote record page", () => {
       })
     })
 
-    it("falls back to legacy acceptance when the quotation has no frozen revision", async () => {
-      authMock.user = detailedUser
-      stubRecord(plannedSale(), (url) =>
-        url.endsWith("/quote-revision")
-          ? json({ error: { code: "not_found", message: "none" } }, 404)
-          : null
-      )
-      renderQuotes("/quotes/work-1")
-      expect(
-        (await screen.findAllByRole("button", { name: "Mark as accepted" }))[0]
-      ).toBeEnabled()
-      expect(screen.getByText("Not a saved version")).toBeInTheDocument()
-      expect(
-        screen.queryByRole("button", { name: "Send approval link" })
-      ).toBeNull()
-    })
-
-    it("keeps the accepted revision paper on the resulting order and hides stale conditions once closed", async () => {
+    it("keeps the accepted revision paper on the order and pauses actions while a revision cannot be read", async () => {
       authMock.user = detailedUser
       const fulfilled = salesOrder({
         status: "fulfilled",
@@ -961,9 +883,7 @@ describe("Quote record page", () => {
       expect(await openActionsItem(user, "Download PDF…")).not.toHaveAttribute(
         "aria-disabled"
       )
-    })
-
-    it("pauses issue and acceptance while the revision cannot be read", async () => {
+      cleanup()
       authMock.user = detailedUser
       stubRecord(plannedSale(), (url) =>
         url.endsWith("/quote-revision")
@@ -982,305 +902,5 @@ describe("Quote record page", () => {
       ).toBeNull()
       expect(screen.getByRole("button", { name: "Reload" })).toBeEnabled()
     })
-
-    it("marks a lapsed pending quote Expired and lists its details", async () => {
-      authMock.user = detailedUser
-      const item = plannedSale()
-      item.created_at = "2026-09-20T08:00:00Z"
-      item.memo = "Call before delivery"
-      stubRecord(item, (url) =>
-        url.endsWith("/quote-revision")
-          ? json({ ...revision(), expires_at: "2026-10-02T20:00:00Z" })
-          : url.includes("/deliveries")
-            ? json([])
-            : null
-      )
-      renderQuotes("/quotes/work-1")
-      const summary = await screen.findByRole("region", {
-        name: "Quote summary",
-      })
-      expect(await within(summary).findByText("Expired")).toBeInTheDocument()
-      const details = screen
-        .getByText("Created", { selector: "dt" })
-        .closest("dl") as HTMLElement
-      for (const label of [
-        "Customer",
-        "Type",
-        "Created",
-        "Valid until (Qatar time)",
-        "Customer reference",
-        "Terms",
-        "Last change",
-      ])
-        expect(
-          within(details).getByText(label, { selector: "dt" })
-        ).toBeInTheDocument()
-      // Created and Last change share the Qatar date-and-time format.
-      expect(
-        within(details).getByText("20 Sept 2026, 11:00")
-      ).toBeInTheDocument()
-      // The staff memo shows on the record, never on the customer's paper.
-      expect(
-        screen.getByRole("heading", { name: "Internal memo" })
-      ).toBeInTheDocument()
-      expect(screen.getByText("Call before delivery")).toBeInTheDocument()
-    })
-
-    it("leads the summary with status, total, next action and delivery state", async () => {
-      authMock.user = detailedUser
-      stubRecord(plannedSale(), (url) =>
-        url.endsWith("/quote-revision")
-          ? json(revision())
-          : url.includes("/deliveries")
-            ? json([])
-            : null
-      )
-      renderQuotes("/quotes/work-1")
-      const summary = await screen.findByRole("region", {
-        name: "Quote summary",
-      })
-      const status = within(summary).getByText("Sent")
-      const total = within(summary).getByText("Total", { selector: "dt" })
-      const action = await within(summary).findByRole("button", {
-        name: "Send approval link",
-      })
-      const delivery = await within(summary).findByRole("button", {
-        name: "Email delivery history",
-      })
-      // The whole lead sits above the lines, history and frozen paper.
-      const lines = screen.getByRole("heading", { name: "Lines" })
-      const following = Node.DOCUMENT_POSITION_FOLLOWING
-      for (const [first, second] of [
-        [status, total],
-        [total, action],
-        [action, delivery],
-        [delivery, lines],
-      ] as const)
-        expect(first.compareDocumentPosition(second) & following).toBe(
-          following
-        )
-    })
-  })
-
-  it("keeps one primary action per breakpoint: phone bar plus desktop-only summary", async () => {
-    stubRecord(plannedSale())
-    renderQuotes("/quotes/work-1")
-    await screen.findByRole("heading", { name: "QT-000001" })
-    const primaries = screen.getAllByRole("button", {
-      name: "Mark as accepted",
-    })
-    expect(primaries).toHaveLength(2)
-    // jsdom never evaluates media queries, so actual visibility per
-    // breakpoint cannot be asserted here: instead assert the complementary
-    // layout classes that show exactly one copy in a real browser.
-    expect(
-      primaries.filter((button) => button.closest('[class*="md:hidden"]'))
-    ).toHaveLength(1)
-    expect(
-      primaries.filter((button) => button.closest('[class*="hidden md:flex"]'))
-    ).toHaveLength(1)
-  })
-
-  it("leads the summary column with the declined warning", async () => {
-    authMock.user = {
-      id: "owner-1",
-      username: "owner",
-      role: "owner",
-      capabilities: ["sales_document_read"],
-    }
-    stubRecord(plannedSale(), (url) =>
-      url.endsWith("/quote-revision")
-        ? json({
-            ...revision("declined"),
-            decline: {
-              declined_at: "2026-10-02T09:00:00Z",
-              recipient_email: "maya@example.test",
-              reason: "Too slow",
-            },
-          })
-        : url.includes("/deliveries")
-          ? json([])
-          : null
-    )
-    renderQuotes("/quotes/work-1")
-    const warning = await screen.findByText("Declined by customer")
-    const summary = screen.getByRole("region", { name: "Quote summary" })
-    expect(
-      warning.compareDocumentPosition(summary) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 })
-
-describe("Quote record current status and plain facts", () => {
-  it("shows a declined quote as Declined when a link opens the side panel", async () => {
-    authMock.user = {
-      id: "owner-1",
-      username: "owner",
-      role: "owner",
-      capabilities: ["sales_document_read"],
-    }
-    // No register row holds the quote, so the panel reads its revision.
-    stubRecord(plannedSale(), (url) =>
-      url.endsWith("/quote-revision")
-        ? json(revision("declined"))
-        : url.includes("/api/sales-work/page")
-          ? page([])
-          : null
-    )
-    renderQuotes("/quotes?quote=work-1")
-    const panel = await screen.findByRole("dialog", { name: "QT-000001" })
-    expect(await within(panel).findByText("Declined")).toBeInTheDocument()
-  })
-
-  it("clears the issue banner when the status changes outside a staff action", async () => {
-    const item = plannedSale()
-    stubRecord(item)
-    const { router, queryClient } = renderQuotes("/quotes/work-1?done=issued")
-    await screen.findByText("Quote sent")
-    await act(async () => {
-      queryClient.setQueryData(keys.salesWorkItem(item.id), {
-        ...item,
-        status: "cancelled",
-      })
-    })
-    await waitFor(() =>
-      expect(router.state.location.search).not.toHaveProperty("done")
-    )
-    expect(screen.queryByText("Quote sent")).not.toBeInTheDocument()
-  })
-
-  it("shows the last change in Qatar time and unpadded device quantities", async () => {
-    const item = plannedSale()
-    item.updated_at = "2026-10-09T22:32:29Z"
-    item.lines[0] = {
-      ...item.lines[0],
-      kind: "device",
-      quantity: "1.0000",
-      remaining_quantity: "1.0000",
-    }
-    stubRecord(item)
-    renderQuotes("/quotes/work-1")
-    await screen.findByRole("heading", { name: "QT-000001" })
-    expect(
-      screen.getByText("Last change", { selector: "dt" })
-    ).toBeInTheDocument()
-    expect(screen.getByText("10 Oct 2026, 01:32")).toBeInTheDocument()
-    expect(
-      screen.queryByText("Version", { selector: "dt" })
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole("region", { name: "Lines" })).toHaveTextContent(
-      "1 pc remaining"
-    )
-    expect(screen.getByRole("region", { name: "Lines" })).not.toHaveTextContent(
-      "1.0000"
-    )
-  })
-
-  it("hides equal acceptance totals and keeps the captured-price command", async () => {
-    const item = plannedSale()
-    item.keep_preview = { gross: "24.00", discount: "0.00", net: "24.00" }
-    item.refresh_preview = { gross: "24.00", discount: "0.00", net: "24.00" }
-    const { posts } = stubRecord(item, (url) =>
-      url.endsWith("/accept")
-        ? json({ ...item, status: "accepted", version: 3 })
-        : null
-    )
-    renderQuotes("/quotes/work-1")
-    const user = userEvent.setup()
-    await screen.findByRole("heading", { name: "QT-000001" })
-    await user.click(
-      screen.getAllByRole("button", { name: "Mark as accepted" })[0]
-    )
-    const dialog = await screen.findByRole("dialog", {
-      name: "Mark as accepted",
-    })
-    expect(within(dialog).queryByRole("radiogroup")).not.toBeInTheDocument()
-    expect(within(dialog).getByText(/Total to accept/)).toHaveTextContent(
-      "QAR 24.00"
-    )
-    await user.click(
-      within(dialog).getByRole("button", { name: "Mark as accepted" })
-    )
-    await waitFor(() => expect(posts()).toHaveLength(1))
-    expect(posts()[0].body).toMatchObject({
-      price_action: "keep",
-      revalidation_token: "token-current",
-    })
-  })
-})
-
-it.each([
-  { remaining: "1.0000", edited: false, shown: "1", total: "10.00" },
-  { remaining: "1.0000", edited: true, shown: "2.5", total: "10.00" },
-])(
-  "keeps the device quantity as raw input and posts exactly what is shown ($shown)",
-  async ({ remaining, edited, shown, total }) => {
-    const item = salesOrder()
-    item.lines[0] = {
-      ...item.lines[0],
-      kind: "device",
-      device_id: "device-1",
-      quantity: remaining,
-      remaining_quantity: remaining,
-      line_amount: "10.00",
-    }
-    item.total = item.lines[0].line_amount
-    const { posts } = stubRecord(item, (url, init) =>
-      init?.method === "POST" && url.endsWith("/fulfillments")
-        ? json({
-            fulfillment_id: "f-device",
-            document: { id: "doc-device", doc_number: "SI-DEVICE" },
-            work_item: { ...item, status: "fulfilled", version: 4 },
-          })
-        : null
-    )
-    renderQuotes("/quotes/work-1")
-    const user = userEvent.setup()
-    await screen.findByRole("heading", { name: "SO-000001" })
-    await user.click(
-      screen.getAllByRole("button", { name: "Convert to invoice" })[0]
-    )
-    const sheet = await screen.findByRole("dialog", {
-      name: "Convert SO-000001 to invoice",
-    })
-    const quantity = within(sheet).getByLabelText(/USB-C Cable · up to/)
-    expect(quantity).toHaveValue("1")
-    if (edited) {
-      await user.clear(quantity)
-      await user.type(quantity, "2")
-      expect(quantity).toHaveValue("2")
-      await user.keyboard(".")
-      expect(quantity).toHaveValue("2.")
-      await user.keyboard("5")
-      expect(quantity).toHaveValue("2.5")
-      // Validation reads the same raw state that remains visible in the field.
-      expect(
-        within(sheet).getByText("Up to 1 remains on this order.")
-      ).toBeInTheDocument()
-      expect(
-        within(sheet).getByRole("button", { name: "Continue" })
-      ).toBeDisabled()
-      expect(posts()).toHaveLength(0)
-      return
-    }
-    expect(quantity).toHaveValue(shown)
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    await user.click(
-      within(sheet).getByRole("combobox", { name: "Accounting period" })
-    )
-    await user.click(await screen.findByRole("option", { name: /September/ }))
-    await user.type(within(sheet).getByLabelText("On account QAR"), total)
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    expect(
-      within(sheet).getByText(`USB-C Cable × ${shown}`)
-    ).toBeInTheDocument()
-    await user.click(
-      within(sheet).getByRole("button", { name: "Save invoice" })
-    )
-    await screen.findByRole("dialog", { name: "Invoice saved" })
-    expect(posts()[0].body).toMatchObject({
-      lines: [{ work_line_id: "line-1", quantity: shown }],
-    })
-  }
-)

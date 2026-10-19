@@ -5,6 +5,10 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
+use crate::domain::lot_register::{
+    LOT_SORT_KEYS, LotRegisterFilter, LotRegisterPage, LotStatus, default_lot_sort,
+    list_lot_register_page,
+};
 use crate::domain::lots::{
     LotSettingsWrite, attribute_legacy, ensure_lot, find_attribution_replay, get_settings,
     lot_alerts, lot_balances, normalize_lot_code, upsert_settings,
@@ -199,5 +203,60 @@ pub async fn alerts_route(
                 })
             })
             .collect(),
+    ))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct LotRegisterQuery {
+    location_id: Option<String>,
+    variant_id: Option<String>,
+    id: Option<String>,
+    /// `open`, `expiring`, `expired` or `empty`; every batch when absent.
+    status: Option<String>,
+    /// `true` leaves out batches with nothing left.
+    in_stock: Option<bool>,
+    search: Option<String>,
+    /// `<expiry|item|batch|quantity|created>_<asc|desc>`; default `expiry_asc`.
+    sort: Option<String>,
+    offset: Option<i64>,
+    limit: Option<i64>,
+}
+
+fn non_empty(value: &Option<String>) -> Option<&str> {
+    value
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
+/// One page of the Batches & expiry register, soonest expiry first.
+pub async fn register_route(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<LotRegisterQuery>,
+) -> Result<Json<LotRegisterPage>, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    books(&user)?;
+    let status = non_empty(&query.status).map(LotStatus::parse).transpose()?;
+    let sort = match non_empty(&query.sort) {
+        Some(value) => crate::domain::money_registers::RegisterSort::parse(value, &LOT_SORT_KEYS)?,
+        None => default_lot_sort(),
+    };
+    Ok(Json(
+        list_lot_register_page(
+            &pool,
+            &LotRegisterFilter {
+                location_id: non_empty(&query.location_id),
+                variant_id: non_empty(&query.variant_id),
+                id: non_empty(&query.id),
+                status,
+                in_stock: query.in_stock.unwrap_or(false),
+                search: query.search.as_deref(),
+                sort,
+                offset: query.offset.unwrap_or(0),
+                limit: query.limit.unwrap_or(50),
+            },
+        )
+        .await?,
     ))
 }

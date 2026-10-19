@@ -15,7 +15,7 @@ describe("party import", () => {
     })
     expect(rows[1].is_supplier).toBe(false)
   })
-  it("rejects unknown roles and columns before sending anything", () => {
+  it("rejects unknown roles, columns and batches beyond the server limit before sending anything", () => {
     expect(() =>
       parsePartyImport("display_name,role,notes\nExample,client,")
     ).toThrow("role must")
@@ -25,8 +25,7 @@ describe("party import", () => {
     expect(() =>
       parsePartyImport("display_name,role,notes\n,customer,")
     ).toThrow("name is required")
-  })
-  it("rejects batches beyond the server limit", () => {
+
     expect(() =>
       parsePartyImport(
         "display_name,role,notes\n" + "Name,customer,\n".repeat(501)

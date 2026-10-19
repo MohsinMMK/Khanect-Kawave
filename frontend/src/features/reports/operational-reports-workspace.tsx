@@ -1,361 +1,190 @@
-import { RegisterPagination } from "@/components/register-pagination"
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { ArrowDown01Icon } from "@hugeicons/core-free-icons"
-import {
-  Empty,
-  EmptyHeader,
-  EmptyTitle,
-  EmptyDescription,
-} from "@/components/ui/empty"
+import { Analytics01Icon, Calendar03Icon } from "@hugeicons/core-free-icons"
+import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { DatePickerField } from "@/components/date-picker-field"
 import { MoneyText } from "@/components/money-text"
-import { SimpleWorkspaceHeader } from "@/components/simple-workspace-header"
-import { SectionTitle } from "@/components/workspace-heading"
-import {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-} from "@/components/ui/collapsible"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
   RecordsTable,
-  type RecordsTableColumn,
+  type RecordsTableColumnMenu,
 } from "@/components/records-table"
-import { Badge } from "@/components/ui/badge"
+import { RegisterDisplayMenu } from "@/components/register-display-menu"
+import { RegisterPagination } from "@/components/register-pagination"
+import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
-import { Field, FieldLabel } from "@/components/ui/field"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Tabs } from "@/components/ui/tabs"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import {
   fetchInventoryLocations,
   fetchOperationalReport,
   fetchOperationalReportCsv,
+  type OperationalReportFilters,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { keys } from "@/lib/query-keys"
+import { downloadCsv } from "@/lib/csv-download"
 import { locationLabel } from "@/lib/location-label"
+import { sumMoney } from "@/lib/money"
+import { keys } from "@/lib/query-keys"
+import {
+  useRegisterTabs,
+  useStoredColumnOrder,
+  useStoredHiddenColumns,
+} from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
-import { displayQuantity } from "@/features/sales-documents/display-quantity"
-import type { OperationalReportKind, OperationalReportRow } from "@/lib/types"
-import { download } from "@/features/accounting/accounting-model"
+import type { OperationalReport, OperationalReportKind } from "@/lib/types"
 
-const REPORT_OPTIONS: {
-  value: OperationalReportKind
-  label: string
-  booksOnly?: boolean
-}[] = [
-  { value: "sales", label: "Sales by item" },
-  { value: "purchases", label: "Purchases", booksOnly: true },
-  { value: "returns", label: "Returns" },
-  { value: "dues", label: "Money owed" },
-  { value: "shifts", label: "Till history" },
-  { value: "audit", label: "Activity log", booksOnly: true },
-  { value: "stock_age", label: "Stock age & expiry" },
+import { reportTableColumns } from "./report-columns"
+import {
+  OPTIONAL_REPORT_COLUMN_IDS,
+  REPORT_COLUMN_IDS,
+  REPORT_COLUMN_ORDER_STORAGE_KEY,
+  REPORT_COLUMNS_STORAGE_KEY,
+  REPORT_TABS_STORAGE_KEY,
+  REPORT_VIEWS,
+  isReportKind,
+  reportColumnSpecs,
+  reportView,
+} from "./report-model"
+import {
+  REPORT_PERIODS,
+  periodLabel,
+  presetDates,
+  type ReportDates,
+  type ReportPeriod,
+  type ReportPeriodPreset,
+} from "./report-period"
+import type { ReportSearch } from "./report-search"
+
+const BALANCE_OPTIONS = [
+  { value: "receivable", label: "Customers owe you" },
+  { value: "payable", label: "You owe suppliers" },
 ]
 
-function text(value: unknown, fallback = "Unavailable") {
-  return typeof value === "string" && value ? value : fallback
-}
-
-function money(value: unknown) {
-  return typeof value === "string" ? <MoneyText value={value} /> : "Unavailable"
-}
-
-function reportLocation(row: OperationalReportRow) {
-  if (!row.location_name && !row.location_code) return "Unavailable"
-  return locationLabel({
-    id: row.location_id,
-    code: row.location_code,
-    name: row.location_name,
-  })
-}
-
-function quantity(row: OperationalReportRow) {
-  const recorded =
-    typeof row.quantity === "string" ? displayQuantity(row.quantity) : undefined
-  const stock = `${text(recorded)}${row.base_unit_symbol ? ` ${row.base_unit_symbol}` : ""}`
-  return row.transaction_quantity && row.pack_symbol
-    ? `${displayQuantity(row.transaction_quantity)} ${row.pack_symbol} → ${stock}`
-    : stock
-}
-
-function columnsFor(
-  kind: OperationalReportKind,
-  books: boolean
-): RecordsTableColumn<OperationalReportRow>[] {
-  if (kind === "sales") {
-    return [
-      {
-        id: "item",
-        header: "Item",
-        width: "identity",
-        cell: (row) => text(row.item_name),
-      },
-      {
-        id: "category",
-        header: "Category",
-        hideOnMobile: true,
-        cell: (row) =>
-          text(
-            row.category_name,
-            row.category_snapshot_source === "legacy_unknown"
-              ? "Historical category unavailable"
-              : "Uncategorized"
-          ),
-      },
-      {
-        id: "location",
-        header: "Location",
-        hideOnMobile: true,
-        cell: (row) => reportLocation(row),
-      },
-      {
-        id: "quantity",
-        header: "Quantity",
-        numeric: true,
-        cell: (row) => quantity(row),
-      },
-      {
-        id: "net",
-        header: "Net sales",
-        width: "money",
-        cell: (row) => money(row.net_sales),
-      },
-      ...(books
-        ? [
-            {
-              id: "margin",
-              header: "Margin",
-              width: "money" as const,
-              cell: (row: OperationalReportRow) => money(row.margin),
-            },
-          ]
-        : []),
-    ]
-  }
-  if (kind === "purchases") {
-    return [
-      {
-        id: "supplier",
-        header: "Supplier",
-        cell: (row) => text(row.supplier_name),
-      },
-      {
-        id: "item",
-        header: "Item",
-        width: "identity",
-        cell: (row) => text(row.item_name),
-      },
-      {
-        id: "location",
-        header: "Location",
-        hideOnMobile: true,
-        cell: (row) => reportLocation(row),
-      },
-      {
-        id: "quantity",
-        header: "Quantity",
-        numeric: true,
-        cell: (row) => quantity(row),
-      },
-      {
-        id: "value",
-        header: "Purchase value",
-        width: "money",
-        cell: (row) => money(row.purchase_value),
-      },
-    ]
-  }
-  if (kind === "returns") {
-    return [
-      { id: "kind", header: "Return", cell: (row) => text(row.doc_type) },
-      {
-        id: "item",
-        header: "Item",
-        width: "identity",
-        cell: (row) => text(row.item_name),
-      },
-      {
-        id: "location",
-        header: "Location",
-        hideOnMobile: true,
-        cell: (row) => reportLocation(row),
-      },
-      {
-        id: "quantity",
-        header: "Quantity",
-        numeric: true,
-        cell: (row) => quantity(row),
-      },
-      {
-        id: "net",
-        header: "Net return",
-        width: "money",
-        cell: (row) => money(row.net_return),
-      },
-    ]
-  }
-  if (kind === "dues") {
-    return [
-      {
-        id: "party",
-        header: "Customer or supplier",
-        width: "identity",
-        cell: (row) => text(row.party_name),
-      },
-      {
-        id: "status",
-        header: "Status",
-        kind: "status",
-        cell: (row) => <Badge variant="outline">{text(row.due_status)}</Badge>,
-      },
-      {
-        id: "due",
-        header: "Due",
-        hideOnMobile: true,
-        cell: (row) => text(row.due_on),
-      },
-      {
-        id: "open",
-        header: "Still owed",
-        width: "money",
-        cell: (row) => money(row.open_amount),
-      },
-    ]
-  }
-  if (kind === "shifts") {
-    return [
-      {
-        id: "staff",
-        header: "Staff member",
-        cell: (row) => text(row.opened_by),
-      },
-      {
-        id: "status",
-        header: "Status",
-        kind: "status",
-        cell: (row) => <Badge variant="outline">{text(row.status)}</Badge>,
-      },
-      {
-        id: "opening",
-        header: "Start cash",
-        width: "money",
-        cell: (row) => money(row.opening_cash),
-      },
-      {
-        id: "expected",
-        header: "Should be",
-        width: "money",
-        cell: (row) => money(row.expected_cash),
-      },
-      {
-        id: "variance",
-        header: "Difference",
-        hideOnMobile: true,
-        width: "money",
-        cell: (row) => money(row.variance),
-      },
-    ]
-  }
-  if (kind === "audit") {
-    return [
-      {
-        id: "action",
-        header: "What changed",
-        width: "identity",
-        cell: (row) => text(row.action),
-      },
-      { id: "actor", header: "Who", cell: (row) => text(row.actor) },
-      {
-        id: "entity",
-        header: "Record",
-        hideOnMobile: true,
-        cell: (row) => `${text(row.entity_type)} · ${text(row.entity_id)}`,
-      },
-      {
-        id: "occurred",
-        header: "When",
-        hideOnMobile: true,
-        cell: (row) => text(row.occurred_at),
-      },
-    ]
-  }
-  return [
-    {
-      id: "item",
-      header: "Device",
-      width: "identity",
-      cell: (row) => `${text(row.product_name)} · ${text(row.variant_name)}`,
-    },
-    {
-      id: "location",
-      header: "Location",
-      cell: (row) => reportLocation(row),
-    },
-    {
-      id: "age",
-      header: "Age",
-      numeric: true,
-      cell: (row) =>
-        row.age_days === null || row.age_days === undefined
-          ? "Unavailable"
-          : `${row.age_days} days`,
-    },
-    {
-      id: "expiry",
-      header: "Expiry",
-      cell: () => "Unavailable — no expiry saved",
-    },
-    ...(books
-      ? [
-          {
-            id: "cost",
-            header: "Current cost",
-            width: "money" as const,
-            cell: (row: OperationalReportRow) => money(row.current_cost),
-          },
-        ]
-      : []),
-  ]
-}
-
-export function OperationalReportsWorkspace() {
+/**
+ * `/reports`: one view tab per report this person may see, a period menu
+ * and Filters (location, the balance side of Money owed, exact dates) in
+ * the view row, and the results in a register table. The tab and filters
+ * live in the URL (`report-search.ts`); every choice updates the results
+ * at once, and each scope is its own cached query, so going back to one is
+ * instant. Export CSV (in More) exports the full result for the scope on
+ * screen, not just the page.
+ */
+export function OperationalReportsWorkspace({
+  search,
+  onSearchChange,
+}: {
+  search: ReportSearch
+  onSearchChange: (patch: Partial<ReportSearch>) => void
+}) {
   const { user } = useAuth()
   const books = Boolean(user && isBooksRole(user.role))
-  const options = REPORT_OPTIONS.filter((option) => books || !option.booksOnly)
-  const [kind, setKind] = useState<OperationalReportKind>(() => {
-    const requested = new URLSearchParams(window.location.search).get("kind")
-    return REPORT_OPTIONS.some((option) => option.value === requested)
-      ? (requested as OperationalReportKind)
-      : "sales"
-  })
-  const [draftFrom, setDraftFrom] = useState("")
-  const [draftTo, setDraftTo] = useState("")
-  const [draftLocation, setDraftLocation] = useState("")
-  const [draftEntryKind, setDraftEntryKind] = useState("receivable")
-  const [applied, setApplied] = useState({
-    from: "",
-    to: "",
-    location: "",
-    entryKind: "receivable",
-  })
+  const views = useMemo(
+    () => REPORT_VIEWS.filter((view) => books || !view.booksOnly),
+    [books]
+  )
+  const defaultTabs = useMemo(() => views.map((view) => view.value), [views])
+  const tabs = useRegisterTabs(REPORT_TABS_STORAGE_KEY, views, defaultTabs)
+  const requestedKind = search.kind ?? "sales"
+  const kind: OperationalReportKind = views.some(
+    (view) => view.value === requestedKind
+  )
+    ? requestedKind
+    : "sales"
+  const period: ReportPeriod =
+    search.from || search.to ? "custom" : (search.period ?? "all")
+  const dates = useMemo<ReportDates>(
+    () =>
+      period === "custom"
+        ? { from: search.from ?? "", to: search.to ?? "" }
+        : presetDates(period),
+    [period, search.from, search.to]
+  )
+  const location = search.location ?? ""
+  // Only the books see suppliers' side; others get the server's default.
+  const entryKind = books && search.balance === "payable" ? "payable" : null
   const [cursor, setCursor] = useState("")
   const [cursorHistory, setCursorHistory] = useState<string[]>([])
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<unknown>(null)
-  const rangeInvalid = Boolean(draftFrom && draftTo && draftFrom > draftTo)
-  const filters = useMemo(
+
+  const { hidden, toggle: toggleColumn } = useStoredHiddenColumns(
+    REPORT_COLUMNS_STORAGE_KEY,
+    OPTIONAL_REPORT_COLUMN_IDS
+  )
+  const { order, move: moveColumn } = useStoredColumnOrder(
+    REPORT_COLUMN_ORDER_STORAGE_KEY,
+    REPORT_COLUMN_IDS
+  )
+
+  function openKind(next: OperationalReportKind) {
+    setExportError(null)
+    onSearchChange({
+      kind: next === "sales" ? undefined : next,
+      balance: next === "dues" ? search.balance : undefined,
+    })
+  }
+
+  function choosePeriod(next: ReportPeriodPreset) {
+    onSearchChange({
+      period: next === "all" ? undefined : next,
+      from: undefined,
+      to: undefined,
+    })
+  }
+
+  function chooseDates(next: ReportDates) {
+    onSearchChange({
+      period: undefined,
+      from: next.from || undefined,
+      to: next.to || undefined,
+    })
+  }
+
+  function chooseLocation(next: string) {
+    onSearchChange({ location: next || undefined })
+  }
+
+  function chooseBalance(next: string) {
+    onSearchChange({ balance: next === "payable" ? "payable" : undefined })
+  }
+
+  // The scope on screen; Export CSV uses the same scope without paging.
+  const scope = useMemo<OperationalReportFilters>(
     () => ({
-      ...(applied.from ? { from_date: applied.from } : {}),
-      ...(applied.to ? { to_date: applied.to } : {}),
-      ...(applied.location ? { location_id: applied.location } : {}),
-      ...(kind === "dues" ? { entry_kind: applied.entryKind } : {}),
-      ...(cursor ? { cursor } : {}),
-      limit: 50,
+      ...(dates.from ? { from_date: dates.from } : {}),
+      ...(dates.to ? { to_date: dates.to } : {}),
+      ...(location ? { location_id: location } : {}),
+      ...(kind === "dues" && books
+        ? { entry_kind: entryKind ?? "receivable" }
+        : {}),
     }),
-    [applied, cursor, kind]
+    [dates, location, kind, books, entryKind]
+  )
+  // Any change of scope, from here or from Back, starts at the first page.
+  const scopeKey = `${kind}:${JSON.stringify(scope)}`
+  const [pagedScope, setPagedScope] = useState(scopeKey)
+  if (pagedScope !== scopeKey) {
+    setPagedScope(scopeKey)
+    setCursor("")
+    setCursorHistory([])
+  }
+  const filters = useMemo<OperationalReportFilters>(
+    () => ({ ...scope, ...(cursor ? { cursor } : {}), limit: 50 }),
+    [scope, cursor]
   )
   const report = useQuery({
     queryKey: keys.operationalReport(
@@ -365,35 +194,23 @@ export function OperationalReportsWorkspace() {
       )
     ),
     queryFn: () => fetchOperationalReport(kind, filters),
+    // Keep the last page of the same report on screen while the next
+    // scope loads, so the table does not flash; another report's rows
+    // never stand in under the wrong columns.
+    placeholderData: (previous: OperationalReport | undefined) =>
+      previous?.kind === kind ? previous : undefined,
   })
   const locations = useQuery({
     queryKey: keys.inventoryLocations,
     queryFn: fetchInventoryLocations,
   })
 
-  function applyFilters() {
-    if (rangeInvalid) return
-    setApplied({
-      from: draftFrom,
-      to: draftTo,
-      location: draftLocation,
-      entryKind: draftEntryKind,
-    })
-    setCursor("")
-    setCursorHistory([])
-  }
-
   async function exportReport() {
     setExporting(true)
     setExportError(null)
     try {
-      const csv = await fetchOperationalReportCsv(kind, {
-        ...(applied.from ? { from_date: applied.from } : {}),
-        ...(applied.to ? { to_date: applied.to } : {}),
-        ...(applied.location ? { location_id: applied.location } : {}),
-        ...(kind === "dues" ? { entry_kind: applied.entryKind } : {}),
-      })
-      download(`${kind.replaceAll("_", "-")}.csv`, csv)
+      const csv = await fetchOperationalReportCsv(kind, scope)
+      downloadCsv(`${kind.replaceAll("_", "-")}.csv`, csv)
     } catch (error) {
       setExportError(error)
     } finally {
@@ -401,250 +218,349 @@ export function OperationalReportsWorkspace() {
     }
   }
 
+  const specs = useMemo(() => reportColumnSpecs(kind, books), [kind, books])
+  const firstId = specs[0].id
+  const shownSpecs = useMemo(() => {
+    const own = specs.map((spec) => spec.id)
+    return order
+      .filter((id) => own.includes(id) && !hidden.includes(id))
+      .map((id) => specs.find((spec) => spec.id === id)!)
+  }, [specs, order, hidden])
+  const shownIds = shownSpecs.map((spec) => spec.id)
+  const columns = useMemo(
+    () => reportTableColumns(shownSpecs, firstId),
+    [shownSpecs, firstId]
+  )
+  const columnMenu: RecordsTableColumnMenu = {
+    // Reports keep the server's order; no column offers sorting.
+    onSort: () => undefined,
+    onMove: (id, offset) => moveColumn(id, offset, shownIds),
+    onHide: (id) => {
+      toggleColumn(id, false)
+      const label = specs.find((spec) => spec.id === id)?.label ?? "Column"
+      toast(`${label} hidden.`, {
+        description: "Show it again from Display.",
+        action: { label: "Show again", onClick: () => toggleColumn(id, true) },
+      })
+    },
+  }
+
+  const locationName = (id: string | null | undefined) => {
+    if (!id) return "All locations"
+    const selected = locations.data?.find((item) => item.id === id)
+    return selected ? locationLabel(selected) : "Chosen location"
+  }
+
+  const payable = kind === "dues" && entryKind === "payable"
+  const chips = [
+    ...(period === "custom"
+      ? [
+          {
+            key: "dates",
+            kind: "Dates",
+            label: periodLabel(period, dates),
+            clearLabel: "Clear date filter",
+            onClear: () => chooseDates({ from: "", to: "" }),
+          },
+        ]
+      : []),
+    ...(location
+      ? [
+          {
+            key: "location",
+            kind: "Location",
+            label: locationName(location),
+            clearLabel: "Clear location filter",
+            onClear: () => chooseLocation(""),
+          },
+        ]
+      : []),
+    ...(payable
+      ? [
+          {
+            key: "balance",
+            kind: "Balance",
+            label: "You owe suppliers",
+            clearLabel: "Clear balance filter",
+            onClear: () => chooseBalance(""),
+          },
+        ]
+      : []),
+  ]
+
+  const view = reportView(kind)
   const data = report.data
-  const columns = columnsFor(kind, books)
+  // The rows on screen are the whole result only on a single page; a
+  // paged result shows its page count instead of a misleading sum.
+  const whole = Boolean(data && !data.next_cursor && cursorHistory.length === 0)
+  const totalField = view.total
+  const footer = data?.rows.length ? (
+    whole ? (
+      <>
+        Total: {data.rows.length} {view.unit}
+        {totalField ? (
+          <>
+            {" · "}
+            <MoneyText
+              value={sumMoney(
+                data.rows.map((row) => {
+                  const value = row[totalField]
+                  return typeof value === "string" ? value : "0"
+                })
+              )}
+            />
+          </>
+        ) : null}
+      </>
+    ) : (
+      `${data.rows.length} ${view.unit} on this page`
+    )
+  ) : undefined
+
   const rowLink =
     kind === "sales" ||
     kind === "purchases" ||
     kind === "returns" ||
     kind === "dues"
-      ? (row: OperationalReportRow) => ({
+      ? (row: OperationalReport["rows"][number]) => ({
           to: "/documents/$documentId" as const,
           params: { documentId: row.document_id ?? row.id },
         })
       : kind === "stock_age"
-        ? (row: OperationalReportRow) => ({
+        ? (row: OperationalReport["rows"][number]) => ({
             to: "/devices/$deviceId" as const,
             params: { deviceId: row.device_id ?? row.id },
           })
         : undefined
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <SimpleWorkspaceHeader title="Reports" />
-      <div
-        role="group"
-        aria-label="Report filters"
-        className="grid min-w-0 grid-cols-2 items-end gap-3 lg:grid-cols-4 xl:flex xl:flex-wrap xl:[&>[data-slot=field]]:min-w-32 xl:[&>[data-slot=field]]:flex-1"
+      <Tabs
+        value={kind}
+        onValueChange={(value) => {
+          if (isReportKind(value)) openKind(value)
+        }}
       >
-        <Field className="col-span-2 min-w-0 lg:col-span-1">
-          <FieldLabel htmlFor="operational-report-kind">Report</FieldLabel>
-          <AppSelect
-            id="operational-report-kind"
-            value={kind}
-            onChange={(value) => {
-              setKind(value as OperationalReportKind)
-              setCursor("")
-              setCursorHistory([])
-            }}
-            placeholder="Choose report"
-            options={options}
-          />
-        </Field>
-        <DatePickerField
-          id="operational-from"
-          label="From"
-          value={draftFrom}
-          onChange={setDraftFrom}
-          aria-invalid={rangeInvalid}
-        />
-        <DatePickerField
-          id="operational-to"
-          label="To"
-          value={draftTo}
-          onChange={setDraftTo}
-          aria-invalid={rangeInvalid}
-        />
-        <Field className="col-span-2 min-w-0 lg:col-span-1">
-          <FieldLabel htmlFor="operational-location">Location</FieldLabel>
-          <AppSelect
-            id="operational-location"
-            value={draftLocation}
-            onChange={setDraftLocation}
-            placeholder="All locations"
-            clearLabel="All locations"
-            options={(locations.data ?? []).map((location) => ({
-              value: location.id,
-              label: locationLabel(location),
-            }))}
-          />
-        </Field>
-        {kind === "dues" ? (
-          <Field className="col-span-2 min-w-0 lg:col-span-1">
-            <FieldLabel htmlFor="operational-entry-kind">Balance</FieldLabel>
-            <AppSelect
-              id="operational-entry-kind"
-              value={draftEntryKind}
-              onChange={setDraftEntryKind}
-              placeholder="Balance kind"
-              options={[
-                { value: "receivable", label: "Customers owe you" },
-                ...(books
-                  ? [{ value: "payable", label: "You owe suppliers" }]
-                  : []),
-              ]}
+        <WorkspaceToolbar
+          title="Reports"
+          titleIcon={Analytics01Icon}
+          viewRow
+          view={
+            <RegisterViewTabs
+              label="Reports"
+              views={views}
+              tabs={tabs.tabs}
+              active={kind}
+              onOpen={openKind}
+              onAdd={tabs.add}
+              onRemove={tabs.remove}
             />
-          </Field>
-        ) : null}
-        <div className="col-span-2 flex shrink-0 items-center justify-end gap-2 lg:col-span-4">
-          <Button type="button" onClick={applyFilters} disabled={rangeInvalid}>
-            Apply filters
-          </Button>
+          }
+          filters={{
+            appliedCount:
+              (period === "custom" ? 1 : 0) +
+              (location ? 1 : 0) +
+              (payable ? 1 : 0),
+            onClear: () =>
+              onSearchChange({
+                period: undefined,
+                from: undefined,
+                to: undefined,
+                location: undefined,
+                balance: undefined,
+              }),
+            children: (
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor="operational-location">
+                    Location
+                  </FieldLabel>
+                  <AppSelect
+                    id="operational-location"
+                    value={location}
+                    onChange={chooseLocation}
+                    placeholder="All locations"
+                    clearLabel="All locations"
+                    options={(locations.data ?? []).map((item) => ({
+                      value: item.id,
+                      label: locationLabel(item),
+                    }))}
+                  />
+                </Field>
+                {kind === "dues" && books ? (
+                  <Field>
+                    <FieldLabel htmlFor="operational-entry-kind">
+                      Balance
+                    </FieldLabel>
+                    <AppSelect
+                      id="operational-entry-kind"
+                      value={entryKind ?? "receivable"}
+                      onChange={chooseBalance}
+                      placeholder="Balance"
+                      options={BALANCE_OPTIONS}
+                    />
+                  </Field>
+                ) : null}
+                <DatePickerField
+                  id="operational-from"
+                  label="From"
+                  value={dates.from}
+                  maxDate={dates.to || undefined}
+                  onChange={(from) => chooseDates({ ...dates, from })}
+                />
+                <DatePickerField
+                  id="operational-to"
+                  label="To"
+                  value={dates.to}
+                  minDate={dates.from || undefined}
+                  onChange={(to) => chooseDates({ ...dates, to })}
+                />
+              </FieldGroup>
+            ),
+          }}
+          chips={chips}
+          actions={
+            <>
+              <ReportPeriodMenu
+                period={period}
+                label={periodLabel(period, dates)}
+                onChoose={choosePeriod}
+              />
+              <RegisterDisplayMenu<never, string>
+                columns={specs.slice(1)}
+                hiddenColumns={hidden}
+                onToggleColumn={toggleColumn}
+              />
+            </>
+          }
+          moreLabel="More report actions"
+          moreActions={[
+            {
+              label: exporting ? "Exporting…" : "Export CSV",
+              onSelect: () => void exportReport(),
+              disabled: exporting || report.isPending,
+            },
+          ]}
+        />
+        <section
+          aria-label="Operational report results"
+          aria-busy={report.isFetching}
+          className="flex min-w-0 flex-col gap-4 pt-4"
+        >
+          {exportError ? (
+            <ErrorAlert error={exportError} title="Could not export report" />
+          ) : null}
+          {report.isPending ? (
+            <LoadingBlock label="Loading report" />
+          ) : report.error ? (
+            <ErrorAlert
+              error={report.error}
+              onRetry={() => void report.refetch()}
+              isRetrying={report.isFetching}
+            />
+          ) : data ? (
+            <>
+              <RecordsTable
+                density="register"
+                dividers={false}
+                columnFit
+                pinFirstColumn
+                scrollHint
+                rows={data.rows}
+                columns={columns}
+                columnMenu={columnMenu}
+                caption={view.label}
+                emptyKind="no-results"
+                emptyTitle={
+                  data.availability === "unavailable"
+                    ? "Report unavailable"
+                    : "Nothing in this period"
+                }
+                emptyDescription={
+                  data.availability === "unavailable"
+                    ? data.definition
+                    : "Try another period or location."
+                }
+                rowLink={rowLink}
+                rowLinkColumn={
+                  kind === "stock_age"
+                    ? { header: "Details", label: () => "View device" }
+                    : {
+                        header: "Document",
+                        label: (row) => row.doc_number || "View document",
+                      }
+                }
+                footer={footer}
+              />
+              <RegisterPagination
+                label="Report pages"
+                canPrevious={cursorHistory.length > 0}
+                canNext={Boolean(data.next_cursor)}
+                pending={report.isFetching}
+                onPrevious={() => {
+                  const history = [...cursorHistory]
+                  setCursor(history.pop() ?? "")
+                  setCursorHistory(history)
+                }}
+                onNext={() => {
+                  if (!data.next_cursor) return
+                  setCursorHistory((history) => [...history, cursor])
+                  setCursor(data.next_cursor)
+                }}
+              />
+            </>
+          ) : null}
+        </section>
+      </Tabs>
+    </div>
+  )
+}
+
+/**
+ * The period presets as one compact view-row control, styled like Display:
+ * a calendar mark and the period's name. Exact dates live in Filters.
+ */
+function ReportPeriodMenu({
+  period,
+  label,
+  onChoose,
+}: {
+  period: ReportPeriod
+  label: string
+  onChoose: (period: ReportPeriodPreset) => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
           <Button
             type="button"
-            variant="outline"
-            aria-describedby="operational-export-scope"
-            onClick={() => void exportReport()}
-            disabled={exporting || report.isPending}
-          >
-            {exporting ? "Exporting" : "Export CSV"}
-          </Button>
-        </div>
-        <p
-          id="operational-export-scope"
-          className="col-span-2 text-xs text-muted-foreground lg:col-span-4"
-        >
-          Export CSV uses applied filters and covers the full filtered result,
-          not just the current page. Apply filters first; unsaved changes are
-          not exported.
-        </p>
-        {rangeInvalid ? (
-          <p
-            role="alert"
-            className="col-span-2 text-sm text-destructive lg:col-span-4 xl:w-full"
-          >
-            From date must not be after to date.
-          </p>
-        ) : null}
-      </div>
-      {exportError ? (
-        <ErrorAlert error={exportError} title="Could not export report" />
-      ) : null}
-      {report.isPending ? (
-        <LoadingBlock label="Loading operational report" />
-      ) : report.error ? (
-        <ErrorAlert
-          error={report.error}
-          onRetry={() => void report.refetch()}
-          isRetrying={report.isFetching}
-        />
-      ) : data ? (
-        <section
-          className="flex min-w-0 flex-col gap-4"
-          aria-label="Operational report results"
-        >
-          <div className="flex flex-col gap-1">
-            <SectionTitle>
-              {REPORT_OPTIONS.find((option) => option.value === kind)?.label}
-            </SectionTitle>
-            <p className="text-sm text-muted-foreground">
-              {kind === "dues" ? (
-                <>
-                  {applied.entryKind === "payable"
-                    ? "You owe suppliers"
-                    : "Customers owe you"}
-                  {" · "}
-                </>
-              ) : null}
-              {applied.from || applied.to
-                ? `${applied.from || "Beginning"} – ${applied.to || "No end date"}`
-                : "All dates"}
-              {" · "}
-              {applied.location
-                ? (() => {
-                    const selected = locations.data?.find(
-                      (location) => location.id === applied.location
-                    )
-                    return selected
-                      ? locationLabel(selected)
-                      : "Selected location"
-                  })()
-                : "All locations"}
-            </p>
-          </div>
-          <Collapsible>
-            <CollapsibleTrigger
-              render={<Button variant="ghost" size="sm" className="group" />}
-            >
-              About this report
-              <HugeiconsIcon
-                icon={ArrowDown01Icon}
-                aria-hidden="true"
-                className="group-aria-expanded:rotate-180"
-              />
-            </CollapsibleTrigger>
-            <CollapsibleContent
-              variant="supporting-text"
-              className="max-w-prose"
-            >
-              {data.definition}
-              {data.unavailable_fields.length
-                ? ` Unavailable fields: ${data.unavailable_fields.join(", ")}.`
-                : ""}
-            </CollapsibleContent>
-          </Collapsible>
-          {data.rows.length === 0 ? (
-            <Empty kind="no-results">
-              <EmptyHeader>
-                <EmptyTitle>
-                  {data.availability === "unavailable"
-                    ? "Report unavailable"
-                    : "No matching records"}
-                </EmptyTitle>
-                <EmptyDescription>
-                  {data.availability === "unavailable"
-                    ? data.definition
-                    : "Try a different date range or location."}
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <RecordsTable
-              rows={data.rows}
-              emptyKind="no-results"
-              columns={columns}
-              caption={
-                REPORT_OPTIONS.find((option) => option.value === kind)?.label
-              }
-              emptyTitle={
-                data.availability === "unavailable"
-                  ? "Report unavailable"
-                  : "No matching records"
-              }
-              emptyDescription={
-                data.availability === "unavailable"
-                  ? data.definition
-                  : "Try a different date range or location."
-              }
-              rowLink={rowLink}
-              scrollHint
-              rowLinkColumn={
-                kind === "stock_age"
-                  ? { header: "Details", label: () => "View device" }
-                  : {
-                      header: "Document",
-                      label: (row) => row.doc_number || "View document",
-                    }
-              }
-            />
-          )}
-          <RegisterPagination
-            label="Report pages"
-            canPrevious={cursorHistory.length > 0}
-            canNext={Boolean(data.next_cursor)}
-            pending={report.isFetching}
-            onPrevious={() => {
-              const history = [...cursorHistory]
-              setCursor(history.pop() ?? "")
-              setCursorHistory(history)
-            }}
-            onNext={() => {
-              if (!data.next_cursor) return
-              setCursorHistory((history) => [...history, cursor])
-              setCursor(data.next_cursor)
-            }}
+            variant="quiet"
+            size="fit-label"
+            aria-label={`Period: ${label}`}
           />
-        </section>
-      ) : null}
-    </div>
+        }
+      >
+        <HugeiconsIcon icon={Calendar03Icon} aria-hidden="true" />
+        <span aria-hidden="true" className="in-data-[labels=icons]:hidden">
+          {label}
+        </span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Period</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={period}
+            onValueChange={(next: ReportPeriodPreset) => onChoose(next)}
+          >
+            {REPORT_PERIODS.map((item) => (
+              <DropdownMenuRadioItem key={item.value} value={item.value}>
+                {item.label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

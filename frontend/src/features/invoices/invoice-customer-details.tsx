@@ -39,9 +39,8 @@ export function InvoiceCustomerDetails({
           Customer details
         </h2>
         <Link
-          to="/parties/$partyId"
-          params={{ partyId: party.id }}
-          search={{ from: "customer" }}
+          to="/customers"
+          search={{ customer: party.id }}
           className={buttonVariants({ variant: "link", size: "text-link" })}
         >
           {canEdit ? "Edit customer" : "View customer"}

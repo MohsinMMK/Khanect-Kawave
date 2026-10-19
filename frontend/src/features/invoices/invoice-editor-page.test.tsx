@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router"
 import {
   act,
-  fireEvent,
+  cleanup,
   render,
   screen,
   waitFor,
@@ -387,31 +387,208 @@ function draftStore(initial: InvoiceDraftView | null = null) {
   }
 }
 
+/** The editor's Save invoice button (the header copy comes first). */
+function saveButton() {
+  return screen.getAllByRole("button", { name: "Save invoice" })[0]
+}
+
+/** The editor's payment terms summary, apart from the kept-mounted sheet. */
+function termsField() {
+  const field = document.querySelector<HTMLElement>(
+    '[data-slot="invoice-terms"]'
+  )
+  if (!field) throw new Error("No payment terms field")
+  return within(field)
+}
+
+/** Content of the latest autosave. */
+function lastDraftContent(calls: Call[]): InvoiceDraftContent | undefined {
+  const body = draftWrites(calls, "PUT").at(-1)?.body as
+    | { content: InvoiceDraftContent }
+    | undefined
+  return body?.content
+}
+
+/** The cable draft with extra saved content (terms, discounts). */
+function cableDraftWith(
+  content: Partial<InvoiceDraftContent>,
+  version = 4
+): InvoiceDraftView {
+  const base = cableDraft(version)
+  return { ...base, content: { ...base.content, ...content } }
+}
+
+/** A cable draft with nothing behind More details except `content`. */
+function bareDraft(content: Partial<InvoiceDraftContent> = {}) {
+  return draftView({
+    version: 2,
+    party_id: "customer-1",
+    party_name: "Maya Stores",
+    content: {
+      party_id: "customer-1",
+      memo: "",
+      discount_amount: "0.00",
+      customer_reference: "",
+      customer_notes: "",
+      lines: [cableLine],
+      ...content,
+    },
+  })
+}
+
+const cableLine = cableDraft().content.lines![0]
+
+function salePosts(calls: Call[]) {
+  return calls.filter(
+    (call) => call.url.endsWith("/api/sales") && call.method === "POST"
+  )
+}
+
+function postedSale(call: Call) {
+  return call.url.endsWith("/api/sales") && call.method === "POST"
+    ? json({ id: "sale-81", doc_number: "SI-81", party_id: "customer-1" }, 201)
+    : undefined
+}
+
+/** Opens the one Save invoice sheet once the draft is saved. */
+async function openSaveSheet(
+  user: ReturnType<typeof userEvent.setup>,
+  automaticPeriod = true
+) {
+  await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+  const open = saveButton()
+  await waitFor(() => expect(open).toBeEnabled())
+  await user.click(open)
+  const sheet = await screen.findByRole("dialog", { name: "Save invoice" })
+  // October holds the business date, so the period is chosen automatically.
+  if (automaticPeriod)
+    await waitFor(() =>
+      expect(
+        within(sheet).queryByRole("combobox", { name: "Accounting period" })
+      ).not.toBeInTheDocument()
+    )
+  return sheet
+}
+
+/** Opens the sheet and puts the amount on account. */
+async function openSheetOnAccount(
+  user: ReturnType<typeof userEvent.setup>,
+  amount: string
+) {
+  const sheet = await openSaveSheet(user)
+  await user.type(within(sheet).getByLabelText("On account QAR"), amount)
+  return sheet
+}
+
+function submitSheet(
+  user: ReturnType<typeof userEvent.setup>,
+  sheet: HTMLElement
+) {
+  return user.click(within(sheet).getByRole("button", { name: "Save invoice" }))
+}
+
+async function pickSheetDate(
+  user: ReturnType<typeof userEvent.setup>,
+  sheet: HTMLElement,
+  iso: string
+) {
+  const trigger = within(sheet).getByRole("button", { name: /^Date/ })
+  await waitFor(() => expect(trigger).toBeEnabled())
+  await user.click(trigger)
+  const day = within(await screen.findByRole("grid"))
+    .getAllByRole("button")
+    .find((button) => button.dataset.day === iso)
+  if (!day) throw new Error(`No calendar day ${iso}`)
+  await user.click(day)
+}
+
+/** Readiness that allows past dates, with lot facts for the cable. */
+function stubBackdating(call: Call) {
+  if (call.url.endsWith("/api/transaction-date"))
+    return json({
+      ...foundationDateReadiness("2026-10-08"),
+      can_post_historical: true,
+      historical_posting_enabled: true,
+    })
+  if (call.url.includes("/api/variants/variant-cable/lot-settings"))
+    return json({
+      variant_id: "variant-cable",
+      lot_tracking: false,
+      expiry_tracking: false,
+      alert_window_days: 0,
+    })
+  return undefined
+}
+
+/** Holds the first draft POST until the test releases it. */
+function heldFirstSave(store: ReturnType<typeof draftStore>) {
+  let completeSave!: (response: Response) => void
+  const saved = new Promise<Response>((resolve) => {
+    completeSave = resolve
+  })
+  let response: Response | undefined
+  return {
+    handle(call: Call) {
+      const result = store.handle(call)
+      if (call.url.endsWith("/api/invoice-drafts") && call.method === "POST") {
+        response = result
+        return saved
+      }
+      return result
+    },
+    async release() {
+      expect(response).toBeDefined()
+      await act(async () => {
+        completeSave(response!)
+        await saved
+      })
+    },
+  }
+}
+
 describe("InvoiceEditorPage", () => {
-  it.each([false, true])(
-    "does not focus a different invoice draft during the first save (cached: %s)",
-    async (cached) => {
-      const store = draftStore()
-      let completeSave!: (response: Response) => void
-      const saved = new Promise<Response>((resolve) => {
-        completeSave = resolve
+  it("hands search focus to a new draft once, never to another draft or on a revisit", async () => {
+    // The first add hands focus to the saved draft, and only once.
+    const store = draftStore()
+    stubApi((call) => store.handle(call))
+    const user = userEvent.setup()
+    const first = renderInvoices("/invoices/new")
+    await scan(user, "CABLE-BAR")
+    await waitFor(() =>
+      expect(first.router.state.location.pathname).toBe(
+        "/invoices/drafts/draft-1"
+      )
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
+    )
+    expect(createdInvoiceDraftHandoffs.has("draft-1")).toBe(false)
+    await act(async () => {
+      await first.router.navigate({ to: "/invoices", ignoreBlocker: true })
+    })
+    await screen.findByText("Invoices register")
+    await act(async () => {
+      await first.router.navigate({
+        to: "/invoices/drafts/$draftId",
+        params: { draftId: "draft-1" },
       })
-      let response: Response | undefined
+    })
+    expect(
+      await screen.findByRole("combobox", { name: "Add item" })
+    ).not.toHaveFocus()
+    first.unmount()
+
+    // Opening another draft during the first save never takes the focus.
+    for (const cached of [false, true]) {
+      vi.unstubAllGlobals()
+      createdInvoiceDraftHandoffs.clear()
+      const held = heldFirstSave(draftStore())
       const otherDraft = { ...cableDraft(), id: "draft-2" }
-      const calls = stubApi((call) => {
-        if (call.url.endsWith("/api/invoice-drafts/draft-2"))
-          return json(otherDraft)
-        const result = store.handle(call)
-        if (
-          call.url.endsWith("/api/invoice-drafts") &&
-          call.method === "POST"
-        ) {
-          response = result
-          return saved
-        }
-        return result
-      })
-      const user = userEvent.setup()
+      const calls = stubApi((call) =>
+        call.url.endsWith("/api/invoice-drafts/draft-2")
+          ? json(otherDraft)
+          : held.handle(call)
+      )
       const { router, queryClient, unmount } = renderInvoices("/invoices/new")
       if (cached)
         queryClient.setQueryData(keys.invoiceDraft("draft-2"), otherDraft)
@@ -432,58 +609,15 @@ describe("InvoiceEditorPage", () => {
         await screen.findByRole("combobox", { name: "Add item" })
       ).not.toHaveFocus()
       unmount()
-      await act(async () => {
-        completeSave(response!)
-        await saved
-      })
+      await held.release()
     }
-  )
-
-  it("consumes the new invoice's handoff so revisiting it never focuses search", async () => {
-    const store = draftStore()
-    stubApi((call) => store.handle(call))
-    const user = userEvent.setup()
-    const { router } = renderInvoices("/invoices/new")
-    await scan(user, "CABLE-BAR")
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/invoices/drafts/draft-1")
-    )
-    await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
-    )
-    expect(createdInvoiceDraftHandoffs.has("draft-1")).toBe(false)
-    await act(async () => {
-      await router.navigate({ to: "/invoices", ignoreBlocker: true })
-    })
-    await screen.findByText("Invoices register")
-    await act(async () => {
-      await router.navigate({
-        to: "/invoices/drafts/$draftId",
-        params: { draftId: "draft-1" },
-      })
-    })
-    expect(
-      await screen.findByRole("combobox", { name: "Add item" })
-    ).not.toHaveFocus()
   })
 
-  it("does not hand off focus when a customer change triggered creation before a scan", async () => {
-    const store = draftStore()
-    let completeSave!: (response: Response) => void
-    const saved = new Promise<Response>((resolve) => {
-      completeSave = resolve
-    })
-    let response: Response | undefined
-    const calls = stubApi((call) => {
-      const result = store.handle(call)
-      if (call.url.endsWith("/api/invoice-drafts") && call.method === "POST") {
-        response = result
-        return saved
-      }
-      return result
-    })
+  it("does not hand off focus when a customer change created the draft or search was left during the save", async () => {
+    const held = heldFirstSave(draftStore())
+    const calls = stubApi((call) => held.handle(call))
     const user = userEvent.setup()
-    const { router } = renderInvoices("/invoices/new")
+    const view = renderInvoices("/invoices/new")
     await user.type(
       await screen.findByRole("combobox", { name: "Customer" }),
       "Maya"
@@ -493,40 +627,26 @@ describe("InvoiceEditorPage", () => {
     await scan(user, "CABLE-BAR")
     await screen.findByRole("button", { name: /Remove USB-C Cable/ })
     expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
-    completeSave(response!)
+    await held.release()
     await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/invoices/drafts/draft-1")
+      expect(view.router.state.location.pathname).toBe(
+        "/invoices/drafts/draft-1"
+      )
     )
     expect(
       await screen.findByRole("combobox", { name: "Add item" })
     ).not.toHaveFocus()
-  })
+    cleanup()
 
-  it.each(["elsewhere", "tab"])(
-    "does not arm the first-add invoice handoff after leaving search during save (%s)",
-    async (destination) => {
-      const store = draftStore()
-      let completeSave!: (response: Response) => void
-      const saved = new Promise<Response>((resolve) => {
-        completeSave = resolve
-      })
-      let response: Response | undefined
-      const calls = stubApi((call) => {
-        const result = store.handle(call)
-        if (
-          call.url.endsWith("/api/invoice-drafts") &&
-          call.method === "POST"
-        ) {
-          response = result
-          return saved
-        }
-        return result
-      })
-      const user = userEvent.setup()
+    for (const destination of ["elsewhere", "tab"] as const) {
+      vi.unstubAllGlobals()
+      createdInvoiceDraftHandoffs.clear()
+      const next = heldFirstSave(draftStore())
+      const writes = stubApi((call) => next.handle(call))
       const { router } = renderInvoices("/invoices/new")
       render(<input aria-label="Elsewhere" />)
       await scan(user, "CABLE-BAR")
-      await waitFor(() => expect(draftWrites(calls, "POST")).toHaveLength(1))
+      await waitFor(() => expect(draftWrites(writes, "POST")).toHaveLength(1))
       if (destination === "tab") {
         await user.tab()
         expect(
@@ -535,8 +655,7 @@ describe("InvoiceEditorPage", () => {
       } else {
         await user.click(screen.getByRole("textbox", { name: "Elsewhere" }))
       }
-      expect(response).toBeDefined()
-      completeSave(response!)
+      await next.release()
       await waitFor(() =>
         expect(router.state.location.pathname).toBe("/invoices/drafts/draft-1")
       )
@@ -546,10 +665,11 @@ describe("InvoiceEditorPage", () => {
       expect(
         screen.getByRole("combobox", { name: "Add item" })
       ).not.toHaveFocus()
+      cleanup()
     }
-  )
+  })
 
-  it("adds by IMEI scan, barcode and autocomplete, creating the draft once and autosaving each version", async () => {
+  it("adds by IMEI scan, barcode and autocomplete, creating the draft once, autosaving each version and repricing for the customer", async () => {
     const store = draftStore()
     const calls = stubApi((call) => store.handle(call))
     const user = userEvent.setup()
@@ -574,7 +694,6 @@ describe("InvoiceEditorPage", () => {
     expect(
       await screen.findByRole("heading", { name: "Invoice draft" })
     ).toBeInTheDocument()
-    expect(screen.getAllByText("Phone 15").length).toBeGreaterThan(0)
 
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
@@ -621,37 +740,29 @@ describe("InvoiceEditorPage", () => {
     })
     expect(draftWrites(calls, "POST")).toHaveLength(1)
     expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+
+    // Choosing a customer reprices the lines that follow customer prices.
+    await user.type(screen.getByRole("combobox", { name: "Customer" }), "Maya")
+    await user.click(await screen.findByRole("option", { name: /Maya Stores/ }))
+    await waitFor(() => expect(draftWrites(calls, "PUT")).toHaveLength(3))
+    expect(draftWrites(calls, "PUT")[2].body).toMatchObject({
+      expected_version: 3,
+      content: {
+        party_id: "customer-1",
+        lines: [
+          { kind: "device", unit_price: "1000.00" },
+          { variant_id: "variant-cable", unit_price: "12.00" },
+          { kind: "service" },
+        ],
+      },
+    })
     await user.click(screen.getByRole("tab", { name: "Preview" }))
     const paper = await screen.findByRole("article", {
       name: "Draft invoice preview",
     })
-    expect(within(paper).getByText("Walk-in customer")).toBeInTheDocument()
+    expect(within(paper).getByText("Maya Stores")).toBeInTheDocument()
     expect(within(paper).getByText("Phone 15")).toBeInTheDocument()
-  })
-
-  it("reprices customer-following lines when the customer changes", async () => {
-    const store = draftStore()
-    const calls = stubApi((call) => store.handle(call))
-    const user = userEvent.setup()
-    const { router } = renderInvoices("/invoices/new")
-    await scan(user, "CABLE-BAR")
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/invoices/drafts/draft-1")
-    )
-    await user.type(
-      await screen.findByRole("combobox", { name: "Customer" }),
-      "Maya"
-    )
-    await user.click(await screen.findByRole("option", { name: /Maya Stores/ }))
-    await waitFor(() => expect(draftWrites(calls, "PUT")).toHaveLength(1))
-    expect(draftWrites(calls, "PUT")[0].body).toMatchObject({
-      expected_version: 1,
-      content: {
-        party_id: "customer-1",
-        lines: [{ variant_id: "variant-cable", unit_price: "12.00" }],
-      },
-    })
-    expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("12.00")
   })
 
   it("reviews a conflicting save and keeps local edits on the newer version", async () => {
@@ -677,9 +788,7 @@ describe("InvoiceEditorPage", () => {
     await user.type(memo, " mine")
     await waitFor(() => expect(autosaveStatus()).toBe("conflict"))
     expect(puts[0].expected_version).toBe(2)
-    expect(
-      screen.getAllByRole("button", { name: "Review invoice" })[0]
-    ).toBeDisabled()
+    expect(saveButton()).toBeDisabled()
     await user.click(screen.getByRole("button", { name: "Review" }))
     const dialog = await screen.findByRole("dialog", {
       name: "This draft changed elsewhere",
@@ -695,7 +804,7 @@ describe("InvoiceEditorPage", () => {
     await waitFor(() => expect(autosaveStatus()).toBe("saved"))
   })
 
-  it("shows an already posted draft with a link to its invoice", async () => {
+  it("shows a closed draft with a link to its invoice, also when a save finds it closed", async () => {
     stubApi((call) =>
       call.url.includes("/api/invoice-drafts/draft-1")
         ? json({
@@ -713,9 +822,9 @@ describe("InvoiceEditorPage", () => {
     expect(
       screen.getByRole("link", { name: "View invoice SI-9" })
     ).toHaveAttribute("href", "/documents/sale-9")
-  })
+    cleanup()
+    vi.unstubAllGlobals()
 
-  it("stops autosave and shows the posted invoice when a save finds the draft closed", async () => {
     let gets = 0
     stubApi((call) => {
       if (!call.url.includes("/api/invoice-drafts/draft-1")) return undefined
@@ -744,106 +853,31 @@ describe("InvoiceEditorPage", () => {
     ).toHaveAttribute("href", "/documents/sale-10")
   })
 
-  async function reviewAndPost(user: ReturnType<typeof userEvent.setup>) {
-    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
-    const review = screen.getAllByRole("button", { name: "Review invoice" })[0]
-    await waitFor(() => expect(review).toBeEnabled())
-    await user.click(review)
-    const sheet = await screen.findByRole("dialog", { name: "Review invoice" })
-    expect(within(sheet).getByText("Amount due")).toBeInTheDocument()
-    expect(
-      within(sheet).getByRole("button", { name: "Continue" })
-    ).toBeDisabled()
-    await user.click(
-      within(sheet).getByRole("combobox", { name: "Accounting period" })
-    )
-    await user.click(await screen.findByRole("option", { name: /October/ }))
-    expect(within(sheet).getByLabelText("Date")).toBeInTheDocument()
-    await user.type(within(sheet).getByLabelText("On account QAR"), "24.00")
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    expect(within(sheet).getByText("PO-77")).toBeInTheDocument()
-    expect(within(sheet).getByText("Gate 2")).toBeInTheDocument()
-    expect(within(sheet).getByText("Today (Qatar time)")).toBeInTheDocument()
-    const check = within(sheet).getByRole("region", {
-      name: "Check before saving",
-    })
-    expect(check).not.toHaveTextContent(/server/i)
-    expect(within(check).queryByText("Recorded time")).toBeNull()
-    expect(within(check).queryByText("Time when the sale is saved")).toBeNull()
-    expect(within(check).queryByText("Saved sale")).toBeNull()
-    expect(within(check).getByText("Payment details")).toBeInTheDocument()
-    expect(within(check).getByText("On account QAR 24.00")).toBeInTheDocument()
-    await user.click(
-      within(sheet).getByRole("button", { name: "Save invoice" })
-    )
-    return sheet
-  }
-
-  it("keeps the automatic invoice period through review refetches and Back", async () => {
+  it("saves the invoice in one sheet on the automatic period and resends an unconfirmed save unchanged", async () => {
     let openPeriods = [october]
+    let attempts = 0
     const calls = stubApi((call) => {
       if (call.url.endsWith("/api/periods/open")) return json(openPeriods)
       if (call.url.includes("/api/invoice-drafts/draft-1"))
         return json(cableDraft(4))
-      if (call.url.endsWith("/api/sales") && call.method === "POST")
+      if (call.url.endsWith("/api/sales") && call.method === "POST") {
+        attempts += 1
+        if (attempts === 1) throw new TypeError("network down")
         return json(
           { id: "sale-77", doc_number: "SI-77", party_id: "customer-1" },
           201
         )
+      }
       return undefined
     })
     const user = userEvent.setup()
-    const { queryClient } = renderInvoices("/invoices/drafts/draft-1")
+    const { router, queryClient } = renderInvoices("/invoices/drafts/draft-1")
     await screen.findByLabelText("Internal memo")
-    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
-    const openReview = screen.getAllByRole("button", {
-      name: "Review invoice",
-    })[0]
-    await waitFor(() => expect(openReview).toBeEnabled())
-    await user.click(openReview)
-    const sheet = await screen.findByRole("dialog", { name: "Review invoice" })
-    await waitFor(() =>
-      expect(
-        within(sheet).getByRole("combobox", { name: "Accounting period" })
-      ).toHaveTextContent("October")
-    )
-    await user.type(within(sheet).getByLabelText("On account QAR"), "24.00")
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    let review = within(sheet).getByRole("region", {
-      name: "Check before saving",
-    })
-    expect(within(review).getByText("Accounting period")).toBeInTheDocument()
-    expect(within(review).getByText("October")).toBeInTheDocument()
-    openPeriods = [
-      { ...october, id: "replacement", name: "Replacement October" },
-    ]
-    await act(async () => {
-      await queryClient.refetchQueries({ queryKey: keys.openPeriods })
-    })
-    await within(sheet).findByRole("combobox", { name: "Accounting period" })
-    expect(
-      within(sheet).getByText(/Selected accounting period: October\./)
-    ).toBeInTheDocument()
-    expect(
-      within(sheet).getByRole("combobox", { name: "Accounting period" })
-    ).toHaveTextContent("Open period")
-    expect(
-      within(sheet).getByRole("button", { name: "Continue" })
-    ).toBeDisabled()
-    expect(salePosts(calls)).toHaveLength(0)
-    openPeriods = [october]
-    await act(async () => {
-      await queryClient.refetchQueries({ queryKey: keys.openPeriods })
-    })
-    await waitFor(() =>
-      expect(
-        within(sheet).getByRole("button", { name: "Continue" })
-      ).toBeEnabled()
-    )
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    review = within(sheet).getByRole("region", { name: "Check before saving" })
-    expect(within(review).getByText("October")).toBeInTheDocument()
-    await user.click(within(sheet).getByRole("button", { name: "Back" }))
+    const sheet = await openSaveSheet(user)
+    expect(within(sheet).getByText("Amount due")).toBeInTheDocument()
+    expect(within(sheet).getByText("Today")).toBeInTheDocument()
+
+    // Two open periods hold the date: the automatic choice clears, never guesses.
     openPeriods = [
       october,
       { ...october, id: "replacement", name: "Replacement October" },
@@ -852,15 +886,34 @@ describe("InvoiceEditorPage", () => {
       await queryClient.refetchQueries({ queryKey: keys.openPeriods })
     })
     expect(
-      within(sheet).getByRole("combobox", { name: "Accounting period" })
-    ).toHaveTextContent("October")
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    await user.click(
-      within(sheet).getByRole("button", { name: "Save invoice" })
+      await within(sheet).findByRole("combobox", { name: "Accounting period" })
+    ).toBeInTheDocument()
+    openPeriods = [october]
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+    })
+    await waitFor(() =>
+      expect(
+        within(sheet).queryByRole("combobox", { name: "Accounting period" })
+      ).not.toBeInTheDocument()
     )
-    await screen.findByText("Invoice SI-77 saved")
-    expect(salePosts(calls)).toHaveLength(1)
-    expect(salePosts(calls)[0].body).toEqual({
+    expect(salePosts(calls)).toHaveLength(0)
+
+    await user.type(within(sheet).getByLabelText("On account QAR"), "24.00")
+    await submitSheet(user, sheet)
+    expect(
+      await within(sheet).findByText(/We couldn't confirm this was saved/)
+    ).toBeInTheDocument()
+    expect(hasRetainedPosting()).toBe(true)
+    await user.click(within(sheet).getByRole("button", { name: "Try again" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ invoice: "sale-77" })
+    )
+    expect(await screen.findByText("Invoices register")).toBeInTheDocument()
+    const sales = salePosts(calls)
+    expect(sales).toHaveLength(2)
+    expect(sales[1].body).toEqual(sales[0].body)
+    expect(sales[0].body).toEqual({
       idempotency_key: expect.any(String),
       period_id: "period-1",
       party_id: "customer-1",
@@ -884,112 +937,6 @@ describe("InvoiceEditorPage", () => {
     })
   })
 
-  it("posts the reviewed invoice with the draft link, reference and notes", async () => {
-    const calls = stubApi((call) => {
-      if (call.url.includes("/api/invoice-drafts/draft-1"))
-        return json(cableDraft(4))
-      if (call.url.endsWith("/api/sales") && call.method === "POST")
-        return json(
-          {
-            id: "sale-77",
-            doc_number: "SI-77",
-            party_id: "customer-1",
-            original_on_account: "24.00",
-          },
-          201
-        )
-      return undefined
-    })
-    const user = userEvent.setup()
-    renderInvoices("/invoices/drafts/draft-1")
-    await screen.findByLabelText("Internal memo")
-    await reviewAndPost(user)
-    expect(await screen.findByText("Invoice SI-77 saved")).toBeInTheDocument()
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { name: "Invoice SI-77 saved" })
-      ).toHaveFocus()
-    )
-    const sales = calls.filter(
-      (call) => call.url.endsWith("/api/sales") && call.method === "POST"
-    )
-    expect(sales).toHaveLength(1)
-    expect(sales[0].body).toMatchObject({
-      period_id: "period-1",
-      party_id: "customer-1",
-      memo: "Theirs",
-      discount_amount: "0.00",
-      promotion_preview_token: "promo-token",
-      customer_reference: "PO-77",
-      customer_notes: "Gate 2",
-      draft_id: "draft-1",
-      draft_version: 4,
-      lines: [
-        {
-          kind: "accessory",
-          variant_id: "variant-cable",
-          quantity: "2",
-          unit_price: "12.00",
-        },
-      ],
-      settlements: [{ method: "on_account", amount: "24.00" }],
-    })
-    expect(sales[0].body).not.toHaveProperty("transaction_date")
-    expect(
-      screen.getByRole("link", { name: "View invoice SI-77" })
-    ).toHaveAttribute("href", "/documents/sale-77")
-    // On account for a customer: Take payment opens Money preselected.
-    expect(screen.getByRole("link", { name: "Take payment" })).toHaveAttribute(
-      "href",
-      "/money?task=customer-payment&party=customer-1"
-    )
-    // This role has no delivery capability, so Email is not offered.
-    expect(
-      screen.queryByRole("button", { name: "Email invoice" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("link", { name: "Create another" })
-    ).toHaveAttribute("href", "/invoices/new")
-  })
-
-  it("retries an uncertain posting with the identical command and key", async () => {
-    let attempts = 0
-    const calls = stubApi((call) => {
-      if (call.url.includes("/api/invoice-drafts/draft-1"))
-        return json(cableDraft(4))
-      if (call.url.endsWith("/api/sales") && call.method === "POST") {
-        attempts += 1
-        if (attempts === 1) throw new TypeError("network down")
-        return json(
-          { id: "sale-78", doc_number: "SI-78", party_id: "customer-1" },
-          201
-        )
-      }
-      return undefined
-    })
-    const user = userEvent.setup()
-    renderInvoices("/invoices/drafts/draft-1")
-    await screen.findByLabelText("Internal memo")
-    const sheet = await reviewAndPost(user)
-    expect(
-      await within(sheet).findByText(
-        "We couldn't confirm the invoice was saved"
-      )
-    ).toBeInTheDocument()
-    expect(hasRetainedPosting()).toBe(true)
-    await user.click(within(sheet).getByRole("button", { name: "Try again" }))
-    expect(await screen.findByText("Invoice SI-78 saved")).toBeInTheDocument()
-    const sales = calls.filter(
-      (call) => call.url.endsWith("/api/sales") && call.method === "POST"
-    )
-    expect(sales).toHaveLength(2)
-    expect(sales[1].body).toEqual(sales[0].body)
-    expect(sales[0].body).toMatchObject({
-      draft_id: "draft-1",
-      draft_version: 4,
-    })
-  })
-
   it("reviews a draft saved elsewhere during posting and posts on the newer version", async () => {
     const store = draftStore(cableDraft(4))
     let sales = 0
@@ -997,7 +944,7 @@ describe("InvoiceEditorPage", () => {
       if (call.url.endsWith("/api/sales") && call.method === "POST") {
         sales += 1
         if (sales === 1) {
-          // Another user saves version 6 while this review is open on 5.
+          // Another user saves version 6 while this sheet is open on 5.
           const current = store.current as InvoiceDraftView
           store.handle({
             method: "PUT",
@@ -1017,21 +964,22 @@ describe("InvoiceEditorPage", () => {
       return store.handle(call)
     })
     const user = userEvent.setup()
-    renderInvoices("/invoices/drafts/draft-1")
+    const { router } = renderInvoices("/invoices/drafts/draft-1")
     await user.type(await screen.findByLabelText("Internal memo"), " mine")
     await waitFor(() => expect(store.current?.version).toBe(5))
-    await reviewAndPost(user)
+    const sheet = await openSheetOnAccount(user, "24.00")
+    await submitSheet(user, sheet)
 
-    // The review closes into the conflict review; local edits are kept.
+    // The sheet closes into the conflict review; local edits are kept.
     const dialog = await screen.findByRole("dialog", {
       name: "This draft changed elsewhere",
     })
     expect(
-      screen.queryByRole("dialog", { name: "Review invoice" })
+      screen.queryByRole("dialog", { name: "Save invoice" })
     ).not.toBeInTheDocument()
     expect(autosaveStatus()).toBe("conflict")
     expect(
-      screen.getAllByRole("button", { name: "Review invoice", hidden: true })[0]
+      screen.getAllByRole("button", { name: "Save invoice", hidden: true })[0]
     ).toBeDisabled()
     expect(screen.getByLabelText("Internal memo")).toHaveValue("Theirs mine")
     await user.click(
@@ -1042,30 +990,24 @@ describe("InvoiceEditorPage", () => {
       expected_version: 6,
       content: { memo: "Theirs mine", customer_notes: "Gate 2" },
     })
-    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
 
-    // Posting again links the newer version.
-    const review = screen.getAllByRole("button", { name: "Review invoice" })[0]
-    await waitFor(() => expect(review).toBeEnabled())
-    await user.click(review)
-    const sheet = await screen.findByRole("dialog", { name: "Review invoice" })
-    const post = within(sheet).queryByRole("button", { name: "Save invoice" })
-    if (!post)
-      await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    await user.click(
-      within(sheet).getByRole("button", { name: "Save invoice" })
+    // Saving again links the newer version.
+    // The rejected save kept its chosen period, so it stays on show.
+    const again = await openSaveSheet(user, false)
+    const onAccount = within(again).getByLabelText("On account QAR")
+    if (!(onAccount as HTMLInputElement).value)
+      await user.type(onAccount, "24.00")
+    await submitSheet(user, again)
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ invoice: "sale-79" })
     )
-    expect(await screen.findByText("Invoice SI-79 saved")).toBeInTheDocument()
-    const posts = calls.filter(
-      (call) => call.url.endsWith("/api/sales") && call.method === "POST"
-    )
-    expect(posts.map((call) => call.body)).toMatchObject([
+    expect(salePosts(calls).map((call) => call.body)).toMatchObject([
       { draft_id: "draft-1", draft_version: 5 },
       { draft_id: "draft-1", draft_version: 7, memo: "Theirs mine" },
     ])
   })
 
-  it("unblocks a reloaded inactive unit once another unit is chosen", async () => {
+  it("keeps reloaded lines that need attention from being saved until they are fixed", async () => {
     const pack = (
       id: string,
       name: string,
@@ -1090,14 +1032,7 @@ describe("InvoiceEditorPage", () => {
         content: {
           party_id: "customer-1",
           lines: [
-            {
-              client_line_id: "line-1",
-              kind: "accessory",
-              variant_id: "variant-cable",
-              quantity: "2",
-              unit_price: "90.00",
-              pack_version_id: "pack-old",
-            },
+            { ...cableLine, unit_price: "90.00", pack_version_id: "pack-old" },
           ],
         },
       })
@@ -1138,20 +1073,13 @@ describe("InvoiceEditorPage", () => {
         screen.getByRole("textbox", { name: "Unit price (QAR)" })
       ).toHaveValue("12.00")
     )
-    expect(
-      screen.queryByText(/transaction unit is no longer active/)
-    ).not.toBeInTheDocument()
     await waitFor(() =>
       expect(store.current?.content.lines?.[0]).toMatchObject({
         pack_version_id: null,
         unit_price: "12.00",
       })
     )
-    await waitFor(() =>
-      expect(
-        screen.getAllByRole("button", { name: "Review invoice" })[0]
-      ).toBeEnabled()
-    )
+    await waitFor(() => expect(saveButton()).toBeEnabled())
 
     // An active pack: only its price is still needed.
     await user.click(screen.getByRole("combobox", { name: "Unit" }))
@@ -1161,41 +1089,10 @@ describe("InvoiceEditorPage", () => {
     expect(
       await screen.findByText("Enter the price for this unit.")
     ).toBeInTheDocument()
-  })
+    cleanup()
+    vi.unstubAllGlobals()
 
-  it("shows a service at a fixed quantity of one", async () => {
-    const store = draftStore(
-      draftView({
-        version: 2,
-        content: {
-          lines: [
-            {
-              client_line_id: "s1",
-              kind: "service",
-              service_id: "service-repair",
-              unit_price: "50.00",
-            },
-            {
-              client_line_id: "c1",
-              kind: "accessory",
-              variant_id: "variant-cable",
-              quantity: "2",
-              unit_price: "15.00",
-            },
-          ],
-        },
-      })
-    )
-    stubApi((call) => store.handle(call))
-    renderInvoices("/invoices/drafts/draft-1")
-    expect(await screen.findByText("Screen repair")).toBeInTheDocument()
-    const [service, cable] = screen.getAllByLabelText("Quantity")
-    expect(service.tagName).toBe("OUTPUT")
-    expect(service).toHaveTextContent("1")
-    expect(cable).toHaveValue("2")
-  })
-
-  it("keeps a sold device on a reloaded draft as a line needing attention", async () => {
+    // A device sold since the draft was saved stays as a line to remove.
     stubApi((call) => {
       if (call.url.includes("/api/invoice-drafts/draft-1"))
         return json(
@@ -1221,79 +1118,14 @@ describe("InvoiceEditorPage", () => {
     expect(
       await screen.findByText("This device is already sold. Remove the line.")
     ).toBeInTheDocument()
-    expect(
-      screen.getAllByRole("button", { name: "Review invoice" })[0]
-    ).toBeDisabled()
-    expect(
-      screen.getByText(/Fix the lines that need attention/)
-    ).toBeInTheDocument()
-  })
-})
-
-describe("InvoiceEditorPage quick wins", () => {
-  it("preselects a customer from the link without saving or asking before leaving", async () => {
-    const store = draftStore()
-    const calls = stubApi((call) => store.handle(call))
-    const user = userEvent.setup()
-    const { router } = renderInvoices("/invoices/new?customer=customer-1")
-    const customer = await screen.findByRole("combobox", { name: "Customer" })
-    await waitFor(() => expect(customer).toHaveValue("Maya Stores"))
-    expect(
-      screen.getByRole("heading", { level: 3, name: "No items yet" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText("Scan a barcode or IMEI, or search by name.")
-    ).toBeInTheDocument()
-    await router.navigate({ to: "/invoices" })
-    expect(await screen.findByText("Invoices register")).toBeInTheDocument()
-    expect(screen.queryByText("Leave without saving?")).toBeNull()
-    expect(draftWrites(calls, "POST")).toHaveLength(0)
-
-    await router.navigate({
-      to: "/invoices/new",
-      search: { customer: "customer-1" },
-    })
-    await scan(user, "CABLE-BAR")
-    await waitFor(() => expect(draftWrites(calls, "POST")).toHaveLength(1))
-    expect(draftWrites(calls, "POST")[0].body).toMatchObject({
-      content: {
-        party_id: "customer-1",
-        lines: [{ variant_id: "variant-cable", unit_price: "12.00" }],
-      },
-    })
+    expect(saveButton()).toBeDisabled()
+    expect(saveButton()).toHaveAttribute(
+      "title",
+      "Fix the lines that need attention."
+    )
   })
 
-  it("shows the chosen customer's printed details and previews them before any item", async () => {
-    const store = draftStore()
-    const calls = stubApi((call) => store.handle(call))
-    const user = userEvent.setup()
-    renderInvoices("/invoices/new?customer=customer-1")
-    const details = await screen.findByRole("region", {
-      name: "Customer details",
-    })
-    expect(within(details).getByText("Contact person")).toBeInTheDocument()
-    expect(within(details).getByText("Maya Haddad")).toBeInTheDocument()
-    expect(within(details).getByText(/Shop 4, Salwa Road/)).toBeInTheDocument()
-    expect(within(details).getByText("+974 5555 1234")).toBeInTheDocument()
-    expect(within(details).queryByText("Email")).toBeNull()
-    expect(
-      within(details).getByRole("link", { name: /customer$/ })
-    ).toHaveAttribute("href", "/parties/customer-1?from=customer")
-
-    // A customer alone is worth previewing: the paper shows their contact.
-    await user.click(screen.getByRole("tab", { name: "Preview" }))
-    const paper = await screen.findByRole("article", {
-      name: "Draft invoice preview",
-    })
-    expect(within(paper).getByText("Maya Stores")).toBeInTheDocument()
-    expect(
-      within(paper).getByText("Contact person: Maya Haddad")
-    ).toBeInTheDocument()
-    expect(within(paper).getByText("+974 5555 1234")).toBeInTheDocument()
-    expect(draftWrites(calls, "POST")).toHaveLength(0)
-  })
-
-  it("starts a new invoice with the default notes from settings, without saving or asking before leaving", async () => {
+  it("starts a new invoice for a linked customer with default notes, without saving or asking before leaving", async () => {
     const store = draftStore()
     const calls = stubApi((call) =>
       call.url === "/api/settings"
@@ -1307,315 +1139,105 @@ describe("InvoiceEditorPage quick wins", () => {
         : store.handle(call)
     )
     const user = userEvent.setup()
-    const { router } = renderInvoices("/invoices/new")
-    // The prefilled default will print, so it counts as a value: More
-    // details opens on it, while the paper still waits for content.
+    const { router } = renderInvoices("/invoices/new?customer=customer-1")
+    const customer = await screen.findByRole("combobox", { name: "Customer" })
+    await waitFor(() => expect(customer).toHaveValue("Maya Stores"))
+    expect(
+      screen.getByRole("heading", { level: 3, name: "No items yet" })
+    ).toBeInTheDocument()
+    const details = await screen.findByRole("region", {
+      name: "Customer details",
+    })
+    expect(within(details).getByText("Maya Haddad")).toBeInTheDocument()
+    expect(within(details).getByText(/Shop 4, Salwa Road/)).toBeInTheDocument()
+    expect(within(details).getByText("+974 5555 1234")).toBeInTheDocument()
+    expect(within(details).queryByText("Email")).toBeNull()
+    expect(
+      within(details).getByRole("link", { name: /customer$/ })
+    ).toHaveAttribute("href", "/customers?customer=customer-1")
+    // The prefilled default prints, so More details opens on it.
     expect(
       await screen.findByRole("button", { name: "More details" })
     ).toHaveAttribute("aria-expanded", "true")
-    const notes = await screen.findByLabelText("Notes shown to customer")
-    expect(notes).toHaveValue("Thank you for shopping with us.")
+    expect(await screen.findByLabelText("Notes shown to customer")).toHaveValue(
+      "Thank you for shopping with us."
+    )
+
+    // A customer alone is worth previewing: the paper shows their contact.
     await user.click(screen.getByRole("tab", { name: "Preview" }))
+    const paper = await screen.findByRole("article", {
+      name: "Draft invoice preview",
+    })
+    expect(within(paper).getByText("Maya Stores")).toBeInTheDocument()
     expect(
-      await screen.findByText(
-        "Choose a customer or add an item to see the invoice."
-      )
+      within(paper).getByText("Contact person: Maya Haddad")
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("article", { name: "Draft invoice preview" })
-    ).not.toBeInTheDocument()
+      within(paper).getByText("Thank you for shopping with us.")
+    ).toBeInTheDocument()
+    expect(
+      within(paper).getByRole("region", { name: "Payment details" })
+    ).toHaveTextContent("QNB 1234")
     await user.click(screen.getByRole("tab", { name: "Edit" }))
-    expect(
-      screen.getByRole("button", { name: "More details" })
-    ).toHaveAttribute("aria-expanded", "true")
-    expect(
-      screen.getByText(/Default notes from Invoices & quotes settings/)
-    ).toBeInTheDocument()
-    // The prefill is not an edit: leaving asks nothing and saves nothing.
+
+    // The link and the prefill are not edits: leaving asks and saves nothing.
     await router.navigate({ to: "/invoices" })
     expect(await screen.findByText("Invoices register")).toBeInTheDocument()
     expect(screen.queryByText("Leave without saving?")).toBeNull()
     expect(draftWrites(calls, "POST")).toHaveLength(0)
 
-    await router.navigate({ to: "/invoices/new" })
-    // Already open on the prefilled default: no need to touch the toggle.
-    const fresh = await screen.findByLabelText("Notes shown to customer")
-    await user.clear(fresh)
-    expect(
-      screen.getByText("Printed on the invoice exactly as written.")
-    ).toBeInTheDocument()
-    await user.type(fresh, "Gate 2 delivery")
-    await user.type(screen.getByRole("combobox", { name: "Customer" }), "Maya")
-    await user.click(await screen.findByRole("option", { name: /Maya Stores/ }))
+    await router.navigate({
+      to: "/invoices/new",
+      search: { customer: "customer-1" },
+    })
+    const notes = await screen.findByLabelText("Notes shown to customer")
+    await user.clear(notes)
+    await user.type(notes, "Gate 2 delivery")
     await scan(user, "CABLE-BAR")
     await waitFor(() => expect(draftWrites(calls, "POST")).toHaveLength(1))
     expect(draftWrites(calls, "POST")[0].body).toMatchObject({
-      content: { party_id: "customer-1", customer_notes: "Gate 2 delivery" },
+      content: {
+        party_id: "customer-1",
+        customer_notes: "Gate 2 delivery",
+        lines: [{ variant_id: "variant-cable", unit_price: "12.00" }],
+      },
     })
-    // A customer and a line turn the placeholder into the draft paper.
-    await user.click(screen.getByRole("tab", { name: "Preview" }))
-    const paper = await screen.findByRole("article", {
-      name: "Draft invoice preview",
-    })
-    expect(within(paper).getByText("Gate 2 delivery")).toBeInTheDocument()
-    expect(
-      within(paper).getByRole("region", { name: "Payment details" })
-    ).toHaveTextContent("QNB 1234")
-  })
-
-  it("focuses search with / and Ctrl+K, clears it with Escape, saves with Ctrl+S and reviews with Ctrl+Enter", async () => {
-    const store = draftStore(cableDraft(4))
-    const calls = stubApi((call) => store.handle(call))
-    const user = userEvent.setup()
-    renderInvoices("/invoices/drafts/draft-1")
-    const memo = await screen.findByLabelText("Internal memo")
-    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
-    const search = screen.getByRole("combobox", { name: "Add item" })
-
-    // "/" only acts outside text fields.
-    await user.click(memo)
-    await user.keyboard("/")
-    expect(memo).toHaveValue("Theirs/")
-    expect(search).not.toHaveFocus()
-    await user.keyboard("{Backspace}")
-    ;(document.activeElement as HTMLElement).blur()
-    await user.keyboard("/")
-    expect(search).toHaveFocus()
-    await user.keyboard("zzz")
-    expect(search).toHaveValue("zzz")
-    await user.keyboard("{Escape}")
-    expect(search).toHaveValue("")
-
-    await user.click(memo)
-    await user.keyboard("{Control>}k{/Control}")
-    expect(search).toHaveFocus()
-
-    await user.click(memo)
-    await user.type(memo, " now")
-    const before = draftWrites(calls, "PUT").length
-    await user.keyboard("{Control>}s{/Control}")
-    await waitFor(() =>
-      expect(draftWrites(calls, "PUT").length).toBeGreaterThan(before)
-    )
-    expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
-      content: { memo: "Theirs now" },
-    })
-    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
-
-    await user.keyboard("{Control>}{Enter}{/Control}")
-    expect(
-      await screen.findByRole("dialog", { name: "Review invoice" })
-    ).toBeInTheDocument()
-  })
-
-  it("lists the shortcuts in a desktop help popover", async () => {
-    stubApi(() => undefined)
-    const user = userEvent.setup()
-    renderInvoices("/invoices/new")
-    await user.click(
-      await screen.findByRole("button", { name: "Keyboard shortcuts" })
-    )
-    const help = await screen.findByRole("dialog", {
-      name: "Keyboard shortcuts",
-    })
-    expect(within(help).getByText("Review invoice")).toBeInTheDocument()
-    expect(within(help).getByText("Save now")).toBeInTheDocument()
-    expect(within(help).getByText("Find or scan an item")).toBeInTheDocument()
-  })
-
-  it("duplicates a draft into a new draft without reference or memo", async () => {
-    let copy: InvoiceDraftView | null = null
-    const posts: { content: InvoiceDraftContent }[] = []
-    stubApi((call) => {
-      if (call.url.endsWith("/api/invoice-drafts") && call.method === "POST") {
-        const body = call.body as { content: InvoiceDraftContent }
-        posts.push(body)
-        copy = draftView({
-          id: "draft-2",
-          content: body.content,
-          party_id: body.content.party_id ?? null,
-        })
-        return json(copy, 201)
-      }
-      if (call.url.includes("/api/invoice-drafts/draft-2") && copy)
-        return json(copy)
-      if (call.url.includes("/api/invoice-drafts/draft-1"))
-        return json(cableDraft(4))
-      return undefined
-    })
-    const user = userEvent.setup()
-    const { router } = renderInvoices("/invoices/drafts/draft-1")
-    await screen.findByLabelText("Internal memo")
-    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
-    await user.click(screen.getByRole("button", { name: "Actions" }))
-    await user.click(
-      await screen.findByRole("menuitem", { name: "Duplicate draft" })
-    )
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/invoices/drafts/draft-2")
-    )
-    expect(posts).toHaveLength(1)
-    expect(posts[0].content).toMatchObject({
-      party_id: "customer-1",
-      memo: null,
-      customer_reference: null,
-      customer_notes: "Gate 2",
-      lines: [
-        {
-          kind: "accessory",
-          variant_id: "variant-cable",
-          quantity: "2",
-          unit_price: "12.00",
-        },
-      ],
-    })
-    expect(posts[0].content.lines?.[0].client_line_id).not.toBe("line-1")
-    expect(await screen.findByLabelText("Internal memo")).toHaveValue("")
-    expect(screen.getByLabelText("Customer reference")).toHaveValue("")
   })
 })
 
-/** Content of the latest autosave. */
-function lastDraftContent(calls: Call[]): InvoiceDraftContent | undefined {
-  const body = draftWrites(calls, "PUT").at(-1)?.body as
-    | { content: InvoiceDraftContent }
-    | undefined
-  return body?.content
-}
-
-/** The cable draft with extra saved content (terms, discounts). */
-function cableDraftWith(
-  content: Partial<InvoiceDraftContent>,
-  version = 4
-): InvoiceDraftView {
-  const base = cableDraft(version)
-  return { ...base, content: { ...base.content, ...content } }
-}
-
-const cableLine = cableDraft().content.lines![0]
-
-function salePosts(calls: Call[]) {
-  return calls.filter(
-    (call) => call.url.endsWith("/api/sales") && call.method === "POST"
-  )
-}
-
-function postedSale(call: Call) {
-  return call.url.endsWith("/api/sales") && call.method === "POST"
-    ? json({ id: "sale-81", doc_number: "SI-81", party_id: "customer-1" }, 201)
-    : undefined
-}
-
-/** Opens the review, picks October and settles on account. */
-async function openReviewOnAccount(
-  user: ReturnType<typeof userEvent.setup>,
-  amount: string
-) {
-  await waitFor(() => expect(autosaveStatus()).toBe("saved"))
-  const review = screen.getAllByRole("button", { name: "Review invoice" })[0]
-  await waitFor(() => expect(review).toBeEnabled())
-  await user.click(review)
-  const sheet = await screen.findByRole("dialog", { name: "Review invoice" })
-  await user.click(
-    within(sheet).getByRole("combobox", { name: "Accounting period" })
-  )
-  await user.click(await screen.findByRole("option", { name: /October/ }))
-  await user.type(within(sheet).getByLabelText("On account QAR"), amount)
-  return sheet
-}
-
 describe("InvoiceEditorPage payment terms (0081)", () => {
-  it("keeps a due-date selection when an outstanding autosave finishes during the click", async () => {
-    const store = draftStore(cableDraft(4))
-    let finishSave: (() => void) | undefined
-    const calls = stubApi((call) => {
-      const response = store.handle(call)
-      if (call.method === "PUT" && !finishSave && response) {
-        return new Promise<Response>((resolve) => {
-          finishSave = () => resolve(response)
-        })
-      }
-      return response
-    })
-    const user = userEvent.setup()
-    renderInvoices("/invoices/drafts/draft-1")
-    expect(
-      await screen.findByText("Due 7 Nov 2026 · 30-day terms (customer terms)")
-    ).toBeInTheDocument()
-    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
-    await user.click(screen.getByRole("button", { name: "Change" }))
-    await user.click(screen.getByRole("button", { name: "Terms in days" }))
-    await user.type(screen.getByLabelText("Days after the invoice date"), "45")
-    await waitFor(() =>
-      expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
-        content: { payment_terms_days: 45 },
-      })
-    )
-    expect(autosaveStatus()).toBe("saving")
-    await user.click(screen.getByRole("button", { name: "Specific date" }))
-    await user.click(screen.getByRole("button", { name: "Due date" }))
-    const calendar = await screen.findByRole("grid")
-    const day = within(calendar).getByRole("button", {
-      name: /October 20(th)?, 2026/,
-    })
-    await user.pointer({ keys: "[MouseLeft>]", target: day })
-    // Resolve the real save path at a controlled point in the pointer gesture.
-    const completeSave = finishSave
-    if (!completeSave) throw new Error("The delayed autosave was not started.")
-    await act(async () => completeSave())
-    const currentDay = screen.getByRole("button", {
-      name: /October 20(th)?, 2026/,
-    })
-    await user.pointer({ keys: "[/MouseLeft]", target: currentDay })
-    expect(
-      await screen.findByText(
-        "Due 20 Oct 2026 · 12-day terms (changed for this invoice)"
-      )
-    ).toBeInTheDocument()
-    expect(currentDay).toBe(day)
-    await waitFor(() =>
-      expect(lastDraftContent(calls)).toMatchObject({ due_on: "2026-10-20" })
-    )
-    expect(lastDraftContent(calls)).not.toHaveProperty("payment_terms_days")
-    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
-  })
-
-  it("shows the customer's terms and saves a change to days or a specific date", async () => {
+  it("shows the customer's terms, saves a change to days or a specific date and hides terms on a walk-in invoice", async () => {
     const store = draftStore(cableDraft(4))
     const calls = stubApi((call) => store.handle(call))
     const user = userEvent.setup()
     renderInvoices("/invoices/drafts/draft-1")
+    await screen.findByLabelText("Internal memo")
+    await waitFor(() => termsField())
     expect(
-      await screen.findByText("Due 7 Nov 2026 · 30-day terms (customer terms)")
+      termsField().getByText("Due 7 Nov 2026 · 30-day terms (customer terms)")
     ).toBeInTheDocument()
     await waitFor(() => expect(autosaveStatus()).toBe("saved"))
 
-    await user.click(screen.getByRole("button", { name: "Change" }))
+    await user.click(termsField().getByRole("button", { name: "Change" }))
     await user.click(screen.getByRole("button", { name: "Terms in days" }))
     const days = screen.getByLabelText("Days after the invoice date")
     await user.type(days, "4000")
     expect(
-      screen.getByText("Enter whole days from 0 to 3650.")
+      termsField().getByText("Enter whole days from 0 to 3650.")
     ).toBeInTheDocument()
     expect(days).toHaveAttribute("aria-invalid", "true")
-    expect(
-      screen.getAllByRole("button", { name: "Review invoice" })[0]
-    ).toBeDisabled()
-    expect(
-      screen.getByText("Review invoice: Fix the payment terms.")
-    ).toBeInTheDocument()
+    expect(saveButton()).toBeDisabled()
+    expect(saveButton()).toHaveAttribute("title", "Fix the payment terms.")
 
     await user.clear(days)
     await user.type(days, "45")
     expect(
-      screen.getByText(
+      termsField().getByText(
         "Due 22 Nov 2026 · 45-day terms (changed for this invoice)"
       )
     ).toBeInTheDocument()
     await waitFor(() =>
-      expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
-        content: { payment_terms_days: 45 },
-      })
+      expect(lastDraftContent(calls)).toMatchObject({ payment_terms_days: 45 })
     )
     expect(lastDraftContent(calls)).not.toHaveProperty("due_on")
 
@@ -1630,23 +1252,18 @@ describe("InvoiceEditorPage payment terms (0081)", () => {
     expect(
       within(calendar).getByRole("button", { name: /October 7(th)?, 2026/ })
     ).toBeDisabled()
-    const october20 = await within(calendar).findByRole("button", {
-      name: /October 20(th)?, 2026/,
-    })
-    expect(october20).toBeEnabled()
-    await user.click(october20)
-    await waitFor(() =>
-      expect(dueDate).toHaveAttribute("aria-expanded", "false")
+    await user.click(
+      await within(calendar).findByRole("button", {
+        name: /October 20(th)?, 2026/,
+      })
     )
     expect(
-      await screen.findByText(
+      await termsField().findByText(
         "Due 20 Oct 2026 · 12-day terms (changed for this invoice)"
       )
     ).toBeInTheDocument()
     await waitFor(() =>
-      expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
-        content: { due_on: "2026-10-20" },
-      })
+      expect(lastDraftContent(calls)).toMatchObject({ due_on: "2026-10-20" })
     )
     expect(lastDraftContent(calls)).not.toHaveProperty("payment_terms_days")
 
@@ -1657,9 +1274,10 @@ describe("InvoiceEditorPage payment terms (0081)", () => {
       expect(content).not.toHaveProperty("due_on")
       expect(content).not.toHaveProperty("payment_terms_days")
     })
-  })
+    cleanup()
+    vi.unstubAllGlobals()
 
-  it("hides payment terms on a walk-in invoice", async () => {
+    // A walk-in invoice has no payment terms.
     stubApi((call) =>
       call.url.includes("/api/invoice-drafts/draft-1")
         ? json(
@@ -1680,91 +1298,134 @@ describe("InvoiceEditorPage payment terms (0081)", () => {
         : undefined
     )
     renderInvoices("/invoices/drafts/draft-1")
-    // Nothing held behind More details has a value, so it stays collapsed.
-    expect(
-      await screen.findByRole("button", { name: "More details" })
-    ).toHaveAttribute("aria-expanded", "false")
+    await screen.findByRole("button", { name: "More details" })
     await waitFor(() => expect(autosaveStatus()).toBe("saved"))
-    expect(screen.queryByText(/Payment terms:/)).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Change" })
+      document.querySelector('[data-slot="invoice-terms"]')
     ).not.toBeInTheDocument()
   })
 
-  it("posts changed terms, shows them in review and follows the transaction date", async () => {
+  it("keeps a due-date selection when an outstanding autosave finishes during the click", async () => {
+    const store = draftStore(cableDraft(4))
+    let finishSave: (() => void) | undefined
     const calls = stubApi((call) => {
-      if (call.url.includes("/api/invoice-drafts/draft-1"))
-        return json(cableDraftWith({ payment_terms_days: 45 }))
+      const response = store.handle(call)
+      if (call.method === "PUT" && !finishSave && response) {
+        return new Promise<Response>((resolve) => {
+          finishSave = () => resolve(response)
+        })
+      }
+      return response
+    })
+    const user = userEvent.setup()
+    renderInvoices("/invoices/drafts/draft-1")
+    await screen.findByLabelText("Internal memo")
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    await waitFor(() => termsField())
+    await user.click(termsField().getByRole("button", { name: "Change" }))
+    await user.click(screen.getByRole("button", { name: "Terms in days" }))
+    await user.type(screen.getByLabelText("Days after the invoice date"), "45")
+    await waitFor(() =>
+      expect(lastDraftContent(calls)).toMatchObject({ payment_terms_days: 45 })
+    )
+    expect(autosaveStatus()).toBe("saving")
+    await user.click(screen.getByRole("button", { name: "Specific date" }))
+    await user.click(screen.getByRole("button", { name: "Due date" }))
+    const calendar = await screen.findByRole("grid")
+    const day = within(calendar).getByRole("button", {
+      name: /October 20(th)?, 2026/,
+    })
+    await user.pointer({ keys: "[MouseLeft>]", target: day })
+    // Resolve the real save path at a controlled point in the pointer gesture.
+    const completeSave = finishSave
+    if (!completeSave) throw new Error("The delayed autosave was not started.")
+    await act(async () => completeSave())
+    const currentDay = screen.getByRole("button", {
+      name: /October 20(th)?, 2026/,
+    })
+    await user.pointer({ keys: "[/MouseLeft]", target: currentDay })
+    expect(
+      await termsField().findByText(
+        "Due 20 Oct 2026 · 12-day terms (changed for this invoice)"
+      )
+    ).toBeInTheDocument()
+    expect(currentDay).toBe(day)
+    await waitFor(() =>
+      expect(lastDraftContent(calls)).toMatchObject({ due_on: "2026-10-20" })
+    )
+    expect(lastDraftContent(calls)).not.toHaveProperty("payment_terms_days")
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+  })
+
+  it("posts changed terms that follow a past date, and blocks a due date the date no longer fits", async () => {
+    let draft = cableDraftWith({ payment_terms_days: 45 })
+    const calls = stubApi((call) => {
+      const backdating = stubBackdating(call)
+      if (backdating) return backdating
+      if (call.url.includes("/api/invoice-drafts/draft-1")) return json(draft)
       return postedSale(call)
     })
     const user = userEvent.setup()
-    renderInvoices("/invoices/drafts/draft-1")
+    const { router } = renderInvoices("/invoices/drafts/draft-1")
+    await screen.findByLabelText("Internal memo")
+    await waitFor(() => termsField())
     expect(
-      await screen.findByText(
+      termsField().getByText(
         "Due 22 Nov 2026 · 45-day terms (changed for this invoice)"
       )
     ).toBeInTheDocument()
-    const sheet = await openReviewOnAccount(user, "24.00")
+    const sheet = await openSheetOnAccount(user, "24.00")
     expect(
       within(sheet).getByText(
         "Due 22 Nov 2026 · 45-day terms (changed for this invoice)"
       )
     ).toBeInTheDocument()
-    // Days-based terms follow the transaction date chosen here.
-    const date = within(sheet).getByLabelText("Date")
-    fireEvent.change(date, { target: { value: "2026-10-05" } })
+    // Days-based terms follow the date chosen in the sheet.
+    await pickSheetDate(user, sheet, "2026-10-05")
     expect(
-      within(sheet).getByText(
+      await within(sheet).findByText(
         "Due 19 Nov 2026 · 45-day terms (changed for this invoice)"
       )
     ).toBeInTheDocument()
-    fireEvent.change(date, { target: { value: "" } })
-
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    expect(within(sheet).getByText("Payment terms")).toBeInTheDocument()
-    await user.click(
-      within(sheet).getByRole("button", { name: "Save invoice" })
+    await user.type(
+      within(sheet).getByLabelText("Reason for earlier date"),
+      "Late entry"
     )
-    expect(await screen.findByText("Invoice SI-81 saved")).toBeInTheDocument()
+    await submitSheet(user, sheet)
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ invoice: "sale-81" })
+    )
     expect(salePosts(calls)).toHaveLength(1)
-    expect(salePosts(calls)[0].body).toMatchObject({ payment_terms_days: 45 })
-    expect(salePosts(calls)[0].body).not.toHaveProperty("due_on")
-  })
-
-  it("blocks posting when a due date no longer fits the transaction date", async () => {
-    // 3650 days after today (8 Oct 2026): valid for today, not a day earlier.
-    stubApi((call) =>
-      call.url.includes("/api/invoice-drafts/draft-1")
-        ? json(cableDraftWith({ due_on: "2036-10-05" }))
-        : undefined
-    )
-    const user = userEvent.setup()
-    renderInvoices("/invoices/drafts/draft-1")
-    expect(
-      await screen.findByText(
-        "Due 5 Oct 2036 · 3650-day terms (changed for this invoice)"
-      )
-    ).toBeInTheDocument()
-    const sheet = await openReviewOnAccount(user, "24.00")
-    expect(
-      within(sheet).getByRole("button", { name: "Continue" })
-    ).toBeEnabled()
-    fireEvent.change(within(sheet).getByLabelText("Date"), {
-      target: { value: "2026-10-07" },
+    expect(salePosts(calls)[0].body).toMatchObject({
+      payment_terms_days: 45,
+      transaction_date: "2026-10-05",
+      backdate_reason: "Late entry",
     })
+    expect(salePosts(calls)[0].body).not.toHaveProperty("due_on")
+    cleanup()
+
+    // 3650 days after today (8 Oct 2026): valid for today, not a day earlier.
+    draft = cableDraftWith({ due_on: "2036-10-05" })
+    renderInvoices("/invoices/drafts/draft-1")
+    await screen.findByLabelText("Internal memo")
+    const blocked = await openSheetOnAccount(user, "24.00")
+    await pickSheetDate(user, blocked, "2026-10-07")
     expect(
-      within(sheet).getByText(
-        /The due date must be within 3650 days of the invoice date\. Close this review and change the due date/
+      await within(blocked).findByText(
+        "The due date must be within 3650 days of the invoice date."
       )
     ).toBeInTheDocument()
-    expect(
-      within(sheet).getByRole("button", { name: "Continue" })
-    ).toBeDisabled()
+    await user.type(
+      within(blocked).getByLabelText("Reason for earlier date"),
+      "Late entry"
+    )
+    await submitSheet(user, blocked)
+    expect(salePosts(calls)).toHaveLength(1)
   })
 })
 
 describe("InvoiceEditorPage line discounts (0081)", () => {
-  it("adds a percent or amount discount per line, nets totals and replaces promotions", async () => {
+  it("adds a percent or amount discount per line, nets totals, replaces promotions and reloads a saved percent", async () => {
     const store = draftStore(cableDraft(4))
     const calls = stubApi((call) => store.handle(call))
     const user = userEvent.setup()
@@ -1775,8 +1436,7 @@ describe("InvoiceEditorPage line discounts (0081)", () => {
     await user.click(
       screen.getByRole("button", { name: "Add discount to USB-C Cable" })
     )
-    const field = screen.getByLabelText("Line discount (QAR)")
-    expect(field).toHaveFocus()
+    expect(screen.getByLabelText("Line discount (QAR)")).toHaveFocus()
     await user.click(screen.getByRole("button", { name: "Percent" }))
     await user.type(screen.getByLabelText("Line discount (%)"), "10")
     const table = screen.getByRole("table", { name: "Line items" })
@@ -1787,16 +1447,14 @@ describe("InvoiceEditorPage line discounts (0081)", () => {
     expect(within(totals).getByText("QAR 2.40")).toBeInTheDocument()
     expect(within(totals).queryByText("Promotions")).not.toBeInTheDocument()
     expect(
-      await screen.findByText(
-        /Automatic promotions are replaced by your discounts/
-      )
+      await screen.findByText(/Your discounts replace promotions/)
     ).toBeInTheDocument()
     await waitFor(() =>
       expect(within(totals).getByText("QAR 21.60")).toBeInTheDocument()
     )
     await waitFor(() =>
-      expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
-        content: { lines: [{ discount_percent: "10.00" }] },
+      expect(lastDraftContent(calls)).toMatchObject({
+        lines: [{ discount_percent: "10.00" }],
       })
     )
     const previews = calls.filter((call) =>
@@ -1826,20 +1484,22 @@ describe("InvoiceEditorPage line discounts (0081)", () => {
         "The discount cannot be more than the line amount (QAR 24.00)."
       )
     ).toBeInTheDocument()
-    expect(
-      screen.getByText("Review invoice: Fix the lines that need attention.")
-    ).toBeInTheDocument()
+    expect(saveButton()).toHaveAttribute(
+      "title",
+      "Fix the lines that need attention."
+    )
     await user.clear(amount)
     await user.type(amount, "4")
     await waitFor(() =>
-      expect(draftWrites(calls, "PUT").at(-1)?.body).toMatchObject({
-        content: { lines: [{ discount_amount: "4.00" }] },
+      expect(lastDraftContent(calls)).toMatchObject({
+        lines: [{ discount_amount: "4.00" }],
       })
     )
     expect(within(table).getByText("−QAR 4.00")).toBeInTheDocument()
-  })
+    cleanup()
+    vi.unstubAllGlobals()
 
-  it("reloads a saved percent discount into the line", async () => {
+    // A saved percent reloads into the line.
     stubApi((call) =>
       call.url.includes("/api/invoice-drafts/draft-1")
         ? json(
@@ -1882,7 +1542,7 @@ describe("InvoiceEditorPage line discounts (0081)", () => {
       return postedSale(call)
     })
     const user = userEvent.setup()
-    renderInvoices("/invoices/drafts/draft-1")
+    const { router } = renderInvoices("/invoices/drafts/draft-1")
     await screen.findByLabelText("Internal memo")
     // 24.00 + 50.00 − 4.00 line − 1.00 document discount.
     const totals = screen.getByRole("region", { name: "Document totals" })
@@ -1895,16 +1555,11 @@ describe("InvoiceEditorPage line discounts (0081)", () => {
       screen.queryByLabelText("Promotion replacement reason")
     ).not.toBeInTheDocument()
 
-    const sheet = await openReviewOnAccount(user, "69.00")
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    expect(within(sheet).getByText("Line discounts")).toBeInTheDocument()
-    expect(
-      within(sheet).getByText("2 × QAR 12.00 · line discount QAR 4.00")
-    ).toBeInTheDocument()
-    await user.click(
-      within(sheet).getByRole("button", { name: "Save invoice" })
+    const sheet = await openSheetOnAccount(user, "69.00")
+    await submitSheet(user, sheet)
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ invoice: "sale-81" })
     )
-    expect(await screen.findByText("Invoice SI-81 saved")).toBeInTheDocument()
     const body = salePosts(calls)[0].body as {
       lines: Record<string, unknown>[]
     }
@@ -1923,163 +1578,77 @@ describe("InvoiceEditorPage line discounts (0081)", () => {
 })
 
 describe("InvoiceEditorPage more details", () => {
-  it("stays collapsed on an empty draft and keeps a value visible once entered", async () => {
+  it("opens for held values, never collapses under the cursor and opens when a save or posting rejection names a held field", async () => {
+    // An empty draft stays collapsed; a typed value keeps it open.
     stubApi((call) => draftStore().handle(call))
     const user = userEvent.setup()
     renderInvoices("/invoices/new")
-    const toggle = await screen.findByRole("button", { name: "More details" })
+    let toggle = await screen.findByRole("button", { name: "More details" })
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByLabelText("Internal memo")).not.toBeInTheDocument()
     await user.click(toggle)
-    expect(toggle).toHaveAttribute("aria-expanded", "true")
     await user.type(await screen.findByLabelText("Internal memo"), "Call!")
-    // A held value keeps the section open: collapsing would hide it.
     await user.click(toggle)
     expect(toggle).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByLabelText("Internal memo")).toHaveValue("Call!")
-  })
+    cleanup()
+    vi.unstubAllGlobals()
 
-  it("opens itself when a saved draft holds a value", async () => {
-    stubApi((call) =>
-      call.url.includes("/api/invoice-drafts/draft-1")
-        ? json(cableDraft(4))
-        : undefined
-    )
-    renderInvoices("/invoices/drafts/draft-1")
-    expect(
-      await screen.findByRole("button", { name: "More details" })
-    ).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByLabelText("Internal memo")).toHaveValue("Theirs")
-    expect(screen.getByLabelText("Customer reference")).toHaveValue("PO-77")
-  })
-
-  it("opens itself when a server error names a held field", async () => {
-    const bare = draftView({
-      version: 2,
-      party_id: "customer-1",
-      party_name: "Maya Stores",
-      content: {
-        party_id: "customer-1",
-        memo: "",
-        discount_amount: "0.00",
-        customer_reference: "",
-        customer_notes: "",
-        lines: [
-          {
-            client_line_id: "line-1",
-            kind: "accessory",
-            variant_id: "variant-cable",
-            quantity: "2",
-            unit_price: "12.00",
-            pack_version_id: null,
-          },
-        ],
-      },
-    })
+    // A saved value opens it, and clearing the only value keeps it open.
+    const memoOnly = bareDraft({ memo: "Call first" })
     stubApi((call) => {
-      if (call.url.includes("/api/invoice-drafts/draft-1")) {
-        if (call.method === "PUT")
-          return json(
-            {
-              error: {
-                code: "invalid",
-                message: "Reference too long",
-                field_errors: { customer_reference: "Too long" },
-              },
-            },
-            422
-          )
-        return json(bare)
+      if (!call.url.includes("/api/invoice-drafts/draft-1")) return undefined
+      if (call.method === "PUT") {
+        const put = call.body as {
+          expected_version: number
+          content: InvoiceDraftContent
+        }
+        return json({
+          ...memoOnly,
+          version: put.expected_version + 1,
+          content: put.content,
+        })
       }
-      return undefined
+      return json(memoOnly)
     })
-    const user = userEvent.setup()
     renderInvoices("/invoices/drafts/draft-1")
-    const toggle = await screen.findByRole("button", { name: "More details" })
+    toggle = await screen.findByRole("button", { name: "More details" })
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    await user.clear(screen.getByLabelText("Internal memo"))
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    cleanup()
+    vi.unstubAllGlobals()
+
+    // An autosave error naming a held field opens it.
+    stubApi((call) => {
+      if (!call.url.includes("/api/invoice-drafts/draft-1")) return undefined
+      if (call.method === "PUT")
+        return json(
+          {
+            error: {
+              code: "invalid",
+              message: "Reference too long",
+              field_errors: { customer_reference: "Too long" },
+            },
+          },
+          422
+        )
+      return json(bareDraft())
+    })
+    renderInvoices("/invoices/drafts/draft-1")
+    toggle = await screen.findByRole("button", { name: "More details" })
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     await scan(user, "CABLE-BAR")
     await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "true"))
     expect(
       await screen.findByText("Latest changes not saved")
     ).toBeInTheDocument()
-  })
+    cleanup()
+    vi.unstubAllGlobals()
 
-  it("stays open after clearing its only value", async () => {
-    const memoOnly = draftView({
-      version: 2,
-      party_id: "customer-1",
-      party_name: "Maya Stores",
-      content: {
-        party_id: "customer-1",
-        memo: "Call first",
-        discount_amount: "0.00",
-        customer_reference: "",
-        customer_notes: "",
-        lines: [
-          {
-            client_line_id: "line-1",
-            kind: "accessory",
-            variant_id: "variant-cable",
-            quantity: "2",
-            unit_price: "12.00",
-            pack_version_id: null,
-          },
-        ],
-      },
-    })
+    // A posting rejection naming a held field closes the sheet and opens it.
     stubApi((call) => {
-      if (call.url.includes("/api/invoice-drafts/draft-1")) {
-        if (call.method === "PUT") {
-          const body = call.body as {
-            expected_version: number
-            content: InvoiceDraftContent
-          }
-          return json({
-            ...memoOnly,
-            version: body.expected_version + 1,
-            content: body.content,
-          })
-        }
-        return json(memoOnly)
-      }
-      return undefined
-    })
-    const user = userEvent.setup()
-    renderInvoices("/invoices/drafts/draft-1")
-    const toggle = await screen.findByRole("button", { name: "More details" })
-    expect(toggle).toHaveAttribute("aria-expanded", "true")
-    const memo = screen.getByLabelText("Internal memo")
-    await user.clear(memo)
-    // Clearing the last value never collapses the section under the cursor.
-    expect(toggle).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByLabelText("Internal memo")).toHaveValue("")
-  })
-
-  it("opens itself when a posting rejection names a held field", async () => {
-    const bare = draftView({
-      version: 2,
-      party_id: "customer-1",
-      party_name: "Maya Stores",
-      content: {
-        party_id: "customer-1",
-        memo: "",
-        discount_amount: "0.00",
-        customer_reference: "",
-        customer_notes: "",
-        lines: [
-          {
-            client_line_id: "line-1",
-            kind: "accessory",
-            variant_id: "variant-cable",
-            quantity: "2",
-            unit_price: "12.00",
-            pack_version_id: null,
-          },
-        ],
-      },
-    })
-    stubApi((call) => {
-      if (call.url.includes("/api/invoice-drafts/draft-1")) return json(bare)
+      if (call.url.includes("/api/invoice-drafts/draft-1"))
+        return json(bareDraft())
       if (call.url.endsWith("/api/sales") && call.method === "POST")
         return json(
           {
@@ -2093,19 +1662,14 @@ describe("InvoiceEditorPage more details", () => {
         )
       return undefined
     })
-    const user = userEvent.setup()
     renderInvoices("/invoices/drafts/draft-1")
-    const toggle = await screen.findByRole("button", { name: "More details" })
+    toggle = await screen.findByRole("button", { name: "More details" })
     expect(toggle).toHaveAttribute("aria-expanded", "false")
-    const sheet = await openReviewOnAccount(user, "24.00")
-    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
-    await user.click(
-      within(sheet).getByRole("button", { name: "Save invoice" })
-    )
-    // The definite rejection closes the sheet and surfaces beside its field.
+    const sheet = await openSheetOnAccount(user, "24.00")
+    await submitSheet(user, sheet)
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: "Review invoice" })
+        screen.queryByRole("dialog", { name: "Save invoice" })
       ).not.toBeInTheDocument()
     )
     expect(

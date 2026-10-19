@@ -40,6 +40,7 @@ export function CatalogBaseUnitsSheet({
   products,
   variants,
   profiles,
+  loading = false,
   onChanged,
 }: {
   open: boolean
@@ -48,6 +49,8 @@ export function CatalogBaseUnitsSheet({
   products: Product[]
   variants: Variant[]
   profiles: VariantUnitProfile[]
+  /** Units load when the sheet first opens. */
+  loading?: boolean
   onChanged: () => Promise<void>
 }) {
   const [name, setName] = useState("")
@@ -86,7 +89,7 @@ export function CatalogBaseUnitsSheet({
     mutationFn: () =>
       createCatalogBaseUnit({ name: name.trim(), symbol: symbol.trim() }),
     onSuccess: async (unit) => {
-      toast.success(`${unit.name} (${unit.symbol}) saved`)
+      toast.success(`${unit.name} (${unit.symbol}) saved.`)
       setName("")
       setSymbol("")
       setError(null)
@@ -99,7 +102,7 @@ export function CatalogBaseUnitsSheet({
       updateCatalogBaseUnit(id, isActive),
     onSuccess: async (unit) => {
       toast.success(
-        `${unit.name} is now ${unit.is_active ? "active" : "inactive"}`
+        `${unit.name} is now ${unit.is_active ? "active" : "inactive"}.`
       )
       setError(null)
       await onChanged()
@@ -139,9 +142,7 @@ export function CatalogBaseUnitsSheet({
         : createCatalogPack(variantId, body)
     },
     onSuccess: async (pack) => {
-      toast.success(
-        `${pack.name} version ${pack.version} saved without rewriting earlier versions`
-      )
+      toast.success(`${pack.name} version ${pack.version} saved.`)
       setPackName("")
       setPackSymbol("")
       setPackNumerator("")
@@ -236,8 +237,11 @@ export function CatalogBaseUnitsSheet({
             </p>
           </div>
           {units.length === 0 ? (
-            <p className="p-4 text-center text-sm text-muted-foreground">
-              No units yet.
+            <p
+              role={loading ? "status" : undefined}
+              className="p-4 text-center text-sm text-muted-foreground"
+            >
+              {loading ? "Loading units…" : "No units yet."}
             </p>
           ) : (
             <RecordPanel divided>

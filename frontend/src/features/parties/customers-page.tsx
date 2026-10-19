@@ -1,27 +1,36 @@
 import {
   useCallback,
   useContext,
-  useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { UserGroupIcon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
-import { DocumentActionsMenu } from "@/components/document-actions-menu"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
+import { useSheetLayout } from "@/components/record-sheet-model"
 import {
   RecordsTable,
   type RecordsTableColumn,
+  type RecordsTableColumnMenu,
 } from "@/components/records-table"
+import {
+  announceHiddenColumn,
+  registerFooter,
+} from "@/components/records-table-notices"
+import {
+  ContactListCell,
+  StatusDot,
+  TextCell,
+  type StatusTone,
+} from "@/components/register-cells"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Badge } from "@/components/ui/badge"
@@ -38,17 +47,16 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { formatBusinessDate } from "@/features/invoices/invoice-register"
-import { newInvoiceLink } from "@/features/invoices/invoice-links"
-import { newQuoteLink } from "@/features/quotes/quote-links"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
-import { fetchCustomerGroups, fetchParties } from "@/lib/api"
+import { fetchCustomerGroups } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import type { DocumentActionGroup } from "@/lib/document-actions"
 import { can } from "@/lib/permissions"
+import { formatPhone } from "@/lib/phone-number"
 import { formatPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import {
   useRegisterTabs,
+  useStoredColumnOrder,
   useStoredHiddenColumns,
 } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
@@ -58,6 +66,7 @@ import type {
   CustomerSortKey,
   PartyEntityType,
 } from "@/lib/types"
+import { useUrlSearchText } from "@/lib/use-url-search-text"
 import { CustomerBoard } from "./customer-board"
 import { CustomerGroupsSheet } from "./customer-groups-sheet"
 import { CustomerBalanceFilter } from "./customer-register-controls"
@@ -74,24 +83,29 @@ import {
   customerSort,
   customerTableSort,
   customerView,
-  nextCustomerSort,
   type CustomerView,
   type CustomersSearch,
 } from "./customer-register-search"
 import {
+  CUSTOMER_COLUMN_IDS,
+  CUSTOMER_COLUMN_ORDER_STORAGE_KEY,
   CUSTOMER_COLUMNS_STORAGE_KEY,
   CUSTOMER_SORT_OPTIONS,
   CUSTOMER_TABS_STORAGE_KEY,
   CUSTOMER_VIEWS,
   DEFAULT_CUSTOMER_TABS,
+  DEFAULT_HIDDEN_CUSTOMER_COLUMNS,
   OPTIONAL_CUSTOMER_COLUMNS,
   OPTIONAL_CUSTOMER_COLUMN_IDS,
   customerBalanceLabel,
   customerTypeLabel,
+  type CustomerColumn,
   type OptionalCustomerColumn,
 } from "./customer-register-views"
 import { CustomerSideSheet } from "./customer-side-sheet"
-import { PartyCreateSheet } from "./party-create-sheet"
+import { CUSTOMER_LAYOUT_STORAGE_KEY } from "./party-sheet-model"
+import { PartyAvatar } from "./party-avatar"
+import { mapLinkLabel } from "./party-contact-links"
 import { PartyImportSheet } from "./party-import-sheet"
 
 const TYPE_OPTIONS = CUSTOMER_TYPES.map((type) => ({
@@ -100,16 +114,18 @@ const TYPE_OPTIONS = CUSTOMER_TYPES.map((type) => ({
 }))
 
 /** Overdue is recoverable, so it takes the warning tone as invoices do. */
-const BALANCE_BADGE: Record<CustomerBalance, "warning" | "outline"> = {
+const BALANCE_TONE: Record<CustomerBalance, StatusTone> = {
   overdue: "warning",
-  owing: "warning",
-  settled: "outline",
+  owing: "muted",
+  settled: "success",
 }
 
-/** A customer's balance state as the register and side sheet show it. */
-export function CustomerBalanceBadge({ state }: { state: CustomerBalance }) {
+/** A customer's balance state as the register shows it: a dot and a word. */
+function CustomerBalanceStatus({ state }: { state: CustomerBalance }) {
   return (
-    <Badge variant={BALANCE_BADGE[state]}>{customerBalanceLabel(state)}</Badge>
+    <StatusDot tone={BALANCE_TONE[state]}>
+      {customerBalanceLabel(state)}
+    </StatusDot>
   )
 }
 
@@ -144,20 +160,21 @@ export function CustomersPage({
   )
   const columnsState = useStoredHiddenColumns(
     CUSTOMER_COLUMNS_STORAGE_KEY,
-    OPTIONAL_CUSTOMER_COLUMN_IDS
+    OPTIONAL_CUSTOMER_COLUMN_IDS,
+    DEFAULT_HIDDEN_CUSTOMER_COLUMNS
   )
-  const [sheetOpen, setSheetOpen] = useState(false)
+  const columnOrder = useStoredColumnOrder(
+    CUSTOMER_COLUMN_ORDER_STORAGE_KEY,
+    CUSTOMER_COLUMN_IDS
+  )
   const [groupsOpen, setGroupsOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
-  const [formKey, setFormKey] = useState(0)
-  // The add sheet offers an existing record before creating a duplicate.
-  // The register pages its own rows, so the full contact list loads only
-  // while the add sheet is open (and stays cached after it closes).
-  const parties = useQuery({
-    queryKey: keys.parties,
-    queryFn: fetchParties,
-    enabled: canAdd && sheetOpen,
-  })
+  // Add customer opens the customer sheet on its add form. A saved customer
+  // is shown from its id at once, while the address catches up, so the
+  // sheet turns into the profile without closing.
+  const [adding, setAdding] = useState(false)
+  const [addedId, setAddedId] = useState<string | null>(null)
+  if (addedId && search.customer === addedId) setAddedId(null)
   const groups = useQuery({
     queryKey: keys.customerGroups,
     queryFn: fetchCustomerGroups,
@@ -165,25 +182,9 @@ export function CustomersPage({
   })
 
   const urlQuery = search.q ?? ""
-  const [text, setText] = useState(urlQuery)
-  const latest = useRef({ onSearchChange, urlQuery })
-  useEffect(() => {
-    latest.current = { onSearchChange, urlQuery }
-  })
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const next = text.trim()
-      if (next !== latest.current.urlQuery.trim())
-        latest.current.onSearchChange({ q: next || undefined })
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [text])
-  // Adopt a query changed from outside the page, such as a plain /customers link.
-  const [previousUrlQuery, setPreviousUrlQuery] = useState(urlQuery)
-  if (previousUrlQuery !== urlQuery) {
-    setPreviousUrlQuery(urlQuery)
-    if (urlQuery.trim() !== text.trim()) setText(urlQuery)
-  }
+  const [text, setText] = useUrlSearchText(urlQuery, (q) =>
+    onSearchChange({ q })
+  )
   const settledSearch = urlQuery.trim()
 
   const balance = customerBalanceFilters(search)
@@ -205,12 +206,26 @@ export function CustomersPage({
   const [openedRow, setOpenedRow] = useState<CustomerRegisterRow>()
   const sheetRow =
     openedRow && openedRow.id === search.customer ? openedRow : undefined
+  // With the Full page layout a row opens the customer's page as a new
+  // step, so Back returns to this register as it was left.
+  const navigate = useNavigate()
+  const sheetLayout = useSheetLayout(CUSTOMER_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const { fullPage } = sheetLayout
   const openRow = useCallback(
     (row: CustomerRegisterRow) => {
+      if (fullPage) {
+        void navigate({
+          to: "/customers/$customerId",
+          params: { customerId: row.id },
+        })
+        return
+      }
       setOpenedRow(row)
       onSearchChange({ customer: row.id })
     },
-    [onSearchChange]
+    [fullPage, navigate, onSearchChange]
   )
 
   function openView(next: CustomerView) {
@@ -236,8 +251,9 @@ export function CustomersPage({
   }
 
   function openAdd() {
-    setFormKey((value) => value + 1)
-    setSheetOpen(true)
+    setAddedId(null)
+    setAdding(true)
+    if (search.customer) onSearchChange({ customer: undefined })
   }
 
   const query: Omit<CustomerRegisterQuery, "balance" | "limit"> = {
@@ -283,19 +299,32 @@ export function CustomersPage({
       : []),
   ]
 
-  const rowActions = useCallback(
-    (row: CustomerRegisterRow): DocumentActionGroup[] =>
-      customerRowActions(row, openRow, newSale?.sellTo),
-    [openRow, newSale]
+  const { hidden, toggle: toggleColumn } = columnsState
+  const { order, move: moveColumn } = columnOrder
+  const shownIds = useMemo(
+    () => order.filter((id) => !hidden.includes(id as OptionalCustomerColumn)),
+    [order, hidden]
   )
-  const columns = useMemo(
-    () =>
-      customerColumns(openRow, rowActions).filter(
-        (column) =>
-          !columnsState.hidden.includes(column.id as OptionalCustomerColumn)
+  const columns = useMemo(() => {
+    const byId = customerColumns(openRow)
+    return shownIds.map((id) => byId[id])
+  }, [openRow, shownIds])
+  const columnMenu: RecordsTableColumnMenu = {
+    onSort: (key, next) =>
+      setSort(
+        next ? `${key as CustomerSortKey}_${next}` : DEFAULT_CUSTOMER_SORT
       ),
-    [openRow, rowActions, columnsState.hidden]
-  )
+    onMove: (id, offset) => moveColumn(id as CustomerColumn, offset, shownIds),
+    onHide: (id) => {
+      const column = id as OptionalCustomerColumn
+      toggleColumn(column, false)
+      announceHiddenColumn(
+        OPTIONAL_CUSTOMER_COLUMNS.find((item) => item.id === column)?.label ??
+          "Column",
+        () => toggleColumn(column, true)
+      )
+    },
+  }
 
   const empty = (
     <CustomersEmpty
@@ -341,8 +370,8 @@ export function CustomersPage({
               options={CUSTOMER_SORT_OPTIONS}
               onSortChange={(key, next) => setSort(`${key}_${next}`)}
               columns={view === "board" ? undefined : OPTIONAL_CUSTOMER_COLUMNS}
-              hiddenColumns={columnsState.hidden}
-              onToggleColumn={columnsState.toggle}
+              hiddenColumns={hidden}
+              onToggleColumn={toggleColumn}
             />
           }
           filters={{
@@ -446,15 +475,35 @@ export function CustomersPage({
               empty={empty}
               selectedId={search.customer}
               onOpen={openRow}
-              onSortChange={(key) => setSort(nextCustomerSort(sort, key))}
+              columnMenu={columnMenu}
             />
           )}
         </section>
       </Tabs>
       <CustomerSideSheet
-        partyId={search.customer}
+        partyId={search.customer ?? addedId ?? undefined}
         row={sheetRow}
-        onClose={() => onSearchChange({ customer: undefined })}
+        sheetLayout={sheetLayout}
+        onClose={() => {
+          setAdding(false)
+          setAddedId(null)
+          onSearchChange({ customer: undefined })
+        }}
+        adding={canAdd && adding}
+        onAdded={(partyId) => {
+          setAdding(false)
+          setAddedId(partyId)
+          setText("")
+          onSearchChange({
+            view: undefined,
+            q: undefined,
+            balance: undefined,
+            type: undefined,
+            group: undefined,
+            customer: partyId,
+          })
+          toast.success("Customer saved.")
+        }}
       />
       {canImport ? (
         <PartyImportSheet
@@ -462,28 +511,6 @@ export function CustomersPage({
           onOpenChange={setImportOpen}
           onCommitted={async () => {
             await queryClient.invalidateQueries({ queryKey: keys.parties })
-          }}
-        />
-      ) : null}
-      {canAdd ? (
-        <PartyCreateSheet
-          key={formKey}
-          open={sheetOpen}
-          onOpenChange={setSheetOpen}
-          kind="customer"
-          books={books}
-          existingParties={parties.data ?? []}
-          onSelected={(partyId) => {
-            setText("")
-            onSearchChange({
-              view: undefined,
-              q: undefined,
-              balance: undefined,
-              type: undefined,
-              group: undefined,
-              customer: partyId,
-            })
-            toast.success("Customer saved.")
           }}
         />
       ) : null}
@@ -500,16 +527,17 @@ function CustomerList({
   empty,
   selectedId,
   onOpen,
-  onSortChange,
+  columnMenu,
 }: {
   query: CustomerRegisterQuery
   columns: RecordsTableColumn<CustomerRegisterRow>[]
   empty: ReactNode
   selectedId: string | undefined
   onOpen: (row: CustomerRegisterRow) => void
-  onSortChange: (key: CustomerSortKey) => void
+  columnMenu: RecordsTableColumnMenu
 }) {
   const { pages, rows, hasMore } = useCustomerRegisterPages(query)
+  const total = pages.data?.pages[0]?.total ?? rows.length
   return (
     <QueryGate
       isPending={pages.isPending}
@@ -531,7 +559,10 @@ function CustomerList({
           onRowClick={onOpen}
           selectedRowId={selectedId}
           sort={customerTableSort(query.sort)}
-          onSortChange={(key) => onSortChange(key as CustomerSortKey)}
+          columnMenu={columnMenu}
+          columnFit
+          pinFirstColumn
+          footer={registerFooter(total, { one: "account", many: "accounts" })}
         />
       )}
       <LoadMoreRecords
@@ -569,8 +600,8 @@ function CustomersEmpty({
   const description = filtered
     ? "Try another name, phone, email, balance or type."
     : archived
-      ? "Customers the owner archives leave the lists and appear here. Restore one to use it again."
-      : "Add the people and businesses you sell to. Start a sale from a customer or add them during the sale."
+      ? "Archived customers appear here."
+      : "Add the people and businesses you sell to."
   // Add customer stays the header's one primary action (DESIGN layout).
   const action = filtered ? (
     <Button type="button" variant="outline" onClick={onClearFilters}>
@@ -593,74 +624,24 @@ function CustomersEmpty({
   )
 }
 
-function customerRowActions(
-  row: CustomerRegisterRow,
-  onOpen: (row: CustomerRegisterRow) => void,
-  sellTo: ((customerId: string) => void) | undefined
-): DocumentActionGroup[] {
-  const sell = row.is_active
-  return [
-    {
-      id: "record",
-      actions: [
-        { id: "show", label: "Show customer", onSelect: () => onOpen(row) },
-        {
-          id: "open",
-          label: "Open full page",
-          link: (
-            <Link
-              to="/parties/$partyId"
-              params={{ partyId: row.id }}
-              search={{ from: "customer" }}
-            />
-          ),
-        },
-      ],
-    },
-    {
-      id: "sell",
-      actions: sell
-        ? [
-            ...(sellTo
-              ? [
-                  {
-                    id: "sale",
-                    label: "New sale",
-                    onSelect: () => sellTo(row.id),
-                  },
-                ]
-              : []),
-            {
-              id: "invoice",
-              label: "New invoice",
-              link: <Link {...newInvoiceLink(row.id)} />,
-            },
-            {
-              id: "quote",
-              label: "New quote",
-              link: <Link {...newQuoteLink(row.id)} />,
-            },
-          ]
-        : [],
-    },
-  ]
-}
-
+/** Every List column by id; the viewer's order and hidden set pick from it. */
 function customerColumns(
-  onOpen: (row: CustomerRegisterRow) => void,
-  actionsFor: (row: CustomerRegisterRow) => DocumentActionGroup[]
-): RecordsTableColumn<CustomerRegisterRow>[] {
-  // One line per record at every width (owner direction, 18 Oct 2026):
-  // narrower screens drop columns, and the side sheet holds the rest.
-  return [
-    {
+  onOpen: (row: CustomerRegisterRow) => void
+): Record<CustomerColumn, RecordsTableColumn<CustomerRegisterRow>> {
+  // One line per record at every width (owner direction, 18 Oct 2026).
+  // From the tablet breakpoint every column the viewer keeps shows and the
+  // table scrolls sideways; phones drop to a few columns and the side sheet
+  // holds the rest.
+  return {
+    name: {
       id: "name",
       header: "Customer",
       sortKey: "name",
       // A long name truncates within the cell, so phones keep Balance and
       // Still owed in view; the full name stays in the title and the sheet.
       cell: (row) => (
-        <span className="flex max-w-32 min-w-0 items-center gap-2 sm:max-w-60 xl:max-w-96">
+        <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
+          <PartyAvatar party={row} size="sm" />
           <Button
             type="button"
             variant="link"
@@ -680,25 +661,112 @@ function customerColumns(
         </span>
       ),
     },
-    {
-      id: "phone",
-      header: "Phone",
+    type: {
+      id: "type",
+      header: "Type",
+      hideable: true,
       hideOnMobile: true,
-      cell: (row) =>
-        row.phone ? <bdi className="whitespace-nowrap">{row.phone}</bdi> : "—",
+      cell: (row) => customerTypeLabel(row.entity_type ?? "unknown"),
     },
-    {
+    phone: {
+      id: "phone",
+      header: "Mobile",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => (
+        <ContactListCell
+          main={row.phone}
+          extras={row.extra_phones}
+          format={formatPhone}
+        />
+      ),
+    },
+    email: {
       id: "email",
       header: "Email",
+      hideable: true,
       hideOnMobile: true,
-      hideBelowWide: true,
-      cell: (row) => (row.email ? <bdi>{row.email}</bdi> : "—"),
+      cell: (row) => (
+        <ContactListCell main={row.email} extras={row.extra_emails} />
+      ),
     },
-    {
+    legal: {
+      id: "legal",
+      header: "Legal name",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => <TextCell value={row.legal_name} />,
+    },
+    contact: {
+      id: "contact",
+      header: "Contact person",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => <TextCell value={row.contact_name} />,
+    },
+    role: {
+      id: "role",
+      header: "Job title",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => <TextCell value={row.contact_role} />,
+    },
+    contactPhone: {
+      id: "contactPhone",
+      header: "Contact mobile",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => (
+        <ContactListCell
+          main={row.contact_phone}
+          extras={row.contact_extra_phones}
+          format={formatPhone}
+        />
+      ),
+    },
+    contactEmail: {
+      id: "contactEmail",
+      header: "Contact email",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => (
+        <ContactListCell
+          main={row.contact_email}
+          extras={row.contact_extra_emails}
+        />
+      ),
+    },
+    location: {
+      id: "location",
+      header: "Location",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) =>
+        row.map_url ? (
+          <TextCell value={mapLinkLabel(row.map_url, row.address).label} />
+        ) : (
+          "—"
+        ),
+    },
+    address: {
+      id: "address",
+      header: "Address",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => <TextCell value={row.address} />,
+    },
+    about: {
+      id: "about",
+      header: "About",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => <TextCell value={row.notes} />,
+    },
+    group: {
       id: "group",
       header: "Group",
+      hideable: true,
       hideOnMobile: true,
-      hideBelowWide: true,
       cell: (row) =>
         row.customer_group_name ? (
           <span dir="auto">{row.customer_group_name}</span>
@@ -706,46 +774,44 @@ function customerColumns(
           "—"
         ),
     },
-    {
+    balance: {
       id: "balance",
       header: "Balance",
+      hideable: true,
       kind: "status",
-      cell: (row) => <CustomerBalanceBadge state={row.balance} />,
+      cell: (row) => <CustomerBalanceStatus state={row.balance} />,
     },
-    {
+    owed: {
       id: "owed",
       header: "Still owed",
       sortKey: "owed",
+      hideable: true,
       numeric: true,
       cell: (row) => <MoneyText value={row.owed} />,
     },
-    {
+    overdue: {
+      id: "overdue",
+      header: "Overdue",
+      hideable: true,
+      numeric: true,
+      hideOnMobile: true,
+      cell: (row) => <MoneyText value={row.overdue_amount} />,
+    },
+    activity: {
       id: "activity",
       header: "Last activity",
       sortKey: "activity",
+      hideable: true,
       hideOnMobile: true,
       cell: (row) => formatBusinessDate(row.last_activity_on),
     },
-    {
+    added: {
       id: "added",
       header: "Added",
       sortKey: "added",
+      hideable: true,
       hideOnMobile: true,
-      hideBelowWide: true,
       cell: (row) => formatPostedOn(row.created_at),
     },
-    {
-      id: "actions",
-      header: "Actions",
-      kind: "actions",
-      hideOnMobile: true,
-      cell: (row) => (
-        <DocumentActionsMenu
-          trigger="row"
-          label={`Actions for ${row.display_name}`}
-          groups={actionsFor(row)}
-        />
-      ),
-    },
-  ]
+  }
 }

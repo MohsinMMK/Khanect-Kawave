@@ -25,6 +25,10 @@ Tax is not applied while `tax_status=not_configured`. Posted document responses 
 
 Mutating business posts are transactional: journal, stock, subledger and document either all commit or all roll back. Posted documents are immutable; corrections are new linked documents, except the owner's in-place invoice correction below.
 
+### Register pages
+
+`GET /api/payments`, `/api/expenses` and `/api/trade-ins` are read-only registers paged like the Customers register: `{rows, has_more, total}`, where `total` counts every row matching the filters (0 on an empty page). `offset` 0–100000 (default 0) and `limit` 1–100 (default 50); other values are `400`. `status` is `posted` or `cancelled` (reversed, or with a posted reversal); both when absent. `date_from` and `date_to` are inclusive Asia/Qatar business dates (`transaction_date`, else the posting date); a start after the end is `400`. `search` words are case-insensitive and every word must match. `sort` is `<key>_asc` or `<key>_desc`; the default `date_desc` is newest first, ties by posting time. `id` narrows to one record. Money fields are money strings.
+
 ### Errors
 
 Every failed business/auth response uses one envelope (no stack traces, SQL or secrets). `details` is optional (for example `{current_version}` on a version conflict, or available-credit facts on a credit-limit breach). `message` is shown to staff as written, so it is a short plain sentence that says what happened and what to do, without field names, enum values or internal terms.
@@ -121,8 +125,8 @@ In the action table below, a Y can be narrowed per person by the capability name
 | `GET /api/pos/bootstrap`, `/api/pos/sell-bootstrap`, `/api/home-summary`, `/api/operational-alerts`, `/api/transaction-date` | Y | Y | Y |
 | `GET /api/accounts`, `GET /api/periods/open` | Y | Y | Y |
 | `POST /api/accounts`; `GET/POST /api/periods`; `POST /api/periods/{id}/close`, `/reopen`; `POST /api/journals`, `GET /api/journals/{id}` | Y | Y | N |
-| `GET /api/parties`, `GET /api/parties/customers`, `GET /api/parties/{id}`, `GET /api/parties/{id}/activity`, `/open-documents`, `/notes` | Y | Y | Y |
-| `POST /api/parties`, `PATCH /api/parties/{id}`; add, mark done and remove party notes [`party_write`] | Y | Y | Y |
+| `GET /api/parties`, `GET /api/parties/customers`, `/suppliers`, `GET /api/parties/{id}`, `GET /api/parties/{id}/activity`, `/open-documents`, `/notes`, `/avatar` | Y | Y | Y |
+| `POST /api/parties`, `PATCH /api/parties/{id}`; add, mark done, edit and remove party notes; set and remove the profile picture [`party_write`] | Y | Y | Y |
 | Party pricing/terms/credit-limit fields; `GET /api/parties/{id}/statement` | Y | Y | N |
 | `POST /api/parties/imports/preview`, `/commit` [`party_write`] | Y | Y | N |
 | `POST /api/parties/{id}/archive`, `/restore` | Y | N | N |
@@ -142,6 +146,8 @@ In the action table below, a Y can be narrowed per person by the capability name
 | Credit notes (`/api/credit-notes…`, `GET /api/sales/{sale_id}/credit-notes`) [`correction_issue`] | Y | Y | N |
 | `POST /api/purchases`, `/api/purchases/returns`; purchase order create, update, confirm, cancel and receive [`purchase_record`] | Y | Y | N |
 | `POST /api/payments`, `/api/advances`, `/api/advances/refunds` [`supplier_payment_record`] | Y | Y | N |
+| `GET /api/payments`, `/api/payments/{id}` (cashiers: customer receipts, deposits and deposit refunds only) | Y | Y | Y |
+| `GET /api/trade-ins`, `/api/trade-ins/{id}`, `GET /api/expenses`, `/api/expenses/{id}` | Y | Y | N |
 | `POST /api/trade-ins` [`purchase_record`; a changed sale price also needs `price_override`] | Y | Y | N |
 | `POST /api/deposits/refunds` [`customer_payment_record`]; purchase order reads | Y | Y | N |
 | `POST /api/expenses` [`supplier_payment_record`]; `POST /api/documents/{id}/reverse` [`document_reverse`] | Y | Y | N |
@@ -342,23 +348,28 @@ Rules for identity, contacts, roles, archive and imports: [parties spec](specs/p
 | Method | Route | Notes |
 | --- | --- | --- |
 | GET | `/api/parties` | Staff; includes `created_at`, `source_context` and archived parties |
-| GET | `/api/parties/customers?status=&search=&balance=&entity_type=&customer_group_id=&id=&sort=&offset=&limit=` | Staff; the Customers register, `{rows, has_more}`. Each row is a party plus `owed` and `overdue_amount` (open receivables), `balance` (`overdue`, `owing` or `settled`) and `last_activity_on` (latest posted document's transaction date). `status` is `active` (default) or `archived`; `search` matches every word against name, legal name, address, phone, email, contact person, contact mobile, contact email and job title (a phone-like word also matches either mobile's digits); `balance` is a comma list; `entity_type` is `person`, `company` or `unknown`; `id` narrows to one customer (the side sheet opened from a link); `sort` is `name`, `owed`, `activity` or `added` with `_asc` or `_desc` (default `name_asc`; customers without activity come last; ties by name); `limit` 1–100 (default 50). Cashiers get no credit-limit fields |
+| GET | `/api/parties/customers?status=&search=&balance=&entity_type=&customer_group_id=&id=&sort=&offset=&limit=` | Staff; the Customers register, `{rows, has_more, total}` (`total` counts every match across pages; 0 on a page past the end). Each row is a party plus `owed` and `overdue_amount` (open receivables), `balance` (`overdue`, `owing` or `settled`) and `last_activity_on` (the latest transaction date of the customer's own posted documents without a posted reversal: sales, returns, credit notes, receipts, deposits and their refunds, buybacks, trade-ins, warranty claims). `status` is `active` (default) or `archived`; `search` matches every word against name, legal name, address, phone, email, contact person, contact mobile, contact email, job title and the extra mobiles and emails (a phone-like word also matches any mobile's digits); `balance` is a comma list; `entity_type` is `person`, `company` or `unknown`; `id` narrows to one customer (the side sheet opened from a link); `sort` is `name`, `owed`, `activity` or `added` with `_asc` or `_desc` (default `name_asc`; customers without activity come last; ties by name); `offset` 0–100000 (default 0), `limit` 1–100 (default 50). Cashiers get no credit-limit fields |
+| GET | `/api/parties/suppliers?status=&search=&entity_type=&id=&sort=&offset=&limit=` | Staff; the Suppliers register, `{rows, has_more, total}` of parties, paged like the Customers register. `status` is `active` (default) or `archived`; `search` matches like the Customers search; `entity_type` is `person` (also unclassified) or `company`; `id` narrows to one supplier; `sort` is `name` or `added` with `_asc` or `_desc` (default `name_asc`). Cashiers get no credit-limit fields |
 | POST | `/api/parties` | Staff; may set both `is_customer` and `is_supplier` |
 | GET | `/api/parties/{id}` | Staff |
 | PATCH | `/api/parties/{id}` | Staff; identity, contacts and roles; cannot change archival state or creation source |
 | POST | `/api/parties/{id}/archive` | Owner; `{expected_name, reason}` (10–500 characters); audited; links retained |
 | POST | `/api/parties/{id}/restore` | Owner; audited |
 | GET | `/api/parties/{id}/activity?offset=` | Staff; `{rows, has_more}`, 20 posted/reversed documents per page, newest first; cashiers see only cashier-readable types |
-| GET | `/api/parties/{id}/notes` | Staff; `{rows}`, the newest 200 staff notes, each `{id, party_id, body, follow_up_on, created_by_user_id, created_by_name, created_at, done_at, done_by_name}` |
+| GET | `/api/parties/{id}/notes` | Staff; `{rows}`, the newest 200 staff notes, each `{id, party_id, body, follow_up_on, created_by_user_id, created_by_name, created_at, done_at, done_by_name, edited_at}` |
 | POST | `/api/parties/{id}/notes` | Staff with `party_write`; `{body, follow_up_on?}` → 201 note; audited |
 | POST | `/api/parties/{id}/notes/{note_id}/done` | Staff with `party_write`; `{done}`; only notes with a follow-up date; audited |
+| POST | `/api/parties/{id}/notes/{note_id}/edit` | Staff with `party_write`; the author or the owner (`403` otherwise); `{body, follow_up_on?}` replaces the text and follow-up date of a note that is not removed → the note with `edited_at`; audited |
 | POST | `/api/parties/{id}/notes/{note_id}/remove` | Staff with `party_write`; the author or the owner; 204; audited |
+| GET | `/api/parties/{id}/avatar` | Staff; the profile picture bytes with its type, an `ETag` and `Cache-Control: private, no-cache`; a matching `If-None-Match` is `304`; `404` without a picture |
+| POST | `/api/parties/{id}/avatar` | Staff with `party_write`; `{bytes_base64, mime}` (`image/png`, `image/webp` or `image/jpeg`, at most 128 KiB, content must match the type) sets or replaces it → the party; audited as `party.avatar_set` |
+| DELETE | `/api/parties/{id}/avatar` | Staff with `party_write`; removes it (no-op without one) → the party; audited as `party.avatar_remove` |
 | GET | `/api/parties/{id}/statement` | Owner/accountant; subledger lines with original `amount` and `open_amount` |
 | GET | `/api/parties/{id}/open-documents?entry_kind=` | Staff; positive `open_amount` only; `receivable`/`payable`/`customer_deposit`/`supplier_advance` (cashiers: `receivable`, `customer_deposit`) |
 | POST | `/api/parties/imports/preview` | Owner/accountant; `{rows}` → `{preview_token, row_count, issues}` |
 | POST | `/api/parties/imports/commit` | Owner/accountant; rows + `preview_token` + `idempotency_key` → count; replay returns `replayed: true` |
 
-Party fields: `entity_type` (`person`/`company`/`unknown`), required `display_name`, optional `phone` (7–15 digits), `email`, `notes`, nullable `legal_name`, `address`, `contact_name`, `contact_email`, `contact_role`. Legal/contact names ≤200 characters, addresses ≤2000. Omitted PATCH fields are preserved; explicit null/blank clears. Missing type on POST creates `unknown`; on PATCH it preserves. New document issues freeze identity; later profile edits never rewrite snapshots. No legal verification or tax identifier is implied.
+Party fields: `entity_type` (`person`/`company`/`unknown`), required `display_name`, optional `phone` (7–15 digits), `email`, `notes`, nullable `legal_name`, `address`, `contact_name`, `contact_email`, `contact_role`, `contact_phone`, `map_url`. Legal/contact names ≤200 characters, addresses ≤2000. Omitted PATCH fields are preserved; explicit null/blank clears. The lists `extra_phones`, `extra_emails`, `contact_extra_phones` and `contact_extra_emails` (up to 10 each, no blanks) are always arrays in responses; on a write an omitted or null list is preserved and a list replaces the saved one (empty clears); repeats and the main value they extend are dropped. Responses carry `avatar_version`, which changes with the profile picture (null without one). Missing type on POST creates `unknown`; on PATCH it preserves. New document issues freeze identity; later profile edits never rewrite snapshots. No legal verification or tax identifier is implied.
 
 Books controls: nullable `customer_group_id`, customer/supplier term overrides, effective term days and `customer_credit_limit`. Owner/accountant may set them; cashier writes that include control fields, or role changes that would implicitly clear them, are `403`. Cashier responses redact configured limits. Customer terms fall back party → customer group → 0; supplier terms → 0. Credit limit: party override, else group `credit_limit`, else unlimited; `"0.00"` allows no new on-account amount.
 
@@ -652,6 +663,8 @@ Pack lines: `quantity`/`unit_cost` are transaction-unit values; response `quanti
 | POST | `/api/sales/returns` | Staff; posts a sale return (below) |
 | POST | `/api/purchases/returns` | Owner/accountant; `{idempotency_key, period_id, original_purchase_id, memo?, devices?, accessories?, settlements}` |
 | POST | `/api/trade-ins` | Owner/accountant; nested `purchase` and `sale` (below) |
+| GET | `/api/trade-ins?party_id=&status=&date_from=&date_to=&search=&id=&sort=&offset=&limit=` | Owner/accountant; the Trade-ins register, a [register page](#register-pages). Each row is the trade-in offset document `{id, doc_number, transaction_date, posted_at, party_id, party_name, value, purchase, sale, memo, staff_name, status}`; `purchase` and `sale` are `{id, doc_type, doc_number, total, items}` (`items` are the line item names). `status` is `cancelled` when the trade-in, its sale or its purchase was reversed. `search` matches every word against the trade-in, sale and purchase numbers, customer name, note, value and the sale's and purchase's item names, SKUs, serials and IMEIs; `id` matches the trade-in, its sale or its purchase; `sort` keys `date`, `value`, `number`, `party` |
+| GET | `/api/trade-ins/{id}` | Owner/accountant; one register row by the trade-in, sale or purchase id; `404` otherwise |
 | GET | `/api/documents/{id}/returns` | Staff; every posted return of a sale/purchase origin, newest first (cashiers: sale origins only) |
 
 - Sale returns take lines from the original invoice only, capped by quantity and remaining gross. Returned net is cumulative rounded entitlement minus prior entitlement. On-account settlement cannot exceed remaining open AR (`conflict`); the rest is cash/card refund. Devices go to `return_hold`; inventory/COGS reverse at original line cost. Duplicate IDs are `validation_failed`. Use `GET /api/documents/{id}/returns` for remaining-quantity previews, never a capped register page. `POST /api/sales/returns/preview` runs in a `REPEATABLE READ`, read-only transaction and takes no row lock, so it never stalls a posting. Sales, purchases and returns with more than 1000 lines are `400 validation_failed`.
@@ -685,6 +698,11 @@ Rules (dispositions, lock order, cashier redaction): [payments and credits spec]
 | POST | `/api/advances/refunds` | Owner/accountant | Same cap, allocation and concurrency rules as deposit refunds |
 
 Money documents cannot use `on_account`. Allocations cannot exceed open amounts (`conflict`).
+
+| Method | Route | Notes |
+| --- | --- | --- |
+| GET | `/api/payments?kind=&direction=&method=&party_id=&status=&date_from=&date_to=&search=&id=&sort=&offset=&limit=` | Staff; the Payments register, a [register page](#register-pages) of receipts, supplier payments, deposits, advances and their refunds (internal deposit/advance apply documents are left out). Each row is `{id, doc_type, direction, doc_number, transaction_date, posted_at, party_id, party_name, amount, methods, settlements: [{method, amount, terminal_reference}], memo, staff_name, status, applied_to: [{document_id, doc_type, doc_number, amount}]}`; `direction` is `in` (customer receipt, customer deposit, supplier advance refund) or `out`; `applied_to` lists the documents the payment settled, directly or through a later deposit/advance apply. `kind` is a comma list of those document types; `direction` is `in` or `out`; `method` is a comma list of `cash`, `card_terminal`, `bank_transfer`; `search` matches every word against number, party name, note, terminal reference and amount; `sort` keys `date`, `amount`, `number`, `party`. Cashiers get customer-side kinds only (asking for another kind is `403`) and `applied_to` keeps only documents they may open |
+| GET | `/api/payments/{id}` | Staff; one register row; `404` when it is not a payment the caller may see |
 
 ### Documents
 
@@ -819,6 +837,8 @@ One open till at a time.
 | GET/POST | `/api/expense-categories` | Owner/accountant; names case-insensitively unique, mapped to active manual-posting opex accounts |
 | PATCH | `/api/expense-categories/{id}` | Rename, account change or deactivation affects future selection only |
 | POST | `/api/expenses` | `{amount, settlements, category_id?, account_id?}`; category supplies the account (a supplied `account_id` must match); category and account snapshotted; control accounts forbidden |
+| GET | `/api/expenses?category_id=&method=&status=&date_from=&date_to=&search=&id=&sort=&offset=&limit=` | Owner/accountant; the Expenses register, a [register page](#register-pages). Each row is `{id, doc_number, transaction_date, posted_at, category_id, category_name, account_code, account_name, amount, methods, settlements: [{method, amount, terminal_reference}], memo, staff_name, status}`; category is the snapshot taken at posting (null when none was chosen); the account is the expense line's account. `method` is a comma list of `cash`, `card_terminal`, `bank_transfer`; `search` matches every word against number, note, category, account code and name, terminal reference and amount; `sort` keys `date`, `amount`, `number`, `category` (expenses without a category last) |
+| GET | `/api/expenses/{id}` | Owner/accountant; one register row; `404` otherwise |
 | POST | `/api/opening-balances` | Extra GL `lines` (card-clearing lines are refused) plus optional devices/accessories; AR/AP/deposit/advance lines need a matching `party_id`; must balance after inventory |
 | GET | `/api/due-queue?entry_kind=receivable\|payable` | Staff (cashiers receivables only); positive open amounts with terms/due date and `payment_terms_snapshot_source` (`captured_at_posting`, `accepted_quote_revision`, `invoice_override`, `legacy_unknown`); read-only |
 
@@ -866,7 +886,8 @@ CSV uses RFC 4180 quoting and prefixes formula-like text (`=`, `+`, `-`, `@`, ta
 | GET/PUT | `/api/variants/{id}/lot-settings` | Owner/accountant; `{lot_tracking, expiry_tracking, alert_window_days?}` |
 | GET | `/api/variants/{id}/lot-balances` | Owner/accountant; identified lots plus quarantined pools |
 | POST | `/api/variants/{id}/lot-attribution` | Owner/accountant; `{idempotency_key, location_id, supplier_id, supplier_lot_code, expiry_date?, quantity, reason}` |
-| GET | `/api/inventory/lot-alerts` | Owner/accountant; expiring and expired lots |
+| GET | `/api/inventory/lot-alerts` | Owner/accountant; expiring and expired lots (API only; the Batches & expiry register's `status` filter replaces it in the app) |
+| GET | `/api/inventory/lots` | Owner/accountant; Batches & expiry register: one page of identified batches `{rows, has_more, total}` paged like the other registers. Filters `location_id` (batches holding stock there; quantity and status count that location, and batches with none left there are listed only for `status=empty`), `variant_id`, `id`, `status` (`open`, `expiring` within the item's or shop's alert window, `expired` on the Qatar calendar, `empty` with nothing left), `in_stock=true` (leave out empty batches), `search` (every word in the item name, SKU, batch number or supplier), `sort` `<expiry\|item\|batch\|quantity\|created>_<asc\|desc>` (default `expiry_asc`, no expiry last). Rows: `id`, `variant_id`, `product_name`, `variant_name`, `sku`, `supplier_id`, `supplier_name`, `supplier_lot_code`, `expiry_date`, `created_at`, `quantity`, `status`, `alert_window_days`, `locations` [`location_id`, `location_code`, `location_name`, `in_transit`, `quantity`] (non-zero balances, transit last) |
 | GET/POST | `/api/inventory/locations` | Staff read; owner/accountant create |
 | PATCH | `/api/inventory/locations/{id}` | Owner/accountant |
 | GET | `/api/reorder-planning` | Owner/accountant; suggestions |

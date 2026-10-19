@@ -7,7 +7,7 @@ afterEach(() => {
 })
 
 describe("API client", () => {
-  it("parses health JSON", async () => {
+  it("parses health JSON, treats readiness 503 JSON as truthful not-ready and rejects non-JSON health failures", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -26,9 +26,7 @@ describe("API client", () => {
       status: "ok",
       service: "khanect-api",
     })
-  })
 
-  it("treats readiness 503 JSON as a truthful not-ready payload", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -44,9 +42,7 @@ describe("API client", () => {
       ready: false,
       database: "missing",
     })
-  })
 
-  it("rejects non-JSON health failures", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("nope", { status: 502 }))

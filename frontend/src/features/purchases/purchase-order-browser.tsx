@@ -1,28 +1,25 @@
-import { type StatusFilter } from "./purchase-order-status"
-import { RecordPanel } from "@/components/ui/record-panel"
-import { useMemo, useState, useSyncExternalStore } from "react"
-import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
-import {
-  ArrowRight01Icon,
-  Cancel01Icon,
-  ShoppingBag01Icon,
-} from "@hugeicons/core-free-icons"
+import { useCallback, useMemo } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { Task01Icon } from "@hugeicons/core-free-icons"
 
+import { AppSelect } from "@/components/app-select"
+import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { announceHiddenColumn } from "@/components/records-table-notices"
 import {
-  Drawer,
-  DrawerContent,
-  DrawerClose,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from "@/components/ui/drawer"
+  RecordsTable,
+  type RecordsTableColumn,
+  type RecordsTableColumnMenu,
+} from "@/components/records-table"
+import { StatusDot, TextCell } from "@/components/register-cells"
+import {
+  RegisterDisplayMenu,
+  type RegisterColumnOption,
+  type RegisterSortOption,
+} from "@/components/register-display-menu"
+import { RegisterViewTabs } from "@/components/register-view-tabs"
+import { Button } from "@/components/ui/button"
 import {
   Empty,
   EmptyContent,
@@ -31,303 +28,196 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { fetchPurchaseOrder } from "@/lib/api"
-import { keys } from "@/lib/query-keys"
-import { formatQatar } from "@/lib/qatar"
-import type { PurchaseOrder, PurchaseOrderSummary } from "@/lib/types"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Tabs } from "@/components/ui/tabs"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { moneyAtLeast, moneyEqual } from "@/lib/money"
+import { formatPostedOn } from "@/lib/posted-on"
+import {
+  useRegisterTabs,
+  useStoredColumnOrder,
+  useStoredHiddenColumns,
+} from "@/lib/register-preferences"
+import type { PurchaseOrderSummary } from "@/lib/types"
+import { useUrlSearchText } from "@/lib/use-url-search-text"
 
-const COMPACT_BREAKPOINT = 1280
-function subscribeCompact(onChange: () => void): () => void {
-  const query = window.matchMedia(`(max-width: ${COMPACT_BREAKPOINT - 1}px)`)
-  query.addEventListener("change", onChange)
-  return () => query.removeEventListener("change", onChange)
-}
-function useCompactOrderBrowser(): boolean {
-  return useSyncExternalStore(
-    subscribeCompact,
-    () => window.innerWidth < COMPACT_BREAKPOINT,
-    () => false
-  )
-}
-
-function statusLabel(status: PurchaseOrderSummary["status"]): string {
-  return status === "draft"
-    ? "Draft"
-    : status === "confirmed"
-      ? "Confirmed"
-      : "Cancelled"
-}
-
-function receiptLabel(status: PurchaseOrderSummary["receipt_status"]): string {
-  return status === "not_received"
-    ? "Not received"
-    : status === "partially_received"
-      ? "Partially received"
-      : "Fully received"
-}
+import {
+  DEFAULT_ORDER_TABS,
+  ORDER_TABS_STORAGE_KEY,
+  ORDER_VIEWS,
+  type OrderRegisterView,
+  type OrderStatusFilter,
+  type OrderSortKey,
+  type OrderSort,
+  DEFAULT_ORDER_SORT,
+  type PurchaseOrdersSearch,
+  tableSort,
+  orderStatusLabel,
+  orderStatusTone,
+  receivingLabel,
+  receivingTone,
+} from "./purchase-order-search"
 
 function matchesStatus(
   order: PurchaseOrderSummary,
-  status: StatusFilter
+  status: OrderStatusFilter | undefined
 ): boolean {
-  if (status === "all") return true
+  if (!status) return true
   if (status === "partial") return order.receipt_status === "partially_received"
   if (status === "received") return order.receipt_status === "fully_received"
   return order.status === status
 }
 
-function quantity(value: string): string {
-  const [whole, fraction = ""] = value.split(".")
-  const groupedWhole = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
-  const visibleFraction = fraction.replace(/0+$/, "")
-  return visibleFraction ? `${groupedWhole}.${visibleFraction}` : groupedWhole
+function compareMoney(left: string, right: string): number {
+  if (moneyEqual(left, right)) return 0
+  return moneyAtLeast(left, right) ? 1 : -1
 }
 
-function OrderPreview({
-  order,
-  onOpen,
-  onReceive,
-  inDrawer = false,
-}: {
-  order: PurchaseOrder
-  onOpen: (order: PurchaseOrder) => void
-  /** Absent when the person may not record purchases. */
-  onReceive?: (order: PurchaseOrder) => void
-  inDrawer?: boolean
-}) {
-  const [mobileTab, setMobileTab] = useState<"summary" | "history">("summary")
-  const [mobileLinesOpen, setMobileLinesOpen] = useState(false)
-  const canReceive =
-    order.status === "confirmed" && order.receipt_status !== "fully_received"
-  const events = [
-    {
-      key: "created",
-      label: "Draft created",
-      at: order.created_at,
-      description: "Supplier order prepared.",
-    },
-    ...(order.confirmed_at
-      ? [
-          {
-            key: "confirmed",
-            label: "Order confirmed",
-            at: order.confirmed_at,
-            description: "Order saved. Stock has not changed.",
-          },
-        ]
-      : []),
-    ...order.receipts.map((receipt) => ({
-      key: receipt.id,
-      label: `Purchase ${receipt.document_number} saved`,
-      at: receipt.posted_at,
-      description: "Stock and supplier balance updated.",
-      documentId: receipt.document_id,
-    })),
-    ...(order.cancelled_at
-      ? [
-          {
-            key: "cancelled",
-            label: "Order cancelled",
-            at: order.cancelled_at,
-            description: "No further receiving is available.",
-          },
-        ]
-      : []),
-  ].sort((first, second) => first.at.localeCompare(second.at))
-
-  const orderLines = (
-    <section aria-label="Order lines">
-      {inDrawer ? (
-        <button
-          type="button"
-          className="flex w-full items-center justify-between py-2 text-start text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary xl:hidden"
-          aria-expanded={mobileLinesOpen}
-          aria-controls={`drawer-order-lines-${order.id}`}
-          onClick={() => setMobileLinesOpen((open) => !open)}
-        >
-          <span>Order lines ({order.lines.length})</span>
-          <HugeiconsIcon
-            icon={ArrowRight01Icon}
-            className={`size-4 transition-transform ${mobileLinesOpen ? "rotate-90" : ""}`}
-            aria-hidden="true"
-          />
-        </button>
-      ) : (
-        <h3 className="mb-3 text-sm font-medium">Order lines</h3>
-      )}
-      <RecordPanel
-        divided
-        id={inDrawer ? `drawer-order-lines-${order.id}` : undefined}
-        className={inDrawer && !mobileLinesOpen ? "hidden" : undefined}
-      >
-        {order.lines.map((line) => (
-          <div key={line.id} className="flex flex-col gap-2 px-3 py-3 text-sm">
-            <div className="min-w-0 font-medium">
-              {line.variant_name || line.product_name}
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              <span>
-                Ordered{" "}
-                <strong className="block text-sm text-foreground tabular-nums">
-                  {quantity(line.quantity)} {line.base_unit_symbol ?? ""}
-                </strong>
-              </span>
-              <span>
-                Received{" "}
-                <strong className="block text-sm text-foreground tabular-nums">
-                  {quantity(line.received_quantity)}{" "}
-                  {line.base_unit_symbol ?? ""}
-                </strong>
-              </span>
-              <span>
-                Remaining{" "}
-                <strong className="block text-sm text-foreground tabular-nums">
-                  {quantity(line.remaining_quantity)}{" "}
-                  {line.base_unit_symbol ?? ""}
-                </strong>
-              </span>
-            </div>
-          </div>
-        ))}
-      </RecordPanel>
-    </section>
-  )
-  const orderHistory = (
-    <section aria-label="Order history">
-      <h3 className="mb-3 text-sm font-medium">History</h3>
-      <ol className="flex flex-col gap-4 border-s ps-4">
-        {events.map((event) => (
-          <li
-            key={event.key}
-            className="relative text-sm before:absolute before:-start-[21px] before:top-1 before:size-2 before:rounded-full before:bg-primary"
-          >
-            <p className="text-xs text-muted-foreground">
-              {formatQatar(event.at)}
-            </p>
-            <p className="font-medium">{event.label}</p>
-            <p className="text-xs text-muted-foreground">{event.description}</p>
-            {"documentId" in event && event.documentId ? (
-              <Link
-                to="/documents/$documentId"
-                params={{ documentId: event.documentId }}
-                className="mt-1 inline-block text-xs font-medium text-primary underline underline-offset-4"
-              >
-                View purchase
-              </Link>
-            ) : null}
-          </li>
-        ))}
-      </ol>
-    </section>
-  )
-
-  return (
-    <div className="flex min-h-0 flex-col gap-6 p-4 md:p-6">
-      <div className="flex items-start justify-between gap-3">
-        <div className={`min-w-0 ${inDrawer ? "pe-8" : ""}`}>
-          <p className="truncate text-lg font-medium">{order.supplier_name}</p>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            {order.order_number}
-            {order.supplier_reference
-              ? ` · Ref ${order.supplier_reference}`
-              : ""}
-          </p>
-        </div>
-        {!inDrawer ? (
-          <Button variant="ghost" size="sm" onClick={() => onOpen(order)}>
-            Open order
-          </Button>
-        ) : null}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="secondary">{statusLabel(order.status)}</Badge>
-        <span className="text-xs text-muted-foreground">
-          {receiptLabel(order.receipt_status)}
-        </span>
-        <span className="ms-auto text-sm">
-          <MoneyText value={order.total} />
-        </span>
-      </div>
-
-      {inDrawer ? (
-        <Tabs
-          value={mobileTab}
-          onValueChange={(value) => {
-            if (value === "summary" || value === "history") setMobileTab(value)
-          }}
-        >
-          <TabsList aria-label="Order preview" className="w-full">
-            <TabsTrigger value="summary">Summary</TabsTrigger>
-            <TabsTrigger value="history">History</TabsTrigger>
-          </TabsList>
-          <TabsContent value="summary">
-            <div className="flex flex-col gap-6">
-              {orderLines}
-              {mobileTab === "summary" ? orderHistory : null}
-            </div>
-          </TabsContent>
-          <TabsContent value="history">
-            <div className="flex flex-col gap-6">
-              {mobileTab === "history" ? orderHistory : null}
-            </div>
-          </TabsContent>
-        </Tabs>
-      ) : (
-        <>
-          {orderLines}
-          {orderHistory}
-        </>
-      )}
-
-      {inDrawer ? (
-        <Button
-          variant="outline"
-          className="w-full xl:hidden"
-          onClick={() => onOpen(order)}
-        >
-          Open full order
-        </Button>
-      ) : null}
-      {canReceive && onReceive ? (
-        <Button className="mt-auto w-full" onClick={() => onReceive(order)}>
-          Receive remaining items
-        </Button>
-      ) : null}
-    </div>
-  )
+function compareOrders(sort: OrderSort) {
+  const { key, direction } = tableSort(sort)
+  const sign = direction === "asc" ? 1 : -1
+  return (a: PurchaseOrderSummary, b: PurchaseOrderSummary) =>
+    sign *
+    (key === "total"
+      ? compareMoney(a.total, b.total)
+      : key === "number"
+        ? a.order_number.localeCompare(b.order_number, undefined, {
+            numeric: true,
+          })
+        : key === "supplier"
+          ? a.supplier_name.localeCompare(b.supplier_name, undefined, {
+              sensitivity: "base",
+            })
+          : a.updated_at.localeCompare(b.updated_at))
 }
 
-export function PurchaseOrderBrowser({
+/* ------------------------------------------------------------------------ */
+/* Sort and columns                                                          */
+/* ------------------------------------------------------------------------ */
+
+const ORDER_SORT_OPTIONS: readonly RegisterSortOption<OrderSortKey>[] = [
+  {
+    key: "updated",
+    label: "Last changed",
+    directions: ["Oldest first", "Newest first"],
+    initial: "desc",
+  },
+  {
+    key: "number",
+    label: "Order number",
+    directions: ["Lowest first", "Highest first"],
+    initial: "desc",
+  },
+  {
+    key: "supplier",
+    label: "Supplier",
+    directions: ["A to Z", "Z to A"],
+    initial: "asc",
+  },
+  {
+    key: "total",
+    label: "Total",
+    directions: ["Lowest first", "Highest first"],
+    initial: "desc",
+  },
+]
+
+const ORDER_COLUMN_IDS = [
+  "order",
+  "supplier",
+  "status",
+  "receiving",
+  "lines",
+  "reference",
+  "updated",
+  "total",
+] as const
+type OrderColumn = (typeof ORDER_COLUMN_IDS)[number]
+type OptionalOrderColumn = Exclude<OrderColumn, "order">
+
+const OPTIONAL_ORDER_COLUMNS: readonly RegisterColumnOption<OptionalOrderColumn>[] =
+  [
+    { id: "supplier", label: "Supplier" },
+    { id: "status", label: "Status" },
+    { id: "receiving", label: "Receiving" },
+    { id: "lines", label: "Lines" },
+    { id: "reference", label: "Supplier reference" },
+    { id: "updated", label: "Last changed" },
+    { id: "total", label: "Total" },
+  ]
+const OPTIONAL_ORDER_COLUMN_IDS = OPTIONAL_ORDER_COLUMNS.map(
+  (column) => column.id
+)
+const DEFAULT_HIDDEN_ORDER_COLUMNS: readonly OptionalOrderColumn[] = [
+  "reference",
+]
+
+const COLUMNS_STORAGE_KEY = "kawave.purchase-orders.hidden-columns"
+const COLUMN_ORDER_STORAGE_KEY = "kawave.purchase-orders.column-order"
+
+/* ------------------------------------------------------------------------ */
+/* Register                                                                  */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * The purchase order register, laid out like Customers and Purchases: the
+ * page header with one view per status, search, a supplier filter, sort and
+ * columns, then one table row per order. A row opens the order's record
+ * sheet (`order=<id>`); orders are loaded whole, so the table has no Load
+ * more.
+ */
+export function PurchaseOrderRegister({
   orders,
   search,
   onSearchChange,
-  status,
-  onStatusChange,
-  sort,
-  onOpen,
-  onReceive,
+  onNew,
+  onPlanning,
+  pending,
+  error,
+  onRetry,
+  retrying,
 }: {
-  orders: PurchaseOrderSummary[]
-  /** Search, status and sort live in the page header (WorkspaceToolbar). */
-  search: string
-  onSearchChange: (value: string) => void
-  status: StatusFilter
-  onStatusChange: (value: StatusFilter) => void
-  sort: string
-  onOpen: (order: PurchaseOrder) => void
+  orders: PurchaseOrderSummary[] | undefined
+  search: PurchaseOrdersSearch
+  onSearchChange: (patch: Partial<PurchaseOrdersSearch>) => void
   /** Absent when the person may not record purchases. */
-  onReceive?: (order: PurchaseOrder) => void
+  onNew?: () => void
+  onPlanning: () => void
+  pending: boolean
+  error: unknown
+  onRetry: () => void
+  retrying: boolean
 }) {
-  const isCompact = useCompactOrderBrowser()
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [drawerOpen, setDrawerOpen] = useState(false)
-  const visibleOrders = useMemo(() => {
-    const term = search.trim().toLocaleLowerCase()
-    return orders
+  const view: OrderRegisterView = search.status ?? "all"
+  const tabs = useRegisterTabs(
+    ORDER_TABS_STORAGE_KEY,
+    ORDER_VIEWS,
+    DEFAULT_ORDER_TABS
+  )
+  const columnsState = useStoredHiddenColumns(
+    COLUMNS_STORAGE_KEY,
+    OPTIONAL_ORDER_COLUMN_IDS,
+    DEFAULT_HIDDEN_ORDER_COLUMNS
+  )
+  const columnOrder = useStoredColumnOrder(
+    COLUMN_ORDER_STORAGE_KEY,
+    ORDER_COLUMN_IDS
+  )
+
+  const urlQuery = search.q ?? ""
+  const [text, setText] = useUrlSearchText(urlQuery, (q) =>
+    onSearchChange({ q })
+  )
+
+  const sort = search.sort ?? DEFAULT_ORDER_SORT
+  const { key: sortKey, direction } = tableSort(sort)
+  const rows = useMemo(() => {
+    const term = urlQuery.trim().toLocaleLowerCase()
+    return (orders ?? [])
       .filter(
         (order) =>
-          matchesStatus(order, status) &&
+          matchesStatus(order, search.status) &&
+          (!search.supplier || order.supplier_id === search.supplier) &&
           (!term ||
             [
               order.order_number,
@@ -335,215 +225,326 @@ export function PurchaseOrderBrowser({
               order.supplier_reference,
             ].some((value) => value.toLocaleLowerCase().includes(term)))
       )
-      .sort((first, second) =>
-        sort === "oldest"
-          ? first.updated_at.localeCompare(second.updated_at)
-          : second.updated_at.localeCompare(first.updated_at)
-      )
-  }, [orders, search, status, sort])
-  const activeId = visibleOrders.some((order) => order.id === selectedId)
-    ? selectedId
-    : (visibleOrders[0]?.id ?? null)
-  const detail = useQuery({
-    queryKey: keys.purchaseOrder(activeId ?? ""),
-    queryFn: () => fetchPurchaseOrder(activeId!),
-    enabled: Boolean(activeId),
-  })
-  const hasFilters = Boolean(search.trim()) || status !== "all"
+      .sort(compareOrders(sort))
+  }, [orders, urlQuery, search.status, search.supplier, sort])
+  const filtered = Boolean(urlQuery.trim() || search.status || search.supplier)
+  // Suppliers named on the loaded orders, for the Supplier filter.
+  const suppliers = useMemo(() => {
+    const byId = new Map<string, string>()
+    for (const order of orders ?? [])
+      byId.set(order.supplier_id, order.supplier_name)
+    return Array.from(byId, ([value, label]) => ({ value, label })).sort(
+      (left, right) =>
+        left.label.localeCompare(right.label, undefined, {
+          sensitivity: "base",
+        })
+    )
+  }, [orders])
+  const supplierLabel = search.supplier
+    ? (suppliers.find((option) => option.value === search.supplier)?.label ??
+      "Unknown supplier")
+    : null
+
+  const openRow = useCallback(
+    (row: PurchaseOrderSummary) => onSearchChange({ order: row.id }),
+    [onSearchChange]
+  )
+
+  function setSort(next: OrderSort) {
+    onSearchChange({ sort: next === DEFAULT_ORDER_SORT ? undefined : next })
+  }
+
+  function openView(next: OrderRegisterView) {
+    onSearchChange({ status: next === "all" ? undefined : next })
+  }
+
+  function clearFilters() {
+    setText("")
+    onSearchChange({ q: undefined, status: undefined, supplier: undefined })
+  }
+
+  const { hidden, toggle: toggleColumn } = columnsState
+  const { order: columnIds, move: moveColumn } = columnOrder
+  const shownIds = useMemo(
+    () => columnIds.filter((id) => !hidden.includes(id as OptionalOrderColumn)),
+    [columnIds, hidden]
+  )
+  const columns = useMemo(() => {
+    const byId = orderColumns(openRow)
+    return shownIds.map((id) => byId[id])
+  }, [openRow, shownIds])
+  const columnMenu: RecordsTableColumnMenu = {
+    onSort: (key, next) =>
+      setSort(
+        next
+          ? (`${key as OrderSortKey}_${next}` as OrderSort)
+          : DEFAULT_ORDER_SORT
+      ),
+    onMove: (id, offset) => moveColumn(id as OrderColumn, offset, shownIds),
+    onHide: (id) => {
+      const column = id as OptionalOrderColumn
+      toggleColumn(column, false)
+      const label =
+        OPTIONAL_ORDER_COLUMNS.find((item) => item.id === column)?.label ??
+        "Column"
+      announceHiddenColumn(label, () => toggleColumn(column, true))
+    },
+  }
+
+  const table =
+    rows.length === 0 ? (
+      <OrdersEmpty filtered={filtered} onClearFilters={clearFilters} />
+    ) : (
+      <RecordsTable
+        density="register"
+        dividers={false}
+        rows={rows}
+        columns={columns}
+        caption="Purchase orders"
+        emptyTitle="No purchase orders"
+        emptyDescription=""
+        onRowClick={openRow}
+        selectedRowId={search.order}
+        sort={{ key: sortKey, direction }}
+        columnMenu={columnMenu}
+        columnFit
+        pinFirstColumn
+        footer={`Total: ${rows.length.toLocaleString("en")} ${rows.length === 1 ? "order" : "orders"}`}
+      />
+    )
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <p className="hidden text-xs text-muted-foreground tabular-nums xl:block">
-        {visibleOrders.length} {visibleOrders.length === 1 ? "order" : "orders"}
-      </p>
-
-      {visibleOrders.length === 0 ? (
-        <Empty
-          className="min-h-64"
-          kind={hasFilters ? "no-results" : "nothing-yet"}
+    <Tabs
+      value={view}
+      onValueChange={(value) => openView(value as OrderRegisterView)}
+    >
+      <WorkspaceToolbar
+        title="Purchase orders"
+        titleIcon={Task01Icon}
+        viewRow
+        view={
+          <RegisterViewTabs
+            label="Purchase order views"
+            views={ORDER_VIEWS}
+            tabs={tabs.tabs}
+            active={view}
+            onOpen={openView}
+            onAdd={tabs.add}
+            onRemove={tabs.remove}
+          />
+        }
+        search={{
+          id: "purchase-order-search",
+          label: "Search purchase orders",
+          placeholder: "Find order, supplier or reference",
+          shortPlaceholder: "Search",
+          value: text,
+          onValueChange: setText,
+        }}
+        actions={
+          <RegisterDisplayMenu<OrderSortKey, OptionalOrderColumn>
+            sortKey={sortKey}
+            direction={direction}
+            options={ORDER_SORT_OPTIONS}
+            onSortChange={(key, next) => setSort(`${key}_${next}` as OrderSort)}
+            columns={OPTIONAL_ORDER_COLUMNS}
+            hiddenColumns={hidden}
+            onToggleColumn={toggleColumn}
+          />
+        }
+        filters={{
+          appliedCount: search.supplier ? 1 : 0,
+          onClear: () => onSearchChange({ supplier: undefined }),
+          children: (
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="purchase-order-supplier">
+                  Supplier
+                </FieldLabel>
+                <AppSelect
+                  id="purchase-order-supplier"
+                  placeholder="All suppliers"
+                  clearLabel="All suppliers"
+                  value={search.supplier ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({ supplier: value || undefined })
+                  }
+                  options={suppliers}
+                />
+              </Field>
+            </FieldGroup>
+          ),
+        }}
+        chips={
+          supplierLabel
+            ? [
+                {
+                  key: "supplier",
+                  kind: "Supplier",
+                  label: supplierLabel,
+                  clearLabel: "Clear supplier filter",
+                  onClear: () => onSearchChange({ supplier: undefined }),
+                },
+              ]
+            : []
+        }
+        moreLabel="More purchase order actions"
+        moreActions={[{ label: "Reorder planning", onSelect: onPlanning }]}
+        primaryAction={
+          onNew
+            ? { label: "New purchase order", shortLabel: "New", onClick: onNew }
+            : null
+        }
+      />
+      <section
+        aria-label="Purchase orders"
+        className="flex min-w-0 flex-col gap-4 pt-4"
+      >
+        <QueryGate
+          isPending={pending}
+          error={error}
+          onRetry={onRetry}
+          isRetrying={retrying}
+          errorTitle="Could not load purchase orders"
         >
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <HugeiconsIcon icon={ShoppingBag01Icon} aria-hidden="true" />
-            </EmptyMedia>
-            <EmptyTitle>
-              {hasFilters ? "No matching orders" : "No purchase orders yet"}
-            </EmptyTitle>
-            <EmptyDescription>
-              {hasFilters
-                ? "Try another search or status."
-                : "Create a draft to plan an order from a supplier."}
-            </EmptyDescription>
-          </EmptyHeader>
-          {hasFilters && (
-            <EmptyContent>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  onSearchChange("")
-                  onStatusChange("all")
-                }}
-              >
-                Clear filters
-              </Button>
-            </EmptyContent>
-          )}
-        </Empty>
-      ) : (
-        <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)]">
-          <RecordPanel className="min-w-0">
-            <div className="hidden grid-cols-[minmax(6rem,1.1fr)_minmax(6rem,1fr)_minmax(4.5rem,0.7fr)_minmax(5rem,0.9fr)_minmax(5rem,0.8fr)_minmax(5rem,0.7fr)] gap-2 border-b bg-muted/40 px-4 py-3 text-xs font-medium text-muted-foreground xl:grid">
-              <span>Order</span>
-              <span>Supplier</span>
-              <span>Status</span>
-              <span>Receiving</span>
-              <span className="text-end">Total</span>
-              <span className="text-end">Updated</span>
-            </div>
-            <div className="divide-y">
-              {visibleOrders.map((order) => (
-                <button
-                  key={order.id}
-                  type="button"
-                  aria-label={`Preview ${order.order_number}`}
-                  aria-current={activeId === order.id ? "true" : undefined}
-                  onClick={() => {
-                    setSelectedId(order.id)
-                    if (isCompact) setDrawerOpen(true)
-                  }}
-                  className={`w-full min-w-0 px-4 py-4 text-start transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-primary ${activeId === order.id ? "bg-primary/5" : ""}`}
-                >
-                  <div className="flex items-start gap-2 xl:grid xl:grid-cols-[minmax(6rem,1.1fr)_minmax(6rem,1fr)_minmax(4.5rem,0.7fr)_minmax(5rem,0.9fr)_minmax(5rem,0.8fr)_minmax(5rem,0.7fr)] xl:items-center xl:gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">
-                        {order.order_number}
-                      </p>
-                      <p className="truncate text-sm text-muted-foreground xl:hidden">
-                        {order.supplier_name}
-                      </p>
-                      <p className="text-xs text-muted-foreground xl:hidden">
-                        {order.line_count}{" "}
-                        {order.line_count === 1 ? "line" : "lines"}
-                      </p>
-                    </div>
-                    <div className="hidden min-w-0 xl:block">
-                      <p className="truncate text-sm">{order.supplier_name}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {order.supplier_reference ||
-                          `${order.line_count} lines`}
-                      </p>
-                    </div>
-                    <Badge
-                      variant="secondary"
-                      className="hidden xl:inline-flex"
-                    >
-                      {statusLabel(order.status)}
-                    </Badge>
-                    <span className="hidden text-xs text-muted-foreground xl:block">
-                      {receiptLabel(order.receipt_status)}
-                    </span>
-                    <div className="flex shrink-0 items-center gap-2 xl:justify-end">
-                      <span className="text-sm">
-                        <MoneyText value={order.total} />
-                      </span>
-                      <HugeiconsIcon
-                        icon={ArrowRight01Icon}
-                        aria-hidden="true"
-                        className="size-4 text-muted-foreground xl:hidden rtl:rotate-180"
-                      />
-                    </div>
-                    <span className="hidden text-end text-xs text-muted-foreground xl:block">
-                      {formatQatar(order.updated_at).split(",")[0]}
-                    </span>
-                  </div>
-                  <div className="mt-2 flex items-center gap-2 text-xs xl:hidden">
-                    <Badge variant="secondary">
-                      {statusLabel(order.status)}
-                    </Badge>
-                    <span className="text-muted-foreground">
-                      {receiptLabel(order.receipt_status)}
-                    </span>
-                    <span className="ms-auto text-muted-foreground">
-                      {formatQatar(order.updated_at).split(",")[0]}
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </RecordPanel>
-          <RecordPanel
-            render={<aside />}
-            className="hidden min-w-0 xl:block"
-            aria-label="Selected purchase order"
-          >
-            <QueryGate
-              isPending={detail.isPending}
-              error={detail.error}
-              onRetry={() => detail.refetch()}
-              isRetrying={detail.isFetching}
-              errorTitle="Could not load order details"
-            >
-              {detail.data ? (
-                <OrderPreview
-                  key={detail.data.id}
-                  order={detail.data}
-                  onOpen={onOpen}
-                  onReceive={onReceive}
-                />
-              ) : null}
-            </QueryGate>
-          </RecordPanel>
-        </div>
-      )}
-
-      {isCompact ? (
-        <Drawer open={drawerOpen} onOpenChange={setDrawerOpen} showSwipeHandle>
-          <DrawerContent className="xl:hidden">
-            <DrawerClose
-              aria-label="Close order preview"
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="absolute end-4 top-5 z-10"
-                />
-              }
-            >
-              <HugeiconsIcon
-                icon={Cancel01Icon}
-                className="size-4 text-muted-foreground"
-                aria-hidden="true"
-              />
-            </DrawerClose>
-            <DrawerHeader className="sr-only">
-              <DrawerTitle>Purchase order preview</DrawerTitle>
-              <DrawerDescription>
-                Order lines and receiving history
-              </DrawerDescription>
-            </DrawerHeader>
-            <div className="min-h-0 overflow-y-auto">
-              <QueryGate
-                isPending={detail.isPending}
-                error={detail.error}
-                onRetry={() => detail.refetch()}
-                isRetrying={detail.isFetching}
-                errorTitle="Could not load order details"
-              >
-                {detail.data ? (
-                  <OrderPreview
-                    key={detail.data.id}
-                    order={detail.data}
-                    onOpen={onOpen}
-                    onReceive={onReceive}
-                    inDrawer
-                  />
-                ) : null}
-              </QueryGate>
-            </div>
-          </DrawerContent>
-        </Drawer>
-      ) : null}
-    </div>
+          {table}
+        </QueryGate>
+      </section>
+    </Tabs>
   )
+}
+
+function OrdersEmpty({
+  filtered,
+  onClearFilters,
+}: {
+  filtered: boolean
+  onClearFilters: () => void
+}) {
+  // New purchase order stays the header's one primary action.
+  return (
+    <Empty className="min-h-64" kind={filtered ? "no-results" : "nothing-yet"}>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle role="heading" aria-level={2}>
+          {filtered ? "No matching orders" : "No purchase orders yet"}
+        </EmptyTitle>
+        <EmptyDescription>
+          {filtered
+            ? "Try another search, view or supplier."
+            : "Create a draft to plan an order from a supplier."}
+        </EmptyDescription>
+      </EmptyHeader>
+      {filtered ? (
+        <EmptyContent>
+          <Button type="button" variant="outline" onClick={onClearFilters}>
+            Clear filters
+          </Button>
+        </EmptyContent>
+      ) : null}
+    </Empty>
+  )
+}
+
+/** Every column by id; the viewer's order and hidden set pick from it. */
+function orderColumns(
+  onOpen: (row: PurchaseOrderSummary) => void
+): Record<OrderColumn, RecordsTableColumn<PurchaseOrderSummary>> {
+  return {
+    order: {
+      id: "order",
+      header: "Order",
+      sortKey: "number",
+      cell: (row) => (
+        <span className="flex min-w-0 items-center gap-2">
+          <IconTile size="sm" className="size-6">
+            <HugeiconsIcon
+              icon={Task01Icon}
+              aria-hidden="true"
+              className="size-4"
+            />
+          </IconTile>
+          <Button
+            type="button"
+            variant="link"
+            size="text-link"
+            className="whitespace-nowrap"
+            aria-label={`Show ${row.order_number}`}
+            onClick={() => onOpen(row)}
+          >
+            <bdi>{row.order_number}</bdi>
+          </Button>
+        </span>
+      ),
+    },
+    supplier: {
+      id: "supplier",
+      header: "Supplier",
+      sortKey: "supplier",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => <TextCell value={row.supplier_name} />,
+    },
+    // The one fact a phone keeps beside the number.
+    status: {
+      id: "status",
+      header: "Status",
+      kind: "status",
+      hideable: true,
+      cell: (row) => (
+        <StatusDot tone={orderStatusTone(row.status)}>
+          {orderStatusLabel(row.status)}
+        </StatusDot>
+      ),
+    },
+    receiving: {
+      id: "receiving",
+      header: "Receiving",
+      kind: "status",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) =>
+        row.status === "confirmed" || row.receipt_status !== "not_received" ? (
+          <StatusDot tone={receivingTone(row.receipt_status)}>
+            {receivingLabel(row.receipt_status)}
+          </StatusDot>
+        ) : (
+          "—"
+        ),
+    },
+    lines: {
+      id: "lines",
+      header: "Lines",
+      hideable: true,
+      hideOnMobile: true,
+      numeric: true,
+      cell: (row) => row.line_count.toLocaleString("en"),
+    },
+    reference: {
+      id: "reference",
+      header: "Supplier reference",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => <TextCell value={row.supplier_reference} />,
+    },
+    updated: {
+      id: "updated",
+      header: "Last changed",
+      sortKey: "updated",
+      hideable: true,
+      hideOnMobile: true,
+      cell: (row) => formatPostedOn(row.updated_at),
+    },
+    total: {
+      id: "total",
+      header: "Total",
+      sortKey: "total",
+      hideable: true,
+      hideOnMobile: true,
+      numeric: true,
+      cell: (row) => <MoneyText value={row.total} />,
+    },
+  }
 }

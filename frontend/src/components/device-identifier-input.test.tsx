@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { toast } from "sonner"
@@ -102,7 +102,7 @@ describe("device identifier entry", () => {
     expect(write).toHaveBeenCalledWith("001234567890123")
   })
 
-  it("keeps the entered number when clipboard access is denied and allows manual paste", async () => {
+  it("keeps the entered number when clipboard access is denied, allows manual paste and copies a saved number without its label", async () => {
     const user = userEvent.setup()
     vi.spyOn(navigator.clipboard, "readText").mockRejectedValue(
       new DOMException("Denied", "NotAllowedError")
@@ -118,10 +118,8 @@ describe("device identifier entry", () => {
     )
     expect(screen.getByLabelText("IMEI 1")).toHaveValue("001234567890123")
     expect(screen.getByLabelText("IMEI 1")).not.toHaveAttribute("readonly")
-  })
 
-  it("copies a saved device number without its display label", async () => {
-    const user = userEvent.setup()
+    cleanup()
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue()
     render(<DeviceIdentifierValue value="001234567890123" label="IMEI 2" />)
     await user.click(screen.getByRole("button", { name: "Copy IMEI 2" }))

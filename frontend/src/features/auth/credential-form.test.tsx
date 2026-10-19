@@ -8,7 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import {
@@ -106,7 +106,7 @@ function setup(
   )
   return router
 }
-afterEach(() => {
+function resetCase() {
   for (const purpose of ["setup", "invite", "reset"] as const) {
     window.history.replaceState(null, "", `/${purpose}`)
     clearFragmentToken(purpose)
@@ -114,7 +114,13 @@ afterEach(() => {
   window.history.replaceState(null, "", "/")
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
-})
+}
+/** Clears one rendered case so the next case in the same test starts fresh. */
+function resetRenderedCase() {
+  cleanup()
+  resetCase()
+}
+afterEach(resetCase)
 describe("email credential redemption", () => {
   it("captures and clears the fragment immediately and performs only one StrictMode inspection", async () => {
     const fetch = vi.fn(async () =>
@@ -139,7 +145,7 @@ describe("email credential redemption", () => {
       }),
     ])
   })
-  it("uses the current password for an existing invited account, with no role or new-password fields", async () => {
+  it("validates and uses only the current password for an existing invited account, with no role or new-password fields", async () => {
     const fetch = vi.fn(async (path: string) =>
       path.endsWith("inspect")
         ? json({
@@ -156,12 +162,19 @@ describe("email credential redemption", () => {
     vi.stubGlobal("fetch", fetch)
     setup("invite")
     const user = userEvent.setup()
-    await user.type(
-      await screen.findByLabelText("Current password"),
-      "Existing-password-2026!"
-    )
-    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
+    const password = await screen.findByLabelText("Current password")
+    await user.click(screen.getByRole("button", { name: "Accept invitation" }))
+    expect(password).toHaveFocus()
+    expect(password).toHaveAttribute("aria-invalid", "true")
+    expect(password).toHaveAccessibleDescription("Enter your current password.")
     expect(screen.queryByLabelText("Full name")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledOnce()
+    await user.type(password, "Existing-password-2026!")
+    expect(password).toHaveAttribute("aria-invalid", "false")
+    expect(password).toHaveAccessibleDescription(
+      "Your invitation sets the shop and role."
+    )
     await user.click(screen.getByRole("button", { name: "Accept invitation" }))
     await screen.findByRole("heading", { name: "Invitation accepted" })
     expect(fetch.mock.calls).toEqual(
@@ -179,7 +192,7 @@ describe("email credential redemption", () => {
       false
     )
   })
-  it("clears a password after a lost confirmation response, preserving the bound invitation for review", async () => {
+  it("keeps the bound invitation after a lost confirmation response or a wrong current password", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (path: string) =>
@@ -204,13 +217,53 @@ describe("email credential redemption", () => {
       "New-password-long-2026!"
     )
     await user.click(screen.getByRole("button", { name: "Accept invitation" }))
+    // The lost response clears the password but keeps the rest for review.
     await waitFor(() =>
       expect(screen.getByLabelText("New password")).toHaveValue("")
     )
     expect(screen.getByLabelText("Full name")).toHaveValue("New Staff")
     expect(screen.getByText(/The link may already be used/)).toBeInTheDocument()
+
+    resetRenderedCase()
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) =>
+        String(path).endsWith("inspect")
+          ? json({
+              purpose: "invite",
+              status: "valid",
+              email_masked: "a***@example.test",
+              role: "accountant",
+              business_name: "Example",
+              expires_at: "2026-10-05T00:00:00Z",
+              password_ready: true,
+            })
+          : json(
+              {
+                error: {
+                  code: "unauthenticated",
+                  message: "Current password is incorrect",
+                },
+              },
+              401
+            )
+      )
+    )
+    setup("invite")
+    await user.type(
+      await screen.findByLabelText("Current password"),
+      "Wrong-password-2026!"
+    )
+    await user.click(screen.getByRole("button", { name: "Accept invitation" }))
+    // The error shows beside the form; the link is kept for another try.
+    await waitFor(() =>
+      expect(screen.getAllByRole("alert").length).toBeGreaterThan(1)
+    )
+    expect(screen.queryByText("Link unavailable")).not.toBeInTheDocument()
+    expect(captureFragmentToken("invite")).not.toBeNull()
+    expect(screen.getByLabelText("Current password")).toBeInTheDocument()
   })
-  it("associates a missing invited name with Full name and accepts after correcting only that field", async () => {
+  it("focuses the first invalid invited field, clears only the edited field's error and accepts once corrected", async () => {
     const fetch = vi.fn(async (path: string) =>
       path.endsWith("inspect")
         ? json({
@@ -223,57 +276,6 @@ describe("email credential redemption", () => {
             password_ready: false,
           })
         : json({ accepted: true, signed_out: true })
-    )
-    vi.stubGlobal("fetch", fetch)
-    setup("invite")
-    const user = userEvent.setup()
-    const name = await screen.findByLabelText("Full name")
-    const password = screen.getByLabelText("New password")
-    await user.type(password, "New-password-long-2026!")
-    await user.click(screen.getByRole("button", { name: "Accept invitation" }))
-    expect(name).toHaveFocus()
-    expect(name).toHaveAttribute("aria-invalid", "true")
-    expect(name).toHaveAttribute("aria-describedby", "credential-name-error")
-    expect(name).toHaveAccessibleDescription("Enter your full name.")
-    expect(screen.getByText("Enter your full name.")).toHaveAttribute(
-      "role",
-      "alert"
-    )
-    expect(password).toHaveAttribute("aria-invalid", "false")
-    expect(password).toHaveAccessibleDescription(
-      "Use 15–256 characters without control characters."
-    )
-    expect(fetch).toHaveBeenCalledOnce()
-    await user.type(name, "New Staff")
-    expect(screen.queryByText("Enter your full name.")).not.toBeInTheDocument()
-    expect(name).toHaveAttribute("aria-invalid", "false")
-    expect(name).not.toHaveAttribute("aria-describedby")
-    expect(password).toHaveValue("New-password-long-2026!")
-    await user.click(screen.getByRole("button", { name: "Accept invitation" }))
-    await screen.findByRole("heading", { name: "Invitation accepted" })
-    expect(
-      fetch.mock.calls.filter(([path]) => path.endsWith("accept"))
-    ).toEqual([
-      [
-        "/api/auth/invitations/accept",
-        expect.objectContaining({
-          credentials: "omit",
-          body: '{"token":"fixture-invite","new_password":"New-password-long-2026!","display_name":"New Staff"}',
-        }),
-      ],
-    ])
-  })
-  it("focuses the first invalid invited field and clears only the edited field's error", async () => {
-    const fetch = vi.fn(async () =>
-      json({
-        purpose: "invite",
-        status: "valid",
-        email_masked: "a***@example.test",
-        role: "cashier",
-        business_name: "Example",
-        expires_at: "2026-10-05T00:00:00Z",
-        password_ready: false,
-      })
     )
     vi.stubGlobal("fetch", fetch)
     setup("invite")
@@ -310,68 +312,63 @@ describe("email credential redemption", () => {
     expect(name).toHaveAttribute("aria-invalid", "true")
     expect(name).toHaveAccessibleDescription("Enter your full name.")
     await user.click(submit)
+    // Only the missing name is wrong now, and it is tied to Full name.
     expect(name).toHaveFocus()
-    expect(fetch).toHaveBeenCalledOnce()
-  })
-  it("validates only the current password for an existing invited account", async () => {
-    const fetch = vi.fn(async () =>
-      json({
-        purpose: "invite",
-        status: "valid",
-        email_masked: "a***@example.test",
-        role: "accountant",
-        business_name: "Example",
-        expires_at: "2026-10-05T00:00:00Z",
-        password_ready: true,
-      })
+    expect(name).toHaveAttribute("aria-invalid", "true")
+    expect(name).toHaveAttribute("aria-describedby", "credential-name-error")
+    expect(name).toHaveAccessibleDescription("Enter your full name.")
+    expect(screen.getByText("Enter your full name.")).toHaveAttribute(
+      "role",
+      "alert"
     )
-    vi.stubGlobal("fetch", fetch)
-    setup("invite")
-    const user = userEvent.setup()
-    const password = await screen.findByLabelText("Current password")
-    await user.click(screen.getByRole("button", { name: "Accept invitation" }))
-    expect(password).toHaveFocus()
-    expect(password).toHaveAttribute("aria-invalid", "true")
-    expect(password).toHaveAccessibleDescription("Enter your current password.")
-    expect(screen.queryByLabelText("Full name")).not.toBeInTheDocument()
-    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
-    expect(fetch).toHaveBeenCalledOnce()
-    await user.type(password, "Existing-password-2026!")
     expect(password).toHaveAttribute("aria-invalid", "false")
     expect(password).toHaveAccessibleDescription(
-      "Your invitation sets the shop and role."
+      "Use 15–256 characters without control characters."
     )
+    expect(fetch).toHaveBeenCalledOnce()
+    await user.clear(name)
+    await user.type(name, "New Staff")
+    expect(screen.queryByText("Enter your full name.")).not.toBeInTheDocument()
+    expect(name).toHaveAttribute("aria-invalid", "false")
+    expect(name).not.toHaveAttribute("aria-describedby")
+    expect(password).toHaveValue("New-password-long-2026!")
+    await user.click(submit)
+    await screen.findByRole("heading", { name: "Invitation accepted" })
+    expect(
+      fetch.mock.calls.filter(([path]) => path.endsWith("accept"))
+    ).toEqual([
+      [
+        "/api/auth/invitations/accept",
+        expect.objectContaining({
+          credentials: "omit",
+          body: '{"token":"fixture-invite","new_password":"New-password-long-2026!","display_name":"New Staff"}',
+        }),
+      ],
+    ])
   })
-  it("shows an unavailable link and offers no redemption after failed inspection", async () => {
-    vi.stubGlobal(
-      "fetch",
+  it("shows an unavailable link with the right way forward for reset, invite and setup", async () => {
+    const unavailable = (status: number) =>
       vi.fn(async () =>
         json(
           { error: { code: "unauthenticated", message: "Unavailable" } },
-          401
+          status
         )
       )
-    )
-    const router = setup("reset")
+    const user = userEvent.setup()
+
+    vi.stubGlobal("fetch", unavailable(401))
+    const resetRouter = setup("reset")
     await screen.findByText("Link unavailable")
     expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
     expect(window.location.hash).toBe("")
-    await userEvent
-      .setup()
-      .click(screen.getByRole("link", { name: "Request a new reset link" }))
-    expect(await screen.findByText("Forgot password")).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe("/forgot-password")
-  })
-  it("tells an invited person to ask the owner when the invitation cannot be used", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        json(
-          { error: { code: "unauthenticated", message: "Unavailable" } },
-          401
-        )
-      )
+    await user.click(
+      screen.getByRole("link", { name: "Request a new reset link" })
     )
+    expect(await screen.findByText("Forgot password")).toBeInTheDocument()
+    expect(resetRouter.state.location.pathname).toBe("/forgot-password")
+
+    resetRenderedCase()
+    vi.stubGlobal("fetch", unavailable(401))
     setup("invite")
     await screen.findByText("Link unavailable")
     expect(
@@ -382,24 +379,16 @@ describe("email credential redemption", () => {
     ).not.toBeInTheDocument()
     expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
     expect(window.location.hash).toBe("")
-  })
-  it("offers a new setup email when the setup link cannot be used", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        json(
-          { error: { code: "unauthenticated", message: "Unavailable" } },
-          410
-        )
-      )
-    )
-    const router = setup("setup")
+
+    resetRenderedCase()
+    vi.stubGlobal("fetch", unavailable(410))
+    const setupRouter = setup("setup")
     await screen.findByText("Link unavailable")
-    await userEvent
-      .setup()
-      .click(screen.getByRole("link", { name: "Request a new setup email" }))
+    await user.click(
+      screen.getByRole("link", { name: "Request a new setup email" })
+    )
     expect(await screen.findByText("Signup")).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe("/signup")
+    expect(setupRouter.state.location.pathname).toBe("/signup")
     expect(window.location.hash).toBe("")
   })
   it("routes a definite invalid redemption to the unavailable link and forgets the token", async () => {
@@ -436,47 +425,6 @@ describe("email credential redemption", () => {
     ).toBeInTheDocument()
     expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
     expect(captureFragmentToken("setup")).toBeNull()
-  })
-
-  it("keeps a still-valid invitation when the current password is wrong", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (path: string) =>
-        String(path).endsWith("inspect")
-          ? json({
-              purpose: "invite",
-              status: "valid",
-              email_masked: "a***@example.test",
-              role: "accountant",
-              business_name: "Example",
-              expires_at: "2026-10-05T00:00:00Z",
-              password_ready: true,
-            })
-          : json(
-              {
-                error: {
-                  code: "unauthenticated",
-                  message: "Current password is incorrect",
-                },
-              },
-              401
-            )
-      )
-    )
-    setup("invite")
-    const user = userEvent.setup()
-    await user.type(
-      await screen.findByLabelText("Current password"),
-      "Wrong-password-2026!"
-    )
-    await user.click(screen.getByRole("button", { name: "Accept invitation" }))
-    // The error shows beside the form; the link is kept for another try.
-    await waitFor(() =>
-      expect(screen.getAllByRole("alert").length).toBeGreaterThan(1)
-    )
-    expect(screen.queryByText("Link unavailable")).not.toBeInTheDocument()
-    expect(captureFragmentToken("invite")).not.toBeNull()
-    expect(screen.getByLabelText("Current password")).toBeInTheDocument()
   })
 
   it("latches repeated confirmation clicks while the server response is pending", async () => {
@@ -624,7 +572,25 @@ describe("invitation acceptance with Google", () => {
     return fetch
   }
 
-  it("offers Accept with Google when Google sign-in is on and starts with the invite token in the body", async () => {
+  it("offers Accept with Google only when Google sign-in is on, starting with the invite token in the body", async () => {
+    const offFetch = stubInviteApi({ google_sign_in: false })
+    setup("invite", { lifecycle: "fetch" })
+    await screen.findByLabelText("Full name")
+    await waitFor(() =>
+      expect(
+        offFetch.mock.calls.some(([path]) =>
+          path.endsWith("/api/auth/lifecycle-status")
+        )
+      ).toBe(true)
+    )
+    expect(
+      screen.queryByRole("button", { name: "Accept with Google" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Accept invitation" })
+    ).toBeInTheDocument()
+
+    resetRenderedCase()
     const assign = vi
       .spyOn(googleNavigation, "assign")
       .mockImplementation(() => undefined)
@@ -654,28 +620,9 @@ describe("invitation acceptance with Google", () => {
         path.endsWith("/api/auth/invitations/accept")
       )
     ).toBe(false)
-  })
 
-  it("hides Accept with Google when Google sign-in is off", async () => {
-    const fetch = stubInviteApi({ google_sign_in: false })
-    setup("invite", { lifecycle: "fetch" })
-    await screen.findByLabelText("Full name")
-    await waitFor(() =>
-      expect(
-        fetch.mock.calls.some(([path]) =>
-          path.endsWith("/api/auth/lifecycle-status")
-        )
-      ).toBe(true)
-    )
-    expect(
-      screen.queryByRole("button", { name: "Accept with Google" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Accept invitation" })
-    ).toBeInTheDocument()
-  })
-
-  it("asks a Google-only account to accept with Google, without a password field", async () => {
+    // A Google-only account accepts with Google, without a password field.
+    resetRenderedCase()
     stubInviteApi(
       { google_sign_in: true },
       validInvite({ sign_in_methods: { password: false, google: true } })
@@ -691,7 +638,7 @@ describe("invitation acceptance with Google", () => {
     expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
   })
 
-  it("shows a failed Google start in plain words and keeps the form", async () => {
+  it("shows a failed Google start in plain words and explains a Google result code when the page comes back without its link", async () => {
     const assign = vi
       .spyOn(googleNavigation, "assign")
       .mockImplementation(() => undefined)
@@ -716,11 +663,10 @@ describe("invitation acceptance with Google", () => {
     expect(
       screen.getByRole("button", { name: "Accept with Google" })
     ).toBeEnabled()
-  })
 
-  it("explains a Google result code when the invitation page comes back without its link", async () => {
-    const fetch = vi.fn(async (_path: string) => json({}))
-    vi.stubGlobal("fetch", fetch)
+    resetRenderedCase()
+    const returnFetch = vi.fn(async (_path: string) => json({}))
+    vi.stubGlobal("fetch", returnFetch)
     setup("invite", { fragment: false, googleResult: "email_mismatch" })
     expect(
       await screen.findByText("Different Google email")
@@ -732,7 +678,7 @@ describe("invitation acceptance with Google", () => {
     ).toBeInTheDocument()
     expect(screen.queryByText("Link unavailable")).not.toBeInTheDocument()
     expect(
-      fetch.mock.calls.some(([path]) => String(path).endsWith("inspect"))
+      returnFetch.mock.calls.some(([path]) => String(path).endsWith("inspect"))
     ).toBe(false)
   })
 })

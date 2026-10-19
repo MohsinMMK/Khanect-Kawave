@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test"
 import { emptyPartyProfile } from "@/lib/party-profile"
 import {
   buildCreatePartyPayload,
+  buildPartyFieldPatch,
   buildUpdatePartyPayload,
   type PartyCreateInput,
 } from "./party-request"
@@ -24,7 +25,7 @@ const UPDATE_BASE =
   '{"display_name":"Corner Store","is_customer":true,"is_supplier":false,"notes":"Keep as is","phone":"5551234","email":"","address":"New address 9","customer_group_id":null,"customer_payment_terms_days":null,"supplier_payment_terms_days":null}'
 
 describe("party request builders", () => {
-  it("builds a create body byte-identical to the captured base", () => {
+  it("builds create and update bodies byte-identical to the captured base", () => {
     const input: PartyCreateInput = {
       displayName: "  Corner Store  ",
       entityType: "company",
@@ -40,11 +41,9 @@ describe("party request builders", () => {
       supplierTermsDays: 14,
     }
     expect(JSON.stringify(buildCreatePartyPayload(input))).toBe(CREATE_BASE)
-  })
 
-  it("builds an update body byte-identical to the captured base", () => {
     const profile = { ...PROFILE, address: "New address 9" }
-    const input = {
+    const updateInput = {
       displayName: "Corner Store",
       entityType: "company" as const,
       isCustomer: true,
@@ -60,6 +59,97 @@ describe("party request builders", () => {
       baselineEntityType: "company" as const,
       baselineProfile: PROFILE,
     }
-    expect(JSON.stringify(buildUpdatePartyPayload(input))).toBe(UPDATE_BASE)
+    expect(JSON.stringify(buildUpdatePartyPayload(updateInput))).toBe(
+      UPDATE_BASE
+    )
+  })
+})
+
+describe("party field patch", () => {
+  const party = {
+    display_name: "Corner Store",
+    is_customer: true,
+    is_supplier: false,
+    entity_type: "company" as const,
+    legal_name: "Corner Store LLC",
+    address: null,
+    map_url: null,
+    contact_name: "Buyer",
+    contact_role: null,
+    contact_phone: null,
+    contact_email: null,
+  }
+
+  it("sends the saved name and roles with only the edited field and clears a fact with null while skipping an unchanged type", () => {
+    expect(
+      buildPartyFieldPatch(party, { field: "phone", value: " 5551234 " })
+    ).toEqual({
+      display_name: "Corner Store",
+      is_customer: true,
+      is_supplier: false,
+      phone: "5551234",
+    })
+    expect(
+      buildPartyFieldPatch(party, { field: "display_name", value: " Store " })
+    ).toEqual({ display_name: "Store", is_customer: true, is_supplier: false })
+
+    expect(
+      buildPartyFieldPatch(party, { field: "contact_name", value: "  " })
+    ).toEqual({
+      display_name: "Corner Store",
+      is_customer: true,
+      is_supplier: false,
+      contact_name: null,
+    })
+    expect(
+      buildPartyFieldPatch(party, { field: "map_url", value: "maps.app/x" })
+    ).toMatchObject({ map_url: "https://maps.app/x" })
+    expect(
+      buildPartyFieldPatch(party, { field: "entity_type", value: "company" })
+    ).toEqual({
+      display_name: "Corner Store",
+      is_customer: true,
+      is_supplier: false,
+    })
+    expect(
+      buildPartyFieldPatch(party, { field: "customer_group_id", value: "" })
+    ).toMatchObject({ customer_group_id: null })
+  })
+
+  it("changes a supplier's terms or customer role on its own and replaces an extra mobile or email list without blanks", () => {
+    const supplier = { ...party, is_supplier: true }
+    expect(
+      buildPartyFieldPatch(supplier, {
+        field: "supplier_payment_terms_days",
+        value: 14,
+      })
+    ).toEqual({
+      display_name: "Corner Store",
+      is_customer: true,
+      is_supplier: true,
+      supplier_payment_terms_days: 14,
+    })
+    expect(
+      buildPartyFieldPatch(supplier, { field: "is_customer", value: false })
+    ).toEqual({
+      display_name: "Corner Store",
+      is_customer: false,
+      is_supplier: true,
+    })
+
+    expect(
+      buildPartyFieldPatch(party, {
+        field: "contact_extra_phones",
+        value: [" +974 5555 1234 ", "  ", "+91 98765 43210"],
+      })
+    ).toEqual({
+      display_name: "Corner Store",
+      is_customer: true,
+      is_supplier: false,
+      contact_extra_phones: ["+974 5555 1234", "+91 98765 43210"],
+    })
+    expect(
+      buildPartyFieldPatch(party, { field: "extra_emails", value: [""] })
+    ).toMatchObject({ extra_emails: [] })
   })
 })

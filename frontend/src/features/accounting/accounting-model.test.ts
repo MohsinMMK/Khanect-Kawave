@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { download } from "./accounting-model"
+import { downloadCsv as download } from "@/lib/csv-download"
 
 const UTF8_BOM = [0xef, 0xbb, 0xbf]
 

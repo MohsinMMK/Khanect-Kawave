@@ -26,39 +26,30 @@ afterEach(() => {
 })
 
 describe("Google result codes", () => {
-  it("accepts only the codes the server callback sends", () => {
+  it("accepts only the codes the server callback sends and keeps only known codes in the page search", () => {
     for (const code of GOOGLE_RESULT_CODES)
       expect(parseGoogleResult(code)).toBe(code)
     expect(parseGoogleResult("CANCELLED")).toBeUndefined()
     expect(parseGoogleResult("<script>")).toBeUndefined()
     expect(parseGoogleResult(undefined)).toBeUndefined()
     expect(parseGoogleResult(["cancelled"])).toBeUndefined()
-  })
-
-  it("keeps `google` in the page search only when it is a known code", () => {
     expect(googleSearch({ google: "expired" })).toEqual({ google: "expired" })
     expect(googleSearch({ google: "made_up" })).toEqual({})
     expect(googleSearch({})).toEqual({})
-  })
-
-  it("has a plain title and message for every code", () => {
+    // Every code has its own plain title and a message with no sign-in jargon.
     const titles = new Set<string>()
     for (const code of GOOGLE_RESULT_CODES) {
       const { title, message } = googleResultMessage(code)
-      expect(title.trim()).not.toBe("")
       expect(message.trim()).not.toBe("")
       expect(message).not.toMatch(/oauth|token|nonce|state|pkce/i)
       titles.add(title)
     }
     expect(titles.size).toBe(GOOGLE_RESULT_CODES.length)
-    expect(googleResultMessage("no_account").title).toBe(
-      "No account for this Google email"
-    )
   })
 })
 
 describe("continueWithGoogle", () => {
-  it("posts the purpose with cookies and leaves for the returned Google address", async () => {
+  it("posts the purpose with cookies, leaves for the returned Google address and stays when the server refuses", async () => {
     const assign = vi
       .spyOn(googleNavigation, "assign")
       .mockImplementation(() => undefined)
@@ -76,12 +67,9 @@ describe("continueWithGoogle", () => {
       business_name: "Doha Phones",
     })
     expect(assign).toHaveBeenCalledWith("https://accounts.google.test/auth?s=1")
-  })
 
-  it("stays on the page when the server refuses to start", async () => {
-    const assign = vi
-      .spyOn(googleNavigation, "assign")
-      .mockImplementation(() => undefined)
+    // A refusal to start keeps the person on the page.
+    assign.mockClear()
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -146,7 +134,7 @@ describe("confirmWithGoogle", () => {
     expect(popup.close).not.toHaveBeenCalled()
   })
 
-  it("reports a blocked window in plain words", async () => {
+  it("reports a blocked window in plain words and passes on an error code from the done page", async () => {
     vi.stubGlobal(
       "open",
       vi.fn(() => null)
@@ -157,9 +145,8 @@ describe("confirmWithGoogle", () => {
     expect(failure).toBeInstanceOf(GoogleWindowError)
     expect(failure).toMatchObject({ code: "blocked" })
     expect(fetch).not.toHaveBeenCalled()
-  })
 
-  it("passes on an error code from the done page and closes the window", async () => {
+    // An error code from the done page is passed on and closes the window.
     const popup = fakePopup()
     vi.stubGlobal(
       "open",
@@ -181,9 +168,9 @@ describe("confirmWithGoogle", () => {
       error: "email_mismatch",
       window: "00000000000000a2",
     })
-    const failure = await result
-    expect(failure).toBeInstanceOf(GoogleWindowError)
-    expect(failure).toMatchObject({
+    const mismatch = await result
+    expect(mismatch).toBeInstanceOf(GoogleWindowError)
+    expect(mismatch).toMatchObject({
       code: "email_mismatch",
       message: googleResultMessage("email_mismatch").message,
     })

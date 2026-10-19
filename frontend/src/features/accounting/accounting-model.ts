@@ -23,17 +23,6 @@ export function validJournalSide(debit: string, credit: string) {
   )
 }
 
-export function download(filename: string, text: string) {
-  const body = text.startsWith("\uFEFF") ? text : `\uFEFF${text}`
-  const blob = new Blob([body], { type: "text/csv;charset=utf-8" })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  URL.revokeObjectURL(url)
-}
-
 export type ReportKind =
   | "trial_balance"
   | "profit_loss"
@@ -90,11 +79,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-export function hasMoney(value: unknown): value is string {
+function hasMoney(value: unknown): value is string {
   return typeof value === "string"
 }
 
-export function isAccountBalance(value: unknown): value is AccountBalance {
+function isAccountBalance(value: unknown): value is AccountBalance {
   return (
     isRecord(value) &&
     typeof value.account_id === "string" &&
@@ -106,9 +95,7 @@ export function isAccountBalance(value: unknown): value is AccountBalance {
   )
 }
 
-export function isAccountBalanceList(
-  value: unknown
-): value is AccountBalance[] {
+function isAccountBalanceList(value: unknown): value is AccountBalance[] {
   return Array.isArray(value) && value.every(isAccountBalance)
 }
 

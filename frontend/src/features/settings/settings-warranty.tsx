@@ -123,6 +123,7 @@ export function WarrantySection({
       aria-labelledby="warranty-heading"
     >
       <SectionHeader
+        section="warranty"
         id="warranty-heading"
         title={t("settings.section.warranty")}
         description={t("settings.warranty.description")}

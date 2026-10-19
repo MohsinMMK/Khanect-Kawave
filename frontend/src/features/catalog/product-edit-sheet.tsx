@@ -69,7 +69,7 @@ export function ProductEditSheet({
       })
     },
     onSuccess: async () => {
-      toast.success("Product updated")
+      toast.success("Product saved.")
       await onUpdated()
       onOpenChange(false)
     },

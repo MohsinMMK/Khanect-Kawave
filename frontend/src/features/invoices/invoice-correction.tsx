@@ -53,8 +53,8 @@ export function EditableValue({
   return (
     <Button
       type="button"
-      variant="inline-edit"
-      size="inline-edit"
+      variant="inline-edit-start"
+      size="inline-edit-start"
       aria-label={label}
       onClick={onEdit}
     >

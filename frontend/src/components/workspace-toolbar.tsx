@@ -47,6 +47,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useElementWidth } from "@/hooks/use-element-width"
+import { useFitLabels } from "@/hooks/use-fit-labels"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useT } from "@/lib/i18n/i18n"
 
@@ -152,7 +153,8 @@ export type WorkspaceToolbarProps = Omit<
   description?: ReactNode
   /**
    * Replaces the phone sidebar trigger and shows on every width: the Back
-   * link of a record, detail or editor page.
+   * link of a record, detail or editor page. `false` drops the trigger on a
+   * page outside the app sidebar (Console).
    */
   leading?: ReactNode
   /**
@@ -193,8 +195,8 @@ export type WorkspaceToolbarProps = Omit<
 }
 
 /**
- * The shared page header for every workspace except Settings (owner
- * decision, 13 Oct 2026), generalised from Catalog. One line when the header
+ * The shared page header for every workspace, Settings included (owner
+ * direction, 18 Oct 2026), generalised from Catalog. One line when the header
  * is at least 704px wide on a tablet or desktop: title, view switch, search,
  * Filters, More and the primary action. Compact (phones and narrower panes):
  * the header holds the sidebar trigger or Back link, the title, a search
@@ -227,6 +229,10 @@ export function WorkspaceToolbar({
   const t = useT()
   const [header, setHeader] = useState<HTMLElement | null>(null)
   const width = useElementWidth(header)
+  const [viewRowElement, setViewRowElement] = useState<HTMLDivElement | null>(
+    null
+  )
+  useFitLabels(viewRowElement)
   const phone = useIsMobile()
   // Widths a page's own content turned out to need: a wide view switch or
   // long labels can overflow above the fixed breakpoints, so the header
@@ -372,7 +378,7 @@ export function WorkspaceToolbar({
           <Button
             type="button"
             variant={tabsRow ? "quiet" : "outline"}
-            size={filtersLabelled ? "default" : "icon"}
+            size={tabsRow ? "fit-label" : filtersLabelled ? "default" : "icon"}
             className="relative"
             aria-label={
               appliedFilterCount
@@ -388,7 +394,12 @@ export function WorkspaceToolbar({
           aria-hidden="true"
         />
         {filtersLabelled ? (
-          <span aria-hidden="true">{t("toolbar.filters")}</span>
+          <span
+            aria-hidden="true"
+            className={tabsRow ? "in-data-[labels=icons]:hidden" : undefined}
+          >
+            {t("toolbar.filters")}
+          </span>
         ) : null}
         {appliedFilterCount ? (
           <Badge
@@ -546,9 +557,9 @@ export function WorkspaceToolbar({
           {/* Two full-width rules frame the view row: one under the title,
               one under the views, reaching the page frame's edges. Both
               bands follow the sidebar's rows: the title band (56px, rule
-              included) centres on the rail's toggle, the view band (44px)
-              on the first rail icon, and the records below continue on the
-              same 44px step. */}
+              included) centres on the rail's toggle, and the view band
+              (44px) stays one line at every width, so a record sheet's chip
+              row lines up with it; records below are 44px rows. */}
           <WorkspaceHeader
             ref={setHeader}
             data-layout="view-row"
@@ -571,26 +582,30 @@ export function WorkspaceToolbar({
             </div>
           </WorkspaceHeader>
           <div
+            ref={setViewRowElement}
             data-slot="workspace-toolbar-row"
             className={cn(
               REGISTER_RULE,
-              "-mt-2 -mb-2 flex min-h-11 min-w-0 flex-wrap items-center gap-2 md:-mx-6 md:px-6 xl:-mx-10 xl:px-10",
+              "-mt-2 -mb-2 flex min-h-11 min-w-0 flex-nowrap items-center gap-2 md:-mx-6 md:px-6 xl:-mx-10 xl:px-10",
               // The view row never shows on a phone, so its tabs, buttons and
-              // search field drop to 32px, 6px clear of each rule in the
+              // search field drop to 32px, 7px clear of each rule in the
               // 44px band. The tabs need ! to beat the list's own height. Buttons match on data-size because popover and
               // tooltip triggers replace their data-slot.
               "[&_[data-slot=input-group]]:h-8 [&_[data-slot=tabs-list]]:h-8! [&_button[data-size=default]]:h-8 [&_button[data-size=icon]]:size-8"
             )}
           >
-            <div data-slot="workspace-toolbar-view" className="flex min-w-0">
+            {/* The views keep their width: a row short of room narrows the
+                search first, then drops the view labels. */}
+            <div data-slot="workspace-toolbar-view" className="flex shrink-0">
               {view}
             </div>
-            <div className="ms-auto flex min-w-0 items-center gap-2">
+            <div className="ms-auto flex min-w-0 shrink items-center gap-2">
               {search ? (
                 <SearchField
                   id={search.id}
                   aria-label={search.label}
-                  className="w-56 min-w-0 shrink"
+                  // A row short of room narrows the search before a tab hides.
+                  className="w-56 min-w-28 shrink in-data-[labels=icons]:min-w-20"
                   inputRef={search.inputRef}
                   value={search.value}
                   onValueChange={search.onValueChange}
@@ -747,8 +762,10 @@ export function WorkspaceToolbar({
               {meta}
             </div>
           ) : null}
-          {viewNode || filtersNode ? (
+          {viewNode || filtersNode || (viewRow && actions) ? (
             <div
+              // The phone view row drops its labels the same way.
+              ref={viewRow ? setViewRowElement : undefined}
               data-slot="workspace-toolbar-row"
               className={cn(
                 "mb-2 flex min-w-0 items-center gap-2",

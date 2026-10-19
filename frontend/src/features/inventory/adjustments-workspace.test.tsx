@@ -13,7 +13,13 @@ import {
   RouterProvider,
   Outlet,
 } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -93,6 +99,46 @@ function renderWorkspace() {
   })
 }
 
+const VARIANTS = [
+  {
+    id: "variant-q",
+    name: "Cable",
+    sku: "CAB",
+    is_active: true,
+    tracking_mode: "quantity",
+  },
+  {
+    id: "variant-r",
+    name: "Charger",
+    sku: "CHG",
+    is_active: true,
+    tracking_mode: "quantity",
+  },
+]
+
+type User = ReturnType<typeof userEvent.setup>
+
+async function openNewCorrection(user: User) {
+  await user.click(screen.getByRole("button", { name: "New correction" }))
+  expect(
+    await screen.findByRole("dialog", { name: "New stock correction" })
+  ).toBeInTheDocument()
+}
+
+async function choosePeriod(user: User, name: RegExp = /2026-09/) {
+  await user.click(
+    await screen.findByRole("combobox", { name: "Accounting period" })
+  )
+  await user.click(await screen.findByRole("option", { name }))
+}
+
+async function chooseItem(user: User, row: number, option: string) {
+  await user.click(
+    await screen.findByRole("combobox", { name: `Item row ${row}` })
+  )
+  await user.click(await screen.findByRole("option", { name: option }))
+}
+
 describe("AdjustmentsWorkspace", () => {
   it("non-owners see a restriction without calling the API", async () => {
     authMock.user = { id: "u3", username: "till", role: "cashier" }
@@ -105,36 +151,85 @@ describe("AdjustmentsWorkspace", () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it("gates line entry behind an open period", async () => {
+  it("preselects the period that holds today, else asks for one before saving without sending anything", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: string) => {
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (init?.method === "POST") throw new Error("Must not save")
         if (input.endsWith("/api/inventory/adjustments")) return json([])
-        if (input.endsWith("/api/periods/open"))
+        if (input.endsWith("/api/periods/open")) {
           return json([
-            { id: "period-1", name: "September", starts_on: "2026-09-01" },
+            {
+              id: "period-now",
+              name: "This year",
+              starts_on: "2000-01-01",
+              ends_on: "2999-12-31",
+              status: "open",
+            },
           ])
-        if (input.endsWith("/api/variants")) return json([])
-        if (input.endsWith("/api/inventory/locations")) return json([])
-        return json({ error: { code: "not_found", message: input } }, 404)
+        }
+        if (input.endsWith("/api/inventory/locations")) {
+          return json([
+            {
+              id: "loc_current_shop",
+              code: "MAIN",
+              name: "Current shop",
+              is_current: true,
+            },
+          ])
+        }
+        return json([])
       })
     )
     const user = userEvent.setup()
     renderWorkspace()
     await screen.findByText("No stock corrections yet")
-    await user.click(
-      screen.getByRole("button", { name: "New stock correction" })
-    )
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
-    expect(screen.queryByRole("combobox", { name: "Item" })).toBeNull()
-    await user.click(
-      screen.getByRole("combobox", { name: "Accounting period" })
-    )
-    await user.click(await screen.findByRole("option", { name: /September/ }))
-    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await openNewCorrection(user)
     expect(
-      await screen.findByRole("combobox", { name: "Item" })
+      screen.getByRole("combobox", { name: /Location/ })
+    ).toHaveTextContent("Main shop")
+    // The period that holds today is chosen on its own, so its row stays
+    // hidden and Save only asks for what is still missing.
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
+    expect(
+      await screen.findByText("Enter at least one item and quantity change.")
     ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("combobox", { name: "Accounting period" })
+    ).toBeNull()
+    expect(screen.queryByText(/Choose an open accounting period/)).toBeNull()
+    await user.click(screen.getByRole("combobox", { name: "Reason" }))
+    await user.click(await screen.findByRole("option", { name: /Other/ }))
+    expect(await screen.findByText("Add a note for Other.")).toBeInTheDocument()
+    cleanup()
+
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new Error("Must not save")
+      if (input.endsWith("/api/inventory/adjustments")) return json([])
+      if (input.endsWith("/api/periods/open"))
+        return json([
+          { id: "period-1", name: "September", starts_on: "2026-09-01" },
+        ])
+      if (input.endsWith("/api/variants")) return json(VARIANTS)
+      if (input.endsWith("/api/inventory/locations")) return json([])
+      return json({ error: { code: "not_found", message: input } }, 404)
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    renderWorkspace()
+    await screen.findByText("No stock corrections yet")
+    await openNewCorrection(user)
+    // One sheet: no steps, and errors wait for the first save.
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+    await chooseItem(user, 1, "Cable · CAB")
+    await user.type(screen.getByLabelText("Quantity change row 1"), "-1")
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
+    expect(
+      await screen.findByText("Choose an open accounting period before saving.")
+    ).toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.every(([, init]) => init?.method !== "POST")
+    ).toBe(true)
   })
 
   it("posts a reasoned adjustment with period, location, and lines", async () => {
@@ -146,25 +241,23 @@ describe("AdjustmentsWorkspace", () => {
           input.endsWith("/api/inventory/adjustments") &&
           (init?.method ?? "GET") === "GET"
         ) {
-          return json([])
+          return json(
+            posts.length === 0
+              ? []
+              : [
+                  {
+                    id: "adj-1",
+                    reason_code: "damage",
+                    note: "two broken units",
+                    location_id: "loc-main",
+                    document_id: "doc-1",
+                    line_count: 1,
+                    value_total: "-10.00",
+                  },
+                ]
+          )
         }
-        if (input.endsWith("/api/variants"))
-          return json([
-            {
-              id: "variant-q",
-              name: "Cable",
-              sku: "CAB",
-              is_active: true,
-              tracking_mode: "quantity",
-            },
-            {
-              id: "variant-r",
-              name: "Charger",
-              sku: "CHG",
-              is_active: true,
-              tracking_mode: "quantity",
-            },
-          ])
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
         if (input.endsWith("/api/periods/open")) {
           return json([
             { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
@@ -211,12 +304,11 @@ describe("AdjustmentsWorkspace", () => {
     expect(
       await screen.findByText("No stock corrections yet")
     ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Save correction" })).toBeNull()
+    await openNewCorrection(user)
     expect(
-      screen.queryByRole("button", { name: "Save stock correction" })
-    ).toBeNull()
-    await user.click(
-      screen.getByRole("button", { name: "New stock correction" })
-    )
+      screen.getByText(/Saving changes stock and accounts and can't be undone/)
+    ).toBeInTheDocument()
 
     // In-transit locations are never offered as adjustment locations.
     await user.click(screen.getByRole("combobox", { name: /Location/ }))
@@ -227,39 +319,15 @@ describe("AdjustmentsWorkspace", () => {
       ).toBeInTheDocument()
     })
     await user.keyboard("{Escape}")
-    await user.click(
-      screen.getByRole("combobox", { name: "Accounting period" })
-    )
-    await user.click(await screen.findByRole("option", { name: /2026-09/ }))
+    await choosePeriod(user)
     await user.click(screen.getByRole("combobox", { name: "Reason" }))
     await user.click(await screen.findByRole("option", { name: "Damage" }))
-    await user.click(screen.getByRole("button", { name: "More details" }))
-    await user.type(
-      screen.getByLabelText("Note (optional)"),
-      "two broken units"
-    )
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(
-      (await screen.findAllByRole("combobox", { name: "Item" }))[0]
-    )
-    await user.click(await screen.findByRole("option", { name: "Cable · CAB" }))
+    await user.type(screen.getByLabelText("Note"), "two broken units")
+    await chooseItem(user, 1, "Cable · CAB")
     await user.type(screen.getByLabelText("Quantity change row 1"), "-2")
-    await user.click(
-      screen.getByRole("button", { name: "Review stock correction" })
-    )
+    expect(screen.getByText(/^1 item ·/)).toBeInTheDocument()
     expect(posts).toHaveLength(0)
-    expect(screen.getByText("Saving is permanent")).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        /Availability and the open accounting period are checked/
-      )
-    ).toBeVisible()
-    expect(
-      screen.queryByText(/server checks availability/)
-    ).not.toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Save stock correction" })
-    )
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
 
     await waitFor(() => expect(posts).toHaveLength(1))
     const body = JSON.parse(posts[0].body)
@@ -274,6 +342,11 @@ describe("AdjustmentsWorkspace", () => {
       quantity_change: "-2",
     })
     expect(typeof body.idempotency_key).toBe("string")
+    // The saved correction opens in its sheet, linked to its document.
+    const sheet = await screen.findByRole("dialog", { name: "Damage" })
+    expect(
+      within(sheet).getByRole("link", { name: "Open saved document" })
+    ).toHaveAttribute("href", "/documents/doc-1")
   })
 
   it("rejects a partially completed row without sending any request", async () => {
@@ -287,23 +360,7 @@ describe("AdjustmentsWorkspace", () => {
         ) {
           return json([])
         }
-        if (input.endsWith("/api/variants"))
-          return json([
-            {
-              id: "variant-q",
-              name: "Cable",
-              sku: "CAB",
-              is_active: true,
-              tracking_mode: "quantity",
-            },
-            {
-              id: "variant-r",
-              name: "Charger",
-              sku: "CHG",
-              is_active: true,
-              tracking_mode: "quantity",
-            },
-          ])
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
         if (input.endsWith("/api/periods/open")) {
           return json([
             { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
@@ -329,32 +386,24 @@ describe("AdjustmentsWorkspace", () => {
     expect(
       await screen.findByText("No stock corrections yet")
     ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Save stock correction" })
-    ).toBeNull()
-    await user.click(
-      screen.getByRole("button", { name: "New stock correction" })
-    )
-    await user.click(
-      screen.getByRole("combobox", { name: "Accounting period" })
-    )
-    await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(
-      (await screen.findAllByRole("combobox", { name: "Item" }))[0]
-    )
-    await user.click(await screen.findByRole("option", { name: "Cable · CAB" }))
+    await openNewCorrection(user)
+    await choosePeriod(user)
+    await chooseItem(user, 1, "Cable · CAB")
     await user.type(screen.getByLabelText("Quantity change row 1"), "-2")
     await user.click(screen.getByRole("button", { name: "Add another line" }))
-    // Second row names a variant but no quantity: review stays unavailable
-    // so a partial draft can never reach posting.
-    await user.click(screen.getAllByRole("combobox", { name: "Item" })[1])
+    // Second row names a variant but no quantity: saving stops with a
+    // plain reason so a partial draft can never reach the server.
+    await chooseItem(user, 2, "Charger · CHG")
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
+    expect(await screen.findByText(/Row 2 is incomplete/)).toBeInTheDocument()
+    // Other marks the note required; saving without one stops too.
+    await user.click(screen.getByRole("combobox", { name: "Reason" }))
     await user.click(
-      await screen.findByRole("option", { name: "Charger · CHG" })
+      await screen.findByRole("option", { name: "Other (note required)" })
     )
-    expect(
-      screen.getByRole("button", { name: "Review stock correction" })
-    ).toBeDisabled()
+    expect(screen.getByLabelText("Note (required)")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
+    expect(await screen.findByText("Add a note for Other.")).toBeInTheDocument()
     expect(posts).toHaveLength(0)
   })
 
@@ -369,23 +418,7 @@ describe("AdjustmentsWorkspace", () => {
         ) {
           return json([])
         }
-        if (input.endsWith("/api/variants"))
-          return json([
-            {
-              id: "variant-q",
-              name: "Cable",
-              sku: "CAB",
-              is_active: true,
-              tracking_mode: "quantity",
-            },
-            {
-              id: "variant-r",
-              name: "Charger",
-              sku: "CHG",
-              is_active: true,
-              tracking_mode: "quantity",
-            },
-          ])
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
         if (input.endsWith("/api/periods/open")) {
           return json([
             { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
@@ -438,35 +471,17 @@ describe("AdjustmentsWorkspace", () => {
     expect(
       await screen.findByText("No stock corrections yet")
     ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Save stock correction" })
-    ).toBeNull()
-    await user.click(
-      screen.getByRole("button", { name: "New stock correction" })
-    )
-    await user.click(
-      screen.getByRole("combobox", { name: "Accounting period" })
-    )
-    await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(
-      (await screen.findAllByRole("combobox", { name: "Item" }))[0]
-    )
-    await user.click(await screen.findByRole("option", { name: "Cable · CAB" }))
+    await openNewCorrection(user)
+    await choosePeriod(user)
+    await chooseItem(user, 1, "Cable · CAB")
     await user.type(screen.getByLabelText("Quantity change row 1"), "-4")
-    await user.click(screen.getByText("More stock details"))
     await user.click(screen.getByRole("button", { name: "Add batch" }))
     await user.selectOptions(
       await screen.findByLabelText("Shortage row 1 batch 1"),
       "lot-b"
     )
     await user.type(screen.getByLabelText("Shortage row 1 quantity 1"), "4")
-    await user.click(
-      screen.getByRole("button", { name: "Review stock correction" })
-    )
-    await user.click(
-      screen.getByRole("button", { name: "Save stock correction" })
-    )
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
     await waitFor(() => expect(posts).toHaveLength(1))
     const body = JSON.parse(posts[0].body)
     expect(body.lines[0]).toMatchObject({
@@ -476,7 +491,8 @@ describe("AdjustmentsWorkspace", () => {
     })
   })
 
-  it("reviews supplier and device names instead of raw ids", async () => {
+  it("sends the device and the extra stock's cost and batch with their lines", async () => {
+    const posts: { body: string }[] = []
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
@@ -488,13 +504,7 @@ describe("AdjustmentsWorkspace", () => {
         }
         if (input.endsWith("/api/variants"))
           return json([
-            {
-              id: "variant-q",
-              name: "Cable",
-              sku: "CAB",
-              is_active: true,
-              tracking_mode: "quantity",
-            },
+            VARIANTS[0],
             {
               id: "variant-s",
               name: "Phone",
@@ -513,18 +523,23 @@ describe("AdjustmentsWorkspace", () => {
             { id: "loc-main", code: "MAIN", name: "Current location" },
           ])
         }
-        if (input.endsWith("/api/parties")) {
-          return json([{ id: "sup-1", display_name: "Gulf Supplier" }])
-        }
-        if (input.endsWith("/api/devices")) {
-          return json([
+        if (
+          input.endsWith("/api/inventory/adjustments") &&
+          init?.method === "POST"
+        ) {
+          posts.push({ body: (init?.body as string) ?? "" })
+          return json(
             {
-              id: "dev-9",
-              identifiers: [
-                { identifier_type: "imei", value: "490154203237518" },
-              ],
+              id: "adj-1",
+              location_id: "loc-main",
+              reason_code: "count_correction",
+              note: "",
+              document_id: "doc-1",
+              journal_id: "j-1",
+              lines: [],
             },
-          ])
+            201
+          )
         }
         return json({ error: { code: "not_found", message: input } }, 404)
       })
@@ -534,181 +549,136 @@ describe("AdjustmentsWorkspace", () => {
     expect(
       await screen.findByText("No stock corrections yet")
     ).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "New stock correction" })
-    )
-    await user.click(
-      screen.getByRole("combobox", { name: "Accounting period" })
-    )
-    await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(
-      (await screen.findAllByRole("combobox", { name: "Item" }))[0]
-    )
-    await user.click(
-      await screen.findByRole("option", { name: "Phone · PHONE" })
-    )
+    await openNewCorrection(user)
+    await choosePeriod(user)
+    await chooseItem(user, 1, "Phone · PHONE")
     await user.type(screen.getByLabelText("Quantity change row 1"), "-1")
     await user.type(screen.getByLabelText("Device row 1"), "dev-9")
     await user.click(screen.getByRole("button", { name: "Add another line" }))
-    await user.click(screen.getAllByRole("combobox", { name: "Item" })[1])
-    await user.click(await screen.findByRole("option", { name: "Cable · CAB" }))
+    await chooseItem(user, 2, "Cable · CAB")
     await user.type(screen.getByLabelText("Quantity change row 2"), "2")
+    await user.type(screen.getByLabelText("Unit cost row 2"), "5")
+    await user.type(screen.getByLabelText("Supplier batch row 2"), "B-9")
     await user.type(screen.getByLabelText("Batch supplier row 2"), "sup-1")
-    await user.click(
-      screen.getByRole("button", { name: "Review stock correction" })
-    )
-    expect(
-      await screen.findByText(/Device: 490154203237518/)
-    ).toBeInTheDocument()
-    expect(
-      await screen.findByText(/Supplier: Gulf Supplier/)
-    ).toBeInTheDocument()
-    expect(screen.queryByText(/dev-9/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/sup-1/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    const body = JSON.parse(posts[0].body)
+    expect(body.lines).toEqual([
+      { variant_id: "variant-s", device_id: "dev-9", quantity_change: "-1" },
+      {
+        variant_id: "variant-q",
+        quantity_change: "2",
+        unit_cost: "5",
+        supplier_lot_code: "B-9",
+        supplier_id: "sup-1",
+      },
+    ])
   })
 
-  it.each([1280, 390])(
-    "retry after a lost response stays retained at %s px",
-    async (width) => {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: width,
+  it("retry after a lost response stays retained on a phone", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    })
+    const attempts: string[] = []
+    let failNext = true
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (
+          input.endsWith("/api/inventory/adjustments") &&
+          (init?.method ?? "GET") === "GET"
+        ) {
+          return json([])
+        }
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
+        if (input.endsWith("/api/periods/open")) {
+          return json([
+            { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
+          ])
+        }
+        if (input.endsWith("/api/inventory/locations")) {
+          return json([
+            { id: "loc-main", code: "MAIN", name: "Current location" },
+          ])
+        }
+        if (
+          input.endsWith("/api/inventory/adjustments") &&
+          init?.method === "POST"
+        ) {
+          attempts.push((init?.body as string) ?? "")
+          // The first attempt commits server-side but its response never
+          // arrives; the retry must replay under the same key, not save
+          // a second correction and GL document.
+          if (failNext) {
+            failNext = false
+            throw new Error("response lost")
+          }
+          return json(
+            {
+              id: "adj-1",
+              location_id: "loc-main",
+              reason_code: "damage",
+              note: "",
+              document_id: "doc-1",
+              journal_id: "j-1",
+              lines: [],
+            },
+            201
+          )
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
       })
-      const attempts: string[] = []
-      let failNext = true
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: string, init?: RequestInit) => {
-          if (
-            input.endsWith("/api/inventory/adjustments") &&
-            (init?.method ?? "GET") === "GET"
-          ) {
-            return json([])
-          }
-          if (input.endsWith("/api/variants"))
-            return json([
-              {
-                id: "variant-q",
-                name: "Cable",
-                sku: "CAB",
-                is_active: true,
-                tracking_mode: "quantity",
-              },
-              {
-                id: "variant-r",
-                name: "Charger",
-                sku: "CHG",
-                is_active: true,
-                tracking_mode: "quantity",
-              },
-            ])
-          if (input.endsWith("/api/periods/open")) {
-            return json([
-              { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
-            ])
-          }
-          if (input.endsWith("/api/inventory/locations")) {
-            return json([
-              { id: "loc-main", code: "MAIN", name: "Current location" },
-            ])
-          }
-          if (
-            input.endsWith("/api/inventory/adjustments") &&
-            init?.method === "POST"
-          ) {
-            attempts.push((init?.body as string) ?? "")
-            // The first attempt commits server-side but its response never
-            // arrives; the retry must replay under the same key, not post
-            // a second adjustment and GL document.
-            if (failNext) {
-              failNext = false
-              throw new Error("response lost")
-            }
-            return json(
-              {
-                id: "adj-1",
-                location_id: "loc-main",
-                reason_code: "damage",
-                note: "",
-                document_id: "doc-1",
-                journal_id: "j-1",
-                lines: [],
-              },
-              201
-            )
-          }
-          return json({ error: { code: "not_found", message: input } }, 404)
-        })
-      )
-      const user = userEvent.setup()
-      const { router, queryClient } = renderWorkspace()
+    )
+    const user = userEvent.setup()
+    const { router, queryClient } = renderWorkspace()
+    expect(
+      await screen.findByText("No stock corrections yet")
+    ).toBeInTheDocument()
+    await openNewCorrection(user)
+    await choosePeriod(user)
+    await chooseItem(user, 1, "Cable · CAB")
+    await user.type(screen.getByLabelText("Quantity change row 1"), "-2")
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
+    expect(
+      await screen.findByText("Stock correction failed")
+    ).toBeInTheDocument()
+    // The outcome is unconfirmed: the save may have committed, so the
+    // sheet holds open and every field locks while the identical retry
+    // stays available.
+    expect(screen.getByLabelText("Quantity change row 1")).toBeDisabled()
+    expect(screen.getByRole("combobox", { name: "Reason" })).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Add another line" })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Save correction" })
+    ).toBeEnabled()
+    queryClient.setQueryData(keys.variants, [
+      { id: "variant-q", tracking_mode: "serialized" },
+    ])
+    expect(hasRetainedPosting()).toBe(true)
+    void router.navigate({ to: "/reports" })
+    expect(router.state.location.pathname).toBe("/adjustments")
+    expect(blockRetainedPosting()).toBe(true)
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
+    await user.keyboard("{Escape}")
+    expect(
+      screen.getByRole("button", { name: "Save correction" })
+    ).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
+    await waitFor(() => expect(attempts).toHaveLength(2))
+    // Byte-identical body and key: the retry replays, never double-saves.
+    expect(attempts[1]).toBe(attempts[0])
+    await waitFor(() => expect(hasRetainedPosting()).toBe(false))
+    await waitFor(() =>
       expect(
-        await screen.findByText("No stock corrections yet")
-      ).toBeInTheDocument()
-      expect(
-        screen.queryByRole("button", { name: "Save stock correction" })
-      ).toBeNull()
-      await user.click(
-        screen.getByRole("button", { name: "New stock correction" })
-      )
-      await user.click(
-        screen.getByRole("combobox", { name: "Accounting period" })
-      )
-      await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-      await user.click(screen.getByRole("button", { name: "Continue" }))
-      await user.click(
-        (await screen.findAllByRole("combobox", { name: "Item" }))[0]
-      )
-      await user.click(
-        await screen.findByRole("option", { name: "Cable · CAB" })
-      )
-      await user.type(screen.getByLabelText("Quantity change row 1"), "-2")
-      await user.click(
-        screen.getByRole("button", { name: "Review stock correction" })
-      )
-      await user.click(
-        screen.getByRole("button", { name: "Save stock correction" })
-      )
-      expect(
-        await screen.findByText("Stock correction failed")
-      ).toBeInTheDocument()
-      // The outcome is unconfirmed: the post may have committed, so header
-      // Back, step changes and editing lock while the identical retry stays
-      // available.
-      expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-      expect(
-        screen.getByRole("button", { name: "Back to edit" })
-      ).toBeDisabled()
-      expect(
-        screen.getByRole("button", { name: "Save stock correction" })
-      ).toBeEnabled()
-      queryClient.setQueryData(keys.variants, [
-        { id: "variant-q", tracking_mode: "serialized" },
-      ])
-      expect(hasRetainedPosting()).toBe(true)
-      void router.navigate({ to: "/reports" })
-      expect(router.state.location.pathname).toBe("/adjustments")
-      expect(blockRetainedPosting()).toBe(true)
-      expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
-      await user.keyboard("{Escape}")
-      expect(
-        screen.getByRole("button", { name: "Save stock correction" })
-      ).toBeVisible()
-      await user.click(
-        screen.getByRole("button", { name: "Save stock correction" })
-      )
-      await waitFor(() => expect(attempts).toHaveLength(2))
-      // Byte-identical body and key: the retry replays, never double-posts.
-      expect(attempts[1]).toBe(attempts[0])
-      await waitFor(() => expect(hasRetainedPosting()).toBe(false))
-      await waitFor(() =>
-        expect(screen.getByText("Stock correction saved")).toHaveFocus()
-      )
-    }
-  )
+        screen.queryByRole("dialog", { name: "New stock correction" })
+      ).not.toBeInTheDocument()
+    )
+  })
 
-  it("clears the key only through Back to edit after a definite rejection", async () => {
+  it("saves under a new key after a definite rejection", async () => {
     const attempts: string[] = []
     let attempt = 0
     vi.stubGlobal(
@@ -720,16 +690,7 @@ describe("AdjustmentsWorkspace", () => {
         ) {
           return json([])
         }
-        if (input.endsWith("/api/variants"))
-          return json([
-            {
-              id: "variant-q",
-              name: "Cable",
-              sku: "CAB",
-              is_active: true,
-              tracking_mode: "quantity",
-            },
-          ])
+        if (input.endsWith("/api/variants")) return json([VARIANTS[0]])
         if (input.endsWith("/api/periods/open")) {
           return json([
             { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
@@ -775,202 +736,22 @@ describe("AdjustmentsWorkspace", () => {
     expect(
       await screen.findByText("No stock corrections yet")
     ).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "New stock correction" })
-    )
-    await user.click(
-      screen.getByRole("combobox", { name: "Accounting period" })
-    )
-    await user.click(await screen.findByRole("option", { name: /2026-09/ }))
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(await screen.findByRole("combobox", { name: "Item" }))
-    await user.click(await screen.findByRole("option", { name: "Cable · CAB" }))
+    await openNewCorrection(user)
+    await choosePeriod(user)
+    await chooseItem(user, 1, "Cable · CAB")
     await user.type(screen.getByLabelText("Quantity change row 1"), "-2")
-    await user.click(
-      screen.getByRole("button", { name: "Review stock correction" })
-    )
-    await user.click(
-      screen.getByRole("button", { name: "Save stock correction" })
-    )
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
     expect(
       await screen.findByText("Stock correction failed")
     ).toBeInTheDocument()
-    // A definite rejection leaves navigation unlocked and Back to edit
-    // available; it is the only path that rotates the key.
-    expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
-    expect(screen.getByRole("button", { name: "Back to edit" })).toBeEnabled()
-    await user.click(screen.getByRole("button", { name: "Back to edit" }))
-    await user.click(
-      screen.getByRole("button", { name: "Review stock correction" })
-    )
-    await user.click(
-      screen.getByRole("button", { name: "Save stock correction" })
-    )
+    // A definite rejection leaves the sheet open and editable.
+    expect(screen.getByLabelText("Quantity change row 1")).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
     await waitFor(() => expect(attempts).toHaveLength(2))
     const first = JSON.parse(attempts[0])
     const second = JSON.parse(attempts[1])
     expect(second.idempotency_key).not.toBe(first.idempotency_key)
     expect(second.lines).toEqual(first.lines)
-  })
-})
-
-describe("adjustment review safeguards", () => {
-  function mockReviewData() {
-    const requests = vi.fn(async (input: string, init?: RequestInit) => {
-      if (init?.method === "POST") throw new Error("Review must not post")
-      if (input.endsWith("/api/periods/open"))
-        return json([
-          { id: "period-1", name: "September", starts_on: "2026-09-01" },
-        ])
-      if (input.endsWith("/api/variants"))
-        return json([
-          {
-            id: "variant-q",
-            name: "Cable",
-            sku: "CAB",
-            is_active: true,
-            tracking_mode: "quantity",
-          },
-        ])
-      if (input.endsWith("/api/inventory/locations"))
-        return json([{ id: "loc-main", code: "MAIN", name: "Main shop" }])
-      return json([
-        {
-          id: "adj-1",
-          reason_code: "damage",
-          note: "Broken",
-          location_id: "loc-main",
-          document_id: "doc-1",
-          line_count: 1,
-          value_total: "-5.00",
-        },
-      ])
-    })
-    vi.stubGlobal("fetch", requests)
-    return requests
-  }
-
-  it("links real register documents and keeps review nonposting while editing", async () => {
-    const requests = mockReviewData()
-    const user = userEvent.setup()
-    renderWorkspace()
-    expect(
-      await screen.findByRole("link", { name: "View stock correction" })
-    ).toHaveAttribute("href", "/documents/doc-1")
-    expect(screen.getByText("Main shop")).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "New stock correction" })
-    )
-    await user.click(
-      screen.getByRole("combobox", { name: "Accounting period" })
-    )
-    await user.click(await screen.findByRole("option", { name: /September/ }))
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(await screen.findByRole("combobox", { name: "Item" }))
-    await user.click(await screen.findByRole("option", { name: "Cable · CAB" }))
-    await user.click(
-      screen.getByRole("button", { name: "Decrease quantity row 1" })
-    )
-    await user.click(
-      screen.getByRole("button", { name: "Review stock correction" })
-    )
-    expect(screen.getByText("Saving is permanent")).toBeInTheDocument()
-    expect(screen.getByText("-1.0000")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Back to edit" }))
-    expect(screen.getByLabelText("Quantity change row 1")).toHaveValue(
-      "-1.0000"
-    )
-    expect(
-      requests.mock.calls.every(([, init]) => init?.method !== "POST")
-    ).toBe(true)
-  })
-
-  it("blocks Other without a note and zero quantity before review", async () => {
-    mockReviewData()
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(
-      await screen.findByRole("button", { name: "New stock correction" })
-    )
-    await user.click(
-      screen.getByRole("combobox", { name: "Accounting period" })
-    )
-    await user.click(await screen.findByRole("option", { name: /September/ }))
-    await user.click(screen.getByRole("combobox", { name: "Reason" }))
-    await user.click(
-      await screen.findByRole("option", { name: "Other (note required)" })
-    )
-    // The Other reason reveals the note without opening More details, and
-    // the first step stays blocked until the note holds a value.
-    expect(screen.getByLabelText("Note (required)")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
-    await user.type(
-      screen.getByLabelText("Note (required)"),
-      "Counted stock was wrong"
-    )
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(await screen.findByRole("combobox", { name: "Item" }))
-    await user.click(await screen.findByRole("option", { name: "Cable · CAB" }))
-    await user.type(screen.getByLabelText("Quantity change row 1"), "0")
-    // A zero quantity keeps Lines invalid: review is unreachable, so the
-    // draft can never reach posting.
-    expect(
-      screen.getByRole("button", { name: "Review stock correction" })
-    ).toBeDisabled()
-    expect(
-      screen.queryByRole("button", { name: "Save stock correction" })
-    ).toBeNull()
-  })
-
-  it("preselects the single open period, names the location and hints only what is missing", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/inventory/adjustments")) return json([])
-        if (input.endsWith("/api/periods/open")) {
-          return json([
-            {
-              id: "period-now",
-              name: "This year",
-              starts_on: "2000-01-01",
-              ends_on: "2999-12-31",
-              status: "open",
-            },
-          ])
-        }
-        if (input.endsWith("/api/inventory/locations")) {
-          return json([
-            {
-              id: "loc_current_shop",
-              code: "MAIN",
-              name: "Current shop",
-              is_current: true,
-            },
-          ])
-        }
-        return json([])
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(
-      await screen.findByRole("button", { name: "New stock correction" })
-    )
-    await waitFor(() =>
-      expect(
-        screen.getByRole("combobox", { name: "Accounting period" })
-      ).toHaveTextContent("This year")
-    )
-    expect(
-      screen.getByRole("combobox", { name: /Location/ })
-    ).toHaveTextContent("Main shop")
-    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
-    await user.click(screen.getByRole("combobox", { name: "Reason" }))
-    await user.click(await screen.findByRole("option", { name: /Other/ }))
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
-    expect(
-      screen.getByText("Add a note for the Other reason.")
-    ).toBeInTheDocument()
-    expect(screen.queryByText(/Choose an accounting period/)).toBeNull()
   })
 })

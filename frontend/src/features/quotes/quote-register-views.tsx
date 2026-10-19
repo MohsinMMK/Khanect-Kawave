@@ -1,5 +1,4 @@
 import type { CSSProperties, ReactNode } from "react"
-import { QuoteStatusBadge } from "@/components/document-status-badges"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
@@ -17,6 +16,7 @@ import type {
   SalesWorkTotals,
 } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { QuoteStatusDot } from "@/features/sales-documents/document-status-dots"
 import { kindLabel } from "./quote-lines"
 import {
   QUOTE_PAGE_SIZE,
@@ -74,7 +74,7 @@ export function QuoteCard({
     >
       <span className="flex w-full items-start justify-between gap-2">
         <bdi className="font-medium break-all">{row.work_number}</bdi>
-        <QuoteStatusBadge
+        <QuoteStatusDot
           status={row.status}
           revisionState={row.quote_state}
           expired={expired}
@@ -607,7 +607,7 @@ function QuoteShortList({
                     <span className="flex min-w-0 flex-col gap-1">
                       <span className="flex min-w-0 items-center gap-2">
                         <bdi className="font-medium">{row.work_number}</bdi>
-                        <QuoteStatusBadge
+                        <QuoteStatusDot
                           status={row.status}
                           revisionState={row.quote_state}
                           expired={expired}

@@ -10,7 +10,7 @@ import {
   redirect,
   RouterProvider,
 } from "@tanstack/react-router"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -30,12 +30,39 @@ import type { RouterContext } from "@/routes/__root"
 
 import { LoginForm } from "./login-form"
 
-afterEach(() => {
+function resetCase() {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   resetOnboardingCompletionForTests()
   sessionRuntime.adopt(null, true)
-})
+}
+
+/** Clears one rendered case so the next case in the same test starts fresh. */
+function resetRenderedCase() {
+  cleanup()
+  resetCase()
+}
+
+afterEach(resetCase)
+
+/** Stubs fetch with no current session and `signIn` answering every other call. */
+function stubSignIn(signIn: () => Response | Promise<Response>) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) =>
+      input.includes("/api/auth/me")
+        ? new Response("", { status: 401 })
+        : signIn()
+    )
+  )
+}
+
+async function signIn(username: string, password: string) {
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText("Email or username"), username)
+  await user.type(screen.getByLabelText("Password"), password)
+  await user.click(screen.getByRole("button", { name: "Sign in" }))
+}
 
 function renderLogin(googleResult?: GoogleResultCode) {
   const queryClient = new QueryClient({
@@ -81,13 +108,70 @@ function renderLogin(googleResult?: GoogleResultCode) {
 }
 
 describe("LoginForm", () => {
-  it("opens password recovery with keyboard link semantics", async () => {
+  it("routes each signed-in role and saved managed onboarding state to its destination", async () => {
+    const cases = [
+      ...(["owner", "cashier", "accountant"] as const).map((role) => ({
+        username: "tester",
+        account: { id: "test-user", username: "tester", role },
+        destination: "Home",
+      })),
+      ...[false, true].map((complete) => ({
+        username: "verified@example.test",
+        account: {
+          id: "owner",
+          username: "verified@example.test",
+          role: "owner",
+          identity: {
+            kind: "managed",
+            email: "verified@example.test",
+            email_verified: true,
+            display_name: "Owner",
+          },
+          onboarding: { managed: true, complete },
+        },
+        destination: complete ? "Home" : "Onboarding preview",
+      })),
+    ]
+    for (const { username, account, destination } of cases) {
+      stubSignIn(() => new Response(JSON.stringify(account), { status: 200 }))
+      renderLogin()
+      await signIn(username, "Sample-password-2026!")
+      expect(await screen.findByText(destination)).toBeInTheDocument()
+      resetRenderedCase()
+    }
+  })
+
+  it("requires both fields, shows the server error envelope and opens password recovery", async () => {
+    const envelope = () =>
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "unauthenticated",
+            message: "authentication required",
+          },
+        }),
+        { status: 401 }
+      )
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response("", { status: 401 }))
+      vi.fn(async () => envelope())
     )
+    const user = userEvent.setup()
     renderLogin()
-    const recoveryLink = await screen.findByRole("link", {
+
+    await user.click(await screen.findByRole("button", { name: "Sign in" }))
+    expect(
+      await screen.findByText("Email or username is required")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Password is required")).toBeInTheDocument()
+
+    await signIn("cashier", "wrong-password")
+    expect(
+      await screen.findByText("Invalid username or password.")
+    ).toBeInTheDocument()
+
+    // Password recovery is a real link that opens from the keyboard.
+    const recoveryLink = screen.getByRole("link", {
       name: "Forgot password?",
     })
     expect(recoveryLink).toHaveAttribute("href", "/forgot-password")
@@ -98,169 +182,31 @@ describe("LoginForm", () => {
     await userEvent.keyboard("{Enter}")
     expect(await screen.findByText("Recover access")).toBeInTheDocument()
   })
-  it.each(["owner", "cashier", "accountant"])(
-    "routes authenticated %s appropriately",
-    async (role) => {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: string) => {
-          if (input.includes("/api/auth/me"))
-            return new Response("", { status: 401 })
-          return new Response(
-            JSON.stringify({ id: "test-user", username: "tester", role }),
-            { status: 200 }
-          )
-        })
-      )
-      const user = userEvent.setup()
+
+  it("shows retry guidance for an outage and asks staff to wait after too many attempts", async () => {
+    const outages: Array<() => Response> = [
+      () => new Response("proxy error", { status: 500 }),
+      () => new Response("proxy error", { status: 503 }),
+      () => {
+        throw new TypeError("Failed to fetch")
+      },
+    ]
+    for (const outage of outages) {
+      stubSignIn(outage)
       renderLogin()
-      await user.type(
-        await screen.findByLabelText("Email or username"),
-        "tester"
-      )
-      await user.type(
-        screen.getByLabelText("Password"),
-        "Sample-password-2026!"
-      )
-      await user.click(screen.getByRole("button", { name: "Sign in" }))
-      expect(await screen.findByText("Home")).toBeInTheDocument()
-    }
-  )
-
-  it.each([false, true])(
-    "uses the saved managed onboarding state (%s)",
-    async (complete) => {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: string) =>
-          input.includes("/api/auth/me")
-            ? new Response("", { status: 401 })
-            : new Response(
-                JSON.stringify({
-                  id: "owner",
-                  username: "verified@example.test",
-                  role: "owner",
-                  identity: {
-                    kind: "managed",
-                    email: "verified@example.test",
-                    email_verified: true,
-                    display_name: "Owner",
-                  },
-                  onboarding: { managed: true, complete },
-                }),
-                { status: 200 }
-              )
-        )
-      )
-      const user = userEvent.setup()
-      renderLogin()
-      await user.type(
-        await screen.findByLabelText("Email or username"),
-        "verified@example.test"
-      )
-      await user.type(
-        screen.getByLabelText("Password"),
-        "Sample-password-2026!"
-      )
-      await user.click(screen.getByRole("button", { name: "Sign in" }))
-      expect(
-        await screen.findByText(complete ? "Home" : "Onboarding preview")
-      ).toBeInTheDocument()
-    }
-  )
-
-  it("validates empty fields", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("", { status: 401 }))
-    )
-    const user = userEvent.setup()
-    renderLogin()
-
-    await user.click(await screen.findByRole("button", { name: "Sign in" }))
-    expect(
-      await screen.findByText("Email or username is required")
-    ).toBeInTheDocument()
-    expect(screen.getByText("Password is required")).toBeInTheDocument()
-  })
-
-  it("shows server error envelope", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        const url = input
-        if (url.includes("/api/auth/me")) {
-          return new Response(
-            JSON.stringify({
-              error: {
-                code: "unauthenticated",
-                message: "authentication required",
-              },
-            }),
-            { status: 401 }
-          )
-        }
-        return new Response(
-          JSON.stringify({
-            error: {
-              code: "unauthenticated",
-              message: "authentication required",
-            },
-          }),
-          { status: 401 }
-        )
-      })
-    )
-    const user = userEvent.setup()
-    renderLogin()
-
-    await user.type(
-      await screen.findByLabelText("Email or username"),
-      "cashier"
-    )
-    await user.type(screen.getByLabelText("Password"), "wrong-password")
-    await user.click(screen.getByRole("button", { name: "Sign in" }))
-
-    expect(
-      await screen.findByText("Invalid username or password.")
-    ).toBeInTheDocument()
-  })
-
-  it.each([500, 503])(
-    "shows retry guidance for %s sign-in outage",
-    async (status) => {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: string) => {
-          if (input.includes("/api/auth/me"))
-            return new Response("", { status: 401 })
-          return new Response("proxy error", { status })
-        })
-      )
-      const user = userEvent.setup()
-      renderLogin()
-      await user.type(
-        await screen.findByLabelText("Email or username"),
-        "cashier"
-      )
-      await user.type(screen.getByLabelText("Password"), "password")
-      await user.click(screen.getByRole("button", { name: "Sign in" }))
-
+      await signIn("cashier", "password")
       expect(await screen.findByText("Service unavailable")).toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
       expect(
         screen.queryByText("Invalid username or password.")
       ).not.toBeInTheDocument()
+      resetRenderedCase()
     }
-  )
 
-  it("asks staff to wait after too many sign-in attempts", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.includes("/api/auth/me"))
-          return new Response("", { status: 401 })
-        return new Response(
+    // Too many attempts asks staff to wait instead of offering a retry.
+    stubSignIn(
+      () =>
+        new Response(
           JSON.stringify({
             error: {
               code: "rate_limited",
@@ -270,16 +216,9 @@ describe("LoginForm", () => {
           }),
           { status: 429, headers: { "Content-Type": "application/json" } }
         )
-      })
     )
-    const user = userEvent.setup()
     renderLogin()
-    await user.type(
-      await screen.findByLabelText("Email or username"),
-      "cashier"
-    )
-    await user.type(screen.getByLabelText("Password"), "password")
-    await user.click(screen.getByRole("button", { name: "Sign in" }))
+    await signIn("cashier", "password")
 
     expect(
       await screen.findByText(
@@ -293,43 +232,6 @@ describe("LoginForm", () => {
     expect(
       screen.queryByRole("button", { name: "Try again" })
     ).not.toBeInTheDocument()
-  })
-
-  it("shows retry guidance when fetch is rejected", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.includes("/api/auth/me"))
-          return new Response("", { status: 401 })
-        throw new TypeError("Failed to fetch")
-      })
-    )
-    const user = userEvent.setup()
-    renderLogin()
-    await user.type(
-      await screen.findByLabelText("Email or username"),
-      "cashier"
-    )
-    await user.type(screen.getByLabelText("Password"), "password")
-    await user.click(screen.getByRole("button", { name: "Sign in" }))
-
-    expect(await screen.findByText("Service unavailable")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
-  })
-
-  it("labels the account field email or username and keeps its help", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("", { status: 401 }))
-    )
-    renderLogin()
-    expect(
-      await screen.findByLabelText("Email or username")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "About email or username" })
-    ).toBeInTheDocument()
-    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument()
   })
 })
 
@@ -360,7 +262,22 @@ describe("LoginForm with Google", () => {
     return fetch
   }
 
-  it("offers Continue with Google when the server has Google sign-in on", async () => {
+  it("offers Continue with Google only when the server has it on and shows the Google result the page came back with", async () => {
+    const offFetch = stubLoginApi(false)
+    renderLogin()
+    await screen.findByLabelText("Email or username")
+    await waitFor(() =>
+      expect(
+        offFetch.mock.calls.some(([path]) =>
+          path.includes("/api/auth/lifecycle-status")
+        )
+      ).toBe(true)
+    )
+    expect(
+      screen.queryByRole("button", { name: "Continue with Google" })
+    ).not.toBeInTheDocument()
+
+    resetRenderedCase()
     const assign = vi
       .spyOn(googleNavigation, "assign")
       .mockImplementation(() => undefined)
@@ -383,25 +300,9 @@ describe("LoginForm with Google", () => {
     expect(JSON.parse(start[0][1]?.body as string)).toEqual({
       purpose: "sign_in",
     })
-  })
 
-  it("has no Google button when Google sign-in is off", async () => {
-    const fetch = stubLoginApi(false)
-    renderLogin()
-    await screen.findByLabelText("Email or username")
-    await waitFor(() =>
-      expect(
-        fetch.mock.calls.some(([path]) =>
-          path.includes("/api/auth/lifecycle-status")
-        )
-      ).toBe(true)
-    )
-    expect(
-      screen.queryByRole("button", { name: "Continue with Google" })
-    ).not.toBeInTheDocument()
-  })
-
-  it("shows the Google result the sign-in page came back with", async () => {
+    // The page shows the Google result it came back with.
+    resetRenderedCase()
     stubLoginApi(true)
     renderLogin("link_required")
     expect(

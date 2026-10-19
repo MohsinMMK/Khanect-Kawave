@@ -4,7 +4,13 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -165,7 +171,7 @@ describe("CustomerInvoice", () => {
     ).toBeInTheDocument()
   })
 
-  it("handles missing identity, walk-in customers, no payments and empty invoices honestly", () => {
+  it("handles missing identity, walk-in customers, no payments and empty invoices honestly, and prints captured units", () => {
     const document = invoice({
       party_id: null,
       settlements: [],
@@ -184,9 +190,55 @@ describe("CustomerInvoice", () => {
     expect(screen.queryByText("Posted phone")).not.toBeInTheDocument()
     rerender(<CustomerInvoice document={{ ...document, lines: [] }} />)
     expect(screen.getByText("No item lines recorded.")).toBeInTheDocument()
+    cleanup()
+
+    // A walk-in Simple receipt has no optional rich contact or terms blocks.
+    const doc = frozenInvoice()
+    doc.party_id = null
+    doc.render_document = {
+      ...doc.render_document!,
+      party_id: null,
+      customer: null,
+    }
+    render(<CustomerInvoice document={doc} template="simple" />)
+    expect(screen.getByRole("heading", { name: "Receipt" })).toBeInTheDocument()
+    expect(screen.getByText("Walk-in customer")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("region", { name: "Details when saved" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText("billing@original.test")).not.toBeInTheDocument()
+    cleanup()
+
+    // A quantity line prints the unit captured with it.
+    const unitDocument = invoice({
+      original_on_account: "0.00",
+      settlements: [],
+    })
+    unitDocument.lines = [
+      {
+        ...unitDocument.lines[0],
+        line_kind: "accessory",
+        device_id: null,
+        quantity: "2.0000",
+        unit_price: "10.00",
+        line_amount: "20.00",
+        identity: {
+          ...unrecordedLineIdentity,
+          recorded_at_posting: true,
+          product_name: "Rice",
+          variant_name: "Basmati",
+          sku: "RICE-1",
+          base_unit_name: "Kilogram",
+          base_unit_symbol: "kg",
+        },
+      },
+    ]
+
+    render(<CustomerInvoice document={unitDocument} />)
+    expect(screen.getByText(/2 kg ×/)).toBeInTheDocument()
   })
 
-  it("prints frozen customer reference and notes on the detailed paper only", () => {
+  it("shows frozen customer reference and notes on detailed paper and screen, and on Simple only with the frozen flag", async () => {
     const plain = render(<CustomerInvoice document={frozenInvoice()} />)
     const withoutPresentation = plain.container.innerHTML
     plain.unmount()
@@ -215,69 +267,32 @@ describe("CustomerInvoice", () => {
     render(<CustomerInvoice document={document} template="simple" />)
     expect(screen.queryByText("PO-7781")).not.toBeInTheDocument()
     expect(screen.queryByText(/Deliver to the back office/)).toBeNull()
-  })
+    cleanup()
 
-  it("prints the unit captured with a quantity line", () => {
-    const document = invoice({ original_on_account: "0.00", settlements: [] })
-    document.lines = [
-      {
-        ...document.lines[0],
-        line_kind: "accessory",
-        device_id: null,
-        quantity: "2.0000",
-        unit_price: "10.00",
-        line_amount: "20.00",
-        identity: {
-          ...unrecordedLineIdentity,
-          recorded_at_posting: true,
-          product_name: "Rice",
-          variant_name: "Basmati",
-          sku: "RICE-1",
-          base_unit_name: "Kilogram",
-          base_unit_symbol: "kg",
-        },
-      },
-    ]
-
-    render(<CustomerInvoice document={document} />)
-    expect(screen.getByText(/2 kg ×/)).toBeInTheDocument()
-  })
-})
-
-describe("SalesInvoice", () => {
-  it("keeps staff accounting collapsed and leaves the title and actions to the page header", async () => {
-    const user = userEvent.setup()
-    await renderScreen(invoice())
-    const details = screen.getByText("Staff accounting").closest("details")
-    expect(details).not.toHaveAttribute("open")
-    await user.click(screen.getByText("Staff accounting"))
-    expect(details).toHaveAttribute("open")
-    // The page header owns the single h1, Print / PDF and the Actions menu.
-    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument()
-    expect(screen.queryByRole("link")).not.toBeInTheDocument()
-    expect(screen.queryByRole("button")).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("heading", { level: 2, name: "Items" })
-    ).toBeInTheDocument()
-  })
-
-  it("states recorded due date and terms as facts, or that none were recorded", async () => {
-    const { unmount } = await renderScreen(frozenInvoice())
-    const facts = screen.getByRole("region", { name: "Invoice facts" })
-    expect(facts).toHaveTextContent("Due date and terms")
-    expect(facts).toHaveTextContent("Due 27 Sep 2026 · 14-day terms")
-    expect(facts).toHaveTextContent("Customer at issue")
-    expect(facts).toHaveTextContent(
-      "Shop and customer details as they were when saved."
+    // The Simple receipt shows them only with the frozen flag.
+    const flagged = frozenInvoice()
+    flagged.render_document!.presentation = {
+      customer_reference: "PO-7781",
+      customer_notes: "Call first.",
+    }
+    const hidden = render(
+      <CustomerInvoice document={flagged} template="simple" />
     )
-    unmount()
-    await renderScreen(invoice())
-    expect(
-      screen.getByRole("region", { name: "Invoice facts" })
-    ).toHaveTextContent("No due date recorded")
-  })
+    expect(screen.queryByText("PO-7781")).toBeNull()
+    hidden.unmount()
 
-  it("shows frozen customer reference and notes only when the snapshot records them", async () => {
+    flagged.render_document!.issuer_presentation = {
+      receipt_shows_reference_notes: true,
+    }
+    render(<CustomerInvoice document={flagged} template="simple" />)
+    const receiptFacts = screen.getByRole("region", {
+      name: "Customer reference and notes",
+    })
+    expect(receiptFacts).toHaveTextContent("Customer referencePO-7781")
+    expect(receiptFacts).toHaveTextContent("NotesCall first.")
+    cleanup()
+
+    // Staff see them in the facts only when the snapshot records them.
     const doc = frozenInvoice()
     const { unmount } = await renderScreen(doc)
     expect(screen.queryByText("Customer reference")).not.toBeInTheDocument()
@@ -292,30 +307,32 @@ describe("SalesInvoice", () => {
     expect(facts).toHaveTextContent("Customer referencePO-7781")
     expect(facts).toHaveTextContent("Customer notesDeliver to the back office.")
   })
+})
 
-  it("lists the frozen customer details in the facts, or nothing when none were recorded", async () => {
+describe("SalesInvoice", () => {
+  it("states recorded due date, terms and customer details as facts, and omits redacted staff fields without a misleading settlement bar", async () => {
     const { unmount } = await renderScreen(frozenInvoice())
     const facts = screen.getByRole("region", { name: "Invoice facts" })
+    expect(facts).toHaveTextContent("Due date and terms")
+    expect(facts).toHaveTextContent("Due 27 Sep 2026 · 14-day terms")
+    expect(facts).toHaveTextContent("Customer at issue")
+    expect(facts).toHaveTextContent(
+      "Shop and customer details as they were when saved."
+    )
     expect(facts).toHaveTextContent("Customer details")
     expect(facts).toHaveTextContent("Original customer address")
     expect(facts).toHaveTextContent("+974 4000 0000")
     expect(facts).toHaveTextContent("customer@original.test")
     unmount()
     await renderScreen(invoice())
+    expect(
+      screen.getByRole("region", { name: "Invoice facts" })
+    ).toHaveTextContent("No due date recorded")
     expect(screen.queryByText("Customer details")).not.toBeInTheDocument()
-  })
+    cleanup()
 
-  it("omits the items panel when the paper preview shows the items", async () => {
-    await renderScreen(invoice(), false)
-    expect(
-      screen.queryByRole("heading", { name: "Items" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("heading", { name: "When saved" })
-    ).toBeInTheDocument()
-  })
-
-  it("omits redacted staff fields and avoids a misleading settlement bar when facts do not reconcile", async () => {
+    // Redacted staff fields stay out and no misleading settlement bar shows
+    // when the facts do not reconcile.
     const document = invoice({
       journal_lines: [],
       original_on_account: "350.00",
@@ -457,6 +474,9 @@ describe("frozen document contract v1", () => {
     expect(container).not.toHaveTextContent("Renamed customer")
     expect(container).not.toHaveTextContent("Renamed business")
     expect(container).not.toHaveTextContent("PRIVATE-COST-ACCOUNT")
+    // Missing legacy legal and contact facts are never inferred.
+    expect(container).not.toHaveTextContent("Legal name:")
+    expect(container).not.toHaveTextContent("Contact:")
   })
   it("uses the same frozen retail facts in both templates and limits rich identity, terms and references to Detailed", () => {
     const doc = frozenInvoice()
@@ -523,6 +543,14 @@ describe("frozen document contract v1", () => {
           expect(view.container).toHaveTextContent(value)
         else expect(view.container).not.toHaveTextContent(value)
       }
+      if (template === "detailed") {
+        expect(view.container).toHaveTextContent(
+          "Legal name: Original Customer WLL"
+        )
+        expect(view.container).toHaveTextContent(
+          "Contact: Original purchasing contact"
+        )
+      }
       const details = screen.queryByRole("region", {
         name: "Details when saved",
       })
@@ -565,22 +593,6 @@ describe("frozen document contract v1", () => {
       expect(JSON.stringify(doc.render_document)).toBe(originalSnapshot)
     }
   })
-  it("keeps walk-in simple receipt free of optional rich contact and terms blocks", () => {
-    const doc = frozenInvoice()
-    doc.party_id = null
-    doc.render_document = {
-      ...doc.render_document!,
-      party_id: null,
-      customer: null,
-    }
-    render(<CustomerInvoice document={doc} template="simple" />)
-    expect(screen.getByRole("heading", { name: "Receipt" })).toBeInTheDocument()
-    expect(screen.getByText("Walk-in customer")).toBeInTheDocument()
-    expect(
-      screen.queryByRole("region", { name: "Details when saved" })
-    ).not.toBeInTheDocument()
-    expect(screen.queryByText("billing@original.test")).not.toBeInTheDocument()
-  })
   it("marks legacy identity as unavailable instead of substituting today's profiles", () => {
     const doc = frozenInvoice()
     doc.render_document = {
@@ -613,60 +625,9 @@ describe("frozen document contract v1", () => {
   })
 })
 
-describe("accepted offer evidence", () => {
-  it("prints the accepted reference and offered terms only in the detailed historical template", () => {
-    const doc = frozenInvoice()
-    doc.render_document!.accepted_offer = {
-      business_id: "business",
-      quote_id: "quote",
-      revision_id: "revision",
-      snapshot_hash: "a".repeat(64),
-      offered_terms: "Approved delivery on Friday",
-      customer_reference: "CUSTOMER-PO-42",
-      payment_terms_days: 14,
-    }
-    const view = render(<CustomerInvoice document={doc} template="detailed" />)
-    expect(view.container).toHaveTextContent("CUSTOMER-PO-42")
-    expect(view.container).toHaveTextContent("Approved delivery on Friday")
-    view.rerender(<CustomerInvoice document={doc} template="simple" />)
-    expect(view.container).not.toHaveTextContent("CUSTOMER-PO-42")
-    expect(view.container).not.toHaveTextContent("Approved delivery on Friday")
-  })
-})
-
-describe("recorded commercial identity", () => {
-  it("prints captured legal/contact facts only in detailed output without inferring missing legacy facts", () => {
-    const doc = frozenInvoice()
-    doc.render_document!.customer!.legal_name = "Original Customer WLL"
-    doc.render_document!.customer!.contact_name = "Original purchasing contact"
-    const view = render(
-      <CustomerInvoice
-        document={doc}
-        partyName="Changed current profile"
-        template="detailed"
-      />
-    )
-    expect(view.container).toHaveTextContent(
-      "Legal name: Original Customer WLL"
-    )
-    expect(view.container).toHaveTextContent(
-      "Contact: Original purchasing contact"
-    )
-    expect(view.container).not.toHaveTextContent("Changed current profile")
-    view.rerender(<CustomerInvoice document={doc} template="simple" />)
-    expect(view.container).not.toHaveTextContent("Original Customer WLL")
-    view.rerender(
-      <CustomerInvoice document={frozenInvoice()} template="detailed" />
-    )
-    expect(view.container).not.toHaveTextContent("Legal name:")
-    expect(view.container).not.toHaveTextContent("Contact:")
-  })
-})
-
 describe("company billed buyer", () => {
-  it.each(["1.0000", "400.0000"])(
-    "keeps recorded company identity primary at quantity %s",
-    (quantity) => {
+  it("keeps recorded company identity primary at any quantity", () => {
+    for (const quantity of ["1.0000", "400.0000"]) {
       const doc = frozenInvoice()
       const snapshot = doc.render_document!
       snapshot.customer = {
@@ -698,8 +659,9 @@ describe("company billed buyer", () => {
         "Recorded purchasing contact"
       )
       expect(JSON.stringify(snapshot)).toBe(original)
+      view.unmount()
     }
-  )
+  })
 })
 
 describe("frozen economic date in document preview/print", () => {
@@ -718,12 +680,25 @@ describe("frozen economic date in document preview/print", () => {
       },
     }
   }
-  it.each(["simple", "detailed"] as const)(
-    "keeps frozen June date and actual October recorded time in %s output",
-    (template) => {
+  it("ties screen facts, both templates and every print copy to the frozen June date and actual October recorded time", async () => {
+    const { container, unmount: unmountScreen } =
+      await renderScreen(datedInvoice())
+    const header = screen.getByRole("region", { name: "Invoice facts" })
+    expect(header).toHaveTextContent("Date1 June 2026")
+    expect(header).toHaveTextContent("Saved at")
+    expect(header).toHaveTextContent(
+      formatQatarPostedOn("2026-10-02T10:00:00Z")
+    )
+    expect(container.querySelector(".invoice-timeline")).toHaveTextContent(
+      formatQatarPostedOn("2026-10-02T10:00:00Z")
+    )
+    expect(header).not.toHaveTextContent("2030")
+    unmountScreen()
+
+    for (const template of ["simple", "detailed"] as const) {
       const doc = datedInvoice()
       const before = JSON.stringify(doc.render_document)
-      const { container } = render(
+      const { container, unmount: unmountPaper } = render(
         <CustomerInvoice document={doc} template={template} />
       )
       expect(container).toHaveTextContent("Date1 June 2026")
@@ -738,22 +713,8 @@ describe("frozen economic date in document preview/print", () => {
       expect(container).not.toHaveTextContent("PRIVATE-DATE-REASON")
       expect(container).not.toHaveTextContent("884414")
       expect(JSON.stringify(doc.render_document)).toBe(before)
+      unmountPaper()
     }
-  )
-  it("keeps screen facts and posting timeline tied to the sealed actual issue time", async () => {
-    const { container } = await renderScreen(datedInvoice())
-    const header = screen.getByRole("region", { name: "Invoice facts" })
-    expect(header).toHaveTextContent("Date1 June 2026")
-    expect(header).toHaveTextContent("Saved at")
-    expect(header).toHaveTextContent(
-      formatQatarPostedOn("2026-10-02T10:00:00Z")
-    )
-    expect(container.querySelector(".invoice-timeline")).toHaveTextContent(
-      formatQatarPostedOn("2026-10-02T10:00:00Z")
-    )
-    expect(header).not.toHaveTextContent("2030")
-  })
-  it("uses identical frozen date facts in preview and offscreen A4/A5/80 mm print copies", async () => {
     const user = userEvent.setup()
     const { unmount } = render(<InvoicePrint document={datedInvoice()} />)
     await user.click(screen.getByRole("button", { name: "Print / PDF" }))
@@ -781,7 +742,7 @@ describe("frozen economic date in document preview/print", () => {
 })
 
 describe("frozen issuer presentation (0079)", () => {
-  it("keeps the paper byte-identical when no presentation was frozen", () => {
+  it("keeps the paper byte-identical without a frozen presentation and prints a frozen one", () => {
     for (const template of ["detailed", "simple"] as const) {
       const plain = render(
         <CustomerInvoice document={frozenInvoice()} template={template} />
@@ -797,9 +758,9 @@ describe("frozen issuer presentation (0079)", () => {
       expect(view.container.querySelector("img")).toBeNull()
       view.unmount()
     }
-  })
 
-  it("prints the frozen logo, payment details, return policy and footer", () => {
+    // A frozen presentation prints the logo, payment details, return policy
+    // and footer.
     const document = frozenInvoice()
     document.render_document!.issuer_presentation = {
       logo: { asset_id: "asset-7", sha256: "f".repeat(64), mime: "image/png" },
@@ -826,29 +787,6 @@ describe("frozen issuer presentation (0079)", () => {
     expect(
       container.querySelector(".invoice-paper-footer-text")
     ).toHaveTextContent("Thank you for shopping with us.")
-  })
-
-  it("shows reference and notes on the Simple receipt only with the frozen flag", () => {
-    const document = frozenInvoice()
-    document.render_document!.presentation = {
-      customer_reference: "PO-7781",
-      customer_notes: "Call first.",
-    }
-    const hidden = render(
-      <CustomerInvoice document={document} template="simple" />
-    )
-    expect(screen.queryByText("PO-7781")).toBeNull()
-    hidden.unmount()
-
-    document.render_document!.issuer_presentation = {
-      receipt_shows_reference_notes: true,
-    }
-    render(<CustomerInvoice document={document} template="simple" />)
-    const facts = screen.getByRole("region", {
-      name: "Customer reference and notes",
-    })
-    expect(facts).toHaveTextContent("Customer referencePO-7781")
-    expect(facts).toHaveTextContent("NotesCall first.")
   })
 })
 

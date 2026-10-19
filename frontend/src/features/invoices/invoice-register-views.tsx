@@ -14,13 +14,13 @@ import {
 import type { IconSvgElement } from "@hugeicons/react"
 import { toast } from "sonner"
 
-import { PaymentStatusBadge } from "@/components/document-status-badges"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import {
   RecordsTable,
   type RecordsTableColumn,
+  type RecordsTableColumnMenu,
 } from "@/components/records-table"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -40,7 +40,9 @@ import type {
   SalesSummary,
 } from "@/lib/types"
 import { cn } from "@/lib/utils"
-import { BoardPaymentDialog } from "./board-payment-dialog"
+import { PaymentStatusDot } from "@/features/sales-documents/document-status-dots"
+import { payableFromRow, type PayableInvoice } from "./invoice-payment"
+import { InvoicePaymentSheet } from "./invoice-payment-sheet"
 import { formatBusinessDate, registerCustomerName } from "./invoice-register"
 import {
   REGISTER_PAGE_SIZE,
@@ -164,7 +166,7 @@ export function InvoiceCard({
     >
       <span className="flex w-full items-start justify-between gap-2">
         <bdi className="font-medium break-all">{row.doc_number}</bdi>
-        <PaymentStatusBadge state={row.payment_state} />
+        <PaymentStatusDot state={row.payment_state} />
       </span>
       <bdi dir="auto" className="max-w-full truncate text-foreground/75">
         {registerCustomerName(row)}
@@ -195,6 +197,8 @@ export type RegisterViewProps = {
   onOpen: (row: DocumentSummary) => void
   /** A table heading chose this order (List, Grouped and Returns tables). */
   onSortChange?: (sort: RegisterSort) => void
+  /** Heading menus (sort, move, hide) for the List, Grouped and Returns tables. */
+  columnMenu?: RecordsTableColumnMenu
 }
 
 type BoardDrag = { row: DocumentSummary; from: InvoicePaymentFilter }
@@ -227,14 +231,13 @@ function boardDropRefusal(
 
 /**
  * Board: one column per payment state, each loading its own pages. Staff who
- * can take customer payments drag an owed card to Paid to record its payment
- * after a short confirmation; the other columns refuse with the reason.
+ * can take customer payments drag an owed card to Paid to open Take payment; the other columns refuse with the reason.
  */
 export function InvoiceBoardView(props: RegisterViewProps) {
   const { user } = useAuth()
   const canPay = can(user, "customer_payment_record")
   const [drag, setDrag] = useState<BoardDrag | null>(null)
-  const [paying, setPaying] = useState<DocumentSummary | null>(null)
+  const [paying, setPaying] = useState<PayableInvoice | null>(null)
 
   function drop(to: InvoicePaymentFilter) {
     const current = drag
@@ -245,7 +248,12 @@ export function InvoiceBoardView(props: RegisterViewProps) {
       toast.error(refusal)
       return
     }
-    setPaying(current.row)
+    const payable = payableFromRow(current.row)
+    if (!payable) {
+      toast.error("Nothing is owed by a customer on this invoice.")
+      return
+    }
+    setPaying(payable)
   }
 
   return (
@@ -275,8 +283,8 @@ export function InvoiceBoardView(props: RegisterViewProps) {
           Take payment.
         </p>
       ) : null}
-      <BoardPaymentDialog
-        row={paying}
+      <InvoicePaymentSheet
+        invoice={paying}
         onOpenChange={(open) => {
           if (!open) setPaying(null)
         }}
@@ -500,6 +508,7 @@ function GroupedSection({
   selectedId,
   onOpen,
   onSortChange,
+  columnMenu,
 }: RegisterViewProps & {
   group: PaymentGroup
   columns: RecordsTableColumn<DocumentSummary>[]
@@ -564,6 +573,9 @@ function GroupedSection({
                         )
                     : undefined
                 }
+                columnMenu={columnMenu}
+                columnFit
+                pinFirstColumn
               />
             ) : (
               <p className="flex min-h-11 items-center px-4 text-sm text-muted-foreground md:min-h-11">
@@ -638,7 +650,7 @@ export function InvoiceShortList({
                   <span className="flex min-w-0 flex-col gap-1">
                     <span className="flex min-w-0 items-center gap-2">
                       <bdi className="font-medium">{row.doc_number}</bdi>
-                      <PaymentStatusBadge state={row.payment_state} />
+                      <PaymentStatusDot state={row.payment_state} />
                     </span>
                     <bdi
                       dir="auto"

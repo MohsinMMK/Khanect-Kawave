@@ -1176,6 +1176,44 @@ async fn invoice_followup_reminders_and_public_links() {
             .iter()
             .any(|event| event.detail.as_deref().unwrap().ends_with("Not sent"))
     );
+
+    // A reminder queued before the invoice is reversed is never sent.
+    let late = post_sale(
+        &pool,
+        &actor,
+        true,
+        sale("links-late-reversal", "on_account"),
+    )
+    .await
+    .unwrap();
+    let (status, queued) = post_json(
+        &router,
+        &format!("/api/documents/{}/reminders", late.id),
+        reminder("late-reversal", "customer@example.com"),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{queued}");
+    reverse(&pool, &actor, "late-reversal-reverse", &late.id).await;
+    let processed = crate::document_delivery::service::process_one(
+        &pool,
+        "legacy-public",
+        "followup-worker",
+        renderer.clone(),
+        &transport,
+        &guard,
+    )
+    .await
+    .unwrap();
+    assert_eq!(processed, Some(DeliveryStatus::Suppressed));
+    let code: Option<String> =
+        sqlx::query_scalar("SELECT last_error_code FROM document_deliveries WHERE id=$1")
+            .bind(queued["delivery_id"].as_str().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(code.as_deref(), Some("document_no_longer_eligible"));
+    assert_eq!(transport.0.lock().unwrap().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

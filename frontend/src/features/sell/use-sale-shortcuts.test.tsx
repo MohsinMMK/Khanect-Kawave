@@ -1,5 +1,5 @@
 import { useRef } from "react"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vite-plus/test"
 import { useSaleShortcuts } from "./use-sale-shortcuts"
 
@@ -47,9 +47,8 @@ const bindings = [
 ] as const
 
 describe("Sell keyboard guards", () => {
-  it.each(bindings)(
-    "uses Alt+$code even when key is localized",
-    ({ code, action }) => {
+  it("uses each Alt+code binding even when key is localized", () => {
+    for (const { code, action } of bindings) {
       const actions = setup()
       fireEvent.keyDown(screen.getByRole("button"), {
         code,
@@ -57,11 +56,11 @@ describe("Sell keyboard guards", () => {
         altKey: true,
       })
       expect(actions[action]).toHaveBeenCalledOnce()
+      cleanup()
     }
-  )
-  it.each(bindings)(
-    "ignores Alt+$code inside inputs, a child dialog, composition and repeats",
-    ({ code }) => {
+  })
+  it("ignores each Alt+code binding inside inputs, a child dialog, composition and repeats", () => {
+    for (const { code } of bindings) {
       const actions = setup()
       const event = { code, altKey: true }
       for (const target of [
@@ -85,27 +84,10 @@ describe("Sell keyboard guards", () => {
       child.remove()
       for (const callback of Object.values(actions))
         expect(callback).not.toHaveBeenCalled()
+      cleanup()
     }
-  )
-  it("opens help with ? outside editing, and leaves plain D and Alt+N alone", () => {
-    const actions = setup()
-    fireEvent.keyDown(screen.getByLabelText("Typing"), { key: "?" })
-    expect(actions.onHelp).not.toHaveBeenCalled()
-    fireEvent.keyDown(screen.getByRole("button"), {
-      key: "?",
-      code: "Slash",
-      shiftKey: true,
-    })
-    expect(actions.onHelp).toHaveBeenCalledOnce()
-    fireEvent.keyDown(screen.getByRole("button"), { key: "d", code: "KeyD" })
-    fireEvent.keyDown(screen.getByRole("button"), {
-      key: "n",
-      code: "KeyN",
-      altKey: true,
-    })
-    expect(actions.onDiscount).not.toHaveBeenCalled()
   })
-  it("guards shortcut help during composition, repeated keys, prevented events and auxiliary dialogs", () => {
+  it("opens help with ? only outside editing and guarded states, leaving plain D and Alt+N alone", () => {
     const actions = setup()
     const button = screen.getByRole("button")
     fireEvent.keyDown(button, { key: "?", isComposing: true })
@@ -124,6 +106,21 @@ describe("Sell keyboard guards", () => {
     fireEvent.keyDown(button, { key: "?" })
     dialog.remove()
     expect(actions.onHelp).not.toHaveBeenCalled()
+    fireEvent.keyDown(screen.getByLabelText("Typing"), { key: "?" })
+    expect(actions.onHelp).not.toHaveBeenCalled()
+    fireEvent.keyDown(screen.getByRole("button"), {
+      key: "?",
+      code: "Slash",
+      shiftKey: true,
+    })
+    expect(actions.onHelp).toHaveBeenCalledOnce()
+    fireEvent.keyDown(screen.getByRole("button"), { key: "d", code: "KeyD" })
+    fireEvent.keyDown(screen.getByRole("button"), {
+      key: "n",
+      code: "KeyN",
+      altKey: true,
+    })
+    expect(actions.onDiscount).not.toHaveBeenCalled()
   })
   it("ignores every binding while disabled", () => {
     const actions = setup(false)

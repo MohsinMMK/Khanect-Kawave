@@ -17,20 +17,21 @@ const testDateRules: TransactionDateRules = {
 }
 
 describe("date-only validation", () => {
-  it.each(["2026-06-01", "2024-02-29", "2000-02-29", "0001-01-01"])(
-    "accepts calendar date %s",
-    (date) => expect(isTransactionDate(date)).toBe(true)
-  )
-  it.each([
-    "2026-02-29",
-    "2100-02-29",
-    "2026-06-31",
-    "2026-13-01",
-    "2026-01-00",
-    "0000-01-01",
-    "2026-6-1",
-    "2026-06-01T12:00:00Z",
-  ])("rejects %s", (date) => expect(isTransactionDate(date)).toBe(false))
+  it("accepts real calendar dates and rejects invalid or non date-only values", () => {
+    for (const date of ["2026-06-01", "2024-02-29", "2000-02-29", "0001-01-01"])
+      expect(isTransactionDate(date), date).toBe(true)
+    for (const date of [
+      "2026-02-29",
+      "2100-02-29",
+      "2026-06-31",
+      "2026-13-01",
+      "2026-01-00",
+      "0000-01-01",
+      "2026-6-1",
+      "2026-06-01T12:00:00Z",
+    ])
+      expect(isTransactionDate(date), date).toBe(false)
+  })
   it("uses server business today while preserving an omitted draft date and reason", () => {
     vi.useFakeTimers()
     try {
@@ -64,20 +65,21 @@ describe("date-only validation", () => {
       ).reasonError
     ).toMatch(/20 characters/)
   })
-  it.each([
-    ["2026-10-03", "future"],
-    ["2026-05-31", "within the accounting period"],
-    ["2026-06-09", "earlier than 2026-06-10"],
-  ])("rejects %s without substituting today", (date, message) => {
-    const result = transactionDateState(
-      { date, reason: "Earlier receipt" },
-      testDateRules
-    )
-    expect(result.dateError).toContain(message)
-    expect(result.effectiveDate).toBe(date)
-    expect(result.valid).toBe(false)
-  })
-  it("accepts inclusive period boundaries and the server chronology boundary", () => {
+  it("rejects future, out-of-period and too-early dates without substituting today and accepts the inclusive boundaries", () => {
+    for (const [date, message] of [
+      ["2026-10-03", "future"],
+      ["2026-05-31", "within the accounting period"],
+      ["2026-06-09", "earlier than 2026-06-10"],
+    ]) {
+      const result = transactionDateState(
+        { date, reason: "Earlier receipt" },
+        testDateRules
+      )
+      expect(result.dateError, date).toContain(message)
+      expect(result.effectiveDate, date).toBe(date)
+      expect(result.valid, date).toBe(false)
+    }
+
     const rules = {
       ...testDateRules,
       businessToday: "2026-06-30",
@@ -133,7 +135,7 @@ describe("date-only validation", () => {
 })
 
 describe("frozen v1 date envelope", () => {
-  it("leaves legacy/default payload keys omitted before and after server midnight", () => {
+  it("omits legacy/default payload keys, preserves an explicit date and reason including whitespace and counts that whitespace toward the reason limit", () => {
     expect(transactionDateInput({ date: "", reason: "" })).toEqual({})
     expect(
       JSON.stringify({
@@ -141,16 +143,14 @@ describe("frozen v1 date envelope", () => {
         ...transactionDateInput(emptyTransactionDateDraft),
       })
     ).toBe('{"idempotency_key":"same"}')
-  })
-  it("preserves explicit date and reason including whitespace for canonical request hashing", () => {
+
     expect(
       transactionDateInput({ date: "2026-06-10", reason: "  Recorded late  " })
     ).toEqual({
       transaction_date: "2026-06-10",
       backdate_reason: "  Recorded late  ",
     })
-  })
-  it("counts whitespace as Unicode scalar values while requiring some non-whitespace content", () => {
+
     expect(
       transactionDateState(
         { date: "2026-06-10", reason: " ".repeat(20) + "x" },
@@ -167,18 +167,19 @@ describe("frozen v1 date envelope", () => {
 })
 
 describe("HIST-P2-001 retained reason", () => {
-  it.each(["2026-10-02", ""])(
-    "requires explicit reason clearing after moving to today/default %j",
-    (date) => {
+  it("requires explicit reason clearing after moving to today or the default date", () => {
+    for (const date of ["2026-10-02", ""]) {
+      const label = JSON.stringify(date)
       const draft = { date, reason: "  Retained earlier-date explanation  " }
       const state = transactionDateState(draft, testDateRules)
-      expect(state.historical).toBe(false)
-      expect(state.valid).toBe(false)
-      expect(state.reasonError).toMatch(/Clear the reason/)
-      expect(draft.reason).toBe("  Retained earlier-date explanation  ")
+      expect(state.historical, label).toBe(false)
+      expect(state.valid, label).toBe(false)
+      expect(state.reasonError, label).toMatch(/Clear the reason/)
+      expect(draft.reason, label).toBe("  Retained earlier-date explanation  ")
       expect(
-        transactionDateState({ ...draft, reason: "" }, testDateRules).valid
+        transactionDateState({ ...draft, reason: "" }, testDateRules).valid,
+        label
       ).toBe(true)
     }
-  )
+  })
 })

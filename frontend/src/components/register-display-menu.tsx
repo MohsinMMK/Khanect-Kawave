@@ -30,9 +30,10 @@ export type RegisterSortOption<K extends string> = {
 export type RegisterColumnOption<C extends string> = { id: C; label: string }
 
 /**
- * The register Display menu for registers other than Invoices (which keeps
- * its own copy in invoice-register-controls.tsx): server sort key and order
- * and, when `columns` is given, which optional List columns show.
+ * The register Display menu every register uses: the server sort key and
+ * order (left out for a register the server cannot sort, such as Devices or
+ * Stock history) and, when `columns` is given, which optional List columns
+ * show.
  */
 export function RegisterDisplayMenu<K extends string, C extends string>({
   sortKey,
@@ -43,17 +44,27 @@ export function RegisterDisplayMenu<K extends string, C extends string>({
   hiddenColumns = [],
   onToggleColumn,
 }: {
-  sortKey: K
-  direction: SortDirection
-  options: readonly RegisterSortOption<K>[]
-  onSortChange: (key: K, direction: SortDirection) => void
+  /** Leave the four sort props out for a columns-only menu. */
+  sortKey?: K
+  direction?: SortDirection
+  options?: readonly RegisterSortOption<K>[]
+  onSortChange?: (key: K, direction: SortDirection) => void
   /** Optional List columns; leave out in views without columns. */
   columns?: readonly RegisterColumnOption<C>[]
   hiddenColumns?: readonly C[]
   onToggleColumn?: (column: C, shown: boolean) => void
 }) {
-  const current = options.find((option) => option.key === sortKey) ?? options[0]
-  const orderLabel = current.directions[direction === "asc" ? 0 : 1]
+  const current = options?.length
+    ? (options.find((option) => option.key === sortKey) ?? options[0])
+    : undefined
+  const sortable = Boolean(current && direction && onSortChange)
+  const triggerLabel =
+    current && direction
+      ? `Display options. Sorted by ${current.label}, ${current.directions[direction === "asc" ? 0 : 1]}`
+      : "Display options"
+  const showColumns = Boolean(columns?.length && onToggleColumn)
+  // Nothing to sort and no column to hide: no Display button at all.
+  if (!sortable && !showColumns) return null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -61,53 +72,57 @@ export function RegisterDisplayMenu<K extends string, C extends string>({
           <Button
             type="button"
             variant="quiet"
-            size="label-from-md"
-            aria-label={`Display options. Sorted by ${current.label}, ${orderLabel}`}
+            size="fit-label"
+            aria-label={triggerLabel}
           />
         }
       >
         <HugeiconsIcon icon={Sorting05Icon} aria-hidden="true" />
-        <span aria-hidden="true" className="max-md:hidden">
+        <span aria-hidden="true" className="in-data-[labels=icons]:hidden">
           Display
         </span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Sort by</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={current.key}
-            onValueChange={(next: K) => {
-              const option = options.find((item) => item.key === next)
-              if (option) onSortChange(option.key, option.initial)
-            }}
-          >
-            {options.map((option) => (
-              <DropdownMenuRadioItem key={option.key} value={option.key}>
-                {option.label}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Order</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={direction}
-            onValueChange={(next: SortDirection) =>
-              onSortChange(current.key, next)
-            }
-          >
-            <DropdownMenuRadioItem value="asc">
-              {current.directions[0]}
-            </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="desc">
-              {current.directions[1]}
-            </DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-        {columns?.length && onToggleColumn ? (
+        {sortable && current && direction && options && onSortChange ? (
           <>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={current.key}
+                onValueChange={(next: K) => {
+                  const option = options.find((item) => item.key === next)
+                  if (option) onSortChange(option.key, option.initial)
+                }}
+              >
+                {options.map((option) => (
+                  <DropdownMenuRadioItem key={option.key} value={option.key}>
+                    {option.label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
             <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Order</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={direction}
+                onValueChange={(next: SortDirection) =>
+                  onSortChange(current.key, next)
+                }
+              >
+                <DropdownMenuRadioItem value="asc">
+                  {current.directions[0]}
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="desc">
+                  {current.directions[1]}
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+          </>
+        ) : null}
+        {showColumns && columns && onToggleColumn ? (
+          <>
+            {sortable ? <DropdownMenuSeparator /> : null}
             <DropdownMenuGroup>
               <DropdownMenuLabel>Columns</DropdownMenuLabel>
               {columns.map((column) => (

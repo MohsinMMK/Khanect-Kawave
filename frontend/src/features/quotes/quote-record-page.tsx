@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
@@ -34,43 +34,21 @@ import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-pa
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { SalesReservationsPanel } from "@/features/sales/sales-reservations-panel"
-import {
-  fetchQuoteActivity,
-  fetchSalesWorkItem,
-  fetchSettings,
-} from "@/lib/api"
-import { useAuth } from "@/lib/auth"
+import { fetchQuoteActivity, fetchSettings } from "@/lib/api"
 import type { QuoteRevisionState } from "@/lib/document-status"
 import { formatQatarPostedOn } from "@/lib/posted-on"
 import type { QuoteRevision } from "@/lib/quote-approval"
 import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
-import { isBooksRole } from "@/lib/roles"
-import type { SalesWorkFulfillmentResult, SalesWorkItem } from "@/lib/types"
-import { ConvertToInvoiceSheet } from "./convert-to-invoice-sheet"
-import { QuoteCommandDialog } from "./quote-command-dialog"
-import {
-  useQuoteRevisionCommand,
-  type QuoteCommandAction,
-} from "./use-quote-revision-command"
+import type { SalesWorkItem } from "@/lib/types"
 import { QuoteDeliveryHistory } from "./quote-delivery-history"
-import {
-  cancelNoun,
-  quoteMenuActions,
-  quotePath,
-  quotePathNotice,
-  quotePrimaryAction,
-  type QuoteActionId,
-} from "./quote-lifecycle"
-import { quoteDuplicateReason, useDuplicateQuote } from "./quote-duplicate"
+import { quoteDuplicateReason } from "./quote-duplicate"
 import { QuoteFact, QuoteFacts, QuoteInternalMemo } from "./quote-facts"
 import { kindLabel } from "./quote-lines"
+import { QuoteRecordDialogs } from "./quote-record-dialogs"
 import { quoteExpired } from "./quotes-filters"
-import { QuotePdfDialog } from "./quote-pdf-dialog"
 import { QuoteRevisionPaper } from "./quote-revision-paper"
-import { QuoteAcceptanceDialog, QuoteConfirmDialog } from "./quote-transitions"
-import { useQuoteTransition } from "./use-quote-transition"
-import { quoteCapabilities, useQuoteRevision } from "./use-quote-revision"
+import { useQuoteRecordActions } from "./use-quote-record-actions"
 
 /** Under the work item's key, so its refreshes also refresh the activity. */
 function quoteActivityQueryKey(workId: string) {
@@ -148,37 +126,38 @@ export function QuoteRecordPage({
   done?: "issued" | "accepted"
   onClearDone?: () => void
 }) {
-  const { user } = useAuth()
-  const books = user ? isBooksRole(user.role) : false
-  const caps = quoteCapabilities(user, books)
-  const queryClient = useQueryClient()
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
-  const revision = useQuoteRevision(work, caps.readRevision)
-  const quote = revision.quote
-  const path = quotePath(work, revision.read, caps)
-  const primary = quotePrimaryAction({
-    work,
-    path,
-    revision: revision.read,
-    caps,
+  const actions = useQuoteRecordActions(work.id, work, (id) => {
+    if (
+      [
+        "record-acceptance",
+        "revise",
+        "convert",
+        "invoice-remaining",
+        "cancel",
+      ].includes(id)
+    )
+      clearSuccess()
   })
-  const menu = quoteMenuActions({
-    work,
-    path,
-    revision: revision.read,
+  const {
+    books,
     caps,
+    revision,
+    quote,
     primary,
-  })
-  const pathNotice = quotePathNotice(work, path, revision.read)
-  const transition = useQuoteTransition()
-  const command = useQuoteRevisionCommand(work.id)
-  const [commandAction, setCommandAction] = useState<QuoteCommandAction | null>(
-    null
-  )
-  const [dialog, setDialog] = useState<
-    "accept" | "cancel" | "pdf" | "convert" | null
-  >(null)
-  const [notice, setNotice] = useState("")
+    menu,
+    pathNotice,
+    transition,
+    duplicate,
+    dialog,
+    notice,
+    reloadError,
+    setReloadError,
+    busy,
+    reload,
+    reloadWork,
+    runAction,
+  } = actions
   const [dismissedDone, setDismissedDone] = useState<typeof done>()
   const doneMatchesStatus =
     done === "issued"
@@ -194,65 +173,6 @@ export function QuoteRecordPage({
   function clearSuccess() {
     setDismissedDone(done)
     onClearDone?.()
-  }
-  const [reloadError, setReloadError] = useState<unknown>(null)
-  const [reloading, setReloading] = useState(false)
-  const duplicate = useDuplicateQuote()
-  const busy =
-    transition.pending || command.pending || reloading || duplicate.pending
-
-  async function reloadWork() {
-    const latest = await fetchSalesWorkItem(work.id)
-    queryClient.setQueryData(keys.salesWorkItem(latest.id), latest)
-  }
-
-  async function reload() {
-    setReloading(true)
-    setReloadError(null)
-    try {
-      await reloadWork()
-      if (revision.read.status !== "skipped") await revision.query.refetch()
-      setNotice("")
-    } catch (error) {
-      setReloadError(error)
-    } finally {
-      setReloading(false)
-    }
-  }
-
-  function runAction(id: QuoteActionId) {
-    if (transition.isLocked() || command.pending) return
-    if (
-      [
-        "record-acceptance",
-        "revise",
-        "convert",
-        "invoice-remaining",
-        "cancel",
-      ].includes(id)
-    )
-      clearSuccess()
-    if (id === "send") setCommandAction("send")
-    else if (id === "record-acceptance") {
-      if (path === "detailed") setCommandAction("accept")
-      else {
-        transition.reset()
-        setDialog("accept")
-      }
-    } else if (id === "revise") setCommandAction("revise")
-    else if (id === "convert" || id === "invoice-remaining")
-      setDialog("convert")
-    else if (id === "download-pdf") setDialog("pdf")
-    else if (id === "reload") void reload()
-    else if (id === "cancel") {
-      transition.reset()
-      setDialog("cancel")
-    }
-  }
-
-  async function posted(result: SalesWorkFulfillmentResult) {
-    queryClient.setQueryData(keys.salesWorkItem(work.id), result.work_item)
-    await queryClient.invalidateQueries({ queryKey: keys.salesWork })
   }
 
   const revisionState = (quote?.state ?? null) as QuoteRevisionState | null
@@ -546,10 +466,6 @@ export function QuoteRecordPage({
               ))}
             </ul>
           </section>
-          <p className="text-sm text-muted-foreground">
-            Saving or accepting does not reserve stock or move money. Stock is
-            only checked when you make the invoice.
-          </p>
           <SalesReservationsPanel
             work={work}
             canReserve={books}
@@ -645,65 +561,7 @@ export function QuoteRecordPage({
       <div className="md:hidden">
         {primaryButton ? <TaskActionBar>{primaryButton}</TaskActionBar> : null}
       </div>
-      <QuoteAcceptanceDialog
-        open={dialog === "accept"}
-        onOpenChange={(open) => setDialog(open ? "accept" : null)}
-        work={work}
-        transition={transition}
-        title="Mark as accepted"
-      />
-      <QuoteConfirmDialog
-        open={dialog === "cancel"}
-        onOpenChange={(open) => setDialog(open ? "cancel" : null)}
-        title={`Cancel ${work.work_number}?`}
-        description={`Cancelling closes this ${cancelNoun(work.kind)}. It can't be accepted or invoiced afterwards; invoices already made stay unchanged.`}
-        confirmLabel={`Cancel ${cancelNoun(work.kind)}`}
-        destructive
-        transition={transition}
-        onConfirm={() =>
-          transition.run(work, { action: "cancel" }, () => setDialog(null))
-        }
-      />
-      <QuoteCommandDialog
-        work={work}
-        quote={quote}
-        action={commandAction}
-        onActionChange={setCommandAction}
-        command={command}
-        onChanged={async () => {
-          await reloadWork()
-          await queryClient.invalidateQueries({ queryKey: keys.salesWork })
-        }}
-        refetchRevision={async () => {
-          const latest = await revision.query.refetch()
-          return { error: latest.error }
-        }}
-        onNotice={setNotice}
-      />
-      {quote ? (
-        <QuotePdfDialog
-          key={`${quote.revision_id}:${quote.snapshot_hash}`}
-          open={dialog === "pdf"}
-          onOpenChange={(open) => setDialog(open ? "pdf" : null)}
-          quote={quote}
-          onReload={async () => {
-            const latest = await revision.query.refetch()
-            if (latest.error) throw latest.error
-            if (!latest.data) throw new Error("The quote could not be loaded.")
-            return latest.data
-          }}
-        />
-      ) : null}
-      {work.status === "accepted" ||
-      work.status === "partially_fulfilled" ||
-      work.status === "fulfilled" ? (
-        <ConvertToInvoiceSheet
-          open={dialog === "convert"}
-          onOpenChange={(open) => setDialog(open ? "convert" : null)}
-          work={work}
-          onPosted={posted}
-        />
-      ) : null}
+      <QuoteRecordDialogs work={work} actions={actions} />
     </div>
   )
 }

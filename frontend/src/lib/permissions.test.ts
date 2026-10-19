@@ -64,25 +64,21 @@ describe("permissions", () => {
     ).toEqual(["price_override", "customer_payment_record"])
   })
 
-  it("falls back to the role default without a capability list", () => {
+  it("falls back to the role default, always allows owners and never allows a signed-out visitor", () => {
     expect(can({ role: "cashier" }, "sale_return")).toBe(true)
     expect(can({ role: "cashier" }, "price_override")).toBe(false)
     expect(can({ role: "accountant" }, "document_reverse")).toBe(true)
-  })
 
-  it("always allows owners and never allows a signed-out visitor", () => {
     expect(can({ role: "owner", capabilities: [] }, "stock_manage")).toBe(true)
     expect(can(null, "sale_return")).toBe(false)
     expect(can(undefined, "sale_return")).toBe(false)
   })
 
-  it("recognises only listed keys", () => {
+  it("recognises only listed keys and has English and Arabic words for every permission and group", () => {
     expect(isPermissionKey("backdate")).toBe(true)
     expect(isPermissionKey("member_manage")).toBe(false)
     expect(isPermissionKey(42)).toBe(false)
-  })
 
-  it("has English and Arabic words for every permission and group", () => {
     for (const definition of PERMISSIONS) {
       for (const key of [definition.label, definition.description]) {
         expect(translate("en", key)).not.toBe(key)

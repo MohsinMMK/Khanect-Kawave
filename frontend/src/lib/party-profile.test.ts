@@ -28,7 +28,7 @@ describe("S2 optional commercial profile", () => {
     ).toEqual({ legal_name: "Updated WLL" })
     expect(partyProfilePatch(partyProfile({}))).toEqual({})
   })
-  it("applies Unicode scalar limits rather than UTF16 input length", () => {
+  it("applies Unicode scalar limits, allows optional blanks and multiline addresses and refuses interior controls", () => {
     expect(
       partyProfileErrors({
         ...emptyPartyProfile,
@@ -43,8 +43,7 @@ describe("S2 optional commercial profile", () => {
     expect(
       partyProfileErrors({ ...emptyPartyProfile, address: "a".repeat(2001) })
     ).toHaveProperty("address")
-  })
-  it("allows optional blanks and multiline addresses while refusing interior controls", () => {
+
     expect(partyProfileErrors(emptyPartyProfile)).toEqual({})
     expect(
       partyProfileErrors({
@@ -77,7 +76,7 @@ describe("party entity classification", () => {
 })
 
 describe("optional human contact facts", () => {
-  it("preserves omitted contact facts, trims explicit edits and clears only selected fields", () => {
+  it("preserves omitted contact facts, trims and clears selected fields, and validates email bytes and job title scalars", () => {
     const saved = partyProfile({
       contact_email: "contact@example.invalid",
       contact_role: "Purchasing manager",
@@ -95,8 +94,7 @@ describe("optional human contact facts", () => {
     expect(partyProfile({ contact_email: null, contact_role: null })).toEqual(
       emptyPartyProfile
     )
-  })
-  it("validates contact email in UTF-8 bytes and job title in Unicode scalars", () => {
+
     expect(
       partyProfileErrors({
         ...emptyPartyProfile,

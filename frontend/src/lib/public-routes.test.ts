@@ -20,12 +20,10 @@ describe("isPublicEntry", () => {
       expect(isPublicEntry(path)).toBe(true)
   })
 
-  it("admits only the two-segment customer quotation link", () => {
+  it("admits only the two-segment customer quotation link and keeps staff quote routes in the shell", () => {
     expect(isPublicEntry("/quotes/business-1/quote-1")).toBe(true)
     expect(isPublicEntry("/quotes/business-1/quote-1/")).toBe(true)
-  })
 
-  it("keeps staff quote routes inside the staff shell", () => {
     for (const path of [
       "/quotes",
       "/quotes/",
@@ -39,7 +37,7 @@ describe("isPublicEntry", () => {
       expect(isPublicEntry(path)).toBe(false)
   })
 
-  it("admits only the two-segment public invoice link", () => {
+  it("admits only the two-segment public invoice link and keeps staff invoice routes, including drafts, in the shell", () => {
     expect(isPublicEntry("/i/business-1/invoice-1")).toBe(true)
     expect(isPublicEntry("/i/business-1/invoice-1/")).toBe(true)
     for (const path of [
@@ -51,9 +49,7 @@ describe("isPublicEntry", () => {
       "/ix/a/b",
     ])
       expect(isPublicEntry(path)).toBe(false)
-  })
 
-  it("keeps staff invoice routes, including drafts, inside the staff shell", () => {
     for (const path of [
       "/invoices",
       "/invoices/new",
@@ -87,7 +83,7 @@ describe("isStandalonePublicPage", () => {
 })
 
 describe("isConsolePage", () => {
-  it("admits the Console and one shop under it", () => {
+  it("admits the Console and one shop under it, leaving every other path to the staff shell", () => {
     for (const path of [
       "/console",
       "/console/",
@@ -95,9 +91,7 @@ describe("isConsolePage", () => {
       "/console/b-1/",
     ])
       expect(isConsolePage(path)).toBe(true)
-  })
 
-  it("leaves every other path to the staff shell", () => {
     for (const path of [
       "/",
       "/consoles",

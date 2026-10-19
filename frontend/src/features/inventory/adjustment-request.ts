@@ -1,11 +1,11 @@
 import { addQuantity, isQuantityString } from "@/lib/money"
 
-export type AdjustmentShortageLot = {
+type AdjustmentShortageLot = {
   lot_id: string
   quantity: string
 }
 
-export type AdjustmentDraftLine = {
+type AdjustmentDraftLine = {
   variant_id: string
   device_id: string
   quantity_change: string

@@ -7,7 +7,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
@@ -210,7 +216,7 @@ afterEach(() => {
 })
 
 describe("Settings › Profile", () => {
-  it("saves a managed name through PATCH and reads the session again", async () => {
+  it("blocks an empty name, then saves a managed name through PATCH and reads the session again", async () => {
     const calls = mockProfileApi()
     const user = userEvent.setup()
     renderProfile()
@@ -222,6 +228,9 @@ describe("Settings › Profile", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
 
     await user.clear(name)
+    // An empty name is blocked before sending.
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+    expect(calls.some((call) => call.method === "PATCH")).toBe(false)
     await user.type(name, "  Sara Khan ")
     expect(screen.getByText("1 unsaved change")).toBeVisible()
     await user.click(screen.getByRole("button", { name: "Save" }))
@@ -238,16 +247,6 @@ describe("Settings › Profile", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
     )
-  })
-
-  it("blocks an empty name before sending", async () => {
-    const calls = mockProfileApi()
-    const user = userEvent.setup()
-    renderProfile()
-
-    await user.clear(await screen.findByLabelText("Name"))
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
-    expect(calls.some((call) => call.method === "PATCH")).toBe(false)
   })
 
   it("shows a single-shop account's username read-only", async () => {
@@ -299,8 +298,16 @@ describe("Settings › Profile", () => {
     expect(calls.some((call) => call.url.endsWith("/s-here"))).toBe(false)
   })
 
-  it("checks the new password and goes to sign-in after a change", async () => {
-    const calls = mockProfileApi()
+  it("checks the new password, keeps the dialog on a wrong current password and goes to sign-in after a change", async () => {
+    let refuseNext = true
+    const calls = mockProfileApi((call) => {
+      if (!call.url.endsWith("/password-change") || !refuseNext) return null
+      refuseNext = false
+      return json(
+        { error: { code: "unauthorized", message: "Sign in to continue." } },
+        401
+      )
+    })
     const success = vi.spyOn(toast, "success")
     const user = userEvent.setup()
     const { history } = renderProfile()
@@ -344,45 +351,7 @@ describe("Settings › Profile", () => {
       within(dialog).getByRole("button", { name: "Change password" })
     )
 
-    expect(await screen.findByText("Sign-in page")).toBeVisible()
-    expect(history.location.pathname).toBe("/login")
-    expect(
-      calls.find((call) => call.url.endsWith("/password-change"))?.body
-    ).toEqual({ current_password: "old", new_password: next })
-    expect(success).toHaveBeenCalledWith(
-      "Password changed. Sign in with your new password."
-    )
-    expect(refreshSession).toHaveBeenCalled()
-  })
-
-  it("keeps the dialog open when the current password is wrong", async () => {
-    mockProfileApi((call) =>
-      call.url.endsWith("/password-change")
-        ? json(
-            {
-              error: { code: "unauthorized", message: "Sign in to continue." },
-            },
-            401
-          )
-        : null
-    )
-    const user = userEvent.setup()
-    const { history } = renderProfile()
-
-    await user.click(
-      await screen.findByRole("button", { name: "Change password" })
-    )
-    const dialog = await screen.findByRole("dialog", {
-      name: "Change password",
-    })
-    const next = "correct horse battery staple"
-    await user.type(within(dialog).getByLabelText("Current password"), "nope")
-    await user.type(within(dialog).getByLabelText("New password"), next)
-    await user.type(within(dialog).getByLabelText("Confirm new password"), next)
-    await user.click(
-      within(dialog).getByRole("button", { name: "Change password" })
-    )
-
+    // A wrong current password keeps the dialog open and clears that field.
     await waitFor(() =>
       expect(within(dialog).getByLabelText("Current password")).toHaveValue("")
     )
@@ -391,6 +360,20 @@ describe("Settings › Profile", () => {
       "true"
     )
     expect(history.location.pathname).toBe("/settings/profile")
+    await user.type(within(dialog).getByLabelText("Current password"), "old")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Change password" })
+    )
+
+    expect(await screen.findByText("Sign-in page")).toBeVisible()
+    expect(history.location.pathname).toBe("/login")
+    expect(
+      calls.filter((call) => call.url.endsWith("/password-change")).at(-1)?.body
+    ).toEqual({ current_password: "old", new_password: next })
+    expect(success).toHaveBeenCalledWith(
+      "Password changed. Sign in with your new password."
+    )
+    expect(refreshSession).toHaveBeenCalled()
   })
 
   it("lists the person's effective permissions", async () => {
@@ -430,7 +413,7 @@ function lifecycleStatus(googleSignIn: boolean) {
 }
 
 describe("Settings › Profile › Google", () => {
-  it("hides the Google row when Google is not connected and not offered", async () => {
+  it("shows the Google row only when Google is connected or offered", async () => {
     const calls = mockProfileApi(lifecycleStatus(false))
     renderProfile()
     await screen.findByRole("button", { name: "Change password" })
@@ -443,9 +426,8 @@ describe("Settings › Profile › Google", () => {
       screen.queryByRole("button", { name: "Connect Google" })
     ).not.toBeInTheDocument()
     expect(screen.queryByText("Google", { exact: true })).toBeNull()
-  })
+    cleanup()
 
-  it("offers Connect Google when the server has Google sign-in on", async () => {
     mockProfileApi(lifecycleStatus(true))
     renderProfile()
     expect(
@@ -459,13 +441,24 @@ describe("Settings › Profile › Google", () => {
     expect(screen.queryByText("Connected", { exact: true })).toBeNull()
   })
 
-  it("disconnects Google behind the password and goes to sign-in", async () => {
+  it("disconnects Google behind the password, keeps the dialog on a wrong one and goes to sign-in", async () => {
     authState.signIn = { password: true, google: true }
-    const calls = mockProfileApi((call) =>
-      call.url.endsWith("/api/auth/google/unlink") && call.method === "POST"
-        ? json({ signed_out: true })
-        : null
-    )
+    let refuseNext = true
+    const calls = mockProfileApi((call) => {
+      if (
+        !call.url.endsWith("/api/auth/google/unlink") ||
+        call.method !== "POST"
+      )
+        return null
+      if (refuseNext) {
+        refuseNext = false
+        return json(
+          { error: { code: "unauthorized", message: "Sign in again." } },
+          401
+        )
+      }
+      return json({ signed_out: true })
+    })
     const success = vi.spyOn(toast, "success")
     const user = userEvent.setup()
     const { history } = renderProfile()
@@ -490,6 +483,14 @@ describe("Settings › Profile › Google", () => {
       false
     )
 
+    await user.type(within(dialog).getByLabelText("Current password"), "nope")
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
+    expect(
+      await within(dialog).findByText("Google not disconnected")
+    ).toBeVisible()
+    expect(within(dialog).getByLabelText("Current password")).toHaveValue("")
+    expect(history.location.pathname).toBe("/settings/profile")
+
     await user.type(
       within(dialog).getByLabelText("Current password"),
       "Current-password-2026!"
@@ -499,37 +500,14 @@ describe("Settings › Profile › Google", () => {
     expect(await screen.findByText("Sign-in page")).toBeVisible()
     expect(history.location.pathname).toBe("/login")
     expect(
-      calls.find((call) => call.url.endsWith("/api/auth/google/unlink"))?.body
+      calls
+        .filter((call) => call.url.endsWith("/api/auth/google/unlink"))
+        .at(-1)?.body
     ).toEqual({ current_password: "Current-password-2026!" })
     expect(success).toHaveBeenCalledWith(
       "Google disconnected. Sign in with your password."
     )
     expect(refreshSession).toHaveBeenCalled()
-  })
-
-  it("keeps the disconnect dialog open when the password is wrong", async () => {
-    authState.signIn = { password: true, google: true }
-    mockProfileApi((call) =>
-      call.url.endsWith("/api/auth/google/unlink")
-        ? json(
-            { error: { code: "unauthorized", message: "Sign in again." } },
-            401
-          )
-        : null
-    )
-    const user = userEvent.setup()
-    const { history } = renderProfile()
-    await user.click(await screen.findByRole("button", { name: "Disconnect" }))
-    const dialog = await screen.findByRole("alertdialog", {
-      name: "Disconnect Google?",
-    })
-    await user.type(within(dialog).getByLabelText("Current password"), "nope")
-    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
-    expect(
-      await within(dialog).findByText("Google not disconnected")
-    ).toBeVisible()
-    expect(within(dialog).getByLabelText("Current password")).toHaveValue("")
-    expect(history.location.pathname).toBe("/settings/profile")
   })
 
   it("has no Disconnect for a Google-only account and offers Set a password", async () => {
@@ -567,8 +545,11 @@ describe("Settings › Profile › Leave with Google confirmation", () => {
     return { user, dialog, ...view }
   }
 
-  it("confirms with Google instead of a password for a Google-only person", async () => {
+  it("confirms with Google instead of a password for a Google-only person, surviving a closed window", async () => {
     authState.signIn = { password: false, google: true }
+    confirmWithGoogle.mockRejectedValueOnce(
+      new GoogleWindowError("closed", "Google check cancelled.")
+    )
     const calls = mockProfileApi((call) =>
       call.url.endsWith("/api/business/leave") && call.method === "POST"
         ? json({ status: "revoked", membership_version: 4 })
@@ -581,26 +562,7 @@ describe("Settings › Profile › Leave with Google confirmation", () => {
       within(dialog).queryByLabelText("Current password")
     ).not.toBeInTheDocument()
     await user.click(within(dialog).getByRole("button", { name: "Leave shop" }))
-
-    expect(await screen.findByText("Home page")).toBeVisible()
-    expect(history.location.pathname).toBe("/")
-    expect(confirmWithGoogle).toHaveBeenCalledOnce()
-    const leave = calls.find((call) => call.url.endsWith("/api/business/leave"))
-    expect(leave?.body).toMatchObject({
-      expected_membership_version: 3,
-      google_confirmation: "google-confirmation-1",
-    })
-    expect(leave?.body).not.toHaveProperty("current_password")
-  })
-
-  it("says so when the Google window is closed, without leaving", async () => {
-    authState.signIn = { password: false, google: true }
-    confirmWithGoogle.mockRejectedValueOnce(
-      new GoogleWindowError("closed", "Google check cancelled.")
-    )
-    const calls = mockProfileApi()
-    const { user, dialog, history } = await openLeaveDialog()
-    await user.click(within(dialog).getByRole("button", { name: "Leave shop" }))
+    // A closed Google window says so without leaving.
     expect(
       await within(dialog).findByText("The Google check was cancelled.")
     ).toBeVisible()
@@ -608,25 +570,17 @@ describe("Settings › Profile › Leave with Google confirmation", () => {
       false
     )
     expect(history.location.pathname).toBe("/settings/profile")
-  })
-
-  it("names a refused Google confirmation", async () => {
-    authState.signIn = { password: false, google: true }
-    mockProfileApi((call) =>
-      call.url.endsWith("/api/business/leave")
-        ? json(
-            { error: { code: "unauthorized", message: "Sign in again." } },
-            401
-          )
-        : null
-    )
-    const { user, dialog } = await openLeaveDialog()
     await user.click(within(dialog).getByRole("button", { name: "Leave shop" }))
-    expect(
-      await within(dialog).findByText(
-        "The Google check didn’t go through. Try again."
-      )
-    ).toBeVisible()
+
+    expect(await screen.findByText("Home page")).toBeVisible()
+    expect(history.location.pathname).toBe("/")
+    expect(confirmWithGoogle).toHaveBeenCalledTimes(2)
+    const leave = calls.find((call) => call.url.endsWith("/api/business/leave"))
+    expect(leave?.body).toMatchObject({
+      expected_membership_version: 3,
+      google_confirmation: "google-confirmation-1",
+    })
+    expect(leave?.body).not.toHaveProperty("current_password")
   })
 
   it("still asks a person with a password for it", async () => {

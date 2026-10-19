@@ -1,47 +1,69 @@
 import { RecordPanel } from "@/components/ui/record-panel"
 import { useContext, type ReactNode } from "react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { WorkspaceTitle } from "@/components/workspace-heading"
+import {
+  WorkspaceToolbar,
+  type WorkspaceToolbarMoreAction,
+  type WorkspaceToolbarPrimaryAction,
+} from "@/components/workspace-toolbar"
+import { useIsMobile } from "@/hooks/use-mobile"
 
 import { SettingsBackLinkContext } from "./settings-back-link"
+import type { SettingsSection } from "./settings-model"
+import { SECTION_OPTIONS } from "./settings-sections"
 import { useT } from "@/lib/i18n/i18n"
 
 /**
- * A Settings page's own title (the name it has in the sidebar), its
- * description and page-level action. On phones the title follows the back
- * link to the Settings list.
+ * A Settings page's header, the shared register header (`WorkspaceToolbar`):
+ * the page's own title (its name in the sidebar) after the section's icon,
+ * More beside the title for secondary actions and the page's one primary
+ * action. On phones the back link to the Settings list leads the title and
+ * the description follows the header. `actions` are visible buttons under
+ * the header.
  */
 export function SectionHeader({
   id,
+  section,
   title,
   description,
-  action,
+  actions,
+  primaryAction,
+  moreActions,
 }: {
   id?: string
+  /** Picks the section's sidebar icon for the title. */
+  section: SettingsSection
   title: string
   description?: string
-  action?: ReactNode
+  actions?: ReactNode
+  primaryAction?: WorkspaceToolbarPrimaryAction | null
+  moreActions?: readonly WorkspaceToolbarMoreAction[]
 }) {
   const backLink = useContext(SettingsBackLinkContext)
+  // The toolbar shows the description only from the tablet breakpoint.
+  const phone = useIsMobile()
+  const icon = SECTION_OPTIONS.find((option) => option.value === section)?.icon
   return (
-    <header className="flex flex-col gap-3 @lg/settings:flex-row @lg/settings:items-start @lg/settings:justify-between">
-      <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-1">
-          {backLink ? (
+    <>
+      <WorkspaceToolbar
+        viewRow
+        title={title}
+        titleIcon={icon}
+        titleProps={id ? { id } : undefined}
+        description={phone ? undefined : description}
+        leading={
+          backLink ? (
             <div className="-ms-2 shrink-0 md:hidden">{backLink}</div>
-          ) : null}
-          <WorkspaceTitle id={id}>{title}</WorkspaceTitle>
-        </div>
-        {description ? (
-          <p className="mt-1 text-sm text-muted-foreground md:mt-2">
-            {description}
-          </p>
-        ) : null}
-      </div>
-      {action ? (
-        <div className="flex shrink-0 flex-wrap gap-2">{action}</div>
+          ) : undefined
+        }
+        moreActions={moreActions}
+        primaryAction={primaryAction}
+      />
+      {phone && description ? (
+        <p className="-mt-3 text-sm text-muted-foreground">{description}</p>
       ) : null}
-    </header>
+      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
+    </>
   )
 }
 

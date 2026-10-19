@@ -1,18 +1,35 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
+import {
+  validatePurchaseOrdersSearch,
+  type PurchaseOrdersSearch,
+} from "@/features/purchases/purchase-order-search"
 import { PurchaseOrdersWorkspace } from "@/features/purchases/purchase-orders-workspace"
+import { useBatchedSearchPatch } from "@/lib/route-search"
 import { prefetchPosWorkspace } from "@/lib/prefetch"
 
+/**
+ * `/purchase-orders`: the order register. Search, status and sort stay in
+ * the URL without their defaults; `order` opens that order's sheet and
+ * `create` opens a new order.
+ */
 export const Route = createFileRoute("/_app/purchase-orders")({
   loader: ({ context }) => prefetchPosWorkspace(context.queryClient),
-  validateSearch: (search: Record<string, unknown>): { create?: boolean } => ({
-    create:
-      search.create === true || search.create === "true" ? true : undefined,
-  }),
+  validateSearch: validatePurchaseOrdersSearch,
   component: PurchaseOrdersRoute,
 })
 
 function PurchaseOrdersRoute() {
-  const { create } = Route.useSearch()
-  return <PurchaseOrdersWorkspace createRequested={create} />
+  const search = Route.useSearch()
+  const navigate = useNavigate({ from: Route.fullPath })
+  const writeSearch = useBatchedSearchPatch<PurchaseOrdersSearch>(
+    (patch) =>
+      void navigate({
+        search: (previous) => ({ ...previous, ...patch }),
+        replace: true,
+      })
+  )
+  return (
+    <PurchaseOrdersWorkspace search={search} onSearchChange={writeSearch} />
+  )
 }

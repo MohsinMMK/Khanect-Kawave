@@ -80,18 +80,12 @@ const service: CartLine = {
 }
 
 describe("line amounts and totals", () => {
-  it("multiplies accessory quantity and keeps device/service prices", () => {
+  it("multiplies accessory quantity, keeps device/service prices and sums gross from zero", () => {
     expect(lineAmount(device)).toBe("1000.00")
     expect(lineAmount(accessory)).toBe("31.00")
     expect(lineAmount(service)).toBe("20.00")
-  })
-
-  it("returns null for an uncomputable amount", () => {
     expect(lineAmount({ ...accessory, quantity: "not-a-number" })).toBeNull()
     expect(saleDraftGross([device, { ...accessory, quantity: "x" }])).toBeNull()
-  })
-
-  it("sums gross from zero", () => {
     expect(saleDraftGross([])).toBe("0.00")
     expect(saleDraftGross([device, accessory, service])).toBe("1051.00")
   })
@@ -136,34 +130,35 @@ describe("line amounts and totals", () => {
 })
 
 describe("editedLinePrice", () => {
-  it("adopts a moved saved price for explicit review when unchanged", () => {
-    expect(editedLinePrice(service, "20.00", savedPrice("22.00"))).toEqual({
-      unit_price: "22.00",
-      price_overridden: false,
-      price_needs_confirmation: true,
-    })
-  })
-
-  it("marks an entered difference as an override needing confirmation", () => {
-    expect(editedLinePrice(service, "18.00", savedPrice("20.00"))).toEqual({
-      unit_price: "18.00",
-      price_overridden: true,
-      price_needs_confirmation: true,
-    })
-  })
-
-  it("keeps the confirmation state when nothing moved", () => {
-    expect(
-      editedLinePrice(
+  it("reviews a moved saved price, marks an override and keeps unresolved confirmation", () => {
+    for (const [line, entered, saved, expected] of [
+      // A moved saved price is adopted for explicit review when unchanged.
+      [
+        service,
+        "20.00",
+        "22.00",
+        { unit_price: "22.00", price_overridden: false },
+      ],
+      // An entered difference is an override needing confirmation.
+      [
+        service,
+        "18.00",
+        "20.00",
+        { unit_price: "18.00", price_overridden: true },
+      ],
+      // Nothing moved: the unresolved confirmation stays.
+      [
         { ...service, price_needs_confirmation: true },
         "20",
-        savedPrice("20.00")
-      )
-    ).toEqual({
-      unit_price: "20",
-      price_overridden: false,
-      price_needs_confirmation: true,
-    })
+        "20.00",
+        { unit_price: "20", price_overridden: false },
+      ],
+    ] as const) {
+      expect(editedLinePrice(line, entered, savedPrice(saved))).toEqual({
+        ...expected,
+        price_needs_confirmation: true,
+      })
+    }
   })
 })
 
@@ -219,7 +214,7 @@ describe("sale command", () => {
     expect(Object.isFrozen(command.settlements[0])).toBe(true)
   })
 
-  it("adds the held link only for resumed carts and preserves unlinked serialization", () => {
+  it("adds held/draft links, reference and notes only when supplied and preserves unlinked serialization", () => {
     const counter = buildSaleCommand(commandInput)
     expect(counter).not.toHaveProperty("held_cart_id")
     expect(counter).not.toHaveProperty("held_cart_version")
@@ -236,10 +231,7 @@ describe("sale command", () => {
       held_cart_version: 3,
     })
     expect(rest).toEqual(counter)
-  })
-
-  it("adds a draft link, reference and notes only when supplied", () => {
-    const counter = buildSaleCommand(commandInput)
+    // Draft link, reference and notes are added only when supplied.
     expect(Object.keys(counter)).not.toEqual(
       expect.arrayContaining(["draft_id", "customer_reference"])
     )
@@ -565,24 +557,18 @@ describe("saleCanPost", () => {
     pendingPartyId: null,
   }
 
-  it("accepts a complete matched sale", () => {
+  it("accepts a complete matched sale and requires tender to match net", () => {
     expect(saleCanPost(ready)).toBe(true)
-  })
-
-  it("requires tender to match net", () => {
     expect(saleCanPost({ ...ready, tenderTotal: "19.00" })).toBe(false)
   })
 
-  it("requires a customer for on-account settlement", () => {
+  it("requires a customer for on-account settlement and no tender for a zero net sale", () => {
     const onAccount = {
       ...ready,
       settlement: { ...EMPTY_SETTLEMENT, on_account: "20" },
     }
     expect(saleCanPost(onAccount)).toBe(false)
     expect(saleCanPost({ ...onAccount, partyId: "party-1" })).toBe(true)
-  })
-
-  it("requires no tender for a zero net sale", () => {
     expect(
       saleCanPost({
         ...ready,
@@ -596,7 +582,7 @@ describe("saleCanPost", () => {
     ).toBe(false)
   })
 
-  it("blocks unsettled, unconfirmed or pending state", () => {
+  it("blocks unsettled, unconfirmed, pending or repeated state", () => {
     expect(saleCanPost({ ...ready, cartSettled: false })).toBe(false)
     expect(saleCanPost({ ...ready, promotionToken: undefined })).toBe(false)
     expect(saleCanPost({ ...ready, promotionReviewRequired: true })).toBe(false)
@@ -609,9 +595,7 @@ describe("saleCanPost", () => {
     ).toBe(false)
     expect(saleCanPost({ ...ready, lines: [] })).toBe(false)
     expect(saleCanPost({ ...ready, periodId: "" })).toBe(false)
-  })
-
-  it("blocks a sale while a line is still repeated, even without its message", () => {
+    // A line still repeated blocks the sale even without its message.
     expect(
       saleCanPost({
         ...ready,
@@ -664,7 +648,7 @@ describe("repeated items in a restored cart", () => {
     })
   })
 
-  it("clears the flag once the other line is removed", () => {
+  it("clears the flag once the other line is removed and keeps unrelated attention", () => {
     const flagged = flagRepeatedLines([
       accessory,
       { ...accessory, key: "a-repeat" },
@@ -679,9 +663,7 @@ describe("repeated items in a restored cart", () => {
     expect(clearResolvedRepeats(flagged)[1]).toMatchObject({
       repeated_attention: true,
     })
-  })
-
-  it("keeps an unrelated attention message when clearing", () => {
+    // An unrelated attention message survives clearing.
     const line: CartLine = {
       ...accessory,
       attention: "This item's variant is inactive. Remove the line.",

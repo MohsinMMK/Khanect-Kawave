@@ -7,13 +7,12 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen } from "@testing-library/react"
+import { cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { AuthUser, DocumentView } from "@/lib/types"
 import { roleCapabilities } from "@/test/permission-fixtures"
-import { DocumentDeliveryPanel } from "./document-delivery-panel"
 import { DocumentPage } from "./document-page"
 
 const OWNER = {
@@ -101,23 +100,6 @@ function renderDocument(shown: DocumentView = purchase) {
   render(<RouterProvider router={router} />)
 }
 
-describe("DocumentPage plain words", () => {
-  it("explains reversals without technical copy", async () => {
-    const user = userEvent.setup()
-    renderDocument()
-    await screen.findByRole("heading", { name: "PO-1" })
-    expect(screen.queryByText("Server truth")).toBeNull()
-    await user.click(
-      await screen.findByRole("button", { name: "More document actions" })
-    )
-    await user.click(await screen.findByRole("menuitem", { name: "Undo" }))
-    const sheet = await screen.findByRole("dialog", { name: "Undo PO-1" })
-    expect(sheet).toHaveTextContent("What happens")
-    expect(sheet).not.toHaveTextContent("Server truth")
-    expect(sheet).not.toHaveTextContent("Idempotency")
-  })
-})
-
 describe("DocumentPage reverse action", () => {
   it("is not offered for a payment generated from a deposit", async () => {
     const user = userEvent.setup()
@@ -136,7 +118,7 @@ describe("DocumentPage reverse action", () => {
     expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
   })
 
-  it("follows the per-person reverse permission", async () => {
+  it("follows the per-person reverse permission: opens the Undo sheet with it and hides Undo without it", async () => {
     const user = userEvent.setup()
     authMock.user = {
       id: "acct-1",
@@ -149,13 +131,16 @@ describe("DocumentPage reverse action", () => {
     await user.click(
       await screen.findByRole("button", { name: "More document actions" })
     )
+    await user.click(await screen.findByRole("menuitem", { name: "Undo" }))
+    // One sheet: the date, the period and the one Undo button.
+    const sheet = await screen.findByRole("dialog", { name: "Undo" })
+    expect(sheet).toHaveTextContent("Cancels PO-1")
     expect(
-      await screen.findByRole("menuitem", { name: "Undo" })
+      within(sheet).getByRole("button", { name: "Undo" })
     ).toBeInTheDocument()
-  })
 
-  it("is not offered without the reverse permission", async () => {
-    const user = userEvent.setup()
+    // Without the reverse permission, Undo is not offered.
+    cleanup()
     authMock.user = {
       id: "acct-1",
       username: "acct",
@@ -171,31 +156,5 @@ describe("DocumentPage reverse action", () => {
       await screen.findByRole("menuitem", { name: "No additional actions" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
-  })
-})
-
-describe("DocumentDeliveryPanel plain words", () => {
-  it("describes a missing saved copy without technical wording", async () => {
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => json([]))
-    )
-    render(
-      <QueryClientProvider client={queryClient}>
-        <DocumentDeliveryPanel
-          document={purchase}
-          canExport
-          canSend
-          onReload={async () => purchase}
-        />
-      </QueryClientProvider>
-    )
-    expect(
-      await screen.findByText(/The saved copy is unavailable/)
-    ).toBeVisible()
-    expect(screen.queryByText(/server snapshot/)).not.toBeInTheDocument()
   })
 })

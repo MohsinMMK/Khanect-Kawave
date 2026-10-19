@@ -1,40 +1,30 @@
 import { DocumentDeliveryPanel } from "./document-delivery-panel"
 import { LiveBalances } from "./live-balances"
+import { ReverseDocumentSheet } from "./reverse-document-sheet"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 import { useState } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { useQuery } from "@tanstack/react-query"
 import { Link, useParams } from "@tanstack/react-router"
 
 import { useRecordRecent } from "@/components/nav-memory"
-import { toast } from "sonner"
 
 import { CopyableId } from "@/components/copyable-id"
 import { DocumentDetail } from "@/components/document-detail"
-import { FormSheet } from "@/components/form-sheet"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { PostingReview } from "@/components/posting-review"
-import { ErrorAlert, QueryGate } from "@/components/query-state"
-import { PeriodField } from "@/components/period-field"
-import { fetchOpenPeriods } from "@/lib/api"
-import { useDefaultPeriod } from "@/lib/use-default-period"
-import { qatarToday } from "@/features/invoices/invoice-terms"
+import { QueryGate } from "@/components/query-state"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { Spinner } from "@/components/ui/spinner"
 import {
   fetchDocument,
   fetchFulfillments,
   fetchParties,
   fetchSettings,
-  reverseDocument,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { useIdempotencyKey } from "@/lib/idempotency"
 import { documentDateFacts } from "@/lib/render-document-dates"
-import { keys, refreshAfterPosting } from "@/lib/query-keys"
+import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
 import { staffLabel } from "@/lib/staff-labels"
 import {
@@ -52,7 +42,6 @@ function printLabel(docType: string): string {
 export function DocumentPage() {
   const { documentId } = useParams({ from: "/_app/documents/$documentId" })
   const { user } = useAuth()
-  const queryClient = useQueryClient()
   const document = useQuery({
     queryKey: keys.document(documentId),
     queryFn: () => fetchDocument(documentId),
@@ -64,56 +53,10 @@ export function DocumentPage() {
     queryFn: () => fetchFulfillments(documentId),
     enabled: document.data?.doc_type === "sale",
   })
-  const [periodId, setPeriodId] = useState("")
   const [reverseOpen, setReverseOpen] = useState(false)
-  const openPeriods = useQuery({
-    queryKey: keys.openPeriods,
-    queryFn: fetchOpenPeriods,
-    enabled: reverseOpen,
-  })
-  const reverseKey = useIdempotencyKey("rv")
   const canReverse = can(user, "document_reverse")
   const canPaySupplier = can(user, "supplier_payment_record")
   const isInvoice = document.data?.doc_type === "sale"
-
-  // Cancelling records today; the single open period covering it is chosen.
-  const {
-    markTouched: markPeriodTouched,
-    reset: resetPeriodDefault,
-    isDefault: periodIsDefault,
-  } = useDefaultPeriod({
-    periods: openPeriods.data,
-    effectiveDate: qatarToday(),
-    value: periodId,
-    onChange: setPeriodId,
-    locked: !reverseOpen,
-  })
-
-  const reverse = useMutation({
-    mutationFn: () =>
-      reverseDocument(documentId, {
-        idempotency_key: reverseKey.key,
-        period_id: periodId,
-      }),
-    onSuccess: (result) => {
-      toast.success(
-        `${isInvoice ? "Invoice cancelled" : "Undone"}. Record ${result.doc_number} added.`
-      )
-      reverseKey.rotate()
-      setReverseOpen(false)
-      setPeriodId("")
-      resetPeriodDefault()
-      queryClient.setQueryData(keys.document(result.id), result)
-      // Cancelling moves stock, balances and reports back, not only the
-      // document registers.
-      void refreshAfterPosting(queryClient).then((refreshed) => {
-        if (!refreshed)
-          toast.warning(
-            `${isInvoice ? "Invoice cancelled" : "Undone"}. Reload the page to see the latest details.`
-          )
-      })
-    },
-  })
 
   const partyName = parties.data?.find(
     (party) => party.id === document.data?.party_id
@@ -416,87 +359,12 @@ export function DocumentPage() {
         {doc ? (
           <>
             {canReverse ? (
-              <FormSheet
+              <ReverseDocumentSheet
+                key={doc.id}
+                document={doc}
                 open={reverseOpen}
                 onOpenChange={setReverseOpen}
-                title={`${isInvoice ? "Cancel invoice" : "Undo"} ${doc.doc_number}`}
-                description={
-                  isInvoice
-                    ? "Payment taken with the sale is cancelled too. Not possible after a later payment, return or credit, once its till is closed or its card payments were paid out. Use a return or refund instead."
-                    : "Not possible once payments, returns or credits are applied to it, or its devices were sold. Use a return or refund instead."
-                }
-                dirty={periodId !== "" && !periodIsDefault}
-                pending={reverse.isPending}
-                onDiscard={() => {
-                  setPeriodId("")
-                  resetPeriodDefault()
-                }}
-                footer={
-                  <>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={reverse.isPending}
-                      onClick={() => setReverseOpen(false)}
-                    >
-                      Go back
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      disabled={reverse.isPending || !periodId}
-                      onClick={() => reverse.mutate()}
-                    >
-                      {reverse.isPending ? (
-                        <>
-                          <Spinner data-icon="inline-start" />
-                          {isInvoice ? "Cancelling…" : "Undoing…"}
-                        </>
-                      ) : isInvoice ? (
-                        "Cancel invoice"
-                      ) : (
-                        "Undo"
-                      )}
-                    </Button>
-                  </>
-                }
-              >
-                <div className="flex flex-col gap-4">
-                  <PeriodField
-                    id="rev-period"
-                    value={periodId}
-                    onChange={(value) => {
-                      markPeriodTouched()
-                      setPeriodId(value)
-                    }}
-                  />
-                  <PostingReview
-                    items={[
-                      { label: "Original", value: doc.doc_number },
-                      {
-                        label: "Type",
-                        value: staffLabel(doc.doc_type),
-                      },
-                      {
-                        label: "What happens",
-                        value:
-                          "The original stays as it is. A new record cancels it out, line by line.",
-                      },
-                    ]}
-                    warning={
-                      !periodId ? (
-                        <p className="text-sm text-muted-foreground">
-                          Choose an open accounting period first.
-                        </p>
-                      ) : undefined
-                    }
-                  />
-                  {reverse.error ? <ErrorAlert error={reverse.error} /> : null}
-                  <p className="text-xs text-muted-foreground">
-                    If saving fails, you can safely try again.
-                  </p>
-                </div>
-              </FormSheet>
+              />
             ) : null}
           </>
         ) : null}

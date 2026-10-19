@@ -60,6 +60,7 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
       aria-labelledby="system-heading"
     >
       <SectionHeader
+        section="system"
         id="system-heading"
         title={t("settings.section.system")}
         description={t("settings.system.description")}

@@ -11,9 +11,8 @@ import { useQuery } from "@tanstack/react-query"
 import {
   Logout01Icon,
   MailSend01Icon,
-  MoreHorizontalIcon,
+  MoreVerticalIcon,
   Shield01Icon,
-  UserAdd01Icon,
   UserBlock01Icon,
   UserCheck01Icon,
   UserEdit01Icon,
@@ -335,40 +334,43 @@ export function BusinessTeamSection({
       aria-labelledby="business-team-heading"
     >
       <SectionHeader
+        section="team"
         id="business-team-heading"
         title={t("settings.section.team")}
         description={t("settings.team.business.description")}
-        action={
-          canManage ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  if (!isCurrent() || task.current.locked) return
-                  if (reloadReview.current) void reloadReview.current()
-                  else void team.refetch()
-                }}
-                disabled={team.isFetching || taskState.locked}
-              >
-                {t("settings.team.business.reload")}
-              </Button>
-              <Button
-                ref={inviteTrigger}
-                disabled={open}
-                onClick={(event) =>
-                  openReview({ kind: "invite" }, event.currentTarget)
-                }
-              >
-                <HugeiconsIcon
-                  icon={UserAdd01Icon}
-                  data-icon="inline-start"
-                  aria-hidden="true"
-                />
-                {t("settings.team.business.invite")}
-              </Button>
-            </>
-          ) : undefined
+        moreActions={
+          canManage
+            ? [
+                {
+                  label: t("settings.team.business.reload"),
+                  onSelect: () => {
+                    if (!isCurrent() || task.current.locked) return
+                    if (reloadReview.current) void reloadReview.current()
+                    else void team.refetch()
+                  },
+                  disabled: team.isFetching || taskState.locked,
+                },
+              ]
+            : undefined
+        }
+        primaryAction={
+          canManage
+            ? {
+                label: t("settings.team.business.invite"),
+                shortLabel: t("settings.team.business.inviteShort"),
+                // The ref is where focus returns after the review closes.
+                render: (
+                  <Button
+                    ref={inviteTrigger}
+                    type="button"
+                    disabled={open}
+                    onClick={(event) =>
+                      openReview({ kind: "invite" }, event.currentTarget)
+                    }
+                  />
+                ),
+              }
+            : null
         }
       />
       {!canManage ? (
@@ -524,7 +526,7 @@ function RowMenuTrigger({
         />
       }
     >
-      <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
+      <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
     </DropdownMenuTrigger>
   )
 }

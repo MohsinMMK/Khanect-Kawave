@@ -562,6 +562,71 @@ async fn expired_lots_cannot_be_sold_and_alerts_list_them() {
             .any(|row| row["supplier_lot_code"] == "SOON")
     );
 
+    // The Batches & expiry register lists every batch with its status.
+    let register = json_body(get_authed(router.clone(), "/api/inventory/lots", &owner).await).await;
+    assert_eq!(register["total"], 2);
+    assert_eq!(register["has_more"], false);
+    let rows = register["rows"].as_array().unwrap();
+    // Soonest expiry first.
+    assert_eq!(rows[0]["supplier_lot_code"], "SOON");
+    assert_eq!(rows[0]["status"], "expiring");
+    let units = |value: &serde_json::Value| value.as_str().unwrap().parse::<Decimal>().unwrap();
+    assert_eq!(units(&rows[0]["quantity"]), Decimal::ONE);
+    assert_eq!(rows[0]["supplier_name"], "Lot supplier");
+    assert_eq!(rows[0]["sku"], "LOT-ITEM");
+    assert_eq!(rows[1]["supplier_lot_code"], "FRESH");
+    assert_eq!(rows[1]["status"], "open");
+    let place = &rows[1]["locations"][0];
+    assert_eq!(units(&place["quantity"]), Decimal::TWO);
+    assert_eq!(place["in_transit"], false);
+    let location = place["location_id"].as_str().unwrap().to_owned();
+    let expiring = json_body(
+        get_authed(
+            router.clone(),
+            "/api/inventory/lots?status=expiring",
+            &owner,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(expiring["total"], 1);
+    assert_eq!(expiring["rows"][0]["supplier_lot_code"], "SOON");
+    let searched = json_body(
+        get_authed(
+            router.clone(),
+            &format!("/api/inventory/lots?search=fresh&location_id={location}&sort=quantity_desc"),
+            &owner,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(searched["total"], 1);
+    assert_eq!(searched["rows"][0]["supplier_lot_code"], "FRESH");
+    let paged = json_body(
+        get_authed(
+            router.clone(),
+            "/api/inventory/lots?limit=1&sort=batch_asc",
+            &owner,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(paged["has_more"], true);
+    assert_eq!(paged["total"], 2);
+    assert_eq!(paged["rows"][0]["supplier_lot_code"], "FRESH");
+    assert!(
+        !get_authed(router.clone(), "/api/inventory/lots?sort=date_desc", &owner)
+            .await
+            .status()
+            .is_success()
+    );
+    assert!(
+        !get_authed(router.clone(), "/api/inventory/lots?status=soon", &owner)
+            .await
+            .status()
+            .is_success()
+    );
+
     // Sale of 2 drains SOON then FRESH (both unexpired on Qatar calendar).
     assert_eq!(
         sell(
@@ -577,6 +642,13 @@ async fn expired_lots_cannot_be_sold_and_alerts_list_them() {
         .status(),
         StatusCode::CREATED
     );
+    // SOON has nothing left; it stays in the register as empty.
+    let empty =
+        json_body(get_authed(router.clone(), "/api/inventory/lots?status=empty", &owner).await)
+            .await;
+    assert_eq!(empty["total"], 1);
+    assert_eq!(empty["rows"][0]["supplier_lot_code"], "SOON");
+    assert_eq!(empty["rows"][0]["locations"], serde_json::json!([]));
 }
 
 async fn purchase_plain(
@@ -639,6 +711,10 @@ async fn make_branch(router: axum::Router, owner: &SessionCookies) -> String {
         .as_str()
         .unwrap()
         .to_string()
+}
+
+async fn lot_page(router: axum::Router, owner: &SessionCookies, query: &str) -> serde_json::Value {
+    json_body(get_authed(router, &format!("/api/inventory/lots{query}"), owner).await).await
 }
 
 async fn transfer_create(
@@ -933,6 +1009,112 @@ async fn transfer_receipt_consumes_only_its_own_dispatched_lots() {
     assert_eq!(
         lot_qty_at(&pool, &variant, &branch, "EARLY").await,
         Decimal::from(2)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn lot_register_location_filter_lists_only_batches_held_there() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, _pool, owner, supplier, _customer, variant, period) = setup(&postgres).await;
+    enable_lots(router.clone(), &owner, &variant, true).await;
+    for (key, code, expiry) in [
+        ("lreg-a", "MOVED", "2027-01-10"),
+        ("lreg-b", "STAYS", "2027-06-10"),
+    ] {
+        assert_eq!(
+            purchase_lot(
+                router.clone(),
+                key,
+                &period,
+                &supplier,
+                &variant,
+                "2",
+                code,
+                Some(expiry),
+                &owner
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+    }
+    let branch = make_branch(router.clone(), &owner).await;
+    let main = "loc_current_shop";
+    // FEFO dispatches MOVED (earliest expiry) to the branch.
+    let transfer = transfer_create(
+        router.clone(),
+        "lreg-tr",
+        main,
+        &branch,
+        &variant,
+        "2",
+        &owner,
+    )
+    .await;
+    transfer_dispatch(router.clone(), &transfer, "lreg-d", &owner).await;
+    let codes = |page: &serde_json::Value| -> Vec<String> {
+        page["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["supplier_lot_code"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    // In transit: MOVED has left the shop, so the shop lists only STAYS.
+    let at_shop = lot_page(router.clone(), &owner, &format!("?location_id={main}")).await;
+    assert_eq!(codes(&at_shop), vec!["STAYS"]);
+    assert_eq!(at_shop["total"], 1);
+    let on_its_way = lot_page(router.clone(), &owner, "?location_id=loc_transit").await;
+    assert_eq!(codes(&on_its_way), vec!["MOVED"]);
+    let transit_place = &on_its_way["rows"][0]["locations"][0];
+    assert_eq!(transit_place["in_transit"], true);
+    // Every batch's quantity matches the sum of its locations.
+    let all = lot_page(router.clone(), &owner, "").await;
+    for row in all["rows"].as_array().unwrap() {
+        let units = |value: &serde_json::Value| value.as_str().unwrap().parse::<Decimal>().unwrap();
+        let held: Decimal = row["locations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|place| units(&place["quantity"]))
+            .sum();
+        assert_eq!(units(&row["quantity"]), held);
+    }
+
+    // Received: MOVED is at the branch; the shop still names it only as empty.
+    transfer_receive(router.clone(), &transfer, "lreg-r", &variant, "2", &owner).await;
+    assert_eq!(
+        codes(&lot_page(router.clone(), &owner, &format!("?location_id={branch}")).await),
+        vec!["MOVED"]
+    );
+    assert_eq!(
+        codes(&lot_page(router.clone(), &owner, &format!("?location_id={main}")).await),
+        vec!["STAYS"]
+    );
+    assert_eq!(
+        codes(
+            &lot_page(
+                router.clone(),
+                &owner,
+                &format!("?location_id={main}&status=empty")
+            )
+            .await
+        ),
+        vec!["MOVED"]
+    );
+    assert!(
+        lot_page(router.clone(), &owner, "?location_id=loc_transit").await["rows"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    // `in_stock=true` leaves out batches with nothing left anywhere.
+    assert_eq!(
+        lot_page(router.clone(), &owner, "?in_stock=true").await["total"],
+        2
     );
 }
 

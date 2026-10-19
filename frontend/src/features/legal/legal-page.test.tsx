@@ -7,7 +7,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, within } from "@testing-library/react"
+import { cleanup, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vite-plus/test"
 
 import {
@@ -39,7 +39,7 @@ function renderLegal(path: "/privacy" | "/terms", content: LegalDocument) {
 }
 
 describe("LegalPage", () => {
-  it("shows the privacy policy with every section and the Google data terms", async () => {
+  it("shows the privacy policy and the terms, with the contact email and links between them", async () => {
     renderLegal("/privacy", PRIVACY_POLICY)
     expect(
       await screen.findByRole("heading", { level: 1, name: "Privacy Policy" })
@@ -54,9 +54,8 @@ describe("LegalPage", () => {
       )
     ).toBeInTheDocument()
     expect(screen.getByRole("main")).toBeInTheDocument()
-  })
+    cleanup()
 
-  it("shows the terms, the contact email and links between the two pages", async () => {
     renderLegal("/terms", TERMS_OF_SERVICE)
     expect(
       await screen.findByRole("heading", { level: 1, name: "Terms of Service" })

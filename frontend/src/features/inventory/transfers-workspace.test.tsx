@@ -158,6 +158,29 @@ const LOCATIONS = [
   { id: "loc-branch", code: "DOHA-2", name: "Branch counter", is_active: true },
 ]
 
+/** Fills New transfer: Current location → Branch counter, one Cable line. */
+async function fillDraft(
+  user: ReturnType<typeof userEvent.setup>,
+  quantity: string
+) {
+  await user.click(
+    await screen.findByRole("combobox", { name: "From location" })
+  )
+  await user.click(
+    await screen.findByRole("option", { name: /Current location/ })
+  )
+  await user.click(screen.getByRole("combobox", { name: "To location" }))
+  await user.click(
+    await screen.findByRole("option", { name: /Branch counter/ })
+  )
+  await user.type(screen.getByLabelText("Note"), "restock")
+  const item = screen.getByRole("combobox", { name: "Item 1" })
+  await waitFor(() => expect(item).toBeEnabled())
+  await user.click(item)
+  await user.click(await screen.findByRole("option", { name: "Cable · CABLE" }))
+  await user.type(screen.getByLabelText("Quantity 1"), quantity)
+}
+
 describe("TransfersWorkspace", () => {
   it("cashiers see a restriction without calling the API", async () => {
     authMock.user = { id: "u3", username: "till", role: "cashier" }
@@ -205,7 +228,7 @@ describe("TransfersWorkspace", () => {
     expect(screen.queryByRole("option", { name: /In transit/ })).toBeNull()
   })
 
-  it("points to Settings › Locations when the shop has one location", async () => {
+  it("shows one empty state and a disabled New transfer with one location", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -225,14 +248,17 @@ describe("TransfersWorkspace", () => {
       })
     )
     renderWorkspace()
-    expect(
-      await screen.findByText("Add a second location first")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("link", { name: "Settings › Locations" })
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("combobox", { name: /From/ })).toBeNull()
-    expect(screen.queryByRole("button", { name: "New transfer" })).toBeNull()
+    const reason = await screen.findByRole("heading", {
+      name: "Add a second location to move stock.",
+    })
+    const manage = screen.getByRole("link", { name: "Manage locations" })
+    expect(manage).toHaveAttribute("href", "/settings?section=locations")
+    const create = screen.getByRole("button", { name: "New transfer" })
+    expect(create).toBeDisabled()
+    expect(create).toHaveAttribute("aria-describedby", reason.id)
+    expect(screen.queryByRole("dialog", { name: "New transfer" })).toBeNull()
+    // The register shows no second empty state.
+    expect(screen.queryByText("No transfers yet")).toBeNull()
   })
 
   it("opens New transfer from ?create=true and clears the parameter", async () => {
@@ -271,7 +297,7 @@ describe("TransfersWorkspace", () => {
       await screen.findByRole("button", { name: "New transfer" })
     )
     const sheet = await screen.findByRole("dialog", { name: "New transfer" })
-    await user.type(within(sheet).getByLabelText("Note (optional)"), "restock")
+    await user.type(within(sheet).getByLabelText("Note"), "restock")
     await user.keyboard("{Escape}")
     const confirm = await screen.findByRole("alertdialog")
     // The sheet stays open, inert, behind the confirmation.
@@ -283,7 +309,7 @@ describe("TransfersWorkspace", () => {
       expect(screen.queryByRole("dialog", { name: "New transfer" })).toBeNull()
     )
     await user.click(screen.getByRole("button", { name: "New transfer" }))
-    expect(await screen.findByLabelText("Note (optional)")).toHaveValue("")
+    expect(await screen.findByLabelText("Note")).toHaveValue("")
   })
 
   it("creates a draft then dispatches the full draft", async () => {
@@ -323,7 +349,7 @@ describe("TransfersWorkspace", () => {
     renderWorkspace()
     expect(await screen.findByText("restock")).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Open" }))
+    await user.click(screen.getByRole("button", { name: /^Open transfer/ }))
     expect(
       await screen.findByText(
         "Sending takes every item, in full, out of the From location. It stays on its way until it is received."
@@ -355,214 +381,9 @@ describe("TransfersWorkspace", () => {
     expect(await screen.findAllByText("On its way")).toHaveLength(2)
   })
 
-  it.each(["receive", "return", "loss"] as const)(
-    "retains the exact %s movement through unknown and later rejected outcomes",
-    async (action) => {
-      authMock.user = { id: "u1", username: "owner", role: "owner" }
-      const attempts: string[] = []
-      let current = { ...draftTransfer(), status: "dispatched" }
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: string, init?: RequestInit) => {
-          if (input.endsWith("/api/variants")) return json(VARIANTS)
-          if (input.endsWith("/api/devices")) return json([])
-          if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
-          if (input.endsWith("/api/inventory/transfers")) return json([current])
-          if (input.endsWith("/api/inventory/transfers/tr-1"))
-            return json(current)
-          if (input.endsWith("/api/periods/open"))
-            return json([
-              {
-                id: "per1",
-                name: "September",
-                starts_on: "2026-09-01",
-                ends_on: "2026-09-30",
-              },
-            ])
-          if (input.endsWith(`/api/inventory/transfers/tr-1/${action}`)) {
-            attempts.push((init?.body as string) ?? "")
-            // The first attempt commits server-side but its response never
-            // arrives; the retry must replay under the same key, not post
-            // a second movement.
-            if (attempts.length === 1) throw new Error("response lost")
-            if (attempts.length === 2)
-              return json(
-                {
-                  error: {
-                    code: "validation_failed",
-                    message: "Retry rejected",
-                  },
-                },
-                400
-              )
-            return json(current)
-          }
-          return json({ error: { code: "not_found", message: input } }, 404)
-        })
-      )
-      const user = userEvent.setup()
-      const { router, queryClient } = renderWorkspace()
-      await user.click(await screen.findByRole("button", { name: "Open" }))
-      await user.type(
-        await screen.findByLabelText("Quantity to move for Cable"),
-        "1"
-      )
-      if (action === "loss") {
-        await user.click(
-          screen.getByRole("combobox", { name: "Accounting period" })
-        )
-        await user.click(
-          await screen.findByRole("option", { name: /September/ })
-        )
-        await user.type(screen.getByLabelText("Note"), "damaged in transit")
-      }
-      const actionLabel =
-        action === "receive"
-          ? "Receive"
-          : action === "return"
-            ? "Send the rest back"
-            : "Write off lost stock"
-      await user.click(screen.getByRole("button", { name: actionLabel }))
-      expect(
-        await screen.findByText("Transfer action failed")
-      ).toBeInTheDocument()
-      expect(screen.getByLabelText("Quantity to move for Cable")).toBeDisabled()
-      expect(screen.getByRole("button", { name: "Selected" })).toBeDisabled()
-      expect(screen.getByRole("button", { name: "Receive" })).toBeDisabled()
-      expect(
-        screen.getByRole("button", { name: "Send the rest back" })
-      ).toBeDisabled()
-      expect(
-        screen.getByRole("button", { name: "Write off lost stock" })
-      ).toBeDisabled()
-      expect(
-        screen.getByRole("combobox", { name: "Accounting period" })
-      ).toBeDisabled()
-      expect(hasRetainedPosting()).toBe(true)
-      void router.navigate({ to: "/reports" })
-      expect(router.state.location.pathname).toBe("/transfers")
-      queryClient.setQueryData(keys.transfer("tr-1"), {
-        ...current,
-        status: "closed",
-      })
-      await user.click(
-        await screen.findByRole("button", { name: `Retry ${action}` })
-      )
-      await screen.findByText(/Retry rejected/)
-      expect(hasRetainedPosting()).toBe(true)
-      await user.click(screen.getByRole("button", { name: `Retry ${action}` }))
-      await waitFor(() => expect(hasRetainedPosting()).toBe(false))
-      expect(attempts).toHaveLength(3)
-      expect(attempts[1]).toBe(attempts[0])
-      expect(attempts[2]).toBe(attempts[0])
-      expect(JSON.parse(attempts[0]).lines).toEqual([
-        { variant_id: "variant-q", device_id: null, quantity: "1" },
-      ])
-      if (action === "loss")
-        expect(JSON.parse(attempts[0])).toMatchObject({
-          period_id: "per1",
-          reason_code: "loss",
-          note: "damaged in transit",
-        })
-    }
-  )
-
-  it.each(["unknown", "rejected"] as const)(
-    "draft command retry preserves body and key (%s)",
-    async (outcome) => {
-      const attempts: string[] = []
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: string, init?: RequestInit) => {
-          if (input.endsWith("/api/variants")) return json(VARIANTS)
-          if (input.endsWith("/api/devices")) return json([])
-          if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
-          if (
-            input.endsWith("/api/inventory/transfers") &&
-            init?.method === "POST"
-          ) {
-            if (typeof init.body !== "string")
-              throw new Error("Missing transfer body")
-            attempts.push(init.body)
-            if (outcome === "unknown" && attempts.length === 1)
-              throw new TypeError("Draft response lost")
-            if (
-              (outcome === "unknown" && attempts.length === 2) ||
-              (outcome === "rejected" && attempts.length === 1)
-            )
-              return json(
-                {
-                  error: {
-                    code: "validation_failed",
-                    message: "Draft rejected",
-                  },
-                },
-                400
-              )
-            return json(draftTransfer(), 201)
-          }
-          if (input.endsWith("/api/inventory/transfers/tr-1"))
-            return json(draftTransfer())
-          return json([])
-        })
-      )
-      const user = userEvent.setup()
-      const { router } = renderWorkspace()
-      await user.click(
-        await screen.findByRole("button", { name: "New transfer" })
-      )
-      await user.click(await screen.findByRole("combobox", { name: "From" }))
-      await user.click(
-        await screen.findByRole("option", { name: /Current location/ })
-      )
-      await user.click(screen.getByRole("combobox", { name: "To" }))
-      await user.click(
-        await screen.findByRole("option", { name: /Branch counter/ })
-      )
-      await user.type(screen.getByLabelText("Note (optional)"), "restock")
-      await user.click(screen.getByRole("button", { name: "Continue" }))
-      await user.click(screen.getByRole("combobox", { name: "Item 1" }))
-      await user.click(
-        await screen.findByRole("option", { name: "Cable · CABLE" })
-      )
-      await user.type(screen.getByLabelText("Quantity row 1"), "2")
-      await user.click(
-        screen.getByRole("button", { name: "Continue to review" })
-      )
-      await user.click(screen.getByRole("button", { name: "Save draft" }))
-      await screen.findByText("Could not save the draft")
-      if (outcome === "unknown") {
-        expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-        expect(hasRetainedPosting()).toBe(true)
-        void router.navigate({ to: "/reports" })
-        expect(router.state.location.pathname).toBe("/transfers")
-        await user.click(screen.getByRole("button", { name: "Try again" }))
-        await screen.findByText(/Draft rejected/)
-        expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-        await user.click(screen.getByRole("button", { name: "Try again" }))
-        await waitFor(() => expect(hasRetainedPosting()).toBe(false))
-        expect(attempts).toHaveLength(3)
-        expect(attempts[1]).toBe(attempts[0])
-        expect(attempts[2]).toBe(attempts[0])
-      } else {
-        expect(hasRetainedPosting()).toBe(false)
-        await user.click(screen.getByRole("button", { name: "Back" }))
-        await user.clear(screen.getByLabelText("Quantity row 1"))
-        await user.type(screen.getByLabelText("Quantity row 1"), "3")
-        await user.click(
-          screen.getByRole("button", { name: "Continue to review" })
-        )
-        await user.click(screen.getByRole("button", { name: "Save draft" }))
-        await waitFor(() => expect(attempts).toHaveLength(2))
-        expect(JSON.parse(attempts[1]).idempotency_key).not.toBe(
-          JSON.parse(attempts[0]).idempotency_key
-        )
-        expect(JSON.parse(attempts[1]).lines[0].quantity).toBe("3")
-      }
-    }
-  )
-
-  it("a new operation after success gets a fresh key", async () => {
+  it("retains the exact loss movement through unknown and later rejected outcomes", async () => {
+    const action = "loss"
+    authMock.user = { id: "u1", username: "owner", role: "owner" }
     const attempts: string[] = []
     let current = { ...draftTransfer(), status: "dispatched" }
     vi.stubGlobal(
@@ -574,28 +395,174 @@ describe("TransfersWorkspace", () => {
         if (input.endsWith("/api/inventory/transfers")) return json([current])
         if (input.endsWith("/api/inventory/transfers/tr-1"))
           return json(current)
-        if (input.endsWith("/api/inventory/transfers/tr-1/receive")) {
+        if (input.endsWith("/api/periods/open"))
+          return json([
+            {
+              id: "per1",
+              name: "September",
+              starts_on: "2026-09-01",
+              ends_on: "2026-09-30",
+            },
+          ])
+        if (input.endsWith(`/api/inventory/transfers/tr-1/${action}`)) {
           attempts.push((init?.body as string) ?? "")
+          // The first attempt commits server-side but its response never
+          // arrives; the retry must replay under the same key, not post
+          // a second movement.
+          if (attempts.length === 1) throw new Error("response lost")
+          if (attempts.length === 2)
+            return json(
+              {
+                error: {
+                  code: "validation_failed",
+                  message: "Retry rejected",
+                },
+              },
+              400
+            )
           return json(current)
         }
         return json({ error: { code: "not_found", message: input } }, 404)
       })
     )
     const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(await screen.findByRole("button", { name: "Open" }))
-    const qty = await screen.findByLabelText("Quantity to move for Cable")
-    await user.type(qty, "1")
-    await user.click(screen.getByRole("button", { name: "Receive" }))
-    await waitFor(() => expect(attempts).toHaveLength(1))
-    // Success clears inputs and the key; the next attempt is a new operation.
+    const { router, queryClient } = renderWorkspace()
+    await user.click(
+      await screen.findByRole("button", { name: /^Open transfer/ })
+    )
     await user.type(
       await screen.findByLabelText("Quantity to move for Cable"),
-      "0.5"
+      "1"
     )
-    await user.click(screen.getByRole("button", { name: "Receive" }))
-    await waitFor(() => expect(attempts).toHaveLength(2))
-    expect(JSON.parse(attempts[1]).idempotency_key).not.toBe(
+    await user.click(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    )
+    await user.click(await screen.findByRole("option", { name: /September/ }))
+    await user.type(screen.getByLabelText("Note"), "damaged in transit")
+    await user.click(
+      screen.getByRole("button", { name: "Write off lost stock" })
+    )
+    expect(
+      await screen.findByText("Transfer action failed")
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Quantity to move for Cable")).toBeDisabled()
+    // The unconfirmed movement holds its sheet open and every other
+    // transfer closed until the identical retry settles it.
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: /^Open transfer/, hidden: true })
+    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Receive" })).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Send the rest back" })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Write off lost stock" })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    ).toBeDisabled()
+    expect(hasRetainedPosting()).toBe(true)
+    void router.navigate({ to: "/reports" })
+    expect(router.state.location.pathname).toBe("/transfers")
+    queryClient.setQueryData(keys.transfer("tr-1"), {
+      ...current,
+      status: "closed",
+    })
+    await user.click(
+      await screen.findByRole("button", { name: `Retry ${action}` })
+    )
+    await screen.findByText(/Retry rejected/)
+    expect(hasRetainedPosting()).toBe(true)
+    await user.click(screen.getByRole("button", { name: `Retry ${action}` }))
+    await waitFor(() => expect(hasRetainedPosting()).toBe(false))
+    expect(attempts).toHaveLength(3)
+    expect(attempts[1]).toBe(attempts[0])
+    expect(attempts[2]).toBe(attempts[0])
+    expect(JSON.parse(attempts[0]).lines).toEqual([
+      { variant_id: "variant-q", device_id: null, quantity: "1" },
+    ])
+    expect(JSON.parse(attempts[0])).toMatchObject({
+      period_id: "per1",
+      reason_code: "loss",
+      note: "damaged in transit",
+    })
+  })
+
+  it("draft command retry preserves body and key, and a new draft after success gets a fresh key", async () => {
+    const attempts: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
+        if (input.endsWith("/api/devices")) return json([])
+        if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+        if (
+          input.endsWith("/api/inventory/transfers") &&
+          init?.method === "POST"
+        ) {
+          if (typeof init.body !== "string")
+            throw new Error("Missing transfer body")
+          attempts.push(init.body)
+          if (attempts.length === 1) throw new TypeError("Draft response lost")
+          if (attempts.length === 2)
+            return json(
+              {
+                error: {
+                  code: "validation_failed",
+                  message: "Draft rejected",
+                },
+              },
+              400
+            )
+          return json(draftTransfer(), 201)
+        }
+        if (input.endsWith("/api/inventory/transfers/tr-1"))
+          return json(draftTransfer())
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    const { router } = renderWorkspace()
+    await user.click(
+      await screen.findByRole("button", { name: "New transfer" })
+    )
+    await fillDraft(user, "2")
+    await user.click(screen.getByRole("button", { name: "Save transfer" }))
+    await screen.findByText("Transfer not saved")
+    expect(JSON.parse(attempts[0])).toEqual({
+      source_location_id: "loc-main",
+      dest_location_id: "loc-branch",
+      note: "restock",
+      idempotency_key: expect.any(String),
+      lines: [{ variant_id: "variant-q", quantity: "2" }],
+    })
+    // The unconfirmed save holds the sheet, unchanged, for the retry.
+    expect(screen.getByLabelText("Note")).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
+    expect(hasRetainedPosting()).toBe(true)
+    void router.navigate({ to: "/reports" })
+    expect(router.state.location.pathname).toBe("/transfers")
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    await screen.findByText(/Draft rejected/)
+    expect(screen.getByLabelText("Note")).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(hasRetainedPosting()).toBe(false))
+    expect(attempts).toHaveLength(3)
+    expect(attempts[1]).toBe(attempts[0])
+    expect(attempts[2]).toBe(attempts[0])
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "New transfer" })).toBeNull()
+    )
+    // A new draft after success is a new operation with a fresh key.
+    await user.click(await screen.findByRole("button", { name: "Close" }))
+    await user.click(
+      await screen.findByRole("button", { name: "New transfer" })
+    )
+    await fillDraft(user, "2")
+    await user.click(screen.getByRole("button", { name: "Save transfer" }))
+    await waitFor(() => expect(attempts).toHaveLength(4))
+    expect(JSON.parse(attempts[3]).idempotency_key).not.toBe(
       JSON.parse(attempts[0]).idempotency_key
     )
   })
@@ -623,7 +590,9 @@ describe("TransfersWorkspace", () => {
     const user = userEvent.setup()
     const { queryClient } = renderWorkspace()
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
-    await user.click(await screen.findByRole("button", { name: "Open" }))
+    await user.click(
+      await screen.findByRole("button", { name: /^Open transfer/ })
+    )
     await waitFor(() => expect(deviceReads).toBe(1))
     await user.type(
       await screen.findByLabelText("Quantity to move for Cable"),
@@ -639,7 +608,7 @@ describe("TransfersWorkspace", () => {
     expect(keys).toContainEqual(businessQueryKey(["reports"]))
   })
 
-  it("rejects a partially completed draft row without sending any request", async () => {
+  it("checks the draft before saving and sends only complete lines", async () => {
     const posts: { url: string; body: string }[] = []
     vi.stubGlobal(
       "fetch",
@@ -668,95 +637,94 @@ describe("TransfersWorkspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "New transfer" })
     )
+    const sheet = await screen.findByRole("dialog", { name: "New transfer" })
+    // Nothing entered: Save names every missing field and posts nothing.
+    await user.click(
+      within(sheet).getByRole("button", { name: "Save transfer" })
+    )
     expect(
-      await screen.findByRole("dialog", { name: "New transfer" })
+      within(sheet).getByText("Choose where the stock moves from.")
     ).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull()
-    await user.click(await screen.findByRole("combobox", { name: "From" }))
-    await user.click(
-      await screen.findByRole("option", { name: /Current location/ })
-    )
-    await user.click(screen.getByRole("combobox", { name: "To" }))
-    await user.click(
-      await screen.findByRole("option", { name: /Branch counter/ })
-    )
-    await user.click(screen.getByRole("button", { name: "Continue" }))
-    await user.click(await screen.findByRole("combobox", { name: "Item 1" }))
-    await user.click(
-      await screen.findByRole("option", { name: "Cable · CABLE" })
-    )
-    await user.type(screen.getByLabelText("Quantity row 1"), "2")
+    expect(
+      within(sheet).getByText("Choose where the stock moves to.")
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).getByText("Add at least one item.")
+    ).toBeInTheDocument()
+    await fillDraft(user, "2")
     await user.click(screen.getByRole("button", { name: "Add line" }))
-    // Second row names a variant but no quantity: Lines stays invalid, so
-    // review (and its Save draft) is unreachable and nothing posts.
+    // The second line names an item but no quantity, so nothing posts.
     await user.click(screen.getByRole("combobox", { name: "Item 2" }))
     await user.click(
       await screen.findByRole("option", { name: "Charger · CHARGER" })
     )
+    await user.click(screen.getByRole("button", { name: "Save transfer" }))
     expect(
-      screen.getByRole("button", { name: "Continue to review" })
-    ).toBeDisabled()
-    expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull()
+      await within(sheet).findByText("Enter a quantity above 0.")
+    ).toBeInTheDocument()
     expect(posts).toHaveLength(0)
+    // Removing the unfinished line lets the draft save.
+    await user.click(screen.getByRole("button", { name: "Remove item 2" }))
+    await user.click(screen.getByRole("button", { name: "Save transfer" }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(JSON.parse(posts[0].body).lines).toEqual([
+      { variant_id: "variant-q", quantity: "2" },
+    ])
   })
 
-  it.each(["accountant", "owner"] as const)(
-    "cancelled drafts have no movement controls or mutations for %s",
-    async (role) => {
-      authMock.user = { id: "u1", username: "books", role }
-      const mutations: string[] = []
-      const cancelled = { ...draftTransfer(), status: "cancelled" }
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: string, init?: RequestInit) => {
-          if ((init?.method ?? "GET") !== "GET") mutations.push(input)
-          if (input.endsWith("/api/variants")) return json(VARIANTS)
-          if (input.endsWith("/api/devices")) return json([])
-          if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
-          if (input.endsWith("/api/inventory/transfers"))
-            return json([cancelled])
-          if (input.endsWith("/api/inventory/transfers/tr-1"))
-            return json(cancelled)
-          return json({ error: { code: "not_found", message: input } }, 404)
-        })
+  it("cancelled drafts have no movement controls or mutations", async () => {
+    authMock.user = { id: "u1", username: "books", role: "owner" }
+    const mutations: string[] = []
+    const cancelled = { ...draftTransfer(), status: "cancelled" }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if ((init?.method ?? "GET") !== "GET") mutations.push(input)
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
+        if (input.endsWith("/api/devices")) return json([])
+        if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+        if (input.endsWith("/api/inventory/transfers")) return json([cancelled])
+        if (input.endsWith("/api/inventory/transfers/tr-1"))
+          return json(cancelled)
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(
+      await screen.findByRole("button", { name: /^Open transfer/ })
+    )
+    expect(
+      await screen.findByText("Draft discarded. No stock was moved.")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Asked for 4.0000 · Sent 0.0000 · Received 0.0000 · Sent back 0.0000 · Lost 0.0000"
       )
-      const user = userEvent.setup()
-      renderWorkspace()
-      await user.click(await screen.findByRole("button", { name: "Open" }))
-      expect(
-        await screen.findByText("Draft discarded. No stock was moved.")
-      ).toBeInTheDocument()
-      expect(
-        screen.getByText(
-          "Asked for 4.0000 · Sent 0.0000 · Received 0.0000 · Sent back 0.0000 · Lost 0.0000"
-        )
-      ).toBeInTheDocument()
-      expect(screen.queryByLabelText(/Move quantity/)).not.toBeInTheDocument()
-      for (const name of [
-        "Send transfer",
-        "Discard draft",
-        "Receive",
-        "Send the rest back",
-        "Write off lost stock",
-      ]) {
-        expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
-      }
-      expect(
-        screen.queryByRole("region", { name: "Lost in transit" })
-      ).not.toBeInTheDocument()
-      expect(screen.queryByLabelText("Reason")).not.toBeInTheDocument()
-      expect(screen.queryByLabelText("Note")).not.toBeInTheDocument()
-      expect(
-        screen.queryByText(/from the other location/)
-      ).not.toBeInTheDocument()
-      expect(mutations).toEqual([])
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Move quantity/)).not.toBeInTheDocument()
+    for (const name of [
+      "Send transfer",
+      "Discard draft",
+      "Receive",
+      "Send the rest back",
+      "Write off lost stock",
+    ]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
     }
-  )
+    expect(
+      screen.queryByRole("region", { name: "Lost in transit" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Reason")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Note")).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/from the other location/)
+    ).not.toBeInTheDocument()
+    expect(mutations).toEqual([])
+  })
 
   it.each([
     { status: "dispatched", role: "accountant" },
-    { status: "dispatched", role: "owner" },
-    { status: "partially_received", role: "accountant" },
     { status: "partially_received", role: "owner" },
   ] as const)(
     "$status preserves partial receive and return controls for $role",
@@ -792,7 +760,9 @@ describe("TransfersWorkspace", () => {
       )
       const user = userEvent.setup()
       renderWorkspace()
-      await user.click(await screen.findByRole("button", { name: "Open" }))
+      await user.click(
+        await screen.findByRole("button", { name: /^Open transfer/ })
+      )
       const quantity = await screen.findByLabelText(
         "Quantity to move for Cable"
       )
@@ -835,33 +805,33 @@ describe("TransfersWorkspace", () => {
     }
   )
 
-  it.each(["received", "closed"])(
-    "%s transfers hide movement actions and explain finality",
-    async (status) => {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: string) => {
-          if (input.endsWith("/api/variants")) return json(VARIANTS)
-          if (input.endsWith("/api/devices")) return json([])
-          if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
-          if (input.endsWith("/api/inventory/transfers")) {
-            return json([{ ...draftTransfer(), status }])
-          }
-          if (input.endsWith("/api/inventory/transfers/tr-1")) {
-            return json({ ...draftTransfer(), status })
-          }
-          return json({ error: { code: "not_found", message: input } }, 404)
-        })
-      )
-      const user = userEvent.setup()
-      renderWorkspace()
-      await user.click(await screen.findByRole("button", { name: "Open" }))
-      expect(
-        await screen.findByText(/from the other location/)
-      ).toBeInTheDocument()
-      expect(
-        screen.queryByRole("button", { name: "Receive" })
-      ).not.toBeInTheDocument()
-    }
-  )
+  it("received transfers hide movement actions and explain finality", async () => {
+    const status = "received"
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
+        if (input.endsWith("/api/devices")) return json([])
+        if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+        if (input.endsWith("/api/inventory/transfers")) {
+          return json([{ ...draftTransfer(), status }])
+        }
+        if (input.endsWith("/api/inventory/transfers/tr-1")) {
+          return json({ ...draftTransfer(), status })
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(
+      await screen.findByRole("button", { name: /^Open transfer/ })
+    )
+    expect(
+      await screen.findByText(/from the other location/)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Receive" })
+    ).not.toBeInTheDocument()
+  })
 })

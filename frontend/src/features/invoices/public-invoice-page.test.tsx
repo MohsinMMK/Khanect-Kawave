@@ -267,9 +267,7 @@ describe("PublicInvoicePage", () => {
     expect(within(paper).getByText("Amount received")).toBeInTheDocument()
     expect(within(paper).getByText("On account at sale")).toBeInTheDocument()
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1)
-    expect(
-      screen.getByText(/This link expires on .* \(Qatar time\)/)
-    ).toBeInTheDocument()
+    expect(screen.getByText(/^Link valid until /)).toBeInTheDocument()
     // Browser print uses a dedicated print root with the same paper.
     expect(
       document.body.querySelector(":scope > .invoice-print-root")
@@ -324,31 +322,7 @@ describe("PublicInvoicePage", () => {
     expect(calls).toHaveLength(0)
   })
 
-  it("adopts a new fragment token opened in the same tab", async () => {
-    const { calls } = stubPublicInvoice({
-      view: (attempt) =>
-        attempt === 1
-          ? failure(404, "invoice_link_unavailable")
-          : json(publicInvoice()),
-    })
-    renderPublicInvoice()
-    expect(
-      await screen.findByText("Invoice link unavailable")
-    ).toBeInTheDocument()
-    window.history.replaceState(
-      null,
-      "",
-      "/i/business-1/invoice-1#token=link-token-fresh"
-    )
-    window.dispatchEvent(new HashChangeEvent("hashchange"))
-    expect(
-      await screen.findByRole("heading", { name: "Invoice KW-SI-000042" })
-    ).toBeInTheDocument()
-    expect(window.location.hash).toBe("")
-    expect(authorization(calls[1])).toBe("Bearer link-token-fresh")
-  })
-
-  it("keeps the invoice when the same link is opened again in the tab", async () => {
+  it("keeps the invoice when the same link is opened again and adopts a new token", async () => {
     const { calls } = stubPublicInvoice()
     renderPublicInvoice()
     expect(
@@ -368,6 +342,20 @@ describe("PublicInvoicePage", () => {
       await screen.findByRole("heading", { name: "Invoice KW-SI-000042" })
     ).toBeInTheDocument()
     expect(screen.queryByText(/Loading invoice/)).not.toBeInTheDocument()
+
+    // A new token opened in the same tab is adopted the same way.
+    window.history.replaceState(
+      null,
+      "",
+      "/i/business-1/invoice-1#token=link-token-fresh"
+    )
+    window.dispatchEvent(new HashChangeEvent("hashchange"))
+    await waitFor(() => expect(calls).toHaveLength(3))
+    expect(authorization(calls[2])).toBe("Bearer link-token-fresh")
+    expect(window.location.hash).toBe("")
+    expect(
+      await screen.findByRole("heading", { name: "Invoice KW-SI-000042" })
+    ).toBeInTheDocument()
   })
 
   it("retries a failed load with the token kept in memory", async () => {
@@ -407,7 +395,7 @@ describe("PublicInvoicePage", () => {
     expect(createObjectURL).toHaveBeenCalledTimes(1)
   })
 
-  it("shows the frozen logo on the paper through the link's bearer token and revokes it on unmount", async () => {
+  it("shows the frozen logo through the link's bearer token, revokes it on unmount and needs no logo to show the paper", async () => {
     const create = vi
       .spyOn(URL, "createObjectURL")
       .mockReturnValue("blob:frozen-logo")
@@ -458,14 +446,14 @@ describe("PublicInvoicePage", () => {
     expect(revoke).not.toHaveBeenCalled()
     unmount()
     expect(revoke).toHaveBeenCalledWith("blob:frozen-logo")
-  })
+    clearInvoiceToken()
 
-  it("requests no logo when the invoice froze none, and keeps the paper when the logo is unavailable", async () => {
-    const { calls } = stubPublicInvoice()
+    // No frozen logo means no request; an unavailable logo keeps the paper.
+    const plain = stubPublicInvoice()
     renderPublicInvoice()
-    const paper = await screen.findByRole("region", { name: "Invoice" })
-    expect(calls.some((call) => call.url.endsWith("/logo"))).toBe(false)
-    expect(paper.querySelector("img")).toBeNull()
+    const plainPaper = await screen.findByRole("region", { name: "Invoice" })
+    expect(plain.calls.some((call) => call.url.endsWith("/logo"))).toBe(false)
+    expect(plainPaper.querySelector("img")).toBeNull()
     cleanup()
     clearInvoiceToken()
 
@@ -520,24 +508,7 @@ describe("PublicInvoicePage", () => {
 })
 
 describe("publicInvoiceDocument", () => {
-  it("keeps the frozen presentation, logo included", () => {
-    const document = publicInvoiceDocument(
-      publicInvoice({
-        render_document: snapshot({
-          issuer_presentation: {
-            logo: frozenLogo,
-            payment_details: "IBAN QA00 TEST",
-          },
-        }),
-      })
-    )
-    expect(document.render_document?.issuer_presentation).toEqual({
-      logo: frozenLogo,
-      payment_details: "IBAN QA00 TEST",
-    })
-  })
-
-  it("adapts the frozen snapshot without inventing settlement detail", () => {
+  it("adapts the frozen snapshot, presentation included, without inventing settlement detail", () => {
     const fullyOnAccount = publicInvoiceDocument(
       publicInvoice({
         render_document: snapshot({ original_on_account: "100.00" }),
@@ -555,5 +526,19 @@ describe("publicInvoiceDocument", () => {
     expect(paidAtSale.settlements).toEqual([
       expect.objectContaining({ method: "Amount", amount: "100.00" }),
     ])
+    const document = publicInvoiceDocument(
+      publicInvoice({
+        render_document: snapshot({
+          issuer_presentation: {
+            logo: frozenLogo,
+            payment_details: "IBAN QA00 TEST",
+          },
+        }),
+      })
+    )
+    expect(document.render_document?.issuer_presentation).toEqual({
+      logo: frozenLogo,
+      payment_details: "IBAN QA00 TEST",
+    })
   })
 })

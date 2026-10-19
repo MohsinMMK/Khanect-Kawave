@@ -1,61 +1,52 @@
 import { useState } from "react"
-import { IconTile } from "@/components/icon-tile"
-import { RecordPanel } from "@/components/ui/record-panel"
-import { Badge } from "@/components/ui/badge"
-import { SearchField } from "@/components/search-field"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { ArrowRight01Icon, Package01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-
-import { ErrorAlert } from "@/components/query-state"
-import { ReadOnlyDetailDrawer } from "@/components/read-only-detail-drawer"
-import { Button } from "@/components/ui/button"
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
+  ArrowRight01Icon,
+  Calendar03Icon,
+  CheckListIcon,
+  CheckmarkCircle02Icon,
+  Clock01Icon,
+  Location01Icon,
+  Package01Icon,
+  Task01Icon,
+} from "@hugeicons/core-free-icons"
+
+import { FormSheet } from "@/components/form-sheet"
+import { IconTile } from "@/components/icon-tile"
+import { ErrorAlert } from "@/components/query-state"
+import {
+  RecordRow,
+  RecordSection,
+  RecordSections,
+} from "@/components/record-profile"
+import {
+  ActionChipLabel,
+  RecordActionChips,
+} from "@/components/record-sheet-parts"
+import { ACTION_PICKER_WORDS } from "@/components/record-sheet-model"
+import type { RegisterViewDefinition } from "@/components/register-view-tabs"
+import { SearchField } from "@/components/search-field"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
-import type { StocktakeSession, StocktakeSummary } from "@/lib/types"
-import { cn } from "@/lib/utils"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { SectionTitle } from "@/components/workspace-heading"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
+import type { StocktakeSession, StocktakeSummary } from "@/lib/types"
 import { formatOccurredAt } from "./stock-movement-display"
+import { StocktakeStatus } from "./stocktake-register"
+import { stocktakeName } from "./stocktake-register-model"
 import { isStocktakeApproved, sessionLocation } from "./stocktake-state"
+
+/**
+ * One stock count over the register: where and when it was counted, how
+ * far counting got and every line to review. Counting and applying happen
+ * in the count itself (Continue counting), never in this sheet.
+ */
 
 /** Stock count times in Qatar time, like the rest of the shop screens. */
 function formatQatarTime(value: string) {
   return `${formatOccurredAt(value)} (Qatar time)`
-}
-
-function sessionState(session: StocktakeSummary | StocktakeSession) {
-  if (isStocktakeApproved(session)) return "Applied"
-  if (session.stale) return "Out of date"
-  return session.status === "draft" ? "Draft" : session.status
-}
-
-function StateBadge({
-  session,
-}: {
-  session: StocktakeSummary | StocktakeSession
-}) {
-  const state = sessionState(session)
-  return (
-    <Badge
-      variant={
-        state === "Out of date"
-          ? "destructive"
-          : state === "Applied"
-            ? "outline"
-            : "secondary"
-      }
-    >
-      {state}
-    </Badge>
-  )
 }
 
 function isZeroDecimal(value: string) {
@@ -108,9 +99,9 @@ function LineReview({
   }
 
   return (
-    <div className="mt-6">
+    <section aria-label="Review lines" className="min-w-0">
       <div className="flex items-center justify-between gap-2 border-b pb-2">
-        <SectionTitle level={4} size="sm">
+        <SectionTitle level={3} size="sm">
           Review lines
         </SectionTitle>
       </div>
@@ -235,358 +226,187 @@ function LineReview({
           ))}
         </ul>
       )}
+    </section>
+  )
+}
+
+type StocktakeAction = "continue"
+const STOCKTAKE_ACTIONS: readonly RegisterViewDefinition<StocktakeAction>[] = [
+  {
+    value: "continue",
+    label: "Continue counting",
+    description: "Open the count to enter or check counted quantities.",
+    icon: ArrowRight01Icon,
+  },
+]
+const DEFAULT_STOCKTAKE_ACTIONS: readonly StocktakeAction[] = ["continue"]
+const ACTIONS_STORAGE_KEY = "kawave.stocktakes.sheet-actions"
+
+function StocktakeDetails({
+  session,
+  deviceLabel,
+}: {
+  session: StocktakeSession
+  deviceLabel: (deviceId: string) => string
+}) {
+  const countedLines = session.lines.filter(
+    (line) => line.counted_quantity !== null
+  ).length
+  const totalLines = session.lines.length
+  const countedPercent = totalLines
+    ? Math.round((countedLines / totalLines) * 100)
+    : 0
+  const posted = isStocktakeApproved(session)
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <RecordSections>
+        <RecordSection title="Details">
+          <RecordRow icon={Location01Icon} label="Location">
+            <bdi>{sessionLocation(session)}</bdi>
+          </RecordRow>
+          <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+            <StocktakeStatus session={session} />
+          </RecordRow>
+          <RecordRow icon={Calendar03Icon} label="Count started">
+            <bdi dir="ltr">{formatQatarTime(session.snapshot_at)}</bdi>
+          </RecordRow>
+          <RecordRow icon={Clock01Icon} label="Updated">
+            <bdi dir="ltr">{formatQatarTime(session.updated_at)}</bdi>
+          </RecordRow>
+          <RecordRow icon={CheckListIcon} label="Counted">
+            <span className="flex min-w-0 flex-col gap-2">
+              <span className="tabular-nums">
+                <bdi dir="ltr">
+                  {countedLines} / {totalLines} lines
+                </bdi>
+              </span>
+              {totalLines > 0 ? (
+                <Progress value={countedPercent} aria-label="Counted lines" />
+              ) : null}
+            </span>
+          </RecordRow>
+        </RecordSection>
+      </RecordSections>
+
+      <Alert variant={session.stale && !posted ? "destructive" : "default"}>
+        <AlertDescription>
+          {posted
+            ? "Applied. This stock count can no longer be changed."
+            : session.stale
+              ? "Stock changed after the count started. Refresh the count and count again before applying."
+              : "This is a draft. Saving counts does not change stock; only the owner applying the count does."}
+        </AlertDescription>
+      </Alert>
+
+      <LineReview
+        key={session.id}
+        session={session}
+        deviceLabel={deviceLabel}
+      />
     </div>
   )
 }
 
-function SessionPreview({
+/**
+ * The stock count's record sheet. `summary` names the sheet while its
+ * details load; `onContinue` opens the count for counting (or, once
+ * applied or for someone who can't count, for viewing).
+ */
+export function StocktakeSheet({
+  open,
+  onClose,
+  summary,
   session,
   pending,
   error,
   onRetry,
   onContinue,
-  deviceLabel,
+  canCount = true,
+  deviceLabel = () => "Device",
 }: {
+  open: boolean
+  onClose: () => void
+  summary: StocktakeSummary | null
   session: StocktakeSession | null
   pending: boolean
   error: unknown
   onRetry: () => void
   onContinue: () => void
-  deviceLabel: (deviceId: string) => string
+  /** False for someone who can only read counts: the chip says View. */
+  canCount?: boolean
+  /** Names a counted device by IMEI or serial number, never its record id. */
+  deviceLabel?: (deviceId: string) => string
 }) {
-  if (error) {
-    return (
-      <div className="p-4">
+  const record = session ?? summary
+  const posted = record ? isStocktakeApproved(record) : false
+  const continueLabel =
+    posted || !canCount ? "View stock count" : "Continue counting"
+  return (
+    <FormSheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
+      }}
+      title={record ? stocktakeName(record) : "Stock count"}
+      headerLayout="record"
+      titleLeading={
+        <IconTile size="sm" className="size-8">
+          <HugeiconsIcon
+            icon={Task01Icon}
+            aria-hidden="true"
+            className="size-5"
+          />
+        </IconTile>
+      }
+      description={
+        record ? `Stock count at ${sessionLocation(record)}` : "Stock count"
+      }
+      headerRow={
+        record ? (
+          <RecordActionChips
+            label="Stock count actions"
+            actions={STOCKTAKE_ACTIONS}
+            defaults={DEFAULT_STOCKTAKE_ACTIONS}
+            storageKey={ACTIONS_STORAGE_KEY}
+            words={ACTION_PICKER_WORDS}
+            chip={() => (
+              <Button
+                type="button"
+                variant="view-chip"
+                size="view-chip"
+                aria-label={continueLabel}
+                disabled={!session}
+                onClick={onContinue}
+              >
+                <ActionChipLabel
+                  icon={ArrowRight01Icon}
+                  label={continueLabel}
+                />
+              </Button>
+            )}
+          />
+        ) : undefined
+      }
+      size="profile"
+      contentSizing="fill"
+      mobileDrawerSize="tall"
+      mobileClosePlacement="header"
+      footer={null}
+    >
+      {error ? (
         <ErrorAlert
           error={error}
           title="Could not load stock count details"
           onRetry={onRetry}
         />
-      </div>
-    )
-  }
-
-  if (pending || !session) {
-    return (
-      <div className="flex min-h-48 items-center justify-center p-4 text-sm text-muted-foreground">
-        Loading stock count details…
-      </div>
-    )
-  }
-
-  const countedLines = session.lines.filter(
-    (line) => line.counted_quantity !== null
-  )
-  const totalLines = session.lines.length
-  const countedPercent = totalLines
-    ? Math.round((countedLines.length / totalLines) * 100)
-    : 0
-  const posted = isStocktakeApproved(session)
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm">
-        <div className="flex items-start gap-3 border-b pb-4">
-          <IconTile>
-            <HugeiconsIcon
-              icon={Package01Icon}
-              size={20}
-              strokeWidth={1.7}
-              aria-hidden="true"
-            />
-          </IconTile>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <SectionTitle level={3} size="sm" className="break-words">
-                {session.note || "Stock count"}
-              </SectionTitle>
-              <StateBadge session={session} />
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground" dir="auto">
-              Stock count at {sessionLocation(session)}
-            </p>
-          </div>
-        </div>
-
-        <dl className="divide-y text-sm">
-          <div className="flex justify-between gap-4 py-3">
-            <dt className="text-muted-foreground">Location</dt>
-            <dd className="text-end font-medium" dir="auto">
-              {sessionLocation(session)}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-4 py-3">
-            <dt className="text-muted-foreground">Count started</dt>
-            <dd className="text-end font-medium tabular-nums" dir="ltr">
-              {formatQatarTime(session.snapshot_at)}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-4 py-3">
-            <dt className="text-muted-foreground">Updated</dt>
-            <dd className="text-end font-medium tabular-nums" dir="ltr">
-              {formatQatarTime(session.updated_at)}
-            </dd>
-          </div>
-        </dl>
-
-        <div className="border-t py-4">
-          <div className="flex justify-between gap-2 text-sm">
-            <span className="text-muted-foreground">Counted</span>
-            <span className="font-medium tabular-nums">
-              <bdi dir="ltr">
-                {countedLines.length} / {totalLines} lines
-              </bdi>
-            </span>
-          </div>
-          {totalLines > 0 ? (
-            <Progress
-              value={countedPercent}
-              aria-label="Counted lines"
-              className="mt-2 [&_[data-slot=progress-track]]:h-1.5"
-            />
-          ) : null}
-        </div>
-
-        <Alert variant={session.stale && !posted ? "destructive" : "default"}>
-          <AlertDescription>
-            {" "}
-            {posted
-              ? "Applied. This stock count can no longer be changed."
-              : session.stale
-                ? "Stock changed after the count started. Refresh the count and count again before applying."
-                : "This is a draft. Saving counts does not change stock; only the owner applying the count does."}
-          </AlertDescription>
-        </Alert>
-
-        <LineReview
-          key={session.id}
-          session={session}
-          deviceLabel={deviceLabel}
-        />
-      </div>
-      <div className="shrink-0 border-t bg-background p-4">
-        <Button
-          type="button"
-          className="w-full justify-between"
-          onClick={onContinue}
-        >
-          {posted ? "View stock count" : "Continue counting"}
-          <HugeiconsIcon
-            icon={ArrowRight01Icon}
-            size={16}
-            strokeWidth={1.7}
-            className="rtl:rotate-180"
-            aria-hidden="true"
-          />
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-export function StocktakeBrowser({
-  sessions,
-  selectedId,
-  selectedSession,
-  detailPending,
-  detailError,
-  onRetryDetail,
-  onSelect,
-  onOpen,
-  onContinue,
-  mobileDrawerOpen,
-  onMobileDrawerOpenChange,
-  editorOpen,
-  wide,
-  deviceLabel = () => "Device",
-}: {
-  sessions: StocktakeSummary[]
-  selectedId: string | null
-  selectedSession: StocktakeSession | null
-  detailPending: boolean
-  detailError: unknown
-  onRetryDetail: () => void
-  onSelect: (id: string) => void
-  onOpen: (id: string) => void
-  onContinue: () => void
-  mobileDrawerOpen: boolean
-  onMobileDrawerOpenChange: (open: boolean) => void
-  editorOpen: boolean
-  wide: boolean
-  /** Names a counted device by IMEI or serial number, never its record id. */
-  deviceLabel?: (deviceId: string) => string
-}) {
-  if (sessions.length === 0) {
-    return (
-      <Empty kind="nothing-yet" className="min-h-64">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
-          </EmptyMedia>
-          <EmptyTitle>No stock counts yet</EmptyTitle>
-          <EmptyDescription>
-            Start a stock count, then record what you count.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
-  }
-
-  return (
-    <div
-      className={cn(
-        "grid min-w-0 items-start gap-4",
-        wide && "xl:grid-cols-[minmax(0,1fr)_20rem]"
-      )}
-    >
-      <RecordPanel
-        aria-label="Stock counts"
-        render={<section />}
-        className="min-w-0"
-      >
-        <div className="hidden grid-cols-[minmax(0,2fr)_minmax(5rem,1fr)_4.5rem_5.5rem_10rem] gap-3 border-b px-4 py-3 text-xs font-medium text-muted-foreground xl:grid">
-          <span>Count</span>
-          <span>Location</span>
-          <span>State</span>
-          <span>Counted</span>
-          <span>Updated</span>
-        </div>
-        <div className="flex flex-col divide-y">
-          {sessions.map((row) => {
-            const selected = row.id === selectedId
-            const rowName = row.note || "Stock count"
-            return (
-              <div
-                key={row.id}
-                className={cn(
-                  "relative min-w-0 px-4 py-3 transition-colors hover:bg-muted/40",
-                  selected &&
-                    "bg-primary/5 inset-ring-1 inset-ring-primary/40 hover:bg-primary/8"
-                )}
-              >
-                <button
-                  type="button"
-                  className="absolute inset-0 z-10 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
-                  aria-label={`View stock count details for ${rowName}`}
-                  aria-pressed={selected}
-                  onClick={() => onSelect(row.id)}
-                />
-                <div className="flex min-w-0 flex-col gap-3 xl:grid xl:grid-cols-[minmax(0,2fr)_minmax(5rem,1fr)_4.5rem_5.5rem_10rem] xl:items-center xl:gap-3">
-                  <div className="flex min-w-0 items-start gap-3 pe-6 xl:col-start-1 xl:pe-0">
-                    <IconTile size="sm">
-                      <HugeiconsIcon
-                        icon={Package01Icon}
-                        size={18}
-                        strokeWidth={1.7}
-                        aria-hidden="true"
-                      />
-                    </IconTile>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium break-words" dir="auto">
-                        {rowName}
-                      </p>
-                      <p
-                        className="mt-0.5 text-xs break-words text-muted-foreground xl:hidden"
-                        dir="auto"
-                      >
-                        {sessionLocation(row)}
-                      </p>
-                    </div>
-                  </div>
-                  <p
-                    className="hidden truncate text-xs text-muted-foreground xl:block"
-                    dir="auto"
-                  >
-                    {sessionLocation(row)}
-                  </p>
-                  <div className="hidden xl:block">
-                    <StateBadge session={row} />
-                  </div>
-                  <p className="hidden text-xs font-medium tabular-nums xl:block">
-                    {row.counted_lines} counted
-                  </p>
-                  <div className="hidden items-center justify-end gap-2 xl:flex">
-                    <time
-                      dateTime={row.updated_at}
-                      className="text-end text-xs text-muted-foreground tabular-nums"
-                      dir="ltr"
-                    >
-                      {formatQatarTime(row.updated_at)}
-                    </time>
-                    <Button
-                      type="button"
-                      variant={selected && editorOpen ? "default" : "outline"}
-                      size="xs"
-                      className="relative z-20"
-                      onClick={() => onOpen(row.id)}
-                    >
-                      {selected && editorOpen ? "Selected" : "Open"}
-                    </Button>
-                  </div>
-                  <div className="flex min-w-0 items-center gap-2 xl:hidden">
-                    <StateBadge session={row} />
-                    <span className="shrink-0 text-xs font-medium tabular-nums">
-                      {row.counted_lines} counted
-                    </span>
-                    <time
-                      dateTime={row.updated_at}
-                      className="ms-auto min-w-0 text-end text-xs text-muted-foreground tabular-nums"
-                      dir="ltr"
-                    >
-                      {formatQatarTime(row.updated_at)}
-                    </time>
-                  </div>
-                  <HugeiconsIcon
-                    icon={ArrowRight01Icon}
-                    size={16}
-                    strokeWidth={1.7}
-                    className="absolute end-4 top-4 shrink-0 text-muted-foreground xl:hidden rtl:rotate-180"
-                    aria-hidden="true"
-                  />
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </RecordPanel>
-
-      {wide ? (
-        <RecordPanel
-          aria-label="Selected stock count details"
-          render={<aside />}
-          className="flex h-[48rem] min-w-0 flex-col"
-        >
-          <div className="shrink-0 border-b px-4 py-4">
-            <SectionTitle>Stock count details</SectionTitle>
-          </div>
-          <SessionPreview
-            session={selectedSession}
-            pending={detailPending}
-            error={detailError}
-            onRetry={onRetryDetail}
-            onContinue={onContinue}
-            deviceLabel={deviceLabel}
-          />
-        </RecordPanel>
+      ) : pending || !session ? (
+        <p className="text-sm text-muted-foreground">
+          Loading stock count details…
+        </p>
       ) : (
-        <ReadOnlyDetailDrawer
-          open={mobileDrawerOpen}
-          onOpenChange={onMobileDrawerOpenChange}
-          title="Stock count details"
-          description="Selected stock count and its progress."
-          closeLabel="Close stock count details"
-          height="standard"
-        >
-          <SessionPreview
-            session={selectedSession}
-            pending={detailPending}
-            error={detailError}
-            onRetry={onRetryDetail}
-            onContinue={onContinue}
-            deviceLabel={deviceLabel}
-          />
-        </ReadOnlyDetailDrawer>
+        <StocktakeDetails session={session} deviceLabel={deviceLabel} />
       )}
-    </div>
+    </FormSheet>
   )
 }

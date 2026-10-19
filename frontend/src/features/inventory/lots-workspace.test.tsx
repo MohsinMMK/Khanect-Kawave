@@ -1,103 +1,307 @@
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
-import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
-import type { AuthUser } from "@/lib/types"
+import type { AuthUser, LotRegisterRow } from "@/lib/types"
+import type { LotSearch } from "./lot-register-model"
 import { LotsWorkspace } from "./lots-workspace"
 
-vi.mock("@/lib/auth", () => ({
-  useAuth: () => ({
-    user: { id: "u1", username: "owner", role: "owner" } as AuthUser,
-    isLoading: false,
-    isError: false,
-    login: vi.fn(),
-    logout: vi.fn(),
-  }),
+const authState = vi.hoisted(() => ({
+  user: { id: "u1", username: "owner", role: "owner" } as {
+    id: string
+    username: string
+    role: string
+  },
 }))
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({ user: authState.user as AuthUser }),
+}))
+
+const toasts = vi.hoisted(() =>
+  Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() })
+)
+vi.mock("sonner", () => ({ toast: toasts }))
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status })
+
+const VARIANTS = [
+  { id: "v-1", name: "Cable", sku: "CABLE", tracking_mode: "quantity" },
+  { id: "v-2", name: "Phone", sku: "PHONE-9", tracking_mode: "serialized" },
+]
+
+function lot(overrides: Partial<LotRegisterRow> = {}): LotRegisterRow {
+  return {
+    id: "lot-1",
+    variant_id: "v-1",
+    product_name: "Cable",
+    variant_name: "1m",
+    sku: "CABLE",
+    supplier_id: "supplier-1",
+    supplier_name: "Gulf Supply",
+    supplier_lot_code: "LOT-A",
+    expiry_date: "2026-11-01",
+    created_at: "2026-10-01T09:00:00Z",
+    quantity: "12",
+    status: "expiring",
+    alert_window_days: 30,
+    locations: [
+      {
+        location_id: "loc-1",
+        location_code: "SHOP",
+        location_name: "Shop",
+        in_transit: false,
+        quantity: "10",
+      },
+      {
+        location_id: "loc_transit",
+        location_code: null,
+        location_name: null,
+        in_transit: true,
+        quantity: "2",
+      },
+    ],
+    ...overrides,
+  }
+}
+
+type Request = { url: string; method: string; body?: unknown }
+
+function installFetch(
+  rows: LotRegisterRow[] = [lot()],
+  { listed = true }: { listed?: boolean } = {}
+) {
+  const requests: Request[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET"
+      const body =
+        typeof init?.body === "string" ? JSON.parse(init.body) : undefined
+      requests.push({ url, method, body })
+      if (url.startsWith("/api/inventory/lots")) {
+        const id = new URL(url, "http://test").searchParams.get("id")
+        const page = id
+          ? rows.filter((row) => row.id === id)
+          : listed
+            ? rows
+            : []
+        return json({ rows: page, has_more: false, total: page.length })
+      }
+      if (url.endsWith("/api/variants")) return json(VARIANTS)
+      if (url.endsWith("/api/inventory/locations"))
+        return json([
+          { id: "loc-1", code: "SHOP", name: "Shop" },
+          { id: "loc_transit", code: null, name: "In transit" },
+        ])
+      if (url.endsWith("/api/parties"))
+        return json([
+          { id: "supplier-1", display_name: "Gulf Supply", is_supplier: true },
+          { id: "customer-1", display_name: "Walk-in", is_supplier: false },
+        ])
+      if (url.endsWith("/api/variants/v-1/lot-settings")) {
+        if (method === "PUT") return json({ ...body, variant_id: "v-1" })
+        return json({
+          variant_id: "v-1",
+          lot_tracking: true,
+          expiry_tracking: true,
+          alert_window_days: 30,
+        })
+      }
+      if (url.endsWith("/lot-attribution")) return json({ lot_id: "lot-9" })
+      if (url.endsWith("/api/variants/v-1/lot-balances"))
+        return json([
+          {
+            lot_id: null,
+            supplier_id: null,
+            supplier_lot_code: null,
+            expiry_date: null,
+            location_id: "loc-1",
+            in_transit: false,
+            quantity: "3",
+            sellable: false,
+            quarantined: true,
+            expired: false,
+          },
+        ])
+      return json([])
+    })
+  )
+  return requests
+}
+
+function registerUrls(requests: Request[]) {
+  return requests
+    .filter((request) => request.url.startsWith("/api/inventory/lots"))
+    .map((request) => new URL(request.url, "http://test"))
+}
+
+function renderLots(initial: LotSearch = {}) {
+  let search = initial
+  const onSearchChange = vi.fn((patch: Partial<LotSearch>) => {
+    search = { ...search, ...patch }
+    view.rerender(tree())
+  })
+  const tree = () => (
+    <QueryClientProvider client={queryClient}>
+      <SidebarProvider>
+        <LotsWorkspace search={search} onSearchChange={onSearchChange} />
+      </SidebarProvider>
+    </QueryClientProvider>
+  )
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  const view = render(tree())
+  return { onSearchChange, current: () => search }
+}
+
+async function pick(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+  option: string
+) {
+  const select = await screen.findByRole("combobox", { name })
+  await waitFor(() => expect(select).toBeEnabled())
+  await user.click(select)
+  await user.click(await screen.findByRole("option", { name: option }))
+}
+
+beforeEach(() => {
+  authState.user = { id: "u1", username: "owner", role: "owner" }
+  toasts.mockClear()
+  toasts.success.mockClear()
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function client() {
-  return new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-  })
-}
+describe("Batches & expiry register", () => {
+  it("lists every batch soonest expiry first and opens a batch sheet with its details and stock per location", async () => {
+    const requests = installFetch()
+    const { onSearchChange } = renderLots()
 
-// The Item picker stays disabled until the item list loads; user-event
-// silently skips clicks on disabled controls.
-async function openItemPicker(user: {
-  click: (element: Element) => Promise<void>
-}) {
-  const item = await screen.findByRole("combobox", { name: "Item" })
-  await waitFor(() => expect(item).toBeEnabled())
-  await user.click(item)
-}
+    expect(
+      await screen.findByRole("button", { name: "Show batch LOT-A" })
+    ).toBeInTheDocument()
+    const table = screen.getByRole("table", { name: "Batches" })
+    expect(within(table).getByText("Cable · 1m")).toBeInTheDocument()
+    expect(within(table).getByText("Expiring soon")).toBeInTheDocument()
+    expect(within(table).getByText("2 locations")).toBeInTheDocument()
+    const [first] = registerUrls(requests)
+    expect(first?.pathname).toBe("/api/inventory/lots")
+    expect(first?.searchParams.get("sort")).toBe("expiry_asc")
+    expect(first?.searchParams.get("offset")).toBe("0")
+    expect(first?.searchParams.get("limit")).toBe("50")
+    // All leaves out used-up batches; no status is fixed.
+    expect(first?.searchParams.has("status")).toBe(false)
+    expect(first?.searchParams.get("in_stock")).toBe("true")
+    // No pick-and-Load form is left.
+    expect(screen.queryByRole("button", { name: "Load" })).toBeNull()
 
-describe("lots workspace", () => {
-  it("hydrates settings controls and preserves flags on alert-only edits", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup()
-    const requests: { url: string; method: string; body: unknown }[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init?: RequestInit) => {
-        const body =
-          typeof init?.body === "string" ? JSON.parse(init.body) : undefined
-        requests.push({ url, method: init?.method ?? "GET", body })
-        if (url.endsWith("/api/variants"))
-          return new Response(
-            JSON.stringify([
-              {
-                id: "v-1",
-                name: "Cable",
-                sku: "CABLE",
-                tracking_mode: "quantity",
-                is_active: true,
-              },
-            ]),
-            { status: 200 }
-          )
-        if (url.includes("/lot-settings")) {
-          if ((init?.method ?? "GET") !== "GET") {
-            return new Response(
-              JSON.stringify({ ...body, variant_id: "v-1" }),
-              {
-                status: 200,
-              }
-            )
-          }
-          return new Response(
-            JSON.stringify({
-              variant_id: "v-1",
-              lot_tracking: true,
-              expiry_tracking: true,
-              alert_window_days: 30,
-            }),
-            { status: 200 }
-          )
-        }
-        if (url.includes("/lot-balances")) {
-          return new Response(JSON.stringify([]), { status: 200 })
-        }
-        return new Response(JSON.stringify([]), { status: 200 })
-      })
+    // The Expired view fixes the status and sends search and location.
+    act(() =>
+      onSearchChange({ view: "expired", q: "cable", location: "loc-1" })
     )
-    render(
-      <QueryClientProvider client={client()}>
-        <SidebarProvider>
-          <LotsWorkspace />
-        </SidebarProvider>
-      </QueryClientProvider>
+    await waitFor(() =>
+      expect(registerUrls(requests).at(-1)?.searchParams.get("status")).toBe(
+        "expired"
+      )
     )
-    await openItemPicker(user)
+    const last = registerUrls(requests).at(-1)
+    expect(last?.searchParams.has("in_stock")).toBe(false)
+    expect(last?.searchParams.get("search")).toBe("cable")
+    expect(last?.searchParams.get("location_id")).toBe("loc-1")
+
+    cleanup()
+    installFetch()
+    const user = userEvent.setup()
+    const { current } = renderLots()
+
     await user.click(
-      await screen.findByRole("option", { name: "Cable · CABLE" })
+      await screen.findByRole("button", { name: "Show batch LOT-A" })
     )
-    await user.click(screen.getByRole("button", { name: "Load" }))
-    // Controls hydrate from fetched settings: expiry stays checked.
-    const expiry = await screen.findByRole("checkbox", {
+    expect(current().batch).toBe("lot-1")
+    const sheet = await screen.findByRole("dialog")
+    expect(within(sheet).getByText("Gulf Supply")).toBeInTheDocument()
+    expect(within(sheet).getByText("1 Nov 2026")).toBeInTheDocument()
+    expect(within(sheet).getByText("Stock by location")).toBeInTheDocument()
+    expect(within(sheet).getByText("In transit")).toBeInTheDocument()
+    expect(within(sheet).getByText("On its way")).toBeInTheDocument()
+    // Stock of the item outside any batch, on hold until assigned.
+    const unbatched = await within(sheet).findByRole("region", {
+      name: "Not in a batch",
+    })
+    expect(within(unbatched).getByText("Shop")).toBeInTheDocument()
+    expect(within(unbatched).getByText("On hold")).toBeInTheDocument()
+
+    // The batch's More menu opens Assign old stock on this item.
+    await user.click(
+      within(sheet).getByRole("button", { name: "More batch actions" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Assign old stock" })
+    )
+    expect(current().batch).toBeUndefined()
+    const assign = await screen.findByRole("dialog", {
+      name: /assign old stock/i,
+    })
+    expect(
+      within(assign).getByRole("combobox", { name: "Item" })
+    ).toHaveTextContent("Cable · CABLE")
+  })
+
+  it("fetches a linked batch that is not on the loaded page and asks for an owner or accountant", async () => {
+    const requests = installFetch(
+      [lot({ id: "lot-7", supplier_lot_code: "LOT-Z" })],
+      { listed: false }
+    )
+    renderLots({ batch: "lot-7" })
+
+    const sheet = await screen.findByRole("dialog")
+    expect(within(sheet).getAllByText("LOT-Z").length).toBeGreaterThan(0)
+    const linked = registerUrls(requests).find((url) =>
+      url.searchParams.has("id")
+    )
+    expect(linked?.searchParams.get("id")).toBe("lot-7")
+    expect(linked?.searchParams.get("limit")).toBe("1")
+
+    cleanup()
+    authState.user = { id: "u2", username: "cashier", role: "cashier" }
+    const cashierRequests = installFetch()
+    renderLots()
+
+    expect(await screen.findByText("Not permitted")).toBeInTheDocument()
+    expect(registerUrls(cashierRequests)).toEqual([])
+  })
+})
+
+describe("Batches & expiry item tasks", () => {
+  it("saves batch settings from the loaded values, keeping expiry tracking", async () => {
+    const requests = installFetch()
+    const user = userEvent.setup()
+    renderLots()
+
+    await user.click(
+      await screen.findByRole("button", { name: "More batch actions" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Batch settings" })
+    )
+    await pick(user, "Item", "Cable · CABLE")
+    // Only quantity items carry batches.
+    expect(screen.queryByRole("option", { name: "Phone · PHONE-9" })).toBeNull()
+    const expiry = await screen.findByRole("switch", {
       name: "Expiry tracking",
     })
     await waitFor(() => expect(expiry).toBeChecked())
@@ -105,555 +309,74 @@ describe("lots workspace", () => {
     await user.clear(window)
     await user.type(window, "45")
     await user.click(screen.getByRole("button", { name: "Save settings" }))
-    await waitFor(() =>
-      expect(
-        requests.some(
-          (request) =>
-            request.method === "PUT" &&
-            request.url.includes("/lot-settings") &&
-            (request.body as Record<string, unknown>).expiry_tracking ===
-              true &&
-            (request.body as Record<string, unknown>).alert_window_days === 45
-        )
-      ).toBe(true)
-    )
-  })
-  const variantList = [
-    {
-      id: "v-1",
-      name: "Cable",
-      sku: "CABLE",
-      tracking_mode: "quantity",
-      is_active: true,
-    },
-    {
-      id: "v-2",
-      name: "Widget",
-      sku: "WDG-2",
-      tracking_mode: "quantity",
-      is_active: false,
-    },
-    {
-      id: "v-3",
-      name: "Phone",
-      sku: "PHONE-9",
-      tracking_mode: "serialized",
-      is_active: true,
-    },
-  ]
-  function stubCatalog(
-    requests: { url: string; method: string; body?: unknown }[],
-    getCatalog: () => typeof variantList = () => variantList
-  ) {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init?: RequestInit) => {
-        requests.push({
-          url,
-          method: init?.method ?? "GET",
-          body:
-            typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
-        })
-        if (url.endsWith("/api/variants"))
-          return new Response(JSON.stringify(getCatalog()), { status: 200 })
-        if (url.endsWith("/api/inventory/locations"))
-          return new Response(
-            JSON.stringify([{ id: "loc-1", code: "SHOP", name: "Shop" }]),
-            { status: 200 }
-          )
-        if (url.endsWith("/api/parties"))
-          return new Response(
-            JSON.stringify([
-              { id: "supplier-1", display_name: "Supplier", is_supplier: true },
-            ]),
-            { status: 200 }
-          )
-        if (url.includes("/lot-settings")) {
-          const variantId = url.split("/api/variants/")[1]?.split("/")[0]
-          return new Response(
-            JSON.stringify({
-              variant_id: variantId,
-              lot_tracking: true,
-              expiry_tracking: false,
-              alert_window_days: 30,
-            }),
-            { status: 200 }
-          )
-        }
-        return new Response(JSON.stringify([]), { status: 200 })
-      })
-    )
-  }
-  it("refetches lot settings, balances and alerts after saving settings", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup()
-    const requests: { url: string; method: string }[] = []
-    stubCatalog(requests)
-    render(
-      <QueryClientProvider client={client()}>
-        <SidebarProvider>
-          <LotsWorkspace />
-        </SidebarProvider>
-      </QueryClientProvider>
-    )
-    await openItemPicker(user)
-    await user.click(
-      await screen.findByRole("option", { name: "Cable · CABLE" })
-    )
-    await user.click(screen.getByRole("button", { name: "Load" }))
-    const reads = (part: string) =>
-      requests.filter(
-        (request) => request.method === "GET" && request.url.includes(part)
-      ).length
-    await waitFor(() => expect(reads("/lot-settings")).toBe(1))
-    await waitFor(() => expect(reads("/lot-balances")).toBe(1))
-    await waitFor(() => expect(reads("/lot-alerts")).toBe(1))
-    await user.click(
-      await screen.findByRole("button", { name: "Save settings" })
-    )
-    // The screen's own invalidation reaches its queries (keys are not
-    // double-prefixed), so each is read again.
-    await waitFor(() => expect(reads("/lot-settings")).toBe(2))
-    await waitFor(() => expect(reads("/lot-balances")).toBe(2))
-    await waitFor(() => expect(reads("/lot-alerts")).toBe(2))
-  })
-  it("filters quantity choices by name/SKU and recovers on clear", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup()
-    const requests: { url: string; method: string }[] = []
-    stubCatalog(requests)
-    render(
-      <QueryClientProvider client={client()}>
-        <SidebarProvider>
-          <LotsWorkspace />
-        </SidebarProvider>
-      </QueryClientProvider>
-    )
-    const search = await screen.findByLabelText("Search items")
-    await waitFor(() => expect(search).toBeEnabled())
-    await user.type(search, "cable")
-    expect(search).toHaveValue("cable")
-    await user.click(screen.getByRole("combobox", { name: "Item" }))
-    expect(
-      await screen.findByRole("option", { name: "Cable · CABLE" })
-    ).toBeTruthy()
-    expect(screen.queryByRole("option", { name: "Widget · WDG-2" })).toBeNull()
-    // Serialized variants are never offered, even when the search matches.
-    await user.clear(search)
-    await user.type(search, "phone")
-    expect(screen.queryByRole("option", { name: /PHONE-9/ })).toBeNull()
-    expect(await screen.findByText(/No matching item/)).toBeTruthy()
-    // Clearing the search restores every quantity choice, inactive included.
-    await user.click(screen.getByRole("button", { name: "Clear search" }))
-    await user.click(screen.getByRole("combobox", { name: "Item" }))
-    expect(
-      await screen.findByRole("option", { name: "Widget · WDG-2" })
-    ).toBeTruthy()
-    expect(screen.getByRole("option", { name: "Cable · CABLE" })).toBeTruthy()
-    // Typing never fires a new variants request.
-    expect(
-      requests.filter((request) => request.url.endsWith("/api/variants"))
-    ).toHaveLength(1)
-    expect(
-      requests.some((request) => request.url.includes("/lot-settings"))
-    ).toBe(false)
-  })
-  it("keeps the draft stable when filtered out and loads only the explicit id", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup()
-    const requests: { url: string; method: string }[] = []
-    stubCatalog(requests)
-    render(
-      <QueryClientProvider client={client()}>
-        <SidebarProvider>
-          <LotsWorkspace />
-        </SidebarProvider>
-      </QueryClientProvider>
-    )
-    await openItemPicker(user)
-    await user.click(
-      await screen.findByRole("option", { name: "Cable · CABLE" })
-    )
-    // Filter the drafted choice out of the list: the draft must survive.
-    const search = await screen.findByLabelText("Search items")
-    await waitFor(() => expect(search).toBeEnabled())
-    await user.type(search, "zzz")
-    expect(await screen.findByText(/No matching item/)).toBeTruthy()
-    expect(screen.getByRole("combobox", { name: "Item" })).toHaveTextContent(
-      "Cable · CABLE"
-    )
-    const load = screen.getByRole("button", { name: "Load" })
-    expect(load).toBeEnabled()
-    await user.click(load)
-    await waitFor(() =>
-      expect(
-        requests.some(
-          (request) =>
-            request.method === "GET" &&
-            request.url.endsWith("/api/variants/v-1/lot-settings")
-        )
-      ).toBe(true)
-    )
-    // Only the explicit id loads; nothing else was requested.
-    expect(
-      requests.filter((request) => request.url.includes("/lot-settings"))
-    ).toHaveLength(1)
-    expect(await screen.findByText("Item tracking")).toBeTruthy()
-    // Later search edits only refilter choices; loaded data stays put.
-    await user.clear(screen.getByLabelText("Search items"))
-    await waitFor(() =>
-      expect(screen.queryByText(/No matching item/)).toBeNull()
-    )
-    expect(screen.getByText("Item tracking")).toBeTruthy()
-    expect(
-      requests.filter((request) => request.url.includes("/lot-settings"))
-    ).toHaveLength(1)
-  })
-  it("drops a draft whose variant disappears on refetch so Load stays off", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup()
-    const requests: { url: string; method: string }[] = []
-    let catalog = variantList
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init?: RequestInit) => {
-        requests.push({ url, method: init?.method ?? "GET" })
-        if (url.endsWith("/api/variants"))
-          return new Response(JSON.stringify(catalog), { status: 200 })
-        return new Response(JSON.stringify([]), { status: 200 })
-      })
-    )
-    const queryClient = client()
-    render(
-      <QueryClientProvider client={queryClient}>
-        <SidebarProvider>
-          <LotsWorkspace />
-        </SidebarProvider>
-      </QueryClientProvider>
-    )
-    await openItemPicker(user)
-    await user.click(
-      await screen.findByRole("option", { name: "Cable · CABLE" })
-    )
-    expect(screen.getByRole("button", { name: "Load" })).toBeEnabled()
 
-    catalog = variantList.filter((variant) => variant.id !== "v-1")
-    await queryClient.invalidateQueries()
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Load" })).toBeDisabled()
-    )
-    expect(
-      screen.getByRole("combobox", { name: "Item" })
-    ).not.toHaveTextContent("Cable · CABLE")
-    expect(
-      requests.some((request) => request.url.includes("/lot-settings"))
-    ).toBe(false)
-  })
-  it("does not load on Enter inside Search items; only explicit Load applies", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup()
-    const requests: { url: string; method: string }[] = []
-    stubCatalog(requests)
-    render(
-      <QueryClientProvider client={client()}>
-        <SidebarProvider>
-          <LotsWorkspace />
-        </SidebarProvider>
-      </QueryClientProvider>
-    )
-    // Load A explicitly.
-    await openItemPicker(user)
-    await user.click(
-      await screen.findByRole("option", { name: "Cable · CABLE" })
-    )
-    await user.click(screen.getByRole("button", { name: "Load" }))
-    await waitFor(() =>
-      expect(
-        requests.some(
-          (request) =>
-            request.method === "GET" &&
-            request.url.endsWith("/api/variants/v-1/lot-settings")
-        )
-      ).toBe(true)
-    )
-    expect(await screen.findByText("Item tracking")).toBeTruthy()
-    // Draft B without loading it.
-    await user.click(screen.getByRole("combobox", { name: "Item" }))
-    await user.click(
-      await screen.findByRole("option", { name: "Widget · WDG-2" })
-    )
-    // Typing in search then pressing Enter must not submit Load.
-    const search = screen.getByLabelText("Search items")
-    await user.click(search)
-    await user.type(search, "wid")
-    await user.keyboard("{Enter}")
-    await waitFor(() => expect(search).toHaveValue("wid"))
-    // Loaded A remains; B settings/balances never requested.
-    expect(
-      requests.some((request) => request.url.includes("/api/variants/v-2/"))
-    ).toBe(false)
-    expect(
-      requests.filter((request) => request.url.includes("/lot-settings"))
-    ).toHaveLength(1)
-    expect(screen.getByText("Item tracking")).toBeTruthy()
-    expect(screen.getByRole("combobox", { name: "Item" })).toHaveTextContent(
-      "Widget · WDG-2"
-    )
-    expect(screen.getByText(/Loaded item:/)).toHaveTextContent(
-      "Loaded item: Cable · CABLE"
-    )
-    expect(
-      screen.getByText(/The selected item is not loaded/)
-    ).toHaveTextContent("Choose Load to switch")
-    // Explicit Load still applies the draft afterwards.
-    await user.click(screen.getByRole("button", { name: "Load" }))
-    await waitFor(() =>
-      expect(
-        requests.some(
-          (request) =>
-            request.method === "GET" &&
-            request.url.endsWith("/api/variants/v-2/lot-settings")
-        )
-      ).toBe(true)
-    )
-    expect(screen.getByText(/Loaded item:/)).toHaveTextContent(
-      "Loaded item: Widget · WDG-2"
-    )
-    expect(screen.queryByText(/The selected item is not loaded/)).toBeNull()
-  })
-  it("names the loaded item and keeps settings and attribution on it until Load switches", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup()
-    const requests: { url: string; method: string; body?: unknown }[] = []
-    stubCatalog(requests)
-    render(
-      <QueryClientProvider client={client()}>
-        <SidebarProvider>
-          <LotsWorkspace />
-        </SidebarProvider>
-      </QueryClientProvider>
-    )
-    await openItemPicker(user)
-    await user.click(
-      await screen.findByRole("option", { name: "Cable · CABLE" })
-    )
-    await user.click(screen.getByRole("button", { name: "Load" }))
-    await screen.findByRole("button", { name: "Save settings" })
-    await user.click(screen.getByRole("combobox", { name: "Item" }))
-    await user.click(
-      await screen.findByRole("option", { name: "Widget · WDG-2" })
-    )
-
-    async function saveAndAttribute() {
-      await user.click(screen.getByRole("button", { name: "Save settings" }))
-      await screen.findByText("Batch settings saved.")
-      await user.click(screen.getByRole("combobox", { name: "Location" }))
-      await user.click(await screen.findByRole("option", { name: "Shop" }))
-      await user.click(screen.getByRole("combobox", { name: "Supplier" }))
-      await user.click(await screen.findByRole("option", { name: "Supplier" }))
-      await user.type(
-        screen.getByLabelText("Supplier batch number"),
-        "REAL-LOT"
-      )
-      await user.type(screen.getByLabelText("Quantity"), "1.2500")
-      await user.type(screen.getByLabelText("Reason"), "Counted supplier stock")
-      await user.click(
-        screen.getByRole("button", { name: "Assign old stock to a batch" })
-      )
-      await screen.findByText(
-        "Old stock is now assigned to its batch. Total stock is unchanged."
-      )
-    }
-
-    expect(screen.getByText(/Loaded item:/)).toHaveTextContent("Cable · CABLE")
-    expect(screen.getByText(/The selected item is not loaded/)).toBeTruthy()
-    await saveAndAttribute()
-    expect(screen.getByText(/Loaded item:/)).toHaveTextContent("Cable · CABLE")
-    expect(requests.filter((request) => request.method !== "GET")).toEqual([
-      {
-        url: "/api/variants/v-1/lot-settings",
-        method: "PUT",
-        body: {
-          lot_tracking: true,
-          expiry_tracking: false,
-          alert_window_days: 30,
+      expect(requests.filter((request) => request.method === "PUT")).toEqual([
+        {
+          url: "/api/variants/v-1/lot-settings",
+          method: "PUT",
+          body: {
+            lot_tracking: true,
+            expiry_tracking: true,
+            alert_window_days: 45,
+          },
         },
-      },
-      {
-        url: "/api/variants/v-1/lot-attribution",
-        method: "POST",
-        body: {
-          idempotency_key: expect.any(String),
-          location_id: "loc-1",
-          supplier_id: "supplier-1",
-          supplier_lot_code: "REAL-LOT",
-          expiry_date: null,
-          quantity: "1.2500",
-          reason: "Counted supplier stock",
-        },
-      },
-    ])
-    expect(
-      requests.some((request) => request.url.includes("/variants/v-2/"))
-    ).toBe(false)
-
-    await user.click(screen.getByRole("button", { name: "Load" }))
-    await screen.findByRole("button", { name: "Save settings" })
-    expect(screen.getByText(/Loaded item:/)).toHaveTextContent("Widget · WDG-2")
-    expect(screen.queryByText(/The selected item is not loaded/)).toBeNull()
-    expect(screen.getByLabelText("Quantity")).toHaveValue("")
-    await saveAndAttribute()
-    const mutations = requests.filter((request) => request.method !== "GET")
-    expect(mutations.map(({ url, method }) => ({ url, method }))).toEqual([
-      { url: "/api/variants/v-1/lot-settings", method: "PUT" },
-      { url: "/api/variants/v-1/lot-attribution", method: "POST" },
-      { url: "/api/variants/v-2/lot-settings", method: "PUT" },
-      { url: "/api/variants/v-2/lot-attribution", method: "POST" },
-    ])
-    expect(mutations[3]?.body).toEqual({
-      idempotency_key: expect.any(String),
-      location_id: "loc-1",
-      supplier_id: "supplier-1",
-      supplier_lot_code: "REAL-LOT",
-      expiry_date: null,
-      quantity: "1.2500",
-      reason: "Counted supplier stock",
-    })
-  })
-  it("remembers the loaded identity when refreshed choices omit it without substituting another item", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup()
-    const requests: { url: string; method: string; body?: unknown }[] = []
-    let catalog = variantList
-    stubCatalog(requests, () => catalog)
-    const queryClient = client()
-    render(
-      <QueryClientProvider client={queryClient}>
-        <SidebarProvider>
-          <LotsWorkspace />
-        </SidebarProvider>
-      </QueryClientProvider>
+      ])
     )
-    await openItemPicker(user)
+    expect(toasts.success).toHaveBeenCalledWith("Batch settings saved.")
+  })
+
+  it("assigns old stock to a batch after checking the fields", async () => {
+    const requests = installFetch()
+    const user = userEvent.setup()
+    renderLots()
+
     await user.click(
-      await screen.findByRole("option", { name: "Cable · CABLE" })
+      await screen.findByRole("button", { name: "More batch actions" })
     )
-    await user.click(screen.getByRole("button", { name: "Load" }))
-    await screen.findByRole("button", { name: "Save settings" })
-    catalog = variantList.filter((variant) => variant.id !== "v-1")
-    await queryClient.invalidateQueries()
-    expect(
-      await screen.findByText(/This loaded item is not in the current choices/)
-    ).toHaveTextContent("Choose an available item and use Load to switch")
-    expect(screen.getByText(/Loaded item:/)).toHaveTextContent("Cable · CABLE")
-    expect(screen.getByText(/Loaded item:/)).not.toHaveTextContent("Widget")
-    expect(screen.getByRole("button", { name: "Load" })).toBeDisabled()
-    await user.click(screen.getByRole("button", { name: "Save settings" }))
-    await screen.findByText("Batch settings saved.")
-    expect(requests.filter((request) => request.method === "PUT")).toEqual([
-      {
-        url: "/api/variants/v-1/lot-settings",
-        method: "PUT",
-        body: expect.any(Object),
-      },
-    ])
-    expect(
-      requests.some((request) => request.url.includes("/variants/v-2/"))
-    ).toBe(false)
-  })
-  it("shows explicit missing name and item code fallbacks", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup()
-    stubCatalog([], () => [{ ...variantList[0]!, name: "", sku: "" }])
-    render(
-      <QueryClientProvider client={client()}>
-        <SidebarProvider>
-          <LotsWorkspace />
-        </SidebarProvider>
-      </QueryClientProvider>
-    )
-    await openItemPicker(user)
-    await user.click(await screen.findByRole("option", { name: "·" }))
-    await user.click(screen.getByRole("button", { name: "Load" }))
-    expect(screen.getByText(/Loaded item:/)).toHaveTextContent(
-      "Loaded item: Item name unavailable · Item code unavailable"
-    )
-    await screen.findByRole("button", { name: "Save settings" })
-  })
-  it("renders settings, attribution, and alert sections", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        async () =>
-          new Response(
-            JSON.stringify([
-              {
-                lot_id: "lot-1",
-                variant_id: "v-1",
-                variant_sku: "SKU-1",
-                location_id: "loc-1",
-                supplier_lot_code: "SUP-1",
-                expiry_date: "2026-10-01",
-                quantity: "5.0000",
-                status: "expiring",
-              },
-            ]),
-            { status: 200 }
-          )
-      )
-    )
-    render(
-      <QueryClientProvider client={client()}>
-        <SidebarProvider>
-          <LotsWorkspace />
-        </SidebarProvider>
-      </QueryClientProvider>
-    )
-    expect(
-      screen.getByRole("heading", { name: "Batches & expiry" })
-    ).toBeTruthy()
-    expect(screen.getByRole("combobox", { name: "Item" })).toBeTruthy()
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { name: "Expiry alerts" })
-      ).toBeTruthy()
-    )
-  })
-
-  it("renders nothing-yet empty states for empty lot registers", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup()
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => {
-        if (url.endsWith("/api/variants"))
-          return new Response(
-            JSON.stringify([
-              {
-                id: "v-1",
-                name: "Cable",
-                sku: "CABLE",
-                tracking_mode: "quantity",
-                is_active: true,
-              },
-            ]),
-            { status: 200 }
-          )
-        return new Response(JSON.stringify([]), { status: 200 })
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: "Assign old stock to a batch",
       })
     )
-    render(
-      <QueryClientProvider client={client()}>
-        <SidebarProvider>
-          <LotsWorkspace />
-        </SidebarProvider>
-      </QueryClientProvider>
-    )
-    const alerts = await screen.findByText("No expiring or expired batches")
-    expect(alerts.closest("[data-kind]")).toHaveAttribute(
-      "data-kind",
-      "nothing-yet"
-    )
-    await openItemPicker(user)
+    const sheet = await screen.findByRole("dialog")
     await user.click(
-      await screen.findByRole("option", { name: "Cable · CABLE" })
+      within(sheet).getByRole("button", { name: "Assign to batch" })
     )
-    await user.click(screen.getByRole("button", { name: "Load" }))
-    const balances = await screen.findByText("No batches")
-    expect(balances.closest("[data-kind]")).toHaveAttribute(
-      "data-kind",
-      "nothing-yet"
+    expect(within(sheet).getByText("Choose the item.")).toBeInTheDocument()
+    expect(within(sheet).getByText("Enter the reason.")).toBeInTheDocument()
+    expect(requests.some((request) => request.method === "POST")).toBe(false)
+
+    await pick(user, "Item", "Cable · CABLE")
+    await pick(user, "Location", "Shop")
+    await pick(user, "Supplier", "Gulf Supply")
+    await user.type(within(sheet).getByLabelText("Batch number"), "REAL-LOT")
+    await user.type(within(sheet).getByLabelText("Quantity"), "1.2500")
+    await user.type(
+      within(sheet).getByLabelText("Reason"),
+      "Counted supplier stock"
     )
+    await user.click(
+      within(sheet).getByRole("button", { name: "Assign to batch" })
+    )
+
+    await waitFor(() =>
+      expect(requests.filter((request) => request.method === "POST")).toEqual([
+        {
+          url: "/api/variants/v-1/lot-attribution",
+          method: "POST",
+          body: {
+            idempotency_key: expect.any(String),
+            location_id: "loc-1",
+            supplier_id: "supplier-1",
+            supplier_lot_code: "REAL-LOT",
+            expiry_date: null,
+            quantity: "1.2500",
+            reason: "Counted supplier stock",
+          },
+        },
+      ])
+    )
+    expect(toasts.success).toHaveBeenCalledWith("Stock assigned to the batch.")
   })
 })

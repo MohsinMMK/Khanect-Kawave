@@ -1,6 +1,12 @@
 import { useState } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -133,7 +139,7 @@ const reminderPosts = (calls: Call[]) =>
   )
 
 describe("SendReminderDialog", () => {
-  it("prefills the customer's email, previews the summary and queues the reminder", async () => {
+  it("prefills the customer's or frozen email, previews the summary and queues the reminder", async () => {
     const calls = stubFetch((call) => {
       if (call.url === "/api/parties/customer-1")
         return json({ id: "customer-1", email: "maya@shop.test" })
@@ -189,18 +195,18 @@ describe("SendReminderDialog", () => {
       recipient_email: "maya@shop.test",
       message: "Thank you!",
     })
-  })
+    cleanup()
 
-  it("falls back to the frozen customer email when the profile is unavailable", async () => {
+    // Without the customer profile the frozen invoice email is used.
     stubFetch((call) =>
       call.url === "/api/parties/customer-1"
         ? failure(403, "forbidden")
         : json([])
     )
     render(withClient(<ReminderHarness />))
-    const dialog = await screen.findByRole("dialog")
+    const fallback = await screen.findByRole("dialog")
     await waitFor(() =>
-      expect(within(dialog).getByLabelText("Recipient email")).toHaveValue(
+      expect(within(fallback).getByLabelText("Recipient email")).toHaveValue(
         "billing@maya.test"
       )
     )
@@ -279,8 +285,8 @@ describe("SendReminderDialog", () => {
     ).not.toBe((first.body as { idempotency_key: string }).idempotency_key)
   })
 
-  it("keeps sending blocked when the invoice is no longer eligible", async () => {
-    stubFetch((call) =>
+  it("asks for a recipient and keeps sending blocked once the invoice is no longer eligible", async () => {
+    const calls = stubFetch((call) =>
       call.method === "POST" ? failure(409, "reminder_not_eligible") : json([])
     )
     const user = userEvent.setup()
@@ -288,11 +294,18 @@ describe("SendReminderDialog", () => {
       withClient(<ReminderHarness document={invoice({ party_id: null })} />)
     )
     const dialog = await screen.findByRole("dialog")
-    await waitFor(() =>
-      expect(within(dialog).getByLabelText("Recipient email")).toHaveValue(
-        "billing@maya.test"
-      )
+    const recipient = within(dialog).getByLabelText("Recipient email")
+    await waitFor(() => expect(recipient).toHaveValue("billing@maya.test"))
+    await user.clear(recipient)
+    await user.click(
+      within(dialog).getByRole("button", { name: "Send reminder" })
     )
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Enter the recipient email."
+    )
+    expect(recipient).toHaveFocus()
+    expect(reminderPosts(calls)).toHaveLength(0)
+    await user.type(recipient, "billing@maya.test")
     await user.click(
       within(dialog).getByRole("button", { name: "Send reminder" })
     )
@@ -305,33 +318,6 @@ describe("SendReminderDialog", () => {
     ).toBeDisabled()
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
     expect(await screen.findByText("Dialog closed")).toBeInTheDocument()
-  })
-
-  it("asks for a recipient before sending", async () => {
-    const calls = stubFetch(() => json([]))
-    const user = userEvent.setup()
-    render(
-      withClient(
-        <ReminderHarness
-          document={invoice({
-            party_id: null,
-            render_document: {
-              ...invoice().render_document,
-              customer: null,
-            } as RenderDocument,
-          })}
-        />
-      )
-    )
-    const dialog = await screen.findByRole("dialog")
-    await user.click(
-      within(dialog).getByRole("button", { name: "Send reminder" })
-    )
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(
-      "Enter the recipient email."
-    )
-    expect(within(dialog).getByLabelText("Recipient email")).toHaveFocus()
-    expect(reminderPosts(calls)).toHaveLength(0)
   })
 })
 
@@ -496,7 +482,7 @@ describe("ShareLinkDialog", () => {
     ).not.toBe((first.body as { idempotency_key: string }).idempotency_key)
   })
 
-  it("lists existing links with state, expiry, usage and creator, and revokes after confirmation", async () => {
+  it("lists existing links, revokes after confirmation and explains an invoice that can no longer be shared", async () => {
     let listed = [
       link({ view_count: 3, download_count: 1 }),
       link({
@@ -509,6 +495,8 @@ describe("ShareLinkDialog", () => {
       link({ id: "link-old", state: "expired", created_by_name: null }),
     ]
     const calls = stubFetch((call) => {
+      if (call.method === "POST" && !call.url.endsWith("/revoke"))
+        return failure(409, "share_link_not_eligible")
       if (call.method === "POST" && call.url.endsWith("/revoke")) {
         listed = listed.map((item) =>
           item.id === "link-1" ? { ...item, state: "revoked" } : item
@@ -548,17 +536,7 @@ describe("ShareLinkDialog", () => {
     await waitFor(() =>
       expect(within(list).queryByRole("button", { name: /Revoke/ })).toBeNull()
     )
-  })
-
-  it("explains an invoice that can no longer be shared", async () => {
-    stubFetch((call) =>
-      call.method === "POST"
-        ? failure(409, "share_link_not_eligible")
-        : json([])
-    )
-    const user = userEvent.setup()
-    render(withClient(<ShareHarness />))
-    const dialog = await screen.findByRole("dialog")
+    // An invoice that can no longer be shared says so.
     await user.click(
       within(dialog).getByRole("button", { name: "Create link" })
     )

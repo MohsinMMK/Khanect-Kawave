@@ -180,7 +180,7 @@ export function CatalogPricingSheet({
         queryClient.invalidateQueries({ queryKey: keys.variants }),
         queryClient.invalidateQueries({ queryKey: keys.services }),
       ])
-      toast.success("Saved pricing")
+      toast.success("Prices saved.")
       setFormError(null)
     },
     onError: (error) => setFormError(errorMessage(error)),
@@ -198,7 +198,7 @@ export function CatalogPricingSheet({
       setGroupName("")
       setGroupDefault(false)
       await queryClient.invalidateQueries({ queryKey: keys.priceGroups })
-      toast.success(`Added ${group.name}`)
+      toast.success(`${group.name} saved.`)
       setFormError(null)
     },
     onError: (error) => setFormError(errorMessage(error)),
@@ -220,7 +220,7 @@ export function CatalogPricingSheet({
       setEditingGroupName(group.name)
       setEditingGroupDefault(group.is_default)
       setEditingGroupActive(group.is_active)
-      toast.success(`Updated ${group.name}`)
+      toast.success(`${group.name} saved.`)
       setFormError(null)
     },
     onError: (error) => setFormError(errorMessage(error)),
@@ -332,8 +332,7 @@ export function CatalogPricingSheet({
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  No price groups yet. Add one below if this item needs grouped
-                  pricing.
+                  No price groups yet.
                 </p>
               )}
             </FieldSet>

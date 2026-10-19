@@ -125,7 +125,11 @@ export function DocumentDetail({
                 <dd className="font-medium break-words">
                   {document.party_id ? (
                     <a
-                      href={`/parties/${document.party_id}`}
+                      href={
+                        document.doc_type === "supplier_purchase"
+                          ? `/suppliers?supplier=${encodeURIComponent(document.party_id)}`
+                          : `/parties/${document.party_id}`
+                      }
                       className="underline underline-offset-4"
                     >
                       <bdi>{partyName ?? "View customer or supplier"}</bdi>

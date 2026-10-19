@@ -44,9 +44,8 @@ function setup() {
   return { ...renderHook(() => useHeldCart(guard), { wrapper }), guard }
 }
 describe("held save recovery", () => {
-  it.each(["consumed", "discarded"] as const)(
-    "releases a lost create replay that is %s, preserving local content for a fresh hold",
-    async (status) => {
+  it("releases a lost consumed or discarded create replay, preserving local content for a fresh hold", async () => {
+    for (const status of ["consumed", "discarded"] as const) {
       const { result, guard } = setup()
       const localContent = structuredClone(content)
       vi.mocked(createPosHeldCart)
@@ -87,10 +86,9 @@ describe("held save recovery", () => {
         vi.mocked(createPosHeldCart).mock.calls[0]?.[0].idempotency_key
       )
     }
-  )
-  it.each(["consumed", "discarded"] as const)(
-    "detaches an acknowledged %s update without clearing local content or requiring reload",
-    async (status) => {
+  })
+  it("detaches an acknowledged consumed or discarded update without clearing local content or requiring reload", async () => {
+    for (const status of ["consumed", "discarded"] as const) {
       const { result, guard } = setup()
       act(() => result.current.adopt(view))
       vi.mocked(updatePosHeldCart).mockResolvedValueOnce({
@@ -109,7 +107,7 @@ describe("held save recovery", () => {
       expect(result.current.isRetained()).toBe(false)
       expect(guard).toHaveBeenLastCalledWith(false)
     }
-  )
+  })
   it("keeps a malformed replay uncertain until a valid acknowledgement arrives", async () => {
     const { result, guard } = setup()
     vi.mocked(createPosHeldCart)
@@ -216,9 +214,11 @@ describe("held save recovery", () => {
     expect(result.current.isRetained()).toBe(false)
     expect(guard).toHaveBeenLastCalledWith(false)
   })
-  it.each(["validation_failed", "pos_held_cart_service_quantity_invalid"])(
-    "releases definite %s rejection for local correction and a new attempt",
-    async (code) => {
+  it("releases a definite rejection for local correction and a new attempt", async () => {
+    for (const code of [
+      "validation_failed",
+      "pos_held_cart_service_quantity_invalid",
+    ]) {
       const { result } = setup()
       vi.mocked(createPosHeldCart)
         .mockRejectedValueOnce(new ApiRequestError("Rejected", 400, code))
@@ -237,7 +237,7 @@ describe("held save recovery", () => {
         vi.mocked(createPosHeldCart).mock.calls[0]?.[0].idempotency_key
       )
     }
-  )
+  })
   it("requires reload after unknown CAS and never blindly reissues the PUT", async () => {
     const { result } = setup()
     act(() => result.current.adopt(view))
@@ -255,9 +255,11 @@ describe("held save recovery", () => {
     act(() => result.current.adopt({ ...view, version: 2 }))
     expect(result.current.reloadRequired).toBe(false)
   })
-  it.each(["validation_failed", "pos_held_cart_service_quantity_invalid"])(
-    "keeps resumed edits editable after definite %s rejection",
-    async (code) => {
+  it("keeps resumed edits editable after a definite rejection", async () => {
+    for (const code of [
+      "validation_failed",
+      "pos_held_cart_service_quantity_invalid",
+    ]) {
       const { result } = setup()
       act(() => result.current.adopt(view))
       vi.mocked(updatePosHeldCart)
@@ -278,5 +280,5 @@ describe("held save recovery", () => {
       })
       expect(result.current.active?.version).toBe(2)
     }
-  )
+  })
 })
