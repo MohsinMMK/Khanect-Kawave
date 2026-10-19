@@ -125,6 +125,8 @@ import {
   type Translate,
 } from "@/lib/i18n/i18n"
 import { useNavMemory, type NavMemoryEntry } from "@/components/nav-memory"
+import { RecordPeekProvider } from "@/components/record-peek"
+import { recordPeekTarget, useRecordPeek } from "@/components/record-peek-model"
 import { useAuth } from "@/lib/auth"
 import { useAppearance } from "@/lib/appearance-context"
 import type { AppearanceLanguage } from "@/lib/appearance"
@@ -845,9 +847,19 @@ function NavMemoryRow({
   const t = useT()
   const navigate = useNavigate()
   const { setOpenMobile } = useSidebar()
-  const active = useRouterState({
+  const peek = useRecordPeek()
+  const peekTarget = recordPeekTarget(entry.href)
+  const onPage = useRouterState({
     select: (state) => navEntryIsCurrent(entry.href, state.location),
   })
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  })
+  const peeked =
+    peekTarget !== null &&
+    peek?.target?.kind === peekTarget.kind &&
+    peek.target.id === peekTarget.id
+  const active = onPage || peeked
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
@@ -860,6 +872,13 @@ function NavMemoryRow({
           event.preventDefault()
           // Already open (a customer's full page included): stay put.
           if (active) return
+          // A customer, supplier or device opens as a drawer over the page
+          // in use, so closing it comes straight back here. On its own
+          // register it opens there as usual.
+          if (peek && peekTarget && !pathname.startsWith(peekTarget.register)) {
+            peek.open(peekTarget)
+            return
+          }
           void navigate({ href: entry.href })
         }}
       >
@@ -2083,65 +2102,67 @@ export function AppShell({ children }: { children: ReactNode }) {
           }
         >
           <SaleWorkspaceProvider>
-            <SkipLink />
-            <AppSidebar
-              role={user.role}
-              rtl={rtl}
-              dark={dark}
-              username={user.username}
-              shopName={settings.data?.shop_name}
-              capabilities={settings.data?.capabilities}
-              onTheme={setTheme}
-              onSignOut={async () => {
-                await logout()
-                await navigate({ to: "/login" })
-              }}
-            />
-            <SidebarInset
-              variant={hasMobileDock ? "mobile-dock" : "default"}
-              className={`min-w-0 ${hasMobilePageHeader ? "overflow-x-clip" : "overflow-x-hidden"}`}
-            >
-              <main
-                id="main"
-                tabIndex={-1}
-                className={`page-frame min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10 ${hasMobileDock ? "max-md:pb-32" : ""}`}
+            <RecordPeekProvider>
+              <SkipLink />
+              <AppSidebar
+                role={user.role}
+                rtl={rtl}
+                dark={dark}
+                username={user.username}
+                shopName={settings.data?.shop_name}
+                capabilities={settings.data?.capabilities}
+                onTheme={setTheme}
+                onSignOut={async () => {
+                  await logout()
+                  await navigate({ to: "/login" })
+                }}
+              />
+              <SidebarInset
+                variant={hasMobileDock ? "mobile-dock" : "default"}
+                className={`min-w-0 ${hasMobilePageHeader ? "overflow-x-clip" : "overflow-x-hidden"}`}
               >
-                <SidebarTrigger
-                  printHidden
-                  className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
-                />
-                {children}
-              </main>
-            </SidebarInset>
-            <MobileSectionDock
-              section="sales"
-              items={salesItems}
-              pathname={pathname}
-              role={user.role}
-              rtl={rtl}
-            />
-            <MobileSectionDock
-              section="purchasing"
-              items={purchasingItems}
-              pathname={pathname}
-              role={user.role}
-              rtl={rtl}
-            />
-            <MobileSectionDock
-              section="finance"
-              items={financeItems}
-              pathname={pathname}
-              role={user.role}
-              rtl={rtl}
-            />
-            <MobileSectionDock
-              section="inventory"
-              items={inventoryItems}
-              pathname={pathname}
-              role={user.role}
-              rtl={rtl}
-            />
-            <CommandPaletteMount />
+                <main
+                  id="main"
+                  tabIndex={-1}
+                  className={`page-frame min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10 ${hasMobileDock ? "max-md:pb-32" : ""}`}
+                >
+                  <SidebarTrigger
+                    printHidden
+                    className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
+                  />
+                  {children}
+                </main>
+              </SidebarInset>
+              <MobileSectionDock
+                section="sales"
+                items={salesItems}
+                pathname={pathname}
+                role={user.role}
+                rtl={rtl}
+              />
+              <MobileSectionDock
+                section="purchasing"
+                items={purchasingItems}
+                pathname={pathname}
+                role={user.role}
+                rtl={rtl}
+              />
+              <MobileSectionDock
+                section="finance"
+                items={financeItems}
+                pathname={pathname}
+                role={user.role}
+                rtl={rtl}
+              />
+              <MobileSectionDock
+                section="inventory"
+                items={inventoryItems}
+                pathname={pathname}
+                role={user.role}
+                rtl={rtl}
+              />
+              <CommandPaletteMount />
+            </RecordPeekProvider>
           </SaleWorkspaceProvider>
         </SidebarProvider>
       ) : (
