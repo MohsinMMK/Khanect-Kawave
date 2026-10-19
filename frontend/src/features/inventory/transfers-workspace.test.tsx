@@ -834,4 +834,50 @@ describe("TransfersWorkspace", () => {
       screen.queryByRole("button", { name: "Receive" })
     ).not.toBeInTheDocument()
   })
+
+  it("opens a transfer as a full page in place of the register when the viewer chose Full page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
+        if (input.endsWith("/api/devices")) return json([])
+        if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+        if (input.endsWith("/api/inventory/transfers"))
+          return json([draftTransfer()])
+        if (input.endsWith("/api/inventory/transfers/tr-1"))
+          return json(draftTransfer())
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    window.localStorage.setItem("kawave.transfers.sheet-layout", "page")
+    try {
+      const user = userEvent.setup()
+      renderWorkspace()
+      await user.click(
+        await screen.findByRole("button", { name: /^Open transfer/ })
+      )
+      const page = await screen.findByRole("region", { name: "Transfer" })
+      expect(screen.queryByRole("dialog")).toBeNull()
+      expect(screen.queryByRole("table", { name: "Transfers" })).toBeNull()
+      expect(
+        await within(page).findByRole("heading", { level: 1 })
+      ).toBeInTheDocument()
+      // The items and their actions sit in the right column's one section.
+      expect(screen.getByRole("tab", { name: "Items" })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      )
+      expect(
+        await screen.findByRole("button", { name: "Send transfer" })
+      ).toBeInTheDocument()
+
+      await user.click(within(page).getByRole("button", { name: "Back" }))
+      expect(
+        await screen.findByRole("table", { name: "Transfers" })
+      ).toBeInTheDocument()
+      expect(screen.queryByRole("region", { name: "Transfer" })).toBeNull()
+    } finally {
+      window.localStorage.removeItem("kawave.transfers.sheet-layout")
+    }
+  })
 })

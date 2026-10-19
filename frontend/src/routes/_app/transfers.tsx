@@ -48,6 +48,9 @@ function TransfersRoute() {
       createRequested={search.create}
       search={search}
       onSearchChange={writeSearch}
+      onSearchPush={(patch) =>
+        void navigate({ search: (previous) => ({ ...previous, ...patch }) })
+      }
     />
   )
 }

@@ -43,7 +43,11 @@ import type {
 import { useRegisterColumns } from "@/lib/register-state"
 
 import { movementColumns } from "./stock-movement-columns"
-import { StockMovementSheet } from "./stock-movement-details"
+import {
+  STOCK_MOVEMENT_LAYOUT_STORAGE_KEY,
+  StockMovementSheet,
+} from "./stock-movement-details"
+import { useSheetLayout } from "@/components/record-sheet-model"
 import { EVENT_KINDS } from "./stock-movement-display"
 import {
   MOVEMENT_COLUMN_IDS,
@@ -201,6 +205,9 @@ export function StockMovementsWorkspace() {
   const [selectedMovementId, setSelectedMovementId] = useState<string | null>(
     null
   )
+  const movementLayout = useSheetLayout(STOCK_MOVEMENT_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
   const [exportError, setExportError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const registerColumns = useRegisterColumns<
@@ -286,6 +293,7 @@ export function StockMovementsWorkspace() {
   const selectedMovement = selectedMovementId
     ? rows.find((row) => row.id === selectedMovementId)
     : undefined
+  const pageOpen = movementLayout.fullPage && Boolean(selectedMovement)
   const activeFilterCount = Object.values(applied).filter(Boolean).length
   const filtered = activeFilterCount > 0 || settledSearch !== ""
   const filterFields = {
@@ -482,138 +490,153 @@ export function StockMovementsWorkspace() {
     }
   }
 
+  const movementSheet = (
+    <StockMovementSheet
+      movement={selectedMovement}
+      onClose={() => setSelectedMovementId(null)}
+      deviceLabel={deviceLabel}
+      sheetLayout={movementLayout}
+      presentation={pageOpen ? "page" : "drawer"}
+    />
+  )
+
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <WorkspaceToolbar
-        title="Stock history"
-        titleIcon={PackageReceive01Icon}
-        viewRow
-        search={{
-          id: "stock-history-search",
-          label: "Search stock history on this page",
-          placeholder: "Find item, code, source or device",
-          shortPlaceholder: "Search",
-          value: searchText,
-          onValueChange: setSearchText,
-        }}
-        filters={{
-          appliedCount: activeFilterCount,
-          open: filtersOpen,
-          onOpenChange: setFiltersOpen,
-          children: (
-            <>
-              <FilterFields idPrefix="movement" {...filterFields} />
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  onClick={() => void applyFilters()}
-                  disabled={dateRangeInvalid || deviceLookupPending}
-                >
-                  Apply filters
-                </Button>
-                <Button type="button" variant="outline" onClick={clearFilters}>
-                  Clear
-                </Button>
-              </div>
-            </>
-          ),
-        }}
-        chips={chips}
-        actions={
-          <RegisterDisplayMenu<never, OptionalMovementColumn>
-            columns={OPTIONAL_MOVEMENT_COLUMNS}
-            hiddenColumns={registerColumns.hidden}
-            onToggleColumn={registerColumns.toggle}
-          />
-        }
-        moreLabel="More stock history actions"
-        moreActions={[
-          {
-            label: exporting
-              ? "Exporting first 100 rows"
-              : "Export first 100 rows as CSV",
-            onSelect: () => void exportCsv(),
-            disabled: exporting,
-          },
-        ]}
-      />
+    <>
+      {pageOpen ? movementSheet : null}
+      <div hidden={pageOpen} className="flex min-w-0 flex-col gap-6">
+        <WorkspaceToolbar
+          title="Stock history"
+          titleIcon={PackageReceive01Icon}
+          viewRow
+          search={{
+            id: "stock-history-search",
+            label: "Search stock history on this page",
+            placeholder: "Find item, code, source or device",
+            shortPlaceholder: "Search",
+            value: searchText,
+            onValueChange: setSearchText,
+          }}
+          filters={{
+            appliedCount: activeFilterCount,
+            open: filtersOpen,
+            onOpenChange: setFiltersOpen,
+            children: (
+              <>
+                <FilterFields idPrefix="movement" {...filterFields} />
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => void applyFilters()}
+                    disabled={dateRangeInvalid || deviceLookupPending}
+                  >
+                    Apply filters
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={clearFilters}
+                  >
+                    Clear
+                  </Button>
+                </div>
+              </>
+            ),
+          }}
+          chips={chips}
+          actions={
+            <RegisterDisplayMenu<never, OptionalMovementColumn>
+              columns={OPTIONAL_MOVEMENT_COLUMNS}
+              hiddenColumns={registerColumns.hidden}
+              onToggleColumn={registerColumns.toggle}
+            />
+          }
+          moreLabel="More stock history actions"
+          moreActions={[
+            {
+              label: exporting
+                ? "Exporting first 100 rows"
+                : "Export first 100 rows as CSV",
+              onSelect: () => void exportCsv(),
+              disabled: exporting,
+            },
+          ]}
+        />
 
-      {exportError ? (
-        <Alert variant="destructive">
-          <AlertTitle>Export failed</AlertTitle>
-          <AlertDescription>{exportError}</AlertDescription>
-        </Alert>
-      ) : null}
+        {exportError ? (
+          <Alert variant="destructive">
+            <AlertTitle>Export failed</AlertTitle>
+            <AlertDescription>{exportError}</AlertDescription>
+          </Alert>
+        ) : null}
 
-      <section
-        aria-label="Stock history"
-        className="flex min-w-0 flex-col gap-4 pt-4"
-      >
-        <QueryGate
-          isPending={movements.isPending}
-          error={movements.error}
-          onRetry={() => void movements.refetch()}
-          isRetrying={movements.isFetching}
-          errorTitle="Could not load stock history"
+        <section
+          aria-label="Stock history"
+          className="flex min-w-0 flex-col gap-4 pt-4"
         >
-          {shownRows.length === 0 ? (
-            <RegisterEmpty
-              icon={PackageReceive01Icon}
-              title={
-                filtered ? "No matching stock history" : "No stock history yet"
-              }
-              description={
-                filtered
-                  ? settledSearch && rows.length > 0
-                    ? "Nothing on this page matches. Try other words or the next page."
-                    : "Try another date range, location, type, item or device."
-                  : "Sales, purchases, stock corrections and transfers appear here."
-              }
-              filtered={filtered}
-              onClearFilters={clearFilters}
-            />
-          ) : (
-            <RecordsTable
-              density="register"
-              dividers={false}
-              rows={shownRows}
-              columns={columns}
-              caption="Stock history"
-              emptyTitle="No stock history yet"
-              emptyDescription=""
-              onRowClick={(row) => setSelectedMovementId(row.id)}
-              selectedRowId={selectedMovement?.id}
-              columnFit
-              pinFirstColumn
-              columnMenu={registerColumns.menu}
-              footer={
-                shownRows.length === rows.length
-                  ? `${rows.length.toLocaleString("en")} ${rows.length === 1 ? "entry" : "entries"} on this page`
-                  : `${shownRows.length.toLocaleString("en")} of ${rows.length.toLocaleString("en")} entries on this page`
-              }
-            />
-          )}
-          {rows.length > 0 ? (
-            <div className="flex items-center justify-end gap-3">
-              <RegisterPagination
-                label="Stock history pages"
-                canNext={Boolean(movements.data?.next_cursor)}
-                pending={movements.isFetching}
-                nextLabel="Next page"
-                onNext={() => {
-                  setSelectedMovementId(null)
-                  setCursor(movements.data?.next_cursor ?? undefined)
-                }}
+          <QueryGate
+            isPending={movements.isPending}
+            error={movements.error}
+            onRetry={() => void movements.refetch()}
+            isRetrying={movements.isFetching}
+            errorTitle="Could not load stock history"
+          >
+            {shownRows.length === 0 ? (
+              <RegisterEmpty
+                icon={PackageReceive01Icon}
+                title={
+                  filtered
+                    ? "No matching stock history"
+                    : "No stock history yet"
+                }
+                description={
+                  filtered
+                    ? settledSearch && rows.length > 0
+                      ? "Nothing on this page matches. Try other words or the next page."
+                      : "Try another date range, location, type, item or device."
+                    : "Sales, purchases, stock corrections and transfers appear here."
+                }
+                filtered={filtered}
+                onClearFilters={clearFilters}
               />
-            </div>
-          ) : null}
-        </QueryGate>
-      </section>
-      <StockMovementSheet
-        movement={selectedMovement}
-        onClose={() => setSelectedMovementId(null)}
-        deviceLabel={deviceLabel}
-      />
-    </div>
+            ) : (
+              <RecordsTable
+                density="register"
+                dividers={false}
+                rows={shownRows}
+                columns={columns}
+                caption="Stock history"
+                emptyTitle="No stock history yet"
+                emptyDescription=""
+                onRowClick={(row) => setSelectedMovementId(row.id)}
+                selectedRowId={selectedMovement?.id}
+                columnFit
+                pinFirstColumn
+                columnMenu={registerColumns.menu}
+                footer={
+                  shownRows.length === rows.length
+                    ? `${rows.length.toLocaleString("en")} ${rows.length === 1 ? "entry" : "entries"} on this page`
+                    : `${shownRows.length.toLocaleString("en")} of ${rows.length.toLocaleString("en")} entries on this page`
+                }
+              />
+            )}
+            {rows.length > 0 ? (
+              <div className="flex items-center justify-end gap-3">
+                <RegisterPagination
+                  label="Stock history pages"
+                  canNext={Boolean(movements.data?.next_cursor)}
+                  pending={movements.isFetching}
+                  nextLabel="Next page"
+                  onNext={() => {
+                    setSelectedMovementId(null)
+                    setCursor(movements.data?.next_cursor ?? undefined)
+                  }}
+                />
+              </div>
+            ) : null}
+          </QueryGate>
+        </section>
+        {pageOpen ? null : movementSheet}
+      </div>
+    </>
   )
 }

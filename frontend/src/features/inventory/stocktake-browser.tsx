@@ -20,10 +20,20 @@ import {
   RecordSections,
 } from "@/components/record-profile"
 import {
+  RecordPage,
+  RecordPageDetails,
+  RecordPageIdentity,
+  RecordPageSection,
+} from "@/components/record-page"
+import {
   ActionChipLabel,
   RecordActionChips,
+  SheetLayoutMenu,
 } from "@/components/record-sheet-parts"
-import { ACTION_PICKER_WORDS } from "@/components/record-sheet-model"
+import {
+  ACTION_PICKER_WORDS,
+  type SheetLayoutChoice,
+} from "@/components/record-sheet-model"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { SearchField } from "@/components/search-field"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -69,9 +79,12 @@ type CountLineFilter = "all" | "uncounted" | "variance"
 function LineReview({
   session,
   deviceLabel,
+  capped = true,
 }: {
   session: StocktakeSession
   deviceLabel: (deviceId: string) => string
+  /** The drawer scrolls a long list in place; the full page lets it run. */
+  capped?: boolean
 }) {
   // Mounted with key={session.id}, so switching sessions resets
   // search and filter without effects.
@@ -154,7 +167,9 @@ function LineReview({
           </Button>
         </div>
       ) : (
-        <ul className="max-h-64 divide-y overflow-y-auto">
+        <ul
+          className={capped ? "max-h-64 divide-y overflow-y-auto" : "divide-y"}
+        >
           {filtered.map((line) => (
             <li key={line.id} className="flex items-start gap-3 py-3">
               <IconTile size="sm">
@@ -242,13 +257,8 @@ const STOCKTAKE_ACTIONS: readonly RegisterViewDefinition<StocktakeAction>[] = [
 const DEFAULT_STOCKTAKE_ACTIONS: readonly StocktakeAction[] = ["continue"]
 const ACTIONS_STORAGE_KEY = "kawave.stocktakes.sheet-actions"
 
-function StocktakeDetails({
-  session,
-  deviceLabel,
-}: {
-  session: StocktakeSession
-  deviceLabel: (deviceId: string) => string
-}) {
+/** Where and when the count ran, how far counting got and what applies. */
+function StocktakeDetails({ session }: { session: StocktakeSession }) {
   const countedLines = session.lines.filter(
     (line) => line.counted_quantity !== null
   ).length
@@ -298,20 +308,19 @@ function StocktakeDetails({
               : "This is a draft. Saving counts does not change stock; only the owner applying the count does."}
         </AlertDescription>
       </Alert>
-
-      <LineReview
-        key={session.id}
-        session={session}
-        deviceLabel={deviceLabel}
-      />
     </div>
   )
 }
 
+export const STOCKTAKE_LAYOUT_STORAGE_KEY = "kawave.stocktakes.sheet-layout"
+
 /**
  * The stock count's record sheet. `summary` names the sheet while its
  * details load; `onContinue` opens the count for counting (or, once
- * applied or for someone who can't count, for viewing).
+ * applied or for someone who can't count, for viewing). With
+ * `presentation="page"` (the viewer chose Full page) the count fills the
+ * page in place of the register: its details on the left, the lines to
+ * review on the right.
  */
 export function StocktakeSheet({
   open,
@@ -324,6 +333,9 @@ export function StocktakeSheet({
   onContinue,
   canCount = true,
   deviceLabel = () => "Device",
+  sheetLayout,
+  presentation = "drawer",
+  onBack,
 }: {
   open: boolean
   onClose: () => void
@@ -337,18 +349,106 @@ export function StocktakeSheet({
   canCount?: boolean
   /** Names a counted device by IMEI or serial number, never its record id. */
   deviceLabel?: (deviceId: string) => string
+  /** The viewer's Drawer or Full page choice, held by the register. */
+  sheetLayout?: SheetLayoutChoice
+  presentation?: "drawer" | "page"
+  /** The full page's Back; closes the count when left out. */
+  onBack?: () => void
 }) {
   const record = session ?? summary
   const posted = record ? isStocktakeApproved(record) : false
+  const page = presentation === "page"
   const continueLabel =
     posted || !canCount ? "View stock count" : "Continue counting"
+  const title = record ? stocktakeName(record) : "Stock count"
+  const description = record
+    ? `Stock count at ${sessionLocation(record)}`
+    : "Stock count"
+  const chips = (rows: boolean) =>
+    record ? (
+      <RecordActionChips
+        label="Stock count actions"
+        actions={STOCKTAKE_ACTIONS}
+        defaults={DEFAULT_STOCKTAKE_ACTIONS}
+        storageKey={ACTIONS_STORAGE_KEY}
+        words={ACTION_PICKER_WORDS}
+        rows={rows}
+        chip={() => (
+          <Button
+            type="button"
+            variant="view-chip"
+            size="view-chip"
+            aria-label={continueLabel}
+            disabled={!session}
+            onClick={onContinue}
+          >
+            <ActionChipLabel icon={ArrowRight01Icon} label={continueLabel} />
+          </Button>
+        )}
+      />
+    ) : undefined
+  const headerActions =
+    record && sheetLayout?.showMenu ? (
+      <SheetLayoutMenu
+        layout={page ? "page" : "drawer"}
+        onLayoutChange={sheetLayout.setLayout}
+      />
+    ) : undefined
+  const loading = error ? (
+    <ErrorAlert
+      error={error}
+      title="Could not load stock count details"
+      onRetry={onRetry}
+    />
+  ) : pending || !session ? (
+    <p className="text-sm text-muted-foreground">
+      Loading stock count details…
+    </p>
+  ) : null
+
+  if (page)
+    return (
+      <RecordPage
+        label="Stock count"
+        onBack={onBack ?? onClose}
+        headerActions={headerActions}
+        aside={
+          session && !loading ? (
+            <RecordPageSection icon={CheckListIcon} label="Lines">
+              <LineReview
+                key={session.id}
+                session={session}
+                deviceLabel={deviceLabel}
+                capped={false}
+              />
+            </RecordPageSection>
+          ) : undefined
+        }
+      >
+        <RecordPageIdentity
+          leading={
+            <IconTile size="hero">
+              <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
+            </IconTile>
+          }
+          title={title}
+          description={description}
+        >
+          {chips(true)}
+        </RecordPageIdentity>
+        <RecordPageDetails>
+          {loading ?? (session ? <StocktakeDetails session={session} /> : null)}
+        </RecordPageDetails>
+      </RecordPage>
+    )
+
   return (
     <FormSheet
       open={open}
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
-      title={record ? stocktakeName(record) : "Stock count"}
+      title={title}
       headerLayout="record"
       titleLeading={
         <IconTile size="sm" className="size-8">
@@ -359,54 +459,26 @@ export function StocktakeSheet({
           />
         </IconTile>
       }
-      description={
-        record ? `Stock count at ${sessionLocation(record)}` : "Stock count"
-      }
-      headerRow={
-        record ? (
-          <RecordActionChips
-            label="Stock count actions"
-            actions={STOCKTAKE_ACTIONS}
-            defaults={DEFAULT_STOCKTAKE_ACTIONS}
-            storageKey={ACTIONS_STORAGE_KEY}
-            words={ACTION_PICKER_WORDS}
-            chip={() => (
-              <Button
-                type="button"
-                variant="view-chip"
-                size="view-chip"
-                aria-label={continueLabel}
-                disabled={!session}
-                onClick={onContinue}
-              >
-                <ActionChipLabel
-                  icon={ArrowRight01Icon}
-                  label={continueLabel}
-                />
-              </Button>
-            )}
-          />
-        ) : undefined
-      }
+      description={description}
+      headerRow={chips(false)}
       size="profile"
       contentSizing="fill"
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
+      headerActions={headerActions}
       footer={null}
     >
-      {error ? (
-        <ErrorAlert
-          error={error}
-          title="Could not load stock count details"
-          onRetry={onRetry}
-        />
-      ) : pending || !session ? (
-        <p className="text-sm text-muted-foreground">
-          Loading stock count details…
-        </p>
-      ) : (
-        <StocktakeDetails session={session} deviceLabel={deviceLabel} />
-      )}
+      {loading ??
+        (session ? (
+          <div className="flex min-w-0 flex-col gap-6">
+            <StocktakeDetails session={session} />
+            <LineReview
+              key={session.id}
+              session={session}
+              deviceLabel={deviceLabel}
+            />
+          </div>
+        ) : null)}
     </FormSheet>
   )
 }

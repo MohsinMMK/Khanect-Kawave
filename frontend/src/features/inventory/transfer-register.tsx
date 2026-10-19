@@ -4,9 +4,9 @@ import { transferStatusLabel } from "./transfer-register-model"
 /**
  * The Transfers register's status dot. Its views, sort and column ids live
  * in transfer-register-model.ts and its columns in
- * transfer-register-columns.tsx. The transfer's sheet lives in
- * transfers-workspace.tsx because its send, receive, return and loss
- * actions share the page's posting guard.
+ * transfer-register-columns.tsx. The transfer's drawer and full page live
+ * in transfer-sheet.tsx; its send, receive, return and loss actions stay in
+ * transfers-workspace.tsx because they share the page's posting guard.
  */
 
 const TRANSFER_STATUS_TONES: Record<string, StatusTone> = {
