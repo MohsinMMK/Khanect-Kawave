@@ -385,7 +385,9 @@ fn stored_list(list: &Option<Vec<String>>, primary: Option<&str>) -> Option<Vec<
     (!values.is_empty()).then_some(values)
 }
 
-/// Each extra-contact list as stored, beside the main value it extends.
+/// Each extra-contact list as stored on a new party, beside the main value
+/// it extends: `extra_phones`, `extra_emails`, `contact_extra_phones`,
+/// `contact_extra_emails`.
 fn stored_lists(write: &PartyWrite) -> [Option<Vec<String>>; 4] {
     [
         stored_list(&write.extra_phones, write.phone.as_deref()),
@@ -399,6 +401,70 @@ fn stored_lists(write: &PartyWrite) -> [Option<Vec<String>>; 4] {
             normalized_profile_value(&write.contact_email),
         ),
     ]
+}
+
+/// Each extra-contact list as an update will store it, in the same order as
+/// [`stored_lists`]. A list the request leaves out keeps its stored entries,
+/// and every list drops repeats of the main value that will be stored after
+/// the update: the request's value when it sends one, otherwise the stored
+/// one. `stored` is the locked row's audit snapshot.
+fn updated_lists(write: &PartyWrite, stored: &serde_json::Value) -> [Option<Vec<String>>; 4] {
+    fn stored_text<'a>(stored: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+        stored[key].as_str()
+    }
+    fn list_or_stored(
+        sent: &Option<Vec<String>>,
+        stored: &serde_json::Value,
+        key: &str,
+    ) -> Option<Vec<String>> {
+        sent.clone().or_else(|| {
+            stored[key].as_array().map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_str().map(str::to_owned))
+                    .collect()
+            })
+        })
+    }
+    fn profile_or_stored<'a>(
+        sent: &'a Option<Option<String>>,
+        stored: &'a serde_json::Value,
+        key: &str,
+    ) -> Option<&'a str> {
+        if sent.is_some() {
+            normalized_profile_value(sent)
+        } else {
+            stored_text(stored, key)
+        }
+    }
+    [
+        stored_list(
+            &list_or_stored(&write.extra_phones, stored, "extra_phones"),
+            write.phone.as_deref().or(stored_text(stored, "phone")),
+        ),
+        stored_list(
+            &list_or_stored(&write.extra_emails, stored, "extra_emails"),
+            write.email.as_deref().or(stored_text(stored, "email")),
+        ),
+        stored_list(
+            &list_or_stored(&write.contact_extra_phones, stored, "contact_extra_phones"),
+            profile_or_stored(&write.contact_phone, stored, "contact_phone"),
+        ),
+        stored_list(
+            &list_or_stored(&write.contact_extra_emails, stored, "contact_extra_emails"),
+            profile_or_stored(&write.contact_email, stored, "contact_email"),
+        ),
+    ]
+}
+
+/// Whether an updated list differs from the stored one, so it is written.
+fn stored_list_changed(list: &Option<Vec<String>>, stored: &serde_json::Value, key: &str) -> bool {
+    let current: Option<Vec<&str>> = stored[key]
+        .as_array()
+        .map(|items| items.iter().filter_map(serde_json::Value::as_str).collect());
+    list.as_ref()
+        .map(|values| values.iter().map(String::as_str).collect::<Vec<_>>())
+        != current
 }
 
 /// A nullable profile field has three states. Keep omission separate from the
@@ -644,7 +710,8 @@ pub async fn create_party(
                 'contact_email', $14::text, 'contact_role', $15::text,
                 'contact_phone', $16::text, 'map_url', $17::text,
                 'extra_phones', $18::text[], 'extra_emails', $19::text[],
-                'contact_extra_phones', $20::text[], 'contact_extra_emails', $21::text[]
+                'contact_extra_phones', $20::text[], 'contact_extra_emails', $21::text[],
+                'phone', $22::text, 'email', $23::text, 'notes', $24::text
             ))",
     )
     .bind(new_id())
@@ -689,6 +756,9 @@ pub async fn create_party(
     .bind(lists[1].clone())
     .bind(lists[2].clone())
     .bind(lists[3].clone())
+    .bind(write.phone.as_deref().unwrap_or("").trim())
+    .bind(write.email.as_deref().unwrap_or("").trim())
+    .bind(write.notes.as_deref().unwrap_or(""))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -719,7 +789,6 @@ pub async fn update_party(
             .and_then(|value| value.as_deref()),
     )
     .await?;
-    let lists = stored_lists(&write);
     let mut tx = pool.begin().await?;
     super::credit::lock_credit_truth(&mut tx).await?;
     super::pricing::lock_pricing_truth(&mut tx).await?;
@@ -733,6 +802,7 @@ pub async fn update_party(
             'customer_payment_terms_days', customer_payment_terms_days,
             'customer_credit_limit', customer_credit_limit,
             'supplier_payment_terms_days', supplier_payment_terms_days,
+            'phone', phone, 'email', email, 'notes', notes,
             'legal_name', legal_name, 'address', address, 'contact_name', contact_name,
             'contact_email', contact_email, 'contact_role', contact_role,
             'contact_phone', contact_phone, 'map_url', map_url,
@@ -756,6 +826,20 @@ pub async fn update_party(
     {
         return Err(AppError::forbidden());
     }
+    // Extras are checked against the main values as they will be stored,
+    // read under the row lock, so a repeat of the stored or new main value
+    // is dropped even when the request leaves one of them out.
+    let lists = updated_lists(&write, &before);
+    let lists_changed = [
+        "extra_phones",
+        "extra_emails",
+        "contact_extra_phones",
+        "contact_extra_emails",
+    ]
+    .iter()
+    .zip(&lists)
+    .map(|(key, list)| stored_list_changed(list, &before, key))
+    .collect::<Vec<_>>();
     let result = sqlx::query(
         "UPDATE parties SET display_name = $2, is_customer = $3, is_supplier = $4,
             notes = COALESCE($5, notes), phone = COALESCE($6, phone), email = COALESCE($7, email),
@@ -827,13 +911,13 @@ pub async fn update_party(
     .bind(normalized_profile_value(&write.contact_phone))
     .bind(write.map_url.is_some())
     .bind(normalized_profile_value(&write.map_url))
-    .bind(write.extra_phones.is_some())
+    .bind(lists_changed[0])
     .bind(lists[0].clone())
-    .bind(write.extra_emails.is_some())
+    .bind(lists_changed[1])
     .bind(lists[1].clone())
-    .bind(write.contact_extra_phones.is_some())
+    .bind(lists_changed[2])
     .bind(lists[2].clone())
-    .bind(write.contact_extra_emails.is_some())
+    .bind(lists_changed[3])
     .bind(lists[3].clone())
     .execute(&mut *tx)
     .await?;
@@ -850,6 +934,7 @@ pub async fn update_party(
             'customer_payment_terms_days', customer_payment_terms_days,
             'customer_credit_limit', customer_credit_limit,
             'supplier_payment_terms_days', supplier_payment_terms_days,
+            'phone', phone, 'email', email, 'notes', notes,
             'legal_name', legal_name, 'address', address, 'contact_name', contact_name,
             'contact_email', contact_email, 'contact_role', contact_role,
             'contact_phone', contact_phone, 'map_url', map_url,

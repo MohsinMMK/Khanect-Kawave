@@ -622,11 +622,15 @@ describe("MoneyWorkspace", () => {
     expect(screen.getByLabelText("Amount")).toHaveValue("")
 
     await fillExpense(user, /6100 Operating expense/)
+    await user.type(screen.getByLabelText("Note"), " Shop rent ")
     await user.click(screen.getByRole("button", { name: "Save expense" }))
     await waitFor(() => expect(bodies).toHaveLength(4))
     const key = (body: string) =>
       (JSON.parse(body) as { idempotency_key: string }).idempotency_key
     expect(key(bodies[3])).not.toBe(key(bodies[0]))
+    // A typed Note is sent trimmed; a blank one is left out.
+    expect(JSON.parse(bodies[0])).not.toHaveProperty("memo")
+    expect(JSON.parse(bodies[3])).toMatchObject({ memo: "Shop rent" })
   })
 })
 

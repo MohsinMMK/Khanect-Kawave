@@ -86,8 +86,12 @@ export function CatalogServiceSheet({
       description={service && !service.is_active ? "Inactive" : undefined}
       headerLayout="record"
       titleLeading={
-        <IconTile size="sm" aria-hidden="true">
-          <HugeiconsIcon icon={Wrench01Icon} aria-hidden="true" />
+        <IconTile size="drawer" aria-hidden="true">
+          <HugeiconsIcon
+            icon={Wrench01Icon}
+            aria-hidden="true"
+            className="size-5"
+          />
         </IconTile>
       }
       size="profile"

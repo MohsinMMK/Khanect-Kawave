@@ -451,6 +451,30 @@ describe("MoneyForm allocation", () => {
     })
   })
 
+  it("sends a typed Note trimmed and leaves a blank Note out", async () => {
+    stubFetch([])
+    const user = userEvent.setup()
+    const onSubmit = vi.fn<Submit>(async () => postedReceipt("CR-1", "cust1"))
+    const first = renderForm(onSubmit)
+    await chooseCustomer(user)
+    await user.type(screen.getByLabelText("Cash QAR"), "10")
+    await user.type(screen.getByLabelText("Note"), "  Paid by his brother ")
+    await save(user)
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      memo: "Paid by his brother",
+    })
+    first.unmount()
+
+    renderForm(onSubmit)
+    await chooseCustomer(user)
+    await user.type(screen.getByLabelText("Cash QAR"), "10")
+    await user.type(screen.getByLabelText("Note"), "   ")
+    await save(user)
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2))
+    expect(onSubmit.mock.calls[1]?.[0]).not.toHaveProperty("memo")
+  })
+
   it("drops a refetch-removed document and reports late refresh failures only on their own posted attempt", async () => {
     let rows: unknown[] = [sale]
     stubFetch(() => rows)

@@ -460,7 +460,9 @@ export function NewPurchaseSheet({
     }
   }
 
-  function receiveAnother() {
+  // Discard, Receive another and closing after a save all start the next
+  // purchase from the same empty draft, so an untouched sheet never asks.
+  function resetDraft() {
     setSubmitted(false)
     setPostedPurchase(null)
     setDevices([])
@@ -477,10 +479,6 @@ export function NewPurchaseSheet({
     setAccLot("")
     setAccExpiry("")
     setMemo("")
-  }
-
-  function discardDraft() {
-    receiveAnother()
     setPartyId("")
     setSource("supplier")
     setPeriodId("")
@@ -1260,12 +1258,12 @@ export function NewPurchaseSheet({
         if (!next && blockRetainedPosting()) return
         onOpenChange(next)
       }}
-      onCloseComplete={postedPurchase ? receiveAnother : undefined}
+      onCloseComplete={postedPurchase ? resetDraft : undefined}
       title="New purchase"
       description="Stock you received now"
       keepMounted
       dirty={dirty}
-      onDiscard={discardDraft}
+      onDiscard={resetDraft}
       pending={mutation.isPending}
       form={
         postedPurchase
@@ -1275,7 +1273,7 @@ export function NewPurchaseSheet({
       footer={
         postedPurchase ? (
           <RecordAddFooter>
-            <Button type="button" variant="outline" onClick={receiveAnother}>
+            <Button type="button" variant="outline" onClick={resetDraft}>
               Receive another
             </Button>
             {onViewPurchase ? (

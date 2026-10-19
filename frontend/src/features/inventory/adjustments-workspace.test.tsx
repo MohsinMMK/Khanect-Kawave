@@ -428,7 +428,7 @@ describe("AdjustmentsWorkspace", () => {
         screen.getByRole("option", { name: /User warehouse/ })
       ).toBeInTheDocument()
     })
-    await user.keyboard("{Escape}")
+    await user.click(screen.getByRole("option", { name: /User warehouse/ }))
     await choosePeriod(user)
     await user.click(screen.getByRole("combobox", { name: "Reason" }))
     await user.click(await screen.findByRole("option", { name: "Damage" }))
@@ -457,6 +457,23 @@ describe("AdjustmentsWorkspace", () => {
     expect(
       within(sheet).getByRole("link", { name: "Open saved document" })
     ).toHaveAttribute("href", "/documents/doc-1")
+
+    // The next correction starts empty: no old location, reason or period,
+    // so closing it untouched never asks to discard.
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Damage" })).toBeNull()
+    )
+    await openNewCorrection(user)
+    expect(
+      screen.getByRole("combobox", { name: /Location/ })
+    ).not.toHaveTextContent("User warehouse")
+    expect(screen.getByRole("combobox", { name: "Reason" })).toHaveTextContent(
+      "Counted stock was wrong"
+    )
+    expect(screen.getByLabelText("Note")).toHaveValue("")
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    expect(screen.queryByRole("alertdialog")).toBeNull()
   })
 
   it("rejects a partially completed row without sending any request", async () => {

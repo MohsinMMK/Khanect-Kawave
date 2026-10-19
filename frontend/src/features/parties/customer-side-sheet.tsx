@@ -393,23 +393,16 @@ export function CustomerDetails({
   return (
     <RecordSections>
       {fields.company ? (
-        <>
-          <RecordSection title="Company" oneLine>
-            {fields.name}
-            {fields.type}
-            {fields.legalName}
-            {fields.mobiles}
-            {fields.emails}
-            {fields.location}
-            {fields.address}
-            {fields.about}
-          </RecordSection>
-          {canEdit || fields.hasContactPerson ? (
-            <RecordSection title="Contact person" oneLine>
-              {fields.contactPerson}
-            </RecordSection>
-          ) : null}
-        </>
+        <RecordSection title="Company" oneLine>
+          {fields.name}
+          {fields.type}
+          {fields.legalName}
+          {fields.mobiles}
+          {fields.emails}
+          {fields.location}
+          {fields.address}
+          {fields.about}
+        </RecordSection>
       ) : (
         <RecordSection title="Contact" oneLine>
           {fields.name}
@@ -422,6 +415,11 @@ export function CustomerDetails({
           {fields.legalName}
         </RecordSection>
       )}
+      {fields.showContactPerson ? (
+        <RecordSection title="Contact person" oneLine>
+          {fields.contactPerson}
+        </RecordSection>
+      ) : null}
     </RecordSections>
   )
 }

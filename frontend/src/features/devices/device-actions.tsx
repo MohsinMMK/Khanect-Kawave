@@ -45,6 +45,7 @@ export function CorrectIdentifierSheet({
   const [newValue, setNewValue] = useState(first?.value ?? "")
   const [scope, setScope] = useState(first?.manufacturer_scope ?? "")
   const [reason, setReason] = useState("")
+  const [submitted, setSubmitted] = useState(false)
   const [wasOpen, setWasOpen] = useState(open)
   const chosen = device.identifiers.find((item) => item.id === identifierId)
   function choose(identifier: IdentifierView | undefined) {
@@ -58,6 +59,8 @@ export function CorrectIdentifierSheet({
     if (open) {
       choose(first)
       setReason("")
+      // A refusal from an earlier opening is not shown again.
+      setSubmitted(false)
     }
   }
   const correct = useMutation({
@@ -77,21 +80,31 @@ export function CorrectIdentifierSheet({
     newValue !== (chosen?.value ?? "") ||
     scope !== (chosen?.manufacturer_scope ?? "") ||
     reason !== ""
+  // The sheet starts on the current value, so saving it unchanged would
+  // record a correction that changes nothing.
+  const unchanged =
+    newValue.trim() === (chosen?.value ?? "") &&
+    scope.trim() === (chosen?.manufacturer_scope ?? "")
+  function save() {
+    setSubmitted(true)
+    if (unchanged) return
+    correct.mutate()
+  }
 
   return (
     <FormSheet
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => {
+        onOpenChange(next)
+        // A closed sheet drops the last refusal, so reopening starts clean.
+        if (!next && !correct.isPending) correct.reset()
+      }}
       title="Correct IMEI or serial number"
       description="Fix a typing mistake"
       dirty={dirty}
       pending={correct.isPending}
       footer={
-        <Button
-          type="button"
-          disabled={correct.isPending}
-          onClick={() => correct.mutate()}
-        >
+        <Button type="button" disabled={correct.isPending} onClick={save}>
           Save correction
         </Button>
       }
@@ -138,7 +151,11 @@ export function CorrectIdentifierSheet({
             onChange={(event) => setReason(event.target.value)}
           />
         </Field>
-        {correct.error ? (
+        {submitted && unchanged ? (
+          <p role="alert" className="text-sm text-destructive">
+            Nothing to change. Type the correct IMEI or serial number first.
+          </p>
+        ) : submitted && correct.error ? (
           <p role="alert" className="text-sm text-destructive">
             {errorMessage(correct.error)}
           </p>
@@ -264,6 +281,7 @@ export function WriteOffDialog({
               id="wo-memo"
               value={memo}
               onChange={(event) => setMemo(event.target.value)}
+              maxLength={500}
               placeholder="Why it is written off"
             />
           </Field>

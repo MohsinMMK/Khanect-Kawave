@@ -136,7 +136,9 @@ pub async fn list_trade_in_register_page(
          ORDER BY
             CASE WHEN $7 = 'value' AND $8 THEN value END ASC,
             CASE WHEN $7 = 'value' AND NOT $8 THEN value END DESC,
+            CASE WHEN $7 = 'number' AND $8 THEN length(doc_number) END ASC,
             CASE WHEN $7 = 'number' AND $8 THEN doc_number END ASC,
+            CASE WHEN $7 = 'number' AND NOT $8 THEN length(doc_number) END DESC,
             CASE WHEN $7 = 'number' AND NOT $8 THEN doc_number END DESC,
             CASE WHEN $7 = 'party' THEN party_name IS NULL END ASC,
             CASE WHEN $7 = 'party' AND $8 THEN lower(party_name) END ASC,

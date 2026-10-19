@@ -66,8 +66,15 @@ export function deviceStatusPhrase(status: string | null | undefined): string {
   return (status && DEVICE_STATUS_PHRASES[status]) || "not available"
 }
 
+// Labels match the Devices view tabs; only the sentence phrase needs "the".
+const DEVICE_STATUS_LABEL_OVERRIDES: Record<string, string> = {
+  returned_to_supplier: "Returned to supplier",
+}
+
 /** A device status as a short label ("Awaiting inspection"). */
 export function deviceStatusLabel(status: string | null | undefined): string {
+  const override = status ? DEVICE_STATUS_LABEL_OVERRIDES[status] : undefined
+  if (override) return override
   const phrase = deviceStatusPhrase(status)
   return phrase.charAt(0).toUpperCase() + phrase.slice(1)
 }

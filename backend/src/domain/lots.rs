@@ -1622,7 +1622,7 @@ pub async fn lot_alerts(
                 location_id: row.try_get("location_id")?,
                 supplier_lot_code: row.try_get("lot_code")?,
                 expiry_date: expiry,
-                quantity: qty.to_string(),
+                quantity: crate::money::quantity_string(qty),
                 status,
             })
         })

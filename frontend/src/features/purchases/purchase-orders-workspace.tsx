@@ -99,8 +99,6 @@ import {
   PurchaseOrderSheet,
 } from "./purchase-order-sheet"
 
-/** Orders per register page; Load more fetches the next page. */
-
 function saveFailure(error: unknown) {
   if (
     error instanceof ApiRequestError &&

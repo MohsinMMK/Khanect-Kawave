@@ -10,6 +10,7 @@ use serde::Serialize;
 use sqlx::{PgPool, Row};
 
 use crate::error::AppError;
+use crate::money::quantity_string;
 
 use super::adjustments::TRANSIT_LOCATION_ID;
 use super::money_registers::{RegisterSort, check_paging, check_search, search_tokens};
@@ -232,7 +233,7 @@ pub async fn list_lot_register_page(
                 supplier_lot_code: row.try_get("supplier_lot_code")?,
                 expiry_date: row.try_get("expiry_date")?,
                 created_at: created_at.to_rfc3339(),
-                quantity: qty.to_string(),
+                quantity: quantity_string(qty),
                 status: LotStatus::parse(&status)?,
                 alert_window_days: row.try_get("window_days")?,
                 locations,
@@ -279,7 +280,7 @@ async fn lot_places(
                     in_transit: location_id == TRANSIT_LOCATION_ID,
                     location_code: row.try_get("location_code")?,
                     location_name: row.try_get("location_name")?,
-                    quantity: qty.to_string(),
+                    quantity: quantity_string(qty),
                     location_id,
                 }),
             ))

@@ -85,17 +85,21 @@ export function usePartyDetailFields(party: Party, canEdit: boolean) {
     />
   )
 
+  const hasContactPerson = Boolean(
+    party.contact_name ||
+    party.contact_role ||
+    party.contact_phone ||
+    party.contact_email ||
+    party.contact_extra_phones?.length ||
+    party.contact_extra_emails?.length
+  )
+
   return {
     company,
     saveField,
-    hasContactPerson: Boolean(
-      party.contact_name ||
-      party.contact_role ||
-      party.contact_phone ||
-      party.contact_email ||
-      party.contact_extra_phones?.length ||
-      party.contact_extra_emails?.length
-    ),
+    // A company's editor can add one; a saved contact person always shows,
+    // even after the party becomes a person.
+    showContactPerson: (company && canEdit) || hasContactPerson,
     name: (
       <InlineField
         icon={UserIcon}

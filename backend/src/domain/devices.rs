@@ -130,11 +130,12 @@ pub async fn list_device_page_filtered(
         "SELECT d.id, d.variant_id, d.condition_at_acquisition, d.status,
                 d.acquisition_cost, d.current_cost, d.notes, d.location_id,
                 l.code AS location_code, l.name AS location_name,
-                p.name AS product_name, p.brand AS product_brand,
+                p.name AS product_name, COALESCE(b.name, p.brand) AS product_brand,
                 v.name AS variant_name, v.sku
          FROM devices d
          JOIN variants v ON v.id = d.variant_id
          JOIN products p ON p.id = v.product_id
+         LEFT JOIN brands b ON b.id = p.brand_id
          LEFT JOIN inventory_locations l ON l.id = d.location_id
          WHERE ($1::text IS NULL OR EXISTS (
                    SELECT 1 FROM device_identifiers i
@@ -208,11 +209,12 @@ pub async fn get_device(pool: &PgPool, id: &str) -> Result<DeviceView, AppError>
         "SELECT d.id, d.variant_id, d.condition_at_acquisition, d.status,
                 d.acquisition_cost, d.current_cost, d.notes, d.location_id,
                 l.code AS location_code, l.name AS location_name,
-                p.name AS product_name, p.brand AS product_brand,
+                p.name AS product_name, COALESCE(b.name, p.brand) AS product_brand,
                 v.name AS variant_name, v.sku
          FROM devices d
          JOIN variants v ON v.id = d.variant_id
          JOIN products p ON p.id = v.product_id
+         LEFT JOIN brands b ON b.id = p.brand_id
          LEFT JOIN inventory_locations l ON l.id = d.location_id
          WHERE d.id = $1",
     )
@@ -301,15 +303,14 @@ pub async fn correct_identifier(
     .ok_or_else(|| AppError::not_found("IMEI or serial number not found."))?;
     let identifier_type: String = row.try_get("identifier_type")?;
     let old_value: String = row.try_get("value")?;
+    let old_scope: Option<String> = row.try_get("manufacturer_scope")?;
     let scope: Option<String> = if identifier_type == "serial" {
         Some(
             body.manufacturer_scope
                 .as_deref()
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
-                .or(row
-                    .try_get::<Option<String>, _>("manufacturer_scope")?
-                    .as_deref())
+                .or(old_scope.as_deref())
                 .ok_or_else(|| {
                     AppError::validation("A serial number needs the make or brand it belongs to.")
                 })?
@@ -318,6 +319,11 @@ pub async fn correct_identifier(
     } else {
         None
     };
+    // A correction must change something; an identical one would only add a
+    // misleading correction record and audit event.
+    if new_value == old_value && scope == old_scope {
+        return Err(AppError::validation("Nothing to correct."));
+    }
     sqlx::query("UPDATE device_identifiers SET value = $2, manufacturer_scope = $3 WHERE id = $1")
         .bind(&body.identifier_id)
         .bind(new_value)
@@ -464,6 +470,7 @@ pub async fn write_off(
         tx.commit().await?;
         return Ok(view);
     }
+    super::ledger::check_posting_memo(request.memo.as_deref())?;
     super::transaction_date::admit_today(&mut tx, actor_id).await?;
     super::locations::lock_location_state(&mut tx).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")

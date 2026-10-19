@@ -1282,6 +1282,84 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
         == json!(["+966 55 123 4567"])
         && p["after"]["extra_phones"].is_null()));
 
+    // Repeats of the main value are dropped against the value that will be
+    // saved: an omitted main phone uses the stored one, and a changed main
+    // phone re-checks the stored list even when the list is omitted.
+    let mut main_phone = compatible.clone();
+    main_phone["phone"] = json!("+974 4444 1234");
+    main_phone["extra_phones"] = json!(["+974 3333 1234"]);
+    let with_main = write_profile(
+        &router,
+        &owner,
+        Method::PATCH,
+        &path,
+        main_phone,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(with_main["extra_phones"], json!(["+974 3333 1234"]));
+    let mut repeat_stored = compatible.clone();
+    repeat_stored["extra_phones"] = json!(["974-4444-1234", "+974 3333 1234"]);
+    let deduped = write_profile(
+        &router,
+        &owner,
+        Method::PATCH,
+        &path,
+        repeat_stored,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(deduped["extra_phones"], json!(["+974 3333 1234"]));
+    let mut promote = compatible.clone();
+    promote["phone"] = json!("+974 3333 1234");
+    let promoted = write_profile(
+        &router,
+        &owner,
+        Method::PATCH,
+        &path,
+        promote,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(promoted["phone"], "+974 3333 1234");
+    assert_eq!(promoted["extra_phones"], json!([]));
+    let stored: Option<Vec<String>> =
+        sqlx::query_scalar("SELECT extra_phones FROM parties WHERE id=$1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(stored.is_none());
+    // The party audit carries the main phone, email and notes.
+    let phone_audits: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload FROM audit_events WHERE entity_id=$1 AND action='party.update'",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(
+        phone_audits
+            .iter()
+            .any(|p| p["before"]["phone"] == "+974 4444 1234"
+                && p["after"]["phone"] == "+974 3333 1234"
+                && p["after"]["notes"].is_string()),
+        "{phone_audits:?}"
+    );
+    let create_audit: Value = sqlx::query_scalar(
+        "SELECT payload FROM audit_events WHERE entity_id=$1 AND action='party.create'",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        create_audit["phone"].is_string()
+            && create_audit["email"].is_string()
+            && create_audit["notes"].is_string(),
+        "{create_audit}"
+    );
+
     // Notes: newest first, follow-ups can be done and reopened, removal hides.
     let notes_path = format!("{path}/notes");
     let plain = write_profile(

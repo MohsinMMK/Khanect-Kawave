@@ -207,6 +207,12 @@ export function FormSheet({
   )
   const skipDirtyRef = useRef(false)
 
+  // A Discard skips the prompt for that one close; reopening by the parent
+  // must ask again before the next edits are lost.
+  useEffect(() => {
+    if (open) skipDirtyRef.current = false
+  }, [open])
+
   useEffect(() => {
     if (!presentationOpen) {
       return

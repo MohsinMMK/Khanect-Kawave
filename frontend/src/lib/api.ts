@@ -1415,11 +1415,7 @@ export function fetchServices() {
   return apiRequest<Service[]>("GET", "/api/services")
 }
 
-export function createService(body: {
-  name: string
-  notes?: string
-  is_active?: boolean
-}) {
+export function createService(body: { name: string; notes?: string }) {
   return apiRequest<Service>("POST", "/api/services", { body })
 }
 

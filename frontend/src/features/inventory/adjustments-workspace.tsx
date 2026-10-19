@@ -331,8 +331,13 @@ export function AdjustmentsWorkspace({
       setSentBody(null)
       setFormError(null)
       setAdjKey(null)
+      // The next correction starts as empty as a discarded one.
+      setLocationId("")
+      setReason("count_correction")
       setLines([emptyLine()])
       setNote("")
+      setPeriodId("")
+      resetPeriod()
       // Stock, ledger, Home totals and reports changed, not only the list.
       // The saved correction opens once the refreshed list holds its row,
       // so its sheet never shows the missing state first.

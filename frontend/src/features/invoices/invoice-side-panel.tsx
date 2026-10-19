@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link, useNavigate } from "@tanstack/react-router"
+import { Link, useLocation, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
@@ -26,6 +26,8 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { FormSheet } from "@/components/form-sheet"
+import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
+import { useLeaveGuard } from "@/hooks/use-leave-guard"
 import { DatePickerField } from "@/components/date-picker-field"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
@@ -272,83 +274,95 @@ export function InvoiceSidePanel({
     document.data?.render_document?.customer?.name ??
     (shownRow ? registerPartyName(shownRow) : undefined)
   const shown = shownId && !openPage ? shownId : undefined
+  // Leaving the page with the owner's edit unsaved asks first, as the full
+  // page does; opening another row or closing stays with the sheet's prompt.
+  const pathname = useLocation({ select: (location) => location.pathname })
+  const leaveGuard = useLeaveGuard({
+    when: Boolean(shown) && correctionChanged(correction, document.data),
+    allows: (next) => next === pathname,
+  })
   return (
-    <FormSheet
-      open={open && !openPage}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      title={number ?? (docType === "sale_return" ? "Return" : "Invoice")}
-      headerLayout="record"
-      descriptionFit="yield"
-      titleLeading={
-        <IconTile size="drawer">
-          <HugeiconsIcon
-            icon={
-              docType === "sale_return" ? ArrowTurnBackwardIcon : Invoice01Icon
-            }
-            aria-hidden="true"
-          />
-        </IconTile>
-      }
-      description={customerName}
-      headerRow={
-        shown ? (
-          <InvoiceActionChips
-            documentId={shown}
-            row={shownRow}
-            onOpen={(dialog) => panel.update({ dialog })}
-          />
-        ) : undefined
-      }
-      headerActions={
-        shown ? (
-          <InvoiceHeaderActions
-            documentId={shown}
-            row={shownRow}
-            panel={panel}
-            onStartReturn={onStartReturn}
-            layout={sheetLayout.layout}
-            showLayout={sheetLayout.showMenu}
-            onLayoutChange={sheetLayout.setLayout}
-          />
-        ) : null
-      }
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
-      dirty={correctionChanged(correction, document.data)}
-      onDiscard={correction.cancel}
-      footer={
-        shown && (correction.draft || docType === "sale") ? (
-          <InvoiceFooter
-            documentId={shown}
-            row={shownRow}
-            correction={correction}
-          />
-        ) : null
-      }
-    >
-      {shown ? (
-        <>
-          <InvoiceSections
-            documentId={shown}
-            row={shownRow}
-            correction={correction}
-            panel={panel}
-            layout="sheet"
-          />
-          <InvoiceDialogs
-            documentId={shown}
-            row={shownRow}
-            dialog={open ? panel.ui.dialog : null}
-            onClose={() => panel.update({ dialog: null })}
-          />
-        </>
-      ) : null}
-    </FormSheet>
+    <>
+      <FormSheet
+        open={open && !openPage}
+        onOpenChange={(next) => {
+          if (!next) onClose()
+        }}
+        title={number ?? (docType === "sale_return" ? "Return" : "Invoice")}
+        headerLayout="record"
+        descriptionFit="yield"
+        titleLeading={
+          <IconTile size="drawer">
+            <HugeiconsIcon
+              icon={
+                docType === "sale_return"
+                  ? ArrowTurnBackwardIcon
+                  : Invoice01Icon
+              }
+              aria-hidden="true"
+            />
+          </IconTile>
+        }
+        description={customerName}
+        headerRow={
+          shown ? (
+            <InvoiceActionChips
+              documentId={shown}
+              row={shownRow}
+              onOpen={(dialog) => panel.update({ dialog })}
+            />
+          ) : undefined
+        }
+        headerActions={
+          shown ? (
+            <InvoiceHeaderActions
+              documentId={shown}
+              row={shownRow}
+              panel={panel}
+              onStartReturn={onStartReturn}
+              layout={sheetLayout.layout}
+              showLayout={sheetLayout.showMenu}
+              onLayoutChange={sheetLayout.setLayout}
+            />
+          ) : null
+        }
+        size="profile"
+        contentSizing="fill"
+        mobileDrawerSize="tall"
+        mobileClosePlacement="header"
+        footerDensity="band"
+        dirty={correctionChanged(correction, document.data)}
+        onDiscard={correction.cancel}
+        footer={
+          shown && (correction.draft || docType === "sale") ? (
+            <InvoiceFooter
+              documentId={shown}
+              row={shownRow}
+              correction={correction}
+            />
+          ) : null
+        }
+      >
+        {shown ? (
+          <>
+            <InvoiceSections
+              documentId={shown}
+              row={shownRow}
+              correction={correction}
+              panel={panel}
+              layout="sheet"
+            />
+            <InvoiceDialogs
+              documentId={shown}
+              row={shownRow}
+              dialog={open ? panel.ui.dialog : null}
+              onClose={() => panel.update({ dialog: null })}
+            />
+          </>
+        ) : null}
+      </FormSheet>
+      <LeaveGuardDialog guard={leaveGuard} />
+    </>
   )
 }
 

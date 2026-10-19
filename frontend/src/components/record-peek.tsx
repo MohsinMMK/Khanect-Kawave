@@ -27,7 +27,9 @@ export function RecordPeekProvider({ children }: { children: ReactNode }) {
     pathname: string
   } | null>(null)
   const [loaded, setLoaded] = useState(false)
-  // Following a link out of the drawer leaves it behind on its page.
+  // Following a link out of the drawer, or any move to another page, closes
+  // it, so coming back never reopens it unasked.
+  if (opened && opened.pathname !== pathname) setOpened(null)
   const target = opened && opened.pathname === pathname ? opened.target : null
   const value = useMemo<RecordPeek>(
     () => ({

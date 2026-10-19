@@ -71,6 +71,7 @@ pub async fn post_trade_in(
             sale,
         });
     }
+    super::ledger::check_posting_memo(request.memo.as_deref())?;
     super::transaction_date::admit_today(&mut tx, actor_id).await?;
 
     super::locations::lock_location_state(&mut tx).await?;

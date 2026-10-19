@@ -927,8 +927,11 @@ pub async fn setup_approve(
         body.token.trim(),
     )
     .await?;
+    // Setup is already committed (the link is used and the account exists),
+    // so a failure to sign the person in is not a failed setup: they are
+    // sent to the normal sign-in instead.
     let session = if out.ready {
-        crate::auth::managed::confirmed_signup_session(
+        match crate::auth::managed::confirmed_signup_session(
             &control,
             &state.tenants,
             &base,
@@ -936,7 +939,18 @@ pub async fn setup_approve(
             &out.business_id,
             state.session_ttl,
         )
-        .await?
+        .await
+        {
+            Ok(session) => session,
+            Err(error) => {
+                tracing::warn!(
+                    status = error.status.as_u16(),
+                    code = error.code,
+                    "setup approved but the sign-in session could not be issued"
+                );
+                None
+            }
+        }
     } else {
         None
     };

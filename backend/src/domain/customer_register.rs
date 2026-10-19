@@ -237,13 +237,22 @@ pub async fn list_customer_register_page(
             LEFT JOIN party_avatars pa ON pa.party_id = p.id
             -- Balances and activity are read only for the customers the
             -- filters keep, never by grouping the whole ledger.
+            -- Owed is the net open balance: receipts and credits on account
+            -- offset invoices. Overdue is the past-due invoice balance capped
+            -- at what is owed net, so it never exceeds the owed figure and a
+            -- customer who owes nothing net is never overdue.
             LEFT JOIN LATERAL (
-                SELECT SUM(s.open_amount) AS owed,
-                       SUM(s.open_amount) FILTER (
-                           WHERE s.open_amount > 0 AND s.due_on < (SELECT today FROM business)
-                       ) AS overdue_amount
-                FROM subledger_entries s
-                WHERE s.party_id = p.id AND s.entry_kind = 'receivable'
+                SELECT raw.owed,
+                       LEAST(COALESCE(raw.past_due, 0), GREATEST(COALESCE(raw.owed, 0), 0))
+                           AS overdue_amount
+                FROM (
+                    SELECT SUM(s.open_amount) AS owed,
+                           SUM(s.open_amount) FILTER (
+                               WHERE s.open_amount > 0 AND s.due_on < (SELECT today FROM business)
+                           ) AS past_due
+                    FROM subledger_entries s
+                    WHERE s.party_id = p.id AND s.entry_kind = 'receivable'
+                ) raw
             ) b ON TRUE
             -- Last seen counts the customer's own posted documents that still
             -- stand: no supplier documents, reversals or reversed documents.

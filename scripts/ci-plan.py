@@ -20,8 +20,7 @@ FRONTEND_LEAF_FEATURES = {
     "reports", "sales", "sell", "trade-in", "warranty",
 }
 CRITICAL_FRONTEND_ROUTES = {
-    "frontend/src/routes/_app/settings.tsx", "frontend/src/routes/_app/money.tsx",
-    "frontend/src/routes/_app/accounting.tsx",
+    "frontend/src/routes/_app/money.tsx", "frontend/src/routes/_app/accounting.tsx",
 }
 MEDIA_FILES = {
     "backend/src/domain/catalog_media.rs", "backend/src/http/catalog_media.rs",
@@ -91,6 +90,7 @@ def classify(entries, trusted=False, fallback=None):
                 backend = True
             elif path.startswith(("frontend/src/features/documents/", "frontend/src/features/money/",
                                   "frontend/src/features/accounting/", "frontend/src/routes/_app/documents/",
+                                  "frontend/src/routes/_app/settings/",
                                   "frontend/src/features/auth/", "frontend/src/features/settings/",
                                   "frontend/src/features/identity/", "frontend/src/features/business/",
                                   "frontend/src/features/onboarding/")) or path in CRITICAL_FRONTEND_ROUTES:

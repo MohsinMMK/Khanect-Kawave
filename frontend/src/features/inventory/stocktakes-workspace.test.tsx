@@ -355,6 +355,38 @@ describe("StocktakesWorkspace", () => {
     expect(approvals).toHaveLength(0)
   })
 
+  it("closes without asking when a typed count is set back to the saved one", async () => {
+    const saved = detail({
+      lines: [
+        {
+          ...detail().lines[0],
+          counted_quantity: "8.0000",
+          variance_quantity: "-2.0000",
+        },
+      ],
+    })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/stocktakes"))
+          return json([summary({ counted_lines: 1 })])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(saved)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await openCount(user)
+    const label =
+      "Counted quantity for Counter product · Quantity stock (QTY-1)"
+    await user.clear(await screen.findByLabelText(label))
+    await user.type(screen.getByLabelText(label), "9")
+    await user.clear(screen.getByLabelText(label))
+    await user.type(screen.getByLabelText(label), "8")
+    await closeCount(user)
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+  })
+
   it("rejects a cleared saved count even when another row has an entered count", async () => {
     authMock.user = { id: "u1", username: "owner", role: "owner" }
     const saved = detail({

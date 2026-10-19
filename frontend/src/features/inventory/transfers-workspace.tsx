@@ -486,6 +486,7 @@ export function TransfersWorkspace({
       onSearchPush({ transfer: id })
     } else setSelectedId(id)
     setLegQty({})
+    clearLossEntry()
     setActionError(null)
   }
   const openView = (next: TransferView) =>

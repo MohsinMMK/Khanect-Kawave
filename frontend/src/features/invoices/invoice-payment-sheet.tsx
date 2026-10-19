@@ -1,4 +1,10 @@
-import { useId, useState, type FormEvent, type KeyboardEvent } from "react"
+import {
+  useEffect,
+  useId,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   CreditCardIcon,
@@ -112,14 +118,22 @@ export function InvoicePaymentSheet({
   const command = useRetainedCommand((body: InvoicePaymentCommand) =>
     postReceipt(body)
   )
-  const { markTouched: markPeriodTouched, isDefault: periodIsDefault } =
-    useDefaultPeriod({
-      periods: periods.data,
-      effectiveDate: transactionDate.state.effectiveDate ?? qatarToday(),
-      value: periodId,
-      onChange: setPeriodId,
-      locked: command.frozen || !open,
-    })
+  const {
+    markTouched: markPeriodTouched,
+    reset: resetPeriod,
+    isDefault: periodIsDefault,
+  } = useDefaultPeriod({
+    periods: periods.data,
+    effectiveDate: transactionDate.state.effectiveDate ?? qatarToday(),
+    value: periodId,
+    onChange: setPeriodId,
+    locked: command.frozen || !open,
+  })
+  // A new opening follows the date's period again, so an untouched sheet
+  // never counts the last payment's choice as a change.
+  useEffect(() => {
+    if (open) resetPeriod()
+  }, [open, resetPeriod])
 
   const parsed = parseStaffMoney(amount)
   const amountError =
@@ -137,6 +151,7 @@ export function InvoicePaymentSheet({
   const dirty = Boolean(
     payable &&
     (transactionDate.dirty ||
+      (periodId && !periodIsDefault) ||
       amount !== payable.owed ||
       method !== "cash" ||
       reference.trim())

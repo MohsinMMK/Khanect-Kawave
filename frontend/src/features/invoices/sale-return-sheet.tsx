@@ -261,14 +261,22 @@ export function SaleReturnSheet({
   useEffect(() => {
     resetMutation()
   }, [requestedOriginalId, resetMutation])
-  const { markTouched: markPeriodTouched, isDefault: periodIsDefault } =
-    useDefaultPeriod({
-      periods: periods.data,
-      effectiveDate: today,
-      value: periodId,
-      onChange: setPeriodId,
-      locked: postingLocked || !open,
-    })
+  const {
+    markTouched: markPeriodTouched,
+    reset: resetPeriod,
+    isDefault: periodIsDefault,
+  } = useDefaultPeriod({
+    periods: periods.data,
+    effectiveDate: today,
+    value: periodId,
+    onChange: setPeriodId,
+    locked: postingLocked || !open,
+  })
+  // A new opening follows the date's period again, so an untouched sheet
+  // never counts the last return's choice as a change.
+  useEffect(() => {
+    if (open) resetPeriod()
+  }, [open, resetPeriod])
 
   function submitReturn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -593,6 +601,7 @@ export function SaleReturnSheet({
 
   // Closing drops the selection (reopening starts afresh), so it asks first.
   const dirty =
+    Boolean(periodId && !periodIsDefault) ||
     selectedDevices.length > 0 ||
     selectedServices.length > 0 ||
     Object.values(accQty).some((quantity) => quantity.trim() !== "") ||

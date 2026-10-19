@@ -13,8 +13,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { DevicePage } from "./device-page"
 import { DevicesListPage } from "./devices-workspace"
-import type { DevicesSearch } from "./device-register-search"
+import { DEVICE_VIEWS, type DevicesSearch } from "./device-register-search"
 import { keys } from "@/lib/query-keys"
+import { deviceStatusLabel, deviceStatusPhrase } from "@/lib/staff-labels"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 
 const auth = { role: "cashier" }
@@ -175,6 +176,17 @@ const rowName = /Show Apple iPhone 15 128GB Black, IMEI 111111111111111/
 const sheetName = "Apple iPhone 15 128GB Black"
 
 describe("DevicesWorkspace", () => {
+  it("names each status with the same words as its view tab", () => {
+    for (const view of DEVICE_VIEWS) {
+      if (view.value === "all") continue
+      expect(deviceStatusLabel(view.value)).toBe(view.label)
+    }
+    // Only the sentence phrase adds "the".
+    expect(deviceStatusPhrase("returned_to_supplier")).toBe(
+      "returned to the supplier"
+    )
+  })
+
   it("copies a saved IMEI exactly without exposing cashier costs", async () => {
     vi.stubGlobal(
       "fetch",
@@ -684,6 +696,16 @@ describe("DevicesWorkspace", () => {
           posted.push(
             typeof init.body === "string" ? JSON.parse(init.body) : {}
           )
+          if (posted.length === 1)
+            return json(
+              {
+                error: {
+                  code: "conflict",
+                  message: "That IMEI is already on another device.",
+                },
+              },
+              409
+            )
           return json(device)
         }
         if (url.includes("/api/devices/dev-1")) return json(device)
@@ -710,16 +732,49 @@ describe("DevicesWorkspace", () => {
     await user.click(
       await screen.findByRole("option", { name: /IMEI 111111111111111/ })
     )
+    // Saving the current value unchanged says so and sends nothing.
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
+    expect(screen.getByRole("alert")).toHaveTextContent("Nothing to change.")
+    expect(posted).toHaveLength(0)
+    await user.clear(screen.getByLabelText("New value"))
+    await user.type(screen.getByLabelText("New value"), "888888888888888")
+    expect(screen.queryByRole("alert")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
+    expect(
+      await screen.findByText("That IMEI is already on another device.")
+    ).toBeInTheDocument()
+
+    // A refusal from the last opening does not come back.
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "Discard unsaved changes?",
+        })
+      ).getByRole("button", { name: "Discard" })
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "More device actions" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: "Correct IMEI or serial number",
+      })
+    )
+    expect(await screen.findByLabelText("New value")).toHaveValue(
+      "111111111111111"
+    )
+    expect(screen.queryByRole("alert")).toBeNull()
     await user.clear(screen.getByLabelText("New value"))
     await user.type(screen.getByLabelText("New value"), "999999999999999")
     await user.type(screen.getByLabelText("Reason"), "typo")
     await user.click(screen.getByRole("button", { name: "Save correction" }))
-    await waitFor(() => expect(posted).toHaveLength(1))
-    expect(posted[0]).toMatchObject({
+    await waitFor(() => expect(posted).toHaveLength(2))
+    expect(posted[1]).toMatchObject({
       identifier_id: "id-1",
       new_value: "999999999999999",
     })
-    expect(JSON.stringify(posted[0])).not.toContain("111111111111111")
+    expect(JSON.stringify(posted[1])).not.toContain("111111111111111")
 
     // Opening it again starts from the current value, not the last draft.
     await user.click(

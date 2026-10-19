@@ -144,6 +144,7 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
     value_overrides: &[AccessoryReceiptValueOverride],
 ) -> Result<DocumentView, AppError> {
     super::transaction_date::require(tx).await?;
+    super::ledger::check_posting_memo(request.memo.as_deref())?;
     let location_id = super::locations::current_stock_location(tx).await?;
     let (is_customer, is_supplier, _) = load_party_flags(tx, &request.party_id).await?;
     let (doc_type, prefix) = match request.source.as_str() {

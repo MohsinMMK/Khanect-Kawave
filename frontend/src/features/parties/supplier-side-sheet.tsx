@@ -237,7 +237,7 @@ export function SupplierDetails({
           {formatPostedOn(party.created_at)}
         </RecordRow>
       </RecordSection>
-      {fields.company || fields.hasContactPerson ? (
+      {fields.showContactPerson ? (
         <RecordSection title="Contact person" oneLine>
           {fields.contactPerson}
         </RecordSection>

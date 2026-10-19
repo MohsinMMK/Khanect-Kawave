@@ -290,6 +290,12 @@ export function MoneyWorkspace({
   const [expenseCategory, setExpenseCategory] = useState("")
   const [expenseMemo, setExpenseMemo] = useState("")
   const [categoryEditId, setCategoryEditId] = useState<string | null>(null)
+  // The edited category as it was when the edit began, so a refetch or a
+  // failed list load never turns an untouched edit into a change.
+  const [categoryEditFrom, setCategoryEditFrom] = useState<{
+    name: string
+    accountId: string
+  } | null>(null)
   const [categoryName, setCategoryName] = useState("")
   const [categoryAccount, setCategoryAccount] = useState("")
   const [categoryPending, setCategoryPending] = useState(false)
@@ -683,13 +689,11 @@ export function MoneyWorkspace({
     (action) => action.id === selectedActionId
   )
   // A category typed or edited and not yet saved.
-  const editedCategory = categories.data?.find(
-    (category) => category.id === categoryEditId
-  )
-  const categoryDirty = editedCategory
-    ? categoryName.trim() !== editedCategory.name ||
-      categoryAccount !== editedCategory.account_id
-    : Boolean(categoryName.trim() || categoryAccount)
+  const categoryDirty =
+    categoryEditId && categoryEditFrom
+      ? categoryName.trim() !== categoryEditFrom.name ||
+        categoryAccount !== categoryEditFrom.accountId
+      : Boolean(categoryName.trim() || categoryAccount)
   const actionDirty =
     !completion &&
     ((selectedActionId === "expense-categories" && categoryDirty) ||
@@ -1864,6 +1868,10 @@ export function MoneyWorkspace({
                         onClick={() => {
                           setCategoryError(null)
                           setCategoryEditId(row.id)
+                          setCategoryEditFrom({
+                            name: row.name,
+                            accountId: row.account_id,
+                          })
                           setCategoryName(row.name)
                           setCategoryAccount(row.account_id)
                         }}

@@ -48,7 +48,7 @@ class RoutingTests(unittest.TestCase):
             "frontend/src/components/device-identifier-input.tsx", "frontend/src/lib/http.ts",
             "frontend/src/lib/money.ts", "frontend/src/features/documents/invoice-print.tsx",
             "frontend/src/features/auth/login-form.tsx", "frontend/src/features/settings/settings-business-team.tsx",
-            "frontend/src/features/settings/settings-capabilities.tsx", "frontend/src/routes/_app/settings.tsx",
+            "frontend/src/features/settings/settings-capabilities.tsx", "frontend/src/routes/_app/settings/$section.tsx",
             "frontend/src/features/onboarding/start.tsx", "frontend/src/features/unknown-family/new.tsx",
             "frontend/src/routes/_app/documents/$documentId.tsx", "frontend/src/features/money/money-workspace.tsx",
             "frontend/src/features/accounting/accounting-workspace.tsx",

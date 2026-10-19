@@ -3696,6 +3696,27 @@ async fn receipt_line_identity_survives_catalog_rename_and_old_fallback() {
         StatusCode::OK,
         "identifier correct"
     );
+    // Correcting to the value it already has records nothing.
+    let unchanged = send(
+        router.clone(),
+        json_request(
+            Method::POST,
+            &format!("/api/devices/{device_id}/identifier-corrections"),
+            serde_json::json!({
+                "identifier_id": ident_id,
+                "new_value": " 999999999999999 ",
+                "reason": "qa correction again"
+            }),
+            Some(&owner),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(unchanged.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        json_body(unchanged).await["error"]["message"],
+        "Nothing to correct."
+    );
 
     let (sr_status, sr) = post(
         router.clone(),

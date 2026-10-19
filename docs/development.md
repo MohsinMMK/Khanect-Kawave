@@ -280,7 +280,7 @@ PRs compare against the single merge base; pushes compare before/after. Push, ma
 | --- | --- |
 | Prose: `README.md`, `AGENTS.md`, `docs/**/*.md` (not `DESIGN.md`, which the frontend lane lints) | None |
 | `frontend/src/features/{catalog,devices,home,inventory,parties,purchases,reports,sales,sell,trade-in,warranty}/…` | Whole frontend lane |
-| `frontend/src/routes/_app/…` except `settings.tsx`, `money.tsx`, `accounting.tsx` and `documents/` | Whole frontend lane |
+| `frontend/src/routes/_app/…` except `settings/`, `money.tsx`, `accounting.tsx` and `documents/` | Whole frontend lane |
 | `backend/src/domain/catalog_media.rs`, `backend/src/http/catalog_media.rs`, `backend/src/live_tests_catalog_media.rs` | Backend lane + `live_tests_catalog_media::*` + the two-business media isolation test |
 | Frontend `documents`, `money`, `accounting`, `auth`, `settings`, `identity`, `business`, `onboarding` features; critical routes; any other path (`DESIGN.md`, non-Markdown files under `docs/`, unknown feature families, shared components/libraries, generated routes, frontend config/lockfile, other backend, migrations, Cargo files, scripts, CI) | Full |
 

@@ -489,10 +489,10 @@ function isPlainClick(event: MouseEvent<HTMLElement>): boolean {
 }
 
 /**
- * Party full pages (`/customers/<id>`, `/suppliers/<id>`) and the register
- * address and search key their pinned or recent entry uses.
+ * Record full pages (`/customers/<id>`, `/suppliers/<id>`, `/devices/<id>`)
+ * and the register address and search key their pinned or recent entry uses.
  */
-const PARTY_PAGE_PATHS = [
+const RECORD_PAGE_PATHS = [
   {
     pattern: /^\/customers\/([^/]+)$/,
     register: "/customers",
@@ -503,13 +503,18 @@ const PARTY_PAGE_PATHS = [
     register: "/suppliers",
     key: "supplier",
   },
+  {
+    pattern: /^\/devices\/([^/]+)$/,
+    register: "/devices",
+    key: "device",
+  },
 ] as const
 
 /**
  * A pinned or recent entry is the current page when its path matches and
  * every search value it names is in the address, so a customer's entry
  * (`/customers?customer=<id>`) lights up only while that customer is open,
- * in the sheet or on their full page. Suppliers work the same way.
+ * in the sheet or on their full page. Suppliers and devices work the same way.
  */
 function navEntryIsCurrent(
   href: string,
@@ -517,7 +522,7 @@ function navEntryIsCurrent(
 ): boolean {
   let pathname = location.pathname
   let search = location.search
-  for (const page of PARTY_PAGE_PATHS) {
+  for (const page of RECORD_PAGE_PATHS) {
     const match = page.pattern.exec(location.pathname)
     if (match) {
       pathname = page.register

@@ -194,11 +194,21 @@ pub async fn create_policy(
         .ok_or_else(AppError::internal)
 }
 
+/// Claim notes are counted in Unicode characters, on create and on update.
+const MAX_CLAIM_NOTES_CHARS: usize = 4000;
+
 pub async fn create_claim(
     pool: &PgPool,
     actor_id: &str,
     write: ClaimWrite,
 ) -> Result<WarrantyClaim, AppError> {
+    if write
+        .notes
+        .as_deref()
+        .is_some_and(|notes| notes.chars().count() > MAX_CLAIM_NOTES_CHARS)
+    {
+        return Err(AppError::validation("The notes are too long."));
+    }
     let mut tx = pool.begin().await?;
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM device_warranties WHERE id = $1 AND status = 'active')",
@@ -290,7 +300,7 @@ pub async fn patch_claim(
         ));
     }
     let notes = patch.notes.unwrap_or(current_notes);
-    if notes.len() > 4000 {
+    if notes.chars().count() > MAX_CLAIM_NOTES_CHARS {
         return Err(AppError::validation("The notes are too long."));
     }
     let next_version = version + 1;

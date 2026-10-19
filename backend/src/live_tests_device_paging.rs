@@ -121,6 +121,18 @@ async fn device_pages_batch_related_rows_and_preserve_role_redaction() {
     assert_eq!(page_body["items"][0]["product_brand"], "Acme");
     assert_eq!(page_body["items"][0]["variant_name"], "Phone");
     assert_eq!(page_body["items"][0]["sku"], "PAGE-PHONE");
+    // A linked brand shows its current catalog name, not the product's stored text.
+    sqlx::raw_sql(
+        "INSERT INTO brands (id, name) VALUES ('page-brand', 'Acme Renamed');
+         UPDATE products SET brand_id = 'page-brand' WHERE id = 'page-product';",
+    )
+    .execute(&pool)
+    .await
+    .expect("link renamed brand");
+    let branded =
+        json_body(get_authed(router.clone(), "/api/devices/page-device-0001", &cookies).await)
+            .await;
+    assert_eq!(branded["product_brand"], "Acme Renamed");
 
     let noted = send(
         router.clone(),
@@ -157,7 +169,11 @@ async fn device_pages_batch_related_rows_and_preserve_role_redaction() {
         ),
     )
     .await;
-    assert!(unknown_field.status().is_client_error());
+    assert_eq!(unknown_field.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        json_body(unknown_field).await["error"]["code"],
+        "validation_failed"
+    );
 
     let invalid_response =
         get_authed(router.clone(), "/api/devices/page?limit=101", &cookies).await;
@@ -211,4 +227,17 @@ async fn device_pages_batch_related_rows_and_preserve_role_redaction() {
     )
     .await;
     assert_eq!(cashier_note.status(), StatusCode::FORBIDDEN);
+    // A cashier is refused before the body is read, even when it is invalid.
+    let cashier_bad_body = send(
+        router.clone(),
+        json_request(
+            Method::PATCH,
+            "/api/devices/page-device-0001",
+            serde_json::json!({"status": "available"}),
+            Some(&cashier_cookies),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(cashier_bad_body.status(), StatusCode::FORBIDDEN);
 }

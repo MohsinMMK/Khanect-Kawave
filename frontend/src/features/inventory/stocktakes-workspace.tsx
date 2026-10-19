@@ -123,7 +123,11 @@ import {
   type StocktakeSortKey,
   type StocktakeView,
 } from "./stocktake-register-model"
-import { isStocktakeApproved, sessionLocation } from "./stocktake-state"
+import {
+  countsChanged,
+  isStocktakeApproved,
+  sessionLocation,
+} from "./stocktake-state"
 
 function requestErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiRequestError) return error.message
@@ -721,8 +725,12 @@ export function StocktakesWorkspace({
     session !== undefined &&
     session.version !== editVersion
   const effectiveConfirmed = versionMismatch ? false : recountConfirmed
+  // A count typed and then set back to the loaded one is not a change.
+  const countsDirty = session
+    ? countsChanged(session.lines, counts)
+    : Object.keys(counts).length > 0
   const approvalBlocked =
-    Object.keys(counts).length > 0 ||
+    countsDirty ||
     versionMismatch ||
     saveCounts.isPending ||
     rebase.isPending ||
@@ -841,7 +849,6 @@ export function StocktakesWorkspace({
   ]
   const editing = selectedId !== null && editorOpen
   const editable = canManage && !approved
-  const countsDirty = Object.keys(counts).length > 0
   // The recount check stays with a draft; an applied count has none.
   const showRecount = session !== undefined && !approved
   const currentLocationName = currentLocation

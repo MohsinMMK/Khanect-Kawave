@@ -449,7 +449,7 @@ export function PurchaseOrderReceiptSheet({
             <Textarea
               id="purchase-order-receipt-memo"
               value={memo}
-              maxLength={2000}
+              maxLength={500}
               onChange={(event) => setMemo(event.target.value)}
               placeholder="Optional receiving note"
             />

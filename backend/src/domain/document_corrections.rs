@@ -109,7 +109,8 @@ fn parse_request(request: &InvoiceCorrectionRequest) -> Result<Wanted, AppError>
         .filter(|value| !value.is_empty())
         .map(str::to_owned);
     if party_id.as_ref().is_some_and(|id| id.len() > 128) {
-        return Err(AppError::not_found("Customer not found."));
+        // No party id is this long; answer as for any unknown customer.
+        return Err(AppError::validation("Choose an active customer."));
     }
     let due_on = request
         .due_on
@@ -299,8 +300,8 @@ struct Receivable {
 }
 
 /// Every check and write, under the caller's owner/step-up locks. Lock order
-/// follows sale posting: credit policy, parties (id order), period, then the
-/// document and its subledger rows.
+/// follows sale posting: transaction-date cursor, credit truth, parties (id
+/// order), the document row, its open period, then its subledger rows.
 async fn correct_locked(
     tx: &mut Transaction<'_, Postgres>,
     actor_user_id: &str,
@@ -884,5 +885,10 @@ mod tests {
         let mut date = request();
         date.due_on = Some("2026-11-1".into());
         assert!(parse_request(&date).is_err());
+        let mut party = request();
+        party.party_id = Some("p".repeat(129));
+        let error = parse_request(&party).err().expect("too long");
+        assert_eq!(error.code, "validation_failed");
+        assert_eq!(error.message, "Choose an active customer.");
     }
 }

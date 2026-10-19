@@ -456,6 +456,21 @@ pub fn hash_payload(value: &serde_json::Value) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
+/// The longest memo a receipt, payment, deposit, refund, expense, purchase,
+/// trade-in or write-off may carry: the same cap invoice drafts and POS held
+/// sales apply, counted in Unicode characters. A posted memo is immutable and
+/// appears in snapshots and PDFs, so the API caps it as the UI does.
+pub const MAX_POSTING_MEMO_CHARS: usize = super::invoice_drafts::MAX_MEMO_CHARS;
+
+pub fn check_posting_memo(memo: Option<&str>) -> Result<(), AppError> {
+    if memo.is_some_and(|memo| memo.chars().count() > MAX_POSTING_MEMO_CHARS) {
+        return Err(AppError::validation(format!(
+            "The memo must be at most {MAX_POSTING_MEMO_CHARS} characters."
+        )));
+    }
+    Ok(())
+}
+
 pub fn require_idempotency_key(key: &str) -> Result<(), AppError> {
     if key.trim().is_empty() || key.len() > 80 {
         return Err(AppError::validation(
@@ -1969,6 +1984,15 @@ mod tests {
             party_id: None,
             memo: String::new(),
         }
+    }
+
+    #[test]
+    fn posting_memo_is_capped_in_characters() {
+        assert!(check_posting_memo(None).is_ok());
+        assert!(check_posting_memo(Some(&"ق".repeat(500))).is_ok());
+        let error = check_posting_memo(Some(&"a".repeat(501))).unwrap_err();
+        assert_eq!(error.code, "validation_failed");
+        assert_eq!(error.message, "The memo must be at most 500 characters.");
     }
 
     #[test]

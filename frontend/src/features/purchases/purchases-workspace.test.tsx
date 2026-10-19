@@ -626,9 +626,24 @@ describe("PurchasesWorkspace", () => {
     expect(posts[2]).toBe(posts[1])
     expect(posts[3]).toBe(posts[1])
     await user.click(screen.getByRole("button", { name: "Receive another" }))
-    // The next purchase starts with no items.
+    // The next purchase starts empty, so closing it untouched never asks.
     expect(screen.getByRole("combobox", { name: "Supplier" })).toBeVisible()
+    expect(
+      screen.getByRole("combobox", { name: "Supplier" })
+    ).not.toHaveTextContent("Device supplier")
+    expect(
+      screen.getByRole("combobox", { name: "Device" })
+    ).not.toHaveTextContent("PHONE-1 Phone")
     expect(screen.getByText("No items yet")).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "New purchase" })
+      ).not.toBeInTheDocument()
+    )
+    expect(
+      screen.queryByRole("alertdialog", { name: "Discard unsaved changes?" })
+    ).not.toBeInTheDocument()
   })
 
   it("posts both IMEIs on one device, retains zeros and rejects repeated draft identifiers", async () => {
@@ -748,6 +763,28 @@ describe("PurchasesWorkspace", () => {
       expect(refreshed).toContainEqual(businessQueryKey(["due-queue"]))
       expect(refreshed).toContainEqual(keys.parties)
     })
+    // Closing after the save and reopening starts a clean purchase.
+    await screen.findByRole("heading", { name: "Purchase PO-1 saved" })
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "New purchase" })
+      ).not.toBeInTheDocument()
+    )
+    await user.click(screen.getByRole("button", { name: "New purchase" }))
+    expect(
+      await screen.findByRole("combobox", { name: "Supplier" })
+    ).not.toHaveTextContent("Device supplier")
+    expect(screen.getByText("No items yet")).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "New purchase" })
+      ).not.toBeInTheDocument()
+    )
+    expect(
+      screen.queryByRole("alertdialog", { name: "Discard unsaved changes?" })
+    ).not.toBeInTheDocument()
   })
 
   it("opens a bill in its record sheet, closes back to the register and opens one named in the URL", async () => {

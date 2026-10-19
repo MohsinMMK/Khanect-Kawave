@@ -412,12 +412,13 @@ export function useTradeInAdd({
       />
     )
   const textInput =
-    (value: string, onChange: (value: string) => void) =>
+    (value: string, onChange: (value: string) => void, maxLength?: number) =>
     (field: FieldProps) => (
       <Input
         {...field}
         autoComplete="off"
         dir="auto"
+        maxLength={maxLength}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
@@ -648,7 +649,7 @@ export function useTradeInAdd({
             id: "trade-in-memo",
             icon: Note01Icon,
             label: "Note",
-            children: textInput(memo, setMemo),
+            children: textInput(memo, setMemo, 500),
           })}
         </RecordFieldSection>
 

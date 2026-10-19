@@ -287,35 +287,44 @@ export function PartyPage({
       }
       aside={shown ? sections(shown) : undefined}
     >
-      <QueryGate
-        isPending={!shown && party.isPending}
-        error={shown ? null : party.error}
-        onRetry={() => void party.refetch()}
-        isRetrying={party.isFetching}
-        recovery={`This ${words.noun} could not be loaded. Check the connection and try again.`}
-      >
-        {shown ? (
-          <>
-            <RecordPageIdentity
-              leading={
-                <PartyProfileButton
-                  party={shown}
-                  canEdit={can(user, "party_write")}
-                  size="hero"
-                />
-              }
-              title={shown.display_name}
-              description={shown.is_active ? undefined : "Archived"}
-            >
-              {chips(shown)}
-            </RecordPageIdentity>
-            <RecordPageDetails>
-              <StaleRecordAlert query={party} noun={words.noun} />
-              {details(shown)}
-            </RecordPageDetails>
-          </>
-        ) : null}
-      </QueryGate>
+      {!shown && isNotFound(party.error) ? (
+        // A record the shop does not have cannot appear by trying again.
+        <ErrorAlert
+          error={party.error}
+          title={`${words.label} not found`}
+          recovery={`This ${words.noun} could not be found. Search for it in ${words.register}.`}
+        />
+      ) : (
+        <QueryGate
+          isPending={!shown && party.isPending}
+          error={shown ? null : party.error}
+          onRetry={() => void party.refetch()}
+          isRetrying={party.isFetching}
+          recovery={`This ${words.noun} could not be loaded. Check the connection and try again.`}
+        >
+          {shown ? (
+            <>
+              <RecordPageIdentity
+                leading={
+                  <PartyProfileButton
+                    party={shown}
+                    canEdit={can(user, "party_write")}
+                    size="hero"
+                  />
+                }
+                title={shown.display_name}
+                description={shown.is_active ? undefined : "Archived"}
+              >
+                {chips(shown)}
+              </RecordPageIdentity>
+              <RecordPageDetails>
+                <StaleRecordAlert query={party} noun={words.noun} />
+                {details(shown)}
+              </RecordPageDetails>
+            </>
+          ) : null}
+        </QueryGate>
+      )}
     </RecordPage>
   )
 }

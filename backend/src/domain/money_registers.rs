@@ -358,7 +358,9 @@ pub async fn list_payment_register_page(
          ORDER BY
             CASE WHEN $9 = 'amount' AND $10 THEN amount END ASC,
             CASE WHEN $9 = 'amount' AND NOT $10 THEN amount END DESC,
+            CASE WHEN $9 = 'number' AND $10 THEN length(doc_number) END ASC,
             CASE WHEN $9 = 'number' AND $10 THEN doc_number END ASC,
+            CASE WHEN $9 = 'number' AND NOT $10 THEN length(doc_number) END DESC,
             CASE WHEN $9 = 'number' AND NOT $10 THEN doc_number END DESC,
             CASE WHEN $9 = 'party' THEN party_name IS NULL END ASC,
             CASE WHEN $9 = 'party' AND $10 THEN lower(party_name) END ASC,
@@ -421,8 +423,10 @@ pub async fn list_payment_register_page(
     })
 }
 
-/// Fills `applied_to` for one page: allocations made by the payment itself or
-/// by the internal apply documents that later applied a deposit or advance.
+/// Fills `applied_to` for one page from the allocations the payment made.
+/// Every allocation carries the posting document's own id (`payments.rs`
+/// records a deposit or advance applied at posting under the deposit or
+/// advance, not its internal apply document), so no other path is joined.
 async fn attach_applied_documents(
     pool: &PgPool,
     page: &mut [PaymentRegisterRow],
@@ -432,25 +436,18 @@ async fn attach_applied_documents(
     }
     let ids: Vec<&str> = page.iter().map(|row| row.id.as_str()).collect();
     let rows = sqlx::query(
-        "WITH via AS (
-            SELECT d.id AS payment_id, d.id AS via_id FROM documents d WHERE d.id = ANY($1)
-            UNION ALL
-            SELECT apply.originating_document_id, apply.id FROM documents apply
-            WHERE apply.originating_document_id = ANY($1)
-              AND apply.doc_type IN ('customer_receipt', 'supplier_payment')
-              AND apply.status = 'posted'
-         )
-         SELECT via.payment_id, od.id, od.doc_type, od.doc_number, SUM(a.amount) AS amount
-         FROM via
-         JOIN allocations a ON a.document_id = via.via_id
+        "SELECT a.document_id AS payment_id, od.id, od.doc_type, od.doc_number,
+                SUM(a.amount) AS amount
+         FROM allocations a
          JOIN subledger_entries src ON src.id = a.source_entry_id
          JOIN subledger_entries tgt ON tgt.id = a.target_entry_id
          JOIN documents od ON od.id = CASE
-             WHEN src.document_id IN (via.payment_id, via.via_id) THEN tgt.document_id
+             WHEN src.document_id = a.document_id THEN tgt.document_id
              ELSE src.document_id END
-         WHERE od.id NOT IN (via.payment_id, via.via_id)
-         GROUP BY via.payment_id, od.id, od.doc_type, od.doc_number
-         ORDER BY via.payment_id, od.doc_number, od.id",
+         WHERE a.document_id = ANY($1)
+           AND od.id <> a.document_id
+         GROUP BY a.document_id, od.id, od.doc_type, od.doc_number
+         ORDER BY a.document_id, od.doc_number, od.id",
     )
     .bind(&ids)
     .fetch_all(pool)
@@ -587,7 +584,9 @@ pub async fn list_expense_register_page(
          ORDER BY
             CASE WHEN $8 = 'amount' AND $9 THEN amount END ASC,
             CASE WHEN $8 = 'amount' AND NOT $9 THEN amount END DESC,
+            CASE WHEN $8 = 'number' AND $9 THEN length(doc_number) END ASC,
             CASE WHEN $8 = 'number' AND $9 THEN doc_number END ASC,
+            CASE WHEN $8 = 'number' AND NOT $9 THEN length(doc_number) END DESC,
             CASE WHEN $8 = 'number' AND NOT $9 THEN doc_number END DESC,
             CASE WHEN $8 = 'category' THEN category_name IS NULL END ASC,
             CASE WHEN $8 = 'category' AND $9 THEN lower(category_name) END ASC,

@@ -101,6 +101,37 @@ async fn customer_register_filters_sorts_and_pages_on_the_server() {
     )
     .await
     .expect("overdue sale");
+    // Elm and Fern: the same old overdue sale, for the netting check at the
+    // end. A back-dated sale must come before today's activity, so they are
+    // posted now and kept archived (out of the active register) until then.
+    sqlx::raw_sql(
+        "INSERT INTO parties(id,display_name,is_customer,is_supplier,is_active)
+           VALUES('crm-elm','Elm Overpaid',TRUE,FALSE,TRUE),
+                 ('crm-fern','Fern Part Paid',TRUE,FALSE,TRUE);
+         UPDATE parties SET customer_payment_terms_days=7 WHERE id IN ('crm-elm','crm-fern');",
+    )
+    .execute(&pool)
+    .await
+    .expect("netting fixture");
+    for party in ["crm-elm", "crm-fern"] {
+        post_sale_authorized_dated(
+            &pool,
+            &actor,
+            true,
+            false,
+            on_account_sale(&format!("{party}-old"), party, "on_account"),
+            DateInput {
+                transaction_date: Some(today - chrono::Duration::days(30)),
+                backdate_reason: Some("Customer register netting fixture".into()),
+            },
+        )
+        .await
+        .expect("overdue sale to net");
+    }
+    sqlx::raw_sql("UPDATE parties SET is_active=FALSE WHERE id IN ('crm-elm','crm-fern')")
+        .execute(&pool)
+        .await
+        .expect("netting customers hidden");
     // Badr: two on-account sales today, owed but not due yet.
     for key in ["crm-badr-1", "crm-badr-2"] {
         post_sale(
@@ -213,7 +244,8 @@ async fn customer_register_filters_sorts_and_pages_on_the_server() {
     let (_, body) = page("/api/parties/customers?search=55551234".into(), &owner).await;
     assert_eq!(names(&body), ["badr Mobiles"]);
     let (_, body) = page("/api/parties/customers?status=archived".into(), &owner).await;
-    assert_eq!(names(&body), ["Dana Old"]);
+    // Elm and Fern wait archived for the netting check at the end.
+    assert_eq!(names(&body), ["Dana Old", "Elm Overpaid", "Fern Part Paid"]);
     let (_, body) = page("/api/parties/customers?id=crm-badr".into(), &owner).await;
     assert_eq!(names(&body), ["badr Mobiles"]);
     assert_eq!(body["rows"][0]["owed"], "200.00");
@@ -322,4 +354,40 @@ async fn customer_register_filters_sorts_and_pages_on_the_server() {
     assert!(body["rows"][0]["last_activity_on"].is_null());
     assert_eq!(body["rows"][0]["owed"], "0.00");
     assert_eq!(body["rows"][0]["balance"], "settled");
+
+    // Overdue never exceeds the net amount owed: an unallocated receipt on
+    // account offsets an overdue invoice in both figures. Elm and Fern are
+    // restored now and take their receipts.
+    sqlx::raw_sql("UPDATE parties SET is_active=TRUE WHERE id IN ('crm-elm','crm-fern')")
+        .execute(&pool)
+        .await
+        .expect("netting customers back");
+    for (party, receipt) in [("crm-elm", "150.00"), ("crm-fern", "40.00")] {
+        crate::domain::payments::post_customer_receipt(
+            &pool,
+            &actor,
+            serde_json::from_value(json!({
+                "idempotency_key": format!("{party}-receipt"), "period_id": "crm-period",
+                "party_id": party,
+                "settlements": [{"method": "bank_transfer", "amount": receipt}],
+            }))
+            .expect("receipt request"),
+        )
+        .await
+        .expect("unallocated receipt");
+    }
+    let (_, body) = page("/api/parties/customers?id=crm-elm".into(), &owner).await;
+    assert_eq!(body["rows"][0]["owed"], "-50.00");
+    assert_eq!(body["rows"][0]["overdue_amount"], "0.00");
+    assert_eq!(body["rows"][0]["balance"], "settled");
+    assert_eq!(body["rows"][0]["has_overdue_receivables"], false);
+    let (_, body) = page("/api/parties/customers?id=crm-fern".into(), &owner).await;
+    assert_eq!(body["rows"][0]["owed"], "60.00");
+    assert_eq!(body["rows"][0]["overdue_amount"], "60.00");
+    assert_eq!(body["rows"][0]["balance"], "overdue");
+    assert_eq!(body["rows"][0]["has_overdue_receivables"], true);
+    let (_, body) = page("/api/parties/customers?balance=overdue".into(), &owner).await;
+    assert_eq!(names(&body), ["Amal Trading", "Fern Part Paid"]);
+    let (_, body) = page("/api/parties/customers?balance=settled".into(), &owner).await;
+    assert!(names(&body).contains(&"Elm Overpaid"));
 }

@@ -570,6 +570,8 @@ pub async fn receive_purchase_order(
 ) -> Result<PurchaseOrderReceiptResult, AppError> {
     require_idempotency_key(&request.idempotency_key)?;
     let memo = validate_memo(request.memo.as_deref())?.to_string();
+    // The receipt posts a purchase, whose memo is capped like every posting memo.
+    super::ledger::check_posting_memo(Some(&memo))?;
     let payload_hash = hash_payload(&json!({
         "purchase_order_id": order_id,
         "request": &request,

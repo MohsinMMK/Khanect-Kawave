@@ -719,10 +719,15 @@ pub async fn device_patch(
     State(state): State<AppState>,
     user: AuthUser,
     Path(id): Path<String>,
-    Json(body): Json<DevicePatch>,
+    body: Result<Json<DevicePatch>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    // An unreadable body or unknown field is reported after the role check,
+    // as the standard validation envelope, not Axum's plain-text 422.
+    let Json(body) = body.map_err(|_| {
+        AppError::validation("This request could not be read. Reload and try again.")
+    })?;
     let pool = &__tenant_pool;
     Ok(Json(
         serde_json::to_value(update_device(pool, &user.id, &id, body).await?).unwrap(),

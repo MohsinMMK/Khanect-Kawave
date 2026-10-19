@@ -185,6 +185,26 @@ describe("FormSheet", () => {
       document.querySelector('[data-slot="sheet-content"]')
     ).toHaveAttribute("data-side", "left")
   })
+
+  it("asks again after a Discard when the parent reopens the sheet", async () => {
+    const user = userEvent.setup()
+    render(<SheetHarness />)
+    await user.click(screen.getByRole("button", { name: "Open sheet" }))
+    await user.type(await screen.findByLabelText("Name"), "Phone")
+    await user.keyboard("{Escape}")
+    await user.click(await screen.findByRole("button", { name: "Discard" }))
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Add item" })).toBeNull()
+    )
+
+    await user.click(screen.getByRole("button", { name: "Open sheet" }))
+    await user.type(await screen.findByLabelText("Name"), "Cable")
+    await user.keyboard("{Escape}")
+    expect(
+      await screen.findByText("Discard unsaved changes?")
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Name")).toHaveValue("Cable")
+  })
 })
 
 describe("mobile task drawer", () => {

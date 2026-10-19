@@ -28,3 +28,28 @@ export function sessionLocation(session: {
     name: session.location_name,
   })
 }
+
+/**
+ * Whether any typed count differs from the count the line was loaded with.
+ * A count typed and then set back ("5" over a saved "5.0000") is not a change.
+ */
+export function countsChanged(
+  lines: readonly {
+    variant_id: string
+    device_id: string | null
+    counted_quantity: string | null
+  }[],
+  counts: Readonly<Record<string, string>>
+): boolean {
+  return Object.entries(counts).some(([key, typed]) => {
+    const line = lines.find(
+      (item) => `${item.variant_id}~${item.device_id ?? ""}` === key
+    )
+    const loaded = line?.counted_quantity ?? ""
+    const entered = typed.trim()
+    if (entered === loaded) return false
+    if (entered === "" || loaded === "") return true
+    const enteredNumber = Number(entered)
+    return Number.isNaN(enteredNumber) || enteredNumber !== Number(loaded)
+  })
+}

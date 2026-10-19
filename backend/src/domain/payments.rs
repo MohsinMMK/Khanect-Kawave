@@ -282,6 +282,7 @@ async fn post_money(
         tx.commit().await?;
         return Ok(view);
     }
+    super::ledger::check_posting_memo(request.memo.as_deref())?;
     let historical_supported = matches!(
         kind.doc_type,
         "customer_receipt" | "supplier_payment" | "customer_deposit" | "supplier_advance"
@@ -598,6 +599,7 @@ pub async fn post_expense(
         tx.commit().await?;
         return Ok(view);
     }
+    super::ledger::check_posting_memo(request.memo.as_deref())?;
     super::transaction_date::admit_today(&mut tx, actor_id).await?;
     let amount = money_positive(&request.amount, "amount")?;
     if amount <= Decimal::ZERO {
