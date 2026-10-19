@@ -6,7 +6,7 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | `main` at `4212553` (20 October 2026; the commit on top only updates this page), built by GitHub Actions "Verify and package main" on the self-hosted runners and installed by the [manual release](operations.md#manual-release) |
+| Source | `main` at `b284888` (20 October 2026; the commit on top only updates this page), built by GitHub Actions "Verify and package main" on the self-hosted runners and installed by the [automatic deployer](operations.md#automatic-deploys) |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within about 5 minutes |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0090_quote_draft_offer` (control plane at `0011_shop_access`) |
@@ -150,6 +150,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-10-20 | `b284888` | none | `khanect-migrate-business --production` upgrades ready managed businesses on the production port without a relay (OPS-1); each CI runner keeps its own Rust install so toolchain steps no longer collide (OPS-4). Automatic deploy |
 | 2026-10-20 | `4212553` | 0084–0090 | Customers-style register, drawer and full page on every record outside Settings; richer customers and suppliers (contact links, map link, notes, avatars, extra contacts); owner invoice corrections with sealed revisions; invoice and quote register redesign; quote drafts keep their offer and quotes carry warranty; email-and-password signup with step-by-step shop setup; shorter New sale; purchase orders and stock history paged on the server; CI hands later jobs a smaller plan. Manual release with encrypted pre- and post-release backups, both restore-checked; the one ready managed business upgraded through a temporary loopback relay, since replaced by the CLI's `--production` mode |
 | 2026-10-18 | `cd947b5` | none | The product owner's Console (every shop, its setup and users; approve a waiting shop with a password or Google confirmation; waiting count in the account menu); task sheets keep their desktop or phone presentation while open; Vite+ 1.3 with `vp staged` commit hooks and faster frontend tests; CI adds the owner's Mac runner for integration shards and the audit. Automatic deploy |
 | 2026-10-17 | `f57e9fa` | none | Kawave's own privacy policy (`/privacy`) and terms (`/terms`), linked from the landing footer and Google's consent screen; Google sign-in turned on in production with sign-up by Google open and new shops waiting for approval. Automatic deploy |
