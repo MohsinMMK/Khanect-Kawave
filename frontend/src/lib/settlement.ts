@@ -19,6 +19,21 @@ export const EMPTY_SETTLEMENT: SettlementDraft = {
   cash_session_id: "",
 }
 
+/**
+ * Whether staff entered any payment. The till is left out because the
+ * settlement fields pick the only open till by themselves, which is not an
+ * edit a close guard should ask about.
+ */
+export function settlementEntered(draft: SettlementDraft): boolean {
+  return [
+    draft.cash,
+    draft.card,
+    draft.terminal_reference,
+    draft.bank,
+    draft.on_account,
+  ].some((value) => value.trim() !== "")
+}
+
 export function buildSettlements(
   draft: SettlementDraft,
   allowOnAccount: boolean

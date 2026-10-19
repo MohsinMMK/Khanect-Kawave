@@ -68,6 +68,7 @@ import { selectedPurchaseReturnTotal } from "@/lib/return-preview"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
+  settlementEntered,
   hasValidSettlements,
   settlementsDraftTotal,
   type SettlementDraft,
@@ -244,7 +245,7 @@ export function SupplierReturnSheet({
     (originalId !== initialOriginalId ||
       selectedDevices.length > 0 ||
       Object.values(accQty).some((quantity) => quantity.trim()) ||
-      JSON.stringify(settlement) !== JSON.stringify(EMPTY_SETTLEMENT) ||
+      settlementEntered(settlement) ||
       (periodId && !periodIsDefault))
   )
   const discardDraft = () => {

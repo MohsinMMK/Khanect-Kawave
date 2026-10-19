@@ -113,6 +113,7 @@ import { sessionRuntime } from "@/lib/session-runtime"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
+  settlementEntered,
   hasValidSettlements,
   settlementsDraftTotal,
   type SettlementDraft,
@@ -718,7 +719,7 @@ export function MoneyWorkspace({
           expenseAccount ||
           expenseCategory ||
           expenseMemo.trim() ||
-          JSON.stringify(expenseSettle) !== JSON.stringify(EMPTY_SETTLEMENT)
+          settlementEntered(expenseSettle)
         )) ||
       (selectedActionId === "card-settlement" &&
         Boolean(

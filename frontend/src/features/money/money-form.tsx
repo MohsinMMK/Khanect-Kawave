@@ -39,6 +39,7 @@ import { sessionRuntime } from "@/lib/session-runtime"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
+  settlementEntered,
   hasValidSettlements,
   settlementsDraftTotal,
   type SettlementDraft,
@@ -182,7 +183,7 @@ export function MoneyForm({
     allocDoc ||
     allocAmt ||
     memo.trim() ||
-    JSON.stringify(settlement) !== JSON.stringify(EMPTY_SETTLEMENT)
+    settlementEntered(settlement)
   )
 
   const isPartyChoice = (party: {

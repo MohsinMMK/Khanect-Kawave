@@ -61,6 +61,7 @@ import { businessQueryKey } from "@/lib/session-runtime"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
+  settlementEntered,
   hasValidSettlements,
   settlementsDraftTotal,
   type SettlementDraft,
@@ -605,7 +606,7 @@ export function SaleReturnSheet({
     selectedDevices.length > 0 ||
     selectedServices.length > 0 ||
     Object.values(accQty).some((quantity) => quantity.trim() !== "") ||
-    JSON.stringify(settlement) !== JSON.stringify(EMPTY_SETTLEMENT)
+    settlementEntered(settlement)
 
   return (
     <RecordAddSheet

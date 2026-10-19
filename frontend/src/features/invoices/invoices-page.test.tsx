@@ -961,6 +961,16 @@ describe("InvoicesPage", () => {
       "APP-991{Enter}"
     )
     expect(receipts).toEqual([])
+    // A third decimal says so instead of asking for an amount above zero.
+    await user.clear(amount)
+    await user.type(amount, "50.005")
+    await user.click(
+      within(sheet).getByRole("button", { name: "Save payment" })
+    )
+    expect(
+      await within(sheet).findByText("Enter an amount with up to 2 decimals.")
+    ).toBeInTheDocument()
+    expect(receipts).toEqual([])
     // A part payment.
     await user.clear(amount)
     await user.type(amount, "50")

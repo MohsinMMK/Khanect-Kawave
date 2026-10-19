@@ -75,6 +75,7 @@ import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
+  settlementEntered,
   hasValidSettlements,
   settlementsDraftTotal,
   type SettlementDraft,
@@ -303,7 +304,7 @@ export function NewPurchaseSheet({
       source !== "supplier" ||
       devices.length ||
       accessories.length ||
-      JSON.stringify(settlement) !== JSON.stringify(EMPTY_SETTLEMENT) ||
+      settlementEntered(settlement) ||
       memo.trim() ||
       transactionDate.dirty ||
       (periodId && !periodIsDefault) ||

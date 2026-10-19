@@ -137,11 +137,13 @@ export function InvoicePaymentSheet({
 
   const parsed = parseStaffMoney(amount)
   const amountError =
-    parsed === null || parsed === "0.00" || parsed.startsWith("-")
-      ? "Enter an amount above zero."
-      : payable && !moneyAtLeast(payable.owed, parsed)
-        ? `The amount is more than the ${payable.owed} still owed.`
-        : null
+    parsed === null && amount.trim() !== ""
+      ? "Enter an amount with up to 2 decimals."
+      : parsed === null || parsed === "0.00" || parsed.startsWith("-")
+        ? "Enter an amount above zero."
+        : payable && !moneyAtLeast(payable.owed, parsed)
+          ? `The amount is more than the ${payable.owed} still owed.`
+          : null
   const referenceError =
     method === "card_terminal" && !reference.trim()
       ? "Enter the card terminal reference."
