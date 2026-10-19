@@ -10,6 +10,8 @@ import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { PermissionAlert } from "@/components/query-state"
+import { useInPlaceRecordPage } from "@/components/record-page-model"
+import { useSheetLayout } from "@/components/record-sheet-model"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import {
   RegisterViewTabs,
@@ -55,7 +57,7 @@ import {
   tradeInColumns,
 } from "./trade-in-register"
 import type { TradeInView, TradeInsSearch } from "./trade-in-search"
-import { TradeInSheet } from "./trade-in-sheet"
+import { TRADE_IN_LAYOUT_STORAGE_KEY, TradeInSheet } from "./trade-in-sheet"
 
 /**
  * The Trade-ins register on the Customers standard: the shared header with
@@ -85,10 +87,13 @@ const DEFAULT_TRADE_IN_TABS: readonly TradeInView[] = ["list", "cancelled"]
 export function TradeInsPage({
   search,
   onSearchChange,
+  onSearchPush,
   onCreate,
 }: {
   search: TradeInsSearch
   onSearchChange: (patch: Partial<TradeInsSearch>) => void
+  /** The same change as a new history entry (a trade-in's full page). */
+  onSearchPush?: (patch: Partial<TradeInsSearch>) => void
   /** Opens the add form (`new=true`) as a new history entry. */
   onCreate: () => void
 }) {
@@ -109,6 +114,15 @@ export function TradeInsPage({
   const [savedTradeId, setSavedTradeId] = useState<string | null>(null)
   if (savedTradeId && search.trade === savedTradeId) setSavedTradeId(null)
   const sheetTradeId = search.trade ?? savedTradeId ?? undefined
+  // A trade-in opens as a drawer or a full page, the viewer's choice;
+  // phones offer both, like customers. The page fills the workspace in
+  // place of the register.
+  const tradeLayout = useSheetLayout(TRADE_IN_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const tradePage = useInPlaceRecordPage(search.trade)
+  const tradePageOpened = tradePage.opened
+  const pageOpen = tradeLayout.fullPage && Boolean(sheetTradeId)
 
   const [customerSheet, setCustomerSheet] = useState({ open: false, key: 0 })
   const parties = useQuery({
@@ -165,9 +179,13 @@ export function TradeInsPage({
   const openRow = useCallback(
     (row: TradeInRegisterRow) => {
       setOpenedRow(row)
-      onSearchChange({ trade: row.id })
+      // A full page gets its own history entry, so its Back returns here.
+      if (tradeLayout.fullPage && onSearchPush) {
+        tradePageOpened(row.id)
+        onSearchPush({ trade: row.id })
+      } else onSearchChange({ trade: row.id })
     },
-    [onSearchChange]
+    [onSearchChange, onSearchPush, tradeLayout.fullPage, tradePageOpened]
   )
   const columns = useMemo(() => {
     const byId = tradeInColumns(openRow)
@@ -232,9 +250,33 @@ export function TradeInsPage({
   ]
   const cancelledView = view === "cancelled"
 
+  function closeTrade() {
+    setSavedTradeId(null)
+    onSearchChange({ trade: undefined, new: undefined })
+  }
+  const tradeSheet = (
+    <TradeInSheet
+      sheetLayout={tradeLayout}
+      presentation={pageOpen ? "page" : "drawer"}
+      onBack={() => tradePage.back(closeTrade)}
+      tradeId={sheetTradeId}
+      row={sheetRow}
+      adding={adding}
+      onClose={closeTrade}
+      onSaved={(saved: SavedTradeIn) => {
+        // The sale's id opens the trade-in it belongs to.
+        setSavedTradeId(saved.sale.id)
+        onSearchChange({ new: undefined, trade: saved.sale.id })
+        toast.success("Trade-in saved.")
+      }}
+    />
+  )
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
+      {pageOpen ? tradeSheet : null}
       <Tabs
+        hidden={pageOpen}
         value={view}
         onValueChange={(value) => openView(value as TradeInView)}
       >
@@ -382,21 +424,7 @@ export function TradeInsPage({
           />
         </section>
       </Tabs>
-      <TradeInSheet
-        tradeId={sheetTradeId}
-        row={sheetRow}
-        adding={adding}
-        onClose={() => {
-          setSavedTradeId(null)
-          onSearchChange({ trade: undefined, new: undefined })
-        }}
-        onSaved={(saved: SavedTradeIn) => {
-          // The sale's id opens the trade-in it belongs to.
-          setSavedTradeId(saved.sale.id)
-          onSearchChange({ new: undefined, trade: saved.sale.id })
-          toast.success("Trade-in saved.")
-        }}
-      />
+      {pageOpen ? null : tradeSheet}
       {canAddCustomer ? (
         <PartyCreateSheet
           key={customerSheet.key}

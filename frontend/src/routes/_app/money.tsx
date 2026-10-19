@@ -11,8 +11,9 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
 /**
  * `/money`: Cash & payments. `task` (and `party`) open a money task as
  * before; `view` picks the Payments or Expenses register, with its search,
- * filters, sort and the record shown in the sheet. Defaults stay out of
- * the URL.
+ * filters, sort and the record shown in the sheet (or on its full page,
+ * its own history entry, when the viewer chose Full page). Defaults stay
+ * out of the URL.
  */
 export const Route = createFileRoute("/_app/money")({
   loader: ({ context }) => prefetchPosWorkspace(context.queryClient),
@@ -30,5 +31,13 @@ function MoneyRoute() {
         replace: true,
       })
   )
-  return <MoneyPage search={search} onSearchChange={writeSearch} />
+  return (
+    <MoneyPage
+      search={search}
+      onSearchChange={writeSearch}
+      onSearchPush={(patch) =>
+        void navigate({ search: (previous) => ({ ...previous, ...patch }) })
+      }
+    />
+  )
 }

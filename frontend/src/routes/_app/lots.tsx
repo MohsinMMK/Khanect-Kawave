@@ -17,8 +17,9 @@ import { sortValues } from "@/lib/register-state"
 /**
  * `/lots`: Batches & expiry. `view` picks Expiring soon or Expired (All is
  * the default), `q`, `status` (All view) and `location` narrow the register,
- * `sort` orders it, `batch` opens a batch's sheet. Defaults stay out of the
- * URL.
+ * `sort` orders it, `batch` opens a batch's sheet or full page (opening
+ * the page adds a history entry, so the browser's Back returns to the
+ * register). Defaults stay out of the URL.
  */
 export const Route = createFileRoute("/_app/lots")({
   validateSearch: (search: Record<string, unknown>): LotSearch => ({
@@ -45,5 +46,13 @@ function LotsRoute() {
         replace: true,
       })
   )
-  return <LotsWorkspace search={search} onSearchChange={writeSearch} />
+  return (
+    <LotsWorkspace
+      search={search}
+      onSearchChange={writeSearch}
+      onSearchPush={(patch) =>
+        void navigate({ search: (previous) => ({ ...previous, ...patch }) })
+      }
+    />
+  )
 }

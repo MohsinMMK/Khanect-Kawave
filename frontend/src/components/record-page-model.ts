@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useCanGoBack, useRouter } from "@tanstack/react-router"
 
 /*
@@ -52,4 +52,27 @@ export function useOpenRecordPage(
     latest.current.leaveRegister()
     return stop
   }, [id, router])
+}
+
+/**
+ * A full page shown in place of its register on the register's own route:
+ * remembers the record opened as its own history entry (`opened`), so the
+ * page's Back returns through history to the register as it was; a page
+ * opened from a link, or switched to while open, closes in place
+ * (`close`). Uses the window's history, so it works without a router too.
+ */
+export function useInPlaceRecordPage(current: string | undefined): {
+  opened: (id: string) => void
+  back: (close: () => void) => void
+} {
+  const [pushed, setPushed] = useState<string>()
+  return {
+    opened: setPushed,
+    back(close) {
+      if (pushed && pushed === current) {
+        setPushed(undefined)
+        window.history.back()
+      } else close()
+    },
+  }
 }

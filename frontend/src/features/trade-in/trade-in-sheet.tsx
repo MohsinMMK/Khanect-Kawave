@@ -26,13 +26,21 @@ import {
   RecordSections,
 } from "@/components/record-profile"
 import {
+  RecordPage,
+  RecordPageDetails,
+  RecordPageIdentity,
+  RecordPageSection,
+} from "@/components/record-page"
+import {
   ActionChipLabel,
   RecordActionChips,
+  SheetLayoutMenu,
   SheetMoreMenu,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_CHIP_CLASS,
   ACTION_PICKER_WORDS,
+  type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { buttonVariants } from "@/components/ui/button"
@@ -87,6 +95,7 @@ const DEFAULT_TRADE_IN_ACTIONS: readonly TradeInAction[] = [
   "document",
 ]
 const ACTIONS_STORAGE_KEY = "kawave.trade-ins.sheet-actions"
+export const TRADE_IN_LAYOUT_STORAGE_KEY = "kawave.trade-ins.sheet-layout"
 
 function DocumentLink({
   id,
@@ -115,7 +124,10 @@ function DocumentLink({
  * One trade-in over the register: a saved one (`trade=<id>`), or the add
  * form (`new=true`) that turns into the saved trade-in's profile without
  * closing. The register row shows at once; a trade-in opened from a link or
- * just saved loads from its detail route.
+ * just saved loads from its detail route. With `presentation="page"` (the
+ * viewer chose Full page) the trade-in fills the page in place of the
+ * register: chips and details on the left, what was bought and sold on the
+ * right.
  */
 export function TradeInSheet({
   tradeId,
@@ -123,6 +135,9 @@ export function TradeInSheet({
   onClose,
   adding = false,
   onSaved,
+  sheetLayout,
+  presentation = "drawer",
+  onBack,
 }: {
   tradeId: string | undefined
   row: TradeInRegisterRow | undefined
@@ -131,6 +146,11 @@ export function TradeInSheet({
   adding?: boolean
   /** The add form saved a trade-in. */
   onSaved?: (view: TradeInView) => void
+  /** The viewer's Drawer or Full page choice, held by the page. */
+  sheetLayout: SheetLayoutChoice
+  presentation?: "drawer" | "page"
+  /** The full page's Back; closes the trade-in when left out. */
+  onBack?: () => void
 }) {
   const addMode = adding && !tradeId
   const add = useTradeInAdd({
@@ -172,13 +192,174 @@ export function TradeInSheet({
         {add.body}
       </FormSheet>
     )
+  const page = presentation === "page"
+  const title = view ? `Trade-in ${view.doc_number}` : "Trade-in"
+  const chips = (rows: boolean) =>
+    view ? (
+      <RecordActionChips
+        label="Trade-in actions"
+        actions={TRADE_IN_ACTIONS}
+        defaults={DEFAULT_TRADE_IN_ACTIONS}
+        storageKey={ACTIONS_STORAGE_KEY}
+        words={ACTION_PICKER_WORDS}
+        rows={rows}
+        chip={(action) =>
+          action === "purchase" ? (
+            <DocumentLink
+              id={view.purchase.id}
+              className={ACTION_CHIP_CLASS}
+              label={`Open purchase ${view.purchase.doc_number}`}
+            >
+              <ActionChipLabel icon={ShoppingBag01Icon} label="Purchase" />
+            </DocumentLink>
+          ) : action === "sale" ? (
+            <DocumentLink
+              id={view.sale.id}
+              className={ACTION_CHIP_CLASS}
+              label={`Open sale ${view.sale.doc_number}`}
+            >
+              <ActionChipLabel icon={Invoice01Icon} label="Sale" />
+            </DocumentLink>
+          ) : action === "document" ? (
+            <DocumentLink
+              id={view.id}
+              className={ACTION_CHIP_CLASS}
+              label="Open trade-in document"
+            >
+              <ActionChipLabel icon={File01Icon} label="Document" />
+            </DocumentLink>
+          ) : view.party_id ? (
+            <Link
+              to="/customers"
+              search={{ customer: view.party_id }}
+              className={ACTION_CHIP_CLASS}
+              aria-label="Open customer"
+            >
+              <ActionChipLabel icon={UserCircleIcon} label="Customer" />
+            </Link>
+          ) : null
+        }
+      />
+    ) : undefined
+  const headerActions = view ? (
+    <>
+      {sheetLayout.showMenu ? (
+        <SheetLayoutMenu
+          layout={page ? "page" : "drawer"}
+          onLayoutChange={sheetLayout.setLayout}
+        />
+      ) : null}
+      <SheetMoreMenu label="More trade-in actions">
+        <DropdownMenuGroup>
+          <DropdownMenuItem
+            render={
+              <Link
+                to="/documents/$documentId"
+                params={{ documentId: view.purchase.id }}
+              />
+            }
+          >
+            <HugeiconsIcon icon={ShoppingBag01Icon} aria-hidden="true" />
+            Open purchase
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            render={
+              <Link
+                to="/documents/$documentId"
+                params={{ documentId: view.sale.id }}
+              />
+            }
+          >
+            <HugeiconsIcon icon={Invoice01Icon} aria-hidden="true" />
+            Open sale
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            render={
+              <Link
+                to="/documents/$documentId"
+                params={{ documentId: view.id }}
+              />
+            }
+          >
+            <HugeiconsIcon icon={File01Icon} aria-hidden="true" />
+            Open trade-in document
+          </DropdownMenuItem>
+          {view.party_id ? (
+            <DropdownMenuItem
+              render={
+                <Link to="/customers" search={{ customer: view.party_id }} />
+              }
+            >
+              <HugeiconsIcon icon={UserCircleIcon} aria-hidden="true" />
+              Open customer
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuGroup>
+      </SheetMoreMenu>
+    </>
+  ) : null
+  const loading = (
+    <QueryGate
+      isPending={detail.isPending}
+      error={detail.error}
+      onRetry={() => void detail.refetch()}
+      recovery="This trade-in could not be loaded. Check the connection and try again."
+    >
+      {null}
+    </QueryGate>
+  )
+
+  if (page)
+    return (
+      <RecordPage
+        label="Trade-in"
+        onBack={onBack ?? onClose}
+        headerActions={headerActions}
+        aside={
+          view ? (
+            <RecordPageSection
+              icon={CardExchange01Icon}
+              label="Bought and sold"
+            >
+              <RecordSections>
+                <TradeInDocuments row={view} />
+              </RecordSections>
+            </RecordPageSection>
+          ) : undefined
+        }
+      >
+        {view ? (
+          <>
+            <RecordPageIdentity
+              leading={
+                <IconTile size="hero">
+                  <HugeiconsIcon icon={CardExchange01Icon} aria-hidden="true" />
+                </IconTile>
+              }
+              title={title}
+              description={<bdi dir="auto">{partyText(view)}</bdi>}
+            >
+              {chips(true)}
+            </RecordPageIdentity>
+            <RecordPageDetails>
+              <RecordSections>
+                <TradeInSummary row={view} />
+              </RecordSections>
+            </RecordPageDetails>
+          </>
+        ) : (
+          <div className="px-4 py-6 sm:px-6">{loading}</div>
+        )}
+      </RecordPage>
+    )
+
   return (
     <FormSheet
       open={Boolean(tradeId)}
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
-      title={view ? `Trade-in ${view.doc_number}` : "Trade-in"}
+      title={title}
       headerLayout="record"
       titleLeading={
         <IconTile size="sm" className="size-8">
@@ -190,124 +371,21 @@ export function TradeInSheet({
         </IconTile>
       }
       description={view ? partyText(view) : "Trade-in"}
-      headerRow={
-        view ? (
-          <RecordActionChips
-            label="Trade-in actions"
-            actions={TRADE_IN_ACTIONS}
-            defaults={DEFAULT_TRADE_IN_ACTIONS}
-            storageKey={ACTIONS_STORAGE_KEY}
-            words={ACTION_PICKER_WORDS}
-            chip={(action) =>
-              action === "purchase" ? (
-                <DocumentLink
-                  id={view.purchase.id}
-                  className={ACTION_CHIP_CLASS}
-                  label={`Open purchase ${view.purchase.doc_number}`}
-                >
-                  <ActionChipLabel icon={ShoppingBag01Icon} label="Purchase" />
-                </DocumentLink>
-              ) : action === "sale" ? (
-                <DocumentLink
-                  id={view.sale.id}
-                  className={ACTION_CHIP_CLASS}
-                  label={`Open sale ${view.sale.doc_number}`}
-                >
-                  <ActionChipLabel icon={Invoice01Icon} label="Sale" />
-                </DocumentLink>
-              ) : action === "document" ? (
-                <DocumentLink
-                  id={view.id}
-                  className={ACTION_CHIP_CLASS}
-                  label="Open trade-in document"
-                >
-                  <ActionChipLabel icon={File01Icon} label="Document" />
-                </DocumentLink>
-              ) : view.party_id ? (
-                <Link
-                  to="/customers"
-                  search={{ customer: view.party_id }}
-                  className={ACTION_CHIP_CLASS}
-                  aria-label="Open customer"
-                >
-                  <ActionChipLabel icon={UserCircleIcon} label="Customer" />
-                </Link>
-              ) : null
-            }
-          />
-        ) : undefined
-      }
+      headerRow={chips(false)}
       size="profile"
       contentSizing="fill"
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
-      headerActions={
-        view ? (
-          <SheetMoreMenu label="More trade-in actions">
-            <DropdownMenuGroup>
-              <DropdownMenuItem
-                render={
-                  <Link
-                    to="/documents/$documentId"
-                    params={{ documentId: view.purchase.id }}
-                  />
-                }
-              >
-                <HugeiconsIcon icon={ShoppingBag01Icon} aria-hidden="true" />
-                Open purchase
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                render={
-                  <Link
-                    to="/documents/$documentId"
-                    params={{ documentId: view.sale.id }}
-                  />
-                }
-              >
-                <HugeiconsIcon icon={Invoice01Icon} aria-hidden="true" />
-                Open sale
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                render={
-                  <Link
-                    to="/documents/$documentId"
-                    params={{ documentId: view.id }}
-                  />
-                }
-              >
-                <HugeiconsIcon icon={File01Icon} aria-hidden="true" />
-                Open trade-in document
-              </DropdownMenuItem>
-              {view.party_id ? (
-                <DropdownMenuItem
-                  render={
-                    <Link
-                      to="/customers"
-                      search={{ customer: view.party_id }}
-                    />
-                  }
-                >
-                  <HugeiconsIcon icon={UserCircleIcon} aria-hidden="true" />
-                  Open customer
-                </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuGroup>
-          </SheetMoreMenu>
-        ) : null
-      }
+      headerActions={headerActions}
       footer={null}
     >
       {view ? (
-        <TradeInDetails row={view} />
+        <RecordSections>
+          <TradeInSummary row={view} />
+          <TradeInDocuments row={view} />
+        </RecordSections>
       ) : (
-        <QueryGate
-          isPending={detail.isPending}
-          error={detail.error}
-          onRetry={() => void detail.refetch()}
-          recovery="This trade-in could not be loaded. Check the connection and try again."
-        >
-          {null}
-        </QueryGate>
+        loading
       )}
     </FormSheet>
   )
@@ -347,55 +425,58 @@ function DocumentRow({
   )
 }
 
-function TradeInDetails({ row }: { row: TradeInRegisterRow }) {
+function TradeInSummary({ row }: { row: TradeInRegisterRow }) {
   return (
-    <RecordSections>
-      <RecordSection title="Details">
-        <RecordRow icon={Calendar03Icon} label="Date">
-          {formatBusinessDate(row.transaction_date)}
-        </RecordRow>
-        <RecordRow icon={UserIcon} label="Customer">
-          {row.party_id ? (
-            <Link
-              to="/customers"
-              search={{ customer: row.party_id }}
-              className={LINK_CLASS}
-            >
-              <bdi>{partyText(row)}</bdi>
-            </Link>
-          ) : (
-            <NotAdded />
-          )}
-        </RecordRow>
-        <RecordRow icon={Money03Icon} label="Trade-in value">
-          <MoneyText value={row.value} />
-        </RecordRow>
-        <RecordRow icon={Note01Icon} label="Note">
-          {row.memo.trim() ? row.memo : <NotAdded />}
-        </RecordRow>
-        <RecordRow icon={UserCircleIcon} label="Saved by">
-          {[row.staff_name, formatPostedOn(row.posted_at)]
-            .filter((part) => part && part !== "—")
-            .join(" · ") || <NotAdded>Unavailable</NotAdded>}
-        </RecordRow>
-        <RecordRow icon={CheckmarkCircle02Icon} label="Status">
-          <RecordStatusDot status={row.status} />
-        </RecordRow>
-      </RecordSection>
-      <RecordSection title="Bought and sold">
-        <DocumentRow
-          icon={ShoppingBag01Icon}
-          label="Bought from customer"
-          noun="purchase"
-          link={row.purchase}
-        />
-        <DocumentRow
-          icon={Invoice01Icon}
-          label="Sold to customer"
-          noun="sale"
-          link={row.sale}
-        />
-      </RecordSection>
-    </RecordSections>
+    <RecordSection title="Details">
+      <RecordRow icon={Calendar03Icon} label="Date">
+        {formatBusinessDate(row.transaction_date)}
+      </RecordRow>
+      <RecordRow icon={UserIcon} label="Customer">
+        {row.party_id ? (
+          <Link
+            to="/customers"
+            search={{ customer: row.party_id }}
+            className={LINK_CLASS}
+          >
+            <bdi>{partyText(row)}</bdi>
+          </Link>
+        ) : (
+          <NotAdded />
+        )}
+      </RecordRow>
+      <RecordRow icon={Money03Icon} label="Trade-in value">
+        <MoneyText value={row.value} />
+      </RecordRow>
+      <RecordRow icon={Note01Icon} label="Note">
+        {row.memo.trim() ? row.memo : <NotAdded />}
+      </RecordRow>
+      <RecordRow icon={UserCircleIcon} label="Saved by">
+        {[row.staff_name, formatPostedOn(row.posted_at)]
+          .filter((part) => part && part !== "—")
+          .join(" · ") || <NotAdded>Unavailable</NotAdded>}
+      </RecordRow>
+      <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+        <RecordStatusDot status={row.status} />
+      </RecordRow>
+    </RecordSection>
+  )
+}
+
+function TradeInDocuments({ row }: { row: TradeInRegisterRow }) {
+  return (
+    <RecordSection title="Bought and sold">
+      <DocumentRow
+        icon={ShoppingBag01Icon}
+        label="Bought from customer"
+        noun="purchase"
+        link={row.purchase}
+      />
+      <DocumentRow
+        icon={Invoice01Icon}
+        label="Sold to customer"
+        noun="sale"
+        link={row.sale}
+      />
+    </RecordSection>
   )
 }

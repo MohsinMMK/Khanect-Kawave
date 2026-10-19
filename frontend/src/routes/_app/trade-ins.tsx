@@ -11,7 +11,8 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
  * `/trade-ins`: the Trade-ins register. `new=true` opens the add form in
  * the trade-in sheet over the register; `create=true` (sidebar, command
  * palette) turns into `new=true`. Defaults stay out of the URL; `trade`
- * opens that trade-in's sheet.
+ * opens that trade-in's sheet, or its full page (its own history entry)
+ * when the viewer chose Full page.
  */
 export const Route = createFileRoute("/_app/trade-ins")({
   validateSearch: validateTradeInsSearch,
@@ -32,6 +33,9 @@ function TradeInRoute() {
     <TradeInsPage
       search={search}
       onSearchChange={writeSearch}
+      onSearchPush={(patch) =>
+        void navigate({ search: (previous) => ({ ...previous, ...patch }) })
+      }
       onCreate={() =>
         void navigate({
           search: (previous) => ({

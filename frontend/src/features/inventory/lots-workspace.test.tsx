@@ -261,6 +261,40 @@ describe("Batches & expiry register", () => {
     ).toHaveTextContent("Cable · CABLE")
   })
 
+  it("opens a batch as a full page in place of the register when the viewer chose Full page", async () => {
+    installFetch()
+    window.localStorage.setItem("kawave.lots.sheet-layout", "page")
+    try {
+      const user = userEvent.setup()
+      const { current } = renderLots()
+      await user.click(
+        await screen.findByRole("button", { name: "Show batch LOT-A" })
+      )
+      expect(current().batch).toBe("lot-1")
+      const page = await screen.findByRole("region", { name: "Batch" })
+      expect(screen.queryByRole("dialog")).toBeNull()
+      expect(screen.queryByRole("table", { name: "Batches" })).toBeNull()
+      expect(
+        within(page).getByRole("heading", { name: "LOT-A" })
+      ).toBeInTheDocument()
+      expect(within(page).getByText("Gulf Supply")).toBeInTheDocument()
+      // Stock sits in the right column's one section.
+      expect(screen.getByRole("tab", { name: "Stock" })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      )
+      expect(screen.getByText("Stock by location")).toBeInTheDocument()
+
+      await user.click(within(page).getByRole("button", { name: "Back" }))
+      expect(current().batch).toBeUndefined()
+      expect(
+        await screen.findByRole("table", { name: "Batches" })
+      ).toBeInTheDocument()
+    } finally {
+      window.localStorage.removeItem("kawave.lots.sheet-layout")
+    }
+  })
+
   it("fetches a linked batch that is not on the loaded page and asks for an owner or accountant", async () => {
     const requests = installFetch(
       [lot({ id: "lot-7", supplier_lot_code: "LOT-Z" })],

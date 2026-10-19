@@ -11,7 +11,8 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
 /**
  * `/warranties`: claim notes, device warranties and warranty terms. The
  * view (`tab`), search (`q`) and status filter live in the URL; defaults
- * stay out. `claim` opens that claim note in the record sheet.
+ * stay out. `claim` opens that claim note in the record sheet, or on its
+ * full page (its own history entry) when the viewer chose Full page.
  */
 export const Route = createFileRoute("/_app/warranties")({
   loader: ({ context }) => prefetchWarranties(context.queryClient),
@@ -29,5 +30,13 @@ function WarrantyRoute() {
         replace: true,
       })
   )
-  return <WarrantyWorkspace search={search} onSearchChange={writeSearch} />
+  return (
+    <WarrantyWorkspace
+      search={search}
+      onSearchChange={writeSearch}
+      onSearchPush={(patch) =>
+        void navigate({ search: (previous) => ({ ...previous, ...patch }) })
+      }
+    />
+  )
 }

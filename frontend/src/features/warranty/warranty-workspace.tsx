@@ -17,6 +17,8 @@ import { AppSelect } from "@/components/app-select"
 import { IconTile } from "@/components/icon-tile"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { QueryGate } from "@/components/query-state"
+import { useInPlaceRecordPage } from "@/components/record-page-model"
+import { useSheetLayout } from "@/components/record-sheet-model"
 import {
   RecordsTable,
   type RecordsTableColumn,
@@ -72,6 +74,7 @@ import {
 } from "./warranty-register-search"
 import {
   CLAIM_COLUMN_IDS,
+  CLAIM_LAYOUT_STORAGE_KEY,
   CLAIM_COLUMN_ORDER_STORAGE_KEY,
   CLAIM_COLUMNS_STORAGE_KEY,
   CLAIM_SORT_OPTIONS,
@@ -388,10 +391,13 @@ function compareEnds(left: DeviceRow, right: DeviceRow): number {
 export function WarrantyWorkspace({
   search,
   onSearchChange,
+  onSearchPush,
 }: {
   /** The page's URL state: view, search, status and the open claim. */
   search: WarrantySearch
   onSearchChange: (patch: Partial<WarrantySearch>) => void
+  /** The same change as a new history entry (a claim's full page). */
+  onSearchPush?: (patch: Partial<WarrantySearch>) => void
 }) {
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
@@ -425,6 +431,14 @@ export function WarrantyWorkspace({
   if (addedId && claimId === addedId) setAddedId(null)
   const [savedRecord, setSavedRecord] = useState<ClaimRecord | null>(null)
   const sheetClaimId = claimId ?? addedId ?? undefined
+  // A claim note opens as a drawer or a full page, the viewer's choice;
+  // phones offer both, like customers. The page fills the workspace in
+  // place of the register.
+  const claimLayout = useSheetLayout(CLAIM_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const claimPage = useInPlaceRecordPage(claimId)
+  const claimPageOpen = claimLayout.fullPage && Boolean(sheetClaimId)
   const [openedSnapshot, setOpenedSnapshot] =
     useState<WarrantySnapshotPageRecord | null>(null)
 
@@ -569,7 +583,11 @@ export function WarrantyWorkspace({
 
   const openClaim = (row: ClaimRow) => {
     setAdding(false)
-    setClaimId(row.id)
+    // A full page gets its own history entry, so its Back returns here.
+    if (claimLayout.fullPage && onSearchPush) {
+      claimPage.opened(row.id)
+      onSearchPush({ claim: row.id })
+    } else setClaimId(row.id)
   }
   const claimShownIds = useMemo(
     () =>
@@ -752,9 +770,45 @@ export function WarrantyWorkspace({
     Boolean(warrantyPages.hasNextPage) && !warrantyPages.isPlaceholderData
   const policyList = policies.data ?? []
 
+  function closeClaim() {
+    setAdding(false)
+    setAddedId(null)
+    setSavedRecord(null)
+    setClaimId(undefined)
+  }
+  const claimSheet = (
+    <WarrantyClaimSheet
+      sheetLayout={claimLayout}
+      presentation={claimPageOpen ? "page" : "drawer"}
+      onBack={() => claimPage.back(closeClaim)}
+      claimId={sheetClaimId}
+      record={sheetRecord}
+      adding={adding}
+      addStart={addStart}
+      onClose={closeClaim}
+      onAdded={(record) => {
+        // The add hook already said "Claim note saved."; show the claim.
+        setAdding(false)
+        setAddStart(null)
+        setSavedRecord(record)
+        setAddedId(record.claim.id)
+        // Show the new claim in an unfiltered Claim notes view.
+        setSearchText("")
+        onSearchChange({
+          tab: undefined,
+          q: undefined,
+          status: undefined,
+          claim: record.claim.id,
+        })
+      }}
+    />
+  )
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
+      {claimPageOpen ? claimSheet : null}
       <Tabs
+        hidden={claimPageOpen}
         value={activeTab}
         onValueChange={(value) => openTab(value as WarrantyTab)}
       >
@@ -1047,33 +1101,7 @@ export function WarrantyWorkspace({
           </section>
         ) : null}
       </Tabs>
-      <WarrantyClaimSheet
-        claimId={sheetClaimId}
-        record={sheetRecord}
-        adding={adding}
-        addStart={addStart}
-        onClose={() => {
-          setAdding(false)
-          setAddedId(null)
-          setSavedRecord(null)
-          setClaimId(undefined)
-        }}
-        onAdded={(record) => {
-          // The add hook already said "Claim note saved."; show the claim.
-          setAdding(false)
-          setAddStart(null)
-          setSavedRecord(record)
-          setAddedId(record.claim.id)
-          // Show the new claim in an unfiltered Claim notes view.
-          setSearchText("")
-          onSearchChange({
-            tab: undefined,
-            q: undefined,
-            status: undefined,
-            claim: record.claim.id,
-          })
-        }}
-      />
+      {claimPageOpen ? null : claimSheet}
       <WarrantySnapshotSheet
         record={openedSnapshot}
         onClose={() => setOpenedSnapshot(null)}

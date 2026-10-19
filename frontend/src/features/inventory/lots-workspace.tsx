@@ -4,6 +4,8 @@ import { useQuery } from "@tanstack/react-query"
 
 import { AppSelect } from "@/components/app-select"
 import { PermissionAlert } from "@/components/query-state"
+import { useInPlaceRecordPage } from "@/components/record-page-model"
+import { useSheetLayout } from "@/components/record-sheet-model"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
@@ -21,7 +23,7 @@ import { readSort, useRegisterColumns } from "@/lib/register-state"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 import { useInventorySearch } from "./inventory-register"
 import { LotAssignSheet, LotSettingsSheet } from "./lot-item-sheets"
-import { LotSheet } from "./lot-register"
+import { LOT_LAYOUT_STORAGE_KEY, LotSheet } from "./lot-register"
 import { lotColumns } from "./lot-register-columns"
 import {
   DEFAULT_LOT_SORT,
@@ -46,17 +48,21 @@ import {
 /**
  * Batches & expiry: every batch in one register (`GET /api/inventory/lots`)
  * with All / Expiring soon / Expired views, server search, filters and
- * Display. A row opens the batch's sheet with its stock per location. An
+ * Display. A row opens the batch's sheet (or its full page, when the viewer
+ * chose Full page) with its stock per location. An
  * owner or accountant sets an item's batch settings, or assigns old stock
  * to a batch, from the ⋯ menu.
  */
 export function LotsWorkspace({
   search: routeSearch,
   onSearchChange: onRouteSearchChange,
+  onSearchPush,
 }: {
   /** The route's search params; without them the page keeps its own. */
   search?: LotSearch
   onSearchChange?: (patch: Partial<LotSearch>) => void
+  /** Opens a batch's full page as a new history entry, so Back returns. */
+  onSearchPush?: (patch: Partial<LotSearch>) => void
 } = {}) {
   const { user } = useAuth()
   const canView = user ? isBooksRole(user.role) : false
@@ -98,9 +104,19 @@ export function LotsWorkspace({
         ? setSort(key as LotSortKey, direction)
         : onSearchChange({ sort: undefined }),
   })
+  const lotLayout = useSheetLayout(LOT_LAYOUT_STORAGE_KEY, { onPhones: true })
+  const lotPage = useInPlaceRecordPage(search.batch)
+  const lotPageOpened = lotPage.opened
   const openRow = useCallback(
-    (row: LotRegisterRow) => onSearchChange({ batch: row.id }),
-    [onSearchChange]
+    (row: LotRegisterRow) => {
+      if (lotLayout.fullPage && onSearchPush) {
+        lotPageOpened(row.id)
+        onSearchPush({ batch: row.id })
+        return
+      }
+      onSearchChange({ batch: row.id })
+    },
+    [onSearchChange, onSearchPush, lotLayout.fullPage, lotPageOpened]
   )
   const columns = useMemo(() => {
     const byId = lotColumns(openRow)
@@ -143,6 +159,8 @@ export function LotsWorkspace({
     ? (loadedBatch ??
       linkedBatch.data?.rows.find((row) => row.id === search.batch))
     : undefined
+
+  const pageOpen = lotLayout.fullPage && Boolean(search.batch)
 
   // A batch task, for the item chosen in the sheet or the open batch's item.
   const [taskSheet, setTaskSheet] = useState<{
@@ -203,9 +221,29 @@ export function LotsWorkspace({
       ? "Batches appear here when you receive batch-tracked stock."
       : undefined
 
+  const closeLot = () => onSearchChange({ batch: undefined })
+  const lotSheet = (
+    <LotSheet
+      row={sheetRow}
+      onClose={closeLot}
+      onTask={(kind, variantId) => {
+        closeLot()
+        setTaskSheet({ kind, variantId })
+      }}
+      sheetLayout={lotLayout}
+      presentation={pageOpen ? "page" : "drawer"}
+      onBack={() => lotPage.back(closeLot)}
+    />
+  )
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <Tabs value={view} onValueChange={(value) => openView(value as LotView)}>
+      {pageOpen ? lotSheet : null}
+      <Tabs
+        hidden={pageOpen}
+        value={view}
+        onValueChange={(value) => openView(value as LotView)}
+      >
         <WorkspaceToolbar
           title="Batches & expiry"
           titleIcon={Tag01Icon}
@@ -325,14 +363,7 @@ export function LotsWorkspace({
           />
         </section>
       </Tabs>
-      <LotSheet
-        row={sheetRow}
-        onClose={() => onSearchChange({ batch: undefined })}
-        onTask={(kind, variantId) => {
-          onSearchChange({ batch: undefined })
-          setTaskSheet({ kind, variantId })
-        }}
-      />
+      {pageOpen ? null : lotSheet}
       <LotSettingsSheet
         open={taskSheet?.kind === "settings"}
         variantId={taskSheet?.variantId}

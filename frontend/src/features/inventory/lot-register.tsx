@@ -15,12 +15,17 @@ import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
 import {
   NotAdded,
-  RecordProfileColumns,
   RecordRow,
   RecordSection,
   RecordSections,
 } from "@/components/record-profile"
-import { useSheetLayout } from "@/components/record-sheet-model"
+import {
+  RecordPage,
+  RecordPageDetails,
+  RecordPageIdentity,
+  RecordPageSection,
+} from "@/components/record-page"
+import type { SheetLayoutChoice } from "@/components/record-sheet-model"
 import { SheetLayoutMenu, SheetMoreMenu } from "@/components/record-sheet-parts"
 import { StatusDot } from "@/components/register-cells"
 import {
@@ -34,20 +39,32 @@ import { formatOccurredAt } from "./stock-movement-display"
 import { lotItemName, lotPlaceName, lotStatus } from "./lot-register-model"
 import { UnbatchedStock } from "./lot-unbatched-stock"
 
+export const LOT_LAYOUT_STORAGE_KEY = "kawave.lots.sheet-layout"
+
 /**
  * One batch over the register (`batch=<id>`): batch number in the header,
  * its item, expiry, status and supplier, how much each location holds, and
  * the item's stock not in any batch. Batches change through stock posting;
- * More opens the item's batch tasks.
+ * More opens the item's batch tasks. With `presentation="page"` (the viewer
+ * chose Full page) the batch fills the page in place of the register:
+ * details on the left, stock on the right.
  */
 export function LotSheet({
   row,
   onClose,
   onTask,
+  sheetLayout,
+  presentation = "drawer",
+  onBack,
 }: {
   row: LotRegisterRow | undefined
   onClose: () => void
   onTask: (kind: "settings" | "assign", variantId: string) => void
+  /** The viewer's Drawer or Full page choice, held by the workspace. */
+  sheetLayout: SheetLayoutChoice
+  presentation?: "drawer" | "page"
+  /** The full page's Back; closes the batch when left out. */
+  onBack?: () => void
 }) {
   const open = Boolean(row)
   // A closing sheet keeps what it showed until it has slid away.
@@ -55,7 +72,7 @@ export function LotSheet({
   if (row && row !== shown) setShown(row)
   const view = row ?? shown
   const status = view ? lotStatus(view.status) : undefined
-  const sheetLayout = useSheetLayout("kawave.lots.sheet-layout")
+  const page = presentation === "page"
   // Every location, whatever the register's location filter, so the total
   // always matches the list below it.
   const total = view
@@ -98,7 +115,7 @@ export function LotSheet({
       </RecordSection>
     ) : null
   const stock = view ? (
-    <RecordSections>
+    <>
       <RecordSection title="Stock by location">
         {view.locations.length === 0 ? (
           <RecordRow icon={Location01Icon} label="Locations">
@@ -122,8 +139,73 @@ export function LotSheet({
         )}
       </RecordSection>
       <UnbatchedStock variantId={view.variant_id} />
-    </RecordSections>
+    </>
   ) : null
+  const headerActions = (
+    <>
+      {sheetLayout.showMenu ? (
+        <SheetLayoutMenu
+          layout={page ? "page" : "drawer"}
+          onLayoutChange={sheetLayout.setLayout}
+        />
+      ) : null}
+      {view ? (
+        <SheetMoreMenu label="More batch actions">
+          <DropdownMenuGroup>
+            <DropdownMenuItem onClick={() => onTask("assign", view.variant_id)}>
+              Assign old stock
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => onTask("settings", view.variant_id)}
+            >
+              Batch settings
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </SheetMoreMenu>
+      ) : null}
+    </>
+  )
+
+  if (page)
+    return (
+      <RecordPage
+        label="Batch"
+        onBack={onBack ?? onClose}
+        headerActions={headerActions}
+        aside={
+          view ? (
+            <RecordPageSection icon={Location01Icon} label="Stock">
+              <RecordSections>{stock}</RecordSections>
+            </RecordPageSection>
+          ) : undefined
+        }
+      >
+        {view ? (
+          <>
+            <RecordPageIdentity
+              leading={
+                <IconTile size="hero">
+                  <HugeiconsIcon icon={Tag01Icon} aria-hidden="true" />
+                </IconTile>
+              }
+              title={<bdi>{view.supplier_lot_code}</bdi>}
+              description={lotItemName(view)}
+            />
+            <RecordPageDetails>
+              <RecordSections>{details}</RecordSections>
+            </RecordPageDetails>
+          </>
+        ) : (
+          <p
+            role="status"
+            className="px-4 py-6 text-sm text-foreground/70 sm:px-6"
+          >
+            Loading batch…
+          </p>
+        )}
+      </RecordPage>
+    )
+
   return (
     <FormSheet
       open={open}
@@ -142,46 +224,17 @@ export function LotSheet({
         </IconTile>
       }
       description={view ? lotItemName(view) : undefined}
-      headerActions={
-        <>
-          {sheetLayout.showMenu ? (
-            <SheetLayoutMenu
-              layout={sheetLayout.layout}
-              onLayoutChange={sheetLayout.setLayout}
-            />
-          ) : null}
-          {view ? (
-            <SheetMoreMenu label="More batch actions">
-              <DropdownMenuGroup>
-                <DropdownMenuItem
-                  onClick={() => onTask("assign", view.variant_id)}
-                >
-                  Assign old stock
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => onTask("settings", view.variant_id)}
-                >
-                  Batch settings
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-            </SheetMoreMenu>
-          ) : null}
-        </>
-      }
-      size={sheetLayout.fullPage ? "full" : "profile"}
+      headerActions={headerActions}
+      size="profile"
       contentSizing="fill"
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
       footer={null}
     >
-      {sheetLayout.fullPage ? (
-        <RecordProfileColumns details={details}>{stock}</RecordProfileColumns>
-      ) : (
-        <RecordSections>
-          {details}
-          {stock}
-        </RecordSections>
-      )}
+      <RecordSections>
+        {details}
+        {stock}
+      </RecordSections>
     </FormSheet>
   )
 }

@@ -93,9 +93,12 @@ type HeldTask = { task: MoneyTask; party?: string }
 export function MoneyPage({
   search,
   onSearchChange,
+  onSearchPush,
 }: {
   search: MoneySearch
   onSearchChange: (patch: Partial<MoneySearch>) => void
+  /** The same change as a new history entry (a record's full page). */
+  onSearchPush?: (patch: Partial<MoneySearch>) => void
 }) {
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
@@ -197,6 +200,7 @@ export function MoneyPage({
   const registerProps = {
     search,
     onSearchChange,
+    onSearchPush,
     tabs: tabList,
     primaryAction,
     moreActions,

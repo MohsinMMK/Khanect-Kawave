@@ -1,8 +1,10 @@
 import type { ReactNode } from "react"
 import type { UseQueryResult } from "@tanstack/react-query"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 /*
  * A record's full page, the Full page layout of its sheet (the Customers
@@ -150,6 +152,42 @@ export function RecordPageTabs({
           like the details beside it. */}
       <div className="px-4 pt-2 pb-6 sm:px-6">{children}</div>
     </>
+  )
+}
+
+/**
+ * The right column of a full page whose record has one section beside its
+ * details (a payment's documents, a batch's stock): that section as the
+ * band's only tab, so the page reads like those with several.
+ */
+export function RecordPageSection({
+  icon,
+  label,
+  children,
+}: {
+  icon: IconSvgElement
+  /** The tab's name, for example "Paid for". */
+  label: string
+  children: ReactNode
+}) {
+  return (
+    <Tabs value="section" className="min-w-0">
+      <RecordPageTabs
+        layout="page"
+        list={
+          <TabsList variant="bar" aria-label={`${label} section`}>
+            <TabsTrigger value="section">
+              <HugeiconsIcon icon={icon} aria-hidden="true" />
+              {label}
+            </TabsTrigger>
+          </TabsList>
+        }
+      >
+        <TabsContent value="section" className="mt-0">
+          {children}
+        </TabsContent>
+      </RecordPageTabs>
+    </Tabs>
   )
 }
 
