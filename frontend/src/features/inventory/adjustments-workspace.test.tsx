@@ -71,7 +71,10 @@ function TestPostingBoundary() {
   return <Outlet />
 }
 
-function renderWorkspace(search?: AdjustmentSearch) {
+function renderWorkspace(
+  search?: AdjustmentSearch,
+  onSearchChange: (patch: Partial<AdjustmentSearch>) => void = () => {}
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -82,7 +85,10 @@ function renderWorkspace(search?: AdjustmentSearch) {
     component: () => (
       <QueryClientProvider client={queryClient}>
         {search ? (
-          <AdjustmentsWorkspace search={search} onSearchChange={() => {}} />
+          <AdjustmentsWorkspace
+            search={search}
+            onSearchChange={onSearchChange}
+          />
         ) : (
           <AdjustmentsWorkspace />
         )}
@@ -474,6 +480,61 @@ describe("AdjustmentsWorkspace", () => {
     expect(screen.getByLabelText("Note")).toHaveValue("")
     await user.click(screen.getByRole("button", { name: "Close" }))
     expect(screen.queryByRole("alertdialog")).toBeNull()
+  })
+
+  it("opens the saved correction once the save is answered, without the leave guard holding it", async () => {
+    const posts: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET"
+        if (input.endsWith("/api/inventory/adjustments") && method === "GET")
+          return json([])
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
+        if (input.endsWith("/api/periods/open"))
+          return json([
+            { id: "period-1", name: "2026-09", starts_on: "2026-09-01" },
+          ])
+        if (input.endsWith("/api/inventory/locations"))
+          return json([{ id: "loc-main", code: "MAIN", name: "Main shop" }])
+        if (input.endsWith("/api/inventory/adjustments") && method === "POST") {
+          posts.push((init?.body as string) ?? "")
+          return json(
+            {
+              id: "adj-1",
+              location_id: "loc-main",
+              reason_code: "count_correction",
+              note: null,
+              document_id: "doc-1",
+              journal_id: "j-1",
+              lines: [],
+            },
+            201
+          )
+        }
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    // The route's search change navigates, which the leave guard would block
+    // while the save still counted as in flight.
+    const opened: { patch: Partial<AdjustmentSearch>; held: boolean }[] = []
+    const user = userEvent.setup()
+    renderWorkspace({}, (patch) =>
+      opened.push({ patch, held: hasRetainedPosting() })
+    )
+    await screen.findByText("No stock corrections yet")
+    await openNewCorrection(user)
+    await choosePeriod(user)
+    await chooseItem(user, 1, "Cable · CAB")
+    await user.type(screen.getByLabelText("Quantity change row 1"), "-1")
+    await user.click(screen.getByRole("button", { name: "Save correction" }))
+    await waitFor(() =>
+      expect(opened).toContainEqual({
+        patch: { adjustment: "adj-1" },
+        held: false,
+      })
+    )
+    expect(posts).toHaveLength(1)
   })
 
   it("rejects a partially completed row without sending any request", async () => {

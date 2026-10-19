@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -320,10 +320,16 @@ export function AdjustmentsWorkspace({
     draftError = requestErrorMessage(error, "Check the stock correction.")
   }
 
+  // Set while a save is in flight and cleared once it is answered, so opening
+  // the saved correction is not blocked while onSuccess still runs.
+  const posting = useRef(false)
   const create = useMutation({
-    mutationFn: (body: AdjustmentBody) =>
-      createAdjustment({ ...body, idempotency_key: nextAdjKey() }),
+    mutationFn: (body: AdjustmentBody) => {
+      posting.current = true
+      return createAdjustment({ ...body, idempotency_key: nextAdjKey() })
+    },
     onSuccess: async (saved) => {
+      posting.current = false
       setSavedId(saved.id)
       setOpen(false)
       setUncertain(false)
@@ -350,6 +356,7 @@ export function AdjustmentsWorkspace({
         )
     },
     onError: (error) => {
+      posting.current = false
       const definite =
         error instanceof ApiRequestError &&
         error.status >= 400 &&
@@ -381,7 +388,7 @@ export function AdjustmentsWorkspace({
     locked: busy,
   })
 
-  useRetainedPostingGuard(() => create.isPending || uncertain)
+  useRetainedPostingGuard(() => posting.current || uncertain)
 
   if (!isOwner) {
     return (
