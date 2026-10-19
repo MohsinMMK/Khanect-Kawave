@@ -427,6 +427,7 @@ export function SalesReservationsPanel({
                   disabled={pending}
                   value={reason}
                   onChange={(event) => setReason(event.target.value)}
+                  maxLength={500}
                   placeholder="Why is this reservation changing?"
                 />
                 <p className="text-xs text-muted-foreground">

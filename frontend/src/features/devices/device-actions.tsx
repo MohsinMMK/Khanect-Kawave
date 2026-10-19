@@ -149,6 +149,7 @@ export function CorrectIdentifierSheet({
             id="ident-reason"
             value={reason}
             onChange={(event) => setReason(event.target.value)}
+            maxLength={500}
           />
         </Field>
         {submitted && unchanged ? (

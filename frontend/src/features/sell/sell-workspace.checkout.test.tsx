@@ -22,7 +22,10 @@ vi.mock("@/components/ui/sidebar", async () =>
 
 registerSellWorkspaceTestHooks()
 
-function a3Fixture(openDocuments?: (partyId: string) => Promise<Response>) {
+function a3Fixture(
+  openDocuments?: (partyId: string) => Promise<Response>,
+  role: "cashier" | "owner" = "cashier"
+) {
   const commands: Record<string, unknown>[] = []
   const customers = [
     {
@@ -35,7 +38,7 @@ function a3Fixture(openDocuments?: (partyId: string) => Promise<Response>) {
   ]
   const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
     if (input.endsWith("/api/auth/me"))
-      return json({ id: "cashier", username: "cashier", role: "cashier" })
+      return json({ id: role, username: role, role })
     if (input.endsWith("/api/transaction-date"))
       return json(foundationDateReadiness("2026-09-15"))
     if (input.endsWith("/api/periods/open"))
@@ -111,7 +114,7 @@ function a3Fixture(openDocuments?: (partyId: string) => Promise<Response>) {
     return json([])
   })
   vi.stubGlobal("fetch", fetchMock)
-  const queryClient = renderSellWorkspace("cashier")
+  const queryClient = renderSellWorkspace(role)
   return { commands, fetchMock, queryClient }
 }
 
@@ -479,6 +482,102 @@ describe("Sell simplified checkout", () => {
         screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
+  })
+
+  it("blocks Complete sale and opens More details when a hand-picked period stops being open", async () => {
+    const { fetchMock, queryClient } = a3Fixture()
+    const user = userEvent.setup()
+    await a3Payment(user)
+    await openMoreDetails(user)
+    await user.click(
+      screen.getByRole("combobox", { name: "Accounting period" })
+    )
+    await user.click(await screen.findByRole("option", { name: "September" }))
+    await user.click(screen.getByRole("button", { name: "More details" }))
+    expect(
+      screen.getByRole("button", { name: "More details" })
+    ).toHaveAttribute("aria-expanded", "false")
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Complete sale" })
+      ).toBeEnabled()
+    )
+
+    const originalFetch = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input, init) =>
+      input.endsWith("/api/periods/open")
+        ? Promise.resolve(
+            json([
+              {
+                id: "october",
+                name: "October",
+                starts_on: "2026-10-01",
+                ends_on: "2026-10-31",
+              },
+            ])
+          )
+        : originalFetch(input, init)
+    )
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: keys.openPeriods })
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Complete sale" })
+      ).toBeDisabled()
+    )
+    expect(
+      screen.getByRole("button", { name: "More details" })
+    ).toHaveAttribute("aria-expanded", "true")
+    expect(
+      screen.getByText(/The chosen accounting period is no longer open/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Choose an open period under More details to continue.")
+    ).toBeInTheDocument()
+  })
+
+  it("opens More details on a credit-limit rejection so the owner can give a reason", async () => {
+    const { commands, fetchMock } = a3Fixture(undefined, "owner")
+    const user = userEvent.setup()
+    await a3Payment(user)
+    await choosePaymentMethod(user, "On account")
+    await user.click(screen.getByRole("combobox", { name: "Customer" }))
+    await user.click(await screen.findByRole("option", { name: "Aisha" }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Complete sale" })
+      ).toBeEnabled()
+    )
+    expect(
+      screen.getByRole("button", { name: "More details" })
+    ).toHaveAttribute("aria-expanded", "false")
+    const originalFetch = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (input.endsWith("/api/sales") && init?.method === "POST") {
+        commands.push(
+          JSON.parse(typeof init.body === "string" ? init.body : "{}")
+        )
+        return json(
+          {
+            error: {
+              code: "validation_failed",
+              message: "Give a reason for going over the credit limit.",
+            },
+          },
+          400
+        )
+      }
+      return originalFetch(input, init)
+    })
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
+    await screen.findByText("Give a reason for going over the credit limit.")
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "More details" })
+      ).toHaveAttribute("aria-expanded", "true")
+    )
+    expect(screen.getByLabelText("Reason for extra credit")).toBeVisible()
   })
 
   it("keeps applied payments removable when a discount brings the sale total to zero", async () => {

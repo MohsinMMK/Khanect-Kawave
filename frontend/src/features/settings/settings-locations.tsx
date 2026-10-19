@@ -158,6 +158,11 @@ function LocationActions({
   )
 }
 
+// The server allows 120 characters. The field counts UTF-16 units, so it
+// leaves room for characters outside the basic plane; the check below
+// counts real characters, like the server.
+const NAME_INPUT_LIMIT = 240
+
 /**
  * A location's name and code, each edited in place (the InlineField
  * standard) under its row. The add sheet's checks apply; the server
@@ -184,7 +189,7 @@ function LocationDetails({
         // The seeded location reads "Main shop" until it is renamed.
         value={locationLabel(location)}
         addLabel={t("settings.locations.nameLabel")}
-        editor={{ kind: "text", maxLength: 121 }}
+        editor={{ kind: "text", maxLength: NAME_INPUT_LIMIT }}
         canEdit
         validate={(value) => nameError(value, t)}
         onSave={(value) => onSave(location, { name: value.trim() })}
@@ -197,9 +202,12 @@ function LocationDetails({
         editor={{ kind: "text", code: true, maxLength: 24 }}
         canEdit
         validate={(value) => codeError(value, t)}
-        onSave={(value) =>
-          onSave(location, { code: value.trim().toUpperCase() })
-        }
+        onSave={(value) => {
+          const code = value.trim().toUpperCase()
+          // "main" over "MAIN" is the code already stored: nothing to save.
+          if (code === location.code) return Promise.resolve()
+          return onSave(location, { code })
+        }}
       />
     </dl>
   )
@@ -216,7 +224,7 @@ function codeError(value: string, t: Translate) {
 function nameError(value: string, t: Translate) {
   const name = value.trim()
   if (!name) return t("settings.locations.nameRequired")
-  if (name.length > 120) return t("settings.locations.nameTooLong")
+  if (Array.from(name).length > 120) return t("settings.locations.nameTooLong")
   return undefined
 }
 
@@ -489,7 +497,7 @@ export function LocationsSection({
                 ref={nameRef}
                 id="location-name"
                 value={name}
-                maxLength={121}
+                maxLength={NAME_INPUT_LIMIT}
                 aria-invalid={Boolean(nameError(name, t)) || undefined}
                 aria-describedby={
                   nameError(name, t) ? "location-name-error" : undefined

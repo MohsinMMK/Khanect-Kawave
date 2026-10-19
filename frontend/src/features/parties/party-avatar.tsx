@@ -17,18 +17,13 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
-import {
-  partyAvatarUrl,
-  removePartyAvatar,
-  setPartyAvatar,
-  updateParty,
-} from "@/lib/api"
+import { partyAvatarUrl, removePartyAvatar, setPartyAvatar } from "@/lib/api"
 import { compressAvatar } from "@/lib/image-compress"
 import { keys, refreshPartyViews } from "@/lib/query-keys"
 import type { Party } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { customerInitials } from "./customer-register-views"
-import { buildPartyFieldPatch } from "./party-request"
+import { savePartyField } from "./party-sheet-model"
 
 /** The profile picture, or the name's initials without one. */
 export function PartyAvatar({
@@ -137,14 +132,12 @@ function PartyProfileForm({
     onError: (error) => setProblem(errorMessage(error)),
   })
   const rename = useMutation({
+    // Sends the loaded version back; a newer save elsewhere reloads the
+    // record and explains instead of overwriting it.
     mutationFn: (value: string) =>
-      updateParty(
-        party.id,
-        buildPartyFieldPatch(party, { field: "display_name", value })
-      ),
-    onSuccess: async () => {
+      savePartyField(queryClient, party, { field: "display_name", value }),
+    onSuccess: () => {
       toast.success("Name saved.")
-      await refreshPartyViews(queryClient, party.id)
       onDone()
     },
     onError: (error) => setProblem(errorMessage(error)),

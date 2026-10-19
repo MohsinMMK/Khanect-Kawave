@@ -47,6 +47,36 @@ describe("InlineField", () => {
     expect(field).toHaveAttribute("spellcheck", "false")
   })
 
+  it("asks before saving when a confirm step is given and keeps the field open on no", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    const confirm = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+    renderField(
+      <InlineField
+        icon={UserIcon}
+        label="Name"
+        value="Ahmed"
+        addLabel="Add name"
+        canEdit
+        confirm={confirm}
+        onSave={onSave}
+      />
+    )
+    await user.click(screen.getByRole("button", { name: /^Edit name/ }))
+    const field = screen.getByRole("textbox", { name: "Name" })
+    await user.clear(field)
+    await user.type(field, "Aisha{Enter}")
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith("Aisha"))
+    expect(onSave).not.toHaveBeenCalled()
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Aisha")
+
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "{Enter}")
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith("Aisha"))
+  })
+
   it("keeps ordinary text in the page's reading direction", async () => {
     renderField(
       <InlineField

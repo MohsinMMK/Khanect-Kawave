@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query"
+import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import {
   Call02Icon,
   Mail01Icon,
@@ -12,10 +12,50 @@ import {
   partyProfileErrors,
   type PartyCommercialProfile,
 } from "@/lib/party-profile"
-import { refreshPartyViews } from "@/lib/query-keys"
+import { ApiRequestError } from "@/lib/http"
+import { keys, refreshPartyViews } from "@/lib/query-keys"
 import type { Party, PartyEntityType } from "@/lib/types"
 
 import { buildPartyFieldPatch, type PartyFieldEdit } from "./party-request"
+
+/** Which register a customer or supplier record was opened from. */
+export type PartyRecordKind = "customer" | "supplier"
+
+/** Shown when someone else saved the record after this screen loaded it. */
+export function partyChangedMessage(kind: PartyRecordKind) {
+  return `Someone else changed this ${kind}. Check and try again.`
+}
+
+/**
+ * Saves one changed field and keeps the record current. The response's
+ * `updated_at` goes into the cache at once, so the next field saved sends
+ * it back. When someone else saved first (`409 version_conflict`), the
+ * record reloads and the save fails with a plain message.
+ */
+export async function savePartyField(
+  queryClient: QueryClient,
+  party: Party,
+  edit: PartyFieldEdit,
+  kind: PartyRecordKind = party.is_customer ? "customer" : "supplier"
+): Promise<Party> {
+  let saved: Party
+  try {
+    saved = await updateParty(party.id, buildPartyFieldPatch(party, edit))
+  } catch (error) {
+    if (
+      error instanceof ApiRequestError &&
+      error.status === 409 &&
+      error.code === "version_conflict"
+    ) {
+      await refreshPartyViews(queryClient, party.id)
+      throw new Error(partyChangedMessage(kind), { cause: error })
+    }
+    throw error
+  }
+  queryClient.setQueryData(keys.party(party.id), saved)
+  await refreshPartyViews(queryClient, party.id)
+  return saved
+}
 
 /** The header actions every customer and supplier has: reaching them. */
 export type PartyContactAction = "call" | "whatsapp" | "email"
@@ -59,11 +99,13 @@ export const SUPPLIER_LAYOUT_STORAGE_KEY = "kawave.suppliers.sheet-layout"
  * Saves one changed field through the party update and refreshes the
  * customer or supplier everywhere it shows (profile, lists and registers).
  */
-export function usePartyFieldSave(party: Party) {
+export function usePartyFieldSave(
+  party: Party,
+  kind: PartyRecordKind = party.is_customer ? "customer" : "supplier"
+) {
   const queryClient = useQueryClient()
   return async (edit: PartyFieldEdit) => {
-    await updateParty(party.id, buildPartyFieldPatch(party, edit))
-    await refreshPartyViews(queryClient, party.id)
+    await savePartyField(queryClient, party, edit, kind)
   }
 }
 

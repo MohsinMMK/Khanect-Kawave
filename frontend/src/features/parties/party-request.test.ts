@@ -134,4 +134,17 @@ describe("party field patch", () => {
       buildPartyFieldPatch(party, { field: "extra_emails", value: [""] })
     ).toMatchObject({ extra_emails: [] })
   })
+
+  it("echoes the loaded version exactly, microseconds and offset included", () => {
+    const version = "2026-10-20T10:00:00.123456+00:00"
+    expect(
+      buildPartyFieldPatch(
+        { ...party, updated_at: version },
+        { field: "phone", value: "5551234" }
+      )
+    ).toMatchObject({ expected_updated_at: version })
+    expect(
+      buildPartyFieldPatch(party, { field: "phone", value: "5551234" })
+    ).not.toHaveProperty("expected_updated_at")
+  })
 })

@@ -63,6 +63,7 @@ import {
   isPartyContactAction,
   usePartyFieldSave,
   type PartyContactAction,
+  type PartyRecordKind,
 } from "./party-sheet-model"
 
 /*
@@ -529,6 +530,7 @@ export function ExtraContacts({
   party,
   field,
   canEdit,
+  kind,
   adding,
   onAdd,
   onAddDone,
@@ -536,12 +538,13 @@ export function ExtraContacts({
   party: Party
   field: PartyExtraContactField
   canEdit: boolean
+  kind: PartyRecordKind
   adding: boolean
   /** Opens a new row; shown as + on the last saved row. */
   onAdd?: () => void
   onAddDone: () => void
 }) {
-  const saveField = usePartyFieldSave(party)
+  const saveField = usePartyFieldSave(party, kind)
   const values = party[field] ?? []
   const main = party[MAIN_CONTACT_FIELD[field]] ?? ""
   const phone = field === "extra_phones" || field === "contact_extra_phones"

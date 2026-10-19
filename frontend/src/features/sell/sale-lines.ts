@@ -47,6 +47,15 @@ export function isStalePromotionPreview(error: unknown): boolean {
   )
 }
 
+/** The sale went over the customer's credit limit, or the owner's reason was refused. */
+export function isCreditLimitRejection(error: unknown): boolean {
+  return (
+    error instanceof ApiRequestError &&
+    (error.status === 400 || error.status === 409) &&
+    /credit limit/i.test(error.message)
+  )
+}
+
 export type SaleSettlements = ReturnType<typeof buildSettlements>
 
 export type SaleCommand = TransactionDateInput & {

@@ -600,6 +600,44 @@ describe("keys pressed while the palette loads", () => {
     }
   })
 
+  it("drops held presses when focus moved into a field before it loads", async () => {
+    const page = document.createElement("main")
+    page.innerHTML =
+      '<div data-slot="input-group"><input aria-label="Page search" /></div><input aria-label="Customer name" />'
+    document.body.appendChild(page)
+    try {
+      pressBeforeLoad([{ key: "/", code: "Slash" }])
+      const typing = screen.getByRole("textbox", { name: "Customer name" })
+      typing.focus()
+      await renderPalette({ path: "/invoices" })
+      expect(typing).toHaveFocus()
+      expect(takeHeldShortcutKeys()).toEqual([])
+    } finally {
+      page.remove()
+    }
+  })
+
+  it("drops held presses when a dialog opened before it loads", async () => {
+    const dialog = document.createElement("div")
+    dialog.setAttribute("role", "dialog")
+    dialog.setAttribute("data-open", "")
+    document.body.appendChild(dialog)
+    try {
+      pressBeforeLoad([
+        { key: "g", code: "KeyG" },
+        { key: "i", code: "KeyI" },
+      ])
+      const { router } = await renderPalette({
+        role: "owner",
+        path: "/reports",
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(router.state.location.pathname).toBe("/reports")
+    } finally {
+      dialog.remove()
+    }
+  })
+
   it("skips typing in fields, stale presses and presses after it listens", async () => {
     const field = document.createElement("input")
     document.body.appendChild(field)

@@ -84,6 +84,11 @@ export type PartyFieldEdit =
  * Builds a party update that changes one field. The name and roles are
  * required by the update and are sent as saved; every other field is left
  * out, so the server keeps it as it is.
+ *
+ * The loaded `updated_at` goes back as `expected_updated_at`, exactly as
+ * the server sent it (never through `Date`, which drops microseconds), so
+ * a save over someone else's newer change is refused instead of quietly
+ * undoing it.
  */
 export function buildPartyFieldPatch(
   party: Pick<
@@ -92,14 +97,21 @@ export function buildPartyFieldPatch(
     | "is_customer"
     | "is_supplier"
     | "entity_type"
+    | "updated_at"
     | keyof PartyCommercialProfile
   >,
   edit: PartyFieldEdit
 ) {
-  const base = {
+  const base: {
+    display_name: string
+    is_customer: boolean
+    is_supplier: boolean
+    expected_updated_at?: string
+  } = {
     display_name: party.display_name,
     is_customer: party.is_customer,
     is_supplier: party.is_supplier,
+    ...(party.updated_at ? { expected_updated_at: party.updated_at } : {}),
   }
   switch (edit.field) {
     case "display_name":

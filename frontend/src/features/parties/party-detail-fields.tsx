@@ -13,7 +13,18 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { InlineField, type InlineEditor } from "@/components/inline-field"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
+import { useAuth } from "@/lib/auth"
 import {
   partyEmailProblem as emailProblem,
   partyEntityType,
@@ -21,6 +32,7 @@ import {
   type PartyCommercialProfile,
 } from "@/lib/party-profile"
 import { formatPhone } from "@/lib/phone-number"
+import { isBooksRole } from "@/lib/roles"
 import type { Party, PartyEntityType } from "@/lib/types"
 
 const SUPPLIER_ROLE_OPTIONS: readonly { value: string; label: string }[] = [
@@ -49,6 +61,7 @@ import {
   entityTypeValue,
   profileProblem,
   usePartyFieldSave,
+  type PartyRecordKind,
 } from "./party-sheet-model"
 
 /**
@@ -57,8 +70,68 @@ import {
  * mobiles, emails, location, address, about and the contact person's rows.
  * Legal name, location and address show for a company, or once set.
  */
-export function usePartyDetailFields(party: Party, canEdit: boolean) {
-  const saveField = usePartyFieldSave(party)
+export function usePartyDetailFields(
+  party: Party,
+  canEdit: boolean,
+  kind: PartyRecordKind
+) {
+  const saveField = usePartyFieldSave(party, kind)
+  const { user } = useAuth()
+  const books = user ? isBooksRole(user.role) : false
+  // The role being removed while its "Stop treating..." question is open.
+  const [roleRemoval, setRoleRemoval] = useState<{
+    role: PartyRecordKind
+    answer: (confirmed: boolean) => void
+  } | null>(null)
+  const askToRemove = (role: PartyRecordKind) => (value: string) =>
+    value === "only"
+      ? new Promise<boolean>((answer) => setRoleRemoval({ role, answer }))
+      : true
+  const answerRoleRemoval = (confirmed: boolean) => {
+    roleRemoval?.answer(confirmed)
+    setRoleRemoval(null)
+  }
+  // The server refuses a cashier's role removal when it would clear terms,
+  // a pricing group or a credit limit the books roles set. A cashier never
+  // sees credit limits, so for them a customer role on a supplier stays
+  // read-only; adding a role is always allowed.
+  const canRemoveCustomerRole = books
+  const canRemoveSupplierRole =
+    books || party.supplier_payment_terms_days == null
+  const roleRemovalDialog = (
+    <AlertDialog
+      open={roleRemoval !== null}
+      onOpenChange={(next) => {
+        if (!next) answerRoleRemoval(false)
+      }}
+    >
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            Stop treating {party.display_name} as a{" "}
+            {roleRemoval?.role === "customer" ? "customer" : "supplier"}?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {roleRemoval?.role === "customer"
+              ? "They drop out of the Customers list and can no longer be picked for a sale. Their pricing group, payment terms and credit limit are cleared. Past records stay as they are."
+              : "They drop out of the Suppliers list and can no longer be picked for a purchase or a supplier payment. Their supplier payment terms are cleared. Past records stay as they are."}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>
+            {roleRemoval?.role === "customer"
+              ? "Keep as customer"
+              : "Keep as supplier"}
+          </AlertDialogCancel>
+          <AlertDialogAction onClick={() => answerRoleRemoval(true)}>
+            {roleRemoval?.role === "customer"
+              ? "Make supplier only"
+              : "Make customer only"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
   const company = partyEntityType(party) === "company"
   const [adding, setAdding] = useState<PartyExtraContactField | null>(null)
   // The + beside a main mobile or email, while there is room for one more.
@@ -71,6 +144,7 @@ export function usePartyDetailFields(party: Party, canEdit: boolean) {
       party={party}
       field={field}
       canEdit={canEdit}
+      kind={kind}
       adding={adding === field}
       onAdd={addTo(field)}
       onAddDone={() => setAdding(null)}
@@ -107,53 +181,73 @@ export function usePartyDetailFields(party: Party, canEdit: boolean) {
     party.contact_extra_emails?.length
   )
 
+  // On the supplier sheet: whether they also buy from the shop.
+  const alsoCustomer = (
+    <InlineField
+      icon={UserCircleIcon}
+      label="Also"
+      value={party.is_customer ? "also" : "only"}
+      display={
+        party.is_customer ? (
+          <Badge variant="outline">Also a customer</Badge>
+        ) : (
+          "Supplier only"
+        )
+      }
+      addLabel="Supplier only"
+      canEdit={canEdit && (!party.is_customer || canRemoveCustomerRole)}
+      editor={{ kind: "select", options: SUPPLIER_ROLE_OPTIONS }}
+      confirm={party.is_customer ? askToRemove("customer") : undefined}
+      onSave={(value) =>
+        saveField({ field: "is_customer", value: value === "also" })
+      }
+    />
+  )
+  // On the customer sheet: whether they also sell to the shop.
+  const alsoSupplier = (
+    <InlineField
+      icon={UserCircleIcon}
+      label="Also"
+      value={party.is_supplier ? "also" : "only"}
+      display={
+        party.is_supplier ? (
+          <Badge variant="outline">Also a supplier</Badge>
+        ) : (
+          "Customer only"
+        )
+      }
+      addLabel="Customer only"
+      canEdit={canEdit && (!party.is_supplier || canRemoveSupplierRole)}
+      editor={{ kind: "select", options: CUSTOMER_ROLE_OPTIONS }}
+      confirm={party.is_supplier ? askToRemove("supplier") : undefined}
+      onSave={(value) =>
+        saveField({ field: "is_supplier", value: value === "also" })
+      }
+    />
+  )
+
   return {
     company,
     saveField,
     // A company's editor can add one; a saved contact person always shows,
     // even after the party becomes a person.
     showContactPerson: (company && canEdit) || hasContactPerson,
-    /** On the supplier sheet: whether they also buy from the shop. */
-    alsoCustomer: (
-      <InlineField
-        icon={UserCircleIcon}
-        label="Also"
-        value={party.is_customer ? "also" : "only"}
-        display={
-          party.is_customer ? (
-            <Badge variant="outline">Also a customer</Badge>
-          ) : (
-            "Supplier only"
-          )
-        }
-        addLabel="Supplier only"
-        canEdit={canEdit}
-        editor={{ kind: "select", options: SUPPLIER_ROLE_OPTIONS }}
-        onSave={(value) =>
-          saveField({ field: "is_customer", value: value === "also" })
-        }
-      />
-    ),
-    /** On the customer sheet: whether they also sell to the shop. */
-    alsoSupplier: (
-      <InlineField
-        icon={UserCircleIcon}
-        label="Also"
-        value={party.is_supplier ? "also" : "only"}
-        display={
-          party.is_supplier ? (
-            <Badge variant="outline">Also a supplier</Badge>
-          ) : (
-            "Customer only"
-          )
-        }
-        addLabel="Customer only"
-        canEdit={canEdit}
-        editor={{ kind: "select", options: CUSTOMER_ROLE_OPTIONS }}
-        onSave={(value) =>
-          saveField({ field: "is_supplier", value: value === "also" })
-        }
-      />
+    /**
+     * The Also row. A sheet opened for a party without that sheet's role
+     * (a supplier-only party at /customers/$id) shows the role it does have,
+     * so the row never claims "Customer only" for a supplier.
+     */
+    role: (
+      <>
+        {kind === "customer"
+          ? party.is_customer
+            ? alsoSupplier
+            : alsoCustomer
+          : party.is_supplier
+            ? alsoCustomer
+            : alsoSupplier}
+        {roleRemovalDialog}
+      </>
     ),
     name: (
       <InlineField

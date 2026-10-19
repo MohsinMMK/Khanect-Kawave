@@ -389,7 +389,7 @@ export function CustomerDetails({
   party: Party
   canEdit: boolean
 }) {
-  const fields = usePartyDetailFields(party, canEdit)
+  const fields = usePartyDetailFields(party, canEdit, "customer")
   return (
     <RecordSections>
       {fields.company ? (
@@ -402,7 +402,7 @@ export function CustomerDetails({
           {fields.location}
           {fields.address}
           {fields.about}
-          {fields.alsoSupplier}
+          {fields.role}
         </RecordSection>
       ) : (
         <RecordSection title="Contact" oneLine>
@@ -414,7 +414,7 @@ export function CustomerDetails({
           {fields.location}
           {fields.address}
           {fields.legalName}
-          {fields.alsoSupplier}
+          {fields.role}
         </RecordSection>
       )}
       {fields.showContactPerson ? (
@@ -533,7 +533,7 @@ function CustomerTerms({
   books: boolean
   canEdit: boolean
 }) {
-  const saveField = usePartyFieldSave(party)
+  const saveField = usePartyFieldSave(party, "customer")
   const editable = books && canEdit
   const groups = useQuery({
     queryKey: keys.customerGroups,

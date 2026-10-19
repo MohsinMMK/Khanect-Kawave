@@ -811,7 +811,17 @@ describe("Settings page sections", () => {
     await user.click(
       screen.getByRole("button", { name: /^Edit location code,\s?MAIN$/ })
     )
-    const code = screen.getByRole("textbox", { name: "Location code" })
+    let code = screen.getByRole("textbox", { name: "Location code" })
+    await user.clear(code)
+    // The same code in small letters is no change: no request is sent.
+    await user.type(code, "main{Enter}")
+    await user.click(
+      await screen.findByRole("button", {
+        name: /^Edit location code,\s?MAIN$/,
+      })
+    )
+    expect(patches).toEqual([{ name: "West Bay" }])
+    code = screen.getByRole("textbox", { name: "Location code" })
     await user.clear(code)
     await user.type(code, "x{Enter}")
     expect(

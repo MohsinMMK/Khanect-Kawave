@@ -536,7 +536,7 @@ export function SupplierReturnSheet({
                                 isQuantityString(quantity.trim()) &&
                                 !isWholeQuantity(quantity.trim())
                                   ? "Use a whole quantity."
-                                  : `Enter a quantity up to ${displayQuantity(line.remaining)}.`}
+                                  : `Enter a valid quantity up to ${displayQuantity(line.remaining)}.`}
                               </FieldError>
                             ) : null}
                           </TableCell>

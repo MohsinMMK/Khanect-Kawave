@@ -1368,6 +1368,9 @@ export function StocktakesWorkspace({
                         {
                           id: "counted",
                           header: "Counted",
+                          // Read-only counts right-align with Expected; an
+                          // editable cell keeps its input's own alignment.
+                          numeric: !editable,
                           width: "compact",
                           cell: (row) => {
                             // An applied count, or one this person may not

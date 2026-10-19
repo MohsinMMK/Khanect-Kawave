@@ -157,7 +157,7 @@ export function SupplierDetails({
   books: boolean
   canEdit: boolean
 }) {
-  const fields = usePartyDetailFields(party, canEdit)
+  const fields = usePartyDetailFields(party, canEdit, "supplier")
   const terms = party.effective_supplier_payment_terms_days
   const ownTerms = party.supplier_payment_terms_days
 
@@ -172,7 +172,7 @@ export function SupplierDetails({
         {fields.location}
         {fields.address}
         {fields.about}
-        {fields.alsoCustomer}
+        {fields.role}
         {books ? (
           <InlineField
             icon={Calendar03Icon}

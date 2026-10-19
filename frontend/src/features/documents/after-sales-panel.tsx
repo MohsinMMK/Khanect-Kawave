@@ -350,6 +350,7 @@ export function AfterSalesPanel({
                   id="fulfillment-notes"
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
+                  maxLength={1000}
                 />
               </Field>
               {create.error ? <ErrorAlert error={create.error} /> : null}

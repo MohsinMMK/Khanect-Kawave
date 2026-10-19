@@ -177,6 +177,7 @@ import { promotionPreviewQueryRoot, useSaleTotals } from "./use-sale-totals"
 import {
   buildSaleCommand,
   clearResolvedRepeats,
+  isCreditLimitRejection,
   isStalePromotionPreview,
   lineAmount,
   saleCanPost,
@@ -233,7 +234,6 @@ export function SellWorkspace({
   const { user } = useAuth()
   // Changing a saved price follows the per-person permission; seeing every
   // held cart and supplier history stays with the books roles.
-  // Memoized so React Compiler keeps the edit callbacks below memoized.
   const canOverridePrice = useMemo(() => can(user, "price_override"), [user])
   const booksRole = Boolean(user && isBooksRole(user.role))
   const queryClient = useQueryClient()
@@ -342,6 +342,9 @@ export function SellWorkspace({
   const [manualDiscountReason, setManualDiscountReason] = useState("")
   const [memo, setMemo] = useState("")
   const [creditOverrideReason, setCreditOverrideReason] = useState("")
+  // Set when a sale comes back over the customer's credit limit, so the
+  // owner's "Reason for extra credit" field is shown open.
+  const [creditReasonRequested, setCreditReasonRequested] = useState(false)
   const [lookup, setLookup] = useState("")
   const [identifierScannerOpen, setIdentifierScannerOpen] = useState(false)
   const [barcodeScan, setBarcodeScan] = useState("")
@@ -434,8 +437,10 @@ export function SellWorkspace({
       })),
     [periods.data]
   )
-  const reviewedPeriodUnavailable = Boolean(
-    reviewPeriodLabel &&
+  // Any chosen period (automatic, hand-picked or reviewed) that is no longer
+  // open blocks posting until another one is chosen.
+  const periodUnavailable = Boolean(
+    periodId &&
     periods.isSuccess &&
     !openPeriodOptions.some((period) => period.value === periodId)
   )
@@ -745,6 +750,7 @@ export function SellWorkspace({
     },
     onRejected: (error) => {
       if (heldCartConflict(error)) setHeldPostingConflict(true)
+      if (isCreditLimitRejection(error)) setCreditReasonRequested(true)
       void transactionDate.refresh()
       if (isStalePromotionPreview(error)) {
         setPromotionReviewRequired(true)
@@ -1275,7 +1281,8 @@ export function SellWorkspace({
   // details" (calm-flow rule 5). The section opens itself when something
   // there needs attention: no period can be preselected, the chosen one
   // became unavailable, the date rules failed or reject the date, an earlier
-  // date is set, or a warranty, discount, reason or memo is kept. Once opened
+  // date is set, a warranty, discount, reason or memo is kept, or the owner's
+  // sale came back over the credit limit. Once opened
   // it stays open so choosing a period never collapses it.
   const periodNeedsChoice =
     periods.isSuccess &&
@@ -1284,7 +1291,7 @@ export function SellWorkspace({
       !defaultPeriodId(periods.data, transactionDate.state.effectiveDate))
   const moreDetailsNeedAttention =
     periodNeedsChoice ||
-    reviewedPeriodUnavailable ||
+    periodUnavailable ||
     Boolean(transactionDate.error) ||
     Boolean(transactionDate.state.dateError) ||
     Boolean(transactionDate.state.reasonError) ||
@@ -1294,7 +1301,8 @@ export function SellWorkspace({
     discount.trim() !== "0.00" ||
     Boolean(discountError) ||
     manualDiscountReason.trim() !== "" ||
-    creditOverrideReason.trim() !== ""
+    creditOverrideReason.trim() !== "" ||
+    (creditReasonRequested && user?.role === "owner")
   const [moreDetailsOpen, setMoreDetailsOpen] = useState(false)
   /* oxlint-disable react/set-state-in-effect -- latch More details open once something there needs attention */
   useEffect(() => {
@@ -1305,7 +1313,7 @@ export function SellWorkspace({
     moreDetailsOpen || (moreDetailsNeedAttention && checkoutStep === 1)
   const moreDetailsSummary = [
     transactionDate.reviewDate,
-    reviewedPeriodUnavailable
+    periodUnavailable
       ? undefined
       : openPeriodOptions.find((period) => period.value === periodId)?.label,
   ]
@@ -1367,7 +1375,7 @@ export function SellWorkspace({
     !openSessions.some((session) => session.id === settlement.cash_session_id)
   const canPost =
     !discountError &&
-    !reviewedPeriodUnavailable &&
+    !periodUnavailable &&
     (!postingSettlement.cash.trim() || !cash.isFetching) &&
     !heldPostingConflict &&
     !held.reloadRequired &&
@@ -1399,7 +1407,7 @@ export function SellWorkspace({
       ? "Finish the current sale action before continuing."
       : canPost
         ? null
-        : !periodId || reviewedPeriodUnavailable
+        : !periodId || periodUnavailable
           ? "Choose an open period under More details to continue."
           : !transactionDate.canPost
             ? "Check the date under More details before continuing."
@@ -1750,6 +1758,7 @@ export function SellWorkspace({
       setWarrantyId(cart.content.warranty_policy_id ?? "")
       setMemo(cart.content.memo ?? "")
       setCreditOverrideReason("")
+      setCreditReasonRequested(false)
       setCashReceived("")
       setNextPaymentAmount(null)
       setPeriodId("")
@@ -1978,6 +1987,10 @@ export function SellWorkspace({
           }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.repeat) return
+            if (accessoryAddPending) {
+              if (event.key === "Enter") event.preventDefault()
+              return
+            }
             const submit = shouldSubmitKeyboardWedge({
               key: event.key,
               suffix: readKeyboardWedgeConfig().suffix,
@@ -1991,9 +2004,10 @@ export function SellWorkspace({
             if (submit || (event.key === "Enter" && barcodeScan.trim()))
               void scanBarcode()
           }}
-          disabled={accessoryAddPending}
-          readOnly={barcodeScanPending}
-          aria-busy={barcodeScanPending}
+          // Read-only, not disabled, while an accessory is added so focus
+          // stays in the field for the next scan.
+          readOnly={barcodeScanPending || accessoryAddPending}
+          aria-busy={barcodeScanPending || accessoryAddPending}
         />
         <Button
           type="button"
@@ -3139,7 +3153,7 @@ export function SellWorkspace({
                           >
                             <AppSelect
                               id="sell-period"
-                              value={reviewedPeriodUnavailable ? "" : periodId}
+                              value={periodUnavailable ? "" : periodId}
                               onChange={(value) => {
                                 markPeriodTouched()
                                 setReviewPeriodLabel(undefined)
@@ -3148,11 +3162,11 @@ export function SellWorkspace({
                               placeholder="Open period"
                               options={openPeriodOptions}
                             />
-                            {reviewedPeriodUnavailable ? (
+                            {periodUnavailable ? (
                               <FieldDescription>
-                                Chosen accounting period: {reviewPeriodLabel}.
-                                It is unavailable; choose another period to
-                                continue.
+                                {reviewPeriodLabel
+                                  ? `Chosen accounting period: ${reviewPeriodLabel}. It is unavailable; choose another period to continue.`
+                                  : "The chosen accounting period is no longer open; choose another period to continue."}
                               </FieldDescription>
                             ) : null}
                           </RecordFieldRow>
@@ -3165,6 +3179,7 @@ export function SellWorkspace({
                               id="sale-memo"
                               value={memo}
                               onChange={(event) => setMemo(event.target.value)}
+                              maxLength={500}
                               autoComplete="off"
                             />
                           </RecordFieldRow>

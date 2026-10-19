@@ -78,6 +78,7 @@ export function InlineField({
   editor = { kind: "text" },
   canEdit,
   validate,
+  confirm,
   onSave,
   actions,
   startEditing = false,
@@ -96,6 +97,11 @@ export function InlineField({
   canEdit: boolean
   /** A message when the value cannot be saved as typed. */
   validate?: (value: string) => string | undefined
+  /**
+   * Asks before a change that needs a second thought (for example removing
+   * a role). Resolving false keeps the field open with the typed value.
+   */
+  confirm?: (value: string) => boolean | Promise<boolean>
   onSave: (value: string) => Promise<unknown>
   /** Shortcuts beside the read value (WhatsApp, copy). */
   actions?: ReactNode
@@ -169,7 +175,14 @@ export function InlineField({
       return
     }
     setProblem(null)
-    save.mutate(draft)
+    if (!confirm) {
+      save.mutate(draft)
+      return
+    }
+    const next = draft
+    void Promise.resolve(confirm(next)).then((confirmed) => {
+      if (confirmed) save.mutate(next)
+    })
   }
 
   // Escape anywhere in the form (the field, Save, Cancel, Remove) leaves the

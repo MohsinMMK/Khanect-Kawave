@@ -998,7 +998,7 @@ describe("PurchasesWorkspace", () => {
     await user.type(qty, "3")
     expect(qty).toHaveAttribute("aria-invalid", "true")
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Enter a quantity up to 2."
+      "Enter a valid quantity up to 2."
     )
     expect(posts).toHaveLength(0)
     await user.clear(qty)

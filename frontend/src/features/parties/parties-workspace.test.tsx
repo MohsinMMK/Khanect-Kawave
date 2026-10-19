@@ -561,6 +561,144 @@ describe("Customers and Suppliers registers", () => {
     expect(seen.every((request) => request.method === "GET")).toBe(true)
   })
 
+  it("asks before removing a role, sends the loaded version back and reloads after someone else's change", async () => {
+    const version = "2026-10-20T10:00:00.123456+00:00"
+    let live = { ...parties[0], updated_at: version }
+    const writes: { method: string; url: string; body: unknown }[] = []
+    let conflict = true
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (init?.method === "PATCH") {
+          const body = JSON.parse(
+            typeof init.body === "string" ? init.body : "{}"
+          ) as Record<string, unknown>
+          writes.push({ method: init.method, url: input, body })
+          if (conflict) {
+            conflict = false
+            live = { ...live, updated_at: "2026-10-20T10:05:00.654321+00:00" }
+            return json(
+              {
+                error: {
+                  code: "version_conflict",
+                  message: "This record changed. Reload it and try again.",
+                },
+              },
+              409
+            )
+          }
+          live = {
+            ...live,
+            is_supplier: false,
+            updated_at: "2026-10-20T10:06:00.000001+00:00",
+          }
+          return json(live)
+        }
+        if (input.includes("/activity"))
+          return json({ rows: [], has_more: false })
+        if (input.endsWith("/api/parties"))
+          return json([live, ...parties.slice(1)])
+        if (input.endsWith("/api/parties/gulf")) return json(live)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPartiesList("customers", "?customer=gulf")
+    const sheet = await screen.findByRole("dialog", {
+      name: "Gulf Devices W.L.L.",
+    })
+
+    const chooseCustomerOnly = async () => {
+      await user.click(
+        within(sheet).getByRole("button", { name: /^Edit also/ })
+      )
+      await user.selectOptions(
+        within(sheet).getByRole("combobox", { name: "Also" }),
+        "only"
+      )
+      await user.click(within(sheet).getByRole("button", { name: "Save also" }))
+    }
+
+    // Keeping the role sends nothing and leaves the choice open.
+    await chooseCustomerOnly()
+    const question = await screen.findByRole("alertdialog", {
+      name: "Stop treating Gulf Devices W.L.L. as a supplier?",
+    })
+    expect(
+      within(question).getByText(/drop out of the Suppliers list/)
+    ).toBeInTheDocument()
+    await user.click(
+      within(question).getByRole("button", { name: "Keep as supplier" })
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    )
+    expect(writes).toEqual([])
+
+    // Someone else saved first: the record reloads with a plain message.
+    await user.click(within(sheet).getByRole("button", { name: "Save also" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Make customer only" })
+    )
+    expect(
+      await within(sheet).findByText(
+        "Someone else changed this customer. Check and try again."
+      )
+    ).toBeInTheDocument()
+    expect(writes[0]?.body).toEqual({
+      display_name: "Gulf Devices W.L.L.",
+      is_customer: true,
+      is_supplier: false,
+      expected_updated_at: version,
+    })
+
+    // Trying again carries the reloaded version, unchanged.
+    await user.click(within(sheet).getByRole("button", { name: "Save also" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Make customer only" })
+    )
+    await waitFor(() => expect(writes).toHaveLength(2))
+    expect(writes[1]?.body).toMatchObject({
+      is_supplier: false,
+      expected_updated_at: "2026-10-20T10:05:00.654321+00:00",
+    })
+    expect(await within(sheet).findByText("Customer only")).toBeInTheDocument()
+  })
+
+  it("shows a supplier-only party's real role when opened as a customer", async () => {
+    stubParties()
+    renderPartiesList("customers", "?customer=al-noor")
+    const sheet = await screen.findByRole("dialog", {
+      name: "Al Noor Mobile Trading",
+    })
+    expect(within(sheet).getByText("Supplier only")).toBeInTheDocument()
+    expect(within(sheet).queryByText("Customer only")).not.toBeInTheDocument()
+  })
+
+  it("keeps a cashier from removing a role the server would refuse", async () => {
+    authState.role = "cashier"
+    stubParties()
+    const customers = renderPartiesList("customers", "?customer=gulf")
+    const customer = await screen.findByRole("dialog", {
+      name: "Gulf Devices W.L.L.",
+    })
+    // No supplier terms are set, so a cashier may change the supplier role.
+    expect(
+      within(customer).getByRole("button", { name: /^Edit also/ })
+    ).toBeInTheDocument()
+    customers.unmount()
+
+    // A customer role may carry a credit limit a cashier cannot see.
+    renderPartiesList("suppliers", "?supplier=gulf")
+    const supplier = await screen.findByRole("dialog", {
+      name: "Gulf Devices W.L.L.",
+    })
+    expect(within(supplier).getByText("Also a customer")).toBeInTheDocument()
+    expect(
+      within(supplier).queryByRole("button", { name: /^Edit also/ })
+    ).not.toBeInTheDocument()
+  })
+
   it("keeps account documents from cashiers without asking for the statement", async () => {
     authState.role = "cashier"
     const seen: { url: string; method: string }[] = []

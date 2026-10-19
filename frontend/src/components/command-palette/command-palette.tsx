@@ -313,9 +313,16 @@ export function CommandPalette({
       }
       handleShortcutKey(event)
     }
-    // Presses the mount held while this code loaded replay once, in order.
-    for (const press of takeHeldShortcutKeys()) {
-      handleShortcutKey({ ...press, preventDefault: () => undefined })
+    // Presses the mount held while this code loaded replay once, in order,
+    // unless the user has since moved into a field or a dialog: a late
+    // replay must never pull focus away mid-typing.
+    const heldPresses = takeHeldShortcutKeys()
+    if (inEditableField(document.activeElement) || overlayOpen()) {
+      if (heldPresses.length > 0) endKeySequence()
+    } else {
+      for (const press of heldPresses) {
+        handleShortcutKey({ ...press, preventDefault: () => undefined })
+      }
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)

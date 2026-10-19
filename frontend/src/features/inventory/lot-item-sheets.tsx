@@ -585,6 +585,7 @@ export function LotAssignSheet({
               id={ids.reason}
               value={draft.reason}
               autoComplete="off"
+              maxLength={500}
               placeholder="Counted supplier cartons"
               onChange={(event) => set("reason")(event.target.value)}
               {...errorProps("reason")}
