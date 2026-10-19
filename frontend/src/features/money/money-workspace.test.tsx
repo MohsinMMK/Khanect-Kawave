@@ -584,7 +584,11 @@ describe("MoneyWorkspace", () => {
         )
       )
     })
-    const onSaved = vi.fn()
+    // Opening the saved expense must not be held by the leave guard.
+    const heldWhenSaved: boolean[] = []
+    const onSaved = vi.fn(() => {
+      heldWhenSaved.push(hasRetainedPosting())
+    })
     const user = userEvent.setup()
     // The page keeps the sheet open, so the same task saves twice.
     renderMoney("expense", { open: true, onSaved })
@@ -612,6 +616,7 @@ describe("MoneyWorkspace", () => {
     await waitFor(() =>
       expect(onSaved).toHaveBeenCalledWith({ kind: "expense", id: "ex-3" })
     )
+    expect(heldWhenSaved).toEqual([false])
     expect(toasts.success).toHaveBeenCalledWith("Expense saved.")
     expect(bodies[1]).toBe(bodies[0])
     expect(bodies[2]).toBe(bodies[0])

@@ -904,6 +904,26 @@ describe("WarrantyWorkspace", () => {
     ).toBeInTheDocument()
   })
 
+  it("says when no active warranty matches the claim search and caps the note", async () => {
+    installFetch()
+    const user = userEvent.setup()
+    renderWarrantyWorkspace()
+
+    await screen.findByRole("button", { name: /111111111111111.*Open/ })
+    await user.click(screen.getByRole("button", { name: "Record claim note" }))
+    await user.type(
+      await screen.findByLabelText("Search active warranties"),
+      "NO-SUCH-DEVICE"
+    )
+    expect(
+      await screen.findByText("No active warranties match this search.")
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Claim note")).toHaveAttribute(
+      "maxlength",
+      "4000"
+    )
+  })
+
   it("finds old device warranties and picker choices by server search, without paging or costs", async () => {
     const { created, requested, snapshotPageCalls } = installFetch({
       bulkActives: 205,

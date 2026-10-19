@@ -740,12 +740,21 @@ export function MoneyWorkspace({
     cardPending ||
     cardUncertain
 
+  // Expense and card payout saves are guarded by their command refs, which
+  // clear before the saved record opens. Their pending state would still read
+  // true from the last render and block that navigation.
+  const tillBusy =
+    lifecycleLocked ||
+    openMut.isPending ||
+    movePending ||
+    closePending ||
+    categoryPending
   useRetainedPostingGuard(
     () =>
       lifecycleGuarded() ||
       expenseCommand.current !== null ||
       cardCommand.current !== null ||
-      workspaceBusy
+      tillBusy
   )
 
   const close = () => {

@@ -324,6 +324,12 @@ function useClaimAdd({
               title="Could not load active warranties"
               onRetry={() => void activePages.refetch()}
             />
+          ) : warrantyOptions.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              {settledSheetSearch
+                ? "No active warranties match this search."
+                : "No active warranties yet."}
+            </p>
           ) : null}
           <LoadMoreRecords
             hasMore={Boolean(activePages.hasNextPage)}
@@ -346,6 +352,7 @@ function useClaimAdd({
             id="cl-notes"
             value={notes}
             disabled={pending}
+            maxLength={4000}
             onChange={(event) => setNotes(event.target.value)}
             placeholder="Describe the customer-reported issue or conversation."
             aria-invalid={notesProblem ? true : undefined}
