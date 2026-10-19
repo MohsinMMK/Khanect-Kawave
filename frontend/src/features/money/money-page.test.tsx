@@ -249,7 +249,9 @@ describe("MoneyPage", () => {
 
     await waitFor(() => expect(currentSearch(router).payment).toBe("pay-1"))
     const sheet = await screen.findByRole("dialog")
-    expect(within(sheet).getByText("Payment RCT-0001")).toBeInTheDocument()
+    expect(
+      within(sheet).getByRole("heading", { name: "RCT-0001" })
+    ).toBeInTheDocument()
     expect(within(sheet).getByText("Maya Stores")).toBeInTheDocument()
     expect(
       within(sheet).getByRole("link", { name: "Open INV-0007" })

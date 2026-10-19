@@ -104,7 +104,7 @@ export function ExpenseSheet({
   if (current && current !== shown) setShown(current)
   const view = current ?? shown
   const page = presentation === "page"
-  const title = view ? `Expense ${view.doc_number}` : "Expense"
+  const title = view ? view.doc_number : "Expense"
   const chips = (rows: boolean) =>
     view ? (
       <RecordActionChips
@@ -211,6 +211,7 @@ export function ExpenseSheet({
       }}
       title={title}
       headerLayout="record"
+      descriptionFit="yield"
       titleLeading={
         <IconTile size="drawer">
           <HugeiconsIcon

@@ -230,6 +230,7 @@ export function LotSheet({
       }}
       title={view?.supplier_lot_code ?? "Batch"}
       headerLayout="record"
+      descriptionFit="yield"
       titleLeading={
         <IconTile size="drawer">
           <HugeiconsIcon

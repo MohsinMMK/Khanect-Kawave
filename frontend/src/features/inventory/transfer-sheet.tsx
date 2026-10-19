@@ -183,6 +183,7 @@ export function TransferSheet({
       }}
       title={title}
       headerLayout="record"
+      descriptionFit="yield"
       titleLeading={
         <IconTile size="drawer">
           <HugeiconsIcon

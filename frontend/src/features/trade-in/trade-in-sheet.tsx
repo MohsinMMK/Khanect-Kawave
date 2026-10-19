@@ -187,7 +187,7 @@ export function TradeInSheet({
       </RecordAddSheet>
     )
   const page = presentation === "page"
-  const title = view ? `Trade-in ${view.doc_number}` : "Trade-in"
+  const title = view ? view.doc_number : "Trade-in"
   const chips = (rows: boolean) =>
     view ? (
       <RecordActionChips
@@ -364,6 +364,7 @@ export function TradeInSheet({
       }}
       title={title}
       headerLayout="record"
+      descriptionFit="yield"
       titleLeading={
         <IconTile size="drawer">
           <HugeiconsIcon

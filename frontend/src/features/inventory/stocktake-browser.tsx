@@ -453,6 +453,7 @@ export function StocktakeSheet({
       }}
       title={title}
       headerLayout="record"
+      descriptionFit="yield"
       titleLeading={
         <IconTile size="drawer">
           <HugeiconsIcon

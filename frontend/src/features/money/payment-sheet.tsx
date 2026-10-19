@@ -150,7 +150,7 @@ export function PaymentSheet({
   const customer = view ? isCustomerPayment(view.doc_type) : true
   const partyWord = customer ? "customer" : "supplier"
   const page = presentation === "page"
-  const title = view ? `Payment ${view.doc_number}` : "Payment"
+  const title = view ? view.doc_number : "Payment"
   const icon = view?.direction === "out" ? MoneySend01Icon : MoneyReceive01Icon
   const chips = (rows: boolean) =>
     view ? (
@@ -281,6 +281,7 @@ export function PaymentSheet({
       }}
       title={title}
       headerLayout="record"
+      descriptionFit="yield"
       titleLeading={
         <IconTile size="drawer">
           <HugeiconsIcon icon={icon} aria-hidden="true" className="size-5" />

@@ -362,7 +362,9 @@ describe("TradeInsPage", () => {
       )
     )
     const sheet = await screen.findByRole("dialog")
-    expect(within(sheet).getByText("Trade-in TI-0001")).toBeInTheDocument()
+    expect(
+      within(sheet).getByRole("heading", { name: "TI-0001" })
+    ).toBeInTheDocument()
     expect(
       within(sheet).getAllByRole("link", { name: "Open purchase PUR-0003" })[0]
     ).toHaveAttribute("href", "/documents/pur-3")
@@ -637,7 +639,7 @@ describe("New trade-in sheet", () => {
     })
     expect(toasts.success).toHaveBeenCalledWith("Trade-in saved.")
     const profile = await screen.findByRole("dialog", {
-      name: "Trade-in TI-0001",
+      name: "TI-0001",
     })
     expect(
       within(profile).getAllByRole("link", { name: "Open sale INV-0009" })[0]
