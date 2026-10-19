@@ -12,7 +12,7 @@ use sqlx::{PgPool, Row};
 use crate::error::AppError;
 
 use super::adjustments::TRANSIT_LOCATION_ID;
-use super::money_registers::{RegisterSort, check_paging, search_tokens};
+use super::money_registers::{RegisterSort, check_paging, check_search, search_tokens};
 
 pub const LOT_SORT_KEYS: [&str; 5] = ["expiry", "item", "batch", "quantity", "created"];
 
@@ -121,6 +121,7 @@ pub async fn list_lot_register_page(
     filter: &LotRegisterFilter<'_>,
 ) -> Result<LotRegisterPage, AppError> {
     check_paging(filter.offset, filter.limit)?;
+    check_search(filter.search)?;
     let tokens = search_tokens(filter.search);
     // One snapshot for the page and its locations, so a row's quantity
     // always matches the sum of its locations.

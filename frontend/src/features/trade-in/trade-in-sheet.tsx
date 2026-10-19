@@ -18,7 +18,7 @@ import {
 import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
-import { QueryGate } from "@/components/query-state"
+import { ErrorAlert, QueryGate } from "@/components/query-state"
 import {
   NotAdded,
   RecordRow,
@@ -55,6 +55,7 @@ import {
   type TradeInDocumentLink,
   type TradeInRegisterRow,
 } from "@/lib/api-registers"
+import { isNotFound } from "@/lib/http"
 import { formatPostedOn } from "@/lib/posted-on"
 import { businessQueryKey } from "@/lib/session-runtime"
 import type { TradeInView } from "@/lib/types"
@@ -298,11 +299,20 @@ export function TradeInSheet({
       </SheetMoreMenu>
     </>
   ) : null
-  const loading = (
+  // A trade-in the shop does not have cannot appear by trying again.
+  const loading = isNotFound(detail.error) ? (
+    <ErrorAlert
+      error={detail.error}
+      title="Trade-in not found"
+      recovery="This trade-in could not be found. Search for it in Trade-ins."
+    />
+  ) : (
     <QueryGate
       isPending={detail.isPending}
       error={detail.error}
       onRetry={() => void detail.refetch()}
+      isRetrying={detail.isFetching}
+      errorTitle="Could not load trade-in"
       recovery="This trade-in could not be loaded. Check the connection and try again."
     >
       {null}

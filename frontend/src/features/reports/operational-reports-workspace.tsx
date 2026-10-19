@@ -304,7 +304,12 @@ export function OperationalReportsWorkspace({
   const data = report.data
   // The rows on screen are the whole result only on a single page; a
   // paged result shows its page count instead of a misleading sum.
-  const whole = Boolean(data && !data.next_cursor && cursorHistory.length === 0)
+  const whole = Boolean(
+    data &&
+    !data.next_cursor &&
+    cursorHistory.length === 0 &&
+    !report.isPlaceholderData
+  )
   const totalField = view.total
   const footer = data?.rows.length ? (
     whole ? (

@@ -214,6 +214,11 @@ function BoardColumn({
           label="Load more"
           pendingLabel="Loading…"
         />
+        {pages.isFetchNextPageError ? (
+          <p role="alert" className="text-sm text-destructive">
+            More could not be loaded. Use Load more to retry.
+          </p>
+        ) : null}
       </QueryGate>
     </RecordPanel>
   )
@@ -263,6 +268,11 @@ export function QuoteCardsView({
         label="Load more quotes"
         pendingLabel="Loading quotes…"
       />
+      {pages.isFetchNextPageError ? (
+        <p role="alert" className="text-sm text-destructive">
+          More quotes could not be loaded. Use Load more quotes to retry.
+        </p>
+      ) : null}
     </QueryGate>
   )
 }

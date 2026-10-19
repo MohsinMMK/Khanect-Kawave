@@ -77,6 +77,7 @@ import {
   quantityPositive,
 } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
+import { uniquePageRows } from "@/lib/register-state"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import type {
@@ -231,17 +232,8 @@ export function PurchaseOrdersWorkspace({
         : undefined,
     enabled: canWrite,
   })
-  // An order that moved between page loads can come back on a later page;
-  // it is listed once.
   const orderRows = useMemo(
-    () => [
-      ...new Map(
-        (orders.data?.pages.flatMap((page) => page.rows) ?? []).map((order) => [
-          order.id,
-          order,
-        ])
-      ).values(),
-    ],
+    () => uniquePageRows(orders.data?.pages),
     [orders.data]
   )
   const parties = useQuery({

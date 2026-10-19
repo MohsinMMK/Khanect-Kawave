@@ -39,6 +39,7 @@ import { isDefiniteRejection } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { locationLabel } from "@/lib/location-label"
 import { isQuantityString } from "@/lib/money"
+import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys } from "@/lib/query-keys"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { UnbatchedStock } from "./lot-unbatched-stock"
@@ -622,7 +623,17 @@ export function LotAssignSheet({
         {choicesError ? (
           <FieldError>{errorMessage(choicesError)}</FieldError>
         ) : null}
-        {assign.isError ? (
+        {assign.isError && uncertain ? (
+          // An earlier attempt may have assigned the stock: never say it
+          // did not.
+          <Alert variant="warning">
+            <AlertTitle>We couldn't confirm the stock was assigned</AlertTitle>
+            <AlertDescription>
+              {errorMessage(assign.error, "Could not assign the batch.")}{" "}
+              {UNCERTAIN_OUTCOME_MESSAGE}
+            </AlertDescription>
+          </Alert>
+        ) : assign.isError ? (
           <Alert variant="destructive">
             <AlertTitle>Not saved</AlertTitle>
             <AlertDescription>

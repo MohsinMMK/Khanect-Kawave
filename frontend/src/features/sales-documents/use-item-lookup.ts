@@ -181,7 +181,7 @@ export function itemSuggestions(
 }
 
 /** Available devices per unit-picker page (the device API maximum). */
-export const UNIT_PICKER_PAGE_SIZE = 100
+const UNIT_PICKER_PAGE_SIZE = 100
 
 /**
  * One page of available devices of a serialized model, filtered by the

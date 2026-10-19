@@ -1,8 +1,8 @@
 import type { BusinessConfigurationSettings } from "@/lib/business-configuration"
 import { SHOP_NAME_LIMIT_MESSAGE } from "@/features/settings/settings-model"
 
-export const DEFAULT_SHOP_NAME = "Khanect shop"
-export const SHOP_NAME_MAX_BYTES = 120
+const DEFAULT_SHOP_NAME = "Khanect shop"
+const SHOP_NAME_MAX_BYTES = 120
 
 export const ONBOARDING_STEPS = 5
 export const SHOP_STEP = 0

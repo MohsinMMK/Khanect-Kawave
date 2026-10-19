@@ -98,7 +98,11 @@ function RegistrationForm({
   const [error, setError] = useState<unknown>(null)
   const [accepted, setAccepted] = useState(false)
   const [resent, setResent] = useState(false)
-  const [pending, setPending] = useState(false)
+  // Which action is running, so only its own button says it is working.
+  const [running, setRunning] = useState<"email" | "google" | "resend" | null>(
+    null
+  )
+  const pending = running !== null
   const [googleError, setGoogleError] = useState<{
     title: string
     message: string
@@ -110,12 +114,12 @@ function RegistrationForm({
     if (lock.current) return
     setGoogleError(null)
     lock.current = true
-    setPending(true)
+    setRunning("google")
     try {
       await continueWithGoogle("sign_up")
     } catch (failure) {
       lock.current = false
-      setPending(false)
+      setRunning(null)
       setGoogleError(googleStartError(failure))
     }
   }
@@ -138,7 +142,7 @@ function RegistrationForm({
       return
     }
     lock.current = true
-    setPending(true)
+    setRunning("email")
     setError(null)
     try {
       const response = await signupAccount({
@@ -157,7 +161,7 @@ function RegistrationForm({
         setErrors({ ...failure.fieldErrors })
     } finally {
       lock.current = false
-      setPending(false)
+      setRunning(null)
     }
   }
   if (accepted)
@@ -183,7 +187,7 @@ function RegistrationForm({
           onClick={async () => {
             if (lock.current) return
             lock.current = true
-            setPending(true)
+            setRunning("resend")
             setError(null)
             try {
               const response = await resendSetup(draft.email.trim())
@@ -194,11 +198,11 @@ function RegistrationForm({
               setError(failure)
             } finally {
               lock.current = false
-              setPending(false)
+              setRunning(null)
             }
           }}
         >
-          {pending ? "Sending…" : "Send the link again"}
+          {running === "resend" ? "Sending…" : "Send the link again"}
         </Button>
       </div>
     )
@@ -208,7 +212,7 @@ function RegistrationForm({
       disabled={pending}
       onClick={() => void signUpWithGoogle()}
     >
-      {pending && !email ? "Opening Google…" : "Continue with Google"}
+      {running === "google" ? "Opening Google…" : "Continue with Google"}
     </GoogleButton>
   ) : null
   if (!email)
@@ -307,7 +311,7 @@ function RegistrationForm({
           ) : null}
         </Field>
         <Button type="submit" size="lg" disabled={pending}>
-          {pending ? "Creating account…" : "Create account"}
+          {running === "email" ? "Creating account…" : "Create account"}
         </Button>
         {googleButton ? (
           <>

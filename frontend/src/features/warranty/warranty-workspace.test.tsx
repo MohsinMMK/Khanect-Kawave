@@ -871,6 +871,24 @@ describe("WarrantyWorkspace", () => {
     }
   })
 
+  it("says a linked claim note the shop does not have was not found, with nothing to try again", async () => {
+    installFetch()
+    renderWarrantyWorkspace("/warranties?claim=c-missing")
+
+    const sheet = await screen.findByRole("dialog")
+    expect(
+      await within(sheet).findByText("Claim note not found")
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).getByText(
+        "This claim note could not be found. Search for it in Claim notes."
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).queryByRole("button", { name: "Try again" })
+    ).not.toBeInTheDocument()
+  })
+
   it("lets a failed warranty link be tried again", async () => {
     installFetch({ failWarrantyLookups: 1 })
     const user = userEvent.setup()

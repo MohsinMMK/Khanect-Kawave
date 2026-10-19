@@ -27,12 +27,20 @@ type DeviceStatus = (typeof DEVICE_STATUSES)[number]
 
 export type DeviceRegisterView = "all" | DeviceStatus
 
+/** What the search box matches: a full IMEI (the default) or serial number. */
+export type DeviceIdentifierKind = "imei" | "serial"
+
 /**
  * `/devices` search params. Defaults stay out of the URL: no `status` is
- * every device; `device` opens that device's sheet over the register.
+ * every device; `q` is the full IMEI, or serial number with `by=serial`;
+ * `item` keeps the devices of one catalog item; `device` opens that
+ * device's sheet over the register.
  */
 export type DevicesSearch = {
   status?: DeviceStatus
+  q?: string
+  by?: "serial"
+  item?: string
   device?: string
 }
 
@@ -41,6 +49,9 @@ export function validateDevicesSearch(
 ): DevicesSearch {
   return {
     status: optionalSearchChoice(search.status, DEVICE_STATUSES),
+    q: optionalSearchText(search.q),
+    by: optionalSearchChoice(search.by, ["serial"] as const),
+    item: optionalSearchText(search.item),
     device: optionalSearchText(search.device),
   }
 }

@@ -398,6 +398,10 @@ export function DeviceHeaderActions({
   useRecordRecent(navEntry)
   const navMemory = useNavMemory()
   const pinned = navMemory.isPinned(navEntry.href)
+  const canCorrect = device.identifiers.length > 0
+  // Only a device in stock or awaiting inspection can be written off.
+  const canWriteOff =
+    device.status === "available" || device.status === "return_hold"
 
   return (
     <>
@@ -429,18 +433,20 @@ export function DeviceHeaderActions({
             {pinned ? "Unpin from sidebar" : "Pin to sidebar"}
           </DropdownMenuItem>
         </DropdownMenuGroup>
-        {canBooks ? (
+        {canBooks && (canCorrect || canWriteOff) ? (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              {device.identifiers.length > 0 ? (
+              {canCorrect ? (
                 <DropdownMenuItem onClick={onCorrect}>
                   Correct IMEI or serial number
                 </DropdownMenuItem>
               ) : null}
-              <DropdownMenuItem variant="destructive" onClick={onWriteOff}>
-                Write off
-              </DropdownMenuItem>
+              {canWriteOff ? (
+                <DropdownMenuItem variant="destructive" onClick={onWriteOff}>
+                  Write off
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuGroup>
           </>
         ) : null}

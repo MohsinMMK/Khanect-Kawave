@@ -69,6 +69,7 @@ import {
 } from "@/lib/party-profile"
 import { can } from "@/lib/permissions"
 import { formatPhone } from "@/lib/phone-number"
+import { isNotFound } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import type {
@@ -106,6 +107,7 @@ import {
 } from "./party-sheet-fields"
 import {
   ENTITY_OPTIONS,
+  entityTypeValue,
   parseTermsDays,
   profileProblem,
   termsLabel,
@@ -301,7 +303,14 @@ export function CustomerSideSheet({
       }
       footer={null}
     >
-      {viewId ? (
+      {viewId && !shown && isNotFound(party.error) ? (
+        // A customer the shop does not have cannot appear by trying again.
+        <ErrorAlert
+          error={party.error}
+          title="Customer not found"
+          recovery="This customer could not be found. Search for it in Customers."
+        />
+      ) : viewId ? (
         <QueryGate
           isPending={!shown && party.isPending}
           error={shown ? null : party.error}
@@ -671,10 +680,10 @@ export function CustomerDetails({
     <InlineField
       icon={company ? Building03Icon : UserIcon}
       label="Type"
-      // Not yet classified reads as a person, as in the register.
-      value={company ? "company" : "person"}
+      // Not yet classified stays blank, so choosing Person saves it too.
+      value={entityTypeValue(entityType)}
       display={company ? "Company" : "Person"}
-      addLabel="Choose person or company"
+      addLabel="Not classified"
       canEdit={canEdit}
       editor={{ kind: "select", options: ENTITY_OPTIONS }}
       onSave={(value) =>

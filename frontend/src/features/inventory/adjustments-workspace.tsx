@@ -718,13 +718,20 @@ export function AdjustmentsWorkspace({
       >
         <div className="contents" onKeyDown={keepEnterFromPosting}>
           <RecordSections>
-            {formError ? (
+            {formError && uncertain ? (
+              // An earlier attempt may have saved: never say it did not.
+              <Alert variant="warning">
+                <AlertTitle>
+                  We couldn't confirm the stock correction was saved
+                </AlertTitle>
+                <AlertDescription>
+                  {formError} {UNCERTAIN_OUTCOME_MESSAGE}
+                </AlertDescription>
+              </Alert>
+            ) : formError ? (
               <Alert variant="destructive">
                 <AlertTitle>Not saved</AlertTitle>
-                <AlertDescription>
-                  {formError}
-                  {uncertain && ` ${UNCERTAIN_OUTCOME_MESSAGE}`}
-                </AlertDescription>
+                <AlertDescription>{formError}</AlertDescription>
               </Alert>
             ) : submitted && draftError ? (
               <Alert variant="destructive">

@@ -105,4 +105,52 @@ describe("BrandPicker", () => {
       screen.queryByRole("button", { name: "New brand" })
     ).not.toBeInTheDocument()
   })
+
+  it("creates the brand on Enter without submitting the surrounding form", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? new Response(
+              JSON.stringify({
+                id: "nokia",
+                name: "Nokia",
+                has_logo: false,
+                is_active: true,
+              })
+            )
+          : new Response(JSON.stringify([]))
+      )
+    )
+    const onChange = vi.fn()
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) =>
+      event.preventDefault()
+    )
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <form onSubmit={onSubmit}>
+          <BrandPicker
+            id="brand-picker"
+            brandId={null}
+            brandName=""
+            canWrite
+            onChange={onChange}
+          />
+          <button type="submit">Save</button>
+        </form>
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: "New brand" }))
+    await user.type(
+      screen.getByRole("textbox", { name: "New brand name" }),
+      "Nokia{Enter}"
+    )
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith("nokia", "Nokia"))
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
 })

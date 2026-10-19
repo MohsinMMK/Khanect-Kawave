@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { ShoppingBag01Icon } from "@hugeicons/core-free-icons"
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 
@@ -14,6 +14,7 @@ import { fetchDocumentPage, fetchParties } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
+import { uniquePageRows } from "@/lib/register-state"
 import { isBooksRole } from "@/lib/roles"
 import { PurchaseBillRegister } from "./purchase-bill-browser"
 import { purchaseView, type PurchasesSearch } from "./purchase-bill-search"
@@ -92,8 +93,10 @@ export function PurchasesWorkspace({
         : undefined,
     enabled: canWrite,
   })
-  const readerDocuments =
-    documentPages.data?.pages.flatMap((page) => page.rows) ?? []
+  const readerDocuments = useMemo(
+    () => uniquePageRows(documentPages.data?.pages),
+    [documentPages.data]
+  )
   const [returnOriginId, setReturnOriginId] = useState("")
   const [openedForms, setOpenedForms] = useState({
     newPurchase: false,

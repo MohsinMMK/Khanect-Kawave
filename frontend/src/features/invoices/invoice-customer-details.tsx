@@ -61,7 +61,7 @@ export function InvoiceCustomerDetails({
 }
 
 /** Label and value rows of a customer's contact facts. */
-export function CustomerContactList({
+function CustomerContactList({
   facts,
 }: {
   facts: readonly CustomerContactFact[]

@@ -3,6 +3,7 @@ import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query"
 
 import { fetchDocumentPage } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
+import { uniquePageRows } from "@/lib/register-state"
 import type { DocumentPage, RegisterSort } from "@/lib/types"
 import type { InvoicePaymentFilter } from "./invoice-search"
 
@@ -53,10 +54,7 @@ export function useRegisterPages(query: RegisterQuery) {
         signal
       ),
   })
-  const rows = useMemo(
-    () => pages.data?.pages.flatMap((page) => page.rows) ?? [],
-    [pages.data]
-  )
+  const rows = useMemo(() => uniquePageRows(pages.data?.pages), [pages.data])
   // Load more belongs to the query on screen, not the one being replaced.
   return {
     pages,

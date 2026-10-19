@@ -44,8 +44,8 @@ export const ORDER_VIEWS: readonly RegisterViewDefinition<OrderRegisterView>[] =
     },
     {
       value: "confirmed",
-      label: "Open",
-      description: "Confirmed and waiting for stock",
+      label: "Confirmed",
+      description: "Confirmed with the supplier, received or not",
       icon: Clock01Icon,
     },
     {

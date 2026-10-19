@@ -18,6 +18,21 @@ import {
  */
 
 /**
+ * Rows in order, each record once: with offset paging a row that moved
+ * between page loads can come back on a later page.
+ */
+export function uniqueRows<R extends { id: string }>(rows: readonly R[]): R[] {
+  return [...new Map(rows.map((row) => [row.id, row])).values()]
+}
+
+/** Offset pages' rows in order, each record once (see `uniqueRows`). */
+export function uniquePageRows<R extends { id: string }>(
+  pages: readonly { rows: readonly R[] }[] | undefined
+): R[] {
+  return uniqueRows((pages ?? []).flatMap((page) => page.rows))
+}
+
+/**
  * The viewer's shown List columns (stored order minus stored hidden ones)
  * and the column header menu: sort, move, and hide with a Show again undo.
  */

@@ -324,9 +324,6 @@ body {
 }
 
 @media print {
-  body:has(.purchase-browser) [data-slot="page-header"] {
-    display: none !important;
-  }
   .purchase-print-receipt {
     color: black;
     background: white;

@@ -24,6 +24,7 @@ import {
 import { RecordPanel } from "@/components/ui/record-panel"
 import { IconTile } from "@/components/icon-tile"
 import { useFitRows } from "@/hooks/use-fit-rows"
+import { useT } from "@/lib/i18n/i18n"
 import { useRegisterTabs } from "@/lib/register-preferences"
 import type { SheetLayout } from "@/components/record-sheet-model"
 
@@ -138,20 +139,21 @@ export function SheetLayoutMenuItems({
   layout: SheetLayout
   onLayoutChange: (layout: SheetLayout) => void
 }) {
+  const t = useT()
   return (
     <DropdownMenuGroup>
-      <DropdownMenuLabel>Layout</DropdownMenuLabel>
+      <DropdownMenuLabel>{t("record.layout")}</DropdownMenuLabel>
       <DropdownMenuRadioGroup
         value={layout}
         onValueChange={(value) => onLayoutChange(value as SheetLayout)}
       >
         <DropdownMenuRadioItem value="drawer">
           <HugeiconsIcon icon={LayoutRightIcon} aria-hidden="true" />
-          Drawer
+          {t("record.layout.drawer")}
         </DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="page">
           <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
-          Full page
+          {t("record.layout.page")}
         </DropdownMenuRadioItem>
       </DropdownMenuRadioGroup>
     </DropdownMenuGroup>
@@ -166,6 +168,7 @@ export function SheetLayoutMenu({
   layout: SheetLayout
   onLayoutChange: (layout: SheetLayout) => void
 }) {
+  const t = useT()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -174,7 +177,7 @@ export function SheetLayoutMenu({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Layout"
+            aria-label={t("record.layout")}
           />
         }
       >

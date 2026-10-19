@@ -3,6 +3,7 @@ import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query"
 
 import { fetchCustomerRegister } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
+import { uniquePageRows } from "@/lib/register-state"
 import type {
   CustomerBalance,
   CustomerRegisterPage,
@@ -59,14 +60,13 @@ export function useCustomerRegisterPages(query: CustomerRegisterQuery) {
         signal
       ),
   })
-  const rows = useMemo(
-    () => pages.data?.pages.flatMap((page) => page.rows) ?? [],
-    [pages.data]
-  )
+  const rows = useMemo(() => uniquePageRows(pages.data?.pages), [pages.data])
   // Load more belongs to the query on screen, not the one being replaced.
   return {
     pages,
     rows,
+    /** Every customer matching the query, across pages. */
+    total: pages.data?.pages[0]?.total,
     hasMore: Boolean(pages.hasNextPage) && !pages.isPlaceholderData,
   }
 }

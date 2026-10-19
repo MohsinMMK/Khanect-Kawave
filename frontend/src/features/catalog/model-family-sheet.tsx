@@ -111,7 +111,12 @@ function repeated(values: string[]) {
   return twice
 }
 
-type OptionProblems = { name?: string; sku?: string; price?: string }
+type OptionProblems = {
+  name?: string
+  sku?: string
+  barcode?: string
+  price?: string
+}
 
 /**
  * Add model and items as one record sheet, like Add item: the brand and
@@ -217,8 +222,8 @@ export function ModelFamilySheet({
     if (!row.sku) problems.sku = "Enter an item code."
     else if (repeatedSkus.has(row.sku.toLocaleLowerCase()))
       problems.sku = "Each item needs its own code."
-    else if (row.barcode && repeatedBarcodes.has(row.barcode))
-      problems.sku = "Each item needs its own barcode."
+    if (row.barcode && repeatedBarcodes.has(row.barcode))
+      problems.barcode = "Each item needs its own barcode."
     if (
       row.base_selling_price &&
       !/^\d+(?:\.\d{1,2})?$/.test(row.base_selling_price)
@@ -329,8 +334,17 @@ export function ModelFamilySheet({
       dirty={Boolean(
         brandId ||
         model ||
+        categoryId ||
+        tracking !== "imei" ||
+        options.length > 1 ||
         options.some(
-          (option) => option.sku || option.configuration || option.color
+          (option) =>
+            option.edition.trim() ||
+            option.configuration.trim() ||
+            option.color.trim() ||
+            option.sku.trim() ||
+            option.barcode.trim() ||
+            option.price.trim()
         )
       )}
       pending={pending !== null}
@@ -355,11 +369,9 @@ export function ModelFamilySheet({
         <RecordFieldSection title="Model">
           <BrandPicker
             id="family-brand"
-            layout="row"
             brandId={brandId}
             brandName={brandName}
             canWrite={canWrite}
-            requiredBrand
             error={shown(brandProblem) ?? undefined}
             onChange={(id, name) => {
               setBrandId(id)
@@ -724,15 +736,24 @@ function OptionLine({
             <FieldError id={`${id}-sku-error`}>{problems.sku}</FieldError>
           ) : null}
         </Field>
-        <Field>
+        <Field data-invalid={problems.barcode ? true : undefined}>
           <FieldLabel htmlFor={`${id}-barcode`}>Barcode</FieldLabel>
           <Input
             id={`${id}-barcode`}
             value={option.barcode}
             placeholder="Scan or type"
             disabled={disabled}
+            aria-invalid={problems.barcode ? true : undefined}
+            aria-describedby={
+              problems.barcode ? `${id}-barcode-error` : undefined
+            }
             onChange={(event) => onChange({ barcode: event.target.value })}
           />
+          {problems.barcode ? (
+            <FieldError id={`${id}-barcode-error`}>
+              {problems.barcode}
+            </FieldError>
+          ) : null}
         </Field>
         <Field data-invalid={problems.price ? true : undefined}>
           <FieldLabel htmlFor={`${id}-price`}>Price · QAR</FieldLabel>

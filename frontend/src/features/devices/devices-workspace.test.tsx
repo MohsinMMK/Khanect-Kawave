@@ -294,7 +294,7 @@ describe("DevicesWorkspace", () => {
     await waitFor(() =>
       expect(
         invalidate.mock.calls.map(([filters]) => filters?.queryKey)
-      ).toContainEqual(keys.devicePages("imei||"))
+      ).toContainEqual(keys.devicePages("imei|||"))
     )
   })
 
@@ -465,6 +465,11 @@ describe("DevicesWorkspace", () => {
       "999999999999999"
     )
     expect(await screen.findByText("No matching devices")).toBeInTheDocument()
+    // The search settles into the URL before it looks anything up.
+    expect(searches.at(-1)).toMatchObject({ q: "999999999999999" })
+    expect(fetchCalls.filter((url) => /[?&]imei=/.test(url))).toEqual([
+      expect.stringContaining("imei=999999999999999"),
+    ])
     await user.click(screen.getByRole("button", { name: "Clear search" }))
     expect(
       await screen.findByRole("button", { name: rowName })
@@ -487,6 +492,45 @@ describe("DevicesWorkspace", () => {
     expect(fetchCalls.some((url) => url.includes("imei=SERIAL-ONE"))).toBe(
       false
     )
+  })
+
+  it("keeps one item's devices from the item link", async () => {
+    const fetchCalls: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        fetchCalls.push(url)
+        const catalog = catalogResponse(url)
+        if (catalog) return catalog
+        if (url.includes("/api/devices/page")) return devicePage([device])
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const searches: DevicesSearch[] = []
+    const user = userEvent.setup()
+    renderPage(
+      <DevicesHarness
+        initial={{ item: "var-1" }}
+        onSearch={(search) => searches.push(search)}
+      />
+    )
+
+    expect(
+      await screen.findByRole("button", { name: rowName })
+    ).toBeInTheDocument()
+    expect(
+      fetchCalls.some(
+        (url) =>
+          url.includes("/api/devices/page") && url.includes("variant_id=var-1")
+      )
+    ).toBe(true)
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Clear item filter: Apple iPhone 15 128GB Black",
+      })
+    )
+    expect(searches.at(-1)?.item).toBeUndefined()
   })
 
   it("offers owners real device actions in the sheet", async () => {
@@ -542,6 +586,33 @@ describe("DevicesWorkspace", () => {
     expect(
       await screen.findByRole("dialog", { name: "Write off device" })
     ).toBeInTheDocument()
+  })
+
+  it("offers Write off only for a device in stock or awaiting inspection", async () => {
+    auth.role = "owner"
+    const sold = { ...device, status: "sold" }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        const catalog = catalogResponse(url)
+        if (catalog) return catalog
+        if (url.includes("/api/devices/dev-1")) return json(sold)
+        if (url.includes("/api/periods")) return json([])
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderPage(<DevicePage deviceId="dev-1" />)
+    await user.click(
+      await screen.findByRole("button", { name: "More device actions" })
+    )
+    expect(
+      await screen.findByRole("menuitem", {
+        name: "Correct IMEI or serial number",
+      })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Write off" })).toBeNull()
   })
 
   it("shows a device on its full page, with Back and Drawer returning to the register", async () => {

@@ -7,7 +7,7 @@
 
 export type PhoneCountry = { name: string; dial: string }
 
-export const DEFAULT_PHONE_DIAL = "974"
+const DEFAULT_PHONE_DIAL = "974"
 
 /** Qatar first, then the Gulf, then the countries most customers come from. */
 export const PHONE_COUNTRIES: readonly PhoneCountry[] = [

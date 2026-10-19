@@ -154,10 +154,11 @@ describe("findImeiMatch", () => {
       },
       complete: true,
     })
-    expect(api.fetchDevicePage).toHaveBeenNthCalledWith(2, {
-      cursor: "page-2",
-      limit: 100,
-    })
+    expect(api.fetchDevicePage).toHaveBeenNthCalledWith(
+      2,
+      { cursor: "page-2", limit: 100 },
+      undefined
+    )
   })
 
   it("stops after a few pages and says the search was not complete", async () => {

@@ -43,23 +43,13 @@ export function warrantyTab(search: WarrantySearch): WarrantyTab {
   return search.tab ?? "claims"
 }
 
-/**
- * The search text. A hand-typed `?q=` of digits (an IMEI) reaches the page as
- * a number, so it reads back as text.
- */
-function searchQuery(value: unknown): string | undefined {
-  return typeof value === "number" && Number.isFinite(value)
-    ? String(value)
-    : optionalSearchText(value)
-}
-
 export function validateWarrantySearch(
   search: Record<string, unknown>
 ): WarrantySearch {
   const tab = optionalSearchChoice(search.tab, WARRANTY_URL_TABS)
   return {
     tab,
-    q: searchQuery(search.q),
+    q: optionalSearchText(search.q),
     status: optionalSearchChoice(
       search.status,
       warrantyStatusOptions(tab ?? "claims").map((option) => option.value)

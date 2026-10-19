@@ -39,6 +39,7 @@ import {
   useStoredHiddenColumns,
 } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
+import { useUrlSearchText } from "@/lib/use-url-search-text"
 import {
   deviceIdentityLabel,
   formatIdentifier,
@@ -55,6 +56,7 @@ import {
   deviceStatusLabel,
   deviceStatusTone,
   OPTIONAL_DEVICE_COLUMNS,
+  type DeviceIdentifierKind,
   type DeviceRegisterView,
   type OptionalDeviceColumn,
   type DevicesSearch,
@@ -64,8 +66,6 @@ import { NewPurchaseSheet } from "@/features/purchases/purchase-new-sheet"
 
 import { catalogIdentity, type CatalogIdentity } from "./device-identity"
 import { DEVICE_LAYOUT_STORAGE_KEY, DeviceSideSheet } from "./device-side-sheet"
-
-type IdentifierKind = "imei" | "serial"
 
 type DeviceColumn =
   | "device"
@@ -210,10 +210,11 @@ function deviceColumns({
 
 /**
  * `/devices`: every IMEI or serial-numbered device, like the customer
- * register. Views filter by status (kept in the URL); the search finds one
- * device by its full IMEI or serial number. A row opens the device's sheet
- * over the register (`device=<id>`). Devices enter stock through a
- * purchase; Receive device records one in a sheet here, without leaving.
+ * register. Views filter by status; the search finds one device by its full
+ * IMEI or serial number (`q`, `by`), and `item` keeps one catalog item's
+ * devices, all kept in the URL. A row opens the device's sheet over the
+ * register (`device=<id>`). Devices enter stock through a purchase; Receive
+ * device records one in a sheet here, without leaving.
  */
 export function DevicesListPage({
   search,
@@ -233,8 +234,16 @@ export function DevicesListPage({
   // The purchase sheet mounts on first open and keeps its draft after.
   const [receiveOpened, setReceiveOpened] = useState(false)
   const [receiveOpen, setReceiveOpen] = useState(false)
-  const [identifierKind, setIdentifierKind] = useState<IdentifierKind>("imei")
-  const [identifier, setIdentifier] = useState("")
+  const identifierKind: DeviceIdentifierKind = search.by ?? "imei"
+  const setIdentifierKind = (kind: DeviceIdentifierKind) =>
+    onSearchChange({ by: kind === "serial" ? "serial" : undefined })
+  // The box shows typing at once; the look-up waits until it settles in
+  // the URL, so a 15-digit IMEI is one request, not fifteen.
+  const urlQuery = search.q ?? ""
+  const [identifier, setIdentifier] = useUrlSearchText(urlQuery, (q) =>
+    onSearchChange({ q })
+  )
+  const item = search.item
   const status = search.status ?? ""
   const view: DeviceRegisterView = search.status ?? "all"
   const tabs = useRegisterTabs(
@@ -250,8 +259,8 @@ export function DevicesListPage({
     DEVICE_COLUMNS_STORAGE_KEY,
     OPTIONAL_DEVICE_COLUMNS.map((column) => column.id)
   )
-  const normalizedIdentifier = identifier.trim()
-  const filter = `${identifierKind}|${normalizedIdentifier}|${status}`
+  const normalizedIdentifier = urlQuery.trim()
+  const filter = `${identifierKind}|${normalizedIdentifier}|${status}|${item ?? ""}`
   const devices = useInfiniteQuery({
     queryKey: keys.devicePages(filter),
     initialPageParam: null as string | null,
@@ -268,6 +277,7 @@ export function DevicesListPage({
             ? normalizedIdentifier || undefined
             : undefined,
         status: status || undefined,
+        variant_id: item,
         cursor: pageParam,
       }),
   })
@@ -298,7 +308,12 @@ export function DevicesListPage({
     ? visibleDevices.find((device) => device.id === search.device)
     : undefined
   // The view is not a filter: an empty Sold view is simply empty.
-  const isFiltered = Boolean(normalizedIdentifier)
+  const isFiltered = Boolean(normalizedIdentifier || item)
+  const itemName = !item
+    ? ""
+    : variants.isPending || products.isPending
+      ? "Chosen item"
+      : catalogIdentity({ variant_id: item }, variantsById, productsById).name
   const catalogIsPending =
     visibleDevices.length > 0 && (products.isPending || variants.isPending)
   const catalogUnavailable = Boolean(products.error || variants.error)
@@ -314,6 +329,7 @@ export function DevicesListPage({
 
   function clearFilters() {
     setIdentifier("")
+    onSearchChange({ q: undefined, item: undefined })
   }
 
   const { order, move: moveColumn } = columnOrder
@@ -388,7 +404,10 @@ export function DevicesListPage({
             shortPlaceholder: "Search",
             value: identifier,
             onValueChange: setIdentifier,
-            onClear: () => setIdentifier(""),
+            onClear: () => {
+              setIdentifier("")
+              onSearchChange({ q: undefined })
+            },
           }}
           actions={
             <RegisterDisplayMenu<never, OptionalDeviceColumn>
@@ -420,8 +439,19 @@ export function DevicesListPage({
               </Field>
             ),
           }}
-          chips={
-            identifierKind === "serial"
+          chips={[
+            ...(item
+              ? [
+                  {
+                    key: "item",
+                    kind: "Item",
+                    label: itemName,
+                    clearLabel: "Clear item filter",
+                    onClear: () => onSearchChange({ item: undefined }),
+                  },
+                ]
+              : []),
+            ...(identifierKind === "serial"
               ? [
                   {
                     key: "search-by",
@@ -431,8 +461,8 @@ export function DevicesListPage({
                     onClear: () => setIdentifierKind("imei"),
                   },
                 ]
-              : []
-          }
+              : []),
+          ]}
           primaryAction={
             canReceive
               ? {
@@ -485,7 +515,9 @@ export function DevicesListPage({
                 title={isFiltered ? "No matching devices" : "No devices"}
                 description={
                   isFiltered
-                    ? "Try another exact IMEI or serial number."
+                    ? normalizedIdentifier
+                      ? "Try another exact IMEI or serial number."
+                      : "This item has no devices yet."
                     : undefined
                 }
                 filtered={isFiltered}

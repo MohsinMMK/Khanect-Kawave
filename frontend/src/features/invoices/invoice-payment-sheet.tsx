@@ -86,14 +86,17 @@ export function InvoicePaymentSheet({
     enabled: open,
   })
   const [shown, setShown] = useState(invoice)
+  const [wasOpen, setWasOpen] = useState(open)
   const [amount, setAmount] = useState(invoice?.owed ?? "")
   const [method, setMethod] = useState<PaymentMethod>("cash")
   const [reference, setReference] = useState("")
   const [periodId, setPeriodId] = useState("")
   const [showErrors, setShowErrors] = useState(false)
-  // Another invoice starts a fresh payment for its amount owed; a closing
-  // sheet keeps the last invoice on screen.
-  if (invoice && invoice.id !== shown?.id) {
+  // Every opening, and another invoice, starts a fresh payment for the amount
+  // still owed (after a part payment, the new amount); a closing sheet keeps
+  // the last invoice on screen.
+  if (open !== wasOpen) setWasOpen(open)
+  if (invoice && (!wasOpen || invoice.id !== shown?.id)) {
     setShown(invoice)
     setAmount(invoice.owed)
     setMethod("cash")
@@ -139,7 +142,8 @@ export function InvoicePaymentSheet({
 
   function close() {
     if (command.frozen) return
-    edited()
+    // A closed sheet drops the last refusal with the typed payment.
+    command.reviewed()
     setShowErrors(false)
     transactionDate.reset()
     onOpenChange(false)

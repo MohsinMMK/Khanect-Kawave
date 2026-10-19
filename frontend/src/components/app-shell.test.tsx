@@ -348,6 +348,11 @@ function renderShell({
     }),
     component: page("Customers body"),
   })
+  const supplierPageRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/suppliers/$supplierId",
+    component: page("Supplier page body"),
+  })
   const purchasesRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/purchases",
@@ -407,6 +412,7 @@ function renderShell({
     routeTree: rootRoute.addChildren([
       indexRoute,
       customersRoute,
+      supplierPageRoute,
       sellRoute,
       salesRoute,
       salesPlanningRoute,
@@ -871,6 +877,17 @@ describe("AppShell rail and panel", () => {
     expect(screen.getByRole("link", { name: "SI-2" })).not.toHaveAttribute(
       "aria-current"
     )
+  })
+
+  it("hides the shell's phone toggle on a supplier's full page, which brings its own Back band", async () => {
+    setViewport(390)
+    renderShell({ role: "owner", path: "/suppliers/s1" })
+    expect(await screen.findByText("Supplier page body")).toBeInTheDocument()
+    expect(
+      within(screen.getByRole("main")).getByRole("button", {
+        name: "Toggle Sidebar",
+      })
+    ).toHaveClass("max-md:hidden")
   })
 
   it("opens Profile with the Settings panel when Settings is chosen on the rail", async () => {

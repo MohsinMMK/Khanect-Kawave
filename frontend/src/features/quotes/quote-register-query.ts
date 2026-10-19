@@ -7,6 +7,7 @@ import {
 
 import { fetchSalesWorkPage, fetchSalesWorkSummary } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
+import { uniqueRows } from "@/lib/register-state"
 import type {
   SalesWorkKind,
   SalesWorkPage,
@@ -57,7 +58,7 @@ export function useQuotePages(query: QuoteRegisterQuery) {
       ),
   })
   const rows = useMemo(
-    () => pages.data?.pages.flatMap((page) => page.items) ?? [],
+    () => uniqueRows(pages.data?.pages.flatMap((page) => page.items) ?? []),
     [pages.data]
   )
   // Load more belongs to the query on screen, not the one being replaced.
@@ -69,11 +70,16 @@ export function useQuotePages(query: QuoteRegisterQuery) {
 }
 
 /** Server counts and totals per stage for the register's search and type. */
-export function useQuoteTotals(scope: {
-  settledSearch: string
-  kind: SalesWorkKind | undefined
-}) {
+export function useQuoteTotals(
+  scope: {
+    settledSearch: string
+    kind: SalesWorkKind | undefined
+  },
+  /** Only Board and Overview show stage totals. */
+  enabled = true
+) {
   return useQuery({
+    enabled,
     queryKey: keys.salesWorkSummary(JSON.stringify(scope)),
     queryFn: ({ signal }) =>
       fetchSalesWorkSummary(

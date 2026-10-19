@@ -71,7 +71,7 @@ export function isImeiLike(code: string): boolean {
 }
 
 /** The first 8 digits of an IMEI name the phone model (its TAC). */
-export function imeiModelCode(imei: string): string {
+function imeiModelCode(imei: string): string {
   return imei.slice(0, 8)
 }
 
@@ -82,7 +82,7 @@ export type ImeiLookup = {
   complete: boolean
 }
 
-export type ImeiMatch =
+type ImeiMatch =
   /** This exact IMEI is already a device in the shop. */
   | { kind: "same-device"; device: DeviceView }
   /**
@@ -119,10 +119,10 @@ export async function findImeiMatch(
   let cursor: string | null = null
   for (let page = 0; page < SAME_MODEL_PAGES; page += 1) {
     if (signal?.aborted) return { match: null, complete: false }
-    const result = await fetchDevicePage({
-      cursor,
-      limit: SAME_MODEL_PAGE_SIZE,
-    })
+    const result = await fetchDevicePage(
+      { cursor, limit: SAME_MODEL_PAGE_SIZE },
+      signal
+    )
     const matches = result.items.filter((device) =>
       hasModelCode(device, modelCode)
     )

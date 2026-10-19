@@ -49,6 +49,14 @@ pub(crate) fn check_paging(offset: i64, limit: i64) -> Result<(), AppError> {
     Ok(())
 }
 
+/// The search length every register accepts.
+pub(crate) fn check_search(search: Option<&str>) -> Result<(), AppError> {
+    if search.is_some_and(|value| value.trim().chars().count() > 120) {
+        return Err(AppError::validation("Search is too long."));
+    }
+    Ok(())
+}
+
 /// Lower-cased search words; every word must match.
 pub(crate) fn search_tokens(search: Option<&str>) -> Vec<String> {
     search
@@ -300,6 +308,7 @@ pub async fn list_payment_register_page(
 ) -> Result<PaymentRegisterPage, AppError> {
     check_paging(filter.offset, filter.limit)?;
     check_date_range(filter.date_from, filter.date_to)?;
+    check_search(filter.search)?;
     let tokens = search_tokens(filter.search);
     let rows = sqlx::query(
         "WITH listed AS (
@@ -519,6 +528,7 @@ pub async fn list_expense_register_page(
 ) -> Result<ExpenseRegisterPage, AppError> {
     check_paging(filter.offset, filter.limit)?;
     check_date_range(filter.date_from, filter.date_to)?;
+    check_search(filter.search)?;
     let tokens = search_tokens(filter.search);
     let rows = sqlx::query(
         "WITH listed AS (
@@ -718,5 +728,7 @@ mod tests {
         assert!(check_date_range(early, late).is_ok());
         assert!(check_date_range(late, early).is_err());
         assert_eq!(search_tokens(Some(" CR-1  Amal ")), ["cr-1", "amal"]);
+        assert!(check_search(Some(&"a".repeat(120))).is_ok());
+        assert!(check_search(Some(&"a".repeat(121))).is_err());
     }
 }

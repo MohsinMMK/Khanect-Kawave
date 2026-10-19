@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -256,6 +257,12 @@ export function SaleReturnSheet({
     },
   })
   const postingLocked = mutation.isPending || uncertain
+  // Closing, reopening or another invoice drops the last refusal, so the
+  // next return does not show an earlier invoice's error.
+  const { reset: resetMutation } = mutation
+  useEffect(() => {
+    resetMutation()
+  }, [requestedOriginalId, resetMutation])
   const { markTouched: markPeriodTouched, isDefault: periodIsDefault } =
     useDefaultPeriod({
       periods: periods.data,

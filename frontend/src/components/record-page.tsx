@@ -5,6 +5,7 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { useT } from "@/lib/i18n/i18n"
 
 /*
  * A record's full page, the Full page layout of its sheet (the Customers
@@ -17,7 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
  */
 
 /** The full page's bands meet the frame's edges, like the register header. */
-export const RECORD_PAGE_RULE = "border-sidebar dark:border-border"
+const RECORD_PAGE_RULE = "border-sidebar dark:border-border"
 
 /**
  * The page frame: the left column (`children`, under the header band) and
@@ -121,10 +122,11 @@ export function RecordPageIdentity({
 
 /** The left column's details under the identity band. */
 export function RecordPageDetails({ children }: { children: ReactNode }) {
+  const t = useT()
   return (
     <div className="flex min-w-0 flex-col gap-6 px-4 pt-4 pb-6 sm:px-6">
       {/* The sections' own headings sit under this one. */}
-      <h2 className="sr-only">Details</h2>
+      <h2 className="sr-only">{t("record.details")}</h2>
       {children}
     </div>
   )

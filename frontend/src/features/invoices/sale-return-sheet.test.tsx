@@ -740,6 +740,43 @@ describe("SaleReturnSheet", () => {
     expect(screen.getByLabelText("Card terminal QAR")).toHaveValue("")
   })
 
+  it("drops an earlier invoice's refusal when another invoice opens", async () => {
+    const original = frozenReturnSale()
+    const other = { ...frozenReturnSale(), id: "sale-2", doc_number: "SI-2" }
+    stubReturnFlow(
+      original,
+      undefined,
+      () =>
+        json(
+          { error: { code: "validation_failed", message: "Refund too large" } },
+          400
+        ),
+      [],
+      [other]
+    )
+    const user = userEvent.setup()
+    const { router } = renderReturn()
+    await choosePeriod(user)
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: "Original setup · 1.0000 remaining",
+      })
+    )
+    await user.type(screen.getByLabelText("Cash QAR"), "37.51")
+    await user.click(saveReturn())
+    expect(await screen.findByText(/Refund too large/)).toBeInTheDocument()
+    await act(async () => {
+      await router.navigate({
+        to: "/invoices",
+        search: { returnFor: "sale-2" },
+      })
+    })
+    expect(
+      await screen.findByRole("dialog", { name: "Return for SI-2" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Refund too large/)).toBeNull()
+  })
+
   it("freezes the command after an unknown outcome and refreshes stock and balances after success", async () => {
     let postAttempts = 0
     const { posts } = stubReturnFlow(frozenReturnSale(), undefined, () => {

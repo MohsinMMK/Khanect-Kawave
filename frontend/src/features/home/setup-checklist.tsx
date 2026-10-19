@@ -23,10 +23,7 @@ import type { ReadinessStep } from "@/lib/types"
 type ReadinessDestination =
   | { to: "/catalog" }
   | { to: "/purchases" }
-  | {
-      to: "/accounting"
-      search: { task: "new-period" } | { view: "opening" }
-    }
+  | { to: "/accounting"; search: { view: "opening" } }
 
 const CATALOG_HREF = "/catalog"
 const PURCHASE_HREF = "/purchases"
@@ -41,12 +38,9 @@ function readinessDestination(href: string): ReadinessDestination | null {
   if (url.origin !== "http://local") return null
   if (url.pathname === "/catalog") return { to: "/catalog" }
   if (url.pathname === "/purchases") return { to: "/purchases" }
-  if (url.pathname === "/accounting") {
-    // Starting stock is entered as opening balances.
-    return url.searchParams.get("task") === "new-period"
-      ? { to: "/accounting", search: { task: "new-period" } }
-      : { to: "/accounting", search: { view: "opening" } }
-  }
+  // Starting stock is entered as opening balances.
+  if (url.pathname === "/accounting")
+    return { to: "/accounting", search: { view: "opening" } }
   return null
 }
 
@@ -55,7 +49,6 @@ function actionCopy(href: string, t: Translate) {
   if (!destination) return t("home.setup.open")
   if (destination.to === "/catalog") return t("home.setup.openCatalog")
   if (destination.to === "/purchases") return t("home.setup.openPurchases")
-  if ("task" in destination.search) return t("home.setup.openAccounting")
   return t("home.setup.reviewAccounting")
 }
 

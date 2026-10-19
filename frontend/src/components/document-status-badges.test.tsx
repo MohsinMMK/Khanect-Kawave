@@ -1,15 +1,12 @@
 import { cleanup, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vite-plus/test"
 import {
+  documentStatusPresentation,
   paymentStatusPresentation,
   quoteStatusPresentation,
   salesWorkStatusLabel,
 } from "@/lib/document-status"
-import {
-  DocumentStatusBadge,
-  PaymentStatusBadge,
-  QuoteStatusBadge,
-} from "./document-status-badges"
+import { PaymentStatusBadge, QuoteStatusBadge } from "./document-status-badges"
 
 describe("document status presentation", () => {
   it("labels draft, saved and cancelled documents", () => {
@@ -18,9 +15,7 @@ describe("document status presentation", () => {
       ["posted", "Saved", "secondary"],
       ["reversed", "Cancelled", "destructive"],
     ] as const) {
-      const view = render(<DocumentStatusBadge state={state} />)
-      expect(screen.getByText(label)).toHaveAttribute("data-variant", variant)
-      view.unmount()
+      expect(documentStatusPresentation(state)).toEqual({ label, variant })
     }
   })
 

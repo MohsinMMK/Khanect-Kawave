@@ -692,7 +692,9 @@ export function QuoteEditorPage({
       <Button
         size="header-action"
         disabled={busy || Boolean(primary.disabledReason)}
-        title={primary.disabledReason}
+        aria-describedby={
+          primary.disabledReason ? "quote-primary-reason" : undefined
+        }
         onClick={runPrimary}
       >
         {preparing ? <Spinner data-icon="inline-start" /> : null}
@@ -798,6 +800,11 @@ export function QuoteEditorPage({
       className="flex min-w-0 flex-col gap-6 pb-4"
       onBlur={() => createIfReady(latestDraft.current)}
     >
+      {primary?.disabledReason ? (
+        <p id="quote-primary-reason" className="text-sm text-muted-foreground">
+          {primary.label}: {primary.disabledReason}
+        </p>
+      ) : null}
       {notice ? (
         <p role="status" className="text-sm">
           {notice}
@@ -893,7 +900,7 @@ export function QuoteEditorPage({
               <Input
                 id="quote-reference"
                 value={offer.reference}
-                maxLength={500}
+                maxLength={200}
                 autoComplete="off"
                 onKeyDown={(event) => {
                   if (event.key === "Enter") event.preventDefault()

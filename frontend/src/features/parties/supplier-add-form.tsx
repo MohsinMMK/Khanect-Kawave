@@ -182,6 +182,8 @@ export function useSupplierAdd({
         is_supplier: true,
       }),
     onSuccess: (party) => finish(party.id),
+    // A failed attempt leaves Use free to try again.
+    onError: () => setUsing(null),
   })
   const pending = create.isPending || addRole.isPending
   const failure = create.error ?? addRole.error

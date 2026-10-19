@@ -4,7 +4,7 @@ import type { DeviceView, Product, Variant } from "@/lib/types"
 export type CatalogIdentity = { name: string; context: string }
 
 export function catalogIdentity(
-  device: DeviceView,
+  device: Pick<DeviceView, "variant_id">,
   variantsById: Map<string, Variant>,
   productsById: Map<string, Product>
 ): CatalogIdentity {

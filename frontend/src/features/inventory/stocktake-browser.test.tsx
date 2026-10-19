@@ -194,9 +194,7 @@ describe("StocktakeSheet line review", () => {
 
     expect(screen.getAllByText("Applied")).toHaveLength(1)
     expect(screen.queryByText("Out of date")).toBeNull()
-    expect(
-      screen.getByText("Applied. This stock count can no longer be changed.")
-    ).toBeInTheDocument()
+    expect(screen.queryByText(/Stock changed after the count/)).toBeNull()
     expect(
       screen.getByRole("button", { name: "View stock count" })
     ).toBeInTheDocument()

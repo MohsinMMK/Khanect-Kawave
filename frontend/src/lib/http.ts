@@ -33,6 +33,11 @@ export class ApiRequestError extends Error {
   }
 }
 
+/** The record asked for does not exist (or is not this business's). */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof ApiRequestError && error.status === 404
+}
+
 /** Exact application rejection pairs prove an initial command did not commit.
  * Callers must retain any earlier uncertainty even after a definite rejection.
  * Domain additions opt in by status; key mismatches always stay uncertain.

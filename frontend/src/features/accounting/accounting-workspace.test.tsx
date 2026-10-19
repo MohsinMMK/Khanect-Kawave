@@ -378,14 +378,7 @@ describe("AccountingWorkspace", () => {
       (await screen.findAllByRole("option")).map((option) =>
         option.textContent?.trim()
       )
-    ).toEqual([
-      "Current assets",
-      "Current liabilities",
-      "Equity",
-      "Income",
-      "Cost of sales",
-      "Operating expenses",
-    ])
+    ).toEqual(["Cost of sales", "Operating expenses"])
     await user.click(screen.getByRole("option", { name: "Cost of sales" }))
     expect(reportGroup).toHaveTextContent("Cost of sales")
     await user.click(

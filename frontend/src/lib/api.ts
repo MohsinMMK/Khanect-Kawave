@@ -49,7 +49,6 @@ import type {
   PromotionPreviewRequest,
   PromotionSummary,
   PurchaseOrderPage,
-  SalesWorkSummary,
   SalesWorkPage,
   SalesWorkSort,
   SalesWorkStage,
@@ -78,7 +77,6 @@ import type {
   PartyStatementLine,
   Period,
   PriceGroup,
-  Promotion,
   Product,
   ProductTrim,
   VariantStock,
@@ -113,7 +111,6 @@ import type {
   VariantImage,
   VariantUnitProfile,
   WarrantyClaim,
-  WarrantyClaimSummary,
   WarrantyClaimPage,
   WarrantySnapshotPage,
   WarrantySnapshotPageRecord,
@@ -135,7 +132,7 @@ export function logout() {
   return apiRequest<void>("POST", "/api/auth/logout")
 }
 
-export function fetchMe() {
+function fetchMe() {
   return apiRequest<AuthUser>("GET", "/api/auth/me")
 }
 
@@ -372,10 +369,6 @@ export function receivePurchaseOrder(
 
 export function fetchReorderPlanning() {
   return apiRequest<ReorderSuggestion[]>("GET", "/api/reorder-planning")
-}
-
-export function fetchSalesWork() {
-  return apiRequest<SalesWorkSummary[]>("GET", "/api/sales-work")
 }
 
 /**
@@ -1182,10 +1175,6 @@ export function createBrand(body: {
   return apiRequest<Brand>("POST", "/api/brands", { body })
 }
 
-export function fetchBrand(id: string) {
-  return apiRequest<Brand>("GET", `/api/brands/${encodeURIComponent(id)}`)
-}
-
 export function updateBrand(
   id: string,
   body: {
@@ -1339,39 +1328,8 @@ export function updateVariant(
   return apiRequest<Variant>("PATCH", `/api/variants/${id}`, { body })
 }
 
-export function assignVariantBaseUnit(id: string, baseUnitId: string | null) {
-  return apiRequest<Variant>("PATCH", `/api/variants/${id}/base-unit`, {
-    body: { base_unit_id: baseUnitId },
-  })
-}
-
 export function fetchProductTrims(productId: string) {
   return apiRequest<ProductTrim[]>("GET", `/api/products/${productId}/trims`)
-}
-
-export function createProductTrim(productId: string, body: { name: string }) {
-  return apiRequest<ProductTrim>("POST", `/api/products/${productId}/trims`, {
-    body,
-  })
-}
-
-export function updateProductTrim(
-  productId: string,
-  trimId: string,
-  body: { name?: string; is_active?: boolean }
-) {
-  return apiRequest<ProductTrim>(
-    "PATCH",
-    `/api/products/${productId}/trims/${trimId}`,
-    { body }
-  )
-}
-
-export function deleteProductTrim(productId: string, trimId: string) {
-  return apiRequest<null>(
-    "DELETE",
-    `/api/products/${productId}/trims/${trimId}`
-  )
 }
 
 export function fetchVariantUnitProfiles() {
@@ -1454,17 +1412,6 @@ export function createService(body: {
   return apiRequest<Service>("POST", "/api/services", { body })
 }
 
-export function updateService(
-  id: string,
-  body: {
-    name: string
-    notes?: string
-    is_active?: boolean
-  }
-) {
-  return apiRequest<Service>("PATCH", `/api/services/${id}`, { body })
-}
-
 export function fetchPriceGroups() {
   return apiRequest<PriceGroup[]>("GET", "/api/pricing/groups")
 }
@@ -1540,32 +1487,6 @@ export function previewPromotions(body: PromotionPreviewRequest) {
 
 export function fetchPromotions() {
   return apiRequest<PromotionSummary[]>("GET", "/api/promotions")
-}
-
-export function fetchPromotion(id: string) {
-  return apiRequest<Promotion>("GET", `/api/promotions/${id}`)
-}
-
-export function createPromotion(body: {
-  name: string
-  discount_kind: "percentage" | "fixed_qar"
-  discount_value: string
-  priority: number
-  starts_at_qatar: string
-  ends_at_qatar: string
-  item_eligibilities?: { item_kind: "variant" | "service"; item_id: string }[]
-  category_ids?: string[]
-  customer_group_ids?: string[]
-  is_active?: boolean
-}) {
-  return apiRequest<Promotion>("POST", "/api/promotions", { body })
-}
-
-export function updatePromotion(
-  id: string,
-  body: Parameters<typeof createPromotion>[0]
-) {
-  return apiRequest<Promotion>("PATCH", `/api/promotions/${id}`, { body })
 }
 
 export function resolvePrice(
@@ -1957,10 +1878,6 @@ export function postJournal(body: unknown) {
   return apiRequest<JournalView>("POST", "/api/journals", { body })
 }
 
-export function fetchJournal(id: string) {
-  return apiRequest<JournalView>("GET", `/api/journals/${id}`)
-}
-
 export function fetchDevices(
   params?: {
     imei?: string
@@ -1984,15 +1901,18 @@ export function fetchDevices(
   )
 }
 
-export function fetchDevicePage(params: {
-  imei?: string
-  serial?: string
-  status?: string
-  /** Exact model filter (0081), applied before paging. */
-  variant_id?: string
-  cursor?: string | null
-  limit?: number
-}) {
+export function fetchDevicePage(
+  params: {
+    imei?: string
+    serial?: string
+    status?: string
+    /** Exact model filter (0081), applied before paging. */
+    variant_id?: string
+    cursor?: string | null
+    limit?: number
+  },
+  signal?: AbortSignal
+) {
   const search = new URLSearchParams()
   if (params.imei) search.set("imei", params.imei)
   if (params.serial) search.set("serial", params.serial)
@@ -2003,7 +1923,8 @@ export function fetchDevicePage(params: {
   const query = search.toString()
   return apiRequest<DevicePage>(
     "GET",
-    `/api/devices/page${query ? `?${query}` : ""}`
+    `/api/devices/page${query ? `?${query}` : ""}`,
+    { signal }
   )
 }
 
@@ -2046,10 +1967,6 @@ export function writeOffDevice(
 
 export function fetchCashSessions() {
   return apiRequest<CashSessionView[]>("GET", "/api/cash-sessions")
-}
-
-export function fetchCashSession(id: string) {
-  return apiRequest<CashSessionView>("GET", `/api/cash-sessions/${id}`)
 }
 
 export function fetchCashReconciliation(id: string) {
@@ -2266,10 +2183,6 @@ export function createWarrantyPolicy(body: {
   coverage_text?: string
 }) {
   return apiRequest<WarrantyPolicy>("POST", "/api/warranty-policies", { body })
-}
-
-export function fetchWarrantyClaims() {
-  return apiRequest<WarrantyClaimSummary[]>("GET", "/api/warranty-claims")
 }
 
 export function fetchWarrantyClaimPage(params: {

@@ -517,6 +517,7 @@ function RegisterViewContent({
       invoices={invoices}
       payment={viewProps.payment}
       filtered={filtered}
+      searched={Boolean(viewProps.query.settledSearch)}
       onClearFilters={onClearFilters}
       onNewSale={onNewSale}
       onBrowseInvoices={onBrowseInvoices}
@@ -654,6 +655,7 @@ function RegisterEmptyState({
   invoices,
   payment,
   filtered,
+  searched,
   onClearFilters,
   onNewSale,
   onBrowseInvoices,
@@ -661,6 +663,8 @@ function RegisterEmptyState({
   invoices: boolean
   payment: readonly InvoicePaymentFilter[]
   filtered: boolean
+  /** A search is applied, not only the date or payment filters. */
+  searched: boolean
   onClearFilters: () => void
   onNewSale: () => void
   onBrowseInvoices: () => void
@@ -679,7 +683,9 @@ function RegisterEmptyState({
         description={
           payment.length
             ? "No invoice matches this payment status."
-            : "Try another invoice number, customer or date."
+            : searched
+              ? `Try another ${invoices ? "invoice" : "return"} number or customer.`
+              : "Try other dates."
         }
         filtered
         onClearFilters={onClearFilters}

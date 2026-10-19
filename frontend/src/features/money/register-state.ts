@@ -8,6 +8,7 @@ import type {
   RegisterSettlement,
 } from "@/lib/api-registers"
 import { formatQar } from "@/lib/money"
+import { uniquePageRows } from "@/lib/register-state"
 import { businessQueryKey } from "@/lib/session-runtime"
 
 import { PAYMENT_METHODS, RECORD_STATUSES } from "./money-search"
@@ -30,7 +31,7 @@ type RegisterPage<R> = { rows: R[]; has_more: boolean; total: number }
  * `["documents"]`, so every posting that refreshes documents refreshes the
  * register too.
  */
-export function useRegisterPages<R>({
+export function useRegisterPages<R extends { id: string }>({
   name,
   query,
   enabled = true,
@@ -58,10 +59,7 @@ export function useRegisterPages<R>({
         : undefined,
     queryFn: ({ pageParam, signal }) => fetchPage(pageParam, signal),
   })
-  const rows = useMemo(
-    () => pages.data?.pages.flatMap((page) => page.rows) ?? [],
-    [pages.data]
-  )
+  const rows = useMemo(() => uniquePageRows(pages.data?.pages), [pages.data])
   return {
     pages,
     rows,

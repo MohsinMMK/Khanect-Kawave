@@ -173,13 +173,47 @@ describe("DocumentPage for a return", () => {
       await screen.findByRole("heading", { level: 1, name: "SR-1" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument()
-    expect(screen.getByRole("tab", { name: /^Items/ })).toBeInTheDocument()
+    // A return without item lines opens on Activity, not an empty Items tab.
+    expect(screen.getByRole("tab", { name: "Activity" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    expect(screen.queryByRole("tab", { name: /^Items/ })).toBeNull()
     await user.click(
       screen.getByRole("button", { name: "More return actions" })
     )
     expect(
       await screen.findByRole("menuitem", { name: "Open customer" })
     ).toHaveAttribute("href", expect.stringContaining("/customers"))
+  })
+})
+
+describe("DocumentPage for a payment", () => {
+  it("shows what was paid as the total and opens on Activity", async () => {
+    renderDocument({
+      ...payment,
+      doc_type: "customer_receipt",
+      doc_number: "CR-1",
+      party_id: "party-1",
+      settlements: [
+        {
+          id: "settlement-1",
+          method: "cash",
+          amount: "500.00",
+          terminal_reference: null,
+          cash_session_id: null,
+        },
+      ],
+    })
+    await screen.findByRole("heading", { level: 1, name: "CR-1" })
+    const total = screen.getByText("Total").closest("div")
+    expect(total).not.toBeNull()
+    expect(total).toHaveTextContent("500.00")
+    expect(screen.queryByRole("tab", { name: /^Items/ })).toBeNull()
+    expect(screen.getByRole("tab", { name: "Activity" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
   })
 })
 

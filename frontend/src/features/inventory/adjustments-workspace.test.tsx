@@ -702,7 +702,12 @@ describe("AdjustmentsWorkspace", () => {
     await chooseItem(user, 1, "Cable · CAB")
     await user.type(screen.getByLabelText("Quantity change row 1"), "-2")
     await user.click(screen.getByRole("button", { name: "Save correction" }))
-    expect(await screen.findByText("Not saved")).toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        "We couldn't confirm the stock correction was saved"
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Not saved")).not.toBeInTheDocument()
     // The outcome is unconfirmed: the save may have committed, so the
     // sheet holds open and every field locks while the identical retry
     // stays available.

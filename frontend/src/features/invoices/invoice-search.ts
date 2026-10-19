@@ -12,7 +12,7 @@ import type { RegisterSort, RegisterSortKey } from "@/lib/types"
  * a new view adds its value here, an entry in `INVOICE_VIEWS`
  * (invoice-views.ts) and a case in `RegisterViewContent` (invoices-page.tsx).
  */
-export const INVOICE_URL_VIEWS = [
+const INVOICE_URL_VIEWS = [
   "grouped",
   "board",
   "cards",

@@ -164,8 +164,11 @@ export function usePanelDocument(documentId: string) {
 }
 
 /**
- * Payment facts: the register row's server values when loaded, otherwise
- * the document's balances (an opened link or the full page).
+ * Payment facts: the document's live balances when they are loaded (the
+ * panel's More menu and activity read them, an opened link or the full page
+ * fetches them), otherwise the register row's server values. Live balances
+ * win, so the chips, the More menu and the Take payment amount agree when
+ * the row is older.
  */
 export function usePanelPayment(
   documentId: string,
@@ -179,7 +182,7 @@ export function usePanelPayment(
     retry: false,
     enabled: sale && !row,
   })
-  if (row)
+  if (row && !(balances.data && document))
     return {
       state: row.payment_state,
       outstanding:
@@ -191,8 +194,10 @@ export function usePanelPayment(
     }
   if (!document || !sale)
     return { state: undefined, outstanding: null, dueOn: null }
-  const dueOn = document.render_document?.terms.due_on ?? null
-  const reversed = document.status === "reversed"
+  const dueOn = document.render_document?.terms.due_on ?? row?.due_on ?? null
+  const reversed =
+    document.status === "reversed" ||
+    Boolean(row?.reversed || row?.status === "reversed")
   const state = deriveInvoicePaymentState({
     reversed,
     total: document.render_document?.amounts.total ?? "0.00",

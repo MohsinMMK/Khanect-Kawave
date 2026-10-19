@@ -130,7 +130,10 @@ export function QuotesPage({
   // The Stage filter narrows the record views; Overview shows every stage.
   const stage = view === "overview" ? undefined : search.stage
   const sort = quoteSort(search)
-  const totals = useQuoteTotals({ settledSearch, kind })
+  const totals = useQuoteTotals(
+    { settledSearch, kind },
+    view === "board" || view === "overview"
+  )
 
   // The register row a view handed over, so the panel shows it at once. The
   // panel reads the row's latest copy from the cached register pages, so a

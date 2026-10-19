@@ -3,6 +3,7 @@ import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query"
 
 import { fetchSupplierRegister } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
+import { uniquePageRows } from "@/lib/register-state"
 import type { SupplierRegisterPage } from "@/lib/types"
 
 import type { SupplierSort, SupplierType } from "./supplier-search"
@@ -48,10 +49,7 @@ export function useSupplierRegisterPages(query: SupplierRegisterQuery) {
         signal
       ),
   })
-  const rows = useMemo(
-    () => pages.data?.pages.flatMap((page) => page.rows) ?? [],
-    [pages.data]
-  )
+  const rows = useMemo(() => uniquePageRows(pages.data?.pages), [pages.data])
   // Load more belongs to the query on screen, not the one being replaced.
   return {
     pages,

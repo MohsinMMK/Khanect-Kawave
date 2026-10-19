@@ -1,3 +1,4 @@
+import type { ComponentPropsWithoutRef, ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -32,6 +33,31 @@ vi.mock("@/lib/auth", () => ({
     login: vi.fn(),
     logout: vi.fn(),
   }),
+}))
+
+// The item sheet's links are router links; render them as plain anchors
+// whose address carries their search, without a router.
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  Link: ({
+    children,
+    to,
+    search,
+    ...props
+  }: {
+    children: ReactNode
+    to: string
+    search?: Record<string, string | boolean>
+  } & Omit<ComponentPropsWithoutRef<"a">, "href">) => {
+    const query = new URLSearchParams(
+      Object.entries(search ?? {}).map(([key, value]) => [key, String(value)])
+    ).toString()
+    return (
+      <a href={query ? `${to}?${query}` : to} {...props}>
+        {children}
+      </a>
+    )
+  },
 }))
 
 vi.mock("@/components/ui/sidebar", () => ({
@@ -708,6 +734,34 @@ describe("CatalogWorkspace", () => {
     expect(writes).toHaveLength(0)
   })
 
+  it("never chooses an archived product from a scanned item", async () => {
+    const archivedItem: Variant = {
+      ...catalogVariants[0],
+      id: "variant-galaxy-gray",
+      product_id: "product-galaxy",
+      sku: "S24-256-GRY",
+      barcode: "8801643000000",
+      name: "256 GB Gray",
+      trim_id: "trim-galaxy-ultra",
+    }
+    stubCatalog({ variants: [...catalogVariants, archivedItem] })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await user.click(await screen.findByRole("button", { name: "Add item" }))
+    await user.type(
+      await screen.findByLabelText("Scan to fill"),
+      "8801643000000{Enter}"
+    )
+    expect(
+      await screen.findByText(
+        "Filled the storage and color from Samsung · Galaxy S24 256 GB Gray (S24-256-GRY). That item is already in the catalog, so change what differs. Its product is archived; choose a product."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Color")).toHaveValue("Gray")
+    expect(screen.getByRole("combobox", { name: "Product" })).toHaveValue("")
+  })
+
   it("keeps values after a failed save and reuses the new product on retry", async () => {
     let failVariant = true
     const writes = stubCatalog({
@@ -848,7 +902,7 @@ describe("CatalogWorkspace", () => {
     ).not.toBeInTheDocument()
     expect(
       within(profile).getByRole("link", { name: "Browse devices" })
-    ).toHaveAttribute("href", "/devices")
+    ).toHaveAttribute("href", "/devices?item=variant-iphone-black")
     await user.click(
       within(profile).getByRole("button", { name: "More item actions" })
     )

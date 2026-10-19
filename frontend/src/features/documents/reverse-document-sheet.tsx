@@ -102,7 +102,11 @@ export function ReverseDocumentSheet({
       open={open}
       onOpenChange={(next) => {
         if (next || !reverse.isPending) onOpenChange(next)
-        if (!next) setShowErrors(false)
+        // A closed sheet drops the last refusal, so reopening starts clean.
+        if (!next && !reverse.isPending) {
+          setShowErrors(false)
+          reverse.reset()
+        }
       }}
       title={isInvoice ? "Cancel invoice" : "Undo"}
       description={`${staffLabel(document.doc_type)} ${document.doc_number}`}

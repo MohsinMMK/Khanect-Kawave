@@ -7,7 +7,6 @@ import {
 } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { UserGroupIcon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
@@ -32,17 +31,10 @@ import {
   type StatusTone,
 } from "@/components/register-cells"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
+import { RegisterEmpty } from "@/components/register-empty"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
@@ -601,24 +593,14 @@ function CustomersEmpty({
       ? "Archived customers appear here."
       : "Add the people and businesses you sell to."
   // Add customer stays the header's one primary action (DESIGN layout).
-  const action = filtered ? (
-    <Button type="button" variant="outline" onClick={onClearFilters}>
-      Clear filters
-    </Button>
-  ) : null
   return (
-    <Empty className="min-h-64" kind={filtered ? "no-results" : "nothing-yet"}>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <HugeiconsIcon icon={UserGroupIcon} aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={2}>
-          {title}
-        </EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
-      </EmptyHeader>
-      {action ? <EmptyContent>{action}</EmptyContent> : null}
-    </Empty>
+    <RegisterEmpty
+      icon={UserGroupIcon}
+      title={title}
+      description={description}
+      filtered={filtered}
+      onClearFilters={onClearFilters}
+    />
   )
 }
 

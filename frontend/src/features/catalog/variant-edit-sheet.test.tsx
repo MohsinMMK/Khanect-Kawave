@@ -107,6 +107,24 @@ describe("VariantEditSheet", () => {
     )
   })
 
+  it("keeps a name typed by hand when Color changes", async () => {
+    const user = userEvent.setup()
+    renderEditor({ ...variant, name: "Pro Max Midnight" })
+    await user.type(
+      await screen.findByRole("textbox", { name: "Color" }),
+      "Midnight"
+    )
+    expect(screen.getByRole("textbox", { name: "Item name" })).toHaveValue(
+      "Pro Max Midnight"
+    )
+    // A cleared name follows Color and Storage again.
+    await user.clear(screen.getByRole("textbox", { name: "Item name" }))
+    await user.type(screen.getByRole("textbox", { name: "Color" }), "s")
+    expect(screen.getByRole("textbox", { name: "Item name" })).toHaveValue(
+      "Midnights"
+    )
+  })
+
   it("keeps edits visible on an identifier conflict", async () => {
     const user = userEvent.setup()
     cleanup()

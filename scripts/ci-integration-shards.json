@@ -641,7 +641,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 301.693,
+      "estimated_seconds": 304.593,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -958,6 +958,10 @@
         {
           "name": "email::live_tests::quota_survives_pool_restart",
           "estimated_seconds": 1.828
+        },
+        {
+          "name": "live_tests_purchase_order_paging::purchase_order_pages_filter_search_sort_and_count_on_the_server",
+          "estimated_seconds": 2.9
         }
       ]
     },

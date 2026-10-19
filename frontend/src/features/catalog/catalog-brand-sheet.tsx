@@ -43,6 +43,7 @@ import {
 import { RecordsTable } from "@/components/records-table"
 import { StatusDot } from "@/components/register-cells"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -191,13 +192,21 @@ export function CatalogBrandSheet({
     }
   }
 
+  // A double tap sends one change, never two opposite ones.
+  const statusChangePending = useRef(false)
+  const [statusPending, setStatusPending] = useState(false)
   async function changeStatus() {
-    if (!brand) return
+    if (!brand || statusChangePending.current) return
+    statusChangePending.current = true
+    setStatusPending(true)
     try {
       await save(brand, { is_active: !brand.is_active })
       toast.success(brand.is_active ? "Brand deactivated." : "Brand activated.")
     } catch (cause) {
       toast.error(errorMessage(cause))
+    } finally {
+      statusChangePending.current = false
+      setStatusPending(false)
     }
   }
 
@@ -261,6 +270,7 @@ export function CatalogBrandSheet({
             variant="view-chip"
             size="view-chip"
             aria-label={brand.is_active ? "Deactivate brand" : "Activate brand"}
+            disabled={statusPending}
             onClick={() => void changeStatus()}
           >
             <ActionChipLabel
@@ -435,7 +445,10 @@ export function CatalogBrandSheet({
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => void changeStatus()}>
+            <DropdownMenuItem
+              disabled={statusPending}
+              onClick={() => void changeStatus()}
+            >
               {brand.is_active ? "Deactivate brand" : "Activate brand"}
             </DropdownMenuItem>
           </DropdownMenuGroup>
@@ -728,7 +741,12 @@ function BrandAddSheet({
             </FieldDescription>
           </RecordFieldRow>
         </RecordFieldSection>
-        {error ? <FieldError>{error}</FieldError> : null}
+        {error ? (
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
       </RecordSections>
     </FormSheet>
   )

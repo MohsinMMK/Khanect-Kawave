@@ -186,8 +186,6 @@ export function HomePage() {
     queryFn: fetchOpenPeriods,
   })
   const cash = useQuery({ queryKey: keys.cash, queryFn: fetchCashSessions })
-  const products = useQuery({ queryKey: keys.products, queryFn: fetchProducts })
-  const parties = useQuery({ queryKey: keys.parties, queryFn: fetchParties })
   const operationalAlerts = useQuery({
     queryKey: keys.operationalAlerts,
     queryFn: fetchOperationalAlerts,
@@ -205,6 +203,18 @@ export function HomePage() {
   const canAddParty = can(user, "party_write")
   const canRecordPurchase = can(user, "purchase_record")
   const canAddItems = can(user, "catalog_write")
+  // The full lists only tell whether to offer a first item or customer, so
+  // they load only for someone who can add one.
+  const products = useQuery({
+    queryKey: keys.products,
+    queryFn: fetchProducts,
+    enabled: canAddItems,
+  })
+  const parties = useQuery({
+    queryKey: keys.parties,
+    queryFn: fetchParties,
+    enabled: canAddParty,
+  })
   const catalogEmpty = products.isSuccess && products.data.length === 0
   const partiesEmpty = parties.isSuccess && parties.data.length === 0
   // oxlint-disable-next-line react/purity -- Today's date label; a re-render that moves to a new day should show it.

@@ -237,10 +237,14 @@ export function useAddItem({
   const [scanPending, setScanPending] = useState(false)
   /** Bumped by every scan and reset, so a slow IMEI look-up never fills a newer form. */
   const scanRun = useRef(0)
+  /** Cancels the running IMEI look-up's requests when the form starts over. */
+  const scanAbort = useRef<AbortController | null>(null)
   const formKey = useRef(request.key)
   useEffect(() => {
     formKey.current = startedKey
+    scanAbort.current?.abort()
   }, [startedKey])
+  useEffect(() => () => scanAbort.current?.abort(), [])
 
   function start(next: AddItemRequest) {
     setKind(startKindFor(next))
@@ -304,6 +308,11 @@ export function useAddItem({
     enabled: active && Boolean(product) && kind !== null && !isService,
   })
   const activeTrims = (trims.data ?? []).filter((trim) => trim.is_active)
+  // Only an edition the select can show is saved: one filled from a scanned
+  // item may since have been deactivated.
+  const chosenTrimId = activeTrims.some((trim) => trim.id === trimId)
+    ? trimId
+    : ""
   const editionName = activeTrims.find((trim) => trim.id === trimId)?.name ?? ""
   const unitOptions = (baseUnits.data ?? [])
     .filter((unit) => unit.is_active)
@@ -473,9 +482,11 @@ export function useAddItem({
     const itemKind: NewItemKind =
       variant.tracking_mode === "serialized" ? "device" : "accessory"
     const fillKind = contextual ? kind : itemKind
+    // An archived product is never chosen: the product list cannot show it,
+    // and a new item under it would be hidden from the register.
     const sameProduct = contextual
       ? variant.product_id === productId
-      : allProducts.some((entry) => entry.id === variant.product_id)
+      : activeProducts.some((entry) => entry.id === variant.product_id)
     if (!contextual) {
       chooseKind(itemKind)
       if (sameProduct) {
@@ -515,6 +526,15 @@ export function useAddItem({
     return filled
   }
 
+  /** " Its product is archived; choose a product." when that is so. */
+  function archivedProductNote(variant: Variant): string {
+    if (contextual) return ""
+    const owner = allProducts.find((entry) => entry.id === variant.product_id)
+    return owner && !owner.is_active
+      ? " Its product is archived; choose a product."
+      : ""
+  }
+
   /** "product, storage, color and price" */
   function filledWords(filled: readonly string[]): string {
     const words = filled.join(", ").split(", ")
@@ -541,19 +561,20 @@ export function useAddItem({
     if (!variant) {
       return `This is an IMEI, but its item isn’t in the catalog list. Enter the details. ${recorded}`
     }
+    const archived = archivedProductNote(variant)
     if (match.kind === "same-device") {
       const filled = fillFromItem(variant)
-      return `This phone is already in the shop as ${itemLabel(variant)}. Filled the ${filledWords(filled)} from that item; you may not need a new one.`
+      return `This phone is already in the shop as ${itemLabel(variant)}. Filled the ${filledWords(filled)} from that item; you may not need a new one.${archived}`
     }
     if (match.variantIds.length > 1 && !contextual) {
       const filled = fillFromItem(variant, "product")
       if (filled.length === 0) {
-        return `This is an IMEI. Phones of this model are in the shop under different items; enter the details. ${recorded}`
+        return `This is an IMEI. Phones of this model are in the shop under different items; enter the details.${archived} ${recorded}`
       }
       return `Filled the product from another phone of this model in the shop. Choose its storage and color. ${recorded}`
     }
     const filled = fillFromItem(variant)
-    return `Filled the ${filledWords(filled)} from another phone of this model (${itemLabel(variant)}). Check the storage and color. ${recorded}`
+    return `Filled the ${filledWords(filled)} from another phone of this model (${itemLabel(variant)}). Check the storage and color.${archived} ${recorded}`
   }
 
   /**
@@ -574,7 +595,7 @@ export function useAddItem({
     if (item) {
       const filled = fillFromItem(item)
       setScanNote(
-        `Filled the ${filledWords(filled)} from ${itemLabel(item)} (${item.sku}). That item is already in the catalog, so change what differs.`
+        `Filled the ${filledWords(filled)} from ${itemLabel(item)} (${item.sku}). That item is already in the catalog, so change what differs.${archivedProductNote(item)}`
       )
       return
     }
@@ -586,14 +607,27 @@ export function useAddItem({
       setIdentifierKind("imei")
       setScanPending(true)
       setScanNote(null)
+      scanAbort.current?.abort()
+      const abort = new AbortController()
+      scanAbort.current = abort
       let lookup: ImeiLookup = { match: null, complete: true }
       let failed = false
       try {
-        lookup = await findImeiMatch(digits, { sameModel: validImei })
+        lookup = await findImeiMatch(
+          digits,
+          { sameModel: validImei },
+          abort.signal
+        )
       } catch {
         failed = true
       }
-      if (scanRun.current !== run || formKey.current !== key) return
+      if (
+        abort.signal.aborted ||
+        scanRun.current !== run ||
+        formKey.current !== key
+      )
+        return
+      scanAbort.current = null
       setScanPending(false)
       setScanNote(
         failed
@@ -664,7 +698,7 @@ export function useAddItem({
           condition_default: "new",
           required_identifier_kind: kind === "device" ? identifierKind : null,
           base_unit_id: kind === "accessory" ? baseUnitId || null : null,
-          trim_id: trimId || null,
+          trim_id: chosenTrimId || null,
         })
       )
       let savedVariant = variant
@@ -756,7 +790,8 @@ export function useAddItem({
     event.preventDefault()
     if (kind === null) return
     setSubmitted(true)
-    if (!valid || pending) return
+    // Save waits while a scan's look-up runs, whatever submitted the form.
+    if (!valid || pending || scanPending) return
     void (isService ? saveService() : saveItem())
   }
 
@@ -875,11 +910,9 @@ export function useAddItem({
           {/* Brand first, then the model name: Brand → Model → Item. */}
           <BrandPicker
             id="new-product-brand"
-            layout="row"
             brandId={brandId}
             brandName={brandName}
             canWrite
-            requiredBrand
             error={shown(problems.brand) ?? undefined}
             onChange={(id, name) => {
               setBrandId(id)
@@ -1287,6 +1320,7 @@ export function useAddItem({
     body,
     reset: () => {
       scanRun.current += 1
+      scanAbort.current?.abort()
       start(request)
     },
   }

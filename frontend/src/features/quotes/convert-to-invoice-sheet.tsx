@@ -210,7 +210,7 @@ export function ConvertToInvoiceSheet({
           ? "Invoice remaining"
           : "Convert to invoice"
       }
-      description={`${work.work_number} · ${work.party_name ?? "Walk-in"}`}
+      description={`${work.work_number} · ${work.party_name ?? "Walk-in customer"}`}
       headerLayout="record"
       titleLeading={
         <IconTile size="sm" className="size-8">

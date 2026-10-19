@@ -172,11 +172,13 @@ export function InlineField({
   }
 
   // Escape anywhere in the form (the field, Save, Cancel, Remove) leaves the
-  // field without closing the sheet around it.
+  // field without closing the sheet around it. While a save or remove is in
+  // flight it waits, so the result (or its error) still shows.
   function onKeyDown(event: KeyboardEvent<HTMLFormElement>) {
     if (event.key !== "Escape") return
     event.preventDefault()
     event.stopPropagation()
+    if (pending) return
     cancel()
   }
 
@@ -243,6 +245,13 @@ export function InlineField({
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                 >
+                  {draft === "" &&
+                  !editor.options.some((option) => option.value === "") ? (
+                    // A blank saved value starts on a prompt, not the first option.
+                    <NativeSelectOption value="" disabled>
+                      Choose
+                    </NativeSelectOption>
+                  ) : null}
                   {editor.options.map((option) => (
                     <NativeSelectOption key={option.value} value={option.value}>
                       {option.label}

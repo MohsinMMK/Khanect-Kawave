@@ -7,7 +7,7 @@ import {
   type PartyCommercialProfile,
 } from "@/lib/party-profile"
 import { refreshPartyViews } from "@/lib/query-keys"
-import type { Party } from "@/lib/types"
+import type { Party, PartyEntityType } from "@/lib/types"
 
 import { buildPartyFieldPatch, type PartyFieldEdit } from "./party-request"
 
@@ -42,6 +42,11 @@ export const ENTITY_OPTIONS: readonly { value: string; label: string }[] = [
   { value: "person", label: "Person" },
   { value: "company", label: "Company" },
 ]
+
+/** The Type field's saved value: blank while the party is not classified. */
+export function entityTypeValue(type: PartyEntityType): string {
+  return type === "unknown" ? "" : type
+}
 
 /** Payment terms as shop words. */
 export function termsLabel(days: number): string {

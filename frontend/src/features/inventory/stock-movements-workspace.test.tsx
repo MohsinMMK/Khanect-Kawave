@@ -278,6 +278,57 @@ describe("StockMovementsWorkspace", () => {
     )
   })
 
+  it("pages back with Previous page and starts a view changed through the URL from the first page", async () => {
+    mockDependencies(() => json({ rows: [], next_cursor: null, limit: 50 }))
+    const base = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : ""
+      if (!url.includes("/api/inventory/stock-movements"))
+        return base(input, init)
+      return url.includes("cursor=")
+        ? json({ rows: [movement("movement-b")], next_cursor: null, limit: 50 })
+        : json({
+            rows: [movement("movement-c")],
+            next_cursor: "2026-02-02T10:00:00+00:00~movement-c",
+            limit: 50,
+          })
+    })
+    const user = userEvent.setup()
+    const router = renderRoutedWorkspace()
+
+    expect(await screen.findByText("SALE-0001")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Next page" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Previous" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled()
+    )
+
+    // On page 2, a link to another view (the sidebar, Back) keeps this page
+    // mounted; the new view still starts from its first entry.
+    await user.click(screen.getByRole("button", { name: "Next page" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled()
+    )
+    await router.navigate({
+      to: "/stock-movements",
+      search: { view: "sale" },
+    } as never)
+    await waitFor(() =>
+      expect(
+        requestedUrls().some((url) => url.includes("event_kind=sale"))
+      ).toBe(true)
+    )
+    expect(
+      requestedUrls().filter(
+        (url) => url.includes("event_kind=sale") && url.includes("cursor=")
+      )
+    ).toEqual([])
+  })
+
   it("switches the view from its tabs, writes it to the URL and names an empty view", async () => {
     mockDependencies(json({ rows: [], next_cursor: null, limit: 50 }))
     const user = userEvent.setup()

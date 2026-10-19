@@ -102,6 +102,34 @@ describe("held list scope, paging and history-safe discard", () => {
     expect(screen.getByRole("cell", { name: "Customer" })).toBeInTheDocument()
     expect(fetchPosHeldCartPage).toHaveBeenLastCalledWith("next")
   })
+  it("keeps the loaded held sales when Load more fails and retries from the same button", async () => {
+    vi.mocked(fetchPosHeldCartPage)
+      .mockResolvedValueOnce({ items: [cart], next_cursor: "next" })
+      .mockRejectedValueOnce(new Error("Network down"))
+      .mockResolvedValueOnce({
+        items: [{ ...cart, id: "second", party_name: "Second customer" }],
+        next_cursor: null,
+      })
+    setup(false)
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole("button", { name: "Load more held sales" })
+    )
+    expect(
+      await screen.findByText(
+        "More held sales could not be loaded. Use Load more held sales to retry."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByRole("cell", { name: "Customer" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Reload held sales" })
+    ).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Load more held sales" })
+    )
+    expect(await screen.findByText("Second customer")).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
   it("blocks discard/resume during posting and uses the nothing-yet Empty", async () => {
     const { unmount } = setup(false, true)
     expect(await screen.findByRole("button", { name: "Resume" })).toBeDisabled()

@@ -6,11 +6,11 @@
  * it as one more choice, so editing it never loses its value.
  */
 
-export type StorageUnit = "GB" | "TB"
+type StorageUnit = "GB" | "TB"
 
-export type StorageSize = { amount: string; unit: StorageUnit }
+type StorageSize = { amount: string; unit: StorageUnit }
 
-export const STANDARD_STORAGE_SIZES: readonly string[] = [
+const STANDARD_STORAGE_SIZES: readonly string[] = [
   "8 GB",
   "16 GB",
   "32 GB",

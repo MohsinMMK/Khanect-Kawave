@@ -30,13 +30,13 @@ import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
 import type { WarrantySnapshotPageRecord } from "@/lib/types"
 
+import { isNotFound } from "@/lib/http"
 import { SNAPSHOT_ACTIONS_STORAGE_KEY } from "./warranty-register-views"
 import { CoverageSection, DeviceSection, WarrantyTile } from "./warranty-shared"
 import {
   primaryDeviceLabel,
   warrantyStatusLabel,
 } from "./warranty-shared-model"
-import { isWarrantyNotFound } from "./warranty-snapshot-lookup"
 
 type SnapshotAction = "claim" | "sale" | "device"
 
@@ -170,7 +170,7 @@ export function WarrantySnapshotSheet({
     ) : null
 
   // A warranty the shop does not have cannot appear by trying again.
-  const loading = isWarrantyNotFound(lookup.error) ? (
+  const loading = isNotFound(lookup.error) ? (
     <ErrorAlert
       error={lookup.error}
       title="Device warranty not found"

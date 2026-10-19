@@ -66,6 +66,8 @@ export function HeldCartsList({
     },
   })
   const items = pages.data?.pages.flatMap((page) => page.items) ?? []
+  // A failed Load more keeps the held sales already shown on screen.
+  const loadFailed = pages.isError && !pages.isFetchNextPageError
   const actionsLocked = locked || deletion.isPending
   const columns: RecordsTableColumn<PosHeldCartSummary>[] = [
     {
@@ -185,7 +187,7 @@ export function HeldCartsList({
           <Skeleton className="h-20 w-full" />
         </div>
       ) : null}
-      {pages.isError ? (
+      {loadFailed ? (
         <>
           <ErrorAlert error={pages.error} />
           <Button variant="outline" onClick={() => void pages.refetch()}>
@@ -193,7 +195,7 @@ export function HeldCartsList({
           </Button>
         </>
       ) : null}
-      {!pages.isPending && !pages.isError ? (
+      {!pages.isPending && !loadFailed ? (
         <RecordsTable
           density="register"
           dividers={false}
@@ -213,8 +215,15 @@ export function HeldCartsList({
         hasMore={Boolean(pages.hasNextPage)}
         pending={pages.isFetchingNextPage}
         label="Load more held sales"
+        pendingLabel="Loading held sales…"
         onLoad={() => void pages.fetchNextPage()}
       />
+      {pages.isFetchNextPageError ? (
+        <p role="alert" className="text-sm text-destructive">
+          More held sales could not be loaded. Use Load more held sales to
+          retry.
+        </p>
+      ) : null}
       <AlertDialog
         open={discard !== null}
         onOpenChange={(next) => {

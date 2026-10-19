@@ -88,9 +88,7 @@ export function salesWorkStatusLabel(status: SalesWorkStatus): string {
 }
 
 /** Badge role for a planned-sale lifecycle state. */
-export function salesWorkStatusVariant(
-  status: SalesWorkStatus
-): StatusBadgeVariant {
+function salesWorkStatusVariant(status: SalesWorkStatus): StatusBadgeVariant {
   if (status === "cancelled") return "destructive"
   if (status === "partially_fulfilled") return "warning"
   if (status === "accepted" || status === "fulfilled") return "success"

@@ -19,7 +19,7 @@ use super::ledger::{
     DocumentView, hash_payload, load_document, load_document_pool, lock_idempotency,
     record_idempotency, require_idempotency_key,
 };
-use super::money_registers::{RegisterSort, check_paging, search_tokens};
+use super::money_registers::{RegisterSort, check_paging, check_search, search_tokens};
 use super::purchase::{
     AccessoryReceiptValueOverride, PurchaseRequest, ReceiptQuantitySemantics,
     post_purchase_tx_with_accessory_value_overrides,
@@ -328,12 +328,7 @@ pub async fn list_purchase_order_page(
     if !PURCHASE_ORDER_SORT_KEYS.contains(&filter.sort.key) {
         return Err(AppError::validation("Choose a valid sort order."));
     }
-    if filter
-        .search
-        .is_some_and(|value| value.trim().chars().count() > 120)
-    {
-        return Err(AppError::validation("Search is too long."));
-    }
+    check_search(filter.search)?;
     let tokens = search_tokens(filter.search);
     let rows = sqlx::query(
         "WITH listed AS (

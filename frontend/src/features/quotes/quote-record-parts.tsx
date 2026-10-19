@@ -62,6 +62,17 @@ function quoteActivityQueryKey(workId: string) {
   return businessQueryKey(["sales-work", workId, "activity"] as const)
 }
 
+/** Where staff choose between saved and current prices for this record. */
+function priceChoiceHint(work: SalesWorkItem, sentRevision: boolean): string {
+  if (work.status === "draft")
+    return work.kind === "quotation"
+      ? "When you send the quote, you choose to keep the saved prices or use current prices."
+      : "When you accept the order, you choose to keep the saved prices or use current prices."
+  // A sent quote's accept keeps the sent prices; only a revision changes them.
+  if (sentRevision) return "Revise the quote to use current prices."
+  return "When you accept, you choose to keep the saved prices or use current prices."
+}
+
 /**
  * What the record has to say before its details: the last action's notice
  * or why it stopped, a version that could not be read, the customer's
@@ -123,7 +134,7 @@ export function QuoteAlerts({
           </AlertTitle>
           <AlertDescription>
             {openForChanges
-              ? "Check every highlighted item. When you accept, you choose to keep the saved prices or use current prices."
+              ? `Check every highlighted item. ${priceChoiceHint(work, quote !== undefined)}`
               : "The accepted quote stays as it was. Availability is checked again when you make the invoice."}
             {openForChanges && work.has_availability_changes ? (
               <Button
@@ -340,8 +351,8 @@ export function QuoteSections({
   const kind = row?.kind ?? item?.kind
   const noun = kind ? kindLabel(kind) : "Quote"
   const itemCount = item?.lines.length ?? row?.line_count
-  const hasActivity =
-    kind !== "held_cart" || Boolean(actions.quote && actions.caps.send)
+  // Held sales record no activity.
+  const hasActivity = kind !== "held_cart"
   const content = fullPage ? "mt-0" : "mt-2"
   const gate = (children: (work: SalesWorkItem) => ReactNode) => (
     <QueryGate

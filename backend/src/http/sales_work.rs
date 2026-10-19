@@ -59,7 +59,9 @@ pub async fn page(
     staff(&user)?;
     let limit = query.limit.unwrap_or(50);
     let party_id = query.party_id.as_deref().filter(|value| !value.is_empty());
-    if query.sort.is_none() && query.offset.is_none() && party_id.is_none() {
+    // An empty `sort=` reads as no sort, as on the other registers.
+    let sort = query.sort.as_deref().filter(|value| !value.is_empty());
+    if sort.is_none() && query.offset.is_none() && party_id.is_none() {
         return Ok(Json(
             list_sales_work_page(
                 &__tenant_pool,
@@ -77,7 +79,7 @@ pub async fn page(
             "The list could not be loaded further. Reload and try again.",
         ));
     }
-    let sort = match query.sort.as_deref() {
+    let sort = match sort {
         Some(value) => SalesWorkSort::parse(value)?,
         None => SalesWorkSort::parse("date_desc")?,
     };

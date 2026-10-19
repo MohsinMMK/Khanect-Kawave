@@ -387,7 +387,7 @@ export function TransferItems({
                   <Button
                     type="button"
                     onClick={onSend}
-                    disabled={sending || locked}
+                    disabled={sending || discarding || locked}
                   >
                     {sending ? "Sending" : "Send transfer"}
                   </Button>
@@ -396,7 +396,7 @@ export function TransferItems({
                     onOpenChange={setConfirmDiscard}
                   >
                     <AlertDialogTrigger
-                      disabled={discarding || locked}
+                      disabled={sending || discarding || locked}
                       render={<Button type="button" variant="outline" />}
                     >
                       Discard draft

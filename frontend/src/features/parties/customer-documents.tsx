@@ -23,6 +23,7 @@ import { quoteExpired } from "@/features/quotes/quotes-filters"
 import { fetchPartyActivity, fetchSalesWorkPage } from "@/lib/api"
 import { formatPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
+import { uniquePageRows, uniqueRows } from "@/lib/register-state"
 import type { DocumentSummary, SalesWorkSummary } from "@/lib/types"
 
 const PAGE_SIZE = 20
@@ -112,8 +113,7 @@ export function CustomerDocuments({
   const sources = [
     {
       query: invoices,
-      entries: (invoices.data?.pages ?? [])
-        .flatMap((page) => page.rows)
+      entries: uniquePageRows(invoices.data?.pages)
         .filter((row) => INVOICE_TYPES.has(row.doc_type))
         .map(invoiceEntry),
       // The oldest loaded row of any type bounds what is complete.
@@ -121,8 +121,9 @@ export function CustomerDocuments({
     },
     {
       query: quotes,
-      entries: (quotes.data?.pages ?? [])
-        .flatMap((page) => page.items)
+      entries: uniqueRows(
+        (quotes.data?.pages ?? []).flatMap((page) => page.items)
+      )
         .filter((row) => row.kind !== "held_cart")
         .map(quoteEntry),
       oldest: quotes.data?.pages.at(-1)?.items.at(-1),

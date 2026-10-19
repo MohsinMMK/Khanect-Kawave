@@ -243,7 +243,8 @@ function QuoteCommandForm({
             expected_version: quote.version,
             revision_id: quote.revision_id,
             snapshot_hash: quote.snapshot_hash,
-            reason: reason.trim(),
+            // The server keeps a reason on one line; typed line breaks become spaces.
+            reason: reason.replace(/\s+/g, " ").trim(),
           },
         }
       }

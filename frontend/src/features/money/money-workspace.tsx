@@ -617,7 +617,9 @@ export function MoneyWorkspace({
       return openCashSession({ opening_cash: openingCash })
     },
     onSuccess: async (session) => {
-      void queryClient.invalidateQueries({ queryKey: keys.cash })
+      // A starting float changes the till, Home and the dates a till may use.
+      void refreshAfterPosting(queryClient)
+      void queryClient.invalidateQueries({ queryKey: keys.transactionDate })
       if (session.id && session.status === "open") {
         setSelectedSessionId(session.id)
         setHasSelectedSession(true)

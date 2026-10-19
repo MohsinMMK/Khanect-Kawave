@@ -20,7 +20,7 @@ import type {
   LotRegisterSortKey,
   LotRegisterStatus,
 } from "@/lib/types"
-import type { RegisterSort } from "@/lib/register-state"
+import { type RegisterSort, uniquePageRows } from "@/lib/register-state"
 
 /**
  * The Batches & expiry register's views, sort, columns, search params and
@@ -236,10 +236,7 @@ export function useLotRegisterPages(
         signal
       ),
   })
-  const rows = useMemo(
-    () => pages.data?.pages.flatMap((page) => page.rows) ?? [],
-    [pages.data]
-  )
+  const rows = useMemo(() => uniquePageRows(pages.data?.pages), [pages.data])
   return {
     pages,
     rows,

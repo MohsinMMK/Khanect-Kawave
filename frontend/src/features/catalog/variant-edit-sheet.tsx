@@ -44,6 +44,11 @@ import type { Variant } from "@/lib/types"
 import { variantWrite } from "./catalog-utils"
 import { splitStorageName, storageOptions } from "./storage-capacity"
 
+/** The item name Color and Storage make: "256 GB · Black". */
+function optionName(color: string, storage: string): string {
+  return [storage, color.trim()].filter(Boolean).join(" · ")
+}
+
 export function VariantEditSheet({
   variant,
   onClose,
@@ -60,9 +65,22 @@ export function VariantEditSheet({
   const [storageChoices] = useState(() =>
     storageOptions(optionParts?.storage ?? "")
   )
+  /**
+   * The name follows Color and Storage only while it is still the name they
+   * make ("256 GB · Black") or empty; a name typed by hand stays as typed.
+   */
   function setOptionName(nextColor: string, nextStorage: string) {
-    const name = [nextStorage, nextColor.trim()].filter(Boolean).join(" · ")
-    setDraft((current) => ({ ...current, name }))
+    setDraft((current) => {
+      const name = current.name.trim()
+      const parts = splitStorageName(name)
+      const follows =
+        !name ||
+        name === optionName(color, storage) ||
+        (parts?.storage === storage && parts.rest === color.trim())
+      return follows
+        ? { ...current, name: optionName(nextColor, nextStorage) }
+        : current
+    })
   }
   const [error, setError] = useState<string | null>(null)
   const baseUnits = useQuery({

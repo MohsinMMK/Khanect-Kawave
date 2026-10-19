@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { fetchDeviceWarranty } from "@/lib/api"
-import { ApiRequestError } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
 
 /**
@@ -17,11 +16,5 @@ export function useWarrantySnapshotLookup(
     queryKey: keys.deviceWarranty(id ?? ""),
     queryFn: ({ signal }) => fetchDeviceWarranty(id ?? "", signal),
     enabled: enabled && Boolean(id),
-    retry: false,
   })
-}
-
-/** The lookup's answer when the warranty does not exist in this shop. */
-export function isWarrantyNotFound(error: unknown): boolean {
-  return error instanceof ApiRequestError && error.status === 404
 }

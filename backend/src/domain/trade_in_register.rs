@@ -11,7 +11,7 @@ use crate::error::AppError;
 use crate::money::money_string;
 
 use super::money_registers::{
-    RecordStatus, RegisterSort, check_date_range, check_paging, search_tokens,
+    RecordStatus, RegisterSort, check_date_range, check_paging, check_search, search_tokens,
 };
 
 pub const TRADE_IN_SORT_KEYS: [&str; 4] = ["date", "value", "number", "party"];
@@ -79,6 +79,7 @@ pub async fn list_trade_in_register_page(
 ) -> Result<TradeInRegisterPage, AppError> {
     check_paging(filter.offset, filter.limit)?;
     check_date_range(filter.date_from, filter.date_to)?;
+    check_search(filter.search)?;
     let tokens = search_tokens(filter.search);
     let rows = sqlx::query(
         "WITH listed AS (

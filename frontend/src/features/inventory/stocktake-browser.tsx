@@ -299,15 +299,16 @@ function StocktakeDetails({ session }: { session: StocktakeSession }) {
         </RecordSection>
       </RecordSections>
 
-      <Alert variant={session.stale && !posted ? "destructive" : "default"}>
-        <AlertDescription>
-          {posted
-            ? "Applied. This stock count can no longer be changed."
-            : session.stale
-              ? "Stock changed after the count started. Refresh the count and count again before applying."
-              : "This is a draft. Saving counts does not change stock; only the owner applying the count does."}
-        </AlertDescription>
-      </Alert>
+      {/* The Status row names the state; only an out-of-date count needs
+          action. */}
+      {session.stale && !posted ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            Stock changed after the count started. Refresh the count and count
+            again before applying.
+          </AlertDescription>
+        </Alert>
+      ) : null}
     </div>
   )
 }

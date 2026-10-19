@@ -69,7 +69,7 @@ export const partyProfileFields = [
 ] as const
 
 /** Same rule as the server: 7 to 15 digits, with + - ( ) . and spaces only. */
-export function isValidPhone(value: string) {
+function isValidPhone(value: string) {
   const digits = value.replace(/\D/g, "").length
   return (
     value.length <= 32 &&
@@ -95,7 +95,7 @@ export function partyEmailProblem(value: string) {
     : undefined
 }
 
-export function normalizedMapUrl(value: string) {
+function normalizedMapUrl(value: string) {
   const trimmed = value.trim()
   if (!trimmed || /^https?:\/\//i.test(trimmed)) return trimmed
   return `https://${trimmed}`
@@ -166,13 +166,4 @@ export function partyProfilePatch(
 
 function trimmed(value: string) {
   return value.trim()
-}
-
-/** Where a customer or supplier record was first added. */
-export function partySourceLabel(source: Party["source_context"]): string {
-  if (source === "sale") return "Sale"
-  if (source === "purchase") return "Purchase"
-  if (source === "trade_in") return "Trade-in"
-  if (source === "import") return "Import"
-  return "Directory"
 }

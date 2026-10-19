@@ -142,7 +142,7 @@ function GroupIcon({ group }: { group: PaymentGroup }) {
 }
 
 /** One invoice as a card: board columns and the Cards view. */
-export function InvoiceCard({
+function InvoiceCard({
   row,
   onOpen,
   selected,

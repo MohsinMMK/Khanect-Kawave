@@ -56,7 +56,7 @@ import { useT } from "@/lib/i18n/i18n"
  * one line (owner decision, 13 Oct 2026: one row on desktop and tablet, two
  * rows on phones and in narrow panes).
  */
-export const WORKSPACE_TOOLBAR_ONE_LINE_MIN_WIDTH = 704
+const WORKSPACE_TOOLBAR_ONE_LINE_MIN_WIDTH = 704
 /**
  * The two full-width rules of the `viewRow` register header meet the page
  * frame's gutter, so they take the sidebar colour and read as part of the
@@ -65,9 +65,9 @@ export const WORKSPACE_TOOLBAR_ONE_LINE_MIN_WIDTH = 704
  */
 const REGISTER_RULE = "border-b border-sidebar dark:border-border"
 /** From this header width the Filters label and the full search hint fit. */
-export const WORKSPACE_TOOLBAR_ROOMY_MIN_WIDTH = 880
+const WORKSPACE_TOOLBAR_ROOMY_MIN_WIDTH = 880
 
-export type WorkspaceToolbarSearch = {
+type WorkspaceToolbarSearch = {
   value: string
   onValueChange: (value: string) => void
   /** Clears the query; defaults to `onValueChange("")`. */
@@ -88,7 +88,7 @@ export type WorkspaceToolbarSearch = {
   disabled?: boolean
 }
 
-export type WorkspaceToolbarFilters = {
+type WorkspaceToolbarFilters = {
   /** Number of filters applied: the count badge and the Filters button's name. */
   appliedCount: number
   /** Fields inside the Filters popover (`Field` + `FieldLabel` + a select or input). */

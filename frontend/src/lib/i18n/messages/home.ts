@@ -10,7 +10,6 @@ export const homeEn = {
 
   // Header and shop status
   "home.header.region": "Next action",
-  "home.header.statusAndActions": "Shop status and actions",
   "home.status.trigger": "Shop status: {till}",
   "home.status.triggerWithBooks": "Shop status: {books}; {till}",
   "home.status.title": "Shop status",
@@ -100,7 +99,6 @@ export const homeEn = {
   "home.setup.open": "Open",
   "home.setup.openCatalog": "Open catalog",
   "home.setup.openPurchases": "Open purchases",
-  "home.setup.openAccounting": "Open accounting",
   "home.setup.reviewAccounting": "Review accounting",
 } satisfies Record<string, string>
 
@@ -115,7 +113,6 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
 
   // Header and shop status
   "home.header.region": "الإجراء التالي",
-  "home.header.statusAndActions": "حالة المتجر والإجراءات",
   "home.status.trigger": "حالة المتجر: {till}",
   "home.status.triggerWithBooks": "حالة المتجر: {books}؛ {till}",
   "home.status.title": "حالة المتجر",
@@ -204,6 +201,5 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
   "home.setup.open": "فتح",
   "home.setup.openCatalog": "فتح الأصناف",
   "home.setup.openPurchases": "فتح المشتريات",
-  "home.setup.openAccounting": "فتح المحاسبة",
   "home.setup.reviewAccounting": "مراجعة المحاسبة",
 }

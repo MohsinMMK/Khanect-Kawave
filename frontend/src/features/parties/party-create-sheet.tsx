@@ -39,18 +39,9 @@ import {
   type PartyKind,
 } from "./party-matches"
 import { buildCreatePartyPayload } from "./party-request"
+import { parseTermsDays } from "./party-sheet-model"
 
 type PartyOrigin = "sale" | "purchase" | "trade_in"
-
-function parseTermsDays(value: string): {
-  valid: boolean
-  value: number | null
-} {
-  if (!value.trim()) return { valid: true, value: null }
-  if (!/^\d+$/.test(value.trim())) return { valid: false, value: null }
-  const days = Number(value.trim())
-  return { valid: days <= 3650, value: days <= 3650 ? days : null }
-}
 
 const TITLES: Record<PartyKind, string> = {
   customer: "Add customer",
@@ -59,8 +50,8 @@ const TITLES: Record<PartyKind, string> = {
 }
 
 /**
- * The one form for adding a customer or supplier, from its list page or in
- * the middle of a sale, purchase or trade-in. Customers start as a person
+ * The form for adding a customer or supplier in the middle of a sale,
+ * purchase or trade-in (the list pages have their own add forms). Customers start as a person
  * and suppliers as a company; name, phone and email come first and the rest
  * waits under More details. A name, phone or email that matches an existing
  * record offers that record (adding the missing role when needed) before a
@@ -136,8 +127,8 @@ export function PartyCreateSheet({
     supplierTerms.trim() !== "" ||
     Object.values(commercialProfile).some((value) => value.trim() !== "")
   const detailsHaveError =
-    !parsedCustomerTerms.valid ||
-    !parsedSupplierTerms.valid ||
+    parsedCustomerTerms === undefined ||
+    parsedSupplierTerms === undefined ||
     Object.keys(commercialErrors).length > 0
   const detailsExpanded = detailsOpen || detailsHaveValue || detailsHaveError
 
@@ -162,8 +153,8 @@ export function PartyCreateSheet({
           profile: commercialProfile,
           books,
           customerGroupId,
-          customerTermsDays: parsedCustomerTerms.value,
-          supplierTermsDays: parsedSupplierTerms.value,
+          customerTermsDays: parsedCustomerTerms ?? null,
+          supplierTermsDays: parsedSupplierTerms ?? null,
           sourceContext: origin,
         })
       ),
@@ -204,8 +195,8 @@ export function PartyCreateSheet({
     name.trim().length > 0 &&
     (!possibleMatches.length || confirmedDistinct) &&
     !pending &&
-    parsedCustomerTerms.valid &&
-    parsedSupplierTerms.valid &&
+    parsedCustomerTerms !== undefined &&
+    parsedSupplierTerms !== undefined &&
     Object.keys(commercialErrors).length === 0
   const otherRoleLabel =
     kind === "customer" ? "Also a supplier" : "Also a customer"
@@ -372,7 +363,9 @@ export function PartyCreateSheet({
                         />
                       </Field>
                       <Field
-                        data-invalid={!parsedCustomerTerms.valid || undefined}
+                        data-invalid={
+                          parsedCustomerTerms === undefined || undefined
+                        }
                       >
                         <FieldLabel htmlFor="new-party-customer-terms">
                           Customer terms override (days)
@@ -385,14 +378,16 @@ export function PartyCreateSheet({
                           }
                           inputMode="numeric"
                           placeholder="Inherit group"
-                          aria-invalid={!parsedCustomerTerms.valid}
+                          aria-invalid={parsedCustomerTerms === undefined}
                         />
                       </Field>
                     </>
                   ) : null}
                   {isSupplier ? (
                     <Field
-                      data-invalid={!parsedSupplierTerms.valid || undefined}
+                      data-invalid={
+                        parsedSupplierTerms === undefined || undefined
+                      }
                     >
                       <FieldLabel htmlFor="new-party-supplier-terms">
                         Supplier payment terms (days)
@@ -405,7 +400,7 @@ export function PartyCreateSheet({
                         }
                         inputMode="numeric"
                         placeholder="Due immediately"
-                        aria-invalid={!parsedSupplierTerms.valid}
+                        aria-invalid={parsedSupplierTerms === undefined}
                       />
                     </Field>
                   ) : null}

@@ -90,12 +90,14 @@ function BoardColumn({
   selectedId,
   onOpen,
 }: Omit<CustomerBoardProps, "balance"> & { column: BalanceColumn }) {
-  const { pages, rows, hasMore } = useCustomerRegisterPages({
+  const { pages, rows, total, hasMore } = useCustomerRegisterPages({
     ...query,
     balance: [column.value],
     limit: CUSTOMER_BOARD_PAGE_SIZE,
   })
   const label = customerBalanceLabel(column.value)
+  // Search or filters can empty a column; Clear filters sits in the header.
+  const filtered = Boolean(query.settledSearch || query.type || query.group)
   return (
     <RecordPanel
       render={<section />}
@@ -116,10 +118,7 @@ function BoardColumn({
             {label}
           </SectionTitle>
         </span>
-        <Badge variant="outline">
-          {rows.length}
-          {hasMore ? "+" : ""}
-        </Badge>
+        <Badge variant="outline">{total ?? rows.length}</Badge>
       </div>
       <QueryGate
         isPending={pages.isPending}
@@ -140,7 +139,7 @@ function BoardColumn({
           </ul>
         ) : (
           <RecordPanel render={<p />} padding="sm" tone="subdued">
-            {column.empty}
+            {filtered ? "No matching customers." : column.empty}
           </RecordPanel>
         )}
         <LoadMoreRecords

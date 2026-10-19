@@ -56,8 +56,7 @@ import {
   quantityPositive,
   subMoney,
 } from "@/lib/money"
-import { utcToQatarWall } from "@/lib/qatar"
-import { keys } from "@/lib/query-keys"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
@@ -141,8 +140,6 @@ export function PurchaseOrderReceiptSheet({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
   })
-  // A receipt posts at today's Qatar date; the date row only says so.
-  const [today] = useState(() => utcToQatarWall(new Date()).slice(0, 10))
   const [submitted, setSubmitted] = useState(false)
   const [quantities, setQuantities] = useState<Record<string, string>>({})
   const [lotCodes, setLotCodes] = useState<Record<string, string>>({})
@@ -154,6 +151,7 @@ export function PurchaseOrderReceiptSheet({
   const [memo, setMemo] = useState("")
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
+  // A receipt posts at the server's Qatar date; the date row only says so.
   const transactionDate = useTransactionDate(periodId, {})
 
   const quantityErrors: Record<string, string | null> = {}
@@ -235,7 +233,7 @@ export function PurchaseOrderReceiptSheet({
     isDefault: periodIsDefault,
   } = useDefaultPeriod({
     periods: openPeriods.data,
-    effectiveDate: today,
+    effectiveDate: transactionDate.state.effectiveDate,
     value: periodId,
     onChange: setPeriodId,
   })
@@ -352,12 +350,9 @@ export function PurchaseOrderReceiptSheet({
         keys.document(result.document.id),
         result.document
       )
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: keys.purchaseOrders }),
-        queryClient.invalidateQueries({ queryKey: keys.reorderPlanning }),
-        queryClient.invalidateQueries({ queryKey: keys.documents() }),
-        queryClient.invalidateQueries({ queryKey: keys.reports.stock }),
-      ])
+      // A receipt moves stock and the supplier's balance, so every posted view
+      // refreshes, not only the order's.
+      await refreshAfterPosting(queryClient)
       toast.success("Receipt saved.")
       onPosted(
         result.order,

@@ -1,18 +1,13 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import { Tag01Icon } from "@hugeicons/core-free-icons"
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { RecordFieldRow } from "@/components/record-profile"
 import { RecordPanel } from "@/components/ui/record-panel"
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field"
+import { FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -26,14 +21,16 @@ import { brandLogoUrl, createBrand, fetchBrands } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { errorMessage } from "@/components/form-utils"
 
+/**
+ * The required Brand row of the catalog's add and edit forms (icon and label
+ * beside the field), with an inline New brand panel for writers.
+ */
 export function BrandPicker({
   id,
   brandId,
   brandName,
   onChange,
   canWrite,
-  requiredBrand = false,
-  layout = "field",
   error: problem,
 }: {
   id: string
@@ -41,12 +38,6 @@ export function BrandPicker({
   brandName: string
   onChange: (id: string | null, name: string) => void
   canWrite: boolean
-  requiredBrand?: boolean
-  /**
-   * "row" draws the picker as one add-form row (icon and label beside the
-   * field), as the catalog add form inside the item sheet uses it.
-   */
-  layout?: "field" | "row"
   /** A problem shown under the picker, for example after a submit. */
   error?: string
 }) {
@@ -115,7 +106,6 @@ export function BrandPicker({
         )
       }}
       items={[
-        ...(!requiredBrand ? [{ value: "__none__", label: "Unbranded" }] : []),
         ...(legacy ? [{ value: "__legacy__", label: legacy }] : []),
         ...(inactiveSelection ? [{ value: brandId, label: brandName }] : []),
         ...active.map((brand) => ({ value: brand.id, label: brand.name })),
@@ -140,15 +130,10 @@ export function BrandPicker({
             </AvatarFallback>
           </Avatar>
         ) : null}
-        <SelectValue
-          placeholder={requiredBrand ? "Choose brand" : "Unbranded"}
-        />
+        <SelectValue placeholder="Choose brand" />
       </SelectTrigger>
       <SelectContent align="start" alignItemWithTrigger={false}>
         <SelectGroup>
-          {!requiredBrand ? (
-            <SelectItem value="__none__">Unbranded</SelectItem>
-          ) : null}
           {legacy ? (
             <SelectItem value="__legacy__">{legacy} (legacy)</SelectItem>
           ) : null}
@@ -179,8 +164,9 @@ export function BrandPicker({
       </SelectContent>
     </Select>
   )
-  const parts: ReactNode = (
-    <>
+  return (
+    <RecordFieldRow icon={Tag01Icon} label="Brand" htmlFor={id}>
+      {select}
       {brands.isError ? (
         <div
           className="flex items-center gap-2 text-sm text-destructive"
@@ -198,13 +184,6 @@ export function BrandPicker({
         </div>
       ) : null}
       {problem ? <FieldError id={`${id}-error`}>{problem}</FieldError> : null}
-      {layout === "field" ? (
-        <FieldDescription>
-          {requiredBrand
-            ? "Select a brand for this model, or add your own."
-            : "Choose an existing brand for this product."}
-        </FieldDescription>
-      ) : null}
       {canWrite ? (
         creating ? (
           <RecordPanel padding="sm" spacing="compact" className="flex flex-col">
@@ -214,6 +193,14 @@ export function BrandPicker({
               value={name}
               maxLength={200}
               onChange={(event) => setName(event.target.value)}
+              onKeyDown={(event) => {
+                // This panel sits inside the surrounding sheet's form: Enter
+                // creates the brand instead of submitting that form.
+                if (event.key !== "Enter" || event.nativeEvent.isComposing)
+                  return
+                event.preventDefault()
+                void saveBrand()
+              }}
             />
             <FieldLabel htmlFor={`${id}-logo`}>
               Logo (optional, max 512 KB)
@@ -282,19 +269,6 @@ export function BrandPicker({
           </Button>
         )
       ) : null}
-    </>
-  )
-
-  return layout === "row" ? (
-    <RecordFieldRow icon={Tag01Icon} label="Brand" htmlFor={id}>
-      {select}
-      {parts}
     </RecordFieldRow>
-  ) : (
-    <Field>
-      <FieldLabel htmlFor={id}>Brand</FieldLabel>
-      {select}
-      {parts}
-    </Field>
   )
 }

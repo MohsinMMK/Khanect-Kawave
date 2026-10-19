@@ -66,7 +66,7 @@ Paths are relative to `frontend/src/`.
 | `routes/` | File routes; `routeTree.gen.ts` is generated, never edit it |
 | `components/app-shell.tsx` | Sidebar, navigation, RTL, help, palette mount |
 | `components/ui/` | Installed shadcn/Base UI primitives (add named variants here, see [DESIGN.md](../DESIGN.md)) |
-| `components/` | Shared composites: `workspace-toolbar`, `form-sheet`, `step-flow`, `records-table` (with `records-table-notices` for `registerFooter` and the hidden-column toast), `register-view-tabs`, `register-display-menu`, `record-profile` and `record-sheet-parts` (record sheets), `posting-date-row`, `search-field`, `settlement-fields`, `command-palette/`, `business-switcher`, `auth-layout`, `google-sign-in` |
+| `components/` | Shared composites: `workspace-toolbar`, `form-sheet`, `step-flow`, `records-table` (with `records-table-notices` for `registerFooter` and the hidden-column toast), `register-view-tabs`, `register-display-menu`, `register-cells`, `register-empty`, `register-pagination`, `load-more-records`, `settling-rows`, `record-page` and `record-page-model` (the record full page), `record-sheet-model`, `record-profile` and `record-sheet-parts` (record sheets), `posting-date-row`, `search-field`, `settlement-fields`, `command-palette/`, `business-switcher`, `auth-layout`, `google-sign-in` |
 | `features/` | accounting, auth, catalog, devices, documents, home, inventory, invoices, money, onboarding, parties, purchases, quotes, reports, sales, sales-documents (shared invoice/quote editor parts), sell, settings, trade-in, warranty |
 | `features/sell/sale-workspace-provider.tsx` | One lazy global sale workspace and in-memory draft across routes; `use-new-sale.ts` opens it |
 | `lib/` | Typed API client (`api.ts`, `api-registers.ts`), session and business-context fencing, transaction dates, money, documents; register helpers: `register-state.ts` (stored columns and URL sort), `register-preferences.ts` (per-browser tabs, hidden columns, column order), `use-url-search-text.ts` (debounced `?q=` search), `keep-enter-from-posting.ts` (Enter in a posting sheet's field never posts) |
@@ -84,8 +84,8 @@ Signed-in sidebar (role and capability restrictions apply):
 | Sales | Invoices `/invoices` (`/invoices/new`, `/invoices/drafts/$draftId`), Quotes `/quotes` (`/quotes/new`, `/quotes/$workId`), Warranties `/warranties`. `/sales` and `/sales-planning` redirect. New sale is a global action (Alt+N); `/sell` stays for direct links |
 | Purchasing | Purchases `/purchases`, Purchase orders `/purchase-orders`, Trade-ins `/trade-ins` |
 | Inventory | Catalog `/catalog`, Devices `/devices` (`/devices/$deviceId`), Stock history `/stock-movements`, Stock counts `/stocktakes`, Stock corrections `/adjustments`, Transfers `/transfers`, Batches & expiry `/lots` |
-| Customers | `/customers` |
-| Suppliers | `/suppliers`. Both registers open a party in their own side sheet (`?customer=` or `?supplier=`). Old profile links `/parties/$partyId?from=customer|supplier` redirect to that sheet (`from` picks the register for a party that is both); `/parties` redirects to `/customers` |
+| Customers | `/customers` (full page `/customers/$customerId`) |
+| Suppliers | `/suppliers` (full page `/suppliers/$supplierId`). Both registers open a party in their own side sheet (`?customer=` or `?supplier=`). Old profile links `/parties/$partyId?from=customer|supplier` redirect to that sheet (`from` picks the register for a party that is both); `/parties` redirects to `/customers` |
 | Money | Cash & payments `/money`, Accounting `/accounting` |
 | Reports | `/reports` |
 | Settings | `/settings` (section list), `/settings/$section` (shop, locations, warranty, documents, team, system, appearance, devices, capabilities, readiness); `?section=` redirects |

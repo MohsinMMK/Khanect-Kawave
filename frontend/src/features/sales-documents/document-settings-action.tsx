@@ -4,7 +4,7 @@ import { useAuth } from "@/lib/auth"
 import type { DocumentActionGroup } from "@/lib/document-actions"
 import { isBooksRole } from "@/lib/roles"
 
-export const DOCUMENT_SETTINGS_LABEL = "Invoice & quote settings"
+const DOCUMENT_SETTINGS_LABEL = "Invoice & quote settings"
 
 /**
  * Actions-menu group that links owners and accountants to Settings ›

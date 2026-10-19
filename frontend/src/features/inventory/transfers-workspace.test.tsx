@@ -530,12 +530,10 @@ describe("TransfersWorkspace", () => {
       ...current,
       status: "closed",
     })
-    await user.click(
-      await screen.findByRole("button", { name: `Retry ${action}` })
-    )
+    await user.click(await screen.findByRole("button", { name: "Try again" }))
     await screen.findByText(/Retry rejected/)
     expect(hasRetainedPosting()).toBe(true)
-    await user.click(screen.getByRole("button", { name: `Retry ${action}` }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() => expect(hasRetainedPosting()).toBe(false))
     expect(attempts).toHaveLength(3)
     expect(attempts[1]).toBe(attempts[0])

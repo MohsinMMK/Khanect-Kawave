@@ -119,20 +119,6 @@ export function initialCustomerDirection(key: CustomerSortKey): "asc" | "desc" {
   return key === "name" ? "asc" : "desc"
 }
 
-/**
- * A clicked column heading: the sorted column flips its direction, another
- * column starts the way the Display menu does.
- */
-export function nextCustomerSort(
-  current: CustomerSort,
-  key: CustomerSortKey
-): CustomerSort {
-  const [currentKey, direction] = current.split("_")
-  if (currentKey === key)
-    return `${key}_${direction === "asc" ? "desc" : "asc"}`
-  return `${key}_${initialCustomerDirection(key)}`
-}
-
 /** The register order as `RecordsTable` reads it. */
 export function customerTableSort(sort: CustomerSort) {
   const [key, direction] = sort.split("_") as [CustomerSortKey, "asc" | "desc"]

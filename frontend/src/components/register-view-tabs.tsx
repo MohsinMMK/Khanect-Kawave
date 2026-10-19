@@ -19,6 +19,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { TabsList, TabsTrigger, TabsTriggerRemove } from "@/components/ui/tabs"
+import { useT, type Translate } from "@/lib/i18n/i18n"
 import {
   Tooltip,
   TooltipContent,
@@ -74,6 +75,7 @@ export function RegisterViewTabs<V extends string>({
    */
   locked?: boolean
 }) {
+  const t = useT()
   const listRef = useRef<HTMLDivElement>(null)
   const focusAfterRemove = useRef<V | null>(null)
   useEffect(() => {
@@ -160,7 +162,7 @@ export function RegisterViewTabs<V extends string>({
       <RegisterItemPicker
         items={views}
         added={tabs}
-        words={VIEW_PICKER_WORDS}
+        words={viewPickerWords(t)}
         disabled={locked}
         onPick={(value, added) => {
           if (!added) onAdd(value)
@@ -194,17 +196,20 @@ export type RegisterPickerWords = {
   noMatch: string
 }
 
-const VIEW_PICKER_WORDS: RegisterPickerWords = {
-  button: "View",
-  buttonLabel: "Add or remove views",
-  title: "Views",
-  find: "Find a view",
-  open: (label) => `Open ${label}`,
-  add: (label) => `Add ${label} view`,
-  remove: (label) => `Remove ${label} tab`,
-  removeHint: "Remove tab",
-  keepOne: "Keep at least one tab",
-  noMatch: "No view matches.",
+/** The + View picker's words in the interface language. */
+function viewPickerWords(t: Translate): RegisterPickerWords {
+  return {
+    button: t("toolbar.views.button"),
+    buttonLabel: t("toolbar.views.buttonLabel"),
+    title: t("toolbar.views.title"),
+    find: t("toolbar.views.find"),
+    open: (label) => t("toolbar.views.open", { label }),
+    add: (label) => t("toolbar.views.add", { label }),
+    remove: (label) => t("toolbar.views.remove", { label }),
+    removeHint: t("toolbar.views.removeHint"),
+    keepOne: t("toolbar.views.keepOne"),
+    noMatch: t("toolbar.views.noMatch"),
+  }
 }
 
 /**

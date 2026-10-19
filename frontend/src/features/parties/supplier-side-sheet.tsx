@@ -22,7 +22,7 @@ import {
 
 import { FormSheet } from "@/components/form-sheet"
 import { InlineField, type InlineEditor } from "@/components/inline-field"
-import { QueryGate } from "@/components/query-state"
+import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { RecordPageTabs, StaleRecordAlert } from "@/components/record-page"
 import { useOpenRecordPage } from "@/components/record-page-model"
 import {
@@ -51,6 +51,7 @@ import {
 import { can } from "@/lib/permissions"
 import { formatPhone } from "@/lib/phone-number"
 import { formatPostedOn } from "@/lib/posted-on"
+import { isNotFound } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import type { Party, PartyEntityType } from "@/lib/types"
@@ -80,6 +81,7 @@ import {
 } from "./party-sheet-fields"
 import {
   ENTITY_OPTIONS,
+  entityTypeValue,
   parseTermsDays,
   profileProblem,
   termsLabel,
@@ -245,7 +247,14 @@ export function SupplierSideSheet({
       }
       footer={null}
     >
-      {viewId ? (
+      {viewId && !shown && isNotFound(party.error) ? (
+        // A supplier the shop does not have cannot appear by trying again.
+        <ErrorAlert
+          error={party.error}
+          title="Supplier not found"
+          recovery="This supplier could not be found. Search for it in Suppliers."
+        />
+      ) : viewId ? (
         <QueryGate
           isPending={!shown && party.isPending}
           error={shown ? null : party.error}
@@ -425,10 +434,10 @@ export function SupplierDetails({
         <InlineField
           icon={company ? Building03Icon : UserIcon}
           label="Type"
-          // Not yet classified reads as a person, as in the register.
-          value={company ? "company" : "person"}
+          // Not yet classified stays blank, so choosing Person saves it too.
+          value={entityTypeValue(partyEntityType(party))}
           display={company ? "Company" : "Person"}
-          addLabel="Choose person or company"
+          addLabel="Not classified"
           canEdit={canEdit}
           editor={{ kind: "select", options: ENTITY_OPTIONS }}
           onSave={(value) =>

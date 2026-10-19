@@ -380,6 +380,36 @@ describe("TradeInsPage", () => {
     ).toContain("status=cancelled")
   })
 
+  it("says a linked trade-in the shop does not have was not found, with nothing to try again", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("/api/trade-ins?"))
+          return json({ rows: [tradeIn], has_more: false, total: 1 })
+        if (input.endsWith("/api/trade-ins/ti-missing"))
+          return json(
+            { error: { code: "not_found", message: "Trade-in not found." } },
+            404
+          )
+        return json([])
+      })
+    )
+    renderTradeIns("/trade-ins?trade=ti-missing")
+
+    const sheet = await screen.findByRole("dialog")
+    expect(
+      await within(sheet).findByText("Trade-in not found")
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).getByText(
+        "This trade-in could not be found. Search for it in Trade-ins."
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).queryByRole("button", { name: "Try again" })
+    ).not.toBeInTheDocument()
+  })
+
   it("opens New trade-in as one sheet over the register, closes back and opens from the create link", async () => {
     installTradeFixture()
     const user = userEvent.setup()

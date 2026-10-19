@@ -961,6 +961,9 @@ describe("InvoicesPage", () => {
       "APP-991{Enter}"
     )
     expect(receipts).toEqual([])
+    // A part payment.
+    await user.clear(amount)
+    await user.type(amount, "50")
     await user.click(
       within(sheet).getByRole("button", { name: "Save payment" })
     )
@@ -971,11 +974,11 @@ describe("InvoicesPage", () => {
       settlements: [
         {
           method: "card_terminal",
-          amount: "150.00",
+          amount: "50.00",
           terminal_reference: "APP-991",
         },
       ],
-      allocations: [{ document_id: "si-4", amount: "150.00" }],
+      allocations: [{ document_id: "si-4", amount: "50.00" }],
       idempotency_key: expect.stringMatching(/^board-payment-/),
     })
     await waitFor(() =>
@@ -984,6 +987,24 @@ describe("InvoicesPage", () => {
       ).not.toBeInTheDocument()
     )
     expect(toasts.success).toHaveBeenCalledWith("Payment saved.")
+
+    // Taking payment again starts fresh from what is owed: no earlier
+    // amount, method or terminal reference.
+    const again = (
+      await within(openColumn).findByRole("button", { name: /Show SI-4/ })
+    ).closest("li") as HTMLElement
+    fireEvent.dragStart(again, { dataTransfer })
+    fireEvent.dragOver(paidColumn, { dataTransfer })
+    fireEvent.drop(paidColumn, { dataTransfer })
+    const reopened = await screen.findByRole("dialog", { name: "Take payment" })
+    expect(within(reopened).getByLabelText("Amount")).toHaveValue("150.00")
+    expect(within(reopened).queryByLabelText("Terminal reference")).toBeNull()
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Take payment" })
+      ).not.toBeInTheDocument()
+    )
 
     await user.click(
       within(overdueColumn).getByRole("button", { name: /Show SI-3/ })

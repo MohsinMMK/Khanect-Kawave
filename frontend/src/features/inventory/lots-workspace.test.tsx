@@ -427,4 +427,70 @@ describe("Batches & expiry item tasks", () => {
     )
     expect(toasts.success).toHaveBeenCalledWith("Stock assigned to the batch.")
   })
+
+  it("says an unconfirmed assignment may have saved and retries with the same key", async () => {
+    const requests = installFetch()
+    const base = vi.mocked(fetch).getMockImplementation()!
+    let failures = 1
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : ""
+      if (url.endsWith("/lot-attribution") && failures > 0) {
+        failures -= 1
+        requests.push({
+          url,
+          method: "POST",
+          body:
+            typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+        })
+        return json(
+          { error: { code: "unavailable", message: "Service unavailable." } },
+          503
+        )
+      }
+      return base(input, init)
+    })
+    const user = userEvent.setup()
+    renderLots()
+
+    await user.click(
+      await screen.findByRole("button", { name: "More batch actions" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: "Assign old stock to a batch",
+      })
+    )
+    const sheet = await screen.findByRole("dialog")
+    await pick(user, "Item", "Cable · CABLE")
+    await pick(user, "Location", "Shop")
+    await pick(user, "Supplier", "Gulf Supply")
+    await user.type(within(sheet).getByLabelText("Batch number"), "REAL-LOT")
+    await user.type(within(sheet).getByLabelText("Quantity"), "1")
+    await user.type(within(sheet).getByLabelText("Reason"), "Counted")
+    await user.click(
+      within(sheet).getByRole("button", { name: "Assign to batch" })
+    )
+
+    expect(
+      await within(sheet).findByText(
+        "We couldn't confirm the stock was assigned"
+      )
+    ).toBeInTheDocument()
+    expect(within(sheet).queryByText("Not saved")).not.toBeInTheDocument()
+
+    await user.click(
+      within(sheet).getByRole("button", { name: "Assign to batch" })
+    )
+    await waitFor(() =>
+      expect(toasts.success).toHaveBeenCalledWith(
+        "Stock assigned to the batch."
+      )
+    )
+    const posts = requests.filter((request) => request.method === "POST")
+    expect(posts).toHaveLength(2)
+    const [first, second] = posts.map(
+      (request) => (request.body as { idempotency_key: string }).idempotency_key
+    )
+    expect(second).toBe(first)
+  })
 })

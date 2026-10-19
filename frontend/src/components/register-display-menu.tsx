@@ -13,6 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useT } from "@/lib/i18n/i18n"
 
 export type SortDirection = "asc" | "desc"
 
@@ -54,14 +55,18 @@ export function RegisterDisplayMenu<K extends string, C extends string>({
   hiddenColumns?: readonly C[]
   onToggleColumn?: (column: C, shown: boolean) => void
 }) {
+  const t = useT()
   const current = options?.length
     ? (options.find((option) => option.key === sortKey) ?? options[0])
     : undefined
   const sortable = Boolean(current && direction && onSortChange)
   const triggerLabel =
     current && direction
-      ? `Display options. Sorted by ${current.label}, ${current.directions[direction === "asc" ? 0 : 1]}`
-      : "Display options"
+      ? t("toolbar.display.optionsSorted", {
+          label: current.label,
+          direction: current.directions[direction === "asc" ? 0 : 1],
+        })
+      : t("toolbar.display.options")
   const showColumns = Boolean(columns?.length && onToggleColumn)
   // Nothing to sort and no column to hide: no Display button at all.
   if (!sortable && !showColumns) return null
@@ -79,14 +84,16 @@ export function RegisterDisplayMenu<K extends string, C extends string>({
       >
         <HugeiconsIcon icon={Sorting05Icon} aria-hidden="true" />
         <span aria-hidden="true" className="in-data-[labels=icons]:hidden">
-          Display
+          {t("toolbar.display")}
         </span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         {sortable && current && direction && options && onSortChange ? (
           <>
             <DropdownMenuGroup>
-              <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+              <DropdownMenuLabel>
+                {t("toolbar.display.sortBy")}
+              </DropdownMenuLabel>
               <DropdownMenuRadioGroup
                 value={current.key}
                 onValueChange={(next: K) => {
@@ -103,7 +110,9 @@ export function RegisterDisplayMenu<K extends string, C extends string>({
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuLabel>Order</DropdownMenuLabel>
+              <DropdownMenuLabel>
+                {t("toolbar.display.order")}
+              </DropdownMenuLabel>
               <DropdownMenuRadioGroup
                 value={direction}
                 onValueChange={(next: SortDirection) =>
@@ -124,7 +133,9 @@ export function RegisterDisplayMenu<K extends string, C extends string>({
           <>
             {sortable ? <DropdownMenuSeparator /> : null}
             <DropdownMenuGroup>
-              <DropdownMenuLabel>Columns</DropdownMenuLabel>
+              <DropdownMenuLabel>
+                {t("toolbar.display.columns")}
+              </DropdownMenuLabel>
               {columns.map((column) => (
                 <DropdownMenuCheckboxItem
                   key={column.id}

@@ -4,7 +4,6 @@ import {
   balanceSearchValue,
   customerBalanceFilters,
   customerTableSort,
-  nextCustomerSort,
   validateCustomersSearch,
 } from "./customer-register-search"
 import { customerInitials } from "./customer-register-views"
@@ -51,9 +50,6 @@ describe("Customers register search", () => {
       "OWED_DESC",
     ])
       expect(validateCustomersSearch({ sort }).sort).toBeUndefined()
-    expect(nextCustomerSort("name_asc", "name")).toBe("name_desc")
-    expect(nextCustomerSort("name_asc", "owed")).toBe("owed_desc")
-    expect(nextCustomerSort("owed_desc", "name")).toBe("name_asc")
     expect(customerTableSort("activity_desc")).toEqual({
       key: "activity",
       direction: "desc",

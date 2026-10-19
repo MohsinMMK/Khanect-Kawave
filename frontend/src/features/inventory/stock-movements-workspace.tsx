@@ -220,7 +220,10 @@ export function StockMovementsWorkspace({
   )
   const [draft, setDraft] = useState<StockMovementFilters>(emptyFilters)
   const [applied, setApplied] = useState<StockMovementFilters>(emptyFilters)
-  const [cursor, setCursor] = useState<string | undefined>()
+  // Each page's cursor, so Previous page can step back; empty is the first
+  // page.
+  const [cursors, setCursors] = useState<string[]>([])
+  const cursor = cursors.at(-1)
   const [selectedMovementId, setSelectedMovementId] = useState<string | null>(
     null
   )
@@ -254,11 +257,13 @@ export function StockMovementsWorkspace({
     onSearchChange({ q })
   )
   const settledSearch = (search.q ?? "").trim()
-  // A new search, however it arrives, starts again from the first page.
-  const [pagedSearch, setPagedSearch] = useState(settledSearch)
-  if (pagedSearch !== settledSearch) {
-    setPagedSearch(settledSearch)
-    setCursor(undefined)
+  // A new view or search, however it arrives (tabs, sidebar link, back
+  // button), starts again from the first page.
+  const pagedQuery = `${view}|${settledSearch}`
+  const [pagedFor, setPagedFor] = useState(pagedQuery)
+  if (pagedFor !== pagedQuery) {
+    setPagedFor(pagedQuery)
+    setCursors([])
     setSelectedMovementId(null)
   }
 
@@ -293,7 +298,7 @@ export function StockMovementsWorkspace({
       deviceLabel,
     })
     return registerColumns.shownIds.map((id) => byId[id])
-  }, [deviceLabel, registerColumns.shownIds])
+  }, [deviceLabel, registerColumns.shownIds, setSelectedMovementId])
   const eventKind = view === "all" ? undefined : view
   const requestFilters = {
     ...applied,
@@ -328,11 +333,8 @@ export function StockMovementsWorkspace({
     : undefined
   const pageOpen = movementLayout.fullPage && Boolean(selectedMovement)
   const activeFilterCount = Object.values(applied).filter(Boolean).length
-  const setView = (next: MovementView) => {
+  const setView = (next: MovementView) =>
     onSearchChange({ view: next === "all" ? undefined : next })
-    setCursor(undefined)
-    setSelectedMovementId(null)
-  }
   // The view is not a filter: an empty view names itself instead.
   const filtered = activeFilterCount > 0 || settledSearch !== ""
   // Typed text not yet sent, or rows still from the last search, view or
@@ -418,7 +420,7 @@ export function StockMovementsWorkspace({
     }
     // Clear filters while the lookup ran wins over the lookup.
     if (deviceLookupSequence.current !== sequence || deviceId === null) return
-    setCursor(undefined)
+    setCursors([])
     setApplied({ ...draft, device_id: deviceId })
     setSelectedMovementId(null)
     setFiltersOpen(false)
@@ -433,7 +435,7 @@ export function StockMovementsWorkspace({
     setApplied(emptyFilters)
     setSearchText("")
     onSearchChange({ q: undefined })
-    setCursor(undefined)
+    setCursors([])
     setSelectedMovementId(null)
     setFiltersOpen(false)
   }
@@ -445,7 +447,7 @@ export function StockMovementsWorkspace({
       setDeviceQuery("")
       setDeviceError(null)
     }
-    setCursor(undefined)
+    setCursors([])
     setSelectedMovementId(null)
   }
 
@@ -689,12 +691,19 @@ export function StockMovementsWorkspace({
               <div className="flex items-center justify-end gap-3">
                 <RegisterPagination
                   label="Stock history pages"
+                  canPrevious={cursors.length > 0 && !settling}
                   canNext={Boolean(movements.data?.next_cursor) && !settling}
                   pending={movements.isFetching}
                   nextLabel="Next page"
-                  onNext={() => {
+                  onPrevious={() => {
                     setSelectedMovementId(null)
-                    setCursor(movements.data?.next_cursor ?? undefined)
+                    setCursors((current) => current.slice(0, -1))
+                  }}
+                  onNext={() => {
+                    const next = movements.data?.next_cursor
+                    if (!next) return
+                    setSelectedMovementId(null)
+                    setCursors((current) => [...current, next])
                   }}
                 />
               </div>

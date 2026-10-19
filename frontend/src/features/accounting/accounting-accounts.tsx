@@ -46,8 +46,9 @@ import type { Account } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import {
-  ACCOUNT_REPORT_GROUPS,
   DEFAULT_ACCOUNT_REPORT_GROUP,
+  defaultReportGroup,
+  reportGroupsForNature,
   reportGroupLabel,
 } from "./account-report-groups"
 
@@ -289,7 +290,9 @@ export function NewAccountSheet({
               value={[nature]}
               disabled={pending}
               onValueChange={(next) => {
-                if (next.length > 0) setNature(next[0])
+                if (next.length === 0) return
+                setNature(next[0])
+                setReportGroup(defaultReportGroup(next[0]))
               }}
             >
               {NATURES.map((value) => (
@@ -311,10 +314,12 @@ export function NewAccountSheet({
                 if (next) setReportGroup(next)
               }}
               placeholder="Choose report group"
-              options={ACCOUNT_REPORT_GROUPS.map(({ value, label }) => ({
-                value,
-                label,
-              }))}
+              options={reportGroupsForNature(nature).map(
+                ({ value, label }) => ({
+                  value,
+                  label,
+                })
+              )}
               disabled={pending}
             />
           </RecordFieldRow>
@@ -333,8 +338,8 @@ export function NewAccountSheet({
               onChange={(event) => setPurpose(event.target.value)}
             />
             <FieldDescription id="acc-purpose-hint">
-              Use a unique purpose, such as utilities. The purpose opex is
-              already assigned to operating expenses.
+              Use a unique purpose, such as utilities. Day-to-day expenses
+              already go to Operating expenses.
             </FieldDescription>
           </RecordFieldRow>
         </RecordFieldSection>

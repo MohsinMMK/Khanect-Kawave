@@ -24,7 +24,7 @@ What Khanect Kawave is for, who uses it, the scope it is allowed to cover, and t
 ## Business accounts
 
 - Owners sign up (when registration is open) with an email and a password, or with Google. Email signup sends a single-use confirmation link; opening it and entering the same password confirms the email, signs the owner in and opens a short setup wizard. Staff join by invitation; membership fixes the role. Legacy username accounts still work.
-- `/signup` checks server readiness and fails closed when registration or verified email delivery is unavailable. Production keeps registration, email and outbound document delivery closed until those gates are accepted.
+- `/signup` checks server readiness and fails closed when registration or verified email delivery is unavailable. Production keeps email sign-up, email and outbound document delivery closed until those gates are accepted; sign-up with Google is open (see [status](status.md#current-production-release)).
 - Business switching retires the previous session generation, queries and drafts. Client-selected business IDs never grant authority.
 
 Contract: [platform spec](specs/platform.md).
@@ -32,7 +32,7 @@ Contract: [platform spec](specs/platform.md).
 ## How staff work
 
 - **Sales** (sidebar): Invoices (posted sale invoices, drafts, returns), Quotes (quotes, sales orders and held sales; all types shown by default with a Type filter) and Warranties. **New sale** is the fast counter flow, opened over any page (Alt+N).
-- **First run:** a managed owner is routed to the setup wizard (your shop: shop name, your name and location, with the currency set by the location → what you sell → contact details, skippable → invoice style → done), then Home. Finishing setup opens the books for the current Qatar calendar year. Owners see a "Get ready to sell" card on Home (add your first product, add starting stock or record a purchase) driven only by server readiness.
+- **First run:** a managed owner is routed to the setup wizard (your shop: shop name and your name, with the location shown as Qatar · Qatari Riyal (QAR) → what you sell → contact details, skippable → invoice style → done), then Home. Finishing setup opens the books for the current Qatar calendar year. Owners see a "Get ready to sell" card on Home (add your first product, add starting stock or record a purchase) driven only by server readiness.
 - **Settings** are pages listed under You (Profile, Appearance, Printer and scanner), Shop (Shop profile, Locations, Invoices & quotes, Warranty, Team, Features) and Help (Setup checklist, About & checks). Each page is titled with its own name. Profile is every person's own page: name, sign-in, password, sessions and shops. Shop profile holds what prints on every document: logo, shop name, address, phone and email. Settings are rows with one save bar per page; Team sets each person's role and, on top of it, their permissions.
 - **Sell:** attaching a customer shows “Customer owes”; payments are a removable list prefilled to the balance due with QAR quick-cash buttons; Hold sale (Alt+H) parks the cart on the server. The till opens with one starting-cash field and closes as Count cash → Check the difference → Close and print.
 - **Search & actions:** Ctrl/Cmd+K everywhere; role-filtered create actions, then invoice, quote, customer or supplier, product and device search; `g` + letter jumps to a workspace; `/` focuses page search.

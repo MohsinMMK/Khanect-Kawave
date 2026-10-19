@@ -55,41 +55,6 @@ export function buildCreatePartyPayload(input: PartyCreateInput) {
   }
 }
 
-export type PartyUpdateInput = PartyCreateInput & {
-  baselineEntityType: PartyEntityType
-  baselineProfile: PartyCommercialProfile
-}
-
-/** Builds the party update body; same byte-identical contract as create. */
-export function buildUpdatePartyPayload(input: PartyUpdateInput) {
-  return {
-    display_name: input.displayName.trim(),
-    ...(input.entityType !== input.baselineEntityType
-      ? { entity_type: input.entityType }
-      : {}),
-    is_customer: input.isCustomer,
-    is_supplier: input.isSupplier,
-    notes: input.notes,
-    phone: input.phone.trim(),
-    email: input.email.trim(),
-    ...partyProfilePatch(input.profile, input.baselineProfile),
-    ...(input.books
-      ? {
-          customer_group_id:
-            input.isCustomer && input.customerGroupId
-              ? input.customerGroupId
-              : null,
-          customer_payment_terms_days: input.isCustomer
-            ? input.customerTermsDays
-            : null,
-          supplier_payment_terms_days: input.isSupplier
-            ? input.supplierTermsDays
-            : null,
-        }
-      : {}),
-  }
-}
-
 /** The lists of more mobiles and emails beside the main ones. */
 export type PartyExtraContactField =
   | "extra_phones"

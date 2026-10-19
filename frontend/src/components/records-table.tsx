@@ -72,7 +72,7 @@ export type RecordsTableColumnMenu = {
   onHide: (columnId: string) => void
 }
 
-export type RecordsTableRowLink =
+type RecordsTableRowLink =
   | { to: "/documents/$documentId"; params: { documentId: string } }
   | { to: "/devices/$deviceId"; params: { deviceId: string } }
 

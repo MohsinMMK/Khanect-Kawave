@@ -1,9 +1,7 @@
 import { Badge } from "@/components/ui/badge"
 import {
-  documentStatusPresentation,
   paymentStatusPresentation,
   quoteStatusPresentation,
-  type DocumentState,
   type QuoteRevisionState,
   type StatusPresentation,
 } from "@/lib/document-status"
@@ -15,13 +13,6 @@ function StatusPresentationBadge({
   presentation: StatusPresentation
 }) {
   return <Badge variant={presentation.variant}>{presentation.label}</Badge>
-}
-
-/** Posting state of a sales document: Draft, Posted or Reversed. */
-export function DocumentStatusBadge({ state }: { state: DocumentState }) {
-  return (
-    <StatusPresentationBadge presentation={documentStatusPresentation(state)} />
-  )
 }
 
 /**

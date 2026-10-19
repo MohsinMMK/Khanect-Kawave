@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import {
   Add01Icon,
   Award01Icon,
@@ -74,6 +75,7 @@ import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
 import type { Product, Variant, VariantImage } from "@/lib/types"
+import { useBusinessAction } from "@/lib/use-business-action"
 
 import { type AddItemRequest, type SavedItem } from "./add-item-model"
 import { useAddItem } from "./use-add-item"
@@ -560,23 +562,25 @@ function ItemActionChips({
         ) : null
       case "receive":
         return canReceiveStock && variant.is_active ? (
-          <a
-            href="/purchases?create=true"
+          <Link
+            to="/purchases"
+            search={{ create: true }}
             aria-label="Receive stock"
             className={ACTION_CHIP_CLASS}
           >
             <ActionChipLabel icon={PackageReceiveIcon} label="Receive" />
-          </a>
+          </Link>
         ) : null
       case "devices":
         return variant.tracking_mode === "serialized" ? (
-          <a
-            href="/devices"
+          <Link
+            to="/devices"
+            search={{ item: variant.id }}
             aria-label="Browse devices"
             className={ACTION_CHIP_CLASS}
           >
             <ActionChipLabel icon={SmartPhone01Icon} label="Devices" />
-          </a>
+          </Link>
         ) : null
       case "copy":
         return (
@@ -706,9 +710,13 @@ function SheetBody({
                   : "IMEI or serial number"}
                 .
               </p>
-              <a href="/devices" className={ACTION_CHIP_CLASS}>
+              <Link
+                to="/devices"
+                search={{ item: variant.id }}
+                className={ACTION_CHIP_CLASS}
+              >
                 <ActionChipLabel icon={SmartPhone01Icon} label="View devices" />
-              </a>
+              </Link>
             </div>
           )}
         </TabsContent>
@@ -779,8 +787,11 @@ function SheetBody({
 /** Saves one changed item field with the rest of the item as it is. */
 function useItemFieldSave(variant: Variant) {
   const client = useQueryClient()
+  const businessAction = useBusinessAction()
   return async (patch: Partial<ReturnType<typeof variantWrite>>) => {
-    await updateVariant(variant.id, { ...variantWrite(variant), ...patch })
+    await businessAction(() =>
+      updateVariant(variant.id, { ...variantWrite(variant), ...patch })
+    )
     await client.invalidateQueries({ queryKey: keys.variants })
   }
 }
@@ -1054,12 +1065,13 @@ function ItemSuppliers({
           }`}
         >
           <span className="flex min-w-0 flex-col">
-            <a
-              href={`/suppliers?supplier=${encodeURIComponent(supplier.supplier_id)}`}
+            <Link
+              to="/suppliers"
+              search={{ supplier: supplier.supplier_id }}
               className="underline underline-offset-4"
             >
               <bdi>{supplier.supplier_name}</bdi>
-            </a>
+            </Link>
             <span className="text-xs text-foreground/70">
               Last received {formatQatarPostedOn(supplier.last_received_at)}
             </span>

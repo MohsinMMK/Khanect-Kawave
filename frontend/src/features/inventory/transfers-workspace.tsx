@@ -238,15 +238,16 @@ export function TransfersWorkspace({
     queryFn: fetchInventoryLocations,
     enabled: canUse,
   })
+  // Item and device names are only read by an open transfer's lines.
   const variants = useQuery({
     queryKey: keys.variants,
     queryFn: () => fetchVariants(),
-    enabled: canUse,
+    enabled: canUse && shownId !== null,
   })
   const devices = useQuery({
     queryKey: businessQueryKey(["devices", "transfer-choices"]),
     queryFn: () => fetchDevices(),
-    enabled: canUse,
+    enabled: canUse && shownId !== null,
   })
   const detail = useQuery({
     queryKey: keys.transfer(shownId ?? "none"),
@@ -456,7 +457,7 @@ export function TransfersWorkspace({
   }
   const itemName = (variantId: string) =>
     variants.data?.find((variant) => variant.id === variantId)?.name ??
-    "Unknown item"
+    (variants.isPending ? "Item" : "Unknown item")
   const deviceName = (deviceId: string) =>
     devices.data
       ?.find((device) => device.id === deviceId)
@@ -557,7 +558,7 @@ export function TransfersWorkspace({
                     movement.mutate(movementCommand.current)
                 }}
               >
-                Retry {retainedAction}
+                Try again
               </Button>
             ) : null}
           </AlertDescription>

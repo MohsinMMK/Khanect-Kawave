@@ -42,6 +42,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { useT } from "@/lib/i18n/i18n"
 import { cn } from "@/lib/utils"
 
 type FormSheetProps = {
@@ -73,7 +74,6 @@ type FormSheetProps = {
   footerClassName?: string
   /** `band` matches the record header band's height (with `headerLayout="record"`). */
   footerDensity?: "default" | "compact" | "band"
-  footerPresentation?: "divided" | "seamless"
   /** Footer content, or a render function receiving the dirty-aware close. */
   footer: ReactNode | ((requestClose: () => void) => ReactNode)
   showMobileClose?: boolean
@@ -121,7 +121,6 @@ export function FormSheet({
   bodyClassName,
   footerClassName,
   footerDensity = "default",
-  footerPresentation,
   showMobileClose = true,
   mobileClosePlacement = "footer",
   headerActions,
@@ -142,6 +141,7 @@ export function FormSheet({
   returnFocusRef,
   form,
 }: FormSheetProps) {
+  const t = useT()
   const viewportIsMobile = useIsMobile()
   // Drawer and Sheet are separate trees, so switching between them remounts
   // the children. An open task holds the presentation chosen when it opened,
@@ -183,14 +183,17 @@ export function FormSheet({
   const finalFocus = returnFocusRef
     ? () => {
         if (returnFocusRef.current?.isConnected) return returnFocusRef.current
-        // A shortcut selected inside the mobile sidebar outlives its trigger.
-        return (
-          (isMobile
-            ? document.querySelector<HTMLElement>(
-                'main [aria-label="Toggle Sidebar"]'
+        // A shortcut selected inside the mobile sidebar outlives its trigger,
+        // so focus the sidebar toggle the page shows (the shell's, or the one
+        // in the page header that replaces it on phones).
+        const toggle = isMobile
+          ? Array.from(
+              document.querySelectorAll<HTMLElement>(
+                'main [data-slot="sidebar-trigger"]'
               )
-            : null) ?? document.getElementById("main")
-        )
+            ).find((element) => element.getClientRects().length > 0)
+          : undefined
+        return toggle ?? document.getElementById("main")
       }
     : undefined
   const titleId = useId()
@@ -336,7 +339,7 @@ export function FormSheet({
               // Centred without a transform, so the press nudge stays 1px.
               record ? "inset-y-0 my-auto" : "top-4"
             )}
-            aria-label="Close"
+            aria-label={t("record.close")}
             disabled={pending}
             onClick={requestClose}
           >
@@ -377,9 +380,8 @@ export function FormSheet({
         <Footer
           className={cn(
             "sticky bottom-0 shrink-0 bg-popover",
-            (footerPresentation ??
-              (presentation === "sale" ? "seamless" : "divided")) ===
-              "divided" && "border-t border-border",
+            // The sale presentation's footer sits on the body without a rule.
+            presentation !== "sale" && "border-t border-border",
             footerClassName ??
               (footerDensity === "compact"
                 ? "px-4 py-3 safe-area-footer-compact"
@@ -404,7 +406,7 @@ export function FormSheet({
                 } else onOpenChange(false)
               }}
             >
-              Close
+              {t("record.close")}
             </Button>
           ) : null}
         </Footer>
@@ -548,5 +550,3 @@ export function FormSheet({
     </>
   )
 }
-
-export const CreateSheet = FormSheet

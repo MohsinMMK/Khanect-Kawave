@@ -504,7 +504,16 @@ function DocumentFacts({
   originalWord: string
 }) {
   const dates = documentDateFacts(document)
-  const total = sumMoney(document.lines.map((line) => line.line_amount))
+  // Payments, deposits and advances have no item lines: their total is what
+  // was paid. A record with neither shows no total.
+  const paid = document.settlements.filter(
+    (settlement) => settlement.method !== "on_account"
+  )
+  const total = document.lines.length
+    ? sumMoney(document.lines.map((line) => line.line_amount))
+    : paid.length
+      ? sumMoney(paid.map((settlement) => settlement.amount))
+      : null
   const onAccount = document.original_on_account
   const link = buttonVariants({ variant: "link", size: "text-link" })
   return (
@@ -533,9 +542,11 @@ function DocumentFacts({
         <RecordRow icon={Clock01Icon} label="Saved">
           <bdi>{dates.recordedAt}</bdi>
         </RecordRow>
-        <RecordRow icon={Money03Icon} label="Total">
-          <MoneyText value={total} />
-        </RecordRow>
+        {total !== null ? (
+          <RecordRow icon={Money03Icon} label="Total">
+            <MoneyText value={total} />
+          </RecordRow>
+        ) : null}
         {document.offset_amount ? (
           <RecordRow icon={Money03Icon} label="Offset">
             <MoneyText value={document.offset_amount} />
@@ -620,21 +631,29 @@ function DocumentSections({
   const showBalance = DELIVERY_TYPES.includes(document.doc_type)
   const showActivity = showDelivery || showBalance
   const showAccounting = document.journal_lines.length > 0
-  const [section, setSection] = useState<DocumentSection>("items")
+  // Payments, deposits and advances have no item lines, so they open on
+  // their next section instead of an empty Items tab.
+  const showItems =
+    document.lines.length > 0 || (!showActivity && !showAccounting)
+  const available: DocumentSection[] = [
+    ...(showItems ? (["items"] as const) : []),
+    ...(showActivity ? (["activity"] as const) : []),
+    ...(showAccounting ? (["accounting"] as const) : []),
+  ]
+  const [section, setSection] = useState<DocumentSection | null>(null)
   const shown: DocumentSection =
-    (section === "activity" && !showActivity) ||
-    (section === "accounting" && !showAccounting)
-      ? "items"
-      : section
+    section && available.includes(section) ? section : available[0]
   const list = (
     <TabsList variant="bar" aria-label="Document sections">
-      <TabsTrigger value="items">
-        <HugeiconsIcon icon={PackageIcon} aria-hidden="true" />
-        Items
-        <span className="text-muted-foreground tabular-nums">
-          {document.lines.length}
-        </span>
-      </TabsTrigger>
+      {showItems ? (
+        <TabsTrigger value="items">
+          <HugeiconsIcon icon={PackageIcon} aria-hidden="true" />
+          Items
+          <span className="text-muted-foreground tabular-nums">
+            {document.lines.length}
+          </span>
+        </TabsTrigger>
+      ) : null}
       {showActivity ? (
         <TabsTrigger value="activity">
           <HugeiconsIcon icon={Activity01Icon} aria-hidden="true" />
@@ -656,9 +675,11 @@ function DocumentSections({
       className="min-w-0"
     >
       <RecordPageTabs layout="page" list={list}>
-        <TabsContent value="items" className="mt-0">
-          <DocumentLines document={document} />
-        </TabsContent>
+        {showItems ? (
+          <TabsContent value="items" className="mt-0">
+            <DocumentLines document={document} />
+          </TabsContent>
+        ) : null}
         {showActivity ? (
           <TabsContent value="activity" className="mt-0">
             <div className="flex min-w-0 flex-col gap-4">

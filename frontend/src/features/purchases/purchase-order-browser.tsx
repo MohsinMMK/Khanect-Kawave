@@ -420,8 +420,8 @@ const EMPTY_VIEW_WORDS: Record<
     description: "Orders still being prepared appear here.",
   },
   confirmed: {
-    title: "No open orders",
-    description: "Confirmed orders waiting for stock appear here.",
+    title: "No confirmed orders",
+    description: "Orders confirmed with the supplier appear here.",
   },
   partial: {
     title: "No partly received orders",

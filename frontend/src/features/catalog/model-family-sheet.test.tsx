@@ -169,4 +169,54 @@ describe("ModelFamilySheet", () => {
     ).toBeInTheDocument()
     expect(problemCommits).toHaveLength(0)
   })
+
+  it("asks before discarding a price or barcode and marks a repeated barcode on the barcode", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        if (url.endsWith("/api/brands")) return json([])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ModelFamilySheet
+          open
+          onOpenChange={onOpenChange}
+          canWrite
+          onCommitted={async () => {}}
+        />
+      </QueryClientProvider>
+    )
+
+    // Only a price typed: closing still asks first.
+    await user.type(await screen.findByLabelText("Price · QAR"), "1299")
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    expect(
+      await screen.findByText("Discard unsaved changes?")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Keep editing" }))
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole("button", { name: "Add another item" }))
+    const barcodes = screen.getAllByLabelText("Barcode")
+    await user.type(barcodes[0], "0042")
+    await user.type(barcodes[1], "0042")
+    await user.click(screen.getByRole("button", { name: "Save items" }))
+    const repeatedBarcode = await screen.findAllByText(
+      "Each item needs its own barcode."
+    )
+    expect(repeatedBarcode).toHaveLength(2)
+    expect(barcodes[0]).toHaveAttribute("aria-invalid", "true")
+    expect(
+      screen.getAllByLabelText("Item code")[0]
+    ).toHaveAccessibleDescription("Enter an item code.")
+  })
 })

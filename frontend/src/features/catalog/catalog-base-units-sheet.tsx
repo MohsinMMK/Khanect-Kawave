@@ -11,11 +11,11 @@ import { errorMessage } from "@/components/form-utils"
 import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
 import { StatusBadge } from "@/components/staff-status"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Field,
   FieldDescription,
-  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
@@ -544,7 +544,12 @@ export function CatalogBaseUnitsSheet({
           )}
         </section>
 
-        {error ? <FieldError role="alert">{error}</FieldError> : null}
+        {error ? (
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
       </div>
     </FormSheet>
   )

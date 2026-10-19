@@ -70,7 +70,7 @@ export type InvoiceActionContext = {
   handlers: InvoiceActionHandlers
 }
 
-export const NO_CUSTOMER_ACCOUNT = "No customer account on this invoice"
+const NO_CUSTOMER_ACCOUNT = "No customer account on this invoice"
 
 /** Whether the person has a per-person permission (role default or owner change). */
 function allows(

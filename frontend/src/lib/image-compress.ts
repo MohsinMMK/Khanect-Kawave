@@ -7,7 +7,7 @@
  */
 
 /** Largest photo accepted before shrinking; phones can take 20 MB+ shots. */
-export const AVATAR_SOURCE_MAX_BYTES = 30 * 1024 * 1024
+const AVATAR_SOURCE_MAX_BYTES = 30 * 1024 * 1024
 /** Aim for this size; the server refuses anything over 128 KB. */
 const AVATAR_TARGET_BYTES = 96 * 1024
 const AVATAR_SIDES = [512, 384, 256, 192] as const

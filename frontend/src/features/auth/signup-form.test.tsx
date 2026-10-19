@@ -175,6 +175,14 @@ describe("Google business registration", () => {
         "https://accounts.google.test/o/oauth2/auth"
       )
     )
+    // Only the Google button says it is working; the email button stays put.
+    expect(
+      screen.getByRole("button", { name: "Opening Google…" })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Create account" })
+    ).toBeDisabled()
+    expect(screen.queryByText("Creating account…")).toBeNull()
     const start = fetch.mock.calls.filter(([path]) =>
       path.endsWith("/api/auth/google/start")
     )

@@ -56,9 +56,9 @@ Related: [documents](documents.md), [quotes](quotes.md), [API](../api.md), [poli
 
 ### UI default (intentional)
 
-- One add form (`party-create-sheet.tsx`) serves the Customers and Suppliers pages and the in-flow add from sales, quotes, purchases and trade-ins. It always sends `entity_type` on create, defaulting to **Person** for a customer or trade-in customer and **Company** for a supplier; staff change it when needed. Records added from a list page send `source_context: "directory"`, in-flow adds their origin.
+- The Customers and Suppliers pages add through their own forms (`customer-add-form.tsx`, `supplier-add-form.tsx`), and the in-flow add from sales, quotes, purchases and trade-ins uses `party-create-sheet.tsx`. Every form sends `entity_type` on create: the page forms ask Person or Company first (**Person** when skipped), and the in-flow sheet defaults to **Person** for a customer or trade-in customer and **Company** for a supplier. Records added from a list page send `source_context: "directory"`, in-flow adds their origin.
 - This is a UI convenience. The API contract is unchanged: an omitted or null type on `POST` still stores unknown.
-- The edit form starts from the saved type. Unknown shows neither radio selected with a "Not classified" hint. `entity_type` is sent only when staff change it. The UI offers only Person/Company, so it never clears a type back to unknown.
+- The profile's Type field starts from the saved type. Unknown reads "Not classified", and editing it starts on "Choose" so any choice, Person included, saves. `entity_type` is sent only when staff change it. The UI offers only Person/Company, so it never clears a type back to unknown.
 - Company reveals the optional legal name, address and contact fields. Person hides them unless a value is already present.
 - Create sends only entered profile fields. Edit sends only changed profile fields, with `null` for a field cleared to blank.
 

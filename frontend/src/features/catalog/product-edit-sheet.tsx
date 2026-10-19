@@ -63,11 +63,7 @@ export function ProductEditSheet({
         name: name.trim(),
         ...(brandId !== (product.brand_id ?? null) ||
         brand !== (product.brand_name ?? product.brand)
-          ? brandId
-            ? { brand_id: brandId }
-            : brand.trim()
-              ? { brand: brand.trim() }
-              : { brand_id: null }
+          ? { brand_id: brandId }
           : {}),
         category_id: categoryId || null,
         notes: notes.trim(),
@@ -154,11 +150,9 @@ export function ProductEditSheet({
           </RecordFieldRow>
           <BrandPicker
             id="edit-product-brand"
-            layout="row"
             brandId={brandId}
             brandName={brand}
             canWrite={canWrite}
-            requiredBrand
             onChange={(id, name) => {
               setBrandId(id)
               setBrand(name)

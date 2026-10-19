@@ -80,6 +80,7 @@ import {
   fetchWarrantySnapshotPage,
   patchWarrantyClaim,
 } from "@/lib/api"
+import { isNotFound } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { staffLabel } from "@/lib/staff-labels"
@@ -583,7 +584,14 @@ export function WarrantyClaimSheet({
       retrying={detail.isFetching}
     />
   ) : null
-  const loading = viewId ? (
+  // A claim note the shop does not have cannot appear by trying again.
+  const loading = !viewId ? null : !claim && isNotFound(detail.error) ? (
+    <ErrorAlert
+      error={detail.error}
+      title="Claim note not found"
+      recovery="This claim note could not be found. Search for it in Claim notes."
+    />
+  ) : (
     <QueryGate
       isPending={!claim && detail.isPending}
       error={claim ? null : detail.error}
@@ -594,7 +602,7 @@ export function WarrantyClaimSheet({
     >
       {null}
     </QueryGate>
-  ) : null
+  )
 
   if (page)
     return (

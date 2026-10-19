@@ -524,7 +524,7 @@ export function invoiceLineBaseError(line: InvoiceEditorLine): string | null {
 }
 
 /** Line gross (quantity × price) ignoring the discount, or null. */
-export function invoiceLineGross(line: InvoiceEditorLine): string | null {
+function invoiceLineGross(line: InvoiceEditorLine): string | null {
   return invoiceLineBaseError(line) ? null : lineAmount(cartLineShape(line))
 }
 

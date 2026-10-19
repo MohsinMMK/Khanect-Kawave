@@ -9,6 +9,7 @@ use sqlx::{PgPool, Row};
 use crate::error::AppError;
 use crate::money::money_string;
 
+use super::money_registers::{check_paging, check_search, search_tokens};
 use super::party::{Party, map_party};
 
 /// Where a customer's receivables stand, from open receivable entries.
@@ -205,33 +206,17 @@ macro_rules! search_match {
     };
 }
 
-fn check_page(offset: i64, limit: i64) -> Result<(), AppError> {
-    if !(1..=100).contains(&limit) || !(0..=100_000).contains(&offset) {
-        return Err(AppError::validation(
-            "The list could not be loaded further. Reload and try again.",
-        ));
-    }
-    Ok(())
-}
-
-fn search_tokens(search: Option<&str>) -> Vec<String> {
-    search
-        .unwrap_or("")
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .collect()
-}
-
 pub async fn list_customer_register_page(
     pool: &PgPool,
     filter: &CustomerRegisterFilter<'_>,
 ) -> Result<CustomerRegisterPage, AppError> {
-    check_page(filter.offset, filter.limit)?;
+    check_paging(filter.offset, filter.limit)?;
     if let Some(entity) = filter.entity_type
         && !matches!(entity, "person" | "company" | "unknown")
     {
         return Err(AppError::validation("Choose a valid customer type."));
     }
+    check_search(filter.search)?;
     let tokens = search_tokens(filter.search);
     let rows = sqlx::query(concat!(
         "WITH business AS (
@@ -410,12 +395,13 @@ pub async fn list_supplier_register_page(
     pool: &PgPool,
     filter: &SupplierRegisterFilter<'_>,
 ) -> Result<SupplierRegisterPage, AppError> {
-    check_page(filter.offset, filter.limit)?;
+    check_paging(filter.offset, filter.limit)?;
     if let Some(entity) = filter.entity_type
         && !matches!(entity, "person" | "company")
     {
         return Err(AppError::validation("Choose a valid supplier type."));
     }
+    check_search(filter.search)?;
     let tokens = search_tokens(filter.search);
     let rows = sqlx::query(concat!(
         "SELECT ",

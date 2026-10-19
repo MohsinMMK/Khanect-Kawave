@@ -65,7 +65,7 @@ class RoutingTests(unittest.TestCase):
                 self.assertTrue(all(plan[key] for key in ("frontend", "backend", "integration", "security", "python")))
 
     def test_prose_never_selects_checks_but_design_rules_do(self):
-        for paths in (["docs/next-session.md"], ["docs/policies.md", "docs/specs/quotes.md"], ["AGENTS.md"],
+        for paths in (["docs/product.md"], ["docs/policies.md", "docs/specs/quotes.md"], ["AGENTS.md"],
                       ["README.md"]):
             for status in ("M", "A", "D"):
                 with self.subTest(paths=paths, status=status):
@@ -198,7 +198,7 @@ class DocsOnlyPushTests(unittest.TestCase):
         self.git("init", "-b", "main")
         self.commits = {}
         for name, path in (("validated", "backend/src/lib.rs"), ("code", "backend/src/lib.rs"),
-                           ("docs", "docs/next-session.md"), ("more_docs", "AGENTS.md")):
+                           ("docs", "docs/product.md"), ("more_docs", "AGENTS.md")):
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_text(name + "\n")
             self.git("add", ".")
@@ -326,7 +326,7 @@ class ShardTests(unittest.TestCase):
         shards.validate_manifest(self.manifest, self.names)
         totals = [sum(test["estimated_seconds"] for test in shard["tests"]) for shard in self.manifest["shards"]]
         self.assertLess(max(totals) - min(totals), 3)
-        self.assertEqual(len(self.names), 310)
+        self.assertEqual(len(self.names), 314)
         shards.validate_selection(planner.classify([], trusted=True), self.manifest, self.names)
         shards.validate_selection(planner.classify([entry("backend/src/domain/catalog_media.rs")]), self.manifest, self.names)
 
