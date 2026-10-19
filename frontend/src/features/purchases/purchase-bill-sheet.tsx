@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
+  Activity01Icon,
   BarCode01Icon,
   Calendar03Icon,
   DeliveryReturn01Icon,
@@ -25,7 +26,6 @@ import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import {
   NotAdded,
-  RecordProfileColumns,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -36,9 +36,12 @@ import {
   SheetLayoutMenu,
   SheetMoreMenu,
 } from "@/components/record-sheet-parts"
+import { RecordPageTabs } from "@/components/record-page"
+import { useOpenRecordPage } from "@/components/record-page-model"
 import {
   ACTION_PICKER_WORDS,
-  useSheetLayout,
+  type SheetLayout,
+  type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
 import { StatusDot } from "@/components/register-cells"
@@ -49,7 +52,13 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { DocumentDeliveryPanel } from "@/features/documents/document-delivery-panel"
+import { LiveBalances } from "@/features/documents/live-balances"
+import { ReverseDocumentSheet } from "@/features/documents/reverse-document-sheet"
+import { usePrintSetup } from "@/features/invoices/invoice-panel-model"
+import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { fetchDocument } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
 import { useOriginReturnDocuments } from "@/lib/document-list"
 import {
   lineCatalogDetailLines,
@@ -57,6 +66,7 @@ import {
   lineQuantityLabel,
 } from "@/lib/line-identity"
 import { displayQuantity } from "@/lib/money"
+import { can } from "@/lib/permissions"
 import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
@@ -76,7 +86,7 @@ import {
   partyName,
 } from "./purchase-bill-search"
 
-type BillSection = "details" | "items" | "serials" | "returns"
+type BillSection = "details" | "items" | "serials" | "returns" | "activity"
 
 type BillAction = "return" | "print"
 
@@ -101,7 +111,9 @@ const DEFAULT_BILL_ACTIONS: readonly BillAction[] = BILL_ACTIONS.map(
 )
 
 const ACTIONS_STORAGE_KEY = "kawave.purchases.sheet-actions"
-const LAYOUT_STORAGE_KEY = "kawave.purchases.sheet-layout"
+
+/** The sheet's Drawer or Full page choice, shared with the full page. */
+export const PURCHASE_LAYOUT_STORAGE_KEY = "kawave.purchases.sheet-layout"
 
 function settlementLabel(method: string) {
   if (method === "bank_transfer") return "Bank transfer"
@@ -121,17 +133,17 @@ function isWholeDocument(
 /**
  * A saved purchase or supplier return over the register (`bill=<id>`),
  * laid out like the customer sheet: the number and supplier in the header,
- * Return and Print as one-tap actions, then Details, Items, Serial numbers
- * and Returns. The full purchase page sits in More. Starting a return opens
- * the return task sheet. The header can switch between a drawer and a
- * full-width page that keeps the details on the left; phones always get a
- * tall bottom drawer. Printing prints the whole purchase, whatever tab is
- * open.
+ * Return and Print as one-tap actions, then Details, Items, Serial numbers,
+ * Returns and Activity. Choosing Full page opens the purchase's own page
+ * (`/documents/<id>`, `purchase-page.tsx`) instead. Starting a return opens
+ * the return task sheet. Printing prints the whole purchase, whatever tab
+ * is open.
  */
 export function PurchaseBillSheet({
   billId,
   row,
   parties,
+  sheetLayout,
   onClose,
   onOpenBill,
   onReturn,
@@ -140,6 +152,8 @@ export function PurchaseBillSheet({
   /** The register row when it is loaded: shows the header at once. */
   row: DocumentListRow | undefined
   parties: Party[]
+  /** The register's Drawer or Full page choice. */
+  sheetLayout: SheetLayoutChoice
   onClose: () => void
   /** Shows another purchase or return in this sheet. */
   onOpenBill: (id: string) => void
@@ -151,12 +165,27 @@ export function PurchaseBillSheet({
   const [shownId, setShownId] = useState(billId)
   if (billId && billId !== shownId) setShownId(billId)
   const viewId = billId ?? shownId
-  const sheetLayout = useSheetLayout(LAYOUT_STORAGE_KEY)
-  const fullPage = sheetLayout.fullPage
+  const navigate = useNavigate()
+  // The Full page choice opens the record's own page instead of the sheet.
+  const openPage = sheetLayout.fullPage ? billId : undefined
+  useOpenRecordPage(openPage, {
+    leaveRegister: () =>
+      void navigate({
+        from: "/purchases",
+        to: "/purchases",
+        search: (previous) => ({ ...previous, bill: undefined }),
+        replace: true,
+      }),
+    openPage: (id) =>
+      void navigate({
+        to: "/documents/$documentId",
+        params: { documentId: id },
+      }),
+  })
   const detail = useQuery({
     queryKey: keys.document(viewId ?? ""),
     queryFn: () => fetchDocument(viewId ?? ""),
-    enabled: Boolean(viewId),
+    enabled: Boolean(viewId) && !openPage,
   })
   const listRow = row?.id === viewId ? row : undefined
   const bill: DocumentView | undefined =
@@ -168,15 +197,17 @@ export function PurchaseBillSheet({
   const header = bill ?? listRow
   const isReturn = header?.doc_type === "purchase_return"
   const party = header ? partyName(header, parties) : undefined
+  const shown = viewId && !openPage ? viewId : undefined
   return (
     <>
       <FormSheet
-        open={open}
+        open={open && !openPage}
         onOpenChange={(next) => {
           if (!next) onClose()
         }}
         title={header?.doc_number ?? (isReturn ? "Return" : "Purchase")}
         headerLayout="record"
+        descriptionFit="yield"
         titleLeading={
           <IconTile size="sm">
             <HugeiconsIcon
@@ -187,67 +218,29 @@ export function PurchaseBillSheet({
         }
         description={party}
         headerRow={
-          bill ? <BillActionChips bill={bill} onReturn={onReturn} /> : undefined
+          bill ? (
+            <PurchaseActionChips bill={bill} onReturn={onReturn} />
+          ) : undefined
         }
         headerActions={
-          <>
-            {sheetLayout.showMenu ? (
-              <SheetLayoutMenu
-                layout={sheetLayout.layout}
-                onLayoutChange={sheetLayout.setLayout}
-              />
-            ) : null}
-            <SheetMoreMenu label="More actions for this purchase">
-              <DropdownMenuGroup>
-                {header ? (
-                  <DropdownMenuItem
-                    render={
-                      <Link
-                        to="/documents/$documentId"
-                        params={{ documentId: header.id }}
-                      />
-                    }
-                  >
-                    {isReturn ? "Open full return" : "Open full purchase"}
-                  </DropdownMenuItem>
-                ) : null}
-                {header?.party_id ? (
-                  header.doc_type === "customer_purchase" ? (
-                    <DropdownMenuItem
-                      render={
-                        <Link
-                          to="/customers"
-                          search={{ customer: header.party_id }}
-                        />
-                      }
-                    >
-                      Open customer
-                    </DropdownMenuItem>
-                  ) : (
-                    <DropdownMenuItem
-                      render={
-                        <Link
-                          to="/suppliers"
-                          search={{ supplier: header.party_id }}
-                        />
-                      }
-                    >
-                      Open supplier
-                    </DropdownMenuItem>
-                  )
-                ) : null}
-              </DropdownMenuGroup>
-            </SheetMoreMenu>
-          </>
+          header ? (
+            <PurchaseHeaderActions
+              header={header}
+              bill={bill}
+              layout={sheetLayout.layout}
+              showLayout={sheetLayout.showMenu}
+              onLayoutChange={sheetLayout.setLayout}
+            />
+          ) : null
         }
-        size={fullPage ? "full" : "profile"}
+        size="profile"
         contentSizing="fill"
         mobileDrawerSize="tall"
         mobileClosePlacement="header"
         printHidden
         footer={null}
       >
-        {viewId ? (
+        {shown ? (
           <QueryGate
             isPending={!bill && detail.isPending}
             error={bill ? null : detail.error}
@@ -256,37 +249,174 @@ export function PurchaseBillSheet({
             errorTitle="Could not load this purchase"
           >
             {bill ? (
-              <SheetBody
+              <PurchaseSections
                 key={bill.id}
                 bill={bill}
                 party={party ?? ""}
-                fullPage={fullPage}
+                layout="sheet"
                 onOpenBill={onOpenBill}
               />
             ) : null}
           </QueryGate>
         ) : null}
       </FormSheet>
-      {open && bill ? (
-        <div className="purchase-print-receipt print-only">
-          <DocumentDetail document={bill} partyName={party} />
-        </div>
+      {open && !openPage && bill ? (
+        <PurchasePrint bill={bill} party={party} />
+      ) : null}
+    </>
+  )
+}
+
+/** The whole purchase as Print prints it, hidden on screen. */
+export function PurchasePrint({
+  bill,
+  party,
+}: {
+  bill: DocumentView
+  party: string | undefined
+}) {
+  return (
+    <div className="purchase-print-receipt print-only">
+      <DocumentDetail document={bill} partyName={party} />
+    </div>
+  )
+}
+
+/**
+ * The layout menu (when the viewer may switch) and More: the full page
+ * (from the drawer), Copy link, the supplier or customer, Pay supplier and
+ * Undo. The full page leaves out Open page, being that page.
+ */
+export function PurchaseHeaderActions({
+  header,
+  bill,
+  layout,
+  showLayout,
+  onLayoutChange,
+}: {
+  header: Pick<DocumentListRow, "id" | "doc_type" | "party_id">
+  /** The loaded purchase: Undo waits for it. */
+  bill: DocumentView | undefined
+  layout: SheetLayout
+  showLayout: boolean
+  onLayoutChange: (layout: SheetLayout) => void
+}) {
+  const { user } = useAuth()
+  const [undoOpen, setUndoOpen] = useState(false)
+  const isReturn = header.doc_type === "purchase_return"
+  const noun = isReturn ? "return" : "purchase"
+  const canUndo = Boolean(
+    bill &&
+    can(user, "document_reverse") &&
+    bill.status !== "reversed" &&
+    !bill.sales_work_item_id &&
+    bill.source !== "deposit_apply" &&
+    bill.source !== "advance_apply"
+  )
+  const canPay =
+    header.doc_type === "supplier_purchase" &&
+    Boolean(header.party_id) &&
+    can(user, "supplier_payment_record")
+  return (
+    <>
+      {showLayout ? (
+        <SheetLayoutMenu layout={layout} onLayoutChange={onLayoutChange} />
+      ) : null}
+      <SheetMoreMenu label={`More ${noun} actions`}>
+        <DropdownMenuGroup>
+          {layout === "page" ? null : (
+            <DropdownMenuItem
+              render={
+                <Link
+                  to="/documents/$documentId"
+                  params={{ documentId: header.id }}
+                />
+              }
+            >
+              {isReturn ? "Open return page" : "Open purchase page"}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem
+            onClick={() => void copyRecordLink(`/documents/${header.id}`)}
+          >
+            Copy link
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+        {header.party_id ? (
+          <DropdownMenuGroup>
+            {header.doc_type === "customer_purchase" ? (
+              <DropdownMenuItem
+                render={
+                  <Link
+                    to="/customers"
+                    search={{ customer: header.party_id }}
+                  />
+                }
+              >
+                Open customer
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem
+                render={
+                  <Link
+                    to="/suppliers"
+                    search={{ supplier: header.party_id }}
+                  />
+                }
+              >
+                Open supplier
+              </DropdownMenuItem>
+            )}
+            {canPay ? (
+              <DropdownMenuItem
+                render={
+                  <Link
+                    to="/money"
+                    search={{ task: "payment", party: header.party_id }}
+                  />
+                }
+              >
+                Pay supplier
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuGroup>
+        ) : null}
+        {canUndo ? (
+          <DropdownMenuGroup>
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => setUndoOpen(true)}
+            >
+              Undo
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        ) : null}
+      </SheetMoreMenu>
+      {bill && canUndo ? (
+        <ReverseDocumentSheet
+          key={bill.id}
+          document={bill}
+          open={undoOpen}
+          onOpenChange={setUndoOpen}
+        />
       ) : null}
     </>
   )
 }
 
 /**
- * The header's second row: Return (a saved purchase, for staff who may
- * record returns) and Print. An action the bill cannot take leaves its
- * chip out.
+ * The one-tap actions: Return (a saved purchase, for staff who may record
+ * returns) and Print. An action the bill cannot take leaves its chip out.
+ * `rows` lets them wrap in the full page's left column.
  */
-function BillActionChips({
+export function PurchaseActionChips({
   bill,
   onReturn,
+  rows = false,
 }: {
   bill: DocumentView
   onReturn?: (id: string) => void
+  rows?: boolean
 }) {
   function chip(action: BillAction): ReactNode {
     switch (action) {
@@ -326,83 +456,180 @@ function BillActionChips({
       storageKey={ACTIONS_STORAGE_KEY}
       words={ACTION_PICKER_WORDS}
       chip={chip}
+      rows={rows}
     />
   )
 }
 
-function SheetBody({
+/** Non-sale PDF and email, for staff who may export or send documents. */
+function deliveryAllowed(user: ReturnType<typeof useAuth>["user"]) {
+  const capabilities = user?.capabilities ?? []
+  return {
+    canExport: capabilities.includes("document_export"),
+    canSend: capabilities.includes("delivery_request"),
+  }
+}
+
+/**
+ * The record's tabs in either layout: Details (the sheet only; the full
+ * page keeps them in its left column), Items, Serial numbers, Returns and
+ * Activity (PDF and email, and the supplier's current balance).
+ */
+export function PurchaseSections({
   bill,
   party,
-  fullPage,
+  layout,
   onOpenBill,
 }: {
   bill: DocumentView
   party: string
-  fullPage: boolean
+  layout: "sheet" | "page"
   onOpenBill: (id: string) => void
 }) {
+  const fullPage = layout === "page"
+  const { user } = useAuth()
+  const delivery = deliveryAllowed(user)
+  const showDelivery = delivery.canExport || delivery.canSend
+  const showBalance = bill.doc_type !== "customer_purchase"
+  const showActivity = showDelivery || showBalance
   const [section, setSection] = useState<BillSection>("details")
   // Details sit in the left column on the full page, so its tabs start at
   // Items.
   const shownSection: BillSection =
-    fullPage && section === "details" ? "items" : section
-  const details = <BillDetails bill={bill} party={party} />
-  const tabs = (
+    (fullPage && section === "details") ||
+    (!showActivity && section === "activity")
+      ? "items"
+      : section
+  const content = fullPage ? "mt-0" : "mt-2"
+  const list = (
+    <TabsList
+      variant="bar"
+      aria-label={
+        bill.doc_type === "purchase_return"
+          ? "Return sections"
+          : "Purchase sections"
+      }
+    >
+      {fullPage ? null : (
+        <TabsTrigger value="details">
+          <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
+          Details
+        </TabsTrigger>
+      )}
+      <TabsTrigger value="items">
+        <HugeiconsIcon icon={LeftToRightListBulletIcon} aria-hidden="true" />
+        Items
+      </TabsTrigger>
+      <TabsTrigger value="serials">
+        <HugeiconsIcon icon={BarCode01Icon} aria-hidden="true" />
+        Serial numbers
+      </TabsTrigger>
+      <TabsTrigger value="returns">
+        <HugeiconsIcon icon={DeliveryReturn01Icon} aria-hidden="true" />
+        Returns
+      </TabsTrigger>
+      {showActivity ? (
+        <TabsTrigger value="activity">
+          <HugeiconsIcon icon={Activity01Icon} aria-hidden="true" />
+          Activity
+        </TabsTrigger>
+      ) : null}
+    </TabsList>
+  )
+  return (
     <Tabs
       value={shownSection}
       onValueChange={(value) => setSection(value as BillSection)}
       className="min-w-0"
     >
-      <TabsList variant="bar" aria-label="Purchase sections">
+      <RecordPageTabs layout={layout} list={list}>
         {fullPage ? null : (
-          <TabsTrigger value="details">
-            <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
-            Details
-          </TabsTrigger>
+          <TabsContent value="details" className="mt-2">
+            <PurchaseDetails bill={bill} party={party} />
+          </TabsContent>
         )}
-        <TabsTrigger value="items">
-          <HugeiconsIcon icon={LeftToRightListBulletIcon} aria-hidden="true" />
-          Items
-        </TabsTrigger>
-        <TabsTrigger value="serials">
-          <HugeiconsIcon icon={BarCode01Icon} aria-hidden="true" />
-          Serial numbers
-        </TabsTrigger>
-        <TabsTrigger value="returns">
-          <HugeiconsIcon icon={DeliveryReturn01Icon} aria-hidden="true" />
-          Returns
-        </TabsTrigger>
-      </TabsList>
-      {fullPage ? null : (
-        <TabsContent value="details" className="mt-2">
-          {details}
+        <TabsContent value="items" className={content}>
+          <BillLines bill={bill} />
         </TabsContent>
-      )}
-      <TabsContent value="items" className="mt-2">
-        <BillLines bill={bill} />
-      </TabsContent>
-      <TabsContent value="serials" className="mt-2">
-        <BillSerials bill={bill} />
-      </TabsContent>
-      <TabsContent value="returns" className="mt-2">
-        <BillReturns bill={bill} onOpenBill={onOpenBill} />
-      </TabsContent>
+        <TabsContent value="serials" className={content}>
+          <BillSerials bill={bill} />
+        </TabsContent>
+        <TabsContent value="returns" className={content}>
+          <BillReturns bill={bill} onOpenBill={onOpenBill} />
+        </TabsContent>
+        {showActivity ? (
+          <TabsContent value="activity" className={content}>
+            <BillActivity
+              bill={bill}
+              delivery={delivery}
+              showDelivery={showDelivery}
+              showBalance={showBalance}
+            />
+          </TabsContent>
+        ) : null}
+      </RecordPageTabs>
     </Tabs>
   )
-  return fullPage ? (
-    <RecordProfileColumns details={details}>{tabs}</RecordProfileColumns>
-  ) : (
-    tabs
+}
+
+/** PDF and email with their history, then the supplier's balance today. */
+function BillActivity({
+  bill,
+  delivery,
+  showDelivery,
+  showBalance,
+}: {
+  bill: DocumentView
+  delivery: { canExport: boolean; canSend: boolean }
+  showDelivery: boolean
+  showBalance: boolean
+}) {
+  const print = usePrintSetup()
+  const detail = useQuery({
+    queryKey: keys.document(bill.id),
+    queryFn: () => fetchDocument(bill.id),
+    enabled: false,
+  })
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      {showDelivery ? (
+        <DocumentDeliveryPanel
+          key={`${bill.id}:${bill.render_document_sha256 ?? "unavailable"}`}
+          document={bill}
+          canExport={delivery.canExport}
+          canSend={delivery.canSend}
+          defaults={print.defaults}
+          onReload={async () => {
+            const result = await detail.refetch()
+            if (result.error) throw result.error
+            return result.data
+          }}
+        />
+      ) : null}
+      {showBalance ? (
+        <LiveBalances
+          documentId={bill.id}
+          partyId={bill.party_id}
+          customerSide={false}
+        />
+      ) : null}
+    </div>
   )
 }
 
 /** Who it was with, when it was saved and how it was paid. */
-function BillDetails({ bill, party }: { bill: DocumentView; party: string }) {
+export function PurchaseDetails({
+  bill,
+  party,
+}: {
+  bill: DocumentView
+  party: string
+}) {
   const isReturn = bill.doc_type === "purchase_return"
   const credit = bill.original_on_account
   return (
     <RecordSections>
-      <RecordSection title={isReturn ? "Return" : "Purchase"}>
+      <RecordSection title={isReturn ? "Return" : "Purchase"} oneLine>
         <RecordRow
           icon={
             bill.doc_type === "customer_purchase"
@@ -433,7 +660,7 @@ function BillDetails({ bill, party }: { bill: DocumentView; party: string }) {
           {bill.memo.trim() ? bill.memo : <NotAdded />}
         </RecordRow>
       </RecordSection>
-      <RecordSection title={isReturn ? "Refund" : "Payment"}>
+      <RecordSection title={isReturn ? "Refund" : "Payment"} oneLine>
         {bill.settlements.length ? (
           bill.settlements.map((settlement) => (
             <RecordRow

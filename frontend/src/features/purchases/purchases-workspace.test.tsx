@@ -790,6 +790,37 @@ describe("PurchasesWorkspace", () => {
     ).toBeInTheDocument()
   })
 
+  it("opens a bill on its full page when the viewer chose Full page, with Back to the register", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
+        if (input.includes("/api/documents?doc_type=supplier_purchase"))
+          return json([purchase])
+        if (input.endsWith("/api/documents/po1")) return json(purchase)
+        return json([])
+      })
+    )
+    window.localStorage.setItem("kawave.purchases.sheet-layout", "page")
+    try {
+      const user = userEvent.setup()
+      const { router } = renderPurchases()
+      await user.click(await screen.findByRole("button", { name: "Show PO-1" }))
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/documents/po1")
+      )
+      expect(screen.queryByRole("dialog", { name: "PO-1" })).toBeNull()
+      router.history.back()
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/purchases")
+      )
+      expect(router.state.location.search).not.toHaveProperty("bill")
+    } finally {
+      window.localStorage.removeItem("kawave.purchases.sheet-layout")
+    }
+  })
+
   it("loads purchase bills past the first document page", async () => {
     const bills = Array.from({ length: 55 }, (_, index) => ({
       ...purchase,

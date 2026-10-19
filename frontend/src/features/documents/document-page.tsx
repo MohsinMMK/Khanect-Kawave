@@ -23,11 +23,14 @@ import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
 import { staffLabel } from "@/lib/staff-labels"
 import { InvoicePage } from "@/features/invoices/invoice-page"
+import { PurchasePage } from "@/features/purchases/purchase-page"
 
-/** Name the printed record so a purchase never reads as a receipt. */
-function printLabel(docType: string): string {
-  return docType === "supplier_purchase" ? "Print purchase" : "Print"
-}
+/** Purchases and supplier returns open on their own record page. */
+const PURCHASE_TYPES = [
+  "supplier_purchase",
+  "customer_purchase",
+  "purchase_return",
+]
 
 export function DocumentPage() {
   const { documentId } = useParams({ from: "/_app/documents/$documentId" })
@@ -40,13 +43,14 @@ export function DocumentPage() {
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
   const [reverseOpen, setReverseOpen] = useState(false)
   const canReverse = can(user, "document_reverse")
-  const canPaySupplier = can(user, "supplier_payment_record")
 
   const partyName = parties.data?.find(
     (party) => party.id === document.data?.party_id
   )?.display_name
   const doc = document.data
   const isSale = doc?.doc_type === "sale"
+  const isPurchase = Boolean(doc && PURCHASE_TYPES.includes(doc.doc_type))
+  const ownPage = isSale || isPurchase
   // An opened invoice joins the sidebar's Recent list once it has loaded.
   useRecordRecent(
     doc && isSale
@@ -59,11 +63,11 @@ export function DocumentPage() {
         }
       : null
   )
-  // A sale cancels from its own page's menu (`InvoicePage`).
+  // A sale or purchase undoes from its own page's menu.
   const documentCanReverse = Boolean(
     canReverse &&
     doc &&
-    !isSale &&
+    !ownPage &&
     !doc.sales_work_item_id &&
     doc.source !== "deposit_apply" &&
     doc.source !== "advance_apply"
@@ -142,7 +146,7 @@ export function DocumentPage() {
   }
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      {isSale ? null : (
+      {ownPage ? null : (
         <WorkspaceToolbar
           leading={
             <Link
@@ -179,23 +183,6 @@ export function DocumentPage() {
                             />
                           ),
                         },
-                        ...(doc.doc_type === "supplier_purchase" &&
-                        canPaySupplier
-                          ? [
-                              {
-                                label: "Pay supplier",
-                                render: (
-                                  <Link
-                                    to="/money"
-                                    search={{
-                                      task: "payment",
-                                      party: doc.party_id,
-                                    }}
-                                  />
-                                ),
-                              },
-                            ]
-                          : []),
                       ]
                     : []),
                   ...(documentCanReverse
@@ -216,8 +203,7 @@ export function DocumentPage() {
           primaryAction={
             doc
               ? {
-                  label: printLabel(doc.doc_type),
-                  shortLabel: "Print",
+                  label: "Print",
                   onClick: () => window.print(),
                 }
               : null
@@ -226,7 +212,10 @@ export function DocumentPage() {
       )}
       <QueryGate isPending={document.isPending} error={document.error}>
         {doc && isSale ? <InvoicePage key={doc.id} document={doc} /> : null}
-        {doc && !isSale ? (
+        {doc && isPurchase ? (
+          <PurchasePage key={doc.id} document={doc} />
+        ) : null}
+        {doc && !ownPage ? (
           <>
             {settingsNotice}
             <DocumentDetail
@@ -238,9 +227,6 @@ export function DocumentPage() {
             {[
               "sale_credit_note",
               "sale_return",
-              "supplier_purchase",
-              "customer_purchase",
-              "purchase_return",
               "customer_receipt",
               "customer_deposit",
               "customer_deposit_refund",
@@ -269,22 +255,18 @@ export function DocumentPage() {
               "customer_receipt",
               "customer_deposit",
               "customer_deposit_refund",
-              "supplier_purchase",
               "supplier_payment",
               "supplier_advance",
               "supplier_advance_refund",
-              "purchase_return",
             ].includes(doc.doc_type) ? (
               <LiveBalances
                 documentId={doc.id}
                 partyId={doc.party_id}
                 customerSide={
                   ![
-                    "supplier_purchase",
                     "supplier_payment",
                     "supplier_advance",
                     "supplier_advance_refund",
-                    "purchase_return",
                   ].includes(doc.doc_type)
                 }
               />
@@ -293,7 +275,7 @@ export function DocumentPage() {
         ) : null}
         {doc ? (
           <>
-            {canReverse && !isSale ? (
+            {canReverse && !ownPage ? (
               <ReverseDocumentSheet
                 key={doc.id}
                 document={doc}

@@ -39,11 +39,11 @@ function json(data: unknown, status = 200) {
   })
 }
 
-const purchase: DocumentView = {
+const payment: DocumentView = {
   id: "doc-1",
-  doc_type: "supplier_purchase",
+  doc_type: "supplier_payment",
   status: "posted",
-  doc_number: "PO-1",
+  doc_number: "SPAY-1",
   period_id: "period-1",
   party_id: null,
   originating_document_id: null,
@@ -62,7 +62,7 @@ const purchase: DocumentView = {
   original_on_account: "0.00",
 }
 
-function renderDocument(shown: DocumentView = purchase) {
+function renderDocument(shown: DocumentView = payment) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -104,7 +104,7 @@ describe("DocumentPage reverse action", () => {
   it("is not offered for a payment generated from a deposit", async () => {
     const user = userEvent.setup()
     renderDocument({
-      ...purchase,
+      ...payment,
       doc_type: "customer_receipt",
       doc_number: "CDA-1",
       party_id: "party-1",
@@ -127,14 +127,14 @@ describe("DocumentPage reverse action", () => {
       capabilities: roleCapabilities("accountant"),
     }
     renderDocument()
-    await screen.findByRole("heading", { name: "PO-1" })
+    await screen.findByRole("heading", { name: "SPAY-1" })
     await user.click(
       await screen.findByRole("button", { name: "More document actions" })
     )
     await user.click(await screen.findByRole("menuitem", { name: "Undo" }))
     // One sheet: the date, the period and the one Undo button.
     const sheet = await screen.findByRole("dialog", { name: "Undo" })
-    expect(sheet).toHaveTextContent("Cancels PO-1")
+    expect(sheet).toHaveTextContent("Cancels SPAY-1")
     expect(
       within(sheet).getByRole("button", { name: "Undo" })
     ).toBeInTheDocument()
@@ -148,7 +148,7 @@ describe("DocumentPage reverse action", () => {
       capabilities: roleCapabilities("accountant", { document_reverse: false }),
     }
     renderDocument()
-    await screen.findByRole("heading", { name: "PO-1" })
+    await screen.findByRole("heading", { name: "SPAY-1" })
     await user.click(
       await screen.findByRole("button", { name: "More document actions" })
     )
@@ -156,5 +156,38 @@ describe("DocumentPage reverse action", () => {
       await screen.findByRole("menuitem", { name: "No additional actions" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
+  })
+})
+
+describe("DocumentPage for a purchase", () => {
+  it("opens the purchase record page with its details, tabs and Undo", async () => {
+    const user = userEvent.setup()
+    authMock.user = {
+      id: "acct-1",
+      username: "acct",
+      role: "accountant",
+      capabilities: roleCapabilities("accountant"),
+    }
+    renderDocument({
+      ...payment,
+      doc_type: "supplier_purchase",
+      doc_number: "PO-1",
+    })
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "PO-1" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Items" })).toBeInTheDocument()
+    expect(screen.queryByRole("tab", { name: "Details" })).toBeNull()
+    expect(screen.getByText("Net total")).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "More purchase actions" })
+    )
+    expect(
+      screen.queryByRole("menuitem", { name: "Open purchase page" })
+    ).toBeNull()
+    await user.click(await screen.findByRole("menuitem", { name: "Undo" }))
+    const sheet = await screen.findByRole("dialog", { name: "Undo" })
+    expect(sheet).toHaveTextContent("Cancels PO-1")
   })
 })

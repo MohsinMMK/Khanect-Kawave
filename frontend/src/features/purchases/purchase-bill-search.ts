@@ -23,7 +23,9 @@ export type PurchaseDateRange = (typeof PURCHASE_DATE_RANGES)[number]
 /**
  * `/purchases` search params. Defaults (Purchases, every type and date,
  * newest first, no open sheet) stay out of the URL; `bill` opens that
- * purchase or return in the record sheet and `create` opens a new purchase.
+ * purchase or return in the record sheet, `create` opens a new purchase and
+ * `returnFor` starts a supplier return from that purchase (its full page's
+ * Return).
  */
 export type PurchasesSearch = {
   create?: boolean
@@ -35,6 +37,8 @@ export type PurchasesSearch = {
   sort?: "oldest"
   /** Shows this purchase or return in the record sheet. */
   bill?: string
+  /** Opens the supplier return task for this purchase. */
+  returnFor?: string
 }
 
 export function validatePurchasesSearch(
@@ -53,6 +57,7 @@ export function validatePurchasesSearch(
     date: optionalSearchChoice(search.date, PURCHASE_DATE_RANGES),
     sort: search.sort === "oldest" ? "oldest" : undefined,
     bill: optionalSearchText(search.bill),
+    returnFor: optionalSearchText(search.returnFor),
   }
 }
 

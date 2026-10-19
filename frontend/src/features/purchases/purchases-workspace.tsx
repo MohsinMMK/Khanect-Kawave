@@ -8,6 +8,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
+import { useSheetLayout } from "@/components/record-sheet-model"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { fetchDocumentPage, fetchParties } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
@@ -16,7 +17,10 @@ import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import { PurchaseBillRegister } from "./purchase-bill-browser"
 import { purchaseView, type PurchasesSearch } from "./purchase-bill-search"
-import { PurchaseBillSheet } from "./purchase-bill-sheet"
+import {
+  PURCHASE_LAYOUT_STORAGE_KEY,
+  PurchaseBillSheet,
+} from "./purchase-bill-sheet"
 import { NewPurchaseSheet } from "./purchase-new-sheet"
 import { SupplierReturnSheet } from "./purchase-return-sheet"
 
@@ -39,6 +43,9 @@ export function PurchasesWorkspace({
   const canWrite = user ? isBooksRole(user.role) : false
   const canRecord = can(user, "purchase_record")
   const [activeTask, setActiveTask] = useState<"new" | "return" | null>(null)
+  const sheetLayout = useSheetLayout(PURCHASE_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
   const readerKind = purchaseView(search)
   const readerSearch = search.q?.trim() ?? ""
   const readerDateRange = search.date ?? "all"
@@ -112,6 +119,22 @@ export function PurchasesWorkspace({
       active = false
     }
   }, [canRecord, createRequested])
+  // A purchase's full page starts its return here (`returnFor`).
+  const returnRequested = canRecord ? search.returnFor : undefined
+  useEffect(() => {
+    if (!returnRequested) return
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      setReturnOriginId(returnRequested)
+      setOpenedForms((current) => ({ ...current, supplierReturn: true }))
+      setActiveTask("return")
+      searchChangeRef.current({ returnFor: undefined })
+    })
+    return () => {
+      active = false
+    }
+  }, [returnRequested])
   const parties = useQuery({
     queryKey: keys.parties,
     queryFn: fetchParties,
@@ -175,6 +198,7 @@ export function PurchasesWorkspace({
         billId={search.bill}
         row={shownRow}
         parties={parties.data ?? []}
+        sheetLayout={sheetLayout}
         onClose={() => onSearchChange({ bill: undefined })}
         onOpenBill={(id) => onSearchChange({ bill: id })}
         onReturn={
