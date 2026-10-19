@@ -509,7 +509,7 @@ The tokens above are the normative values. `frontend/src/index.css` and the inst
 
 ## The standard page: Customers
 
-**The Customers page is the reference implementation for every page in the app** (owner direction, 18 Oct 2026). Its register (`frontend/src/features/parties/customers-page.tsx`), its record sheet (`customer-side-sheet.tsx`) and its add flow (`customer-add-form.tsx`) define how headers, tables, sheets, drawers, sizing, buttons and styling look and behave. Invoices, quotes, warranties, catalog, purchases, suppliers, devices, stock and money pages follow the same pattern. Where any older sentence in this file or in [Workspace directions](docs/workspaces.md) describes something different, this section wins and the older text is the defect. When in doubt, open the Customers page and copy what it does, through the shared pieces named below; never copy its markup into a feature.
+**The Customers page is the reference implementation for every page in the app** (owner direction, 18 Oct 2026). Its register (`frontend/src/features/parties/customers-page.tsx`), its record sheet (`customer-side-sheet.tsx`) and its add flow (`customer-add-form.tsx`) define how headers, tables, sheets, drawers, sizing, buttons and styling look and behave. Invoices, quotes, warranties, catalog, purchases, suppliers, devices, trade-ins, stock and money pages follow the same pattern, record sheet and full page included (owner direction, 19 Oct 2026). Where any older sentence in this file or in [Workspace directions](docs/workspaces.md) describes something different, this section wins and the older text is the defect. When in doubt, open the Customers page and copy what it does, through the shared pieces named below; never copy its markup into a feature.
 
 ### Register page
 
@@ -525,16 +525,26 @@ Every page that lists records is built the same way, top to bottom.
 
 ### Record sheet (profile)
 
-Opening any record from a register opens **its profile sheet over the register** — the register stays underneath and closing returns to it. The record id is in the URL (`?customer=…`), so Back, refresh and links reopen it. This replaces separate record pages and `ReadOnlyDetailDrawer` for customers, suppliers, catalog items, devices, warranty claims and the like; a document (invoice, quote, purchase) opens its document side panel the same way. Old customer and supplier profile links (`/parties/<id>`, saved sidebar entries) redirect to the register with the sheet open; a device keeps its full page as a deep link ("Open profile page" in More).
+Opening any record from a register opens **its profile sheet over the register** — the register stays underneath and closing returns to it — or, when the viewer chose Full page in the Layout menu, **its [full page](#full-page)**. The record id is in the URL (`?customer=…`), so Back, refresh and links reopen it. This replaces `ReadOnlyDetailDrawer` for every record, stock history included; a document (invoice, quote, purchase) opens its document side panel the same way. Old customer and supplier profile links (`/parties/<id>`, saved sidebar entries) redirect to the register with the sheet open.
 
-- **Shell**: `FormSheet` with `headerLayout="record"`, `size="profile"` ({spacing.sheet-width-profile}, {spacing.sheet-width-profile-wide} from 1024px) or `size="full"` when the person chose Full page, `contentSizing="fill"`, `mobileDrawerSize="tall"` ({spacing.drawer-height-tall}), `mobileClosePlacement="header"` and `footer={null}`.
-- **Header band** ({spacing.header-band}, 55px on desktop to meet the rule): `titleLeading` is the record's picture (`Avatar`, photo or `IconTile`), then the name as the title (18px on desktop, 20px on phones, truncating), `description` for a state such as "Archived". At the end, `headerActions`: the **Layout** menu (`SheetLayoutMenu` + `useSheetLayout(storageKey)`: Drawer or Full page, desktop only) and **More** (`SheetMoreMenu`: Pin to sidebar, then Archive or Restore through an `AlertDialog` for the owner, destructive items last), then the close X.
+- **Shell**: `FormSheet` with `headerLayout="record"`, `size="profile"` ({spacing.sheet-width-profile}, {spacing.sheet-width-profile-wide} from 1024px), `contentSizing="fill"`, `mobileDrawerSize="tall"` ({spacing.drawer-height-tall}), `mobileClosePlacement="header"` and `footer={null}`.
+- **Header band** ({spacing.header-band}, 55px on desktop to meet the rule): `titleLeading` is the record's picture (`Avatar`, photo or `IconTile`), then the name as the title (18px on desktop, 20px on phones, truncating), `description` for a state such as "Archived". At the end, `headerActions`: the **Layout** menu (`SheetLayoutMenu` + `useSheetLayout(storageKey, { onPhones: true })`: Drawer or Full page, kept per browser; phones get it too wherever the record has a full page) and **More** (`SheetMoreMenu`: Pin to sidebar, then Archive or Restore through an `AlertDialog` for the owner, destructive items last), then the close X.
 - **Action row** (`headerRow`, 44px): `RecordActionChips` — the record's one-tap next steps as `view-chip` buttons or links with an icon and a short label (Sale, Invoice, Quote, Call, WhatsApp, Email), then + Action to pick which show (kept per browser). An action the record cannot take is left out, not disabled. When the labels do not fit, the chips keep only their icons.
 - **Body**: `Tabs` with `TabsList variant="bar"` (icon over label on phones, underline), sections such as Details, Notes, Documents, Balance, Account; `TabsContent className="mt-2"`. A red `Badge variant="dot"` on a tab means something there needs attention.
 - **Details**: `RecordSections` of `RecordSection`s, each a small `SectionTitle` and a list of `RecordRow`s: icon and label in a {spacing.record-label-column} column, then the value and its row actions (copy, call, open map) on one {spacing.record-row} line; stacked on narrow sheets. Missing values read `NotAdded` ("Not added"). People who may edit click a value to change it in place (Button `inline-edit-start`); Save or Enter keeps it, Cancel or Escape puts it back, errors show under the field. Key figures are small `RecordPanel variant="muted"` metrics.
-- **Full page**: `RecordProfileColumns` puts Details in a {spacing.profile-details-column} column with a rule after it and the remaining tabs beside it.
 - **Related records** (a customer's invoice) open in their own side panel over the sheet; closing comes back to the profile.
 - **Closing** keeps the shown record until the slide-out ends (hold the last id in state), so content never changes on its way out.
+- A sheet opened over another record (an invoice over its customer) passes `DRAWER_ONLY_LAYOUT`: always the drawer, so closing returns to that record.
+
+### Full page
+
+Full page is the same record laid out like a CRM contact, beside the sidebar like any page (`RecordPage`, `components/record-page.tsx`). Every record with a sheet has one, on phones too (purchase orders and the Console shop still use the older full-size sheet); the sheet and the page share their header actions, chips, detail sections and tabs, so a record never differs between the two.
+
+- **Frame**: `RecordPage` with `label` (what is open: "Customer", "Stock count"), `onBack`, `headerActions` (the same Layout and More menus) and `aside`. From a 56rem page frame the left column is 28–34rem with a rule after it and the aside fills the rest; narrower frames, phones included, stack the two. The bands reach the frame's edges in the sidebar tone, like the register header.
+- **Left column**: the header band ({spacing.header-band}: Back as an `outline` Button, then the label, the header actions at the end) → `RecordPageIdentity` (the `hero` picture or `IconTile`, the name as the page's one `h1`, a short state under it, then the chips with `rows`) → `RecordPageDetails` (the Details sections).
+- **Right column**: the remaining section tabs through `RecordPageTabs layout="page"` (a 56px `bar` tab band ruled like the Back band); a record with one section beside its details uses `RecordPageSection` (that section as the band's only tab: a payment's Paid for, a transfer's Items, a stock count's Lines). A failed refresh keeps the last details with `StaleRecordAlert`.
+- **Where it opens**: a record with its own address opens the page there (customers `/customers/<id>`, suppliers `/suppliers/<id>`, devices `/devices/<id>`, invoices and purchases `/documents/<id>`, quotes `/quotes/<id>`), through `useOpenRecordPage`; its Back (`useRecordPageBack`) returns through history to the register as it was, or to the register when the page was opened from a link. Every other record (catalog products, items and brands, batches, payments, expenses, trade-ins, warranty claims, stock counts, corrections, transfers, stock history) shows its page in place of the register on the register's own route, with the register hidden but kept; `useInPlaceRecordPage` makes Back return through history when the page was opened from the register and close it in place otherwise.
+- Choosing Drawer on the page returns to the register with the sheet open. Task sheets (New sale, a stock count's counting, payments step by step) stay sheets; they have no full page.
 
 ### Add flow
 
@@ -553,14 +563,15 @@ The primary Add opens **the same sheet** in add mode, so adding feels like an em
 | --- | --- | --- |
 | Register header | 56px title band, 44px view band, 32px controls | compact two rows |
 | Register row | 44px (`density="register"`) | 44px, fewer columns |
-| Record or add sheet | `profile` Sheet; `full` for Full page | `tall` Drawer, X in the header |
+| Record or add sheet | `profile` Sheet | `tall` Drawer, X in the header |
+| Record full page | 28–34rem details column + section tabs from a 56rem frame | columns stacked |
 | Record sheet header | 55px band + 44px action row | 64px band + 44px action row |
 | Detail row | 44px, 7rem label column | label stacked over value |
 | Task sheet (New sale, purchase, stock) | `md` / `lg` / `xl` as listed under Overlay sizes | `short` or `tall` Drawer |
 
 ### Shared pieces
 
-Use these instead of rebuilding any part of the pattern: `WorkspaceToolbar`, `RegisterViewTabs`, `RegisterItemPicker`, `RegisterDisplayMenu`, `useRegisterTabs`, `useStoredHiddenColumns`, `useStoredColumnOrder`, `RecordsTable`, `LoadMoreRecords`, `TextCell`, `ContactListCell`, `StatusDot` (`components/register-cells.tsx`), `FormSheet`, `RecordSections`, `RecordSection`, `RecordRow`, `NotAdded`, `RecordFieldSection`, `RecordFieldRow`, `RecordProfileColumns` (`components/record-profile.tsx`), `RecordActionChips`, `ActionChipLabel`, `ACTION_CHIP_CLASS`, `ACTION_PICKER_WORDS`, `SheetLayoutMenu`, `useSheetLayout`, `SheetMoreMenu`, `ChoiceTiles` (`components/record-sheet-parts.tsx`). A page that needs something these do not cover gets a new shared piece in `components/`, not feature markup.
+Use these instead of rebuilding any part of the pattern: `WorkspaceToolbar`, `RegisterViewTabs`, `RegisterItemPicker`, `RegisterDisplayMenu`, `useRegisterTabs`, `useStoredHiddenColumns`, `useStoredColumnOrder`, `RecordsTable`, `LoadMoreRecords`, `TextCell`, `ContactListCell`, `StatusDot` (`components/register-cells.tsx`), `FormSheet`, `RecordSections`, `RecordSection`, `RecordRow`, `NotAdded`, `RecordFieldSection`, `RecordFieldRow` (`components/record-profile.tsx`), `RecordActionChips`, `ActionChipLabel`, `SheetLayoutMenu`, `SheetMoreMenu`, `ChoiceTiles` (`components/record-sheet-parts.tsx`), `ACTION_CHIP_CLASS`, `ACTION_PICKER_WORDS`, `useSheetLayout`, `DRAWER_ONLY_LAYOUT` (`components/record-sheet-model.ts`), `RecordPage`, `RecordPageIdentity`, `RecordPageDetails`, `RecordPageTabs`, `RecordPageSection`, `StaleRecordAlert` (`components/record-page.tsx`), `useOpenRecordPage`, `useRecordPageBack`, `useInPlaceRecordPage` (`components/record-page-model.ts`). `RecordProfileColumns` is the older full-size sheet layout, left only on purchase orders and the Console shop. A page that needs something these do not cover gets a new shared piece in `components/`, not feature markup.
 
 ## Colors
 
@@ -616,11 +627,11 @@ A 4px grid ({spacing.unit}). Feature layout picks from five steps: {spacing.xs} 
 
 **Create and edit surfaces.** Pick the surface by what the task needs (owner decision, 17 Oct 2026; record add and profile updated 18 Oct 2026). Adding a record (customer, supplier, item, device) follows the Customers [add flow](#add-flow). Every new task (a sale, purchase, payment, return, stock count or correction) is **one sheet with no steps and no review step** (owner decision): its date reads "Today" and can be changed where the flow allows an earlier date (`PostingDateRows`), and the total and its consequence sit in the footer band beside the one posting button. `StepFlow` remains only for onboarding and the Accounting journal and opening balances pages.
 
-1. **Page**, only when a panel cannot hold the task: a document editor with a live paper preview (New invoice, New quote), or a workspace with no register, where the task is the page (Trade-in, Accounting journal and opening balances). Record profiles are sheets, not pages.
+1. **Page**, only when a panel cannot hold the task: a document editor with a live paper preview (New invoice, New quote), or a workspace with no register, where the task is the page (Trade-in, Accounting journal and opening balances). Record profiles are sheets, or full pages when the viewer chooses Full page; they are never a task page.
 2. **`FormSheet`** for every other create or edit task (adding a record uses the record-header add sheet; tasks such as New sale, a purchase or a stock count use the task sheet), opened from the register's header action or the phone dock: a side Sheet from 768px, a bottom Drawer below it. The register stays underneath, so closing returns staff to where they were. It keeps the dirty-dismiss, pending and unknown-outcome guards; a draft that must survive closing stays mounted (`keepMounted`) or lives above the sheet.
 3. **`Dialog`** for a bounded decision with one or two fields and no steps, such as Start stock count.
 4. **`AlertDialog`** for a destructive or irreversible confirmation.
-5. **Record sheet** for a record's profile at every width (see [Record sheet](#record-sheet-profile)); `ReadOnlyDetailDrawer` remains only for small read-only history rows (a stock movement) until they move to a record sheet.
+5. **Record sheet** for a record's profile at every width (see [Record sheet](#record-sheet-profile)), with its [full page](#full-page); no screen uses `ReadOnlyDetailDrawer` any more.
 
 ## Elevation & Depth
 
@@ -679,8 +690,8 @@ Shared Base UI / shadcn primitives live in `frontend/src/components/ui/` and mat
 | | `lg` | {spacing.sheet-width-lg} | Fields plus choosing from an existing list (allocations, lines to return, a device picker) |
 | | `xl` | {spacing.sheet-width-xl}, {spacing.sheet-width-xl-wide} from 1024px | Building lines: adding items, scanning, quantities and costs |
 | | `half` | the larger of {spacing.sheet-width-half} and {spacing.sheet-width-lg} | Reading a document preview |
-| | `profile` | {spacing.sheet-width-profile}, {spacing.sheet-width-profile-wide} from 1024px | Every record profile and record add sheet (customer, supplier, catalog item, device, warranty claim) |
-| | `full` | the viewport minus the sheet inset | A record profile the person switched to Full page |
+| | `profile` | {spacing.sheet-width-profile}, {spacing.sheet-width-profile-wide} from 1024px | Every record profile and record add sheet (customer, supplier, catalog item, device, warranty claim, payment, stock record) |
+| | `full` | the viewport minus the sheet inset | The New stock correction and stock count task sheets; a purchase order or Console shop switched to Full page (other records open a real [full page](#full-page)) |
 | Drawer, below 768px | `short` | {spacing.drawer-height-short} | The default form drawer; compact read-only detail |
 | | `medium` | {spacing.drawer-height-medium} | Standard read-only detail |
 | | `tall` | {spacing.drawer-height-tall} | Every record profile and add sheet (close X in the header), `xl` and sale tasks, expanded detail, content-height reviews (as a cap) |
