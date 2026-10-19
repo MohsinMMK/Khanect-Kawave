@@ -794,13 +794,15 @@ mod tests {
             .unwrap();
         sqlx::query("UPDATE parties SET entity_type='company',contact_email='buyer.fixture@example.test',contact_role='Accounts lead' WHERE id='existing-party'")
             .execute(&mut first).await.unwrap();
+        // Later releases add nullable party columns; an upgrade must leave every
+        // stored value unchanged and the new columns empty, so nulls are ignored.
         let data_before: Vec<serde_json::Value> =
-            sqlx::query_scalar("SELECT to_jsonb(p) FROM parties p ORDER BY id")
+            sqlx::query_scalar("SELECT jsonb_strip_nulls(to_jsonb(p)) FROM parties p ORDER BY id")
                 .fetch_all(&mut first)
                 .await
                 .unwrap();
         let other_data_before: Vec<serde_json::Value> =
-            sqlx::query_scalar("SELECT to_jsonb(p) FROM parties p ORDER BY id")
+            sqlx::query_scalar("SELECT jsonb_strip_nulls(to_jsonb(p)) FROM parties p ORDER BY id")
                 .fetch_all(&mut second)
                 .await
                 .unwrap();
@@ -960,12 +962,12 @@ mod tests {
             frozen_before
         );
         let data_after: Vec<serde_json::Value> =
-            sqlx::query_scalar("SELECT to_jsonb(p) FROM parties p ORDER BY id")
+            sqlx::query_scalar("SELECT jsonb_strip_nulls(to_jsonb(p)) FROM parties p ORDER BY id")
                 .fetch_all(&mut first)
                 .await
                 .unwrap();
         let other_data_after: Vec<serde_json::Value> =
-            sqlx::query_scalar("SELECT to_jsonb(p) FROM parties p ORDER BY id")
+            sqlx::query_scalar("SELECT jsonb_strip_nulls(to_jsonb(p)) FROM parties p ORDER BY id")
                 .fetch_all(&mut second)
                 .await
                 .unwrap();

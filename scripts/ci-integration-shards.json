@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 304.462,
+      "estimated_seconds": 306.239,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -280,10 +280,6 @@
           "estimated_seconds": 4.02
         },
         {
-          "name": "email::live_tests::dispatch_local_success_sends_real_message_and_purges",
-          "estimated_seconds": 1.723
-        },
-        {
           "name": "live_tests_staff_permissions::legacy_owner_grants_and_restricts_staff_permissions",
           "estimated_seconds": 5.6
         },
@@ -314,6 +310,10 @@
         {
           "name": "live_tests_money_registers::payment_expense_and_trade_in_registers_filter_sort_and_page_on_the_server",
           "estimated_seconds": 4.5
+        },
+        {
+          "name": "live_tests_catalog_units::catalog_patches_are_partial_and_renames_respect_unit_use",
+          "estimated_seconds": 3.5
         }
       ]
     },
@@ -641,7 +641,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 304.593,
+      "estimated_seconds": 306.316,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -962,6 +962,10 @@
         {
           "name": "live_tests_purchase_order_paging::purchase_order_pages_filter_search_sort_and_count_on_the_server",
           "estimated_seconds": 2.9
+        },
+        {
+          "name": "email::live_tests::dispatch_local_success_sends_real_message_and_purges",
+          "estimated_seconds": 1.723
         }
       ]
     },
