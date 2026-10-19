@@ -166,6 +166,13 @@ async fn login(router: &axum::Router, username: &str, password: &str) -> Session
     cookies_from(&response)
 }
 
+/// A party without its `updated_at`, which every saved edit moves on.
+fn unversioned(party: &Value) -> Value {
+    let mut party = party.clone();
+    party.as_object_mut().unwrap().remove("updated_at");
+    party
+}
+
 async fn write_profile(
     router: &axum::Router,
     cookies: &SessionCookies,
@@ -899,20 +906,22 @@ async fn party_contact_details_roundtrip_preservation_clear_audit_and_no_backfil
         StatusCode::OK,
     )
     .await;
-    assert_eq!(preserved, created);
+    assert_eq!(unversioned(&preserved), unversioned(&created));
     let mut null_notes = compatible.clone();
     null_notes["notes"] = Value::Null;
     assert_eq!(
-        write_profile(
-            &router,
-            &owner,
-            Method::PATCH,
-            &path,
-            null_notes,
-            StatusCode::OK
-        )
-        .await,
-        created
+        unversioned(
+            &write_profile(
+                &router,
+                &owner,
+                Method::PATCH,
+                &path,
+                null_notes,
+                StatusCode::OK
+            )
+            .await
+        ),
+        unversioned(&created)
     );
     // A full existing UI payload keeps primary email and notes byte-for-byte.
     let mut corrected = body.clone();
@@ -1002,10 +1011,9 @@ async fn party_contact_details_roundtrip_preservation_clear_audit_and_no_backfil
         StatusCode::BAD_REQUEST,
     )
     .await;
-    assert_eq!(
-        json_body(get_authed(router.clone(), &path, &owner).await).await,
-        corrected
-    );
+    // The cashier's save above moved `updated_at`; every other fact is as corrected.
+    let current = json_body(get_authed(router.clone(), &path, &owner).await).await;
+    assert_eq!(unversioned(&current), unversioned(&corrected));
     // Required audit failure must roll back contact and notes together.
     sqlx::raw_sql("CREATE FUNCTION contact_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='party.update' THEN RAISE EXCEPTION 'forced contact audit failure'; END IF; RETURN NEW; END; $$; CREATE TRIGGER contact_fail_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION contact_fail_audit();").execute(&pool).await.unwrap();
     let mut failed = compatible.clone();
@@ -1022,7 +1030,7 @@ async fn party_contact_details_roundtrip_preservation_clear_audit_and_no_backfil
     .await;
     assert_eq!(
         json_body(get_authed(router.clone(), &path, &owner).await).await,
-        corrected
+        current
     );
     sqlx::query("DROP TRIGGER contact_fail_audit ON audit_events")
         .execute(&pool)
@@ -1131,18 +1139,33 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
     assert_eq!(created["contact_phone"], "+974 5555 1234");
     assert_eq!(created["map_url"], map);
     let compatible = json!({"display_name":"Sheet Company","is_customer":true,"is_supplier":false});
-    assert_eq!(
-        write_profile(
-            &router,
-            &owner,
-            Method::PATCH,
-            &path,
-            compatible.clone(),
-            StatusCode::OK
-        )
-        .await,
-        created
-    );
+    let saved = write_profile(
+        &router,
+        &owner,
+        Method::PATCH,
+        &path,
+        compatible.clone(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(unversioned(&saved), unversioned(&created));
+    // An edit that sends the version it opened is refused once someone else
+    // has saved in between; the fresh version is accepted.
+    let mut stale = compatible.clone();
+    stale["expected_updated_at"] = created["updated_at"].clone();
+    let refused = write_profile(
+        &router,
+        &owner,
+        Method::PATCH,
+        &path,
+        stale,
+        StatusCode::CONFLICT,
+    )
+    .await;
+    assert_eq!(refused["error"]["code"], "version_conflict");
+    let mut fresh = compatible.clone();
+    fresh["expected_updated_at"] = saved["updated_at"].clone();
+    write_profile(&router, &owner, Method::PATCH, &path, fresh, StatusCode::OK).await;
     // The contact mobile is searchable in the customer register.
     let register = json_body(
         get_authed(
@@ -1367,11 +1390,42 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
         &owner,
         Method::POST,
         &notes_path,
-        json!({"body":"  Prefers WhatsApp  "}),
+        json!({"body":"  Prefers WhatsApp  ","idempotency_key":"note-plain"}),
         StatusCode::CREATED,
     )
     .await;
     assert_eq!(plain["body"], "Prefers WhatsApp");
+    // A retry with the same key returns the saved note instead of a copy; the
+    // same key with other text is refused, and a request without a key too.
+    let replay = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &notes_path,
+        json!({"body":"Prefers WhatsApp","idempotency_key":"note-plain"}),
+        StatusCode::CREATED,
+    )
+    .await;
+    assert_eq!(replay["id"], plain["id"]);
+    let mismatch = write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &notes_path,
+        json!({"body":"Prefers calls","idempotency_key":"note-plain"}),
+        StatusCode::CONFLICT,
+    )
+    .await;
+    assert_eq!(mismatch["error"]["code"], "idempotency_mismatch");
+    write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &notes_path,
+        json!({"body":"Prefers calls"}),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
     assert!(plain["follow_up_on"].is_null());
     assert_eq!(plain["created_by_name"], "owner");
     let follow_up = write_profile(
@@ -1379,7 +1433,8 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
         &owner,
         Method::POST,
         &notes_path,
-        json!({"body":"Send the revised quote","follow_up_on":"2026-10-25"}),
+        json!({"body":"Send the revised quote","follow_up_on":"2026-10-25",
+            "idempotency_key":"note-follow-up"}),
         StatusCode::CREATED,
     )
     .await;
@@ -1399,9 +1454,9 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
         ]
     );
     for body in [
-        json!({"body":"  "}),
-        json!({"body":"a","follow_up_on":"2026-02-30"}),
-        json!({"body":"a","extra":true}),
+        json!({"body":"  ","idempotency_key":"note-bad-1"}),
+        json!({"body":"a","follow_up_on":"2026-02-30","idempotency_key":"note-bad-2"}),
+        json!({"body":"a","extra":true,"idempotency_key":"note-bad-3"}),
     ] {
         let response = send(
             router.clone(),
@@ -1468,7 +1523,7 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
         &cashier,
         Method::POST,
         &notes_path,
-        json!({"body":"Asked for delivery on Sunday"}),
+        json!({"body":"Asked for delivery on Sunday","idempotency_key":"note-own"}),
         StatusCode::CREATED,
     )
     .await;
@@ -1638,6 +1693,39 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
             StatusCode::FORBIDDEN,
         )
         .await;
+    }
+
+    // An archived customer's notes and picture are read-only until restored.
+    write_profile(
+        &router,
+        &owner,
+        Method::POST,
+        &format!("{path}/archive"),
+        json!({"expected_name":"Sheet Company","reason":"Closed the account for now"}),
+        StatusCode::OK,
+    )
+    .await;
+    {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let mut webp = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
+        webp.resize(2048, 7);
+        let picture = json!({"bytes_base64": STANDARD.encode(&webp), "mime": "image/webp"});
+        for (method, route, body) in [
+            (
+                Method::POST,
+                notes_path.clone(),
+                json!({"body":"Too late","idempotency_key":"note-archived"}),
+            ),
+            (Method::POST, edit(&follow_up), json!({"body":"Too late"})),
+            (Method::POST, done_path.clone(), json!({"done":true})),
+            (Method::POST, remove(&follow_up), json!({})),
+            (Method::POST, format!("{path}/avatar"), picture),
+            (Method::DELETE, format!("{path}/avatar"), json!({})),
+        ] {
+            let refused =
+                write_profile(&router, &owner, method, &route, body, StatusCode::CONFLICT).await;
+            assert_eq!(refused["error"]["code"], "party_archived", "{route}");
+        }
     }
 
     // Stored rows are never deleted, and text never changes without an edit record.

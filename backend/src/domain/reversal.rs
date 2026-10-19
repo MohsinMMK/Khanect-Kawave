@@ -38,6 +38,7 @@ pub async fn reverse_document(
     request: ReverseRequest,
 ) -> Result<DocumentView, AppError> {
     require_idempotency_key(&request.idempotency_key)?;
+    super::ledger::check_posting_memo(request.memo.as_deref())?;
     let hash = hash_payload(&serde_json::json!({
         "document_id": document_id,
         "period_id": request.period_id,

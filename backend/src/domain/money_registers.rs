@@ -311,31 +311,28 @@ pub async fn list_payment_register_page(
     check_search(filter.search)?;
     let tokens = search_tokens(filter.search);
     let rows = sqlx::query(
+        // Filter, count and page on the documents' own columns first. The
+        // settlement totals are read for every candidate only while a search
+        // or an amount sort needs them; staff names, methods and settlement
+        // lines are gathered for the page alone.
         "WITH listed AS (
             SELECT d.id, d.doc_type, d.doc_number, d.party_id, p.display_name AS party_name,
-                   d.memo, d.posted_at,
+                   d.memo, d.posted_at, d.posted_by_user_id,
                    COALESCE(d.transaction_date, (d.posted_at AT TIME ZONE 'Asia/Qatar')::date)
                        AS business_date,
-                   u.username AS staff_name,
                    (d.status = 'reversed' OR EXISTS (
                         SELECT 1 FROM documents rev
                         WHERE rev.originating_document_id = d.id
                           AND rev.doc_type = 'reversal' AND rev.status = 'posted')) AS cancelled,
-                   COALESCE(st.amount, 0) AS amount,
-                   COALESCE(st.methods, ARRAY[]::text[]) AS methods,
-                   COALESCE(st.settlements, '[]'::jsonb) AS settlements
+                   COALESCE(st.amount, 0) AS sort_amount
             FROM documents d
             LEFT JOIN parties p ON p.id = d.party_id
-            LEFT JOIN users u ON u.id = d.posted_by_user_id
             LEFT JOIN LATERAL (
                 SELECT SUM(rs.amount) AS amount,
-                       array_agg(DISTINCT rs.method ORDER BY rs.method) AS methods,
-                       jsonb_agg(jsonb_build_object(
-                           'method', rs.method, 'amount', rs.amount::text,
-                           'terminal_reference', rs.terminal_reference
-                       ) ORDER BY rs.created_at, rs.id) AS settlements,
                        string_agg(COALESCE(rs.terminal_reference, ''), ' ') AS references_text
-                FROM recorded_settlements rs WHERE rs.document_id = d.id
+                FROM recorded_settlements rs
+                WHERE rs.document_id = d.id
+                  AND (cardinality($7::text[]) > 0 OR $9 = 'amount')
             ) st ON TRUE
             WHERE d.doc_type = ANY($1::text[])
               AND d.originating_document_id IS NULL
@@ -346,30 +343,55 @@ pub async fn list_payment_register_page(
                        (d.posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $4)
               AND ($5::date IS NULL OR COALESCE(d.transaction_date,
                        (d.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $5)
-              AND (cardinality($6::text[]) = 0 OR st.methods && $6::text[])
+              AND (cardinality($6::text[]) = 0 OR EXISTS (
+                  SELECT 1 FROM recorded_settlements rs
+                  WHERE rs.document_id = d.id AND rs.method = ANY($6::text[])))
               AND NOT EXISTS (
                   SELECT 1 FROM unnest($7::text[]) token
                   WHERE strpos(lower(concat_ws(' ', d.doc_number, p.display_name, d.memo,
                                                st.references_text, st.amount::text)),
                                token) = 0)
+         ),
+         ranked AS (
+            SELECT listed.*, COUNT(*) OVER () AS total_count,
+                   ROW_NUMBER() OVER (ORDER BY
+                      CASE WHEN $9 = 'amount' AND $10 THEN sort_amount END ASC,
+                      CASE WHEN $9 = 'amount' AND NOT $10 THEN sort_amount END DESC,
+                      CASE WHEN $9 = 'number' AND $10 THEN length(doc_number) END ASC,
+                      CASE WHEN $9 = 'number' AND $10 THEN doc_number END ASC,
+                      CASE WHEN $9 = 'number' AND NOT $10 THEN length(doc_number) END DESC,
+                      CASE WHEN $9 = 'number' AND NOT $10 THEN doc_number END DESC,
+                      CASE WHEN $9 = 'party' THEN party_name IS NULL END ASC,
+                      CASE WHEN $9 = 'party' AND $10 THEN lower(party_name) END ASC,
+                      CASE WHEN $9 = 'party' AND NOT $10 THEN lower(party_name) END DESC,
+                      CASE WHEN $9 = 'date' AND $10 THEN business_date END ASC,
+                      CASE WHEN $9 = 'date' AND $10 THEN posted_at END ASC,
+                      CASE WHEN $9 = 'date' AND $10 THEN id END ASC,
+                      business_date DESC, posted_at DESC, id DESC) AS position
+            FROM listed
+            WHERE $8::text IS NULL OR (cancelled = ($8 = 'cancelled'))
+         ),
+         paged AS (
+            SELECT * FROM ranked ORDER BY position LIMIT $11 OFFSET $12
          )
-         SELECT listed.*, COUNT(*) OVER () AS total_count FROM listed
-         WHERE $8::text IS NULL OR (cancelled = ($8 = 'cancelled'))
-         ORDER BY
-            CASE WHEN $9 = 'amount' AND $10 THEN amount END ASC,
-            CASE WHEN $9 = 'amount' AND NOT $10 THEN amount END DESC,
-            CASE WHEN $9 = 'number' AND $10 THEN length(doc_number) END ASC,
-            CASE WHEN $9 = 'number' AND $10 THEN doc_number END ASC,
-            CASE WHEN $9 = 'number' AND NOT $10 THEN length(doc_number) END DESC,
-            CASE WHEN $9 = 'number' AND NOT $10 THEN doc_number END DESC,
-            CASE WHEN $9 = 'party' THEN party_name IS NULL END ASC,
-            CASE WHEN $9 = 'party' AND $10 THEN lower(party_name) END ASC,
-            CASE WHEN $9 = 'party' AND NOT $10 THEN lower(party_name) END DESC,
-            CASE WHEN $9 = 'date' AND $10 THEN business_date END ASC,
-            CASE WHEN $9 = 'date' AND $10 THEN posted_at END ASC,
-            CASE WHEN $9 = 'date' AND $10 THEN id END ASC,
-            business_date DESC, posted_at DESC, id DESC
-         LIMIT $11 OFFSET $12",
+         SELECT paged.id, paged.doc_type, paged.doc_number, paged.party_id, paged.party_name,
+                paged.memo, paged.posted_at, paged.business_date, paged.cancelled,
+                paged.total_count, u.username AS staff_name,
+                COALESCE(st.amount, 0) AS amount,
+                COALESCE(st.methods, ARRAY[]::text[]) AS methods,
+                COALESCE(st.settlements, '[]'::jsonb) AS settlements
+         FROM paged
+         LEFT JOIN users u ON u.id = paged.posted_by_user_id
+         LEFT JOIN LATERAL (
+             SELECT SUM(rs.amount) AS amount,
+                    array_agg(DISTINCT rs.method ORDER BY rs.method) AS methods,
+                    jsonb_agg(jsonb_build_object(
+                        'method', rs.method, 'amount', rs.amount::text,
+                        'terminal_reference', rs.terminal_reference
+                    ) ORDER BY rs.created_at, rs.id) AS settlements
+             FROM recorded_settlements rs WHERE rs.document_id = paged.id
+         ) st ON TRUE
+         ORDER BY paged.position",
     )
     .bind(&filter.kinds)
     .bind(filter.party_id)
@@ -528,22 +550,20 @@ pub async fn list_expense_register_page(
     check_search(filter.search)?;
     let tokens = search_tokens(filter.search);
     let rows = sqlx::query(
+        // As for payments: filter, count and page on cheap columns first.
+        // The booked account and settlement totals are read for every
+        // candidate only while a search or an amount sort needs them.
         "WITH listed AS (
-            SELECT d.id, d.doc_number, d.memo, d.posted_at,
+            SELECT d.id, d.doc_number, d.memo, d.posted_at, d.posted_by_user_id,
                    COALESCE(d.transaction_date, (d.posted_at AT TIME ZONE 'Asia/Qatar')::date)
                        AS business_date,
-                   u.username AS staff_name,
                    (d.status = 'reversed' OR EXISTS (
                         SELECT 1 FROM documents rev
                         WHERE rev.originating_document_id = d.id
                           AND rev.doc_type = 'reversal' AND rev.status = 'posted')) AS cancelled,
                    edc.category_id, edc.category_name_snapshot AS category_name,
-                   acct.code AS account_code, acct.name AS account_name,
-                   COALESCE(st.amount, 0) AS amount,
-                   COALESCE(st.methods, ARRAY[]::text[]) AS methods,
-                   COALESCE(st.settlements, '[]'::jsonb) AS settlements
+                   COALESCE(st.amount, 0) AS sort_amount
             FROM documents d
-            LEFT JOIN users u ON u.id = d.posted_by_user_id
             LEFT JOIN expense_document_categories edc ON edc.document_id = d.id
             LEFT JOIN LATERAL (
                 SELECT a.code, a.name
@@ -551,17 +571,15 @@ pub async fn list_expense_register_page(
                 JOIN journal_lines jl ON jl.journal_id = j.id
                 JOIN accounts a ON a.id = jl.account_id
                 WHERE j.document_id = d.id AND jl.debit_amount > 0
+                  AND cardinality($6::text[]) > 0
                 ORDER BY jl.line_no LIMIT 1
             ) acct ON TRUE
             LEFT JOIN LATERAL (
                 SELECT SUM(rs.amount) AS amount,
-                       array_agg(DISTINCT rs.method ORDER BY rs.method) AS methods,
-                       jsonb_agg(jsonb_build_object(
-                           'method', rs.method, 'amount', rs.amount::text,
-                           'terminal_reference', rs.terminal_reference
-                       ) ORDER BY rs.created_at, rs.id) AS settlements,
                        string_agg(COALESCE(rs.terminal_reference, ''), ' ') AS references_text
-                FROM recorded_settlements rs WHERE rs.document_id = d.id
+                FROM recorded_settlements rs
+                WHERE rs.document_id = d.id
+                  AND (cardinality($6::text[]) > 0 OR $8 = 'amount')
             ) st ON TRUE
             WHERE d.doc_type = 'cash_expense'
               AND d.status IN ('posted', 'reversed') AND d.posted_at IS NOT NULL
@@ -571,31 +589,64 @@ pub async fn list_expense_register_page(
                        (d.posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $3)
               AND ($4::date IS NULL OR COALESCE(d.transaction_date,
                        (d.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $4)
-              AND (cardinality($5::text[]) = 0 OR st.methods && $5::text[])
+              AND (cardinality($5::text[]) = 0 OR EXISTS (
+                  SELECT 1 FROM recorded_settlements rs
+                  WHERE rs.document_id = d.id AND rs.method = ANY($5::text[])))
               AND NOT EXISTS (
                   SELECT 1 FROM unnest($6::text[]) token
                   WHERE strpos(lower(concat_ws(' ', d.doc_number, d.memo,
                                                edc.category_name_snapshot, acct.code, acct.name,
                                                st.references_text, st.amount::text)),
                                token) = 0)
+         ),
+         ranked AS (
+            SELECT listed.*, COUNT(*) OVER () AS total_count,
+                   ROW_NUMBER() OVER (ORDER BY
+                      CASE WHEN $8 = 'amount' AND $9 THEN sort_amount END ASC,
+                      CASE WHEN $8 = 'amount' AND NOT $9 THEN sort_amount END DESC,
+                      CASE WHEN $8 = 'number' AND $9 THEN length(doc_number) END ASC,
+                      CASE WHEN $8 = 'number' AND $9 THEN doc_number END ASC,
+                      CASE WHEN $8 = 'number' AND NOT $9 THEN length(doc_number) END DESC,
+                      CASE WHEN $8 = 'number' AND NOT $9 THEN doc_number END DESC,
+                      CASE WHEN $8 = 'category' THEN category_name IS NULL END ASC,
+                      CASE WHEN $8 = 'category' AND $9 THEN lower(category_name) END ASC,
+                      CASE WHEN $8 = 'category' AND NOT $9 THEN lower(category_name) END DESC,
+                      CASE WHEN $8 = 'date' AND $9 THEN business_date END ASC,
+                      CASE WHEN $8 = 'date' AND $9 THEN posted_at END ASC,
+                      CASE WHEN $8 = 'date' AND $9 THEN id END ASC,
+                      business_date DESC, posted_at DESC, id DESC) AS position
+            FROM listed
+            WHERE $7::text IS NULL OR (cancelled = ($7 = 'cancelled'))
+         ),
+         paged AS (
+            SELECT * FROM ranked ORDER BY position LIMIT $10 OFFSET $11
          )
-         SELECT listed.*, COUNT(*) OVER () AS total_count FROM listed
-         WHERE $7::text IS NULL OR (cancelled = ($7 = 'cancelled'))
-         ORDER BY
-            CASE WHEN $8 = 'amount' AND $9 THEN amount END ASC,
-            CASE WHEN $8 = 'amount' AND NOT $9 THEN amount END DESC,
-            CASE WHEN $8 = 'number' AND $9 THEN length(doc_number) END ASC,
-            CASE WHEN $8 = 'number' AND $9 THEN doc_number END ASC,
-            CASE WHEN $8 = 'number' AND NOT $9 THEN length(doc_number) END DESC,
-            CASE WHEN $8 = 'number' AND NOT $9 THEN doc_number END DESC,
-            CASE WHEN $8 = 'category' THEN category_name IS NULL END ASC,
-            CASE WHEN $8 = 'category' AND $9 THEN lower(category_name) END ASC,
-            CASE WHEN $8 = 'category' AND NOT $9 THEN lower(category_name) END DESC,
-            CASE WHEN $8 = 'date' AND $9 THEN business_date END ASC,
-            CASE WHEN $8 = 'date' AND $9 THEN posted_at END ASC,
-            CASE WHEN $8 = 'date' AND $9 THEN id END ASC,
-            business_date DESC, posted_at DESC, id DESC
-         LIMIT $10 OFFSET $11",
+         SELECT paged.id, paged.doc_number, paged.memo, paged.posted_at, paged.business_date,
+                paged.cancelled, paged.category_id, paged.category_name, paged.total_count,
+                u.username AS staff_name, acct.code AS account_code, acct.name AS account_name,
+                COALESCE(st.amount, 0) AS amount,
+                COALESCE(st.methods, ARRAY[]::text[]) AS methods,
+                COALESCE(st.settlements, '[]'::jsonb) AS settlements
+         FROM paged
+         LEFT JOIN users u ON u.id = paged.posted_by_user_id
+         LEFT JOIN LATERAL (
+             SELECT a.code, a.name
+             FROM journals j
+             JOIN journal_lines jl ON jl.journal_id = j.id
+             JOIN accounts a ON a.id = jl.account_id
+             WHERE j.document_id = paged.id AND jl.debit_amount > 0
+             ORDER BY jl.line_no LIMIT 1
+         ) acct ON TRUE
+         LEFT JOIN LATERAL (
+             SELECT SUM(rs.amount) AS amount,
+                    array_agg(DISTINCT rs.method ORDER BY rs.method) AS methods,
+                    jsonb_agg(jsonb_build_object(
+                        'method', rs.method, 'amount', rs.amount::text,
+                        'terminal_reference', rs.terminal_reference
+                    ) ORDER BY rs.created_at, rs.id) AS settlements
+             FROM recorded_settlements rs WHERE rs.document_id = paged.id
+         ) st ON TRUE
+         ORDER BY paged.position",
     )
     .bind(filter.category_id)
     .bind(filter.id)

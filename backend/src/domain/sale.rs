@@ -552,6 +552,7 @@ pub async fn post_sale_tx_with_reservation_owner(
     reservation_owner: Option<&str>,
 ) -> Result<DocumentView, AppError> {
     super::transaction_date::require(tx).await?;
+    super::ledger::check_posting_memo(request.memo.as_deref())?;
     // Accepted-order fulfillment carries the accepted offer's own reference;
     // presentation is only for direct sales.
     if reservation_owner.is_some()

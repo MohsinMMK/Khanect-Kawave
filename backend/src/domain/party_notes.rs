@@ -33,9 +33,21 @@ pub struct PartyNoteList {
     pub rows: Vec<PartyNote>,
 }
 
+/// A new note. `idempotency_key` is one per attempt, reused on retry: the
+/// same key and note return the saved note instead of adding a copy.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartyNoteCreate {
+    pub body: String,
+    pub follow_up_on: Option<String>,
+    #[serde(default)]
+    pub idempotency_key: String,
+}
+
+/// A corrected note's text and follow-up date.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PartyNoteEdit {
     pub body: String,
     pub follow_up_on: Option<String>,
 }
@@ -78,6 +90,24 @@ fn map_note(row: sqlx::postgres::PgRow) -> Result<PartyNote, AppError> {
     })
 }
 
+/// Notes of an archived customer or supplier stay readable but do not change
+/// until it is restored. Locks the party row against a concurrent archive.
+async fn lock_active_party(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    party_id: &str,
+) -> Result<(), AppError> {
+    let active =
+        sqlx::query_scalar::<_, bool>("SELECT is_active FROM parties WHERE id = $1 FOR SHARE")
+            .bind(party_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or_else(|| AppError::not_found("Customer or supplier not found."))?;
+    if !active {
+        return Err(super::party::party_archived());
+    }
+    Ok(())
+}
+
 async fn require_party(pool: &PgPool, party_id: &str) -> Result<(), AppError> {
     sqlx::query_scalar::<_, String>("SELECT id FROM parties WHERE id = $1")
         .bind(party_id)
@@ -117,8 +147,11 @@ pub async fn list_party_notes(pool: &PgPool, party_id: &str) -> Result<PartyNote
     })
 }
 
-fn validate_create(request: &PartyNoteCreate) -> Result<(String, Option<NaiveDate>), AppError> {
-    let body = request.body.trim();
+fn validate_note(
+    body: &str,
+    follow_up_on: Option<&str>,
+) -> Result<(String, Option<NaiveDate>), AppError> {
+    let body = body.trim();
     if body.is_empty() || body.chars().count() > MAX_NOTE_CHARS {
         return Err(AppError::validation(
             "Write a note of 1 to 2000 characters.",
@@ -132,7 +165,7 @@ fn validate_create(request: &PartyNoteCreate) -> Result<(String, Option<NaiveDat
             "The note contains characters that are not allowed.",
         ));
     }
-    let follow_up_on = match request.follow_up_on.as_deref().map(str::trim) {
+    let follow_up_on = match follow_up_on.map(str::trim) {
         None | Some("") => None,
         Some(value) => {
             let date = NaiveDate::parse_from_str(value, "%Y-%m-%d")
@@ -148,25 +181,60 @@ fn validate_create(request: &PartyNoteCreate) -> Result<(String, Option<NaiveDat
     Ok((body.to_string(), follow_up_on))
 }
 
+/// The note's facts for idempotency, compared on a retry with the same key.
+fn create_hash(party_id: &str, body: &str, follow_up_on: Option<NaiveDate>) -> String {
+    super::ledger::hash_payload(&serde_json::json!({
+        "route": "party_note_create",
+        "party_id": party_id,
+        "body": body,
+        "follow_up_on": follow_up_on.map(|date| date.to_string()),
+    }))
+}
+
 pub async fn create_party_note(
     pool: &PgPool,
     actor_id: &str,
     party_id: &str,
     request: PartyNoteCreate,
 ) -> Result<PartyNote, AppError> {
-    let (body, follow_up_on) = validate_create(&request)?;
-    require_party(pool, party_id).await?;
-    let id = new_id();
+    super::ledger::require_idempotency_key(&request.idempotency_key)?;
+    let key = request.idempotency_key.trim();
+    let (body, follow_up_on) = validate_note(&request.body, request.follow_up_on.as_deref())?;
+    let hash = create_hash(party_id, &body, follow_up_on);
     let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!("party-note:{actor_id}:{key}"))
+        .execute(&mut *tx)
+        .await?;
+    let saved = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT id, party_id, request_hash FROM party_notes
+         WHERE created_by_user_id = $1 AND idempotency_key = $2",
+    )
+    .bind(actor_id)
+    .bind(key)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((id, saved_party, saved_hash)) = saved {
+        if saved_hash != hash {
+            return Err(AppError::idempotency_mismatch());
+        }
+        tx.commit().await?;
+        return get_note(pool, &saved_party, &id).await;
+    }
+    lock_active_party(&mut tx, party_id).await?;
+    let id = new_id();
     sqlx::query(
-        "INSERT INTO party_notes (id, party_id, body, follow_up_on, created_by_user_id)
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO party_notes
+            (id, party_id, body, follow_up_on, created_by_user_id, idempotency_key, request_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(&id)
     .bind(party_id)
     .bind(&body)
     .bind(follow_up_on)
     .bind(actor_id)
+    .bind(key)
+    .bind(&hash)
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -195,6 +263,7 @@ pub async fn set_party_note_done(
     request: PartyNoteDone,
 ) -> Result<PartyNote, AppError> {
     let mut tx = pool.begin().await?;
+    lock_active_party(&mut tx, party_id).await?;
     let row = sqlx::query(
         "SELECT follow_up_on, done_at FROM party_notes
          WHERE id = $1 AND party_id = $2 AND removed_at IS NULL FOR UPDATE",
@@ -256,10 +325,11 @@ pub async fn edit_party_note(
     actor_is_owner: bool,
     party_id: &str,
     note_id: &str,
-    request: PartyNoteCreate,
+    request: PartyNoteEdit,
 ) -> Result<PartyNote, AppError> {
-    let (body, follow_up_on) = validate_create(&request)?;
+    let (body, follow_up_on) = validate_note(&request.body, request.follow_up_on.as_deref())?;
     let mut tx = pool.begin().await?;
+    lock_active_party(&mut tx, party_id).await?;
     let row = sqlx::query(
         "SELECT created_by_user_id, body, follow_up_on FROM party_notes
          WHERE id = $1 AND party_id = $2 AND removed_at IS NULL FOR UPDATE",
@@ -324,6 +394,7 @@ pub async fn remove_party_note(
     note_id: &str,
 ) -> Result<(), AppError> {
     let mut tx = pool.begin().await?;
+    lock_active_party(&mut tx, party_id).await?;
     let author = sqlx::query_scalar::<_, String>(
         "SELECT created_by_user_id FROM party_notes
          WHERE id = $1 AND party_id = $2 AND removed_at IS NULL FOR UPDATE",
@@ -363,11 +434,24 @@ pub async fn remove_party_note(
 mod tests {
     use super::*;
 
-    fn create(body: &str, follow_up_on: Option<&str>) -> PartyNoteCreate {
-        PartyNoteCreate {
-            body: body.to_string(),
-            follow_up_on: follow_up_on.map(str::to_string),
-        }
+    fn validate_create(
+        request: &(String, Option<String>),
+    ) -> Result<(String, Option<NaiveDate>), AppError> {
+        validate_note(&request.0, request.1.as_deref())
+    }
+
+    fn create(body: &str, follow_up_on: Option<&str>) -> (String, Option<String>) {
+        (body.to_string(), follow_up_on.map(str::to_string))
+    }
+
+    #[test]
+    fn retry_hash_follows_the_saved_note() {
+        let date = NaiveDate::from_ymd_opt(2026, 10, 20);
+        let first = create_hash("party-1", "Call back", date);
+        assert_eq!(first, create_hash("party-1", "Call back", date));
+        assert_ne!(first, create_hash("party-2", "Call back", date));
+        assert_ne!(first, create_hash("party-1", "Call back later", date));
+        assert_ne!(first, create_hash("party-1", "Call back", None));
     }
 
     #[test]

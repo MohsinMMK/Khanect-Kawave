@@ -347,6 +347,7 @@ describe("InvoiceSidePanel owner edit", () => {
     )
     await waitFor(() => expect(corrections).toHaveLength(1))
     expect(corrections[0]).toEqual({
+      idempotency_key: expect.stringMatching(/^invoice-correction-\w+$/),
       expected_snapshot_version: 3,
       party_id: "cust-1",
       invoice_date: "2026-10-08",
@@ -500,6 +501,17 @@ describe("InvoiceSidePanel owner edit", () => {
       )
     ).toBeInTheDocument()
     expect(toasts.success).not.toHaveBeenCalled()
+    // The retry of the same facts kept its key; the stale copy drops it.
+    expect(corrections).toHaveLength(2)
+    expect(corrections[1].idempotency_key).toBe(corrections[0].idempotency_key)
+    await user.type(password, "owner-pass")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+    await waitFor(() => expect(corrections).toHaveLength(3))
+    expect(corrections[2].idempotency_key).not.toBe(
+      corrections[0].idempotency_key
+    )
   })
 })
 

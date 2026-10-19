@@ -32,6 +32,7 @@ import {
 } from "@/features/settings/step-up"
 import { correctInvoice } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
+import { newIdempotencyKey } from "@/lib/idempotency"
 import { useT } from "@/lib/i18n/i18n"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import type { DocumentView } from "@/lib/types"
@@ -109,8 +110,11 @@ export function ConfirmCorrectionDialog({
   const lock = useRef(false)
   const reasonRef = useRef<HTMLTextAreaElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
+  /** The key of the attempt being retried, kept while its facts stay the same. */
+  const attempt = useRef<{ key: string; facts: string } | null>(null)
 
   function reset() {
+    attempt.current = null
     setReason("")
     setPassword("")
     setVisible(false)
@@ -143,17 +147,26 @@ export function ConfirmCorrectionDialog({
     try {
       // Opens the Google window inside this submit when there is no password.
       const proof = await stepUpProof(withGoogle, password)
+      const facts = {
+        expected_snapshot_version: version,
+        party_id: draft.party_id,
+        invoice_date: draft.invoice_date,
+        due_on: draft.due_on,
+        customer_reference: draft.customer_reference.trim() || null,
+        customer_notes: draft.customer_notes.trim() || null,
+        reason: trimmedReason,
+      }
+      // A retry of the same facts reuses its key, so a lost reply never
+      // records the change twice; changed facts are a new attempt.
+      const factsText = JSON.stringify(facts)
+      if (attempt.current?.facts !== factsText)
+        attempt.current = {
+          key: newIdempotencyKey("invoice-correction"),
+          facts: factsText,
+        }
       await correctInvoice(
         document.id,
-        {
-          expected_snapshot_version: version,
-          party_id: draft.party_id,
-          invoice_date: draft.invoice_date,
-          due_on: draft.due_on,
-          customer_reference: draft.customer_reference.trim() || null,
-          customer_notes: draft.customer_notes.trim() || null,
-          reason: trimmedReason,
-        },
+        { ...facts, idempotency_key: attempt.current.key },
         proof
       )
       reset()
@@ -164,6 +177,12 @@ export function ConfirmCorrectionDialog({
       if (!refreshed)
         toast.error("Saved. Reload the page to see the latest details.")
     } catch (error) {
+      if (
+        error instanceof ApiRequestError &&
+        (error.code === "version_conflict" ||
+          error.code === "idempotency_mismatch")
+      )
+        attempt.current = null
       if (error instanceof ApiRequestError && error.code === "version_conflict")
         void queryClient.invalidateQueries({
           queryKey: keys.document(document.id),

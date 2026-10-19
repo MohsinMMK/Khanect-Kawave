@@ -77,6 +77,12 @@ fn template_label(template: &str, paper: &str) -> String {
     format!("{template} · {paper}")
 }
 
+/// The owner's reason for a correction is an internal note: cashiers see that
+/// the invoice changed, not why.
+fn correction_detail(role: Role, reason: &str) -> Option<String> {
+    (role != Role::Cashier).then(|| format!("Reason: {reason}"))
+}
+
 fn may_link(role: Role, doc_type: &str) -> bool {
     role != Role::Cashier || crate::http::business::cashier_may_view_doc(doc_type)
 }
@@ -191,7 +197,7 @@ pub async fn invoice_activity(
                 format!("Changed {}", changed.join(", "))
             },
             row.try_get("actor_name")?,
-            Some(format!("Reason: {reason}")),
+            correction_detail(role, &reason),
         ));
     }
 
@@ -653,5 +659,18 @@ mod tests {
         assert!(may_link(Role::Cashier, "customer_receipt"));
         assert!(!may_link(Role::Cashier, "sale_credit_note"));
         assert!(may_link(Role::Accountant, "sale_credit_note"));
+    }
+
+    #[test]
+    fn cashiers_do_not_see_correction_reasons() {
+        assert_eq!(correction_detail(Role::Cashier, "Wrong customer"), None);
+        assert_eq!(
+            correction_detail(Role::Accountant, "Wrong customer").as_deref(),
+            Some("Reason: Wrong customer")
+        );
+        assert_eq!(
+            correction_detail(Role::Owner, "Wrong customer").as_deref(),
+            Some("Reason: Wrong customer")
+        );
     }
 }

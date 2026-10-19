@@ -137,6 +137,10 @@ pub async fn post_accountant_journal(
             "Something went wrong with this request. Reload the page and try again.",
         ));
     }
+    super::ledger::check_posting_memo(request.memo.as_deref())?;
+    for line in &request.lines {
+        super::ledger::check_posting_memo(line.memo.as_deref())?;
+    }
     let lines = validate_balanced_lines(&request.lines)?;
     let hash = payload_hash(&request);
     let mut tx = pool.begin().await?;

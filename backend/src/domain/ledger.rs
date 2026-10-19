@@ -462,6 +462,22 @@ pub fn hash_payload(value: &serde_json::Value) -> String {
 /// appears in snapshots and PDFs, so the API caps it as the UI does.
 pub const MAX_POSTING_MEMO_CHARS: usize = super::invoice_drafts::MAX_MEMO_CHARS;
 
+/// Backstop for every posted document's memo. Typed memos are checked against
+/// `MAX_POSTING_MEMO_CHARS` where they arrive; memos the server composes
+/// (`adjustment <reason> <note>`, `stocktake ...`, `transfer loss ...`) put a
+/// short label in front of a note that may itself be 500 characters, so the
+/// shared path leaves room for that label.
+pub const MAX_STORED_MEMO_CHARS: usize = MAX_POSTING_MEMO_CHARS + 100;
+
+fn check_stored_memo(memo: &str) -> Result<(), AppError> {
+    if memo.chars().count() > MAX_STORED_MEMO_CHARS {
+        return Err(AppError::validation(format!(
+            "The memo must be at most {MAX_POSTING_MEMO_CHARS} characters."
+        )));
+    }
+    Ok(())
+}
+
 pub fn check_posting_memo(memo: Option<&str>) -> Result<(), AppError> {
     if memo.is_some_and(|memo| memo.chars().count() > MAX_POSTING_MEMO_CHARS) {
         return Err(AppError::validation(format!(
@@ -668,6 +684,7 @@ pub async fn post_ledger_with_issue_identity(
     identity: Option<&document_snapshot::IssueIdentityOverride>,
 ) -> Result<PostedLedger, AppError> {
     super::transaction_date::require(tx).await?;
+    check_stored_memo(&post.memo)?;
     lock_open_period(tx, &post.period_id).await?;
     let lines = merge_balanced_lines(post.lines)?;
     let posted_at = Utc::now();
@@ -773,6 +790,7 @@ pub async fn post_zero_effect_ledger_with_issue_identity(
     identity: Option<&document_snapshot::IssueIdentityOverride>,
 ) -> Result<PostedLedger, AppError> {
     super::transaction_date::require(tx).await?;
+    check_stored_memo(&post.memo)?;
     lock_open_period(tx, &post.period_id).await?;
     let posted_at = Utc::now();
     let journal_id = new_id();
@@ -1993,6 +2011,14 @@ mod tests {
         let error = check_posting_memo(Some(&"a".repeat(501))).unwrap_err();
         assert_eq!(error.code, "validation_failed");
         assert_eq!(error.message, "The memo must be at most 500 characters.");
+    }
+
+    #[test]
+    fn stored_memo_backstop_leaves_room_for_a_composed_label() {
+        let note = "n".repeat(MAX_POSTING_MEMO_CHARS);
+        assert!(check_stored_memo(&format!("transfer loss damaged {note}")).is_ok());
+        let error = check_stored_memo(&"a".repeat(MAX_STORED_MEMO_CHARS + 1)).unwrap_err();
+        assert_eq!(error.code, "validation_failed");
     }
 
     #[test]

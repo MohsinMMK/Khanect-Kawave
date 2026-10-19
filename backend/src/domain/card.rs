@@ -41,6 +41,7 @@ pub async fn post_card_settlement(
     request: CardSettlementRequest,
 ) -> Result<CardSettlementView, AppError> {
     require_idempotency_key(&request.idempotency_key)?;
+    super::ledger::check_posting_memo(request.memo.as_deref())?;
     let hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
     let mut tx = pool.begin().await?;
     if let Some((document_id, _)) =

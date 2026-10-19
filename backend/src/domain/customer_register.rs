@@ -173,7 +173,7 @@ macro_rules! party_columns {
              AS effective_customer_payment_terms_days,
          COALESCE(p.supplier_payment_terms_days, 0)
              AS effective_supplier_payment_terms_days,
-         p.is_active,
+         p.is_active, p.updated_at,
          left(pa.sha256, 16) AS avatar_version"
     };
 }

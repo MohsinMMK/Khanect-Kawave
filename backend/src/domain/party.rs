@@ -76,6 +76,9 @@ pub struct Party {
     pub is_active: bool,
     /// Changes whenever the profile picture changes; none without one.
     pub avatar_version: Option<String>,
+    /// When the profile last changed. Send it back as `expected_updated_at`
+    /// on an edit to refuse saving over someone else's change.
+    pub updated_at: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -123,6 +126,36 @@ pub struct PartyWrite {
     pub customer_credit_limit: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_optional_nullable_i32")]
     pub supplier_payment_terms_days: Option<Option<i32>>,
+    /// Edit only: the `updated_at` the editor opened. When sent, the edit is
+    /// refused with `version_conflict` if the profile changed since.
+    #[serde(default)]
+    pub expected_updated_at: Option<String>,
+}
+
+/// Notes and the picture of an archived customer or supplier stay as they
+/// were until it is restored.
+pub(crate) fn party_archived() -> AppError {
+    AppError::new(
+        axum::http::StatusCode::CONFLICT,
+        "party_archived",
+        "This customer or supplier is archived. Restore it to change its notes or picture.",
+    )
+}
+
+fn parse_expected_updated_at(
+    value: Option<&str>,
+) -> Result<Option<chrono::DateTime<chrono::Utc>>, AppError> {
+    value
+        .map(|text| {
+            chrono::DateTime::parse_from_rfc3339(text.trim())
+                .map(|time| time.with_timezone(&chrono::Utc))
+                .map_err(|_| {
+                    AppError::validation(
+                        "Something went wrong with this request. Reload the page and try again.",
+                    )
+                })
+        })
+        .transpose()
 }
 
 fn deserialize_optional_nullable_string<'de, D>(
@@ -554,7 +587,7 @@ pub async fn list_parties(pool: &PgPool) -> Result<Vec<Party>, AppError> {
                     AS effective_customer_payment_terms_days,
                 COALESCE(p.supplier_payment_terms_days, 0)
                     AS effective_supplier_payment_terms_days,
-                p.is_active,
+                p.is_active, p.updated_at,
                 left(pa.sha256, 16) AS avatar_version
          FROM parties p
          LEFT JOIN customer_groups cg ON cg.id = p.customer_group_id
@@ -590,7 +623,7 @@ pub async fn get_party(pool: &PgPool, id: &str) -> Result<Party, AppError> {
                     AS effective_customer_payment_terms_days,
                 COALESCE(p.supplier_payment_terms_days, 0)
                     AS effective_supplier_payment_terms_days,
-                p.is_active,
+                p.is_active, p.updated_at,
                 left(pa.sha256, 16) AS avatar_version
          FROM parties p
          LEFT JOIN customer_groups cg ON cg.id = p.customer_group_id
@@ -781,6 +814,7 @@ pub async fn update_party(
     if has_control_write(&write) && !controls_allowed {
         return Err(AppError::forbidden());
     }
+    let expected_updated_at = parse_expected_updated_at(write.expected_updated_at.as_deref())?;
     validate_customer_group(
         pool,
         write
@@ -792,6 +826,22 @@ pub async fn update_party(
     let mut tx = pool.begin().await?;
     super::credit::lock_credit_truth(&mut tx).await?;
     super::pricing::lock_pricing_truth(&mut tx).await?;
+    if let Some(expected) = expected_updated_at {
+        let current = sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
+            "SELECT updated_at FROM parties WHERE id = $1 FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("Customer or supplier not found."))?;
+        if current != expected {
+            return Err(AppError::new(
+                axum::http::StatusCode::CONFLICT,
+                "version_conflict",
+                "This customer or supplier changed since you opened it. Reload and try again.",
+            ));
+        }
+    }
     let before = sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT jsonb_build_object(
             'display_name', display_name,
@@ -1102,9 +1152,31 @@ pub(super) fn map_party(row: sqlx::postgres::PgRow) -> Result<Party, AppError> {
             .try_get("effective_supplier_payment_terms_days")?,
         is_active: row.try_get("is_active")?,
         avatar_version: row.try_get("avatar_version")?,
+        updated_at: row
+            .try_get::<chrono::DateTime<chrono::Utc>, _>("updated_at")?
+            .to_rfc3339(),
     })
 }
 
 #[cfg(test)]
 #[path = "party_profile_tests.rs"]
 mod profile_tests;
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    #[test]
+    fn expected_updated_at_round_trips_the_returned_value() {
+        let stored = chrono::DateTime::parse_from_rfc3339("2026-10-20T08:15:30.123456+00:00")
+            .expect("valid time")
+            .with_timezone(&chrono::Utc);
+        assert_eq!(
+            parse_expected_updated_at(Some(&stored.to_rfc3339())).ok(),
+            Some(Some(stored))
+        );
+        assert_eq!(parse_expected_updated_at(None).ok(), Some(None));
+        assert!(parse_expected_updated_at(Some("yesterday")).is_err());
+        assert_eq!(party_archived().code, "party_archived");
+    }
+}

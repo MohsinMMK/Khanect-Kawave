@@ -445,6 +445,7 @@ export function JournalPanel({
               id="je-memo"
               value={memo}
               onChange={(event) => setMemo(event.target.value)}
+              maxLength={500}
               autoComplete="off"
             />
           </Field>

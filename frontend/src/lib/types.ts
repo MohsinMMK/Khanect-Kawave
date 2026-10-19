@@ -762,6 +762,8 @@ export type Party = {
   is_active: boolean
   /** Changes whenever the profile picture changes; null without one. */
   avatar_version?: string | null
+  /** When the profile last changed; send it back as `expected_updated_at`. */
+  updated_at?: string
 }
 
 /** Where a customer's receivables stand (`/api/parties/customers`). */

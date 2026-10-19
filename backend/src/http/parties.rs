@@ -21,8 +21,8 @@ use crate::domain::party_avatar::{
     PartyAvatarWrite, party_avatar, remove_party_avatar, set_party_avatar,
 };
 use crate::domain::party_notes::{
-    PartyNote, PartyNoteCreate, PartyNoteDone, PartyNoteList, create_party_note, edit_party_note,
-    list_party_notes, remove_party_note, set_party_note_done,
+    PartyNote, PartyNoteCreate, PartyNoteDone, PartyNoteEdit, PartyNoteList, create_party_note,
+    edit_party_note, list_party_notes, remove_party_note, set_party_note_done,
 };
 use crate::error::AppError;
 
@@ -374,7 +374,7 @@ pub async fn edit_note(
     State(state): State<AppState>,
     user: AuthUser,
     Path((id, note_id)): Path<(String, String)>,
-    Json(body): Json<PartyNoteCreate>,
+    Json(body): Json<PartyNoteEdit>,
 ) -> Result<Json<PartyNote>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;

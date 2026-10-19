@@ -1,5 +1,6 @@
 import { apiBlob, apiRequest, apiText, ApiRequestError } from "@/lib/http"
 import { stepUpBody, type StepUpProof } from "@/lib/google-sign-in"
+import { newIdempotencyKey } from "@/lib/idempotency"
 import type {
   PosHeldCartContent,
   PosHeldCartView,
@@ -1033,11 +1034,24 @@ export function fetchPartyNotes(id: string) {
   return apiRequest<PartyNoteList>("GET", `/api/parties/${id}/notes`)
 }
 
+/**
+ * Adds a staff note. Pass one `idempotency_key` per attempt and reuse it on a
+ * retry so a lost reply never adds a second copy; one is made when omitted.
+ */
 export function createPartyNote(
   id: string,
-  body: { body: string; follow_up_on?: string | null }
+  body: {
+    body: string
+    follow_up_on?: string | null
+    idempotency_key?: string
+  }
 ) {
-  return apiRequest<PartyNote>("POST", `/api/parties/${id}/notes`, { body })
+  return apiRequest<PartyNote>("POST", `/api/parties/${id}/notes`, {
+    body: {
+      ...body,
+      idempotency_key: body.idempotency_key ?? newIdempotencyKey("party-note"),
+    },
+  })
 }
 
 export function setPartyNoteDone(id: string, noteId: string, done: boolean) {
@@ -1763,6 +1777,8 @@ export type InvoiceCorrectionInput = {
   customer_reference: string | null
   customer_notes: string | null
   reason: string
+  /** One per attempt, reused on retry (`docs/api.md`). */
+  idempotency_key: string
 }
 
 /** Where an owner correction may move the invoice date, or why it cannot. */

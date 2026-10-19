@@ -136,6 +136,7 @@ pub async fn open_session(
 ) -> Result<CashSessionView, AppError> {
     let opening = parse_money(&request.opening_cash)
         .map_err(|_| AppError::validation("Enter a valid opening cash amount."))?;
+    super::ledger::check_posting_memo(request.notes.as_deref())?;
     if opening < Decimal::ZERO {
         return Err(AppError::validation("Opening cash cannot be below zero."));
     }
@@ -165,6 +166,7 @@ pub async fn move_cash(
     request: MovementRequest,
 ) -> Result<DocumentView, AppError> {
     require_idempotency_key(&request.idempotency_key)?;
+    super::ledger::check_posting_memo(request.memo.as_deref())?;
     let hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
     let mut tx = pool.begin().await?;
     if let Some((document_id, _)) =
@@ -265,6 +267,8 @@ pub async fn close_session(
     request: CloseSessionRequest,
 ) -> Result<CashSessionView, AppError> {
     require_idempotency_key(&request.idempotency_key)?;
+    // The closing note is also the variance document's memo.
+    super::ledger::check_posting_memo(request.notes.as_deref())?;
     let hash = hash_payload(&serde_json::json!({
         "session_id": session_id,
         "idempotency_key": request.idempotency_key,

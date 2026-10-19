@@ -1478,6 +1478,7 @@ export function MoneyWorkspace({
                   onChange={(event) => {
                     if (!lifecycleGuarded()) setMoveReason(event.target.value)
                   }}
+                  maxLength={500}
                   autoComplete="off"
                   placeholder="Optional"
                 />

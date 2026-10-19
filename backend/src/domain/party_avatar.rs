@@ -27,11 +27,16 @@ async fn lock_party(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     party_id: &str,
 ) -> Result<(), AppError> {
-    sqlx::query_scalar::<_, String>("SELECT id FROM parties WHERE id = $1 FOR UPDATE")
-        .bind(party_id)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or_else(|| AppError::not_found("Customer or supplier not found."))?;
+    let active =
+        sqlx::query_scalar::<_, bool>("SELECT is_active FROM parties WHERE id = $1 FOR UPDATE")
+            .bind(party_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or_else(|| AppError::not_found("Customer or supplier not found."))?;
+    // An archived profile keeps its picture as it was until it is restored.
+    if !active {
+        return Err(super::party::party_archived());
+    }
     Ok(())
 }
 

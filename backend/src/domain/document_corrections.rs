@@ -32,6 +32,9 @@ use crate::domain::ledger::document_snapshot::{
     DocumentIdentity, RenderDocument, RenderPresentation, RenderTerms, load_render_document,
     render_document_sha256,
 };
+use crate::domain::ledger::{
+    hash_payload, lock_idempotency, record_idempotency, require_idempotency_key,
+};
 use crate::domain::sale::{MAX_PAYMENT_TERMS_DAYS, clean_presentation_text};
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -62,6 +65,10 @@ pub struct InvoiceCorrectionRequest {
     /// Managed businesses only: Google step-up for people without a password.
     #[serde(default)]
     pub google_confirmation: Option<String>,
+    /// One key per attempt, reused on retry. A repeat with the same key and
+    /// facts changes nothing and returns the invoice as it now reads.
+    #[serde(default)]
+    pub idempotency_key: String,
 }
 
 /// The 0084 guards compare `invoice_date` with the raw
@@ -93,6 +100,7 @@ fn display_date(date: NaiveDate) -> String {
 }
 
 fn parse_request(request: &InvoiceCorrectionRequest) -> Result<Wanted, AppError> {
+    require_idempotency_key(&request.idempotency_key)?;
     let reason = request.reason.trim();
     if reason.is_empty()
         || reason.chars().count() > MAX_CORRECTION_REASON_CHARS
@@ -142,6 +150,32 @@ fn parse_request(request: &InvoiceCorrectionRequest) -> Result<Wanted, AppError>
         },
         reason: reason.to_owned(),
     })
+}
+
+/// The request's facts for idempotency. The proof (password or Google
+/// confirmation) is left out, so a retry still has to prove it again.
+fn request_hash(document_id: &str, request: &InvoiceCorrectionRequest) -> String {
+    hash_payload(&serde_json::json!({
+        "route": "invoice_correction",
+        "document_id": document_id,
+        "expected_snapshot_version": request.expected_snapshot_version,
+        "party_id": request.party_id,
+        "invoice_date": request.invoice_date,
+        "due_on": request.due_on,
+        "customer_reference": request.customer_reference,
+        "customer_notes": request.customer_notes,
+        "reason": request.reason,
+    }))
+}
+
+/// The revision the next correction writes. A sale sealed before render
+/// snapshots were versioned reads as version 0; its first correction is
+/// still revision 2, as the 0084 guard requires.
+fn next_revision(snapshot_version: i32) -> Result<i32, AppError> {
+    snapshot_version
+        .max(1)
+        .checked_add(1)
+        .ok_or_else(AppError::internal)
 }
 
 fn refused(message: &str) -> AppError {
@@ -581,10 +615,7 @@ async fn correct_locked(
         None
     };
 
-    let revision = current
-        .snapshot_version
-        .checked_add(1)
-        .ok_or_else(AppError::internal)?;
+    let revision = next_revision(current.snapshot_version)?;
     let correction_id = new_id();
     let before_json = serde_json::to_value(&before).map_err(|_| AppError::internal())?;
     let after_json = serde_json::to_value(&after).map_err(|_| AppError::internal())?;
@@ -743,6 +774,36 @@ async fn correct_locked(
     Ok(())
 }
 
+/// Runs the correction once per idempotency key: a replay with the same key
+/// and facts returns without writing, and the same key with other facts is
+/// refused.
+async fn correct_once(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_user_id: &str,
+    business_id: Option<&str>,
+    document_id: &str,
+    request: &InvoiceCorrectionRequest,
+    wanted: Wanted,
+) -> Result<(), AppError> {
+    let hash = request_hash(document_id, request);
+    if lock_idempotency(tx, actor_user_id, &request.idempotency_key, &hash)
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
+    correct_locked(tx, actor_user_id, business_id, document_id, request, wanted).await?;
+    record_idempotency(
+        tx,
+        actor_user_id,
+        &request.idempotency_key,
+        &hash,
+        document_id,
+        None,
+    )
+    .await
+}
+
 /// Managed business: owner (canonical admin) with current-password or Google
 /// step-up, under the business_access lock order, then the invoice locks.
 pub async fn correct_managed(
@@ -760,7 +821,7 @@ pub async fn correct_managed(
     .await?;
     let mut tx = actor.pool.begin().await?;
     crate::domain::business_access::lock_actor(&mut tx, actor, &[], true, Some(&proof)).await?;
-    correct_locked(
+    correct_once(
         &mut tx,
         &actor.meta.actor_user_id,
         Some(&actor.meta.business_id),
@@ -816,7 +877,7 @@ pub async fn correct_legacy(
         Some((hash, role, true)) if hash == stored_hash && role == Role::Owner.as_str() => {}
         _ => return Err(AppError::unauthenticated()),
     }
-    correct_locked(&mut tx, &actor.id, None, document_id, &request, wanted).await?;
+    correct_once(&mut tx, &actor.id, None, document_id, &request, wanted).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -836,7 +897,41 @@ mod tests {
             reason: " Wrong customer chosen ".into(),
             current_password: String::new(),
             google_confirmation: None,
+            idempotency_key: "correction-1".into(),
         }
+    }
+
+    #[test]
+    fn idempotency_key_is_required_and_proof_stays_out_of_the_hash() {
+        let mut missing = request();
+        missing.idempotency_key = "  ".into();
+        assert_eq!(
+            parse_request(&missing).err().map(|e| e.code),
+            Some("validation_failed")
+        );
+        let mut long = request();
+        long.idempotency_key = "k".repeat(81);
+        assert!(parse_request(&long).is_err());
+        let first = request();
+        let mut retried = request();
+        retried.current_password = "secret".into();
+        retried.google_confirmation = Some("google".into());
+        assert_eq!(
+            request_hash("doc-1", &first),
+            request_hash("doc-1", &retried)
+        );
+        assert_ne!(request_hash("doc-1", &first), request_hash("doc-2", &first));
+        let mut other = request();
+        other.reason = "Another reason".into();
+        assert_ne!(request_hash("doc-1", &first), request_hash("doc-1", &other));
+    }
+
+    #[test]
+    fn first_correction_of_an_unversioned_sale_is_revision_two() {
+        assert_eq!(next_revision(0).ok(), Some(2));
+        assert_eq!(next_revision(1).ok(), Some(2));
+        assert_eq!(next_revision(2).ok(), Some(3));
+        assert!(next_revision(i32::MAX).is_err());
     }
 
     #[test]

@@ -76,10 +76,20 @@ async fn business_date(pool: &PgPool, days: i32) -> String {
     .unwrap()
 }
 
+/// A fresh idempotency key per attempt, as the side panel makes one.
+fn attempt_key() -> String {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    format!(
+        "correction-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
 /// The current wanted state of an invoice, as the side panel would send it.
 fn wanted(document: &Value, password: &str) -> Value {
     let render = &document["render_document"];
     json!({
+        "idempotency_key": attempt_key(),
         "expected_snapshot_version": render["snapshot_version"],
         "party_id": render["party_id"],
         "due_on": render["terms"]["due_on"],
@@ -111,6 +121,16 @@ async fn legacy_owner_corrects_posted_invoice_with_sealed_revision() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     let books = login(&router, "books", ACCOUNTANT_PASSWORD).await;
+    let (status, _) = call(
+        &router,
+        Method::POST,
+        "/api/users",
+        json!({"username":"till","password":ACCOUNTANT_PASSWORD,"role":"cashier"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let till = login(&router, "till", ACCOUNTANT_PASSWORD).await;
 
     let (status, sale) = call(
         &router,
@@ -260,9 +280,40 @@ async fn legacy_owner_corrects_posted_invoice_with_sealed_revision() {
                 && event["detail"] == "Reason: Customer asked for the correct company"),
         "{activity}"
     );
+    // Cashiers see that the invoice changed, not the owner's reason.
+    let (status, activity) = get(&router, &format!("/api/documents/{id}/activity"), &till).await;
+    assert_eq!(status, StatusCode::OK, "{activity}");
+    let cashier_correction = activity
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["kind"] == "corrected")
+        .cloned()
+        .expect("correction event");
+    assert!(cashier_correction.get("detail").is_none(), "{activity}");
+
+    // A retry of the same attempt changes nothing and answers as before; the
+    // same key with other facts is refused.
+    let (status, replay) = call(&router, Method::POST, &path, change.clone(), &owner).await;
+    assert_eq!(status, StatusCode::OK, "{replay}");
+    assert_eq!(replay["render_document"]["snapshot_version"], 2);
+    let corrections: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM document_corrections WHERE document_id=$1")
+            .bind(&id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(corrections, 1);
+    let mut reused = change.clone();
+    reused["customer_reference"] = json!("PO-3");
+    let (status, body) = call(&router, Method::POST, &path, reused, &owner).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "idempotency_mismatch");
 
     // The old version is stale; a second edit builds on revision 2.
-    let (status, body) = call(&router, Method::POST, &path, change.clone(), &owner).await;
+    let mut stale = change.clone();
+    stale["idempotency_key"] = json!(attempt_key());
+    let (status, body) = call(&router, Method::POST, &path, stale, &owner).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["error"]["code"], "version_conflict");
     let mut notes_only = wanted(&corrected, OWNER_PASSWORD);
@@ -670,6 +721,42 @@ async fn owner_moves_invoice_date_inside_its_window() {
                     .is_some_and(|label| label.contains("invoice date"))),
         "{activity}"
     );
+
+    // With the terms source kept, the receivable's due date may move only by
+    // the corrected invoice-date shift (0089); any other move is refused.
+    for (due_move, allowed) in [(-3, true), (-1, false)] {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO document_corrections
+                (id, document_id, revision, corrected_by_user_id, reason, before_facts, after_facts)
+             SELECT 'probe-shift', $1,
+                (SELECT COALESCE(MAX(revision), 1) + 1 FROM document_corrections WHERE document_id = $1),
+                (SELECT id FROM users WHERE username = 'owner'), 'Probe the due-date guard',
+                jsonb_build_object('party_id', s.party_id, 'invoice_date', $2::date, 'due_on', s.due_on),
+                jsonb_build_object('party_id', s.party_id, 'invoice_date', $2::date - 3,
+                    'due_on', s.due_on + $3::int)
+             FROM subledger_entries s WHERE s.document_id = $1",
+        )
+        .bind(&id)
+        .bind(&moved)
+        .bind(due_move)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("SELECT set_config('khanect.document_correction', 'probe-shift', true)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let result = sqlx::query(
+            "UPDATE subledger_entries SET due_on = due_on + $2::int WHERE document_id = $1",
+        )
+        .bind(&id)
+        .bind(due_move)
+        .execute(&mut *tx)
+        .await;
+        assert_eq!(result.is_ok(), allowed, "due date moved by {due_move} days");
+        tx.rollback().await.unwrap();
+    }
 
     // Moving the latest sale to today raises the chronology watermark.
     let latest = ids[2].clone();
