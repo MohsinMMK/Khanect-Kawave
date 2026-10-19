@@ -748,8 +748,10 @@ async fn catalog_patches_are_partial_and_renames_respect_unit_use() {
         },
     )
     .await
-    .expect_err("a unit that items use keeps its name");
-    assert_eq!(used_rename.code, "conflict");
+    .expect("a unit that items use can be renamed");
+    assert_eq!(used_rename.name, "Piece");
+    assert_eq!(used_rename.symbol, "ea");
+    assert!(used_rename.is_active);
     let used_off = update_base_unit(
         &pool,
         "unit-used",
@@ -772,6 +774,154 @@ async fn catalog_patches_are_partial_and_renames_respect_unit_use() {
         },
     )
     .await
-    .expect("resending the same values is not a rename");
+    .expect("renaming a used unit back is allowed too");
+    assert_eq!(same_name.name, "Each");
     assert_eq!(same_name.symbol, "ea");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn category_and_unit_patches_need_catalog_write_over_http() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    bootstrap_owner(&pool, "patch_http_owner", "owner-password-1")
+        .await
+        .expect("owner");
+    let owner_id: String =
+        sqlx::query_scalar("SELECT id FROM users WHERE username='patch_http_owner'")
+            .fetch_one(&pool)
+            .await
+            .expect("owner id");
+    create_user(
+        &pool,
+        &owner_id,
+        CreateUserRequest {
+            username: "patch_http_cashier".into(),
+            password: "cashier-pass-1".into(),
+            role: "cashier".into(),
+        },
+    )
+    .await
+    .expect("cashier");
+    sqlx::raw_sql(
+        "INSERT INTO catalog_categories (id, name) VALUES ('http-cat', 'Cases');
+         INSERT INTO catalog_base_units (id, name, symbol) VALUES ('http-unit', 'Each', 'ea');
+         INSERT INTO products (id, name) VALUES ('http-product', 'HTTP product');
+         INSERT INTO variants (
+             id, product_id, sku, name, tracking_mode, condition_default, base_unit_id
+         ) VALUES (
+             'http-variant', 'http-product', 'HTTP-1', 'HTTP variant', 'quantity', 'new', 'http-unit'
+         );",
+    )
+    .execute(&pool)
+    .await
+    .expect("catalog fixture");
+
+    let router = app(AppState::for_tests(DatabaseState::Configured(pool.clone())));
+    wait_until_ready(&router).await;
+    let login = |username: &'static str, password: &'static str| {
+        let router = router.clone();
+        async move {
+            let response = send(
+                router,
+                json_request(
+                    Method::POST,
+                    "/api/auth/login",
+                    serde_json::json!({"username":username,"password":password}),
+                    None,
+                    true,
+                ),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            cookies_from(&response)
+        }
+    };
+    let owner = login("patch_http_owner", "owner-password-1").await;
+    let cashier = login("patch_http_cashier", "cashier-pass-1").await;
+
+    // Without catalog_write nothing changes.
+    let cashier_category = send(
+        router.clone(),
+        json_request(
+            Method::PATCH,
+            "/api/catalog/categories/http-cat",
+            serde_json::json!({"name":"Cashier cases"}),
+            Some(&cashier),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(cashier_category.status(), StatusCode::FORBIDDEN);
+    let cashier_unit = send(
+        router.clone(),
+        json_request(
+            Method::PATCH,
+            "/api/catalog/base-units/http-unit",
+            serde_json::json!({"name":"Piece","symbol":"pc"}),
+            Some(&cashier),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(cashier_unit.status(), StatusCode::FORBIDDEN);
+    let untouched: (String, String, String) = sqlx::query_as(
+        "SELECT c.name, u.name, u.symbol FROM catalog_categories c, catalog_base_units u
+         WHERE c.id = 'http-cat' AND u.id = 'http-unit'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("untouched rows");
+    assert_eq!(
+        untouched,
+        ("Cases".to_string(), "Each".to_string(), "ea".to_string())
+    );
+
+    // The owner renames the category and a unit an item uses.
+    let category = send(
+        router.clone(),
+        json_request(
+            Method::PATCH,
+            "/api/catalog/categories/http-cat",
+            serde_json::json!({"name":"Phone cases"}),
+            Some(&owner),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(category.status(), StatusCode::OK);
+    assert_eq!(json_body(category).await["name"], "Phone cases");
+    let unit = send(
+        router.clone(),
+        json_request(
+            Method::PATCH,
+            "/api/catalog/base-units/http-unit",
+            serde_json::json!({"name":"Piece","symbol":"pc"}),
+            Some(&owner),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(unit.status(), StatusCode::OK);
+    let unit = json_body(unit).await;
+    assert_eq!(unit["name"], "Piece");
+    assert_eq!(unit["symbol"], "pc");
+    let item =
+        json_body(get_authed(router.clone(), "/api/variants/http-variant", &owner).await).await;
+    assert_eq!(item["base_unit_symbol"], "pc");
+
+    // Turning off a unit an item uses stays blocked.
+    let turn_off = send(
+        router.clone(),
+        json_request(
+            Method::PATCH,
+            "/api/catalog/base-units/http-unit",
+            serde_json::json!({"is_active":false}),
+            Some(&owner),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(turn_off.status(), StatusCode::CONFLICT);
 }

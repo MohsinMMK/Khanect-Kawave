@@ -80,6 +80,7 @@ import {
   fetchDevice,
   fetchSalesWorkItem,
   fetchSettings,
+  fetchWarrantyPolicies,
   resolvePrice,
   updateSalesWork,
 } from "@/lib/api"
@@ -129,8 +130,6 @@ import {
   defaultQuoteOffer,
   offerDayLabel,
   offerExpiry,
-  readOfferEdits,
-  writeOfferEdits,
   type QuoteOffer,
 } from "./quote-offer"
 import { QuoteAcceptanceDialog, QuoteConfirmDialog } from "./quote-transitions"
@@ -223,24 +222,40 @@ export function QuoteEditorPage({
   useEffect(() => {
     latestDraft.current = draft
   })
-  // Offer fields left unchanged follow the current settings.
-  const [offerEdits, setOfferEdits] = useState<Partial<QuoteOffer>>(() =>
-    work ? readOfferEdits(work.id) : {}
-  )
-  const latestOfferEdits = useRef(offerEdits)
-  useEffect(() => {
-    latestOfferEdits.current = offerEdits
-  })
+  // Offer fields not set on the draft follow the current settings.
+  const offerDefaults = defaultQuoteOffer(settings.data)
   const offer: QuoteOffer = {
-    ...defaultQuoteOffer(settings.data),
-    ...offerEdits,
+    validUntil: draft.valid_until ?? offerDefaults.validUntil,
+    terms: draft.terms ?? offerDefaults.terms,
+    reference: draft.customer_reference ?? "",
   }
+  /** Offer edits are saved with the draft, like the memo. */
   function editOffer(patch: Partial<QuoteOffer>) {
-    const next = { ...latestOfferEdits.current, ...patch }
-    latestOfferEdits.current = next
-    setOfferEdits(next)
-    if (work) writeOfferEdits(work.id, next)
+    const current = latestDraft.current
+    commit(
+      {
+        ...current,
+        ...(patch.validUntil !== undefined
+          ? { valid_until: patch.validUntil || null }
+          : {}),
+        ...(patch.terms !== undefined ? { terms: patch.terms } : {}),
+        ...(patch.reference !== undefined
+          ? { customer_reference: patch.reference || null }
+          : {}),
+      },
+      false
+    )
   }
+  // Warranty terms for device lines, printed on the quote and carried into
+  // its invoice (same picker as the invoice editor).
+  const hasDevice = draft.lines.some((line) => line.kind === "device")
+  const warrantiesEnabled =
+    settings.data?.capabilities?.warranties !== false && hasDevice
+  const warranties = useQuery({
+    queryKey: keys.warranties,
+    queryFn: fetchWarrantyPolicies,
+    enabled: warrantiesEnabled,
+  })
   const [actionError, setActionError] = useState<unknown>(null)
   const [preparing, setPreparing] = useState(false)
   const [freshWork, setFreshWork] = useState<SalesWorkItem | null>(null)
@@ -297,7 +312,6 @@ export function QuoteEditorPage({
     }) => createSalesWork({ ...body, idempotency_key: createKey.key }),
     onSuccess: (item, { body: sent, fromItemSearch }) => {
       createKey.rotate()
-      writeOfferEdits(item.id, latestOfferEdits.current)
       queryClient.setQueryData(keys.salesWorkItem(item.id), item)
       void refreshSalesWorkRegister(queryClient)
       const current = latestDraft.current
@@ -849,15 +863,9 @@ export function QuoteEditorPage({
           </AlertDescription>
         </Alert>
       ) : null}
-      {catalog.variants.error ||
-      catalog.baseUnits.error ||
-      catalog.unitProfiles.error ? (
+      {catalog.variants.error || catalog.unitProfiles.error ? (
         <ErrorAlert
-          error={
-            catalog.variants.error ||
-            catalog.baseUnits.error ||
-            catalog.unitProfiles.error
-          }
+          error={catalog.variants.error || catalog.unitProfiles.error}
           title="Catalog choices unavailable"
           onRetry={catalog.refreshCatalogChoices}
         />
@@ -970,16 +978,14 @@ export function QuoteEditorPage({
           )
         }
       />
-      {rows.some((row) => row.error?.includes("needs a unit")) ? (
+      {rows.some((row) => row.error?.includes("no longer for sale")) ? (
         <Button
           type="button"
           variant="outline"
           className="self-start"
           onClick={catalog.refreshCatalogChoices}
           disabled={
-            catalog.variants.isFetching ||
-            catalog.baseUnits.isFetching ||
-            catalog.unitProfiles.isFetching
+            catalog.variants.isFetching || catalog.unitProfiles.isFetching
           }
         >
           Refresh catalog choices
@@ -994,6 +1000,28 @@ export function QuoteEditorPage({
             value={offer.terms}
             maxLength={4000}
             onChange={(event) => editOffer({ terms: event.target.value })}
+          />
+        </Field>
+      ) : null}
+      {warrantiesEnabled ? (
+        <Field>
+          <FieldLabel htmlFor="quote-warranty">Warranty terms</FieldLabel>
+          <AppSelect
+            id="quote-warranty"
+            value={draft.warranty_policy_id ?? ""}
+            onChange={(value) =>
+              commit({ ...draft, warranty_policy_id: value || null }, true)
+            }
+            placeholder="Default warranty terms"
+            clearLabel={
+              draft.warranty_policy_id
+                ? "Use default warranty terms"
+                : undefined
+            }
+            options={(warranties.data ?? []).map((policy) => ({
+              value: policy.id,
+              label: policy.name,
+            }))}
           />
         </Field>
       ) : null}

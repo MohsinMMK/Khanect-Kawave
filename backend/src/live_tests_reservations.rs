@@ -88,6 +88,9 @@ async fn accept_order(
             party_id: Some("rsv-customer".into()),
             memo: None,
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines,
         },
     )

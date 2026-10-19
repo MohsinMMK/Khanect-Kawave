@@ -560,6 +560,9 @@ pub(crate) async fn issued_with_expiry(
             party_id: Some("quote-customer".into()),
             memo: Some("INTERNAL SECRET".into()),
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![SalesWorkLineWrite {
                 id: None,
                 kind: "service".into(),
@@ -583,7 +586,7 @@ pub(crate) async fn issued_with_expiry(
             expected_version: draft.version,
             revalidation_token: draft.revalidation_token,
             price_action: "keep".into(),
-            expires_at,
+            expires_at: Some(expires_at),
             terms: Some(QUOTE_FIXTURE_OFFERED_TERMS.into()),
             customer_reference: Some("PO-100".into()),
         },
@@ -1621,4 +1624,198 @@ async fn live_tests_quote_approval_customer_decline_revise_and_guards() {
             .unwrap();
     assert_eq!(receipts, 0);
     assert_eq!(operational_posting_counts(&pool).await, before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs coordinator-scheduled owned Docker DB; cargo test live_tests_quote_approval -- --ignored --test-threads=1"]
+async fn live_tests_quote_approval_draft_keeps_offer_and_issue_uses_it() {
+    use crate::domain::sales_work::{SalesWorkUpdate, update_sales_work};
+
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    let actor = fixture(&pool).await;
+    let scope = QuoteBusinessScope {
+        business_id: "business-a",
+        pool: &pool,
+    };
+    // An active accessory with no unit can be quoted, as it can be sold.
+    sqlx::raw_sql(
+        "INSERT INTO products(id,name) VALUES('offer-product','Offer cable');
+         INSERT INTO variants(id,product_id,sku,name,tracking_mode,condition_default,base_selling_price)
+         VALUES('offer-cable','offer-product','OFFER-1','Offer cable','quantity','new',5.00)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let valid_until = (Utc::now() + Duration::days(5))
+        .with_timezone(&chrono::FixedOffset::east_opt(3 * 3600).unwrap())
+        .date_naive();
+    let line = |kind: &str| SalesWorkLineWrite {
+        id: None,
+        kind: kind.into(),
+        device_id: None,
+        variant_id: (kind == "accessory").then(|| "offer-cable".into()),
+        service_id: (kind == "service").then(|| "quote-service".into()),
+        quantity: Some("1".into()),
+        unit_price: if kind == "service" { "21.00" } else { "5.00" }.into(),
+        pack_version_id: None,
+    };
+    let create = |key: &str, valid: Option<String>| SalesWorkCreate {
+        idempotency_key: key.into(),
+        kind: "quotation".into(),
+        party_id: Some("quote-customer".into()),
+        memo: None,
+        warranty_policy_id: None,
+        valid_until: valid,
+        terms: Some("Draft terms\nline two".into()),
+        customer_reference: Some("PO-DRAFT".into()),
+        lines: vec![line("service"), line("accessory")],
+    };
+
+    let bad_day = create_sales_work(
+        &pool,
+        &actor,
+        true,
+        create("offer-bad", Some("soon".into())),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(bad_day.code, "validation_failed");
+    let mut bad_terms = create("offer-bad-terms", None);
+    bad_terms.terms = Some("bell\u{7}".into());
+    assert_eq!(
+        create_sales_work(&pool, &actor, true, bad_terms)
+            .await
+            .unwrap_err()
+            .code,
+        "validation_failed"
+    );
+
+    let draft = create_sales_work(
+        &pool,
+        &actor,
+        true,
+        create("offer-create", Some(valid_until.to_string())),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        draft.valid_until.as_deref(),
+        Some(valid_until.to_string().as_str())
+    );
+    assert_eq!(draft.terms.as_deref(), Some("Draft terms\nline two"));
+    assert_eq!(draft.customer_reference.as_deref(), Some("PO-DRAFT"));
+    assert_eq!(draft.lines[1].base_unit_symbol, None);
+
+    // A missing offer field keeps its value; null clears it.
+    let update = |version: i32, reference: Option<Option<String>>| SalesWorkUpdate {
+        expected_version: version,
+        kind: "quotation".into(),
+        party_id: Some("quote-customer".into()),
+        memo: None,
+        warranty_policy_id: None,
+        valid_until: None,
+        terms: None,
+        customer_reference: reference,
+        lines: draft
+            .lines
+            .iter()
+            .map(|saved| SalesWorkLineWrite {
+                id: Some(saved.id.clone()),
+                ..line(if saved.service_id.is_some() {
+                    "service"
+                } else {
+                    "accessory"
+                })
+            })
+            .collect(),
+    };
+    let kept = update_sales_work(&pool, &actor, true, &draft.id, update(draft.version, None))
+        .await
+        .unwrap();
+    assert_eq!(kept.customer_reference.as_deref(), Some("PO-DRAFT"));
+    assert_eq!(kept.valid_until, draft.valid_until);
+    let cleared = update_sales_work(
+        &pool,
+        &actor,
+        true,
+        &draft.id,
+        update(kept.version, Some(None)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(cleared.customer_reference, None);
+    assert_eq!(cleared.terms.as_deref(), Some("Draft terms\nline two"));
+    let referenced = update_sales_work(
+        &pool,
+        &actor,
+        true,
+        &draft.id,
+        update(cleared.version, Some(Some("PO-SAVED".into()))),
+    )
+    .await
+    .unwrap();
+    assert_eq!(referenced.customer_reference.as_deref(), Some("PO-SAVED"));
+
+    // Issue without an offer in the request uses the saved draft offer.
+    let revision = issue_quote_revision(
+        &scope,
+        &actor,
+        &draft.id,
+        QuoteIssueRequest {
+            idempotency_key: "offer-issue".into(),
+            expected_version: referenced.version,
+            revalidation_token: referenced.revalidation_token.clone(),
+            price_action: "keep".into(),
+            expires_at: None,
+            terms: None,
+            customer_reference: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        revision.snapshot.terms.as_deref(),
+        Some("Draft terms\nline two")
+    );
+    assert_eq!(
+        revision.snapshot.customer_reference.as_deref(),
+        Some("PO-SAVED")
+    );
+    let expected_expiry = valid_until
+        .and_hms_opt(23, 59, 0)
+        .unwrap()
+        .and_local_timezone(chrono::FixedOffset::east_opt(3 * 3600).unwrap())
+        .unwrap()
+        .with_timezone(&Utc);
+    assert_eq!(
+        DateTime::parse_from_rfc3339(&revision.expires_at)
+            .unwrap()
+            .with_timezone(&Utc),
+        expected_expiry
+    );
+
+    // With no Valid until day anywhere, issue asks for one.
+    let undated = create_sales_work(&pool, &actor, true, create("offer-undated", None))
+        .await
+        .unwrap();
+    let missing = issue_quote_revision(
+        &scope,
+        &actor,
+        &undated.id,
+        QuoteIssueRequest {
+            idempotency_key: "offer-undated-issue".into(),
+            expected_version: undated.version,
+            revalidation_token: undated.revalidation_token.clone(),
+            price_action: "keep".into(),
+            expires_at: None,
+            terms: None,
+            customer_reference: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(missing.code, "validation_failed");
 }

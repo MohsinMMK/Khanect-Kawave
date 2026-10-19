@@ -326,7 +326,7 @@ export function VariantEditSheet({
               }
               options={[
                 { value: "serialized", label: "Device (IMEI or serial)" },
-                { value: "quantity", label: "Quantity" },
+                { value: "quantity", label: "Accessory (counted by quantity)" },
               ]}
             />
           </RecordFieldRow>

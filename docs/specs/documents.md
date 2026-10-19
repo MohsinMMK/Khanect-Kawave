@@ -151,7 +151,7 @@ type RenderDocument = {
 
 ### Owner corrections (0084)
 
-- An owner correction of a posted sale ([policy](../policies.md#owner-invoice-corrections)) seals a new render revision with `snapshot_version` 2, 3, … instead of changing the first one. The revision rebuilds `party_id`, `customer`, `terms` (provenance `owner_correction` when the due date moved), `transaction_date` (source `explicit` when it moved) and `presentation`; everything else is carried over unchanged.
+- An owner correction of a posted sale ([policy](../policies.md#owner-invoice-corrections)) seals a new render revision with `snapshot_version` 2, 3, … instead of changing the first one. The revision rebuilds `party_id`, `customer`, `terms` (provenance `owner_correction` when the due date changed other than by the invoice-date shift; a due date that only moves with the invoice date keeps its terms and their source), `transaction_date` (source `explicit` when it moved) and `presentation`; everything else is carried over unchanged.
 - `load_render_document` returns the newest revision, so the document view, PDFs, public links and email use it. The issue snapshot, the first render snapshot and their digests stay byte-for-byte. PDFs are stored per snapshot version and digest, so the next request renders the new revision, and a queued email built from an earlier revision is refused at dispatch.
 - Each revision is tied to one `document_corrections` row (actor, reason, before and after facts) written in the same transaction, which is the only time the sale's party, invoice date and the receivable's due date may move.
 

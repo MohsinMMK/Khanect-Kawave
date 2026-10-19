@@ -35,7 +35,6 @@ vi.mock("@/components/ui/sidebar", () => ({
 }))
 
 afterEach(() => {
-  sessionStorage.clear()
   authMock.user = { id: "owner-1", username: "owner", role: "owner" }
   vi.unstubAllGlobals()
 })
@@ -187,8 +186,7 @@ describe("QuoteEditorPage", () => {
     expect(writes).toHaveLength(0)
   })
 
-  it("blocks a quantity item without a base unit, refreshes choices without losing its draft, then creates once", async () => {
-    let configured = false
+  it("quotes a quantity item without a unit, like a sale, and creates once", async () => {
     const writes: unknown[] = []
     vi.stubGlobal(
       "fetch",
@@ -196,21 +194,13 @@ describe("QuoteEditorPage", () => {
         const url = urlOf(input)
         if (url.endsWith("/api/variants"))
           return json([
+            cableVariant(),
             cableVariant({
               id: "variant-legacy",
               sku: "LEGACY-CABLE",
               name: "Legacy cable",
-              base_unit_id: configured ? "unit-each" : null,
+              base_unit_id: null,
             }),
-          ])
-        if (url.endsWith("/api/catalog/base-units"))
-          return json([
-            {
-              id: "unit-each",
-              name: "Each",
-              symbol: "ea",
-              is_active: configured,
-            },
           ])
         if (url.includes("/api/pricing/resolve")) return json(basePrice)
         if (url.endsWith("/api/sales-work") && init?.method === "POST") {
@@ -238,28 +228,11 @@ describe("QuoteEditorPage", () => {
       await screen.findByRole("heading", { name: "New quote" })
     ).toBeInTheDocument()
     await addItem(user, "Legacy", /Legacy cable/)
-    expect(
-      await screen.findByText(/This item needs a unit/)
-    ).toBeInTheDocument()
-    const quantity = screen.getByLabelText("Quantity")
-    await user.clear(quantity)
-    await user.type(quantity, "3")
-    expect(
-      screen.getAllByRole("button", { name: "Save draft" })[0]
-    ).toBeDisabled()
-    expect(writes).toHaveLength(0)
-
-    configured = true
-    await user.click(
-      screen.getByRole("button", { name: "Refresh catalog choices" })
-    )
-    await waitFor(() =>
-      expect(screen.queryByText(/This item needs a unit/)).toBeNull()
-    )
-    expect(quantity).toHaveValue("3")
-    expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("15.00")
-    await user.click(screen.getAllByRole("button", { name: "Save draft" })[0])
     await waitFor(() => expect(writes).toHaveLength(1))
+    expect(screen.queryByText(/no longer for sale/)).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Refresh catalog choices" })
+    ).toBeNull()
     expect(writes[0]).toMatchObject({
       idempotency_key: expect.any(String),
       kind: "quotation",
@@ -268,7 +241,7 @@ describe("QuoteEditorPage", () => {
         {
           kind: "accessory",
           variant_id: "variant-legacy",
-          quantity: "3",
+          quantity: "1",
           unit_price: "15.00",
         },
       ],
@@ -376,6 +349,7 @@ describe("QuoteEditorPage", () => {
             id: "work-new",
             kind: "quotation",
             work_number: "QT-000009",
+            customer_reference: "PO-7",
           })
         }
         if (url.endsWith("/api/sales-work/work-new"))
@@ -384,6 +358,7 @@ describe("QuoteEditorPage", () => {
             id: "work-new",
             kind: "quotation",
             work_number: "QT-000009",
+            customer_reference: "PO-7",
           })
         return json([])
       })
@@ -411,9 +386,12 @@ describe("QuoteEditorPage", () => {
       party_id: "customer-1",
       lines: [{ variant_id: "variant-1", quantity: "1", unit_price: "12.50" }],
     })
-    // The offer is sent with the quote, never with the draft.
-    expect(posts[0]).not.toHaveProperty("customer_reference")
-    expect(posts[0]).not.toHaveProperty("terms")
+    // The offer is saved with the draft; fields left alone follow settings.
+    expect(posts[0]).toMatchObject({
+      customer_reference: "PO-7",
+      terms: null,
+      valid_until: null,
+    })
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/quotes/work-new")
     )
@@ -491,6 +469,67 @@ describe("QuoteEditorPage", () => {
     await waitFor(() =>
       expect(puts.at(-1)).toMatchObject({ expected_version: 3, memo: "" })
     )
+  })
+
+  it("chooses warranty terms for a device quote and saves them with the draft", async () => {
+    const item = { ...draftQuote(), lines: [deviceLine()] }
+    const puts: unknown[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1") && init?.method === "PUT") {
+          puts.push(bodyOf(init))
+          return json({ ...item, version: item.version + puts.length })
+        }
+        if (url.endsWith("/api/sales-work/work-1")) return json(item)
+        if (url.endsWith("/api/devices/device-7")) return json(deviceSeven)
+        if (url.endsWith("/api/warranty-policies"))
+          return json([
+            {
+              id: "warranty-6m",
+              name: "Six months",
+              duration_days: 180,
+              coverage_text: "Covers faults",
+              is_active: true,
+            },
+          ])
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
+        if (url.includes("/api/sales-work/page")) return page([])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    const picker = await screen.findByRole("combobox", {
+      name: "Warranty terms",
+    })
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    await user.click(picker)
+    await user.click(await screen.findByRole("option", { name: "Six months" }))
+    await waitFor(() =>
+      expect(puts.at(-1)).toMatchObject({ warranty_policy_id: "warranty-6m" })
+    )
+  })
+
+  it("hides warranty terms when the quote has no device", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1")) return json(draftQuote())
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
+        if (url.includes("/api/sales-work/page")) return page([])
+        return json([])
+      })
+    )
+    renderQuotes("/quotes/work-1")
+    expect(await screen.findByLabelText("Quantity")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("combobox", { name: "Warranty terms" })
+    ).not.toBeInTheDocument()
   })
 
   it("reviews a conflicting save, retries on the reloaded version or discards local edits", async () => {

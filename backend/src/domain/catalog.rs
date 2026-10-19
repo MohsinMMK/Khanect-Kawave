@@ -47,7 +47,7 @@ pub struct ProductPatch {
     pub is_active: Option<bool>,
 }
 
-fn deserialize_optional_nullable<'de, D>(
+pub(crate) fn deserialize_optional_nullable<'de, D>(
     deserializer: D,
 ) -> Result<Option<Option<String>>, D::Error>
 where
@@ -211,9 +211,9 @@ pub struct CatalogBaseUnitCreate {
     pub symbol: String,
 }
 
-/// Partial unit change: a missing field keeps its value. Name and symbol
-/// change only while no item uses the unit, so recorded quantities keep
-/// their meaning.
+/// Partial unit change: a missing field keeps its value. A unit items use can
+/// be renamed (recorded lines keep the symbol they were saved with) but not
+/// turned off.
 #[derive(Debug, Deserialize)]
 pub struct CatalogBaseUnitPatch {
     pub name: Option<String>,
@@ -631,31 +631,29 @@ pub async fn update_base_unit(
     if let Some(symbol) = write.symbol.as_deref() {
         require_base_unit_value(symbol, "unit symbol", 20)?;
     }
-    let current = get_base_unit(pool, id).await?;
-    let renames = write
-        .name
-        .as_deref()
-        .is_some_and(|name| name.trim() != current.name)
-        || write
-            .symbol
-            .as_deref()
-            .is_some_and(|symbol| symbol.trim() != current.symbol);
+    // Lock the unit row so a turn-off check and its update cannot race an
+    // item being given this unit, and two renames apply one after the other.
+    let mut tx = pool.begin().await?;
+    let current = map_base_unit(
+        sqlx::query(
+            "SELECT id, name, symbol, is_active FROM catalog_base_units WHERE id = $1 FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("Unit not found."))?,
+    )?;
     let turns_off = write.is_active == Some(false) && current.is_active;
-    if renames || turns_off {
+    if turns_off {
         let referenced = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (SELECT 1 FROM variants WHERE base_unit_id = $1)",
         )
         .bind(id)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
-        if referenced && turns_off {
+        if referenced {
             return Err(AppError::conflict(
                 "A unit that items use cannot be turned off.",
-            ));
-        }
-        if referenced && renames {
-            return Err(AppError::conflict(
-                "A unit that items use cannot be renamed. Add a new unit instead.",
             ));
         }
     }
@@ -669,8 +667,9 @@ pub async fn update_base_unit(
     .bind(write.name.as_deref().map(str::trim))
     .bind(write.symbol.as_deref().map(str::trim))
     .bind(write.is_active)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     get_base_unit(pool, id).await
 }
 
@@ -684,7 +683,10 @@ async fn get_base_unit(pool: &PgPool, id: &str) -> Result<CatalogBaseUnit, AppEr
     map_base_unit(row)
 }
 
-async fn validate_active_base_unit(pool: &PgPool, id: &str) -> Result<(), AppError> {
+async fn validate_active_base_unit<'e>(
+    pool: impl sqlx::PgExecutor<'e>,
+    id: &str,
+) -> Result<(), AppError> {
     let active =
         sqlx::query_scalar::<_, bool>("SELECT is_active FROM catalog_base_units WHERE id = $1")
             .bind(id)
@@ -697,7 +699,10 @@ async fn validate_active_base_unit(pool: &PgPool, id: &str) -> Result<(), AppErr
     Ok(())
 }
 
-async fn variant_has_quantity_history(pool: &PgPool, id: &str) -> Result<bool, AppError> {
+async fn variant_has_quantity_history<'e>(
+    pool: impl sqlx::PgExecutor<'e>,
+    id: &str,
+) -> Result<bool, AppError> {
     Ok(sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM stock_cost_events WHERE variant_id = $1)
              OR EXISTS (SELECT 1 FROM document_lines WHERE variant_id = $1)",
@@ -786,7 +791,10 @@ pub async fn create_variant(
     get_variant(pool, &id).await
 }
 
-pub async fn get_variant(pool: &PgPool, id: &str) -> Result<Variant, AppError> {
+pub async fn get_variant<'e>(
+    pool: impl sqlx::PgExecutor<'e>,
+    id: &str,
+) -> Result<Variant, AppError> {
     let row = sqlx::query(
         "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                 v.condition_default, v.required_identifier_kind, v.base_unit_id,
@@ -829,16 +837,24 @@ pub async fn update_variant(
     id: &str,
     patch: VariantPatch,
 ) -> Result<Variant, AppError> {
-    let write = merge_variant_patch(get_variant(pool, id).await?, patch);
+    // Read, merge and write inside one transaction holding the item row, so
+    // two partial edits cannot overwrite each other's fields.
+    let mut tx = pool.begin().await?;
+    let locked =
+        sqlx::query_scalar::<_, String>("SELECT id FROM variants WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if locked.is_none() {
+        return Err(AppError::not_found("Item not found."));
+    }
+    let stored = get_variant(&mut *tx, id).await?;
+    let current_tracking_mode = stored.tracking_mode.clone();
+    let current_base_unit_id = stored.base_unit_id.clone();
+    let current_trim_id = stored.trim_id.clone();
+    let product_id = stored.product_id.clone();
+    let write = merge_variant_patch(stored, patch);
     let (tracking_mode, required_kind) = validate_variant(&write)?;
-    let current = sqlx::query("SELECT tracking_mode, base_unit_id FROM variants WHERE id = $1")
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| AppError::not_found("Item not found."))?;
-    use sqlx::Row;
-    let current_tracking_mode: String = current.try_get("tracking_mode")?;
-    let current_base_unit_id: Option<String> = current.try_get("base_unit_id")?;
     let desired_base_unit_id = write
         .base_unit_id
         .as_ref()
@@ -850,7 +866,7 @@ pub async fn update_variant(
     let has_history = if tracking_mode != current_tracking_mode
         || desired_base_unit_id != current_base_unit_id.as_deref()
     {
-        variant_has_quantity_history(pool, id).await?
+        variant_has_quantity_history(&mut *tx, id).await?
     } else {
         false
     };
@@ -866,31 +882,20 @@ pub async fn update_variant(
             ));
         }
         if let Some(base_unit_id) = desired_base_unit_id {
-            validate_active_base_unit(pool, base_unit_id).await?;
+            validate_active_base_unit(&mut *tx, base_unit_id).await?;
         }
     }
     let barcode = normalize_barcode(write.barcode.as_deref())?;
-    let current_trim_id: Option<String> =
-        sqlx::query_scalar("SELECT trim_id FROM variants WHERE id = $1")
-            .bind(id)
-            .fetch_optional(pool)
-            .await?
-            .flatten();
     let desired_trim_id: Option<&str> = match write.trim_id.as_ref() {
         Some(inner) => {
             if let Some(trim_id) = inner.as_deref() {
-                let product_id: String =
-                    sqlx::query_scalar("SELECT product_id FROM variants WHERE id = $1")
-                        .bind(id)
-                        .fetch_one(pool)
-                        .await?;
-                validate_trim(pool, &product_id, trim_id).await?;
+                validate_trim(&mut *tx, &product_id, trim_id).await?;
             }
             inner.as_deref()
         }
         None => current_trim_id.as_deref(),
     };
-    let result = sqlx::query(
+    sqlx::query(
         "UPDATE variants SET sku = $2, barcode = $3, name = $4, tracking_mode = $5, condition_default = $6,
             required_identifier_kind = $7, base_unit_id = $8, is_active = $9, trim_id = $10, updated_at = now()
          WHERE id = $1",
@@ -905,12 +910,11 @@ pub async fn update_variant(
     .bind(desired_base_unit_id)
     .bind(write.is_active.unwrap_or(true))
     .bind(desired_trim_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
-    if result.rows_affected() == 0 {
-        return Err(AppError::not_found("Item not found."));
-    }
-    get_variant(pool, id).await
+    let updated = get_variant(&mut *tx, id).await?;
+    tx.commit().await?;
+    Ok(updated)
 }
 
 /// Fill every field the patch leaves out from the stored item. A missing
@@ -1196,7 +1200,11 @@ pub async fn delete_trim(pool: &PgPool, id: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-async fn validate_trim(pool: &PgPool, product_id: &str, trim_id: &str) -> Result<(), AppError> {
+async fn validate_trim<'e>(
+    pool: impl sqlx::PgExecutor<'e>,
+    product_id: &str,
+    trim_id: &str,
+) -> Result<(), AppError> {
     let row = sqlx::query("SELECT product_id, is_active FROM product_trims WHERE id = $1")
         .bind(trim_id)
         .fetch_optional(pool)

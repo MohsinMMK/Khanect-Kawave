@@ -30,17 +30,8 @@ const variant = {
   is_active: true,
 } as Variant
 
-function catalog(
-  overrides: Partial<StockItemCatalog["baseUnits"]> = {}
-): StockItemCatalog {
-  return {
-    variantById: new Map([[variant.id, variant]]),
-    baseUnits: {
-      isSuccess: true,
-      data: [{ id: "unit-each", name: "Each", symbol: "ea", is_active: true }],
-      ...overrides,
-    },
-  }
+function catalog(loaded = true): StockItemCatalog {
+  return { variantById: new Map([[variant.id, variant]]), loaded }
 }
 
 const stockLine: DraftLine = {
@@ -120,11 +111,17 @@ describe("draft lines", () => {
     expect(draftLinesPayload(lines)[0]).not.toHaveProperty("local_id")
   })
 
-  it("explains missing, unconfigured and inactive base units", () => {
+  it("quotes any item still for sale, with or without a unit, like a sale", () => {
     expect(stockItemPrerequisite(stockLine, catalog())).toBeNull()
     expect(
       stockItemPrerequisite({ ...stockLine, variant_id: "gone" }, catalog())
-    ).toMatch(/not available/)
+    ).toMatch(/no longer for sale/)
+    expect(
+      stockItemPrerequisite(
+        { ...stockLine, variant_id: "gone" },
+        catalog(false)
+      )
+    ).toBeNull()
     expect(
       stockItemPrerequisite(stockLine, {
         ...catalog(),
@@ -132,17 +129,7 @@ describe("draft lines", () => {
           [variant.id, { ...variant, base_unit_id: null }],
         ]),
       })
-    ).toMatch(/needs a unit/)
-    expect(
-      stockItemPrerequisite(
-        stockLine,
-        catalog({
-          data: [
-            { id: "unit-each", name: "Each", symbol: "ea", is_active: false },
-          ],
-        })
-      )
-    ).toMatch(/needs a unit/)
+    ).toBeNull()
     expect(
       stockItemPrerequisite(
         { ...stockLine, kind: "service", service_id: "s" },
@@ -151,7 +138,7 @@ describe("draft lines", () => {
     ).toBeNull()
   })
 
-  it("requires an item, positive quantity and price, and loaded base units", () => {
+  it("requires an item, positive quantity and price, and a loaded item list", () => {
     expect(draftValid([stockLine], catalog())).toBe(true)
     expect(draftValid([], catalog())).toBe(false)
     expect(draftValid([{ ...stockLine, unit_price: "0" }], catalog())).toBe(
@@ -190,13 +177,11 @@ describe("draft lines", () => {
         catalog()
       )
     ).toBe(false)
-    expect(
-      draftValid([stockLine], catalog({ isSuccess: false, data: undefined }))
-    ).toBe(false)
+    expect(draftValid([stockLine], catalog(false))).toBe(false)
     expect(
       draftValid(
         [{ ...stockLine, kind: "service", service_id: "s", variant_id: null }],
-        catalog({ isSuccess: false, data: undefined })
+        catalog(false)
       )
     ).toBe(true)
   })

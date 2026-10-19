@@ -4886,6 +4886,9 @@ async fn explicit_shortage_cannot_use_unselected_expired_lots_to_cover_holds() {
             party_id: Some(customer),
             memo: None,
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![sales_work::SalesWorkLineWrite {
                 id: None,
                 kind: "accessory".into(),

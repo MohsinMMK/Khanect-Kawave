@@ -107,6 +107,9 @@ async fn accessory_order(
             party_id: Some("sales-work-customer".into()),
             memo: None,
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![SalesWorkLineWrite {
                 id: None,
                 kind: "accessory".into(),
@@ -284,6 +287,9 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
             party_id: Some("sales-work-customer".into()),
             memo: None,
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![SalesWorkLineWrite {
                 id: None,
                 kind: "accessory".into(),
@@ -449,6 +455,9 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
             party_id: Some("sales-work-customer".into()),
             memo: None,
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![
                 SalesWorkLineWrite {
                     id: None,
@@ -667,6 +676,9 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
             party_id: Some("sales-work-customer".into()),
             memo: None,
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![SalesWorkLineWrite {
                 id: None,
                 kind: "accessory".into(),
@@ -719,6 +731,9 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
             party_id: Some("sales-work-customer".into()),
             memo: None,
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![SalesWorkLineWrite {
                 id: None,
                 kind: "device".into(),
@@ -796,6 +811,9 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
             party_id: Some("sales-work-customer".into()),
             memo: None,
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![
                 SalesWorkLineWrite {
                     id: None,
@@ -824,6 +842,13 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
     .expect_err("duplicate device cannot be planned twice");
     assert_eq!(duplicate_device.status.as_u16(), 400);
 
+    // The warranty chosen on the order (or quote) carries into its invoice.
+    sqlx::query(
+        "INSERT INTO warranty_policies (id, name, duration_days, coverage_text) VALUES ('sales-work-warranty', 'Six months', 180, 'Covers faults')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let device_order = create_sales_work(
         &pool,
         &actor_id,
@@ -833,7 +858,10 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
             kind: "sales_order".into(),
             party_id: Some("sales-work-customer".into()),
             memo: None,
-            warranty_policy_id: None,
+            warranty_policy_id: Some("sales-work-warranty".into()),
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![SalesWorkLineWrite {
                 id: None,
                 kind: "device".into(),
@@ -886,6 +914,15 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
         .await
         .unwrap();
     assert_eq!(device_status, "sold");
+    let device_warranty: Option<String> = sqlx::query_scalar(
+        "SELECT policy_id FROM device_warranties WHERE device_id=$1 AND sale_document_id=$2",
+    )
+    .bind(&device_id)
+    .bind(&device_result.document.id)
+    .fetch_one(&pool)
+    .await
+    .expect("device warranty from the order");
+    assert_eq!(device_warranty.as_deref(), Some("sales-work-warranty"));
 
     let sale_race_order =
         accessory_order(&pool, &actor_id, "sales-work-stock-race", "3", "12.00").await;
@@ -1101,6 +1138,9 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
             party_id: Some("sales-work-customer".into()),
             memo: None,
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![SalesWorkLineWrite {
                 id: None,
                 kind: "service".into(),
@@ -1307,6 +1347,9 @@ async fn promotion_acceptance_review_tokens_cover_keep_refresh_and_stale() {
             party_id: Some("promo-token-customer".into()),
             memo: None,
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![draft_line()],
         },
     )
@@ -1360,6 +1403,9 @@ async fn promotion_acceptance_review_tokens_cover_keep_refresh_and_stale() {
             party_id: Some("promo-token-customer".into()),
             memo: None,
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![draft_line()],
         },
     )
@@ -1415,6 +1461,9 @@ async fn promotion_acceptance_review_tokens_cover_keep_refresh_and_stale() {
             party_id: Some("promo-token-customer".into()),
             memo: None,
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![draft_line()],
         },
     )
@@ -1430,6 +1479,9 @@ async fn promotion_acceptance_review_tokens_cover_keep_refresh_and_stale() {
             party_id: Some("promo-token-customer".into()),
             memo: None,
             warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
             lines: vec![draft_line()],
         },
     )

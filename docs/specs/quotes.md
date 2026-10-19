@@ -1,7 +1,7 @@
 # Quotes
 
 Governs: frozen quote revisions, customer approval links (grants), approve/decline, staff acceptance, quote artifacts and delivery.
-Implemented in: `backend/src/domain/quote_approval.rs` (exported as `domain::sales_work::quote_approval`), `backend/src/domain/sales_work.rs`, `backend/src/http/quote_approval.rs`, `backend/src/email/quote_notification.rs`, `backend/migrations/0053_quote_approval.sql`, `backend/migrations/0076_quote_decline.sql`, `frontend/src/lib/quote-approval.ts`
+Implemented in: `backend/src/domain/quote_approval.rs` (exported as `domain::sales_work::quote_approval`), `backend/src/domain/sales_work.rs`, `backend/src/http/quote_approval.rs`, `backend/src/email/quote_notification.rs`, `backend/migrations/0053_quote_approval.sql`, `backend/migrations/0076_quote_decline.sql`, `backend/migrations/0090_quote_draft_offer.sql`, `frontend/src/lib/quote-approval.ts`
 Related: [documents](documents.md), [document delivery](document-delivery.md), [payments and credits](payments-credits.md), [platform](platform.md), [api](../api.md)
 
 ## Rules
@@ -30,8 +30,10 @@ declined --staff revise--------------> declined    (kept; grants revoked; work -
 
 ## Issue
 
-`QuoteIssueRequest` (unknown fields denied): `idempotency_key`, `expected_version`, `revalidation_token`, `price_action` (`keep` | `refresh`), `expires_at` (future), optional `terms`, `customer_reference`.
+`QuoteIssueRequest` (unknown fields denied): `idempotency_key`, `expected_version`, `revalidation_token`, `price_action` (`keep` | `refresh`), optional `expires_at` (future), `terms`, `customer_reference`.
 
+- A draft quote keeps its offer (0090): `valid_until` (last Qatar day), `terms` and `customer_reference`, saved with the draft through `POST`/`PUT /api/sales-work`, so it survives another tab or browser. An issue field the request leaves out comes from the draft; a draft `valid_until` becomes 23:59 Qatar time on that day. With no expiry from either, issue is `400 validation_failed`. The draft offer never changes an issued revision.
+- A quote line follows the sale rule: an accessory must be active and counted by quantity; a unit is optional.
 - Under the work lock, reuses the existing commercial review token and promotion computation, then freezes line identities and exact gross/discount/net amounts, effective payment terms, issuer and customer identity (including saved address/phone/email, legal and contact names, and logo), and pack presentation (recorded quantity, symbol, price).
 - `QuotePublicSnapshot` is a whitelist: issuer/customer identity, quote number, terms, payment-term days, customer reference, lines (description, SKU, quantity, unit, price, amounts). It excludes costs, staff memo, pricing reasons and balances.
 - Each revision also returns the shared `RenderDocument` and `render_document_sha256` (see [documents](documents.md)). `snapshot_hash` additionally binds business, work, revision, offered terms and customer reference, so changing offered text requires a new revision.

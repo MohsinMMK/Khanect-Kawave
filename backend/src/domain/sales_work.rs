@@ -48,9 +48,19 @@ pub struct SalesWorkCreate {
     pub party_id: Option<String>,
     pub memo: Option<String>,
     pub warranty_policy_id: Option<String>,
+    /// Quote offer kept on the draft (0090): last Qatar day as `YYYY-MM-DD`.
+    /// Skipped when absent so earlier request hashes stay the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_until: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terms: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub customer_reference: Option<String>,
     pub lines: Vec<SalesWorkLineWrite>,
 }
 
+/// Full draft replace, except the quote offer fields: a missing offer field
+/// keeps its saved value and `null` clears it.
 #[derive(Debug, Deserialize)]
 pub struct SalesWorkUpdate {
     pub expected_version: i32,
@@ -58,6 +68,21 @@ pub struct SalesWorkUpdate {
     pub party_id: Option<String>,
     pub memo: Option<String>,
     pub warranty_policy_id: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::catalog::deserialize_optional_nullable"
+    )]
+    pub valid_until: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "super::catalog::deserialize_optional_nullable"
+    )]
+    pub terms: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "super::catalog::deserialize_optional_nullable"
+    )]
+    pub customer_reference: Option<Option<String>>,
     pub lines: Vec<SalesWorkLineWrite>,
 }
 
@@ -152,6 +177,10 @@ pub struct SalesWorkView {
     pub party_name: Option<String>,
     pub memo: String,
     pub warranty_policy_id: Option<String>,
+    /// Quote offer saved on the draft (0090); `null` when not set.
+    pub valid_until: Option<String>,
+    pub terms: Option<String>,
+    pub customer_reference: Option<String>,
     pub total: String,
     /// Persisted captured total. Action-specific promotion-adjusted amounts
     /// being accepted live in the previews below; `total` never substitutes
@@ -215,6 +244,48 @@ fn validate_memo(value: Option<&str>) -> Result<&str, AppError> {
         return Err(AppError::validation("The note is too long."));
     }
     Ok(value)
+}
+
+/// The quote offer a draft keeps until it is sent. Issue applies the same
+/// caps again to the trimmed text it freezes.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct DraftOffer {
+    valid_until: Option<chrono::NaiveDate>,
+    terms: Option<String>,
+    customer_reference: Option<String>,
+}
+
+fn parse_valid_until(value: Option<&str>) -> Result<Option<chrono::NaiveDate>, AppError> {
+    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        .map(Some)
+        .map_err(|_| AppError::validation("Enter the Valid until day as a date."))
+}
+
+fn validate_draft_terms(value: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    if value.chars().count() > 4000
+        || value
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(AppError::validation("The quote terms are too long."));
+    }
+    Ok(Some(value.to_string()))
+}
+
+fn validate_draft_reference(value: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    if value.chars().count() > 200 || value.chars().any(char::is_control) {
+        return Err(AppError::validation("The customer reference is too long."));
+    }
+    Ok(Some(value.to_string()))
 }
 
 fn parse_quantity(value: Option<&str>, kind: &str) -> Result<Decimal, AppError> {
@@ -363,13 +434,15 @@ async fn prepare_lines(
                                 'base_unit_symbol', u.symbol, 'imeis', '[]'::jsonb, 'serial', NULL::text,
                                 'serial_manufacturer_scope', NULL::text, 'service_name', NULL::text) AS identity_snapshot
                      FROM variants v JOIN products p ON p.id=v.product_id
-                     JOIN catalog_base_units u ON u.id=v.base_unit_id
+                     LEFT JOIN catalog_base_units u ON u.id=v.base_unit_id
                      LEFT JOIN brands b ON b.id=p.brand_id
                      LEFT JOIN product_trims t ON t.id=v.trim_id
                      WHERE v.id=$1 AND v.is_active AND p.is_active AND v.tracking_mode='quantity'
-                           AND v.base_unit_id IS NOT NULL AND u.is_active FOR SHARE OF v,p,u",
+                     FOR SHARE OF v,p",
                 ).bind(variant_id).fetch_optional(&mut **tx).await?
-                    .ok_or_else(|| AppError::validation("The accessory and its unit must both be active."))?;
+                    // Same rule as a sale: an active item counted by quantity.
+                    // A unit is optional; a unit an item uses cannot be turned off.
+                    .ok_or_else(|| AppError::validation("This item is no longer for sale. Choose another item."))?;
                 (
                     None,
                     Some(variant_id.to_string()),
@@ -1215,6 +1288,11 @@ pub async fn create_sales_work(
     require_idempotency_key(&request.idempotency_key)?;
     let kind = validate_kind(&request.kind)?.to_string();
     let memo = validate_memo(request.memo.as_deref())?.to_string();
+    let offer = DraftOffer {
+        valid_until: parse_valid_until(request.valid_until.as_deref())?,
+        terms: validate_draft_terms(request.terms.as_deref())?,
+        customer_reference: validate_draft_reference(request.customer_reference.as_deref())?,
+    };
     let payload_hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
     let mut tx = pool.begin().await?;
     if let Some(row) = sqlx::query("SELECT id,payload_hash FROM sales_work_items WHERE created_by_user_id=$1 AND idempotency_key=$2")
@@ -1266,9 +1344,10 @@ pub async fn create_sales_work(
             break candidate;
         }
     };
-    sqlx::query("INSERT INTO sales_work_items (id,work_number,kind,status,party_id,memo,warranty_policy_id,created_by_user_id,idempotency_key,payload_hash) VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9)")
+    sqlx::query("INSERT INTO sales_work_items (id,work_number,kind,status,party_id,memo,warranty_policy_id,created_by_user_id,idempotency_key,payload_hash,valid_until,terms,customer_reference) VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9,$10,$11,$12)")
         .bind(&id).bind(&work_number).bind(&kind).bind(&request.party_id).bind(&memo)
         .bind(&request.warranty_policy_id).bind(actor_id).bind(request.idempotency_key.trim()).bind(&payload_hash)
+        .bind(offer.valid_until).bind(&offer.terms).bind(&offer.customer_reference)
         .execute(&mut *tx).await?;
     replace_lines(&mut tx, &id, &lines).await?;
     audit(
@@ -1292,6 +1371,21 @@ pub async fn update_sales_work(
 ) -> Result<SalesWorkView, AppError> {
     let kind = validate_kind(&request.kind)?.to_string();
     let memo = validate_memo(request.memo.as_deref())?.to_string();
+    let valid_until = request
+        .valid_until
+        .as_ref()
+        .map(|value| parse_valid_until(value.as_deref()))
+        .transpose()?;
+    let terms = request
+        .terms
+        .as_ref()
+        .map(|value| validate_draft_terms(value.as_deref()))
+        .transpose()?;
+    let customer_reference = request
+        .customer_reference
+        .as_ref()
+        .map(|value| validate_draft_reference(value.as_deref()))
+        .transpose()?;
     let mut tx = pool.begin().await?;
     let row = sqlx::query("SELECT status,version FROM sales_work_items WHERE id=$1 FOR UPDATE")
         .bind(id)
@@ -1317,9 +1411,27 @@ pub async fn update_sales_work(
     )
     .await?;
     replace_lines(&mut tx, id, &lines).await?;
-    sqlx::query("UPDATE sales_work_items SET kind=$2,party_id=$3,memo=$4,warranty_policy_id=$5,version=version+1,updated_at=now() WHERE id=$1")
-        .bind(id).bind(&kind).bind(&request.party_id).bind(&memo).bind(&request.warranty_policy_id)
-        .execute(&mut *tx).await?;
+    // A missing offer field keeps its value: $6/$8/$10 say whether it was sent.
+    sqlx::query(
+        "UPDATE sales_work_items SET kind=$2,party_id=$3,memo=$4,warranty_policy_id=$5,
+            valid_until=CASE WHEN $6 THEN $7 ELSE valid_until END,
+            terms=CASE WHEN $8 THEN $9 ELSE terms END,
+            customer_reference=CASE WHEN $10 THEN $11 ELSE customer_reference END,
+            version=version+1,updated_at=now() WHERE id=$1",
+    )
+    .bind(id)
+    .bind(&kind)
+    .bind(&request.party_id)
+    .bind(&memo)
+    .bind(&request.warranty_policy_id)
+    .bind(valid_until.is_some())
+    .bind(valid_until.flatten())
+    .bind(terms.is_some())
+    .bind(terms.clone().flatten())
+    .bind(customer_reference.is_some())
+    .bind(customer_reference.clone().flatten())
+    .execute(&mut *tx)
+    .await?;
     audit(
         &mut tx,
         actor_id,
@@ -2344,6 +2456,11 @@ async fn load_sales_work(pool: &PgPool, id: &str) -> Result<SalesWorkView, AppEr
         party_name: header.try_get("party_name")?,
         memo: header.try_get("memo")?,
         warranty_policy_id: header.try_get("warranty_policy_id")?,
+        valid_until: header
+            .try_get::<Option<chrono::NaiveDate>, _>("valid_until")?
+            .map(|day| day.format("%Y-%m-%d").to_string()),
+        terms: header.try_get("terms")?,
+        customer_reference: header.try_get("customer_reference")?,
         total: money_string(total),
         keep_preview,
         refresh_preview,

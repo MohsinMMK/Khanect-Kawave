@@ -319,7 +319,7 @@
     },
     {
       "index": 1,
-      "estimated_seconds": 305.142,
+      "estimated_seconds": 313.142,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -636,6 +636,10 @@
         {
           "name": "domain::party::profile_tests::party_avatar_upload_read_replace_remove_and_audit",
           "estimated_seconds": 3.6
+        },
+        {
+          "name": "domain::sales_work::quote_approval::tests::live_tests_quote_approval_draft_keeps_offer_and_issue_uses_it",
+          "estimated_seconds": 8.0
         }
       ]
     },
@@ -971,7 +975,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 304.625,
+      "estimated_seconds": 312.625,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1288,6 +1292,10 @@
         {
           "name": "live_tests_lots_expiry::lot_register_location_filter_lists_only_batches_held_there",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_catalog_units::category_and_unit_patches_need_catalog_write_over_http",
+          "estimated_seconds": 8.0
         }
       ]
     }

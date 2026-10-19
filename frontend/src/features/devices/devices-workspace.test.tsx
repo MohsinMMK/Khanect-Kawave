@@ -290,7 +290,9 @@ describe("DevicesWorkspace", () => {
     )
     await user.click(within(sheet).getByRole("combobox", { name: "Device" }))
     await user.click(
-      await screen.findByRole("option", { name: "IP15-128-BLK 128GB Black" })
+      await screen.findByRole("option", {
+        name: "iPhone 15 · 128GB Black · IP15-128-BLK",
+      })
     )
     await user.type(
       within(sheet).getByRole("textbox", { name: "Unit cost" }),

@@ -743,7 +743,10 @@ pub struct QuoteIssueRequest {
     pub expected_version: i32,
     pub revalidation_token: String,
     pub price_action: String,
-    pub expires_at: DateTime<Utc>,
+    /// Omitted fields fall back to the offer saved on the draft (0090):
+    /// the end of its Valid until Qatar day, its terms and its reference.
+    #[serde(default)]
+    pub expires_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub terms: Option<String>,
     #[serde(default)]
@@ -1018,7 +1021,7 @@ pub async fn issue_quote_revision(
     scope: &QuoteBusinessScope<'_>,
     actor_id: &str,
     quote_id: &str,
-    request: QuoteIssueRequest,
+    mut request: QuoteIssueRequest,
 ) -> Result<QuoteRevisionView, AppError> {
     // Hash the normalized caller command, not mutable profiles reloaded by the
     // server. An exact retry retains the original captured presentation.
@@ -1049,7 +1052,7 @@ pub async fn issue_quote_revision(
         tx.commit().await?;
         return Ok(result);
     }
-    let work=sqlx::query("SELECT kind,status,version,work_number,party_id,quote_revision_id FROM sales_work_items WHERE id=$1 FOR UPDATE")
+    let work=sqlx::query("SELECT kind,status,version,work_number,party_id,quote_revision_id,terms,customer_reference,(valid_until + time '23:59') AT TIME ZONE 'Asia/Qatar' AS draft_expires_at FROM sales_work_items WHERE id=$1 FOR UPDATE")
         .bind(quote_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("Quote not found."))?;
     let version: i32 = work.try_get("version")?;
     if version != request.expected_version
@@ -1066,6 +1069,21 @@ pub async fn issue_quote_revision(
             "Only a quote that is not accepted and has no change waiting can be sent.",
         ));
     }
+    // The caller's offer wins; anything it leaves out comes from the draft.
+    if request.expires_at.is_none() {
+        request.expires_at = work.try_get("draft_expires_at")?;
+    }
+    if request.terms.is_none() {
+        request.terms = work.try_get("terms")?;
+    }
+    if request.customer_reference.is_none() {
+        request.customer_reference = work.try_get("customer_reference")?;
+    }
+    let Some(requested_expiry) = request.expires_at else {
+        return Err(AppError::validation(
+            "Choose the Valid until day before sending the quote.",
+        ));
+    };
     let (lines, totals) = crate::domain::sales_work::freeze_quote_lines_tx(
         &mut tx,
         actor_id,
@@ -1103,7 +1121,7 @@ pub async fn issue_quote_revision(
     let issued_at: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
         .fetch_one(&mut *tx)
         .await?;
-    if request.expires_at <= issued_at {
+    if requested_expiry <= issued_at {
         return Err(AppError::validation("The quote must expire in the future."));
     }
     // Present the stored timestamp: PostgreSQL retains microseconds, while
@@ -1111,7 +1129,7 @@ pub async fn issue_quote_revision(
     // the initial issue response exactly.
     let expires_at: DateTime<Utc> = sqlx::query_scalar("INSERT INTO quote_revisions(id,work_item_id,business_id,revision_number,issued_work_version,snapshot_hash,public_snapshot,state,expires_at,issued_by_user_id,issued_at) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,$10) RETURNING expires_at")
         .bind(&revision_id).bind(quote_id).bind(scope.business_id).bind(revision_number).bind(version+1).bind(&snapshot_hash)
-        .bind(serde_json::to_value(&snapshot).map_err(|_|AppError::internal())?).bind(request.expires_at).bind(actor_id).bind(issued_at).fetch_one(&mut *tx).await?;
+        .bind(serde_json::to_value(&snapshot).map_err(|_|AppError::internal())?).bind(requested_expiry).bind(actor_id).bind(issued_at).fetch_one(&mut *tx).await?;
     if expires_at <= issued_at {
         return Err(AppError::validation("The quote must expire in the future."));
     }

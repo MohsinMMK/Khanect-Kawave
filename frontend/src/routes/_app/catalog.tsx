@@ -9,8 +9,8 @@ import { prefetchCatalog } from "@/lib/prefetch"
 import { useBatchedSearchPatch } from "@/lib/route-search"
 
 /**
- * `/catalog`: the view tab, search, filters and the open brand, product or
- * item sheet live in the URL, so a reload or a shared link keeps them.
+ * `/catalog`: the view tab, search, filters and the open brand, product,
+ * item or service sheet live in the URL, so a reload or a shared link keeps them.
  */
 export const Route = createFileRoute("/_app/catalog")({
   loader: ({ context }) => prefetchCatalog(context.queryClient),
@@ -19,8 +19,18 @@ export const Route = createFileRoute("/_app/catalog")({
 })
 
 function CatalogRoute() {
-  const { create, brand, product, item, view, q, brands, category, status } =
-    Route.useSearch()
+  const {
+    create,
+    brand,
+    product,
+    item,
+    service,
+    view,
+    q,
+    brands,
+    category,
+    status,
+  } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   const writeSearch = useBatchedSearchPatch<CatalogSearch>(
     (patch) =>
@@ -32,7 +42,7 @@ function CatalogRoute() {
   return (
     <CatalogWorkspace
       createRequested={create}
-      records={{ brand, product, item }}
+      records={{ brand, product, item, service }}
       onRecordsChange={(patch, options) => {
         // A record opening on its full page gets its own history entry.
         if (options?.push)

@@ -65,6 +65,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   brandLogoUrl,
+  fetchCatalogBaseUnits,
   fetchVariantImages,
   fetchVariantSuppliers,
   updateVariant,
@@ -210,6 +211,7 @@ export function CatalogItemSheet({
   adding = false,
   addRequest = NO_ADD_REQUEST,
   onAdded,
+  onServiceAdded,
   onOpenModelFamily,
   canWrite,
   canViewSuppliers = canWrite,
@@ -234,6 +236,8 @@ export function CatalogItemSheet({
   addRequest?: AddItemRequest
   /** An item was saved from the add form: show its profile. */
   onAdded?: (saved: SavedItem) => void
+  /** A service was saved from the add form: show its record sheet. */
+  onServiceAdded?: (serviceId: string) => void
   onOpenModelFamily?: () => void
   /** Catalog edits: the per-person catalog permission. */
   canWrite: boolean
@@ -261,6 +265,7 @@ export function CatalogItemSheet({
     request: addRequest,
     onOpenModelFamily,
     onSaved: onAdded,
+    onServiceSaved: onServiceAdded,
     onDone: onClose,
   })
   const page = presentation === "page" && !addMode
@@ -857,9 +862,7 @@ function ItemDetails({
           )}
         </RecordRow>
         {variant.tracking_mode === "quantity" ? (
-          <RecordRow icon={RulerIcon} label="Unit">
-            {variant.base_unit_name || <NotAdded>Not configured</NotAdded>}
-          </RecordRow>
+          <ItemUnitField variant={variant} canEdit={canWrite} save={save} />
         ) : null}
       </RecordSection>
       {product ? (
@@ -868,6 +871,52 @@ function ItemDetails({
         </RecordSection>
       ) : null}
     </RecordSections>
+  )
+}
+
+/**
+ * The unit an accessory is counted in, set or changed in place. Once the item
+ * has stock or sales history the server keeps the unit and says why.
+ */
+function ItemUnitField({
+  variant,
+  canEdit,
+  save,
+}: {
+  variant: Variant
+  canEdit: boolean
+  save: ReturnType<typeof useItemFieldSave>
+}) {
+  const client = useQueryClient()
+  const baseUnits = useQuery({
+    queryKey: keys.catalogBaseUnits,
+    queryFn: fetchCatalogBaseUnits,
+    enabled: canEdit,
+  })
+  const options = (baseUnits.data ?? [])
+    .filter((unit) => unit.is_active || unit.id === variant.base_unit_id)
+    .map((unit) => ({ value: unit.id, label: unit.name }))
+  return (
+    <InlineField
+      icon={RulerIcon}
+      label="Unit"
+      value={variant.base_unit_id ?? ""}
+      display={variant.base_unit_name || undefined}
+      addLabel="Add unit"
+      editor={{ kind: "select", options }}
+      canEdit={canEdit}
+      validate={(value) =>
+        value
+          ? undefined
+          : options.length
+            ? "Choose a unit."
+            : "Add a unit under Units first."
+      }
+      onSave={async (value) => {
+        await save({ base_unit_id: value })
+        await client.invalidateQueries({ queryKey: keys.catalogUnitProfiles })
+      }}
+    />
   )
 }
 

@@ -17,7 +17,6 @@ import {
   type SettlementDraft,
 } from "@/lib/settlement"
 import type {
-  CatalogBaseUnit,
   DeviceView,
   SalesWorkItem,
   SalesWorkKind,
@@ -82,27 +81,22 @@ export function deviceLabel(
 /** Catalog facts needed to decide whether a stock line can be planned. */
 export type StockItemCatalog = {
   variantById: ReadonlyMap<string, Variant>
-  baseUnits: { isSuccess: boolean; data: CatalogBaseUnit[] | undefined }
+  /** The item list has loaded, so a missing item is really gone. */
+  loaded: boolean
 }
 
-/** Guidance when a chosen stock item cannot be planned, otherwise null. */
+/**
+ * Guidance when a chosen stock item cannot be planned, otherwise null. Like a
+ * sale, a quote takes any item that is still for sale; a unit is optional.
+ */
 export function stockItemPrerequisite(
   line: DraftLine,
   catalog: StockItemCatalog
 ): string | null {
-  if (line.kind !== "accessory" || !line.variant_id) return null
-  const variant = catalog.variantById.get(line.variant_id)
-  if (!variant)
-    return "This item is not available. Refresh the item list or choose another item."
-  if (
-    !variant.base_unit_id ||
-    (catalog.baseUnits.isSuccess &&
-      !(catalog.baseUnits.data ?? []).some(
-        (unit) => unit.id === variant.base_unit_id && unit.is_active
-      ))
-  ) {
-    return "This item needs a unit before it can be quoted. In Catalog, set its unit if you can edit it, then refresh the item list; otherwise choose another item."
-  }
+  if (line.kind !== "accessory" || !line.variant_id || !catalog.loaded)
+    return null
+  if (!catalog.variantById.has(line.variant_id))
+    return "This item is no longer for sale. Refresh the item list or choose another item."
   return null
 }
 
@@ -144,7 +138,7 @@ export function draftLineValid(
     draftLineItemId(line) &&
     !draftLineEntryError(line) &&
     !stockItemPrerequisite(line, catalog) &&
-    (line.kind !== "accessory" || catalog.baseUnits.isSuccess)
+    (line.kind !== "accessory" || catalog.loaded)
   )
 }
 

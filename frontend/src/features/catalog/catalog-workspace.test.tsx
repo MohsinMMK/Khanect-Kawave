@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import type {
   DeviceView,
   Role,
+  Service,
   Variant,
   VariantStock,
   VariantUnitProfile,
@@ -269,7 +270,7 @@ function stubCatalog({
   /** The shop's devices, for scan to fill. */
   devices?: DeviceView[]
   /** Returns a response to fail a write at this path, or null to accept it. */
-  failWrite?: (path: string) => Response | null
+  failWrite?: (path: string, body: unknown) => Response | null
 } = {}) {
   const writes: CatalogWrite[] = []
   // Accepted writes show up in later reads, as they would from the API.
@@ -277,6 +278,7 @@ function stubCatalog({
     products: [...products],
     variants: [...variants],
     brands: [...brands],
+    services: [] as Service[],
   }
   vi.stubGlobal(
     "fetch",
@@ -288,7 +290,7 @@ function stubCatalog({
         const body =
           typeof init?.body === "string" ? JSON.parse(init.body) : null
         writes.push({ method, path, body })
-        const failure = failWrite(path)
+        const failure = failWrite(path, body)
         if (failure) return failure
         return acceptCatalogWrite(served, path, body)
       }
@@ -315,7 +317,7 @@ function stubCatalog({
       if (url.endsWith("/api/catalog/base-units")) return json(units)
       if (url.endsWith("/api/catalog/unit-profiles"))
         return json(catalogUnitProfiles)
-      if (url.endsWith("/api/services")) return json([])
+      if (url.endsWith("/api/services")) return json(served.services)
       if (url.includes("/api/devices/page"))
         return json({ items: devices, next_cursor: null })
       if (url.includes("/api/devices")) {
@@ -348,10 +350,22 @@ function acceptCatalogWrite(
       has_logo: boolean
       is_active: boolean
     }[]
+    services: Service[]
   },
   path: string,
   body: Record<string, unknown> | null
 ): Response {
+  if (path === "/api/services") {
+    const service: Service = {
+      id: "service-new",
+      name: typeof body?.name === "string" ? body.name : "",
+      notes: "",
+      base_selling_price: null,
+      is_active: true,
+    }
+    served.services.push(service)
+    return json(service, 201)
+  }
   if (path === "/api/products") {
     const product: CatalogProductFixture = {
       id: "product-new",
@@ -1093,20 +1107,47 @@ describe("CatalogWorkspace", () => {
     ).toBe((assignments[1] as { idempotency_key: string }).idempotency_key)
   })
 
-  it("renames a unit and shows why a unit in use cannot be renamed", async () => {
+  it("opens a new service's record sheet once it is saved", async () => {
+    const writes = stubCatalog()
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await startAddItem(user, /Service/)
+    await user.type(
+      await screen.findByRole("textbox", { name: "Service name" }),
+      "Screen fitting"
+    )
+    await user.click(screen.getByRole("button", { name: "Save service" }))
+    await waitFor(() =>
+      expect(writes).toContainEqual({
+        method: "POST",
+        path: "/api/services",
+        body: { name: "Screen fitting" },
+      })
+    )
+    const sheet = await screen.findByRole("dialog", { name: "Screen fitting" })
+    expect(
+      within(sheet).getByRole("button", { name: /Edit name/ })
+    ).toHaveTextContent("Screen fitting")
+  })
+
+  it("renames a unit in place and shows why a unit in use cannot be turned off", async () => {
     const writes = stubCatalog({
-      failWrite: (path) =>
-        path === "/api/catalog/base-units/unit-each"
+      failWrite: (path, body) => {
+        if (path !== "/api/catalog/base-units/unit-each") return null
+        const patch = body as { name?: string; is_active?: boolean }
+        return patch.is_active === false
           ? json(
               {
                 error: {
                   code: "conflict",
-                  message: "Items use this unit, so it cannot be renamed.",
+                  message: "Items use this unit, so it cannot be turned off.",
                 },
               },
               409
             )
-          : null,
+          : json({ ...catalogBaseUnits[0], ...patch })
+      },
     })
     const user = userEvent.setup()
     renderCatalog()
@@ -1117,22 +1158,24 @@ describe("CatalogWorkspace", () => {
     await user.click(
       await screen.findByRole("menuitem", { name: "Manage units" })
     )
-    await user.click(await screen.findByRole("button", { name: "Rename Each" }))
-    const unitName = screen.getByRole("textbox", { name: "Name" })
+    const each = await screen.findByRole("group", { name: "Each" })
+    await user.click(within(each).getByRole("button", { name: /Edit name/ }))
+    const unitName = within(each).getByRole("textbox", { name: "Name" })
     expect(unitName).toHaveValue("Each")
     await user.clear(unitName)
-    await user.type(unitName, "Piece")
-    await user.click(screen.getByRole("button", { name: "Rename unit" }))
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Items use this unit, so it cannot be renamed."
+    await user.type(unitName, "Piece{Enter}")
+    await waitFor(() =>
+      expect(writes).toContainEqual({
+        method: "PATCH",
+        path: "/api/catalog/base-units/unit-each",
+        body: { name: "Piece" },
+      })
     )
-    expect(writes).toContainEqual({
-      method: "PATCH",
-      path: "/api/catalog/base-units/unit-each",
-      body: { name: "Piece", symbol: "ea" },
-    })
-    await user.click(screen.getByRole("button", { name: "Cancel edit" }))
+
+    await user.click(within(each).getByRole("button", { name: "Deactivate" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Items use this unit, so it cannot be turned off."
+    )
     expect(screen.getByRole("button", { name: "Add unit" })).toBeDisabled()
   })
 

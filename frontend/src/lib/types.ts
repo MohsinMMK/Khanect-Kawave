@@ -620,6 +620,10 @@ export type SalesWorkItem = {
   party_name: string | null
   memo: string
   warranty_policy_id: string | null
+  /** Quote offer saved on the draft; null when not set (follow settings). */
+  valid_until?: string | null
+  terms?: string | null
+  customer_reference?: string | null
   total: string
   keep_preview?: SalesWorkCommercialPreview | null
   refresh_preview?: SalesWorkCommercialPreview | null

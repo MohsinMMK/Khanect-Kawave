@@ -2,7 +2,7 @@ import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import { useMemo, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { RulerIcon } from "@hugeicons/core-free-icons"
+import { RulerIcon, TextIcon, TextSquareIcon } from "@hugeicons/core-free-icons"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { toast } from "sonner"
 
@@ -10,6 +10,7 @@ import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
+import { InlineField } from "@/components/inline-field"
 import { StatusBadge } from "@/components/staff-status"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -58,8 +59,6 @@ export function CatalogBaseUnitsSheet({
 }) {
   const [name, setName] = useState("")
   const [symbol, setSymbol] = useState("")
-  // A unit chosen for Rename fills the same name and symbol fields.
-  const [editingUnit, setEditingUnit] = useState<CatalogBaseUnit | null>(null)
   const [variantId, setVariantId] = useState("")
   const [baseUnitId, setBaseUnitId] = useState("")
   const [precision, setPrecision] = useState<"whole" | "measured">("whole")
@@ -90,28 +89,26 @@ export function CatalogBaseUnitsSheet({
     (profile) => profile.variant_id === variantId
   )
 
-  function editUnit(unit: CatalogBaseUnit | null) {
-    setEditingUnit(unit)
-    setName(unit?.name ?? "")
-    setSymbol(unit?.symbol ?? "")
-    setError(null)
-  }
   const createUnit = useMutation({
-    mutationFn: () => {
-      const body = { name: name.trim(), symbol: symbol.trim() }
-      // The API refuses to rename a unit that items use (409) and says why.
-      return editingUnit
-        ? updateCatalogBaseUnit(editingUnit.id, body)
-        : createCatalogBaseUnit(body)
-    },
+    mutationFn: () =>
+      createCatalogBaseUnit({ name: name.trim(), symbol: symbol.trim() }),
     onSuccess: async (unit) => {
       toast.success(`${unit.name} (${unit.symbol}) saved.`)
-      editUnit(null)
+      setName("")
+      setSymbol("")
       setError(null)
       await onChanged()
     },
     onError: (cause) => setError(errorMessage(cause)),
   })
+  /** Renames in place; items keep the unit and recorded lines keep their symbol. */
+  async function renameUnit(
+    unit: CatalogBaseUnit,
+    body: { name?: string; symbol?: string }
+  ) {
+    await updateCatalogBaseUnit(unit.id, body)
+    await onChanged()
+  }
   const updateUnit = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
       updateCatalogBaseUnit(id, { is_active: isActive }),
@@ -199,12 +196,7 @@ export function CatalogBaseUnitsSheet({
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
       dirty={Boolean(
-        (editingUnit
-          ? name !== editingUnit.name || symbol !== editingUnit.symbol
-          : name || symbol) ||
-        profileChanged ||
-        packName ||
-        packSymbol
+        name || symbol || profileChanged || packName || packSymbol
       )}
       pending={pending}
       footer={null}
@@ -220,7 +212,7 @@ export function CatalogBaseUnitsSheet({
         >
           <div>
             <SectionTitle level={3} size="sm" id="unit-create-heading">
-              {editingUnit ? `Rename ${editingUnit.name}` : "Add reusable unit"}
+              Add reusable unit
             </SectionTitle>
             <p className="mt-1 text-sm text-muted-foreground">
               Examples: Each (ea), Kilogram (kg), Metre (m). Names and symbols
@@ -255,18 +247,8 @@ export function CatalogBaseUnitsSheet({
                 disabled={!name.trim() || !symbol.trim() || pending}
                 onClick={() => createUnit.mutate()}
               >
-                {editingUnit ? "Rename unit" : "Add unit"}
+                Add unit
               </Button>
-              {editingUnit ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() => editUnit(null)}
-                >
-                  Cancel edit
-                </Button>
-              ) : null}
             </div>
           </FieldGroup>
         </section>
@@ -280,7 +262,8 @@ export function CatalogBaseUnitsSheet({
               Unit directory
             </SectionTitle>
             <p className="mt-1 text-sm text-muted-foreground">
-              Units that items use cannot be renamed or turned off.
+              Click a name or symbol to rename it. Units that items use can be
+              renamed but not turned off.
             </p>
           </div>
           {units.length === 0 ? (
@@ -295,27 +278,44 @@ export function CatalogBaseUnitsSheet({
               {units.map((unit) => (
                 <div
                   key={unit.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                  role="group"
+                  aria-label={unit.name}
+                  className="flex flex-col gap-1 px-4 py-3"
                 >
-                  <div className="min-w-0">
-                    <p className="font-medium">
-                      <bdi>{unit.name}</bdi> · <bdi>{unit.symbol}</bdi>
-                    </p>
+                  <dl className="@container text-sm">
+                    <InlineField
+                      icon={TextIcon}
+                      label="Name"
+                      value={unit.name}
+                      addLabel="Add name"
+                      editor={{ kind: "text", maxLength: 80 }}
+                      canEdit={!pending}
+                      validate={(value) =>
+                        value.trim() ? undefined : "Enter the unit name."
+                      }
+                      onSave={(value) =>
+                        renameUnit(unit, { name: value.trim() })
+                      }
+                    />
+                    <InlineField
+                      icon={TextSquareIcon}
+                      label="Symbol"
+                      value={unit.symbol}
+                      addLabel="Add symbol"
+                      editor={{ kind: "text", maxLength: 20, code: true }}
+                      canEdit={!pending}
+                      validate={(value) =>
+                        value.trim() ? undefined : "Enter the unit symbol."
+                      }
+                      onSave={(value) =>
+                        renameUnit(unit, { symbol: value.trim() })
+                      }
+                    />
+                  </dl>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <StatusBadge
                       value={unit.is_active ? "active" : "inactive"}
                     />
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Rename ${unit.name}`}
-                      disabled={pending}
-                      onClick={() => editUnit(unit)}
-                    >
-                      Rename
-                    </Button>
                     <Button
                       type="button"
                       size="sm"

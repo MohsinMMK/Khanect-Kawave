@@ -131,6 +131,7 @@ export function useAddItem({
   request,
   onOpenModelFamily,
   onSaved,
+  onServiceSaved,
   onDone,
 }: {
   /** The sheet is open on the add form. */
@@ -140,6 +141,8 @@ export function useAddItem({
   onOpenModelFamily?: () => void
   /** A saved item: the catalog sheet shows its profile next. */
   onSaved?: (saved: SavedItem) => void
+  /** A saved service: the catalog opens its record sheet next. */
+  onServiceSaved?: (serviceId: string) => void
   /** Closes the sheet after a purchase item or a service is saved. */
   onDone: () => void
 }) {
@@ -778,6 +781,7 @@ export function useAddItem({
           "Service saved, but its price wasn’t saved. Set it in Manage pricing."
         )
       onDone()
+      onServiceSaved?.(service.id)
     } catch (err) {
       setError(errorMessage(err, "The service wasn’t saved. Try again."))
     } finally {

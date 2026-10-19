@@ -55,11 +55,15 @@ export type QuoteEditorDraft = {
   kind: SalesWorkKind
   party_id: string | null
   memo: string
-  /**
-   * The saved warranty, kept so autosave never clears one set before (an
-   * earlier held sale); the editor has no warranty picker.
-   */
+  /** Warranty printed on the quote and carried into its invoice. */
   warranty_policy_id: string | null
+  /**
+   * The quote offer saved on the draft. Null means not set: the editor shows
+   * the Invoices & quotes settings and sending falls back to them.
+   */
+  valid_until: string | null
+  terms: string | null
+  customer_reference: string | null
   lines: EditorLine[]
 }
 
@@ -69,6 +73,9 @@ export type QuoteDraftPayload = {
   party_id: string | null
   memo: string
   warranty_policy_id: string | null
+  valid_until: string | null
+  terms: string | null
+  customer_reference: string | null
   lines: SalesWorkLineWrite[]
 }
 
@@ -93,6 +100,9 @@ export function emptyEditorDraft(
     party_id: partyId,
     memo: "",
     warranty_policy_id: null,
+    valid_until: null,
+    terms: null,
+    customer_reference: null,
     lines: [],
   }
 }
@@ -103,6 +113,9 @@ export function editorDraftFromWork(work: SalesWorkItem): QuoteEditorDraft {
     party_id: work.party_id,
     memo: work.memo,
     warranty_policy_id: work.warranty_policy_id,
+    valid_until: work.valid_until ?? null,
+    terms: work.terms ?? null,
+    customer_reference: work.customer_reference ?? null,
     lines: work.lines.map((line) => ({
       local_id: line.id,
       id: line.id,
@@ -141,6 +154,9 @@ export function quoteDraftPayload(draft: QuoteEditorDraft): QuoteDraftPayload {
     party_id: draft.party_id,
     memo: draft.memo,
     warranty_policy_id: draft.warranty_policy_id,
+    valid_until: draft.valid_until,
+    terms: draft.terms,
+    customer_reference: draft.customer_reference,
     lines: draft.lines.map((line) => ({
       ...(line.id ? { id: line.id } : {}),
       kind: line.kind,

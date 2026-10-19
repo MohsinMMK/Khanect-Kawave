@@ -36,12 +36,15 @@ import { useBusinessAction } from "@/lib/use-business-action"
 export function CatalogServiceSheet({
   serviceId,
   services,
+  loading = false,
   canWrite,
   onClose,
   onManagePricing,
 }: {
   serviceId: string | undefined
   services: readonly Service[]
+  /** Services are still loading, so a linked service may yet appear. */
+  loading?: boolean
   canWrite: boolean
   onClose: () => void
   onManagePricing: () => void
@@ -170,6 +173,10 @@ export function CatalogServiceSheet({
             </RecordRow>
           </RecordSection>
         </RecordSections>
+      ) : viewId && loading ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading service…
+        </p>
       ) : viewId ? (
         <p role="alert" className="text-sm text-foreground/70">
           This service could not be found. It may have been removed.

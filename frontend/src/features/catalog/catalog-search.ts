@@ -7,6 +7,7 @@ export type CatalogRecords = {
   brand?: string
   product?: string
   item?: string
+  service?: string
 }
 
 /**
@@ -51,6 +52,7 @@ export function validateCatalogSearch(
     brand: optionalSearchText(search.brand),
     product: optionalSearchText(search.product),
     item: optionalSearchText(search.item),
+    service: optionalSearchText(search.service),
     view,
     q: optionalSearchText(search.q),
     brands: filtersProducts ? optionalList(search.brands) : undefined,

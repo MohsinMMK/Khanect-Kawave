@@ -311,7 +311,6 @@ export function CatalogWorkspace({
   const [addedCategoryId, setAddedCategoryId] = useState<string | undefined>()
   const [renamingCategory, setRenamingCategory] =
     useState<CatalogCategory | null>(null)
-  const [openServiceId, setOpenServiceId] = useState<string | undefined>()
   const [labelProductId, setLabelProductId] = useState<string | null>(null)
   const [labelVariantId, setLabelVariantId] = useState<string | null>(null)
   // Remounts the label dialog so each opening starts from its own item.
@@ -330,7 +329,8 @@ export function CatalogWorkspace({
   const services = useQuery({
     queryKey: keys.services,
     queryFn: fetchServices,
-    enabled: activeTab === "services" || pricingSheetOpen,
+    enabled:
+      activeTab === "services" || pricingSheetOpen || Boolean(records.service),
   })
   const baseUnits = useQuery({
     queryKey: keys.catalogBaseUnits,
@@ -547,7 +547,9 @@ export function CatalogWorkspace({
   const brandCols = brandColumns((row) => openBrand(row.id))
   const categoryCols = categoryColumns((row) => showCategoryProducts(row.id))
   const itemCols = itemColumns((row) => openItem(row.id))
-  const serviceCols = serviceColumns((row) => setOpenServiceId(row.id))
+  const serviceCols = serviceColumns((row) =>
+    changeRecords({ service: row.id })
+  )
 
   function showCategoryProducts(categoryId: string) {
     changeFilters({ view: undefined, category: categoryId })
@@ -786,6 +788,7 @@ export function CatalogWorkspace({
         setAddedItemId(saved.variant.id)
         changeRecords({ item: saved.variant.id })
       }}
+      onServiceAdded={(serviceId) => changeRecords({ service: serviceId })}
       onOpenModelFamily={() => {
         setAddingItem(false)
         setModelFamilyOpen(true)
@@ -1156,8 +1159,8 @@ export function CatalogWorkspace({
                   pinFirstColumn
                   caption="Services"
                   rows={serviceRows}
-                  selectedRowId={openServiceId}
-                  onRowClick={(row) => setOpenServiceId(row.id)}
+                  selectedRowId={records.service}
+                  onRowClick={(row) => changeRecords({ service: row.id })}
                   columns={pick(serviceLayout.shownIds, serviceCols)}
                   sort={serviceLayout.sort}
                   columnMenu={serviceLayout.columnMenu}
@@ -1169,12 +1172,13 @@ export function CatalogWorkspace({
         </TabsContent>
       </Tabs>
       <CatalogServiceSheet
-        serviceId={openServiceId}
+        serviceId={records.service}
         services={services.data ?? []}
+        loading={services.isPending}
         canWrite={canWrite}
-        onClose={() => setOpenServiceId(undefined)}
+        onClose={() => changeRecords({ service: undefined })}
         onManagePricing={() => {
-          setOpenServiceId(undefined)
+          changeRecords({ service: undefined })
           openPricing(null)
         }}
       />

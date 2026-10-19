@@ -1468,7 +1468,7 @@ mod tests {
                 expected_version: draft.version,
                 revalidation_token: draft.revalidation_token,
                 price_action: "keep".into(),
-                expires_at: Utc::now() + chrono::Duration::hours(1),
+                expires_at: Some(Utc::now() + chrono::Duration::hours(1)),
                 terms: Some("New terms".into()),
                 customer_reference: Some("PO-101".into()),
             },

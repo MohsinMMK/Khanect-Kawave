@@ -17,7 +17,7 @@ import type { StockItemCatalog } from "./quote-lines"
 
 const NO_CATALOG: StockItemCatalog = {
   variantById: new Map(),
-  baseUnits: { isSuccess: true, data: [] },
+  loaded: true,
 }
 
 function savedLine(overrides: Partial<SalesWorkLine> = {}): SalesWorkLine {
@@ -98,12 +98,34 @@ describe("editorDraftFromWork", () => {
       lines: [{ id: "line-1", quantity: "1.0000", unit_price: "10.00" }],
     })
   })
+  it("loads and saves the quote offer kept on the draft", () => {
+    const draft = editorDraftFromWork({
+      ...workWith([savedLine()]),
+      valid_until: "2026-11-02",
+      terms: "",
+      customer_reference: "PO-7",
+    })
+    expect(quoteDraftPayload(draft)).toMatchObject({
+      valid_until: "2026-11-02",
+      terms: "",
+      customer_reference: "PO-7",
+    })
+    // An older record without the fields follows the settings.
+    expect(quoteDraftPayload(editorDraftFromWork(workWith([])))).toMatchObject({
+      valid_until: null,
+      terms: null,
+      customer_reference: null,
+    })
+  })
   it("normalizes old new-held links while preserving new sales orders", () => {
     expect(emptyEditorDraft("held_cart", "customer")).toEqual({
       kind: "quotation",
       party_id: "customer",
       memo: "",
       warranty_policy_id: null,
+      valid_until: null,
+      terms: null,
+      customer_reference: null,
       lines: [],
     })
     expect(emptyEditorDraft("sales_order", null).kind).toBe("sales_order")

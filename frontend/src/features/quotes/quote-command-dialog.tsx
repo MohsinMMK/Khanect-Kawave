@@ -32,7 +32,7 @@ import { qatarWallToUtc, utcToQatarWall } from "@/lib/qatar"
 import type { QuoteRevision } from "@/lib/quote-approval"
 import { businessQueryKey } from "@/lib/session-runtime"
 import type { SalesWorkItem } from "@/lib/types"
-import { offerExpiry, writeOfferEdits, type QuoteOffer } from "./quote-offer"
+import { offerExpiry, type QuoteOffer } from "./quote-offer"
 import { quoteRevisionKey } from "./use-quote-revision"
 import type {
   QuoteCommandAction,
@@ -148,7 +148,6 @@ function QuoteCommandForm({
     else if ("accepted_at" in result) toast.success("Quote accepted.")
     else if ("snapshot" in result) {
       client.setQueryData(quoteRevisionKey(work.id), result)
-      writeOfferEdits(work.id, null)
       toast.success("Quote sent.")
     } else toast.success("Quote reopened for editing.")
     onActionChange(null)

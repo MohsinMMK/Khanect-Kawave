@@ -434,6 +434,10 @@ export function createSalesWork(body: {
   party_id: string | null
   memo?: string
   warranty_policy_id?: string | null
+  /** Quote offer kept on the draft: last Qatar day as YYYY-MM-DD. */
+  valid_until?: string | null
+  terms?: string | null
+  customer_reference?: string | null
   lines: SalesWorkLineWrite[]
 }) {
   return apiRequest<SalesWorkItem>("POST", "/api/sales-work", { body })
@@ -447,6 +451,10 @@ export function updateSalesWork(
     party_id: string | null
     memo?: string
     warranty_policy_id?: string | null
+    /** Missing keeps the saved offer field; null clears it. */
+    valid_until?: string | null
+    terms?: string | null
+    customer_reference?: string | null
     lines: SalesWorkLineWrite[]
   }
 ) {
@@ -1014,6 +1022,7 @@ export function updateParty(
     customer_payment_terms_days?: number | null
     customer_credit_limit?: string | null
     supplier_payment_terms_days?: number | null
+    expected_updated_at?: string
   }
 ) {
   return apiRequest<Party>("PATCH", `/api/parties/${id}`, { body })

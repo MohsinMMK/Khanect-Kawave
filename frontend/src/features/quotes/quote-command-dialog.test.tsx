@@ -1,28 +1,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+import { describe, expect, it, vi } from "vite-plus/test"
 
 import { keys } from "@/lib/query-keys"
 import type { SalesWorkItem } from "@/lib/types"
 import { QuoteCommandDialog } from "./quote-command-dialog"
 import { defaultQuoteValidUntil } from "./quote-issue-defaults"
-import {
-  defaultQuoteOffer,
-  readOfferEdits,
-  writeOfferEdits,
-  type QuoteOffer,
-} from "./quote-offer"
+import { defaultQuoteOffer, type QuoteOffer } from "./quote-offer"
 import { plannedSale } from "./quotes-test-support"
 import type { QuoteRevisionCommandState } from "./use-quote-revision-command"
-
-afterEach(() => sessionStorage.clear())
 
 describe("quote offer defaults", () => {
   // 8 Oct 2026 22:30 in Qatar (19:30 UTC).
   const now = Date.parse("2026-10-08T19:30:00Z")
 
-  it("ends on the configured Qatar day, falls back to seven days and keeps draft edits", () => {
+  it("ends on the configured Qatar day, falls back to seven days", () => {
     expect(defaultQuoteValidUntil(10, now)).toBe("2026-10-18T23:59")
     expect(defaultQuoteValidUntil(1, now)).toBe("2026-10-09T23:59")
     expect(defaultQuoteValidUntil(null, now)).toBe("2026-10-15T22:30")
@@ -38,12 +31,6 @@ describe("quote offer defaults", () => {
       reference: "",
     })
     expect(defaultQuoteOffer(null, now).terms).toBe("")
-
-    writeOfferEdits("work-1", { reference: "PO-7" })
-    expect(readOfferEdits("work-1")).toEqual({ reference: "PO-7" })
-    expect(readOfferEdits("work-2")).toEqual({})
-    writeOfferEdits("work-1", null)
-    expect(readOfferEdits("work-1")).toEqual({})
   })
 })
 

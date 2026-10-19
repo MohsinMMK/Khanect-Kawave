@@ -1,7 +1,6 @@
 import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
-  fetchCatalogBaseUnits,
   fetchParties,
   fetchVariantUnitProfiles,
   fetchVariants,
@@ -10,7 +9,7 @@ import { keys } from "@/lib/query-keys"
 import type { StockItemCatalog } from "./quote-lines"
 
 /**
- * Customer, catalog-item, base-unit and pack choices the quote editor needs
+ * Customer, catalog-item and pack choices the quote editor needs
  * to check and price draft lines. Items are found through the shared item
  * search, so services and available devices are not listed here.
  */
@@ -24,10 +23,6 @@ export function useQuoteCatalog() {
     queryKey: keys.catalogUnitProfiles,
     queryFn: fetchVariantUnitProfiles,
   })
-  const baseUnits = useQuery({
-    queryKey: keys.catalogBaseUnits,
-    queryFn: fetchCatalogBaseUnits,
-  })
 
   const variantById = useMemo(
     () =>
@@ -40,22 +35,17 @@ export function useQuoteCatalog() {
   )
   const stockCatalog: StockItemCatalog = {
     variantById,
-    baseUnits: { isSuccess: baseUnits.isSuccess, data: baseUnits.data },
+    loaded: variants.isSuccess,
   }
 
   function refreshCatalogChoices() {
-    void Promise.all([
-      variants.refetch(),
-      baseUnits.refetch(),
-      unitProfiles.refetch(),
-    ])
+    void Promise.all([variants.refetch(), unitProfiles.refetch()])
   }
 
   return {
     parties,
     variants,
     unitProfiles,
-    baseUnits,
     variantById,
     stockCatalog,
     refreshCatalogChoices,
