@@ -500,15 +500,13 @@ describe("sale cart", () => {
     ).toBeInTheDocument()
     await user.clear(screen.getByLabelText("Amount paid"))
     await user.type(screen.getByLabelText("Amount paid"), "25")
-    expect(
-      screen.getByRole("button", { name: "Continue to review" })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
     await user.click(
       screen.getByRole("button", { name: "Confirm Case at QAR 25.00" })
     )
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Continue to review" })
+        screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
   })
@@ -613,10 +611,9 @@ describe("sale cart", () => {
     await user.type(screen.getByLabelText("Terminal reference"), "TERMINAL-1")
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Continue to review" })
+        screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await user.click(
       await screen.findByRole("button", { name: "Complete sale" })
     )

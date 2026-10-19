@@ -149,10 +149,9 @@ describe("sale outcome recovery", () => {
     await user.type(screen.getByLabelText("Amount paid"), "50")
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Continue to review" })
+        screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
   }
 
   // One failure-shaped and one success-shaped unknown outcome; the full
@@ -297,11 +296,11 @@ describe("sale outcome recovery", () => {
     expect(
       screen.queryByText("We couldn’t confirm the sale was saved")
     ).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
-    await user.click(screen.getByRole("button", { name: "Back" }))
+    // The rejection leaves the review editable: payment, then the cart.
     expect(
       screen.getByRole("button", { name: /^Remove Bank transfer payment/ })
     ).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
     await user.click(screen.getByRole("button", { name: "Back" }))
     const edit = screen.getByRole("button", { name: "Edit Case" })
     expect(edit).toBeEnabled()
@@ -333,16 +332,13 @@ describe("sale outcome recovery", () => {
     expect(
       screen.queryByText("We couldn’t confirm the sale was saved")
     ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Back" }))
     expect(
       screen.getByRole("button", { name: /^Remove Bank transfer payment/ })
     ).toBeEnabled()
     await removePaymentIfApplied(user, "Bank transfer")
     await user.clear(screen.getByLabelText("Amount paid"))
     await user.type(screen.getByLabelText("Amount paid"), "49")
-    expect(
-      screen.getByRole("button", { name: "Continue to review" })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
     expect(validation.commands).toHaveLength(1)
   })
 

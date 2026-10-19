@@ -8,6 +8,7 @@ import {
   continueToPayment,
   deferred,
   json,
+  openMoreDetails,
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
 } from "./sell-workspace.test-support"
@@ -130,7 +131,7 @@ describe("cashier sale review", () => {
     )
     await continueToPayment(user)
     await waitFor(() => {
-      const review = screen.getByRole("button", { name: "Continue to review" })
+      const review = screen.getByRole("button", { name: "Complete sale" })
       if (reviewEnabled) expect(review).toBeEnabled()
       else expect(review).toBeDisabled()
     })
@@ -186,7 +187,6 @@ describe("cashier sale review", () => {
         "Till opened 15 Sept 2026, 12:30"
       )
     )
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await screen.findByRole("heading", { name: "Sale complete" })
     expect(posts[0]?.settlements).toEqual([
@@ -206,7 +206,7 @@ describe("cashier sale review", () => {
     await addServiceAndPay(user, false)
     const selector = screen.getByRole("combobox", { name: "Till" })
     expect(selector).toHaveTextContent("Open till")
-    const review = screen.getByRole("button", { name: "Continue to review" })
+    const review = screen.getByRole("button", { name: "Complete sale" })
     await waitFor(() =>
       expect(review).toHaveAccessibleDescription(
         "Choose a till above to continue."
@@ -252,7 +252,6 @@ describe("cashier sale review", () => {
     await user.click(screen.getByRole("combobox", { name: "Till" }))
     await user.click(await screen.findByRole("option", { name: /QAR 400.00/ }))
     await waitFor(() => expect(review).toBeEnabled())
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
     expect(
       screen.getByText("Payment 1 · Cash").nextElementSibling
     ).toHaveTextContent("QAR 400.00")
@@ -274,7 +273,6 @@ describe("cashier sale review", () => {
         "No open till. You can still take cash; it just isn't linked to a till."
       )
     ).toHaveLength(1)
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await screen.findByRole("heading", { name: "Sale complete" })
     expect(posts[0]?.settlements).toEqual([
@@ -365,6 +363,7 @@ describe("cashier sale review", () => {
     renderSellWorkspace("owner")
     const user = userEvent.setup()
     await addServiceAndPay(user)
+    await openMoreDetails(user)
     const discount = screen.getByLabelText("Manual discount")
     expect(discount).toHaveAttribute("inputmode", "decimal")
     for (const value of ["0.00abc", "10,5", "1.234", "-1", "151"]) {
@@ -374,10 +373,12 @@ describe("cashier sale review", () => {
         /Enter a discount/
       )
       expect(
-        screen.getByText("Fix the manual discount to continue to review.")
+        screen.getByText(
+          "Fix the manual discount under More details to complete the sale."
+        )
       ).toBeInTheDocument()
       expect(
-        screen.getByRole("button", { name: "Continue to review" })
+        screen.getByRole("button", { name: "Complete sale" })
       ).toBeDisabled()
       expect(screen.queryByText("Checking total…")).toBeNull()
       expect(screen.queryByText("Complete the previous step")).toBeNull()
@@ -385,11 +386,11 @@ describe("cashier sale review", () => {
     fireEvent.change(discount, { target: { value: "0" } })
     expect(discount).toHaveAttribute("aria-invalid", "false")
     expect(
-      screen.queryByText("Fix the manual discount to continue to review.")
+      screen.queryByText(
+        "Fix the manual discount under More details to complete the sale."
+      )
     ).toBeNull()
-    expect(
-      screen.getByRole("button", { name: "Continue to review" })
-    ).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Complete sale" })).toBeEnabled()
   })
 
   it("marks the Manual discount row label invalid while the typed discount is invalid", async () => {
@@ -397,6 +398,7 @@ describe("cashier sale review", () => {
     renderSellWorkspace("owner")
     const user = userEvent.setup()
     await addServiceAndPay(user)
+    await openMoreDetails(user)
     const label = document.querySelector('label[for="discount"]')
     expect(label).not.toHaveClass("text-destructive")
     const discount = screen.getByLabelText("Manual discount")
@@ -434,7 +436,6 @@ describe("cashier sale review", () => {
     await user.click(screen.getByRole("button", { name: "Add payment" }))
     await choosePaymentMethod(user, "Card terminal")
     await user.type(screen.getByLabelText("Terminal reference"), "TERM-123")
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
     const review = screen.getByRole("region", {
       name: "Check before saving",
     })

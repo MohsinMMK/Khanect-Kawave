@@ -38,7 +38,7 @@ describe("sequential sale", () => {
     vi.mocked(previewPromotions).mockReset()
   }
 
-  it("routes a non-empty Tab-terminated keyboard-wedge barcode, then releases focus", async () => {
+  it("fills the accessory from the inline scan field: Enter shows a miss, a Tab-terminated wedge picks it, no dialog opens", async () => {
     const fetch = vi.fn(async (input: string) => {
       if (input.endsWith("/api/transaction-date"))
         return json(foundationDateReadiness("2026-09-15"))
@@ -60,6 +60,8 @@ describe("sequential sale", () => {
           },
         ])
       if (input.endsWith("/api/catalog/unit-profiles")) return json([])
+      if (input.endsWith("/api/catalog/barcodes/999"))
+        return json({ error: { code: "not_found", message: "Not found" } }, 404)
       if (input.endsWith("/api/catalog/barcodes/001234"))
         return json({
           id: "case-1",
@@ -95,21 +97,28 @@ describe("sequential sale", () => {
     await screen.findByRole("tab", { name: "Device" })
     expect(screen.queryByRole("button", { name: "Find barcode" })).toBeNull()
     await user.click(screen.getByRole("tab", { name: "Accessory" }))
-    await user.click(
-      screen.getByRole("button", { name: "Scan accessory barcode" })
-    )
-    const scannerInput = screen.getByRole("textbox", { name: "Barcode" })
+    const scannerInput = screen.getByRole("textbox", { name: "Scan to fill" })
+    const camera = screen.getByRole("button", {
+      name: "Scan accessory barcode with camera",
+    })
+    expect(camera).toHaveAttribute("aria-haspopup", "dialog")
+    expect(camera).toHaveClass("max-md:w-11")
+    await user.type(scannerInput, "999{Enter}")
+    expect(await screen.findByText(/^Barcode not found\./)).toBeInTheDocument()
+    expect(scannerInput).toHaveAttribute("aria-invalid", "true")
+    expect(scannerInput).toHaveAccessibleDescription(/^Barcode not found\./)
+    await user.clear(scannerInput)
+    expect(scannerInput).toHaveAttribute("aria-invalid", "false")
     await user.type(scannerInput, "001234{Tab}")
 
     expect(
       await screen.findByRole("combobox", { name: "Accessory" })
     ).toHaveTextContent(/^Clear case.* · CASE-001$/)
-    await waitFor(() =>
-      expect(screen.queryByRole("textbox", { name: "Barcode" })).toBeNull()
-    )
-    expect(
-      screen.getByRole("button", { name: "Scan accessory barcode" })
-    ).toHaveFocus()
+    // The field clears and keeps focus for the next scan; the sale sheet is
+    // the only dialog.
+    await waitFor(() => expect(scannerInput).toHaveValue(""))
+    expect(scannerInput).toHaveFocus()
+    expect(screen.getAllByRole("dialog")).toHaveLength(1)
     expect(fetch).not.toHaveBeenCalledWith(
       "/api/sales",
       expect.objectContaining({ method: "POST" })
@@ -213,18 +222,14 @@ describe("sequential sale", () => {
     await removePaymentIfApplied(user, "Card terminal")
     await user.clear(screen.getByLabelText("Amount paid"))
     await user.type(screen.getByLabelText("Amount paid"), "50")
-    expect(
-      screen.getByRole("button", { name: "Continue to review" })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
     await removePaymentIfApplied(user, "Card terminal")
     await user.clear(screen.getByLabelText("Amount paid"))
     await choosePaymentMethod(user, "Card terminal")
     await user.clear(screen.getByLabelText("Amount paid"))
     await user.type(screen.getByLabelText("Amount paid"), "40")
     await user.type(screen.getByLabelText("Terminal reference"), "TERMINAL-1")
-    expect(
-      screen.getByRole("button", { name: "Continue to review" })
-    ).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Complete sale" })).toBeEnabled()
     await user.keyboard("{Escape}")
     expect(screen.queryByText("Amount due")).not.toBeInTheDocument()
     await openCart(user, 1)
@@ -246,26 +251,20 @@ describe("sequential sale", () => {
     await user.type(screen.getByLabelText("Amount paid"), "45")
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Continue to review" })
+        screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
-    expect(screen.queryByLabelText("Amount paid")).not.toBeInTheDocument()
     expect(posts).toHaveLength(0)
-    await user.click(screen.getByRole("button", { name: "Back" }))
     expect(screen.getByLabelText("Terminal reference")).toHaveValue(
       "TERMINAL-1"
     )
     await removePaymentIfApplied(user, "Card terminal")
     await user.clear(screen.getByLabelText("Amount paid"))
     await user.type(screen.getByLabelText("Amount paid"), "30")
-    expect(
-      screen.getByRole("button", { name: "Continue to review" })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
     await removePaymentIfApplied(user, "Card terminal")
     await user.clear(screen.getByLabelText("Amount paid"))
     await user.type(screen.getByLabelText("Amount paid"), "45")
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Complete sale" })
@@ -277,17 +276,9 @@ describe("sequential sale", () => {
       "Promotion changed. Check the total."
     )
     expect(posts).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
     await user.click(
-      screen.getByRole("button", { name: "Review renewed promotion" })
-    )
-    expect(
-      screen.queryByRole("button", { name: "Complete sale" })
-    ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Complete sale" })
-      ).toBeEnabled()
+      await screen.findByRole("button", { name: "Review renewed promotion" })
     )
     await waitFor(() =>
       expect(
@@ -359,15 +350,15 @@ describe("sequential sale", () => {
     await user.click(screen.getByRole("button", { name: "Add service" }))
     await openCart(user, 1)
     await continueToPayment(user)
-    expect(await screen.findByText("QAR 0.00")).toBeInTheDocument()
     expect(
-      screen.getByText("Discount covers the full sale. No payment is needed.")
+      await screen.findByText(
+        "Discount covers the full sale. No payment is needed."
+      )
     ).toBeInTheDocument()
     expect(screen.queryByLabelText("Amount paid")).not.toBeInTheDocument()
     await openMoreDetails(user)
     await user.click(screen.getByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: "September" }))
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Complete sale" })

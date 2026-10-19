@@ -44,10 +44,8 @@ import {
   Note01Icon,
   NoteEditIcon,
   PauseIcon,
-  Search01Icon,
   Shield01Icon,
   ShoppingCart01Icon,
-  Wallet01Icon,
 } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -68,18 +66,9 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from "@/components/ui/drawer"
 import { FormSheet } from "@/components/form-sheet"
 import { RecordAddFooter } from "@/components/record-add-sheet"
 import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
@@ -146,7 +135,6 @@ import { keys } from "@/lib/query-keys"
 import { STALE } from "@/lib/query-policy"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
-import { useIsMobile } from "@/hooks/use-mobile"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
@@ -194,6 +182,7 @@ import {
   saleCanPost,
   saleReviewItems,
   transactionUnitPriceSource,
+  type SaleDraftLink,
 } from "./sale-lines"
 import { IdentifierCameraScanner } from "./identifier-camera-scanner"
 import { DeviceSalePreview } from "./device-sale-preview"
@@ -242,7 +231,6 @@ export function SellWorkspace({
   onGuardChange?: (guarded: boolean) => void
 }) {
   const { user } = useAuth()
-  const isMobile = useIsMobile()
   // Changing a saved price follows the per-person permission; seeing every
   // held cart and supplier history stays with the books roles.
   // Memoized so React Compiler keeps the edit callbacks below memoized.
@@ -271,7 +259,7 @@ export function SellWorkspace({
     []
   )
   const [checkoutStep, setCheckoutStep] = useState(0)
-  const previousCheckoutStep = useRef(0)
+  const previousSheetView = useRef<number | "posted">(0)
   const [itemTab, setItemTab] = useState("device")
   const [addedItemMessage, setAddedItemMessage] = useState("")
   const periods = useQuery({
@@ -357,9 +345,7 @@ export function SellWorkspace({
   const [lookup, setLookup] = useState("")
   const [identifierScannerOpen, setIdentifierScannerOpen] = useState(false)
   const [barcodeScan, setBarcodeScan] = useState("")
-  const [accessoryBarcodeOpen, setAccessoryBarcodeOpen] = useState(false)
-  const accessoryBarcodeTriggerRef = useRef<HTMLButtonElement>(null)
-  const wasAccessoryBarcodeOpen = useRef(false)
+  const [barcodeCameraOpen, setBarcodeCameraOpen] = useState(false)
   const [barcodeScanError, setBarcodeScanError] = useState<string | null>(null)
   const [barcodeScanPending, setBarcodeScanPending] = useState(false)
   const barcodeScanInFlight = useRef(false)
@@ -704,16 +690,12 @@ export function SellWorkspace({
     applyCustomerRequest(customerRequest.partyId)
   }, [customerRequest])
 
+  // The posted result replaces the review in the same sheet, so it moves
+  // focus to the title like a step change.
+  const sheetView = postedSale ? "posted" : checkoutStep
   useEffect(() => {
-    if (wasAccessoryBarcodeOpen.current && !accessoryBarcodeOpen) {
-      accessoryBarcodeTriggerRef.current?.focus({ preventScroll: true })
-    }
-    wasAccessoryBarcodeOpen.current = accessoryBarcodeOpen
-  }, [accessoryBarcodeOpen])
-
-  useEffect(() => {
-    if (!open || previousCheckoutStep.current === checkoutStep) return
-    previousCheckoutStep.current = checkoutStep
+    if (!open || previousSheetView.current === sheetView) return
+    previousSheetView.current = sheetView
     const frame = window.requestAnimationFrame(() => {
       const sheet = document.querySelector<HTMLElement>(
         '[data-slot="sheet-content"], [data-slot="drawer-popup"]'
@@ -729,7 +711,7 @@ export function SellWorkspace({
       if (body) body.scrollTop = 0
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [open, checkoutStep])
+  }, [open, sheetView])
 
   const { draftGross, draftNet, cartSettled, promotionPreview } = useSaleTotals(
     { lines, partyId, discount }
@@ -829,9 +811,9 @@ export function SellWorkspace({
     void add()
   }
 
-  async function scanBarcode() {
+  async function scanBarcode(code: string = barcodeScan) {
     if (barcodeScanInFlight.current) return
-    const barcode = barcodeScan.trim()
+    const barcode = code.trim()
     if (!barcode) {
       setBarcodeScanError(EMPTY_BARCODE_MESSAGE)
       return
@@ -849,7 +831,6 @@ export function SellWorkspace({
       setItemTab("accessory")
       selectAccessory(result.value.id)
       setBarcodeScan("")
-      setAccessoryBarcodeOpen(false)
     } finally {
       barcodeScanInFlight.current = false
       setBarcodeScanPending(false)
@@ -1083,7 +1064,15 @@ export function SellWorkspace({
     }
   }
 
-  function submitSale() {
+  /**
+   * Posts the sale with the payment, period label and held-sale link fixed
+   * when Complete sale was pressed; state set since then is not read yet.
+   */
+  function submitSale(fixed: {
+    tender: SettlementDraft
+    periodLabel: string | undefined
+    heldCartLink: SaleDraftLink | null
+  }) {
     salePosting.submit(() => {
       if (!canPost) {
         toast.error(
@@ -1092,8 +1081,8 @@ export function SellWorkspace({
         return null
       }
       const withSession: SettlementDraft = {
-        ...settlement,
-        cash_session_id: settlement.cash_session_id || openSession?.id || "",
+        ...fixed.tender,
+        cash_session_id: fixed.tender.cash_session_id || openSession?.id || "",
       }
       const settlements = buildSettlements(withSession, true)
       let preparedDate: TransactionDateInput
@@ -1120,13 +1109,11 @@ export function SellWorkspace({
         creditOverrideReason,
         lines,
         settlements,
-        heldCartLink: held.active
-          ? { id: held.active.id, version: held.active.version }
-          : null,
+        heldCartLink: fixed.heldCartLink,
       })
       const review = saleReviewItems(command, {
         reviewDate: transactionDate.reviewDate,
-        periodLabel: reviewPeriodLabel,
+        periodLabel: fixed.periodLabel,
         customerLabel: customerOptions.find(
           (customer) => customer.value === command.party_id
         )?.label,
@@ -1271,7 +1258,6 @@ export function SellWorkspace({
     onChange: selectAutomaticTill,
     locked:
       !open ||
-      checkoutStep === 2 ||
       checkoutPending ||
       resumedTillNeedsSelection ||
       !cash.isSuccess ||
@@ -1283,13 +1269,14 @@ export function SellWorkspace({
       effectiveDate: transactionDate.state.effectiveDate,
       value: periodId,
       onChange: setPeriodId,
-      locked: checkoutPending || !open || checkoutStep === 2,
+      locked: checkoutPending || !open,
     })
-  // Date, accounting period and memo sit behind "More details" (calm-flow
-  // rule 5). The section opens itself when something there needs attention:
-  // no period can be preselected, the chosen one became unavailable, the date
-  // rules failed or reject the date, an earlier date is set, or a memo is
-  // kept. Once opened it stays open so choosing a period never collapses it.
+  // Warranty, discount, date, accounting period and memo sit behind "More
+  // details" (calm-flow rule 5). The section opens itself when something
+  // there needs attention: no period can be preselected, the chosen one
+  // became unavailable, the date rules failed or reject the date, an earlier
+  // date is set, or a warranty, discount, reason or memo is kept. Once opened
+  // it stays open so choosing a period never collapses it.
   const periodNeedsChoice =
     periods.isSuccess &&
     !periodId &&
@@ -1302,7 +1289,12 @@ export function SellWorkspace({
     Boolean(transactionDate.state.dateError) ||
     Boolean(transactionDate.state.reasonError) ||
     transactionDate.dirty ||
-    memo.trim() !== ""
+    memo.trim() !== "" ||
+    warrantyId !== "" ||
+    discount.trim() !== "0.00" ||
+    Boolean(discountError) ||
+    manualDiscountReason.trim() !== "" ||
+    creditOverrideReason.trim() !== ""
   const [moreDetailsOpen, setMoreDetailsOpen] = useState(false)
   /* oxlint-disable react/set-state-in-effect -- latch More details open once something there needs attention */
   useEffect(() => {
@@ -1343,6 +1335,17 @@ export function SellWorkspace({
       !cashReceived.trim() ||
       moneyAtLeast(cashReceived, nextAmount))
   )
+  // The payment typed but not yet added; Complete sale adds it first.
+  const pendingPayment: Omit<SaleAppliedPayment, "id"> | null =
+    canApplyPayment && nextSettlement
+      ? {
+          method: paymentMethod,
+          amount: parseStaffMoney(nextAmount)!,
+          ...(paymentMethod === "cash" && cashReceived.trim()
+            ? { change: saleCashChange(cashReceived, nextAmount) ?? "0.00" }
+            : {}),
+        }
+      : null
   const paymentForReview =
     draftNet === "0.00"
       ? settlement
@@ -1364,6 +1367,7 @@ export function SellWorkspace({
     !openSessions.some((session) => session.id === settlement.cash_session_id)
   const canPost =
     !discountError &&
+    !reviewedPeriodUnavailable &&
     (!postingSettlement.cash.trim() || !cash.isFetching) &&
     !heldPostingConflict &&
     !held.reloadRequired &&
@@ -1390,17 +1394,17 @@ export function SellWorkspace({
     "0.00"
   )
   const reviewBlockedReason = discountError
-    ? "Fix the manual discount to continue to review."
+    ? "Fix the manual discount under More details to complete the sale."
     : checkoutPending
       ? "Finish the current sale action before continuing."
       : canPost
         ? null
-        : !periodId
-          ? "Choose an open period to continue."
+        : !periodId || reviewedPeriodUnavailable
+          ? "Choose an open period under More details to continue."
           : !transactionDate.canPost
-            ? "Check the date before continuing."
+            ? "Check the date under More details before continuing."
             : postingSettlement.cash.trim() && cash.isFetching
-              ? "Refreshing open tills before review…"
+              ? "Refreshing open tills…"
               : cashTillSelectionMissing
                 ? "Choose a till above to continue."
                 : hasOnAccount && !partyId
@@ -1413,8 +1417,15 @@ export function SellWorkspace({
   const selectedTill = cash.data?.find(
     (session) => session.id === settlement.cash_session_id
   )
+  const reviewPayments: Omit<SaleAppliedPayment, "id">[] = pendingPayment
+    ? [...appliedPayments, pendingPayment]
+    : appliedPayments
+  const reviewChangeDue = reviewPayments.reduce(
+    (total, payment) => addMoney(total, payment.change ?? "0.00"),
+    "0.00"
+  )
   const paymentReviewItems = [
-    ...appliedPayments.map((payment, index) => ({
+    ...reviewPayments.map((payment, index) => ({
       label: `Payment ${index + 1} · ${salePaymentLabels[payment.method]}`,
       value: (
         <>
@@ -1427,20 +1438,16 @@ export function SellWorkspace({
         </>
       ),
     })),
-    ...(moneyPositive(changeDue)
-      ? [{ label: "Change", value: <MoneyText value={changeDue} /> }]
+    ...(moneyPositive(reviewChangeDue)
+      ? [{ label: "Change", value: <MoneyText value={reviewChangeDue} /> }]
       : []),
   ]
 
   function applyNextPayment() {
-    if (!canApplyPayment || !nextSettlement) return
+    if (!pendingPayment || !nextSettlement) return
     const payment: SaleAppliedPayment = {
       id: ++appliedPaymentSequence.current,
-      method: paymentMethod,
-      amount: parseStaffMoney(nextAmount)!,
-      ...(paymentMethod === "cash" && cashReceived.trim()
-        ? { change: saleCashChange(cashReceived, nextAmount) ?? "0.00" }
-        : {}),
+      ...pendingPayment,
     }
     setAppliedPayments((current) => [...current, payment])
     setSettlement(nextSettlement)
@@ -1464,25 +1471,41 @@ export function SellWorkspace({
     setCashReceived("")
   }
 
-  async function continueToReview() {
+  /**
+   * One explicit Complete sale: adds the typed payment, fixes the period,
+   * saves a resumed held sale with that payment, then posts. An unconfirmed
+   * attempt is resent unchanged.
+   */
+  async function completeSale() {
+    if (salePosting.isRetained()) {
+      salePosting.submit(() => null)
+      return
+    }
     if (!canPost || checkoutPending || !paymentForReview) return
+    const tender = paymentForReview
     markPeriodTouched()
-    setReviewPeriodLabel(
+    const periodLabel =
       openPeriodOptions.find((period) => period.value === periodId)?.label ??
-        reviewPeriodLabel
-    )
+      reviewPeriodLabel
+    setReviewPeriodLabel(periodLabel)
+    let heldCartLink: SaleDraftLink | null = held.active
+      ? { id: held.active.id, version: held.active.version }
+      : null
     if (held.active) {
-      const saved = await held.save(currentHeldContent(paymentForReview))
+      const saved = await held.save(currentHeldContent(tender))
       if (!saved) return
+      heldCartLink = { id: saved.id, version: saved.version }
     }
     applyNextPayment()
-    setSettlement(paymentForReview)
+    setSettlement(tender)
     setNextPaymentAmount(null)
     setCashReceived("")
-    setCheckoutStep(2)
+    submitSale({ tender, periodLabel, heldCartLink })
   }
   function focusPaymentField(id: string) {
     setCheckoutStep(1)
+    // The discount sits behind More details.
+    if (id === "discount") setMoreDetailsOpen(true)
     setShortcutFocus(id)
   }
   useEffect(() => {
@@ -1500,12 +1523,12 @@ export function SellWorkspace({
       if (lines.length > 0 && draftGross) setCheckoutStep(1)
     },
     onComplete: () => {
-      if (checkoutStep === 2 && canPost) submitSale()
+      if (checkoutStep === 1 && canPost) void completeSale()
     },
     onCustomer: () => focusPaymentField("sell-customer"),
     onDiscount: () => focusPaymentField("discount"),
     onHold: () => {
-      if (!heldListOpen && checkoutStep < 2 && lines.length) void holdSale()
+      if (!heldListOpen && lines.length) void holdSale()
     },
     onHelp: () => setShortcutsOpen(true),
   })
@@ -1564,70 +1587,7 @@ export function SellWorkspace({
     )
   }
 
-  if (postedSale)
-    return (
-      <FormSheet
-        open={open}
-        onOpenChange={changeOpen}
-        title="Sale complete"
-        description={postedSale.doc_number}
-        headerLayout="record"
-        titleLeading={<SaleSheetIcon icon={CheckmarkCircle02Icon} />}
-        presentation="sale"
-        size="xl"
-        pending={checkoutPending}
-        returnFocusRef={returnFocusRef}
-        showMobileClose={false}
-        footerDensity="band"
-        footer={
-          <RecordAddFooter>
-            <Button
-              variant="outline"
-              disabled={checkoutPending}
-              onClick={() => changeOpen(false)}
-            >
-              Done
-            </Button>
-            <Button disabled={checkoutPending} onClick={onStartAnother}>
-              New sale
-            </Button>
-          </RecordAddFooter>
-        }
-      >
-        <div className="flex flex-col gap-4">
-          {moneyPositive(changeDue) ? (
-            <p role="status" aria-atomic="true" className="flex flex-col gap-1">
-              <span className="text-sm font-medium">Change due </span>
-              <bdi dir="ltr">
-                <AmountFigure>{formatQar(changeDue)}</AmountFigure>
-              </bdi>
-            </p>
-          ) : null}
-          <Alert>
-            <AlertTitle>{postedSale.doc_number} is saved</AlertTitle>
-            <AlertDescription>
-              The sale, stock and payment were saved together. You can view or
-              print the receipt, or start a new sale.
-            </AlertDescription>
-          </Alert>
-          <Button
-            variant="outline"
-            nativeButton={false}
-            role="link"
-            render={
-              <Link
-                to="/documents/$documentId"
-                params={{ documentId: postedSale.id }}
-                onClick={() => changeOpen(false)}
-              />
-            }
-          >
-            View receipt
-          </Button>
-        </div>
-      </FormSheet>
-    )
-  if (loading && !attemptedReview)
+  if (loading && !attemptedReview && !postedSale)
     return statusPanel(<LoadingBlock label="Loading new sale" />)
   const loadError =
     periods.error ||
@@ -1636,7 +1596,7 @@ export function SellWorkspace({
     services.error ||
     cash.error ||
     settings.error
-  if (loadError && !attemptedReview) {
+  if (loadError && !attemptedReview && !postedSale) {
     return statusPanel(
       <ErrorAlert
         error={loadError}
@@ -1665,11 +1625,16 @@ export function SellWorkspace({
   }
 
   const cartReady = Boolean(lines.length > 0 && draftGross)
-  const checkoutTitles = ["New sale", "Payment details", "Review sale"]
-  const checkoutTitle = checkoutTitles[checkoutStep] ?? "New sale"
-  const checkoutIcon =
-    [ShoppingCart01Icon, Wallet01Icon, Invoice01Icon][checkoutStep] ??
-    ShoppingCart01Icon
+  const checkoutTitle = postedSale
+    ? "Sale complete"
+    : checkoutStep === 1
+      ? "Review sale"
+      : "New sale"
+  const checkoutIcon = postedSale
+    ? CheckmarkCircle02Icon
+    : checkoutStep === 1
+      ? Invoice01Icon
+      : ShoppingCart01Icon
 
   function openCart() {
     setCheckoutStep(0)
@@ -1815,24 +1780,27 @@ export function SellWorkspace({
     if (lines.length) setResumeRequest(id)
     else void loadHeldSale(id)
   }
-  const holdAction =
-    lines.length && checkoutStep < 2 ? (
-      <Button
-        type="button"
-        variant="outline"
-        disabled={
-          held.pending ||
-          resumePending ||
-          salePosting.isRetained() ||
-          (!held.uncertain && checkoutPending) ||
-          held.reloadRequired
-        }
-        onClick={() => void holdSale()}
-      >
-        {held.pending ? <Spinner data-icon="inline-start" /> : null}
-        {held.uncertain ? "Try again" : "Hold sale"}
-      </Button>
-    ) : null
+  const holdAction = lines.length ? (
+    <Button
+      type="button"
+      variant="outline"
+      disabled={
+        held.pending ||
+        resumePending ||
+        salePosting.isRetained() ||
+        (!held.uncertain && checkoutPending) ||
+        held.reloadRequired
+      }
+      onClick={() => void holdSale()}
+    >
+      {held.pending ? <Spinner data-icon="inline-start" /> : null}
+      {held.uncertain ? "Try again" : "Hold sale"}
+    </Button>
+  ) : null
+  // While a sale is posting or unconfirmed the button itself says so.
+  const showBlockedReason = Boolean(
+    reviewBlockedReason && !salePosting.isPending && !uncertain
+  )
   const checkoutFooter =
     checkoutStep === 0 ? (
       <div className="flex w-full flex-col gap-2 py-3">
@@ -1889,11 +1857,11 @@ export function SellWorkspace({
           </Button>
         </div>
       </div>
-    ) : checkoutStep === 1 ? (
+    ) : (
       <div
         className={cn(
           "flex w-full flex-wrap items-center justify-between gap-3",
-          reviewBlockedReason && "py-3"
+          showBlockedReason && "py-3"
         )}
       >
         {holdAction}
@@ -1907,41 +1875,14 @@ export function SellWorkspace({
         </Button>
         <Button
           type="button"
-          disabled={!canPost || checkoutPending}
-          aria-describedby={
-            reviewBlockedReason ? "sell-review-blocked" : undefined
-          }
-          onClick={() => void continueToReview()}
-        >
-          Continue to review
-        </Button>
-        {reviewBlockedReason ? (
-          <p
-            id="sell-review-blocked"
-            role="status"
-            className="w-full text-sm text-muted-foreground"
-          >
-            {reviewBlockedReason}
-          </p>
-        ) : null}
-      </div>
-    ) : (
-      <div className="flex w-full items-center justify-between gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={checkoutPending}
-          onClick={() => setCheckoutStep(1)}
-        >
-          Back
-        </Button>
-        <Button
-          type="button"
           disabled={
             salePosting.isPending ||
             (!uncertain && (checkoutPending || !canPost))
           }
-          onClick={submitSale}
+          aria-describedby={
+            showBlockedReason ? "sell-review-blocked" : undefined
+          }
+          onClick={() => void completeSale()}
         >
           {salePosting.isPending ? (
             <>
@@ -1954,13 +1895,58 @@ export function SellWorkspace({
             "Complete sale"
           )}
         </Button>
+        {showBlockedReason ? (
+          <p
+            id="sell-review-blocked"
+            role="status"
+            className="w-full text-sm text-muted-foreground"
+          >
+            {reviewBlockedReason}
+          </p>
+        ) : null}
       </div>
     )
-
-  function changeAccessoryBarcodeOpen(open: boolean) {
-    setAccessoryBarcodeOpen(open)
-    if (open) setBarcodeScanError(null)
-  }
+  // Calm-flow rule 2: the posted result has one primary next action.
+  const completionFooter = postedSale ? (
+    <RecordAddFooter>
+      <Button
+        variant="outline"
+        nativeButton={false}
+        role="link"
+        render={
+          <Link
+            to="/documents/$documentId"
+            params={{ documentId: postedSale.id }}
+            onClick={() => changeOpen(false)}
+          />
+        }
+      >
+        View receipt
+      </Button>
+      <Button disabled={checkoutPending} onClick={onStartAnother}>
+        New sale
+      </Button>
+    </RecordAddFooter>
+  ) : null
+  const completionBody = postedSale ? (
+    <div className="flex flex-col gap-4">
+      {moneyPositive(changeDue) ? (
+        <p role="status" aria-atomic="true" className="flex flex-col gap-1">
+          <span className="text-sm font-medium">Change due </span>
+          <bdi dir="ltr">
+            <AmountFigure>{formatQar(changeDue)}</AmountFigure>
+          </bdi>
+        </p>
+      ) : null}
+      <Alert>
+        <AlertTitle>{postedSale.doc_number} is saved</AlertTitle>
+        <AlertDescription>
+          The sale, stock and payment were saved together. You can view or print
+          the receipt, or start a new sale.
+        </AlertDescription>
+      </Alert>
+    </div>
+  ) : null
 
   function retryAccessoryVariants() {
     void variants.refetch()
@@ -1970,73 +1956,92 @@ export function SellWorkspace({
     void services.refetch()
   }
 
-  const accessoryBarcodeFields = (
-    <>
-      <Field data-invalid={Boolean(barcodeScanError)}>
-        <FieldLabel htmlFor="sell-barcode-scan">Barcode</FieldLabel>
-        <div className="flex gap-2">
-          <Input
-            id="sell-barcode-scan"
-            value={barcodeScan}
-            autoComplete="off"
-            autoFocus
-
-            onChange={(event) => setBarcodeScan(event.target.value)}
-            onKeyDown={(event) => {
-              if (
-                shouldSubmitKeyboardWedge({
-                  key: event.key,
-                  suffix: readKeyboardWedgeConfig().suffix,
-                  value: barcodeScan,
-                  shiftKey: event.shiftKey,
-                  altKey: event.altKey,
-                  ctrlKey: event.ctrlKey,
-                  metaKey: event.metaKey,
-                })
-              ) {
-                event.preventDefault()
-                void scanBarcode()
-              }
-            }}
-            readOnly={barcodeScanPending}
-            aria-busy={barcodeScanPending}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="w-9 max-md:w-11"
-            aria-label={barcodeScanPending ? "Finding barcode" : "Find barcode"}
-            onClick={() => void scanBarcode()}
-            disabled={barcodeScanPending}
-          >
-            {barcodeScanPending ? (
-              <Spinner aria-hidden="true" />
-            ) : (
-              <HugeiconsIcon icon={Search01Icon} size={20} aria-hidden="true" />
-            )}
-          </Button>
-        </div>
-        {barcodeScanError ? (
-          <p className="text-sm text-destructive" role="alert">
-            {barcodeScanError}
-          </p>
-        ) : null}
-      </Field>
-      <p className="text-xs text-muted-foreground">
-        A scanner that types the code for you ends with the key chosen in
-        Settings → Printer and scanner.
-      </p>
-    </>
-  )
-  const accessoryBarcodeCancelButton = (
-    <Button
-      type="button"
-      variant="outline"
-      onClick={() => setAccessoryBarcodeOpen(false)}
-    >
-      Cancel
-    </Button>
+  // Scan to fill: a scanner, the camera or a typed code and Enter finds the
+  // accessory in place, with no dialog over the sale sheet.
+  const accessoryBarcodeField = (
+    <Field data-invalid={Boolean(barcodeScanError)}>
+      <FieldLabel htmlFor="sell-barcode-scan">Scan to fill</FieldLabel>
+      <div className="flex gap-2">
+        <Input
+          id="sell-barcode-scan"
+          value={barcodeScan}
+          autoComplete="off"
+          spellCheck={false}
+          dir="ltr"
+          enterKeyHint="search"
+          placeholder="Accessory barcode"
+          aria-invalid={Boolean(barcodeScanError)}
+          aria-describedby="sell-barcode-scan-note"
+          onChange={(event) => {
+            setBarcodeScan(event.target.value)
+            setBarcodeScanError(null)
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.repeat) return
+            const submit = shouldSubmitKeyboardWedge({
+              key: event.key,
+              suffix: readKeyboardWedgeConfig().suffix,
+              value: barcodeScan,
+              shiftKey: event.shiftKey,
+              altKey: event.altKey,
+              ctrlKey: event.ctrlKey,
+              metaKey: event.metaKey,
+            })
+            if (event.key === "Enter" || submit) event.preventDefault()
+            if (submit || (event.key === "Enter" && barcodeScan.trim()))
+              void scanBarcode()
+          }}
+          disabled={accessoryAddPending}
+          readOnly={barcodeScanPending}
+          aria-busy={barcodeScanPending}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="w-9 shrink-0 max-md:w-11"
+          aria-label={
+            barcodeScanPending
+              ? "Finding accessory"
+              : "Scan accessory barcode with camera"
+          }
+          aria-haspopup="dialog"
+          aria-expanded={barcodeCameraOpen}
+          disabled={barcodeScanPending || accessoryAddPending}
+          onClick={() => setBarcodeCameraOpen(true)}
+        >
+          {barcodeScanPending ? (
+            <Spinner aria-hidden="true" />
+          ) : (
+            <HugeiconsIcon
+              icon={BarcodeScanIcon}
+              size={18}
+              aria-hidden="true"
+            />
+          )}
+        </Button>
+      </div>
+      {barcodeScanError ? (
+        <FieldError id="sell-barcode-scan-note">{barcodeScanError}</FieldError>
+      ) : (
+        <FieldDescription id="sell-barcode-scan-note">
+          Scan or type the barcode and press Enter to pick the accessory. A
+          scanner ends each code with the key chosen in Settings → Printer and
+          scanner.
+        </FieldDescription>
+      )}
+      {barcodeCameraOpen ? (
+        <IdentifierCameraScanner
+          title="Scan accessory barcode"
+          description="Point the camera at the barcode on the box."
+          onOpenChange={setBarcodeCameraOpen}
+          onScan={(code) => {
+            setBarcodeScan(code.trim())
+            void scanBarcode(code)
+          }}
+        />
+      ) : null}
+    </Field>
   )
 
   const resumeConfirmation = (
@@ -2138,1182 +2143,1154 @@ export function SellWorkspace({
         onOpenChange={changeOpen}
         title={checkoutTitle}
         headerLayout="record"
+        description={postedSale?.doc_number}
         titleLeading={<SaleSheetIcon icon={checkoutIcon} />}
         headerActions={
-          <>
-            {/* Waiting held sales stay in sight for the cashier. */}
-            {checkoutStep === 0 ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={
-                  checkoutPending ||
-                  held.pending ||
-                  held.uncertain ||
-                  resumePending
-                }
-                onClick={() => setHeldListOpen(true)}
-              >
-                Held
-                {heldCount !== undefined
-                  ? ` (${heldCount}${heldPages.hasNextPage ? "+" : ""})`
-                  : ""}
-              </Button>
-            ) : null}
-            <SheetMoreMenu label="More sale actions">
-              <DropdownMenuGroup>
-                <DropdownMenuItem onClick={() => setShortcutsOpen(true)}>
-                  Keyboard shortcuts
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-            </SheetMoreMenu>
-          </>
+          postedSale ? undefined : (
+            <>
+              {/* Waiting held sales stay in sight for the cashier. */}
+              {checkoutStep === 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    checkoutPending ||
+                    held.pending ||
+                    held.uncertain ||
+                    resumePending
+                  }
+                  onClick={() => setHeldListOpen(true)}
+                >
+                  Held
+                  {heldCount !== undefined
+                    ? ` (${heldCount}${heldPages.hasNextPage ? "+" : ""})`
+                    : ""}
+                </Button>
+              ) : null}
+              <SheetMoreMenu label="More sale actions">
+                <DropdownMenuGroup>
+                  <DropdownMenuItem onClick={() => setShortcutsOpen(true)}>
+                    Keyboard shortcuts
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </SheetMoreMenu>
+            </>
+          )
         }
-        footer={checkoutFooter}
+        footer={completionFooter ?? checkoutFooter}
         footerDensity="band"
         presentation="sale"
         contentSizing={checkoutStep === 0 ? "content" : "fill"}
         desktopContentSizing="fill"
-        showMobileClose={checkoutStep !== 0}
-        // Payment and review already fill the footer; a header close avoids
-        // a second full-width footer row on phones.
+        showMobileClose={checkoutStep !== 0 || Boolean(postedSale)}
+        // Review and the posted result already fill the footer; a header
+        // close avoids a second full-width footer row on phones.
         mobileClosePlacement="header"
         pending={checkoutPending}
         size={checkoutStep === 0 && lines.length === 0 ? "lg" : "xl"}
         returnFocusRef={returnFocusRef}
       >
-        <div
-          ref={saleRegionRef}
-          className={cn(
-            "grid min-w-0 gap-6",
-            checkoutStep === 0 && lines.length > 0 && "lg:grid-cols-2"
-          )}
-        >
-          {promotionReviewRequired ? (
-            <Alert className="lg:col-span-full">
-              <AlertTitle>Promotion changed. Check the total.</AlertTitle>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={
-                  promotionPreview.isFetching || !promotionPreview.data?.token
-                }
-                onClick={() => setPromotionReviewRequired(false)}
-              >
-                {promotionPreview.isFetching
-                  ? "Refreshing promotion…"
-                  : "Review renewed promotion"}
-              </Button>
-            </Alert>
-          ) : null}
-          {initialReplacementFor ? (
-            <Alert className="lg:col-span-full">
-              <AlertTitle>Separate replacement sale</AlertTitle>
-              <AlertDescription>
-                This is a new replacement sale. Record any return separately;
-                completing this sale does not cancel the original.
-              </AlertDescription>
-            </Alert>
-          ) : null}
-          {held.error || heldPostingConflict || resumeError ? (
-            <Alert variant="warning" layout="stacked" className="col-span-full">
-              <AlertTitle>
-                {heldPostingConflict || heldCartConflict(held.error)
-                  ? "This held sale changed or is no longer open."
-                  : held.uncertain
-                    ? "We couldn't confirm this sale was held"
-                    : "Held sale needs attention"}
-              </AlertTitle>
-              <AlertDescription>
-                {held.uncertain
-                  ? UNCERTAIN_OUTCOME_MESSAGE
-                  : held.reloadRequired
-                    ? "Your changes are still here. Reload the held sale before checking payment."
-                    : resumeError instanceof Error
-                      ? resumeError.message
-                      : held.error instanceof Error
-                        ? held.error.message
-                        : "Reload the held sale before continuing."}
-              </AlertDescription>
-              {held.active && (held.reloadRequired || heldPostingConflict) ? (
+        {completionBody ?? (
+          <div
+            ref={saleRegionRef}
+            className={cn(
+              "grid min-w-0 gap-6",
+              checkoutStep === 0 && lines.length > 0 && "lg:grid-cols-2"
+            )}
+          >
+            {promotionReviewRequired ? (
+              <Alert className="lg:col-span-full">
+                <AlertTitle>Promotion changed. Check the total.</AlertTitle>
                 <Button
+                  type="button"
                   variant="outline"
-                  disabled={checkoutPending}
-                  onClick={() => requestResume(held.active!.id)}
+                  disabled={
+                    promotionPreview.isFetching || !promotionPreview.data?.token
+                  }
+                  onClick={() => setPromotionReviewRequired(false)}
                 >
-                  Reload
+                  {promotionPreview.isFetching
+                    ? "Refreshing promotion…"
+                    : "Review renewed promotion"}
                 </Button>
-              ) : null}
-            </Alert>
-          ) : null}
-          {held.active && checkoutStep === 1 ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              Resumed sale — review payment and till before continuing.
-            </p>
-          ) : null}
-          {checkoutStep === 0 && partyId ? (
-            <div className="flex min-w-0 items-center justify-between gap-3 lg:col-span-full">
-              <p className="min-w-0 truncate text-sm">
-                <span className="text-muted-foreground">Selling to </span>
-                <bdi className="font-medium">
-                  {customerOptions.find(
-                    (customer) => customer.value === partyId
-                  )?.label ?? "the chosen customer"}
-                </bdi>
-              </p>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={checkoutPending || pendingPartyId !== null}
-                onClick={() => void changeCustomer("")}
+              </Alert>
+            ) : null}
+            {initialReplacementFor ? (
+              <Alert className="lg:col-span-full">
+                <AlertTitle>Separate replacement sale</AlertTitle>
+                <AlertDescription>
+                  This is a new replacement sale. Record any return separately;
+                  completing this sale does not cancel the original.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {held.error || heldPostingConflict || resumeError ? (
+              <Alert
+                variant="warning"
+                layout="stacked"
+                className="col-span-full"
               >
-                Remove customer
-              </Button>
-            </div>
-          ) : null}
-          {checkoutStep === 0 ? (
-            <fieldset
-              disabled={held.pending || held.uncertain || resumePending}
-              ref={itemEntryRef}
-              aria-label="Add sale items"
-              className="flex min-w-0 flex-col gap-4"
-            >
-              <RecordPanel
-                aria-labelledby="sell-add-heading"
-                render={<section />}
-                variant="plain"
-                className="w-full min-w-0"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <SectionTitle id="sell-add-heading">
-                      Add an item
-                    </SectionTitle>
-                    {policyHelp}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      aria-label={`Open cart, ${lines.length} ${lines.length === 1 ? "item" : "items"}`}
-                      onClick={openCart}
-                    >
-                      <HugeiconsIcon
-                        icon={ShoppingCart01Icon}
-                        data-icon="inline-start"
-                      />
-                      Cart <Badge variant="secondary">{lines.length}</Badge>
-                    </Button>
-                  </div>
-                </div>
-                <p
-                  role="status"
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  {addedItemMessage}
-                </p>
-                <Tabs
-                  className="mt-3 md:mt-4"
-                  value={itemTab}
-                  onValueChange={(value) => {
-                    setItemTab(value)
-                    setAddedItemMessage("")
-                  }}
-                >
-                  <TabsList
-                    variant="narrow"
-                    aria-label="Item to add"
-                    className="mb-4 w-full [&>button]:flex-1"
+                <AlertTitle>
+                  {heldPostingConflict || heldCartConflict(held.error)
+                    ? "This held sale changed or is no longer open."
+                    : held.uncertain
+                      ? "We couldn't confirm this sale was held"
+                      : "Held sale needs attention"}
+                </AlertTitle>
+                <AlertDescription>
+                  {held.uncertain
+                    ? UNCERTAIN_OUTCOME_MESSAGE
+                    : held.reloadRequired
+                      ? "Your changes are still here. Reload the held sale before checking payment."
+                      : resumeError instanceof Error
+                        ? resumeError.message
+                        : held.error instanceof Error
+                          ? held.error.message
+                          : "Reload the held sale before continuing."}
+                </AlertDescription>
+                {held.active && (held.reloadRequired || heldPostingConflict) ? (
+                  <Button
+                    variant="outline"
+                    disabled={checkoutPending}
+                    onClick={() => requestResume(held.active!.id)}
                   >
-                    <TabsTrigger value="device">Device</TabsTrigger>
-                    <TabsTrigger value="accessory">Accessory</TabsTrigger>
-                    <TabsTrigger value="service">Service</TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="device" variant="form">
-                    <FieldGroup density="form">
-                      <Field>
-                        <FieldLabel htmlFor="imei-lookup">
-                          IMEI or serial
-                        </FieldLabel>
-                        <InputGroup>
-                          <InputGroupInput
-                            id="imei-lookup"
-                            placeholder="Scan or type IMEI or serial number"
-                            value={lookup}
-                            onChange={(event) => {
-                              setLookup(event.target.value)
-                              setLookupError(null)
-                            }}
-                            readOnly={deviceAddPending}
-                            aria-busy={deviceAddPending}
-                            autoComplete="off"
-                            onKeyDown={(event) => {
-                              if (
-                                !event.nativeEvent.isComposing &&
-                                !event.repeat &&
-                                shouldSubmitKeyboardWedge({
-                                  key: event.key,
-                                  suffix: readKeyboardWedgeConfig().suffix,
-                                  value: lookup,
-                                  shiftKey: event.shiftKey,
-                                  altKey: event.altKey,
-                                  ctrlKey: event.ctrlKey,
-                                  metaKey: event.metaKey,
-                                })
-                              ) {
-                                event.preventDefault()
-                                void addDevice()
-                              }
-                            }}
-                          />
-                          <InputGroupAddon align="inline-end">
-                            <InputGroupButton
-                              type="button"
-                              size="icon-sm"
-                              variant="ghost"
-                              aria-label="Scan IMEI or serial with camera"
-                              aria-haspopup="dialog"
-                              aria-expanded={identifierScannerOpen}
-                              disabled={deviceAddPending}
-                              onClick={() => setIdentifierScannerOpen(true)}
-                            >
-                              <HugeiconsIcon
-                                icon={BarcodeScanIcon}
-                                aria-hidden="true"
-                              />
-                            </InputGroupButton>
-                          </InputGroupAddon>
-                        </InputGroup>
-                      </Field>
-                      <DeviceSalePreview
-                        identifier={lookup}
-                        canViewSuppliers={booksRole}
-                      />
-                      <Field>
-                        <FieldLabel htmlFor="device-price">
-                          Unit price (QAR)
-                        </FieldLabel>
-                        <Input
-                          id="device-price"
-                          placeholder="0.00"
-                          value={price}
-                          onChange={(event) => setPrice(event.target.value)}
-                          disabled={deviceAddPending}
-                          inputMode="decimal"
-                          autoComplete="off"
-                        />
-                      </Field>
-                    </FieldGroup>
-                    <Button
-                      size="lg"
-                      type="button"
-                      className="mt-2 w-full"
-                      disabled={deviceAddPending}
-                      onClick={() => void addDevice()}
-                    >
-                      <HugeiconsIcon icon={Add01Icon} aria-hidden="true" /> Add
-                      device
-                    </Button>
-                    <div aria-live="polite">
-                      {lookupError ? (
-                        <p role="alert" className="text-sm text-destructive">
-                          {lookupError}
-                        </p>
-                      ) : null}
+                    Reload
+                  </Button>
+                ) : null}
+              </Alert>
+            ) : null}
+            {held.active && checkoutStep === 1 ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                Resumed sale — review payment and till before continuing.
+              </p>
+            ) : null}
+            {checkoutStep === 0 && partyId ? (
+              <div className="flex min-w-0 items-center justify-between gap-3 lg:col-span-full">
+                <p className="min-w-0 truncate text-sm">
+                  <span className="text-muted-foreground">Selling to </span>
+                  <bdi className="font-medium">
+                    {customerOptions.find(
+                      (customer) => customer.value === partyId
+                    )?.label ?? "the chosen customer"}
+                  </bdi>
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={checkoutPending || pendingPartyId !== null}
+                  onClick={() => void changeCustomer("")}
+                >
+                  Remove customer
+                </Button>
+              </div>
+            ) : null}
+            {checkoutStep === 0 ? (
+              <fieldset
+                disabled={held.pending || held.uncertain || resumePending}
+                ref={itemEntryRef}
+                aria-label="Add sale items"
+                className="flex min-w-0 flex-col gap-4"
+              >
+                <RecordPanel
+                  aria-labelledby="sell-add-heading"
+                  render={<section />}
+                  variant="plain"
+                  className="w-full min-w-0"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <SectionTitle id="sell-add-heading">
+                        Add an item
+                      </SectionTitle>
+                      {policyHelp}
                     </div>
-                  </TabsContent>
-                  <TabsContent value="accessory" variant="form">
-                    <FieldGroup density="form-compact">
-                      <Field>
-                        <div className="flex items-center justify-between gap-2">
-                          <FieldLabel htmlFor="sell-acc">Accessory</FieldLabel>
-                          <Button
-                            ref={accessoryBarcodeTriggerRef}
-                            type="button"
-                            size="icon"
-                            variant="outline"
-                            className="w-9 max-md:w-11"
-                            disabled={accessoryAddPending}
-                            aria-label="Scan accessory barcode"
-                            aria-haspopup="dialog"
-                            aria-expanded={accessoryBarcodeOpen}
-                            onClick={() => changeAccessoryBarcodeOpen(true)}
-                          >
-                            <HugeiconsIcon
-                              icon={BarcodeScanIcon}
-                              size={18}
-                              aria-hidden="true"
-                            />
-                          </Button>
-                        </div>
-                        <AppSelect
-                          id="sell-acc"
-                          value={accessoryId}
-                          onChange={selectAccessory}
-                          placeholder={
-                            variants.isError
-                              ? "Accessories unavailable"
-                              : variants.isPending
-                                ? "Loading accessories…"
-                                : accessoryOptions.length === 0
-                                  ? "No accessories available"
-                                  : "Select accessory"
-                          }
-                          clearLabel={
-                            accessoryId ? "Clear accessory" : undefined
-                          }
-                          options={accessoryOptions}
-                          disabled={
-                            accessoryAddPending ||
-                            variants.isError ||
-                            (variants.isSuccess &&
-                              accessoryOptions.length === 0)
-                          }
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        aria-label={`Open cart, ${lines.length} ${lines.length === 1 ? "item" : "items"}`}
+                        onClick={openCart}
+                      >
+                        <HugeiconsIcon
+                          icon={ShoppingCart01Icon}
+                          data-icon="inline-start"
                         />
-                        {variants.isError ? (
-                          <div className="flex items-center gap-2">
-                            <FieldDescription role="alert">
-                              Could not load accessories.
-                            </FieldDescription>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={retryAccessoryVariants}
-                            >
-                              Retry
-                            </Button>
-                          </div>
-                        ) : null}
-                      </Field>
-                      {isMobile ? (
-                        <Drawer
-                          open={accessoryBarcodeOpen}
-                          onOpenChange={changeAccessoryBarcodeOpen}
-                          showSwipeHandle
-                        >
-                          <DrawerContent size="full">
-                            <DrawerHeader>
-                              <DrawerTitle>Scan accessory barcode</DrawerTitle>
-                              <DrawerDescription>
-                                Scan an accessory barcode or type it here.
-                              </DrawerDescription>
-                            </DrawerHeader>
-                            <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-4">
-                              {accessoryBarcodeFields}
-                            </div>
-                            <DrawerFooter>
-                              {accessoryBarcodeCancelButton}
-                            </DrawerFooter>
-                          </DrawerContent>
-                        </Drawer>
-                      ) : (
-                        <Dialog
-                          open={accessoryBarcodeOpen}
-                          onOpenChange={changeAccessoryBarcodeOpen}
-                        >
-                          <DialogContent showCloseButton={false}>
-                            <DialogHeader>
-                              <DialogTitle>Scan accessory barcode</DialogTitle>
-                              <DialogDescription>
-                                Scan an accessory barcode or type it here.
-                              </DialogDescription>
-                            </DialogHeader>
-                            {accessoryBarcodeFields}
-                            <DialogFooter>
-                              {accessoryBarcodeCancelButton}
-                            </DialogFooter>
-                          </DialogContent>
-                        </Dialog>
-                      )}
-                      {accessoryId && selectedAccessoryPacks.length > 0 ? (
+                        Cart <Badge variant="secondary">{lines.length}</Badge>
+                      </Button>
+                    </div>
+                  </div>
+                  <p
+                    role="status"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    {addedItemMessage}
+                  </p>
+                  <Tabs
+                    className="mt-3 md:mt-4"
+                    value={itemTab}
+                    onValueChange={(value) => {
+                      setItemTab(value)
+                      setAddedItemMessage("")
+                    }}
+                  >
+                    <TabsList
+                      variant="narrow"
+                      aria-label="Item to add"
+                      className="mb-4 w-full [&>button]:flex-1"
+                    >
+                      <TabsTrigger value="device">Device</TabsTrigger>
+                      <TabsTrigger value="accessory">Accessory</TabsTrigger>
+                      <TabsTrigger value="service">Service</TabsTrigger>
+                    </TabsList>
+                    <TabsContent value="device" variant="form">
+                      <FieldGroup density="form">
                         <Field>
-                          <FieldLabel htmlFor="sell-accessory-unit">
-                            Unit
+                          <FieldLabel htmlFor="imei-lookup">
+                            IMEI or serial
                           </FieldLabel>
-                          <AppSelect
-                            id="sell-accessory-unit"
-                            value={accessoryPackId}
-                            onChange={selectAccessoryUnit}
-                            placeholder={
-                              selectedAccessoryProfile?.base_unit_symbol
-                                ? `Single unit (${selectedAccessoryProfile.base_unit_symbol})`
-                                : "Single unit"
-                            }
-                            disabled={accessoryAddPending}
-
-                            options={[
-                              {
-                                value: "",
-                                label:
-                                  selectedAccessoryProfile?.base_unit_symbol
-                                    ? `Single unit (${selectedAccessoryProfile.base_unit_symbol})`
-                                    : "Single unit",
-                              },
-                              ...selectedAccessoryPacks.map((pack) => ({
-                                value: pack.id,
-                                label: `${pack.name} (${pack.symbol}) · ${pack.stock_numerator}/${pack.stock_denominator} ${selectedAccessoryProfile?.base_unit_symbol ?? "stock"}`,
-                              })),
-                            ]}
-                          />
-                          {selectedAccessoryPack ? (
-                            <FieldDescription>
-                              <bdi dir="ltr">
-                                1 {selectedAccessoryPack.symbol} ={" "}
-                                {selectedAccessoryPack.stock_numerator}/
-                                {selectedAccessoryPack.stock_denominator}{" "}
-                                {selectedAccessoryProfile?.base_unit_symbol ??
-                                  "stock"}
-                              </bdi>
-                              . The stock quantity is checked before the item is
-                              added.
-                              {accessoryConversion ? (
-                                <span className="block pt-1">
-                                  {
-                                    accessoryConversion.transaction_quantity
-                                  }{" "}
-                                  {selectedAccessoryPack.symbol} →{" "}
-                                  {accessoryConversion.stock_quantity}{" "}
-                                  {selectedAccessoryProfile?.base_unit_symbol ??
-                                    "stock"}
-                                </span>
-                              ) : null}
-                            </FieldDescription>
-                          ) : null}
+                          <InputGroup>
+                            <InputGroupInput
+                              id="imei-lookup"
+                              placeholder="Scan or type IMEI or serial number"
+                              value={lookup}
+                              onChange={(event) => {
+                                setLookup(event.target.value)
+                                setLookupError(null)
+                              }}
+                              readOnly={deviceAddPending}
+                              aria-busy={deviceAddPending}
+                              autoComplete="off"
+                              onKeyDown={(event) => {
+                                if (
+                                  !event.nativeEvent.isComposing &&
+                                  !event.repeat &&
+                                  shouldSubmitKeyboardWedge({
+                                    key: event.key,
+                                    suffix: readKeyboardWedgeConfig().suffix,
+                                    value: lookup,
+                                    shiftKey: event.shiftKey,
+                                    altKey: event.altKey,
+                                    ctrlKey: event.ctrlKey,
+                                    metaKey: event.metaKey,
+                                  })
+                                ) {
+                                  event.preventDefault()
+                                  void addDevice()
+                                }
+                              }}
+                            />
+                            <InputGroupAddon align="inline-end">
+                              <InputGroupButton
+                                type="button"
+                                size="icon-sm"
+                                variant="ghost"
+                                aria-label="Scan IMEI or serial with camera"
+                                aria-haspopup="dialog"
+                                aria-expanded={identifierScannerOpen}
+                                disabled={deviceAddPending}
+                                onClick={() => setIdentifierScannerOpen(true)}
+                              >
+                                <HugeiconsIcon
+                                  icon={BarcodeScanIcon}
+                                  aria-hidden="true"
+                                />
+                              </InputGroupButton>
+                            </InputGroupAddon>
+                          </InputGroup>
                         </Field>
-                      ) : null}
-                      <div className="grid gap-4 md:grid-cols-2">
+                        <DeviceSalePreview
+                          identifier={lookup}
+                          canViewSuppliers={booksRole}
+                        />
                         <Field>
-                          <FieldLabel htmlFor="acc-qty">
-                            Quantity
-                            {selectedAccessoryPack
-                              ? ` (${selectedAccessoryPack.symbol})`
-                              : selectedAccessoryVariant?.base_unit_symbol
-                                ? ` (${selectedAccessoryVariant.base_unit_symbol})`
-                                : ""}
+                          <FieldLabel htmlFor="device-price">
+                            Unit price (QAR)
                           </FieldLabel>
                           <Input
-                            id="acc-qty"
-                            aria-invalid={Boolean(accessoryQuantityError)}
-                            aria-describedby={
-                              accessoryQuantityError
-                                ? "sell-accessory-quantity-error"
-                                : undefined
-                            }
-                            value={accessoryQty}
-                            onChange={(event) => {
-                              setAccessoryQty(event.target.value)
-                              setAccessoryConversion(null)
-                              setAccessoryQuantityError(null)
-                              setAccessoryPriceError(null)
-                            }}
-                            readOnly={accessoryAddPending}
-                            aria-busy={accessoryAddPending}
-                            onKeyDown={(event) =>
-                              addOnEnter(event, addAccessory)
-                            }
+                            id="device-price"
+                            placeholder="0.00"
+                            value={price}
+                            onChange={(event) => setPrice(event.target.value)}
+                            disabled={deviceAddPending}
                             inputMode="decimal"
                             autoComplete="off"
                           />
                         </Field>
+                      </FieldGroup>
+                      <Button
+                        size="lg"
+                        type="button"
+                        className="mt-2 w-full"
+                        disabled={deviceAddPending}
+                        onClick={() => void addDevice()}
+                      >
+                        <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />{" "}
+                        Add device
+                      </Button>
+                      <div aria-live="polite">
+                        {lookupError ? (
+                          <p role="alert" className="text-sm text-destructive">
+                            {lookupError}
+                          </p>
+                        ) : null}
+                      </div>
+                    </TabsContent>
+                    <TabsContent value="accessory" variant="form">
+                      <FieldGroup density="form-compact">
+                        {accessoryBarcodeField}
                         <Field>
-                          <FieldLabel htmlFor="acc-price">
-                            Unit price (QAR)
-                            {selectedAccessoryPack
-                              ? ` per ${selectedAccessoryPack.symbol}`
-                              : ""}
-                          </FieldLabel>
+                          <FieldLabel htmlFor="sell-acc">Accessory</FieldLabel>
+                          <AppSelect
+                            id="sell-acc"
+                            value={accessoryId}
+                            onChange={selectAccessory}
+                            placeholder={
+                              variants.isError
+                                ? "Accessories unavailable"
+                                : variants.isPending
+                                  ? "Loading accessories…"
+                                  : accessoryOptions.length === 0
+                                    ? "No accessories available"
+                                    : "Select accessory"
+                            }
+                            clearLabel={
+                              accessoryId ? "Clear accessory" : undefined
+                            }
+                            options={accessoryOptions}
+                            disabled={
+                              accessoryAddPending ||
+                              variants.isError ||
+                              (variants.isSuccess &&
+                                accessoryOptions.length === 0)
+                            }
+                          />
+                          {variants.isError ? (
+                            <div className="flex items-center gap-2">
+                              <FieldDescription role="alert">
+                                Could not load accessories.
+                              </FieldDescription>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={retryAccessoryVariants}
+                              >
+                                Retry
+                              </Button>
+                            </div>
+                          ) : null}
+                        </Field>
+                        {accessoryId && selectedAccessoryPacks.length > 0 ? (
+                          <Field>
+                            <FieldLabel htmlFor="sell-accessory-unit">
+                              Unit
+                            </FieldLabel>
+                            <AppSelect
+                              id="sell-accessory-unit"
+                              value={accessoryPackId}
+                              onChange={selectAccessoryUnit}
+                              placeholder={
+                                selectedAccessoryProfile?.base_unit_symbol
+                                  ? `Single unit (${selectedAccessoryProfile.base_unit_symbol})`
+                                  : "Single unit"
+                              }
+                              disabled={accessoryAddPending}
+
+                              options={[
+                                {
+                                  value: "",
+                                  label:
+                                    selectedAccessoryProfile?.base_unit_symbol
+                                      ? `Single unit (${selectedAccessoryProfile.base_unit_symbol})`
+                                      : "Single unit",
+                                },
+                                ...selectedAccessoryPacks.map((pack) => ({
+                                  value: pack.id,
+                                  label: `${pack.name} (${pack.symbol}) · ${pack.stock_numerator}/${pack.stock_denominator} ${selectedAccessoryProfile?.base_unit_symbol ?? "stock"}`,
+                                })),
+                              ]}
+                            />
+                            {selectedAccessoryPack ? (
+                              <FieldDescription>
+                                <bdi dir="ltr">
+                                  1 {selectedAccessoryPack.symbol} ={" "}
+                                  {selectedAccessoryPack.stock_numerator}/
+                                  {selectedAccessoryPack.stock_denominator}{" "}
+                                  {selectedAccessoryProfile?.base_unit_symbol ??
+                                    "stock"}
+                                </bdi>
+                                . The stock quantity is checked before the item
+                                is added.
+                                {accessoryConversion ? (
+                                  <span className="block pt-1">
+                                    {
+                                      accessoryConversion.transaction_quantity
+                                    }{" "}
+                                    {selectedAccessoryPack.symbol} →{" "}
+                                    {accessoryConversion.stock_quantity}{" "}
+                                    {selectedAccessoryProfile?.base_unit_symbol ??
+                                      "stock"}
+                                  </span>
+                                ) : null}
+                              </FieldDescription>
+                            ) : null}
+                          </Field>
+                        ) : null}
+                        <div className="grid gap-4 md:grid-cols-2">
+                          <Field>
+                            <FieldLabel htmlFor="acc-qty">
+                              Quantity
+                              {selectedAccessoryPack
+                                ? ` (${selectedAccessoryPack.symbol})`
+                                : selectedAccessoryVariant?.base_unit_symbol
+                                  ? ` (${selectedAccessoryVariant.base_unit_symbol})`
+                                  : ""}
+                            </FieldLabel>
+                            <Input
+                              id="acc-qty"
+                              aria-invalid={Boolean(accessoryQuantityError)}
+                              aria-describedby={
+                                accessoryQuantityError
+                                  ? "sell-accessory-quantity-error"
+                                  : undefined
+                              }
+                              value={accessoryQty}
+                              onChange={(event) => {
+                                setAccessoryQty(event.target.value)
+                                setAccessoryConversion(null)
+                                setAccessoryQuantityError(null)
+                                setAccessoryPriceError(null)
+                              }}
+                              readOnly={accessoryAddPending}
+                              aria-busy={accessoryAddPending}
+                              onKeyDown={(event) =>
+                                addOnEnter(event, addAccessory)
+                              }
+                              inputMode="decimal"
+                              autoComplete="off"
+                            />
+                          </Field>
+                          <Field>
+                            <FieldLabel htmlFor="acc-price">
+                              Unit price (QAR)
+                              {selectedAccessoryPack
+                                ? ` per ${selectedAccessoryPack.symbol}`
+                                : ""}
+                            </FieldLabel>
+                            <Input
+                              id="acc-price"
+                              aria-invalid={Boolean(accessoryPriceError)}
+                              aria-describedby={
+                                accessoryPriceError
+                                  ? "sell-accessory-price-error"
+                                  : undefined
+                              }
+                              value={accessoryPrice}
+                              onChange={(event) => {
+                                accessoryPriceEdit.current += 1
+                                setAccessoryPrice(event.target.value)
+                                setAccessoryPriceError(null)
+                              }}
+                              disabled={!accessoryId}
+                              readOnly={accessoryAddPending}
+                              aria-busy={accessoryAddPending}
+                              onKeyDown={(event) =>
+                                addOnEnter(event, addAccessory)
+                              }
+                              inputMode="decimal"
+                              autoComplete="off"
+                              placeholder="0.00"
+                            />
+                            {accessoryId && !accessoryPricingError ? (
+                              <FieldDescription>
+                                {selectedAccessoryPack
+                                  ? "Enter price for selected transaction unit."
+                                  : accessoryPricingPending
+                                    ? "Loading saved price…"
+                                    : accessoryPriceSource?.price
+                                      ? `${accessoryPriceSource.source_label}: QAR ${accessoryPriceSource.price}`
+                                      : accessoryPriceSource
+                                        ? "No saved price. Enter the selling price."
+                                        : "Loading saved price…"}
+                              </FieldDescription>
+                            ) : null}
+                          </Field>
+                        </div>
+                      </FieldGroup>
+                      <Button
+                        size="lg"
+                        type="button"
+                        className="mt-2 w-full"
+                        disabled={
+                          accessoryPricingPending ||
+                          accessoryAddPending ||
+                          cartEditPending ||
+                          Boolean(accessoryPricingError) ||
+                          !accessoryPriceSource ||
+                          !accessoryPrice.trim()
+                        }
+                        onClick={() => void addAccessory()}
+                      >
+                        <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />{" "}
+                        Add accessory
+                      </Button>
+                      <div aria-live="polite">
+                        {accessoryQuantityError ? (
+                          <p
+                            id="sell-accessory-quantity-error"
+                            role="alert"
+                            className="text-sm text-destructive"
+                          >
+                            {accessoryQuantityError}
+                          </p>
+                        ) : null}
+                        {accessoryPriceError ? (
+                          <p
+                            id="sell-accessory-price-error"
+                            role="alert"
+                            className="text-sm text-destructive"
+                          >
+                            {accessoryPriceError}
+                          </p>
+                        ) : null}
+                        {accessoryPricingError ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p
+                              id="sell-accessory-pricing-error"
+                              role="alert"
+                              className="text-sm text-destructive"
+                            >
+                              {accessoryPricingError}
+                            </p>
+                            {accessoryId &&
+                            !accessoryPackId &&
+                            !accessoryAddPending ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  void loadAccessoryPrice(
+                                    accessoryId,
+                                    partyId,
+                                    accessoryPriceEdit.current
+                                  )
+                                }
+                              >
+                                Reload saved price
+                              </Button>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    </TabsContent>
+                    <TabsContent value="service" variant="form">
+                      <FieldGroup density="form">
+                        <Field>
+                          <FieldLabel htmlFor="sell-svc">Service</FieldLabel>
+                          <AppSelect
+                            id="sell-svc"
+                            value={serviceId}
+                            onChange={selectService}
+                            placeholder={
+                              services.isError
+                                ? "Services unavailable"
+                                : services.isPending
+                                  ? "Loading services…"
+                                  : serviceOptions.length === 0
+                                    ? "No services available"
+                                    : "Select service"
+                            }
+                            clearLabel={serviceId ? "Clear service" : undefined}
+                            options={serviceOptions}
+                            disabled={
+                              serviceAddPending ||
+                              services.isError ||
+                              (services.isSuccess &&
+                                serviceOptions.length === 0)
+                            }
+                          />
+                          {services.isError ? (
+                            <div className="flex items-center gap-2">
+                              <FieldDescription role="alert">
+                                Could not load services.
+                              </FieldDescription>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={retrySellServices}
+                              >
+                                Retry
+                              </Button>
+                            </div>
+                          ) : null}
+                        </Field>
+                        <Field>
+                          <FieldLabel htmlFor="svc-price">Fee (QAR)</FieldLabel>
                           <Input
-                            id="acc-price"
-                            aria-invalid={Boolean(accessoryPriceError)}
+                            id="svc-price"
+                            aria-invalid={Boolean(servicePriceError)}
                             aria-describedby={
-                              accessoryPriceError
-                                ? "sell-accessory-price-error"
+                              servicePriceError
+                                ? "sell-service-price-error"
                                 : undefined
                             }
-                            value={accessoryPrice}
+                            value={servicePrice}
                             onChange={(event) => {
-                              accessoryPriceEdit.current += 1
-                              setAccessoryPrice(event.target.value)
-                              setAccessoryPriceError(null)
+                              servicePriceEdit.current += 1
+                              setServicePrice(event.target.value)
+                              setServicePriceError(null)
                             }}
-                            disabled={!accessoryId}
-                            readOnly={accessoryAddPending}
-                            aria-busy={accessoryAddPending}
-                            onKeyDown={(event) =>
-                              addOnEnter(event, addAccessory)
-                            }
+                            disabled={!serviceId}
+                            readOnly={serviceAddPending}
+                            aria-busy={serviceAddPending}
+                            onKeyDown={(event) => addOnEnter(event, addService)}
                             inputMode="decimal"
                             autoComplete="off"
                             placeholder="0.00"
                           />
-                          {accessoryId && !accessoryPricingError ? (
+                          {serviceId && !servicePricingError ? (
                             <FieldDescription>
-                              {selectedAccessoryPack
-                                ? "Enter price for selected transaction unit."
-                                : accessoryPricingPending
-                                  ? "Loading saved price…"
-                                  : accessoryPriceSource?.price
-                                    ? `${accessoryPriceSource.source_label}: QAR ${accessoryPriceSource.price}`
-                                    : accessoryPriceSource
-                                      ? "No saved price. Enter the selling price."
-                                      : "Loading saved price…"}
+                              {servicePricingPending
+                                ? "Loading saved fee…"
+                                : servicePriceSource?.price
+                                  ? `${servicePriceSource.source_label}: QAR ${servicePriceSource.price}`
+                                  : servicePriceSource
+                                    ? "No saved fee. Enter the service fee."
+                                    : "Loading saved fee…"}
                             </FieldDescription>
                           ) : null}
                         </Field>
-                      </div>
-                    </FieldGroup>
-                    <Button
-                      size="lg"
-                      type="button"
-                      className="mt-2 w-full"
-                      disabled={
-                        accessoryPricingPending ||
-                        accessoryAddPending ||
-                        cartEditPending ||
-                        Boolean(accessoryPricingError) ||
-                        !accessoryPriceSource ||
-                        !accessoryPrice.trim()
-                      }
-                      onClick={() => void addAccessory()}
-                    >
-                      <HugeiconsIcon icon={Add01Icon} aria-hidden="true" /> Add
-                      accessory
-                    </Button>
-                    <div aria-live="polite">
-                      {accessoryQuantityError ? (
-                        <p
-                          id="sell-accessory-quantity-error"
-                          role="alert"
-                          className="text-sm text-destructive"
-                        >
-                          {accessoryQuantityError}
-                        </p>
-                      ) : null}
-                      {accessoryPriceError ? (
-                        <p
-                          id="sell-accessory-price-error"
-                          role="alert"
-                          className="text-sm text-destructive"
-                        >
-                          {accessoryPriceError}
-                        </p>
-                      ) : null}
-                      {accessoryPricingError ? (
-                        <div className="flex flex-wrap items-center gap-2">
+                      </FieldGroup>
+                      <Button
+                        size="lg"
+                        type="button"
+                        className="mt-2 w-full"
+                        disabled={
+                          servicePricingPending ||
+                          serviceAddPending ||
+                          Boolean(servicePricingError) ||
+                          !servicePriceSource ||
+                          !servicePrice.trim()
+                        }
+                        onClick={() => void addService()}
+                      >
+                        <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />{" "}
+                        Add service
+                      </Button>
+                      <div aria-live="polite">
+                        {servicePriceError ? (
                           <p
-                            id="sell-accessory-pricing-error"
+                            id="sell-service-price-error"
                             role="alert"
                             className="text-sm text-destructive"
                           >
-                            {accessoryPricingError}
+                            {servicePriceError}
                           </p>
-                          {accessoryId &&
-                          !accessoryPackId &&
-                          !accessoryAddPending ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                void loadAccessoryPrice(
-                                  accessoryId,
-                                  partyId,
-                                  accessoryPriceEdit.current
-                                )
-                              }
+                        ) : null}
+                        {servicePricingError ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p
+                              id="sell-service-pricing-error"
+                              role="alert"
+                              className="text-sm text-destructive"
                             >
-                              Reload saved price
-                            </Button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-                  </TabsContent>
-                  <TabsContent value="service" variant="form">
-                    <FieldGroup density="form">
-                      <Field>
-                        <FieldLabel htmlFor="sell-svc">Service</FieldLabel>
-                        <AppSelect
-                          id="sell-svc"
-                          value={serviceId}
-                          onChange={selectService}
-                          placeholder={
-                            services.isError
-                              ? "Services unavailable"
-                              : services.isPending
-                                ? "Loading services…"
-                                : serviceOptions.length === 0
-                                  ? "No services available"
-                                  : "Select service"
-                          }
-                          clearLabel={serviceId ? "Clear service" : undefined}
-                          options={serviceOptions}
-                          disabled={
-                            serviceAddPending ||
-                            services.isError ||
-                            (services.isSuccess && serviceOptions.length === 0)
-                          }
-                        />
-                        {services.isError ? (
-                          <div className="flex items-center gap-2">
-                            <FieldDescription role="alert">
-                              Could not load services.
-                            </FieldDescription>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={retrySellServices}
-                            >
-                              Retry
-                            </Button>
+                              {servicePricingError}
+                            </p>
+                            {serviceId && !serviceAddPending ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  void loadServicePrice(
+                                    serviceId,
+                                    partyId,
+                                    servicePriceEdit.current
+                                  )
+                                }
+                              >
+                                Reload saved price
+                              </Button>
+                            ) : null}
                           </div>
                         ) : null}
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="svc-price">Fee (QAR)</FieldLabel>
-                        <Input
-                          id="svc-price"
-                          aria-invalid={Boolean(servicePriceError)}
-                          aria-describedby={
-                            servicePriceError
-                              ? "sell-service-price-error"
-                              : undefined
-                          }
-                          value={servicePrice}
-                          onChange={(event) => {
-                            servicePriceEdit.current += 1
-                            setServicePrice(event.target.value)
-                            setServicePriceError(null)
-                          }}
-                          disabled={!serviceId}
-                          readOnly={serviceAddPending}
-                          aria-busy={serviceAddPending}
-                          onKeyDown={(event) => addOnEnter(event, addService)}
-                          inputMode="decimal"
-                          autoComplete="off"
-                          placeholder="0.00"
-                        />
-                        {serviceId && !servicePricingError ? (
-                          <FieldDescription>
-                            {servicePricingPending
-                              ? "Loading saved fee…"
-                              : servicePriceSource?.price
-                                ? `${servicePriceSource.source_label}: QAR ${servicePriceSource.price}`
-                                : servicePriceSource
-                                  ? "No saved fee. Enter the service fee."
-                                  : "Loading saved fee…"}
-                          </FieldDescription>
-                        ) : null}
-                      </Field>
-                    </FieldGroup>
-                    <Button
-                      size="lg"
-                      type="button"
-                      className="mt-2 w-full"
-                      disabled={
-                        servicePricingPending ||
-                        serviceAddPending ||
-                        Boolean(servicePricingError) ||
-                        !servicePriceSource ||
-                        !servicePrice.trim()
-                      }
-                      onClick={() => void addService()}
-                    >
-                      <HugeiconsIcon icon={Add01Icon} aria-hidden="true" /> Add
-                      service
-                    </Button>
-                    <div aria-live="polite">
-                      {servicePriceError ? (
-                        <p
-                          id="sell-service-price-error"
-                          role="alert"
-                          className="text-sm text-destructive"
-                        >
-                          {servicePriceError}
-                        </p>
-                      ) : null}
-                      {servicePricingError ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <p
-                            id="sell-service-pricing-error"
-                            role="alert"
-                            className="text-sm text-destructive"
-                          >
-                            {servicePricingError}
-                          </p>
-                          {serviceId && !serviceAddPending ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                void loadServicePrice(
-                                  serviceId,
-                                  partyId,
-                                  servicePriceEdit.current
-                                )
-                              }
-                            >
-                              Reload saved price
-                            </Button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-                  </TabsContent>
-                </Tabs>
-              </RecordPanel>
-            </fieldset>
-          ) : null}
-          {identifierScannerOpen ? (
-            <IdentifierCameraScanner
-              onOpenChange={setIdentifierScannerOpen}
-              onScan={acceptScannedIdentifier}
-            />
-          ) : null}
-          <fieldset
-            disabled={checkoutPending}
-            hidden={checkoutStep === 0 && lines.length === 0}
-            className="min-w-0"
-          >
-            {checkoutStep === 0 ? (
-              <section
-                aria-labelledby="sale-cart-heading"
-                className="flex min-w-0 flex-col gap-4"
-              >
-                <div className="flex items-center gap-2">
-                  <SectionTitle
-                    id="sale-cart-heading"
-                    ref={cartRef}
-                    tabIndex={-1}
-                    className="outline-none"
-                  >
-                    Your cart
-                  </SectionTitle>
-                </div>
-                <SellCart
-                  lines={lines}
-                  lineAmount={lineAmount}
-                  onRemove={removeLine}
-                  onConfirm={confirmLine}
-                  onSaveAccessory={saveAccessoryEdit}
-                  onSaveService={saveServiceEdit}
-                  onSaveDevice={saveDeviceEdit}
-                  locked={checkoutPending || promotionReviewRequired}
-                  onEditPendingChange={handleCartEditPending}
-                />
-              </section>
+                      </div>
+                    </TabsContent>
+                  </Tabs>
+                </RecordPanel>
+              </fieldset>
             ) : null}
-            {checkoutStep === 1 ? (
-              <section className="flex flex-col gap-4">
-                <header className="flex flex-col gap-1">
-                  <SectionTitle>Payment</SectionTitle>
-                  <p className="text-sm text-muted-foreground">
-                    Payments must add up to the total. For card payments enter
-                    the terminal reference, never the card number.
-                  </p>
-                </header>
-                <div className="flex items-center justify-between gap-4 border-b pb-3 text-base font-medium">
-                  <span>Amount due</span>
-                  {draftNet ? (
-                    <MoneyText value={draftNet} />
-                  ) : discountError ? (
-                    "Fix the manual discount."
-                  ) : (
-                    "Checking total…"
-                  )}
-                </div>
+            {identifierScannerOpen ? (
+              <IdentifierCameraScanner
+                onOpenChange={setIdentifierScannerOpen}
+                onScan={acceptScannedIdentifier}
+              />
+            ) : null}
+            <fieldset
+              disabled={checkoutPending}
+              hidden={checkoutStep === 0 && lines.length === 0}
+              className="min-w-0"
+            >
+              {checkoutStep === 0 ? (
+                <section
+                  aria-labelledby="sale-cart-heading"
+                  className="flex min-w-0 flex-col gap-4"
+                >
+                  <div className="flex items-center gap-2">
+                    <SectionTitle
+                      id="sale-cart-heading"
+                      ref={cartRef}
+                      tabIndex={-1}
+                      className="outline-none"
+                    >
+                      Your cart
+                    </SectionTitle>
+                  </div>
+                  <SellCart
+                    lines={lines}
+                    lineAmount={lineAmount}
+                    onRemove={removeLine}
+                    onConfirm={confirmLine}
+                    onSaveAccessory={saveAccessoryEdit}
+                    onSaveService={saveServiceEdit}
+                    onSaveDevice={saveDeviceEdit}
+                    locked={checkoutPending || promotionReviewRequired}
+                    onEditPendingChange={handleCartEditPending}
+                  />
+                </section>
+              ) : null}
+              {checkoutStep === 1 ? (
+                <section className="flex flex-col gap-4">
+                  {!attemptedReview ? (
+                    <PostingDateNotice date={transactionDate} />
+                  ) : null}
+                  {uncertain ? (
+                    <Alert variant="warning">
+                      <AlertTitle>
+                        We couldn’t confirm the sale was saved
+                      </AlertTitle>
+                      <AlertDescription>
+                        The sale may already be saved. Keep this review open and
+                        try again to get its receipt — it won’t be saved twice.
+                        Items and payment stay locked until the result is
+                        confirmed.
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+                  <header className="flex flex-col gap-1">
+                    <SectionTitle>Payment</SectionTitle>
+                    <p className="text-sm text-muted-foreground">
+                      Payments must add up to the total. For card payments enter
+                      the terminal reference, never the card number.
+                    </p>
+                  </header>
+                  <div className="flex items-center justify-between gap-4 border-b pb-3 text-base font-medium">
+                    <span>Amount due</span>
+                    {draftNet ? (
+                      <MoneyText value={draftNet} />
+                    ) : discountError ? (
+                      "Fix the manual discount."
+                    ) : (
+                      "Checking total…"
+                    )}
+                  </div>
 
-                <FieldGroup density="form-compact">
-                  <div className="flex min-w-0 flex-col gap-2">
-                    <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-                      <div className="min-w-0 flex-1">
-                        <CustomerCombobox
-                          id="sell-customer"
-                          value={(pendingPartyId ?? partyId) || null}
-                          onChange={(value) => void changeCustomer(value ?? "")}
-                          placeholder="Optional unless on account"
-                          parties={parties.data ?? []}
-                          disabled={pendingPartyId !== null || checkoutPending}
-                          canAdd={can(user, "party_write")}
+                  <FieldGroup density="form-compact">
+                    <div className="flex min-w-0 flex-col gap-2">
+                      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+                        <div className="min-w-0 flex-1">
+                          <CustomerCombobox
+                            id="sell-customer"
+                            value={(pendingPartyId ?? partyId) || null}
+                            onChange={(value) =>
+                              void changeCustomer(value ?? "")
+                            }
+                            placeholder="Optional unless on account"
+                            parties={parties.data ?? []}
+                            disabled={
+                              pendingPartyId !== null || checkoutPending
+                            }
+                            canAdd={can(user, "party_write")}
+                          />
+                        </div>
+                        <SaleCustomerBalance
+                          partyId={pendingPartyId ?? partyId}
                         />
                       </div>
-                      <SaleCustomerBalance
-                        partyId={pendingPartyId ?? partyId}
-                      />
-                    </div>
-                    <FieldDescription>
-                      {pendingPartyId !== null
-                        ? "Refreshing customer pricing…"
-                        : "Changing the customer refreshes saved prices. Prices you changed stay and may need confirmation."}
-                    </FieldDescription>
-                    {lines.some((line) => line.price_needs_confirmation) ? (
-                      <Alert
-                        variant="warning"
-                        layout="stacked"
-                        className="mt-2"
-                      >
-                        <AlertTitle>Price needs confirmation</AlertTitle>
-                        <AlertDescription>
-                          Check prices you changed or entered when no saved
-                          price was available. Confirm each amount before
-                          completing the sale.
-                        </AlertDescription>
-                        {lines
-                          .filter((line) => line.price_needs_confirmation)
-                          .map((line) => (
-                            <Button
-                              key={line.key}
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="self-start"
-                              onClick={() =>
-                                setLines((current) =>
-                                  current.map((item) =>
-                                    item.key === line.key
-                                      ? {
-                                          ...item,
-                                          price_needs_confirmation: false,
-                                        }
-                                      : item
+                      <FieldDescription>
+                        {pendingPartyId !== null
+                          ? "Refreshing customer pricing…"
+                          : "Changing the customer refreshes saved prices. Prices you changed stay and may need confirmation."}
+                      </FieldDescription>
+                      {lines.some((line) => line.price_needs_confirmation) ? (
+                        <Alert
+                          variant="warning"
+                          layout="stacked"
+                          className="mt-2"
+                        >
+                          <AlertTitle>Price needs confirmation</AlertTitle>
+                          <AlertDescription>
+                            Check prices you changed or entered when no saved
+                            price was available. Confirm each amount before
+                            completing the sale.
+                          </AlertDescription>
+                          {lines
+                            .filter((line) => line.price_needs_confirmation)
+                            .map((line) => (
+                              <Button
+                                key={line.key}
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="self-start"
+                                onClick={() =>
+                                  setLines((current) =>
+                                    current.map((item) =>
+                                      item.key === line.key
+                                        ? {
+                                            ...item,
+                                            price_needs_confirmation: false,
+                                          }
+                                        : item
+                                    )
                                   )
-                                )
-                              }
-                            >
-                              Confirm {line.label} at QAR {line.unit_price}
-                            </Button>
-                          ))}
-                      </Alert>
-                    ) : null}
-                  </div>
-                </FieldGroup>
-                <RecordFieldSection title="Sale details">
-                  <RecordFieldRow
-                    icon={Shield01Icon}
-                    label="Warranty terms"
-                    htmlFor="sell-warranty"
-                  >
-                    <AppSelect
-                      id="sell-warranty"
-                      value={warrantyId}
-                      onChange={setWarrantyId}
-                      placeholder="Default warranty terms"
-                      options={(warranties.data ?? []).map((policy) => ({
-                        value: policy.id,
-                        label: policy.name,
-                      }))}
-                    />
-                    <FieldDescription>Saved with the sale.</FieldDescription>
-                  </RecordFieldRow>
-                  <RecordFieldRow
-                    icon={DiscountIcon}
-                    label="Manual discount"
-                    htmlFor="discount"
-                    invalid={Boolean(discountError)}
-                  >
-                    <Input
-                      id="discount"
-                      inputMode="decimal"
-                      aria-invalid={Boolean(discountError)}
-                      aria-describedby={
-                        discountError ? "sell-discount-error" : undefined
-                      }
-                      value={discount}
-                      onChange={(event) => setDiscount(event.target.value)}
-                      autoComplete="off"
-                    />
-                    <FieldDescription>
-                      A manual discount replaces automatic promotions.
-                    </FieldDescription>
-                    {discountError ? (
-                      <FieldError id="sell-discount-error">
-                        {discountError}
-                      </FieldError>
-                    ) : null}
-                  </RecordFieldRow>
-                  {canOverridePrice && discount !== "0.00" ? (
-                    <RecordFieldRow
-                      icon={Note01Icon}
-                      label="Promotion replacement reason"
-                      htmlFor="manual-discount-reason"
-                    >
-                      <Input
-                        id="manual-discount-reason"
-                        value={manualDiscountReason}
-                        onChange={(event) =>
-                          setManualDiscountReason(event.target.value)
-                        }
-                        maxLength={500}
-                        autoComplete="off"
-                      />
-                      <FieldDescription>
-                        Required only when replacing an automatic promotion.
-                      </FieldDescription>
-                    </RecordFieldRow>
+                                }
+                              >
+                                Confirm {line.label} at QAR {line.unit_price}
+                              </Button>
+                            ))}
+                        </Alert>
+                      ) : null}
+                    </div>
+                  </FieldGroup>
+                  {savedTillUnavailable && cashTillSelectionMissing ? (
+                    <Alert variant="warning">
+                      <AlertTitle>Choose an open till</AlertTitle>
+                      <AlertDescription>
+                        The saved till is closed or unavailable. Choose an open
+                        till, or replace the cash payment.
+                      </AlertDescription>
+                    </Alert>
                   ) : null}
-                  {hasOnAccount && user?.role === "owner" ? (
-                    <RecordFieldRow
-                      icon={Note01Icon}
-                      label="Reason for extra credit"
-                      htmlFor="sale-credit-override"
-                    >
-                      <Input
-                        id="sale-credit-override"
-                        value={creditOverrideReason}
-                        onChange={(event) =>
-                          setCreditOverrideReason(event.target.value)
-                        }
-                        maxLength={500}
-                        autoComplete="off"
-                      />
-                      <FieldDescription>
-                        Leave blank normally. Needed only when the owner allows
-                        an on-account sale above the customer’s limit.
-                      </FieldDescription>
-                    </RecordFieldRow>
+                  {zeroNet ? (
+                    <p className="text-sm text-foreground/80">
+                      Discount covers the full sale. No payment is needed.
+                    </p>
                   ) : null}
-                </RecordFieldSection>
-                <Collapsible
-                  open={moreDetailsExpanded}
-                  onOpenChange={setMoreDetailsOpen}
-                >
-                  <div className="flex flex-wrap items-center gap-x-2">
-                    <CollapsibleTrigger
-                      render={
-                        <Button type="button" variant="ghost" size="sm" />
+                  {!zeroNet || appliedPayments.length > 0 ? (
+                    <SalePaymentFields
+                      totalError={discountError}
+                      value={settlement}
+                      onChange={(next) => {
+                        if (next.cash_session_id !== settlement.cash_session_id)
+                          markTillTouched()
+                        setSettlement(next)
+                      }}
+                      method={paymentMethod}
+                      onMethodChange={(method) => {
+                        setPaymentMethod(method)
+                        setNextPaymentAmount(null)
+                        setCashReceived("")
+                      }}
+                      amount={nextAmount}
+                      onAmountChange={setNextPaymentAmount}
+                      remaining={remainingBalance}
+                      canApply={canApplyPayment}
+                      onApply={applyNextPayment}
+                      appliedPayments={appliedPayments}
+                      onRemove={removePayment}
+                      received={cashReceived}
+                      onReceivedChange={setCashReceived}
+                      sessions={cash.data ?? []}
+                      requireTillSelection={
+                        resumedTillNeedsSelection &&
+                        Boolean(postingSettlement.cash.trim())
                       }
-                    >
-                      More details
-                    </CollapsibleTrigger>
-                    {!moreDetailsExpanded ? (
-                      <span className="text-sm text-muted-foreground">
-                        {moreDetailsSummary}
-                      </span>
-                    ) : null}
-                  </div>
-                  <CollapsibleContent className="mt-3">
-                    <PostingDateFields
-                      date={transactionDate}
-                      idPrefix="sell"
-                      pending={checkoutPending}
                     />
-                    <div className="mt-4">
-                      <RecordFieldSection title="Other details">
+                  ) : null}
+                  <Collapsible
+                    open={moreDetailsExpanded}
+                    onOpenChange={setMoreDetailsOpen}
+                  >
+                    <div className="flex flex-wrap items-center gap-x-2">
+                      <CollapsibleTrigger
+                        render={
+                          <Button type="button" variant="ghost" size="sm" />
+                        }
+                      >
+                        More details
+                      </CollapsibleTrigger>
+                      {!moreDetailsExpanded ? (
+                        <span className="text-sm text-muted-foreground">
+                          {moreDetailsSummary}
+                        </span>
+                      ) : null}
+                    </div>
+                    <CollapsibleContent className="mt-3">
+                      <RecordFieldSection title="Sale details">
                         <RecordFieldRow
-                          icon={Calendar03Icon}
-                          label="Accounting period"
-                          htmlFor="sell-period"
+                          icon={Shield01Icon}
+                          label="Warranty terms"
+                          htmlFor="sell-warranty"
                         >
                           <AppSelect
-                            id="sell-period"
-                            value={reviewedPeriodUnavailable ? "" : periodId}
-                            onChange={(value) => {
-                              markPeriodTouched()
-                              setReviewPeriodLabel(undefined)
-                              setPeriodId(value)
-                            }}
-                            placeholder="Open period"
-                            options={openPeriodOptions}
+                            id="sell-warranty"
+                            value={warrantyId}
+                            onChange={setWarrantyId}
+                            placeholder="Default warranty terms"
+                            options={(warranties.data ?? []).map((policy) => ({
+                              value: policy.id,
+                              label: policy.name,
+                            }))}
                           />
-                          {reviewedPeriodUnavailable ? (
-                            <FieldDescription>
-                              Chosen accounting period: {reviewPeriodLabel}. It
-                              is unavailable; choose another period to continue.
-                            </FieldDescription>
-                          ) : null}
+                          <FieldDescription>
+                            Saved with the sale.
+                          </FieldDescription>
                         </RecordFieldRow>
                         <RecordFieldRow
-                          icon={NoteEditIcon}
-                          label="Memo"
-                          htmlFor="sale-memo"
+                          icon={DiscountIcon}
+                          label="Manual discount"
+                          htmlFor="discount"
+                          invalid={Boolean(discountError)}
                         >
                           <Input
-                            id="sale-memo"
-                            value={memo}
-                            onChange={(event) => setMemo(event.target.value)}
+                            id="discount"
+                            inputMode="decimal"
+                            aria-invalid={Boolean(discountError)}
+                            aria-describedby={
+                              discountError ? "sell-discount-error" : undefined
+                            }
+                            value={discount}
+                            onChange={(event) =>
+                              setDiscount(event.target.value)
+                            }
                             autoComplete="off"
                           />
+                          <FieldDescription>
+                            A manual discount replaces automatic promotions.
+                          </FieldDescription>
+                          {discountError ? (
+                            <FieldError id="sell-discount-error">
+                              {discountError}
+                            </FieldError>
+                          ) : null}
                         </RecordFieldRow>
+                        {canOverridePrice && discount !== "0.00" ? (
+                          <RecordFieldRow
+                            icon={Note01Icon}
+                            label="Promotion replacement reason"
+                            htmlFor="manual-discount-reason"
+                          >
+                            <Input
+                              id="manual-discount-reason"
+                              value={manualDiscountReason}
+                              onChange={(event) =>
+                                setManualDiscountReason(event.target.value)
+                              }
+                              maxLength={500}
+                              autoComplete="off"
+                            />
+                            <FieldDescription>
+                              Required only when replacing an automatic
+                              promotion.
+                            </FieldDescription>
+                          </RecordFieldRow>
+                        ) : null}
+                        {hasOnAccount && user?.role === "owner" ? (
+                          <RecordFieldRow
+                            icon={Note01Icon}
+                            label="Reason for extra credit"
+                            htmlFor="sale-credit-override"
+                          >
+                            <Input
+                              id="sale-credit-override"
+                              value={creditOverrideReason}
+                              onChange={(event) =>
+                                setCreditOverrideReason(event.target.value)
+                              }
+                              maxLength={500}
+                              autoComplete="off"
+                            />
+                            <FieldDescription>
+                              Leave blank normally. Needed only when the owner
+                              allows an on-account sale above the customer’s
+                              limit.
+                            </FieldDescription>
+                          </RecordFieldRow>
+                        ) : null}
                       </RecordFieldSection>
-                    </div>
-                  </CollapsibleContent>
-                </Collapsible>
-                {savedTillUnavailable && cashTillSelectionMissing ? (
-                  <Alert variant="warning">
-                    <AlertTitle>Choose an open till</AlertTitle>
-                    <AlertDescription>
-                      The saved till is closed or unavailable. Choose an open
-                      till, or replace the cash payment.
-                    </AlertDescription>
-                  </Alert>
-                ) : null}
-                {zeroNet ? (
-                  <p className="text-sm text-foreground/80">
-                    Discount covers the full sale. No payment is needed.
-                  </p>
-                ) : null}
-                {!zeroNet || appliedPayments.length > 0 ? (
-                  <SalePaymentFields
-                    totalError={discountError}
-                    value={settlement}
-                    onChange={(next) => {
-                      if (next.cash_session_id !== settlement.cash_session_id)
-                        markTillTouched()
-                      setSettlement(next)
-                    }}
-                    method={paymentMethod}
-                    onMethodChange={(method) => {
-                      setPaymentMethod(method)
-                      setNextPaymentAmount(null)
-                      setCashReceived("")
-                    }}
-                    amount={nextAmount}
-                    onAmountChange={setNextPaymentAmount}
-                    remaining={remainingBalance}
-                    canApply={canApplyPayment}
-                    onApply={applyNextPayment}
-                    appliedPayments={appliedPayments}
-                    onRemove={removePayment}
-                    received={cashReceived}
-                    onReceivedChange={setCashReceived}
-                    sessions={cash.data ?? []}
-                    requireTillSelection={
-                      resumedTillNeedsSelection &&
-                      Boolean(postingSettlement.cash.trim())
+                      <div className="mt-4">
+                        <PostingDateFields
+                          date={transactionDate}
+                          idPrefix="sell"
+                          pending={checkoutPending}
+                        />
+                      </div>
+                      <div className="mt-4">
+                        <RecordFieldSection title="Other details">
+                          <RecordFieldRow
+                            icon={Calendar03Icon}
+                            label="Accounting period"
+                            htmlFor="sell-period"
+                          >
+                            <AppSelect
+                              id="sell-period"
+                              value={reviewedPeriodUnavailable ? "" : periodId}
+                              onChange={(value) => {
+                                markPeriodTouched()
+                                setReviewPeriodLabel(undefined)
+                                setPeriodId(value)
+                              }}
+                              placeholder="Open period"
+                              options={openPeriodOptions}
+                            />
+                            {reviewedPeriodUnavailable ? (
+                              <FieldDescription>
+                                Chosen accounting period: {reviewPeriodLabel}.
+                                It is unavailable; choose another period to
+                                continue.
+                              </FieldDescription>
+                            ) : null}
+                          </RecordFieldRow>
+                          <RecordFieldRow
+                            icon={NoteEditIcon}
+                            label="Memo"
+                            htmlFor="sale-memo"
+                          >
+                            <Input
+                              id="sale-memo"
+                              value={memo}
+                              onChange={(event) => setMemo(event.target.value)}
+                              autoComplete="off"
+                            />
+                          </RecordFieldRow>
+                        </RecordFieldSection>
+                      </div>
+                    </CollapsibleContent>
+                  </Collapsible>
+                  <PostingReview
+                    items={
+                      attemptedReview ?? [
+                        {
+                          label: "Date",
+                          value: transactionDate.reviewDate,
+                        },
+                        {
+                          label: "Accounting period",
+                          value:
+                            openPeriodOptions.find(
+                              (period) => period.value === periodId
+                            )?.label ??
+                            reviewPeriodLabel ??
+                            "Not chosen",
+                        },
+                        {
+                          label: "Customer",
+                          value:
+                            customerOptions.find(
+                              (customer) => customer.value === partyId
+                            )?.label ?? "Walk-in customer",
+                        },
+                        {
+                          label: "Lines",
+                          value:
+                            lines.length === 0
+                              ? "Empty cart"
+                              : `${lines.length} line${lines.length === 1 ? "" : "s"}`,
+                        },
+                        ...lines
+                          .filter(
+                            (
+                              line
+                            ): line is Extract<
+                              CartLine,
+                              { kind: "accessory" }
+                            > =>
+                              line.kind === "accessory" &&
+                              Boolean(line.conversion)
+                          )
+                          .map((line) => ({
+                            label: `Conversion · ${line.label}`,
+                            value: `${line.conversion!.transaction_quantity} ${line.transaction_unit_symbol} → ${line.conversion!.stock_quantity} ${line.base_unit_symbol ?? "stock"}`,
+                          })),
+                        {
+                          label: "Subtotal",
+                          value: draftGross ? (
+                            <MoneyText value={draftGross} />
+                          ) : (
+                            "—"
+                          ),
+                        },
+                        {
+                          label: "Total",
+                          value: draftNet ? (
+                            <MoneyText value={draftNet} />
+                          ) : (
+                            "—"
+                          ),
+                        },
+                        {
+                          label: "Payment total",
+                          value: tenderTotal ? (
+                            <MoneyText value={tenderTotal} />
+                          ) : (
+                            "Check the payment amounts"
+                          ),
+                        },
+                        ...paymentReviewItems,
+                        {
+                          label: "Payment matches total",
+                          value:
+                            draftNet &&
+                            tenderTotal &&
+                            moneyEqual(draftNet, tenderTotal) ? (
+                              <Badge variant="secondary">Yes</Badge>
+                            ) : (
+                              <Badge variant="outline">Not yet</Badge>
+                            ),
+                        },
+                      ]
+                    }
+                    warning={
+                      !attemptedReview && !canPost ? (
+                        <p className="text-sm text-muted-foreground">
+                          {!periodId
+                            ? "Choose an open accounting period before completing the sale. "
+                            : null}
+                          {lines.length === 0
+                            ? "Add at least one line before completing the sale. "
+                            : null}
+                          {draftNet &&
+                          tenderTotal &&
+                          !moneyEqual(draftNet, tenderTotal)
+                            ? "Payment must match the total. "
+                            : null}
+                          {hasOnAccount && !partyId
+                            ? "Customer required for on-account sale."
+                            : null}
+                        </p>
+                      ) : undefined
                     }
                   />
-                ) : null}
-              </section>
-            ) : null}
-            {checkoutStep === 2 ? (
-              <section className="flex flex-col gap-4">
-                {!attemptedReview ? (
-                  <PostingDateNotice date={transactionDate} />
-                ) : null}
-                {uncertain ? (
-                  <Alert variant="warning">
-                    <AlertTitle>
-                      We couldn’t confirm the sale was saved
-                    </AlertTitle>
-                    <AlertDescription>
-                      The sale may already be saved. Keep this review open and
-                      try again to get its receipt — it won’t be saved twice.
-                      Items and payment stay locked until the result is
-                      confirmed.
-                    </AlertDescription>
-                  </Alert>
-                ) : null}
-                <PostingReview
-                  items={
-                    attemptedReview ?? [
-                      {
-                        label: "Date",
-                        value: transactionDate.reviewDate,
-                      },
-                      {
-                        label: "Accounting period",
-                        value: reviewPeriodLabel ?? "Accounting period",
-                      },
-                      {
-                        label: "Customer",
-                        value:
-                          customerOptions.find(
-                            (customer) => customer.value === partyId
-                          )?.label ?? "Walk-in customer",
-                      },
-                      {
-                        label: "Lines",
-                        value:
-                          lines.length === 0
-                            ? "Empty cart"
-                            : `${lines.length} line${lines.length === 1 ? "" : "s"}`,
-                      },
-                      ...lines
-                        .filter(
-                          (
-                            line
-                          ): line is Extract<CartLine, { kind: "accessory" }> =>
-                            line.kind === "accessory" &&
-                            Boolean(line.conversion)
-                        )
-                        .map((line) => ({
-                          label: `Conversion · ${line.label}`,
-                          value: `${line.conversion!.transaction_quantity} ${line.transaction_unit_symbol} → ${line.conversion!.stock_quantity} ${line.base_unit_symbol ?? "stock"}`,
-                        })),
-                      {
-                        label: "Subtotal",
-                        value: draftGross ? (
-                          <MoneyText value={draftGross} />
-                        ) : (
-                          "—"
-                        ),
-                      },
-                      {
-                        label: "Total",
-                        value: draftNet ? <MoneyText value={draftNet} /> : "—",
-                      },
-                      {
-                        label: "Payment total",
-                        value: tenderTotal ? (
-                          <MoneyText value={tenderTotal} />
-                        ) : (
-                          "Check the payment amounts"
-                        ),
-                      },
-                      ...paymentReviewItems,
-                      {
-                        label: "Payment matches total",
-                        value:
-                          draftNet &&
-                          tenderTotal &&
-                          moneyEqual(draftNet, tenderTotal) ? (
-                            <Badge variant="secondary">Yes</Badge>
-                          ) : (
-                            <Badge variant="outline">Not yet</Badge>
-                          ),
-                      },
-                    ]
-                  }
-                  warning={
-                    !attemptedReview && !canPost ? (
-                      <p className="text-sm text-muted-foreground">
-                        {!periodId
-                          ? "Choose an open accounting period before completing the sale. "
-                          : null}
-                        {lines.length === 0
-                          ? "Add at least one line before completing the sale. "
-                          : null}
-                        {draftNet &&
-                        tenderTotal &&
-                        !moneyEqual(draftNet, tenderTotal)
-                          ? "Payment must match the total. "
-                          : null}
-                        {hasOnAccount && !partyId
-                          ? "Customer required for on-account sale."
-                          : null}
-                      </p>
-                    ) : undefined
-                  }
-                />
-                {!uncertain &&
-                !promotionReviewRequired &&
-                !heldPostingConflict &&
-                salePosting.error ? (
-                  <ErrorAlert error={salePosting.error} />
-                ) : null}
-                <p className="text-xs text-muted-foreground">
-                  If the connection drops, keep this sale open and try again —
-                  it won’t be saved twice.
-                </p>
-              </section>
-            ) : null}
-          </fieldset>
-        </div>
+                  {!uncertain &&
+                  !promotionReviewRequired &&
+                  !heldPostingConflict &&
+                  salePosting.error ? (
+                    <ErrorAlert error={salePosting.error} />
+                  ) : null}
+                  <p className="text-xs text-muted-foreground">
+                    If the connection drops, keep this sale open and try again —
+                    it won’t be saved twice.
+                  </p>
+                </section>
+              ) : null}
+            </fieldset>
+          </div>
+        )}
       </FormSheet>
       <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
         <DialogContent>
@@ -3326,7 +3303,7 @@ export function SellWorkspace({
           <ul className="flex flex-col gap-3">
             {[
               ["P", "Go to payment"],
-              ["Enter", "Complete a reviewed sale"],
+              ["Enter", "Complete sale"],
               ["C", "Focus customer"],
               ["D", "Focus discount"],
               ["H", "Hold sale"],

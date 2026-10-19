@@ -249,10 +249,9 @@ describe("cashier cash attribution to the shop till", () => {
     )
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Continue to review" })
+        screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await screen.findByRole("heading", { name: "Sale complete" })
     expect(posts[0]?.settlements).toEqual([

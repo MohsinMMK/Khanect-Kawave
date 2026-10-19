@@ -167,10 +167,9 @@ describe("persisted held sales", () => {
     await choosePaymentMethod(user, "Bank transfer")
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Continue to review" })
+        screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
   }
   // held-cart-content owns the full saved-till matrix; this checks the screen.
   it("resumes cash with a closed saved till by warning and asking for an open till", async () => {
@@ -202,9 +201,7 @@ describe("persisted held sales", () => {
     ).toBeInTheDocument()
     const till = screen.getByRole("combobox", { name: "Till" })
     expect(till).toHaveTextContent("Open till")
-    expect(
-      screen.getByRole("button", { name: "Continue to review" })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
     await user.click(till)
     await user.click(
       await screen.findByRole("option", {
@@ -213,7 +210,7 @@ describe("persisted held sales", () => {
     )
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Continue to review" })
+        screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
   })

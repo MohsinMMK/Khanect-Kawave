@@ -333,10 +333,9 @@ describe("global sale workspace", () => {
     await startService(user)
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Continue to review" })
+        screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Complete sale" })
@@ -388,10 +387,9 @@ describe("global sale workspace", () => {
     await startService(user)
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Continue to review" })
+        screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Complete sale" })
@@ -414,14 +412,13 @@ describe("global sale workspace", () => {
     await startService(user)
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Continue to review" })
+        screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
     const replacement = screen.getByText("Replacement sale", {
       selector: "button",
     })
     const launch = screen.getByText("Launch sale", { selector: "button" })
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
     const post = screen.getByRole("button", { name: "Complete sale" })
     act(() => {
       fireEvent.click(post)
@@ -459,10 +456,9 @@ describe("global sale workspace", () => {
     await startService(user)
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Continue to review" })
+        screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    await user.click(screen.getByRole("button", { name: "Continue to review" }))
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await waitFor(() => expect(postedKeys).toHaveLength(1))
     act(() => {
