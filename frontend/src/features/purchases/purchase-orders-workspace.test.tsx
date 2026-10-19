@@ -23,6 +23,7 @@ import type {
   PurchaseOrderSummary,
   ReorderSuggestion,
 } from "@/lib/types"
+import { qatarToday } from "@/lib/qatar"
 import { useBatchedSearchPatch } from "@/lib/route-search"
 import {
   validatePurchaseOrdersSearch,
@@ -328,7 +329,17 @@ function choiceResponse(input: string, method = "GET") {
   return null
 }
 
-function mockReceiptOrder(receiptOrder: PurchaseOrder) {
+const septemberPeriod = {
+  id: "period-1",
+  name: "September 2026",
+  starts_on: "2026-09-01",
+  ends_on: "2026-09-30",
+}
+
+function mockReceiptOrder(
+  receiptOrder: PurchaseOrder,
+  periods: unknown[] = [septemberPeriod]
+) {
   const receiptBodies: unknown[] = []
   vi.stubGlobal(
     "fetch",
@@ -338,15 +349,7 @@ function mockReceiptOrder(receiptOrder: PurchaseOrder) {
         return orderPage(input, [orderSummary(receiptOrder)])
       if (input.endsWith(`/api/purchase-orders/${receiptOrder.id}`))
         return json(receiptOrder)
-      if (input.endsWith("/api/periods/open"))
-        return json([
-          {
-            id: "period-1",
-            name: "September 2026",
-            starts_on: "2026-09-01",
-            ends_on: "2026-09-30",
-          },
-        ])
+      if (input.endsWith("/api/periods/open")) return json(periods)
       if (
         input.endsWith(`/api/purchase-orders/${receiptOrder.id}/receipts`) &&
         method === "POST"
@@ -613,6 +616,34 @@ describe("PurchaseOrdersWorkspace", () => {
       ],
       settlements: [{ method: "on_account", amount: "10.00" }],
     })
+  })
+
+  it("preselects the only open period that covers today", async () => {
+    const receiptOrder = order("confirmed", 2)
+    receiptOrder.lines[0] = {
+      ...receiptOrder.lines[0],
+      tracking_mode: "quantity" as const,
+      required_identifier_kind: null,
+    }
+    const today = qatarToday()
+    const receiptBodies = mockReceiptOrder(receiptOrder, [
+      septemberPeriod,
+      { id: "period-today", name: "Today", starts_on: today, ends_on: today },
+    ])
+    const user = userEvent.setup()
+    renderWorkspace()
+    await openOrder(user)
+    await user.click(
+      await screen.findByRole("button", { name: "Receive items" })
+    )
+    await user.type(screen.getByLabelText("Receive now"), "1")
+    await user.click(
+      screen.getByRole("button", { name: "Owe the supplier the full amount" })
+    )
+    await user.click(screen.getByRole("button", { name: "Receive stock" }))
+    await screen.findByText("PO-RECEIPT-1")
+    expect(receiptBodies).toHaveLength(1)
+    expect(receiptBodies[0]).toMatchObject({ period_id: "period-today" })
   })
 
   it("blocks a nonblank invalid second quantity despite another valid line, then posts exact frozen amounts after correction", async () => {
