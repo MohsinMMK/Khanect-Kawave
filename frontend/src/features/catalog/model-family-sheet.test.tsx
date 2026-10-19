@@ -165,7 +165,7 @@ describe("ModelFamilySheet", () => {
     await user.type(screen.getByRole("textbox", { name: "Model" }), "Cable")
     await user.selectOptions(
       screen.getByLabelText("Counted as"),
-      "Accessory counted by quantity"
+      "Accessory (counted by quantity)"
     )
     await user.type(screen.getByLabelText("Color / finish"), "White")
     await user.type(screen.getByLabelText("Item code"), "CABLE-W")

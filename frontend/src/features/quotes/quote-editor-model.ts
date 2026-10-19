@@ -55,7 +55,10 @@ export type QuoteEditorDraft = {
   kind: SalesWorkKind
   party_id: string | null
   memo: string
-  /** Warranty printed on the quote and carried into its invoice. */
+  /**
+   * Warranty for device lines, carried into the invoice made from the quote.
+   * Cleared when no device line remains; the quote itself does not print it.
+   */
   warranty_policy_id: string | null
   /**
    * The quote offer saved on the draft. Null means not set: the editor shows

@@ -32,7 +32,7 @@ declined --staff revise--------------> declined    (kept; grants revoked; work -
 
 `QuoteIssueRequest` (unknown fields denied): `idempotency_key`, `expected_version`, `revalidation_token`, `price_action` (`keep` | `refresh`), optional `expires_at` (future), `terms`, `customer_reference`.
 
-- A draft quote keeps its offer (0090): `valid_until` (last Qatar day), `terms` and `customer_reference`, saved with the draft through `POST`/`PUT /api/sales-work`, so it survives another tab or browser. An issue field the request leaves out comes from the draft; a draft `valid_until` becomes 23:59 Qatar time on that day. With no expiry from either, issue is `400 validation_failed`. The draft offer never changes an issued revision.
+- A draft quote keeps its offer (0090): `valid_until` (last Qatar day), `terms` and `customer_reference`, saved with the draft through `POST`/`PUT /api/sales-work`, so it survives another tab or browser. An issue field the request leaves out comes from the draft; a draft `valid_until` becomes 23:59 Qatar time on that day. With no expiry from either, issue is `400 validation_failed`. The draft offer never changes an issued revision. The draft's warranty terms apply to device lines only: they are carried into the invoice made from the quote (printed there per device line), are not printed on the quote, and the editor clears them when no device line remains.
 - A quote line follows the sale rule: an accessory must be active and counted by quantity; a unit is optional.
 - Under the work lock, reuses the existing commercial review token and promotion computation, then freezes line identities and exact gross/discount/net amounts, effective payment terms, issuer and customer identity (including saved address/phone/email, legal and contact names, and logo), and pack presentation (recorded quantity, symbol, price).
 - `QuotePublicSnapshot` is a whitelist: issuer/customer identity, quote number, terms, payment-term days, customer reference, lines (description, SKU, quantity, unit, price, amounts). It excludes costs, staff memo, pricing reasons and balances.
@@ -94,7 +94,7 @@ Staff session, Origin and CSRF; responses carry the same private headers.
 - `QuoteRevisionView` = revision fields plus `decline: {declined_at, reason, recipient_email}` when declined. Sales-work summaries expose `quote_state`.
 - `StaffQuoteApprove` and `QuoteRevisionMutation` (revise, revoke): `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `reason` (trimmed, 1-1000 characters, no control chars). Staff evidence uses consent version `staff-frozen-quote-approval-v1`.
 - A sent quote cannot use legacy keep/refresh acceptance; staff accept the frozen revision or revise and reissue.
-- Revise accepts a pending or declined current revision: revokes its grants, supersedes a pending revision, returns the work to draft with a new version.
+- Revise accepts a pending or declined current revision: revokes its grants, supersedes a pending revision, returns the work to draft with a new version. A draft `valid_until` whose day has already ended (23:59 Qatar time) is cleared, so the reopened draft follows the default validity; the editor also treats a past day as not set.
 - Staff mutations recheck active staff authority under the work lock before replay.
 - Idempotency keys are trimmed 1-80 chars; numeric `revision_number` and mutable work `version` are separate identities.
 

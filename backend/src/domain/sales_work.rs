@@ -268,22 +268,33 @@ fn validate_draft_terms(value: Option<&str>) -> Result<Option<String>, AppError>
     let Some(value) = value else {
         return Ok(None);
     };
-    if value.chars().count() > 4000
-        || value
-            .chars()
-            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-    {
+    if value.chars().count() > 4000 {
         return Err(AppError::validation("The quote terms are too long."));
+    }
+    if value
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(AppError::validation(DRAFT_TERMS_HIDDEN_CHARACTERS));
     }
     Ok(Some(value.to_string()))
 }
+
+/// Control characters get their own message: a pasted tab is not "too long".
+pub(crate) const DRAFT_TERMS_HIDDEN_CHARACTERS: &str =
+    "The quote terms cannot contain hidden characters.";
+pub(crate) const DRAFT_REFERENCE_HIDDEN_CHARACTERS: &str =
+    "The customer reference must be one line without tabs or hidden characters.";
 
 fn validate_draft_reference(value: Option<&str>) -> Result<Option<String>, AppError> {
     let Some(value) = value else {
         return Ok(None);
     };
-    if value.chars().count() > 200 || value.chars().any(char::is_control) {
+    if value.chars().count() > 200 {
         return Err(AppError::validation("The customer reference is too long."));
+    }
+    if value.chars().any(char::is_control) {
+        return Err(AppError::validation(DRAFT_REFERENCE_HIDDEN_CHARACTERS));
     }
     Ok(Some(value.to_string()))
 }
@@ -2502,7 +2513,10 @@ async fn accessory_on_hand_pool(
 
 #[cfg(test)]
 mod tests {
-    use super::fulfillment_identity;
+    use super::{
+        DRAFT_REFERENCE_HIDDEN_CHARACTERS, DRAFT_TERMS_HIDDEN_CHARACTERS, SalesWorkUpdate,
+        fulfillment_identity, parse_valid_until, validate_draft_reference, validate_draft_terms,
+    };
     use crate::domain::catalog_units::allocated_remaining_value;
     use rust_decimal::Decimal;
     use serde_json::json;
@@ -2517,6 +2531,78 @@ mod tests {
         let final_value =
             allocated_remaining_value(Decimal::ONE, Decimal::ONE, net - first - second).unwrap();
         assert_eq!(first + second + final_value, net);
+    }
+
+    #[test]
+    fn draft_offer_caps_count_characters_not_bytes() {
+        // "é" is two bytes and "😀" four, so these sit at the character cap
+        // while far exceeding it in bytes.
+        let terms = "é".repeat(4000);
+        assert_eq!(validate_draft_terms(Some(&terms)).unwrap(), Some(terms));
+        let over = format!("{}😀", "é".repeat(4000));
+        assert_eq!(
+            validate_draft_terms(Some(&over)).unwrap_err().message,
+            "The quote terms are too long."
+        );
+        let reference = "😀".repeat(200);
+        assert_eq!(
+            validate_draft_reference(Some(&reference)).unwrap(),
+            Some(reference)
+        );
+        let over = "😀".repeat(201);
+        assert_eq!(
+            validate_draft_reference(Some(&over)).unwrap_err().message,
+            "The customer reference is too long."
+        );
+    }
+
+    #[test]
+    fn draft_offer_control_characters_have_their_own_message() {
+        assert_eq!(
+            validate_draft_reference(Some("PO\t42"))
+                .unwrap_err()
+                .message,
+            DRAFT_REFERENCE_HIDDEN_CHARACTERS
+        );
+        assert_eq!(
+            validate_draft_terms(Some("Net 30\u{0007}"))
+                .unwrap_err()
+                .message,
+            DRAFT_TERMS_HIDDEN_CHARACTERS
+        );
+        // Terms keep line breaks and tabs.
+        assert!(validate_draft_terms(Some("Line one\r\n\tLine two")).is_ok());
+    }
+
+    #[test]
+    fn draft_update_valid_until_blank_or_null_clears_and_missing_keeps() {
+        let update = |valid_until: serde_json::Value| -> SalesWorkUpdate {
+            let mut body = json!({"expected_version":1,"kind":"quotation","party_id":null,
+                "memo":null,"warranty_policy_id":null,"lines":[]});
+            body["valid_until"] = valid_until;
+            serde_json::from_value(body).unwrap()
+        };
+        let parsed = |request: SalesWorkUpdate| {
+            request
+                .valid_until
+                .as_ref()
+                .map(|value| parse_valid_until(value.as_deref()))
+                .transpose()
+                .unwrap()
+        };
+        // Sent as "" or null: the field is sent and clears the saved day.
+        assert_eq!(parsed(update(json!(""))), Some(None));
+        assert_eq!(parsed(update(json!("  "))), Some(None));
+        assert_eq!(parsed(update(json!(null))), Some(None));
+        // Missing: the saved day is kept.
+        let missing: SalesWorkUpdate = serde_json::from_value(json!({"expected_version":1,
+            "kind":"quotation","party_id":null,"memo":null,"warranty_policy_id":null,"lines":[]}))
+        .unwrap();
+        assert_eq!(parsed(missing), None);
+        assert_eq!(
+            parsed(update(json!("2026-10-31"))),
+            Some(Some(chrono::NaiveDate::from_ymd_opt(2026, 10, 31).unwrap()))
+        );
     }
 
     #[test]

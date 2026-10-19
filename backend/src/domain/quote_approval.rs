@@ -961,13 +961,20 @@ async fn capture_quote_presentation_tx(
                 }
             })
         });
-    if terms.as_ref().is_some_and(|value| {
-        value.chars().count() > 4000
-            || value
-                .chars()
-                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-    }) {
+    if terms
+        .as_ref()
+        .is_some_and(|value| value.chars().count() > 4000)
+    {
         return Err(AppError::validation("The quote terms are too long."));
+    }
+    if terms.as_ref().is_some_and(|value| {
+        value
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    }) {
+        return Err(AppError::validation(
+            crate::domain::sales_work::DRAFT_TERMS_HIDDEN_CHARACTERS,
+        ));
     }
     let customer_reference = request
         .customer_reference
@@ -977,9 +984,17 @@ async fn capture_quote_presentation_tx(
         .map(str::to_string);
     if customer_reference
         .as_ref()
-        .is_some_and(|value| value.chars().count() > 200 || value.chars().any(char::is_control))
+        .is_some_and(|value| value.chars().count() > 200)
     {
         return Err(AppError::validation("The customer reference is too long."));
+    }
+    if customer_reference
+        .as_ref()
+        .is_some_and(|value| value.chars().any(char::is_control))
+    {
+        return Err(AppError::validation(
+            crate::domain::sales_work::DRAFT_REFERENCE_HIDDEN_CHARACTERS,
+        ));
     }
     // Payment details, footer, return policy and logo reference as configured
     // at this freeze; the receipt flag is a sales-only option.
@@ -1790,7 +1805,10 @@ pub async fn revise_quote(
             .execute(&mut *tx)
             .await?;
     }
-    sqlx::query("UPDATE sales_work_items SET status='draft',quote_revision_id=NULL,version=version+1,updated_at=clock_timestamp() WHERE id=$1").bind(quote_id).execute(&mut *tx).await?;
+    // A Valid until day that has already ended (23:59 Qatar, the same
+    // expiry issue uses) is cleared, so the reopened draft follows the
+    // business's default validity instead of a past day.
+    sqlx::query("UPDATE sales_work_items SET status='draft',quote_revision_id=NULL,version=version+1,updated_at=clock_timestamp(),valid_until=CASE WHEN (valid_until + time '23:59') AT TIME ZONE 'Asia/Qatar' <= clock_timestamp() THEN NULL ELSE valid_until END WHERE id=$1").bind(quote_id).execute(&mut *tx).await?;
     let result = QuoteRevisionMutationResult {
         quote_id: quote_id.into(),
         revision_id: request.revision_id.clone(),

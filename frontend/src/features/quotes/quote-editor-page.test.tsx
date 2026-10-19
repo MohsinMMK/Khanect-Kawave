@@ -513,6 +513,70 @@ describe("QuoteEditorPage", () => {
     )
   })
 
+  it("hides and clears the warranty when the last device line is removed", async () => {
+    const item = {
+      ...draftQuote(),
+      warranty_policy_id: "warranty-6m",
+      lines: [...draftQuote().lines, deviceLine()],
+    }
+    const puts: {
+      warranty_policy_id: string | null
+      lines: { id?: string }[]
+    }[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = urlOf(input)
+        if (url.endsWith("/api/sales-work/work-1") && init?.method === "PUT") {
+          const body = bodyOf(init) as (typeof puts)[number]
+          puts.push(body)
+          return json({
+            ...item,
+            version: item.version + puts.length,
+            warranty_policy_id: body.warranty_policy_id,
+            lines: item.lines.filter((line) =>
+              body.lines.some((sent) => sent.id === line.id)
+            ),
+          })
+        }
+        if (url.endsWith("/api/sales-work/work-1")) return json(item)
+        if (url.endsWith("/api/devices/device-7")) return json(deviceSeven)
+        if (url.endsWith("/api/warranty-policies"))
+          return json([
+            {
+              id: "warranty-6m",
+              name: "Six months",
+              duration_days: 180,
+              coverage_text: "Covers faults",
+              is_active: true,
+            },
+          ])
+        if (url.endsWith("/api/variants")) return json([cableVariant()])
+        if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
+        if (url.includes("/api/sales-work/page")) return page([])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderQuotes("/quotes/work-1")
+    expect(
+      await screen.findByRole("combobox", { name: "Warranty terms" })
+    ).toBeInTheDocument()
+    await waitFor(() => expect(autosaveStatus()).toBe("saved"))
+    await user.click(screen.getByRole("button", { name: /^Remove iPhone 15/ }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("combobox", { name: "Warranty terms" })
+      ).not.toBeInTheDocument()
+    )
+    await waitFor(() =>
+      expect(puts.at(-1)).toMatchObject({
+        warranty_policy_id: null,
+        lines: [{ id: draftQuote().lines[0].id }],
+      })
+    )
+  })
+
   it("hides warranty terms when the quote has no device", async () => {
     vi.stubGlobal(
       "fetch",

@@ -16,6 +16,7 @@ import {
   fulfillmentTotal,
   fulfillmentValid,
   kindLabel,
+  quotableVariantsById,
   statusLabel,
   stockItemPrerequisite,
   type DraftLine,
@@ -109,6 +110,28 @@ describe("draft lines", () => {
       pack_version_id: "pack",
     })
     expect(draftLinesPayload(lines)[0]).not.toHaveProperty("local_id")
+  })
+
+  it("offers only items the server accepts on a quote", () => {
+    const product = {
+      ...variant,
+      product_id: "product-1",
+      tracking_mode: "quantity",
+    }
+    const quotable = quotableVariantsById(
+      [
+        { ...product, id: "ok" },
+        { ...product, id: "inactive-item", is_active: false },
+        { ...product, id: "serial", tracking_mode: "serial" },
+        { ...product, id: "inactive-product", product_id: "product-2" },
+        { ...product, id: "unknown-product", product_id: "product-3" },
+      ],
+      [
+        { id: "product-1", is_active: true },
+        { id: "product-2", is_active: false },
+      ]
+    )
+    expect([...quotable.keys()]).toEqual(["ok", "unknown-product"])
   })
 
   it("quotes any item still for sale, with or without a unit, like a sale", () => {

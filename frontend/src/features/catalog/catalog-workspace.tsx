@@ -51,7 +51,10 @@ import { brandTemplate } from "./catalog-brand-model"
 import { CatalogImportSheet } from "./catalog-import-sheet"
 import { CatalogLabelPrint } from "./catalog-label-print"
 import { CatalogPricingSheet } from "./catalog-pricing-sheet"
-import { CatalogServiceSheet } from "./catalog-service-sheet"
+import {
+  CatalogServiceSheet,
+  SERVICE_LAYOUT_STORAGE_KEY,
+} from "./catalog-service-sheet"
 import {
   CatalogProductSheet,
   PRODUCT_LAYOUT_STORAGE_KEY,
@@ -245,8 +248,8 @@ export function CatalogWorkspace({
     if (onRecordsChange) onRecordsChange(patch)
     else setLocalRecords((current) => ({ ...current, ...patch }))
   }
-  // Brand, product and item each open as a drawer or a full page, the
-  // viewer's choice; phones offer both, like customers.
+  // Brand, product, item and service each open as a drawer or a full page,
+  // the viewer's choice; phones offer both, like customers.
   const brandSheetLayout = useSheetLayout(BRAND_LAYOUT_STORAGE_KEY, {
     onPhones: true,
   })
@@ -254,6 +257,9 @@ export function CatalogWorkspace({
     onPhones: true,
   })
   const itemSheetLayout = useSheetLayout(ITEM_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const serviceSheetLayout = useSheetLayout(SERVICE_LAYOUT_STORAGE_KEY, {
     onPhones: true,
   })
   // The records each full page was opened with, as its own history entry:
@@ -547,9 +553,7 @@ export function CatalogWorkspace({
   const brandCols = brandColumns((row) => openBrand(row.id))
   const categoryCols = categoryColumns((row) => showCategoryProducts(row.id))
   const itemCols = itemColumns((row) => openItem(row.id))
-  const serviceCols = serviceColumns((row) =>
-    changeRecords({ service: row.id })
-  )
+  const serviceCols = serviceColumns((row) => openService(row.id))
 
   function showCategoryProducts(categoryId: string) {
     changeFilters({ view: undefined, category: categoryId })
@@ -744,7 +748,15 @@ export function CatalogWorkspace({
         ? "product"
         : brandHost && brandSheetLayout.fullPage
           ? "brand"
-          : null
+          : // A service is a record of its own: its full page shows only
+            // when no brand, product or item is open.
+            records.service &&
+              !brandHost &&
+              !productHost &&
+              !itemSheetId &&
+              serviceSheetLayout.fullPage
+            ? "service"
+            : null
   const brandDrawer = brandHost && pageLevel === null
   const productDrawer =
     productHost && (pageLevel === null || pageLevel === "brand")
@@ -757,6 +769,12 @@ export function CatalogWorkspace({
   function closeProduct() {
     changeRecords({ product: undefined, item: undefined })
   }
+  function openService(serviceId: string) {
+    openRecords({ service: serviceId }, serviceSheetLayout.fullPage)
+  }
+  function closeService() {
+    changeRecords({ service: undefined })
+  }
   /**
    * A full page's Back: through history when this page was opened as its
    * own entry, otherwise up to the record or register beneath it.
@@ -767,7 +785,8 @@ export function CatalogWorkspace({
       pushed &&
       pushed.brand === records.brand &&
       pushed.product === records.product &&
-      pushed.item === records.item
+      pushed.item === records.item &&
+      pushed.service === records.service
     ) {
       setPushedRecords((current) => current.slice(0, -1))
       window.history.back()
@@ -867,6 +886,23 @@ export function CatalogWorkspace({
     />
   )
 
+  const serviceSheet = (
+    <CatalogServiceSheet
+      serviceId={records.service}
+      services={services.data ?? []}
+      loading={services.isPending}
+      canWrite={canWrite}
+      onClose={closeService}
+      onManagePricing={() => {
+        closeService()
+        openPricing(null)
+      }}
+      sheetLayout={serviceSheetLayout}
+      presentation={pageLevel === "service" ? "page" : "drawer"}
+      onBack={() => pageBack(closeService)}
+    />
+  )
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {pageLevel === "item"
@@ -875,7 +911,9 @@ export function CatalogWorkspace({
           ? productSheet
           : pageLevel === "brand"
             ? brandSheet
-            : null}
+            : pageLevel === "service"
+              ? serviceSheet
+              : null}
       <Tabs
         hidden={pageLevel !== null}
         value={activeTab}
@@ -1160,7 +1198,7 @@ export function CatalogWorkspace({
                   caption="Services"
                   rows={serviceRows}
                   selectedRowId={records.service}
-                  onRowClick={(row) => changeRecords({ service: row.id })}
+                  onRowClick={(row) => openService(row.id)}
                   columns={pick(serviceLayout.shownIds, serviceCols)}
                   sort={serviceLayout.sort}
                   columnMenu={serviceLayout.columnMenu}
@@ -1171,17 +1209,7 @@ export function CatalogWorkspace({
           </section>
         </TabsContent>
       </Tabs>
-      <CatalogServiceSheet
-        serviceId={records.service}
-        services={services.data ?? []}
-        loading={services.isPending}
-        canWrite={canWrite}
-        onClose={() => changeRecords({ service: undefined })}
-        onManagePricing={() => {
-          changeRecords({ service: undefined })
-          openPricing(null)
-        }}
-      />
+      {pageLevel === "service" ? null : serviceSheet}
       {pageLevel === null ? (
         <>
           {brandSheet}

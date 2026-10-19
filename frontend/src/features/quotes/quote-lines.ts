@@ -18,6 +18,7 @@ import {
 } from "@/lib/settlement"
 import type {
   DeviceView,
+  Product,
   SalesWorkItem,
   SalesWorkKind,
   SalesWorkLine,
@@ -83,6 +84,32 @@ export type StockItemCatalog = {
   variantById: ReadonlyMap<string, Variant>
   /** The item list has loaded, so a missing item is really gone. */
   loaded: boolean
+}
+
+/**
+ * Stock items the server accepts on a quote line: the item is active and
+ * counted by quantity, and its product is active. A product missing from the
+ * list is left to the server to judge.
+ */
+export function quotableVariantsById(
+  variants: readonly Variant[],
+  products: readonly Pick<Product, "id" | "is_active">[]
+): Map<string, Variant> {
+  const inactiveProducts = new Set(
+    products
+      .filter((product) => !product.is_active)
+      .map((product) => product.id)
+  )
+  return new Map(
+    variants
+      .filter(
+        (item) =>
+          item.is_active &&
+          item.tracking_mode === "quantity" &&
+          !inactiveProducts.has(item.product_id)
+      )
+      .map((item) => [item.id, item])
+  )
 }
 
 /**

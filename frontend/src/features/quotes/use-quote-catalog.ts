@@ -2,11 +2,12 @@ import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
   fetchParties,
+  fetchProducts,
   fetchVariantUnitProfiles,
   fetchVariants,
 } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
-import type { StockItemCatalog } from "./quote-lines"
+import { quotableVariantsById, type StockItemCatalog } from "./quote-lines"
 
 /**
  * Customer, catalog-item and pack choices the quote editor needs
@@ -19,6 +20,8 @@ export function useQuoteCatalog() {
     queryKey: keys.variants,
     queryFn: () => fetchVariants(),
   })
+  // Products tell whether an item's product is still active.
+  const products = useQuery({ queryKey: keys.products, queryFn: fetchProducts })
   const unitProfiles = useQuery({
     queryKey: keys.catalogUnitProfiles,
     queryFn: fetchVariantUnitProfiles,
@@ -33,18 +36,29 @@ export function useQuoteCatalog() {
       ),
     [variants.data]
   )
+  // Lines are checked against what the server accepts on a quote, so the
+  // editor does not save a line that sending would later refuse.
+  const quotableById = useMemo(
+    () => quotableVariantsById(variants.data ?? [], products.data ?? []),
+    [variants.data, products.data]
+  )
   const stockCatalog: StockItemCatalog = {
-    variantById,
-    loaded: variants.isSuccess,
+    variantById: quotableById,
+    loaded: variants.isSuccess && products.isSuccess,
   }
 
   function refreshCatalogChoices() {
-    void Promise.all([variants.refetch(), unitProfiles.refetch()])
+    void Promise.all([
+      variants.refetch(),
+      products.refetch(),
+      unitProfiles.refetch(),
+    ])
   }
 
   return {
     parties,
     variants,
+    products,
     unitProfiles,
     variantById,
     stockCatalog,

@@ -1131,6 +1131,37 @@ describe("CatalogWorkspace", () => {
     ).toHaveTextContent("Screen fitting")
   })
 
+  it("opens a service on its full page, and Back returns to the catalog", async () => {
+    window.localStorage.setItem("kawave.catalog.service-sheet-layout", "page")
+    stubCatalog()
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await startAddItem(user, /Service/)
+    await user.type(
+      await screen.findByRole("textbox", { name: "Service name" }),
+      "Screen fitting"
+    )
+    await user.click(screen.getByRole("button", { name: "Save service" }))
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Screen fitting" })
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole("tab", { name: "Pricing" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Edit name/ })).toHaveTextContent(
+      "Screen fitting"
+    )
+
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { level: 1, name: "Screen fitting" })
+      ).not.toBeInTheDocument()
+    )
+  })
+
   it("renames a unit in place and shows why a unit in use cannot be turned off", async () => {
     const writes = stubCatalog({
       failWrite: (path, body) => {

@@ -129,6 +129,7 @@ import { draftValid } from "./quote-lines"
 import {
   defaultQuoteOffer,
   offerDayLabel,
+  currentValidUntil,
   offerExpiry,
   type QuoteOffer,
 } from "./quote-offer"
@@ -222,10 +223,12 @@ export function QuoteEditorPage({
   useEffect(() => {
     latestDraft.current = draft
   })
-  // Offer fields not set on the draft follow the current settings.
+  // Offer fields not set on the draft follow the current settings; a Valid
+  // until day that has already ended counts as not set.
   const offerDefaults = defaultQuoteOffer(settings.data)
   const offer: QuoteOffer = {
-    validUntil: draft.valid_until ?? offerDefaults.validUntil,
+    validUntil:
+      currentValidUntil(draft.valid_until) ?? offerDefaults.validUntil,
     terms: draft.terms ?? offerDefaults.terms,
     reference: draft.customer_reference ?? "",
   }
@@ -246,8 +249,9 @@ export function QuoteEditorPage({
       false
     )
   }
-  // Warranty terms for device lines, printed on the quote and carried into
-  // its invoice (same picker as the invoice editor).
+  // Warranty terms for device lines (same picker as the invoice editor). The
+  // choice is carried into the invoice made from the quote, where it prints
+  // on each device line; the quote document itself does not print it.
   const hasDevice = draft.lines.some((line) => line.kind === "device")
   const warrantiesEnabled =
     settings.data?.capabilities?.warranties !== false && hasDevice
@@ -354,7 +358,20 @@ export function QuoteEditorPage({
   ) {
     // Staff who cannot override prices can only save current prices.
     const priced = withCurrentPrices(edited.lines, canOverridePrice)
-    const next = priced.adopted ? { ...edited, lines: priced.lines } : edited
+    const lines = priced.adopted ? priced.lines : edited.lines
+    // Warranty applies only to device lines: when the last one goes, the
+    // picker hides and the choice is cleared rather than kept unseen.
+    const keepsWarranty =
+      edited.warranty_policy_id === null ||
+      lines.some((line) => line.kind === "device")
+    const next =
+      priced.adopted || !keepsWarranty
+        ? {
+            ...edited,
+            lines,
+            ...(keepsWarranty ? {} : { warranty_policy_id: null }),
+          }
+        : edited
     if (priced.adopted)
       setNotice(
         priced.adopted === 1
@@ -863,9 +880,15 @@ export function QuoteEditorPage({
           </AlertDescription>
         </Alert>
       ) : null}
-      {catalog.variants.error || catalog.unitProfiles.error ? (
+      {catalog.variants.error ||
+      catalog.products.error ||
+      catalog.unitProfiles.error ? (
         <ErrorAlert
-          error={catalog.variants.error || catalog.unitProfiles.error}
+          error={
+            catalog.variants.error ||
+            catalog.products.error ||
+            catalog.unitProfiles.error
+          }
           title="Catalog choices unavailable"
           onRetry={catalog.refreshCatalogChoices}
         />
@@ -985,7 +1008,9 @@ export function QuoteEditorPage({
           className="self-start"
           onClick={catalog.refreshCatalogChoices}
           disabled={
-            catalog.variants.isFetching || catalog.unitProfiles.isFetching
+            catalog.variants.isFetching ||
+            catalog.products.isFetching ||
+            catalog.unitProfiles.isFetching
           }
         >
           Refresh catalog choices

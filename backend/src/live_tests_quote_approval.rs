@@ -1818,4 +1818,72 @@ async fn live_tests_quote_approval_draft_keeps_offer_and_issue_uses_it() {
     .await
     .unwrap_err();
     assert_eq!(missing.code, "validation_failed");
+
+    // Empty draft offer fields still issue when the request brings the day.
+    sqlx::query("UPDATE sales_work_items SET terms=NULL,customer_reference=NULL WHERE id=$1")
+        .bind(&undated.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let blank = issue_quote_revision(
+        &scope,
+        &actor,
+        &undated.id,
+        QuoteIssueRequest {
+            idempotency_key: "offer-blank-issue".into(),
+            expected_version: undated.version,
+            revalidation_token: undated.revalidation_token.clone(),
+            price_action: "keep".into(),
+            expires_at: Some(Utc::now() + Duration::days(2)),
+            terms: None,
+            customer_reference: None,
+        },
+    )
+    .await
+    .unwrap();
+    // No saved terms: the snapshot uses the customer's payment terms wording.
+    assert_eq!(
+        blank.snapshot.terms.as_deref(),
+        Some("Payment due within 30 days after invoice posting.")
+    );
+    assert_eq!(blank.snapshot.customer_reference, None);
+
+    // Reopening clears a Valid until day that has already ended and keeps
+    // one that is still running.
+    let reopen = |revision: &QuoteRevisionView, key: &str| QuoteRevisionMutation {
+        idempotency_key: key.into(),
+        expected_version: revision.version,
+        revision_id: revision.revision_id.clone(),
+        snapshot_hash: revision.snapshot_hash.clone(),
+        reason: "Customer asked for changes".into(),
+    };
+    sqlx::query("UPDATE sales_work_items SET valid_until=DATE '2026-01-02' WHERE id=$1")
+        .bind(&undated.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    revise_quote(
+        &scope,
+        &actor,
+        &undated.id,
+        reopen(&blank, "offer-reopen-past"),
+    )
+    .await
+    .unwrap();
+    let reopened = get_sales_work(&pool, &undated.id).await.unwrap();
+    assert_eq!(reopened.status, "draft");
+    assert_eq!(reopened.valid_until, None);
+    revise_quote(
+        &scope,
+        &actor,
+        &draft.id,
+        reopen(&revision, "offer-reopen-future"),
+    )
+    .await
+    .unwrap();
+    let kept_day = get_sales_work(&pool, &draft.id).await.unwrap();
+    assert_eq!(
+        kept_day.valid_until.as_deref(),
+        Some(valid_until.to_string().as_str())
+    );
 }

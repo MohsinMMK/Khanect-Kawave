@@ -57,7 +57,7 @@ type Tracking = "imei" | "serial" | "quantity"
 const TRACKING_CHOICES: { value: Tracking; label: string }[] = [
   { value: "imei", label: "Device with an IMEI" },
   { value: "serial", label: "Device with a serial number" },
-  { value: "quantity", label: "Accessory counted by quantity" },
+  { value: "quantity", label: "Accessory (counted by quantity)" },
 ]
 
 const MAX_OPTIONS = 30
