@@ -196,7 +196,15 @@ jobs:
     timeout-minutes: 5
     env:
       CI_PLAN_JSON: ${{ needs.plan.outputs.plan }}
-      CI_NEEDS_JSON: ${{ toJSON(needs) }}
+      # Results only: the whole needs context repeats every job output, including the plan, and can pass the
+      # 128 KiB limit on one environment variable.
+      CI_NEEDS_JSON: >-
+        {"plan": {"result": "${{ needs.plan.result }}"},
+        "backend": {"result": "${{ needs.backend.result }}"},
+        "frontend": {"result": "${{ needs.frontend.result }}"},
+        "python": {"result": "${{ needs.python.result }}"},
+        "security": {"result": "${{ needs.security.result }}"},
+        "integration": {"result": "${{ needs.integration.result }}"}}
       CI_EVENT_NAME: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@v4

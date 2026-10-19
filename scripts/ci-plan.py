@@ -229,6 +229,16 @@ def release_allowed(event, ref):
     )
 
 
+def job_plan(plan):
+    """The plan handed to later jobs, without the change list and reasons printed in this job's log.
+
+    Jobs receive it through one environment variable, which Linux caps at 128 KiB; a large push's
+    change list alone can pass that and stop the job from starting.
+    """
+    return json.dumps({key: value for key, value in plan.items() if key not in {"changes", "reasons"}},
+                      separators=(",", ":"), sort_keys=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="local focused comparison, including uncommitted/untracked source")
@@ -247,7 +257,7 @@ def main():
     encoded = json.dumps(plan, separators=(",", ":"), sort_keys=True)
     if args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as output:
-            output.write("plan=" + encoded + "\n")
+            output.write("plan=" + job_plan(plan) + "\n")
             for key in ("frontend", "backend", "integration", "release"):
                 output.write(f"{key}={str(plan[key]).lower()}\n")
             output.write("matrix=" + json.dumps(plan["matrix"], separators=(",", ":")) + "\n")

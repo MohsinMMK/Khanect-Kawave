@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -316,6 +317,22 @@ class GateTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 gate.validate(forged, self.needs(dict(forged, backend=False, full=False)), "push")
 
+
+    def test_large_push_hands_later_jobs_a_bounded_plan_and_results_only(self):
+        changes = [entry(f"backend/src/domain/{index:05}_{'x' * 80}.rs", "A") for index in range(3000)]
+        plan = planner.classify(changes, trusted=True)
+        handed = json.loads(planner.job_plan(plan))
+        self.assertNotIn("changes", handed)
+        self.assertNotIn("reasons", handed)
+        self.assertLess(len(planner.job_plan(plan).encode()), 64 * 1024)
+        gate.validate(handed, self.needs(handed), "push")
+        manifest = json.loads(planner.MANIFEST.read_text())
+        shards.validate_selection(handed, manifest, [test["name"] for shard in manifest["shards"] for test in shard["tests"]])
+        workflow = (planner.ROOT / ".github/workflows/verify.yml").read_text()
+        self.assertNotIn("toJSON(needs)", workflow)
+        template = workflow.split("CI_NEEDS_JSON: >-\n", 1)[1].split("\n      CI_EVENT_NAME", 1)[0]
+        rendered = re.sub(r"\$\{\{ needs\.(\w+)\.result \}\}", "success", " ".join(template.split()))
+        self.assertEqual(set(json.loads(rendered)), {"plan", "backend", "frontend", "python", "security", "integration"})
 
 class ShardTests(unittest.TestCase):
     def setUp(self):
