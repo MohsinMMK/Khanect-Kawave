@@ -141,12 +141,14 @@ function stubRecord(
   }
 }
 
-async function openActionsItem(
-  user: ReturnType<typeof userEvent.setup>,
-  name: string | RegExp
-) {
-  await user.click(screen.getByRole("button", { name: "Actions" }))
-  return screen.findByRole("menuitem", { name })
+const MORE_ACTIONS = /^More .* actions$/
+
+/** The record's own details section (the page column shares its name). */
+async function recordSection(name: string) {
+  const regions = await screen.findAllByRole("region", { name })
+  return regions.find((region) =>
+    region.hasAttribute("aria-labelledby")
+  ) as HTMLElement
 }
 
 describe("Quote record page", () => {
@@ -208,9 +210,9 @@ describe("Quote record page", () => {
     renderQuotes("/quotes/work-1")
     const user = userEvent.setup()
     await screen.findByRole("heading", { name: "QT-000001" })
-    const summaryFacts = screen.getByRole("region", { name: "Quote summary" })
+    const summaryFacts = await recordSection("Quote")
     expect(
-      within(summaryFacts).getByText("Total", { selector: "dt" })
+      within(summaryFacts).getByText("Total", { selector: "dt span" })
     ).toBeInTheDocument()
     expect(
       within(summaryFacts).queryByText("Captured total")
@@ -288,15 +290,20 @@ describe("Quote record page", () => {
     renderQuotes("/quotes/work-1")
     const user = userEvent.setup()
     await screen.findByRole("heading", { name: "QT-000001" })
+    // Not yet available, the next step lists under More with its reason.
     expect(
-      screen.getAllByRole("button", { name: "Mark as accepted" })[0]
-    ).toBeDisabled()
+      screen.queryByRole("button", { name: "Mark as accepted" })
+    ).toBeNull()
+    await user.click(screen.getByRole("button", { name: MORE_ACTIONS }))
     expect(
-      screen.getByText(
-        /Mark as accepted: Check current prices and stock first./
-      )
+      await screen.findByRole("menuitem", { name: /^Mark as accepted/ })
+    ).toHaveAttribute("aria-disabled", "true")
+    expect(
+      screen.getByText("Check current prices and stock first.")
     ).toBeInTheDocument()
+    await user.keyboard("{Escape}")
     expect(stub.itemReads()).toBe(1)
+    await user.click(screen.getByRole("tab", { name: /^Items/ }))
     expect(screen.getByText("Only 0.0000 available")).toBeInTheDocument()
     await user.click(
       screen.getByRole("button", { name: "Check current prices and stock" })
@@ -325,7 +332,7 @@ describe("Quote record page", () => {
         return json([])
       })
     )
-    renderQuotes("/quotes/work-1")
+    const { router } = renderQuotes("/quotes/work-1")
     const user = userEvent.setup()
     await screen.findByRole("heading", { name: "QT-000001" })
     await user.click(
@@ -354,9 +361,6 @@ describe("Quote record page", () => {
     expect(
       within(dialog).getByRole("button", { name: "Working…" })
     ).toBeDisabled()
-    expect(
-      screen.getByRole("link", { name: "Back to quotes", hidden: true })
-    ).toHaveAttribute("aria-disabled", "true")
     await user.keyboard("{Escape}")
     expect(dialog).toBeInTheDocument()
     expect(accepts).toHaveLength(1)
@@ -365,12 +369,12 @@ describe("Quote record page", () => {
     )
     await waitFor(() =>
       expect(
-        screen.getByRole("link", { name: "Back to quotes" })
-      ).not.toHaveAttribute("aria-disabled")
+        screen.getAllByRole("button", { name: "Convert to invoice" })[0]
+      ).toBeEnabled()
     )
-    expect(
-      screen.getAllByRole("button", { name: "Convert to invoice" })[0]
-    ).toBeEnabled()
+    // Unlocked, Back returns to the register.
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    await waitFor(() => expect(router.state.location.pathname).toBe("/quotes"))
   })
 
   it("lets an owner hold order quantities with Qatar expiry and keeps a cashier out", async () => {
@@ -397,6 +401,7 @@ describe("Quote record page", () => {
     )
     renderQuotes("/quotes/work-1")
     const user = userEvent.setup()
+    await user.click(await screen.findByRole("tab", { name: /^Items/ }))
     expect(
       await screen.findByText("Reserved stock (optional)")
     ).toBeInTheDocument()
@@ -427,6 +432,7 @@ describe("Quote record page", () => {
     authMock.user = { id: "cashier-1", username: "cashier", role: "cashier" }
     stubRecord(salesOrder({ work_number: "SO-000010" }))
     renderQuotes("/quotes/work-1")
+    await user.click(await screen.findByRole("tab", { name: /^Items/ }))
     expect(
       await screen.findByText("Reserved stock (optional)")
     ).toBeInTheDocument()
@@ -674,11 +680,11 @@ describe("Quote record page", () => {
       expect(within(paper).getByText("Recorded shop")).toBeInTheDocument()
       expect(within(paper).getByText("PO-77")).toBeInTheDocument()
       expect(screen.queryByText(/^Not a saved version/)).toBeNull()
-      await user.click(screen.getByRole("button", { name: "Actions" }))
+      expect(screen.getByRole("button", { name: "Download PDF" })).toBeEnabled()
+      await user.click(screen.getByRole("button", { name: MORE_ACTIONS }))
       for (const name of [
         "Mark as accepted",
         "Edit quote",
-        "Download PDF…",
         "Reload",
         "Cancel quote",
       ])
@@ -753,7 +759,7 @@ describe("Quote record page", () => {
       expect(
         screen.queryByRole("button", { name: "Send approval link" })
       ).toBeNull()
-      await user.click(screen.getByRole("button", { name: "Actions" }))
+      await user.click(screen.getByRole("button", { name: MORE_ACTIONS }))
       expect(
         screen.queryByRole("menuitem", { name: /Mark as accepted/ })
       ).toBeNull()
@@ -775,24 +781,24 @@ describe("Quote record page", () => {
             : null
       )
       renderQuotes("/quotes/work-1")
-      const summary = await screen.findByRole("region", {
-        name: "Quote summary",
-      })
-      expect(await within(summary).findByText("Expired")).toBeInTheDocument()
-      const details = screen
-        .getByText("Created", { selector: "dt" })
-        .closest("dl") as HTMLElement
+      const details = await recordSection("Quote")
+      expect(await within(details).findByText("Expired")).toBeInTheDocument()
+      expect(
+        within(await recordSection("Customer")).getByText("Customer", {
+          selector: "dt span",
+        })
+      ).toBeInTheDocument()
       for (const label of [
-        "Customer",
         "Type",
         "Created",
-        "Valid until (Qatar time)",
-        "Customer reference",
+        "Valid until",
+        "Reference",
         "Terms",
         "Last change",
+        "Internal memo",
       ])
         expect(
-          within(details).getByText(label, { selector: "dt" })
+          within(details).getByText(label, { selector: "dt span" })
         ).toBeInTheDocument()
       // Created and Last change share the Qatar date-and-time format.
       expect(
@@ -800,9 +806,8 @@ describe("Quote record page", () => {
       ).toBeInTheDocument()
       // The staff memo shows on the record, never on the customer's paper.
       expect(
-        screen.getByRole("heading", { name: "Internal memo" })
+        within(details).getByText("Call before delivery")
       ).toBeInTheDocument()
-      expect(screen.getByText("Call before delivery")).toBeInTheDocument()
     })
 
     it("records detailed acceptance with a reason", async () => {
@@ -867,7 +872,6 @@ describe("Quote record page", () => {
         url.endsWith("/quote-revision") ? json(revision("accepted")) : null
       )
       renderQuotes("/quotes/work-1")
-      const user = userEvent.setup()
       expect(
         await screen.findByRole("article", {
           name: "Quote QT-000001 version 1",
@@ -880,9 +884,9 @@ describe("Quote record page", () => {
       expect(
         screen.queryByRole("button", { name: "Convert to invoice" })
       ).toBeNull()
-      expect(await openActionsItem(user, "Download PDF…")).not.toHaveAttribute(
-        "aria-disabled"
-      )
+      expect(
+        await screen.findByRole("button", { name: "Download PDF" })
+      ).toBeEnabled()
       cleanup()
       authMock.user = detailedUser
       stubRecord(plannedSale(), (url) =>

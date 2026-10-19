@@ -167,14 +167,13 @@ describe("duplicateQuoteBody", () => {
 })
 
 describe("Duplicate quote", () => {
-  it("duplicates from the record's Actions menu or the sheet's chip and opens the new quotation draft", async () => {
+  it("duplicates from the full page's chip or the sheet's chip and opens the new quotation draft", async () => {
     const source = { ...mixedQuote(), kind: "held_cart" as const }
     const posts = stubApi(source)
     const user = userEvent.setup()
     const { router } = renderQuotes("/quotes/work-1")
-    await user.click(await screen.findByRole("button", { name: "Actions" }))
     await user.click(
-      await screen.findByRole("menuitem", { name: "Duplicate quote" })
+      await screen.findByRole("button", { name: "Duplicate held sale" })
     )
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/quotes/work-2")

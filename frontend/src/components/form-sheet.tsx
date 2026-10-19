@@ -59,6 +59,13 @@ type FormSheetProps = {
   headerLayout?: "default" | "record"
   /** A picture or avatar shown before the title. */
   titleLeading?: ReactNode
+  /**
+   * When the record header is tight, `keep` (default) shows a short status
+   * description whole and shortens the title; `yield` keeps the title (a
+   * document number) and shortens the description (its party's name),
+   * hiding it on phones, where the record's details already name the party.
+   */
+  descriptionFit?: "keep" | "yield"
   /** The record header's second band (one-tap actions and their + picker). */
   headerRow?: ReactNode
   children: ReactNode
@@ -107,6 +114,7 @@ export function FormSheet({
   description,
   headerLayout = "default",
   titleLeading,
+  descriptionFit = "keep",
   headerRow,
   children,
   footer,
@@ -276,7 +284,14 @@ export function FormSheet({
               {title}
             </Title>
             {description ? (
-              <Description dir="auto" className="shrink-0">
+              <Description
+                dir="auto"
+                className={
+                  descriptionFit === "yield"
+                    ? "min-w-0 shrink-[999] truncate max-sm:hidden"
+                    : "shrink-0"
+                }
+              >
                 {description}
               </Description>
             ) : null}

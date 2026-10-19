@@ -26,8 +26,13 @@ import {
   type DocumentView,
   type FulfillmentWorkspace,
 } from "@/lib/types"
-import type { InvoiceFulfillmentState } from "./invoice-actions"
-import { InvoiceDetail } from "./invoice-detail"
+import { InvoicePage } from "./invoice-page"
+
+const authMock = vi.hoisted(() => ({ user: null as AuthUser | null }))
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({ user: authMock.user, isLoading: false, isError: false }),
+  useOptionalAuthUser: () => authMock.user,
+}))
 
 const saleAction = vi.hoisted(() => ({ open: vi.fn() }))
 vi.mock("@/features/sell/use-new-sale", () => ({
@@ -138,7 +143,7 @@ function sale(overrides: Partial<DocumentView> = {}): DocumentView {
   }
 }
 
-const fulfillmentWorkspace: FulfillmentWorkspace = {
+const startingWorkspace: FulfillmentWorkspace = {
   sale_document_id: "sale-test",
   sale_status: "posted",
   delivery_enabled: false,
@@ -168,12 +173,16 @@ function json(data: unknown, status = 200) {
 }
 
 let activityEvents: ActivityEvent[] = []
+let fulfillmentWorkspace = startingWorkspace
+let shownDocument = sale()
 
 function stubApi(balances: DocumentBalances["balances"] | "error") {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string) => {
       const url = String(input)
+      if (url.endsWith(`/api/documents/${shownDocument.id}`))
+        return json(shownDocument)
       if (url.endsWith("/activity")) return json(activityEvents)
       if (url.endsWith("/reminders")) return json([])
       if (url.endsWith("/share-links")) return json([])
@@ -210,16 +219,15 @@ function receivable(open: string) {
 function show({
   document = sale(),
   user = owner(),
-  fulfillment = { state: "ready", workspace: fulfillmentWorkspace },
-  onReverse = vi.fn(),
-  settingsSettled = true,
+  fulfillment = startingWorkspace,
 }: {
   document?: DocumentView
   user?: AuthUser
-  fulfillment?: InvoiceFulfillmentState
-  onReverse?: () => void
-  settingsSettled?: boolean
+  fulfillment?: FulfillmentWorkspace
 } = {}) {
+  authMock.user = user
+  shownDocument = document
+  fulfillmentWorkspace = fulfillment
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -233,19 +241,7 @@ function show({
   const page = createRoute({
     getParentRoute: () => root,
     path: "/documents/$documentId",
-    component: () => (
-      <InvoiceDetail
-        document={document}
-        back={<a href="/invoices">Back to Invoices</a>}
-        partyName="Customer today"
-        shopName="Shop today"
-        settingsSettled={settingsSettled}
-        user={user}
-        fulfillment={fulfillment}
-        onReverse={onReverse}
-        onReload={async () => document}
-      />
-    ),
+    component: () => <InvoicePage document={document} />,
   })
   const other = ["/invoices", "/money", "/customers"].map((path) =>
     createRoute({ getParentRoute: () => root, path, component: () => null })
@@ -266,23 +262,45 @@ function show({
   return render(<RouterProvider router={router} />)
 }
 
-const originalWidth = window.innerWidth
 afterEach(() => {
   activityEvents = []
+  fulfillmentWorkspace = startingWorkspace
   vi.unstubAllGlobals()
   saleAction.open.mockReset()
-  Object.defineProperty(window, "innerWidth", {
-    configurable: true,
-    value: originalWidth,
-  })
 })
 
 async function openActions(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Actions" }))
+  await user.click(
+    await screen.findByRole("button", { name: "More invoice actions" })
+  )
   return screen.findByRole("menu")
 }
 
-describe("InvoiceDetail", () => {
+async function openActivity(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("tab", { name: "Activity" }))
+}
+
+describe("InvoicePage", () => {
+  it("shows the invoice's details beside its paper, with Back and the layout switch", async () => {
+    stubApi([receivable("100.00")])
+    show()
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "SI-TEST-42" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument()
+    // The page opens on Preview; Details sit in the left column instead.
+    expect(await screen.findByRole("tab", { name: "Preview" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    expect(screen.queryByRole("tab", { name: "Details" })).toBeNull()
+    expect(
+      await screen.findByRole("region", { name: "Customer invoice preview" })
+    ).toBeInTheDocument()
+    // The page column and its Invoice details section share the name.
+    expect(screen.getAllByRole("region", { name: "Invoice" })).toHaveLength(2)
+  })
+
   it("shows the payment state from live balances and no badge without them", async () => {
     stubApi([receivable("40.00")])
     show({
@@ -297,16 +315,13 @@ describe("InvoiceDetail", () => {
       }),
     })
     expect(await screen.findByText("Overdue")).toBeInTheDocument()
-    expect(screen.getByText("Current payment status:")).toHaveClass("sr-only")
-    expect(
-      screen.getByRole("region", { name: "Invoice facts" })
-    ).toHaveTextContent("Still owed now: QAR 40.00")
+    expect(await screen.findByText("QAR 40.00")).toBeInTheDocument()
     cleanup()
 
     // Without live balances there is no payment badge at all.
     stubApi("error")
     show()
-    await screen.findAllByText("Current balance unavailable")
+    await screen.findByRole("heading", { level: 1, name: "SI-TEST-42" })
     for (const label of ["Paid", "Partly paid", "Unpaid", "Overdue"])
       expect(screen.queryByText(label)).not.toBeInTheDocument()
   })
@@ -316,39 +331,37 @@ describe("InvoiceDetail", () => {
     const user = userEvent.setup()
     show({
       fulfillment: {
-        state: "ready",
-        workspace: {
-          ...fulfillmentWorkspace,
-          eligible_lines: [
-            {
-              document_line_id: "line-1",
-              line_no: 1,
-              line_kind: "accessory",
-              sold_quantity: "1.0000",
-              returned_quantity: "0.0000",
-              assigned_quantity: "0.0000",
-              remaining_quantity: "1.0000",
-              device_id: null,
-              variant_id: "v1",
-              service_id: null,
-              identity: {
-                recorded_at_posting: true,
-                product_name: "Frozen cable",
-                variant_name: "Cable",
-                sku: "CABLE-1",
-                base_unit_name: null,
-                base_unit_symbol: "pc",
-                imeis: [],
-                serial: null,
-                serial_manufacturer_scope: null,
-                service_name: null,
-              },
+        ...startingWorkspace,
+        eligible_lines: [
+          {
+            document_line_id: "line-1",
+            line_no: 1,
+            line_kind: "accessory",
+            sold_quantity: "1.0000",
+            returned_quantity: "0.0000",
+            assigned_quantity: "0.0000",
+            remaining_quantity: "1.0000",
+            device_id: null,
+            variant_id: "v1",
+            service_id: null,
+            identity: {
+              recorded_at_posting: true,
+              product_name: "Frozen cable",
+              variant_name: "Cable",
+              sku: "CABLE-1",
+              base_unit_name: null,
+              base_unit_symbol: "pc",
+              imeis: [],
+              serial: null,
+              serial_manufacturer_scope: null,
+              service_name: null,
             },
-          ],
-        },
+          },
+        ],
       },
     })
     await screen.findByText("Unpaid")
+    await openActivity(user)
     await waitFor(() =>
       expect(screen.getByText("No credit notes yet.")).toBeVisible()
     )
@@ -419,10 +432,8 @@ describe("InvoiceDetail", () => {
     stubApi([receivable("0.00")])
     const user = userEvent.setup()
     show({
-      fulfillment: {
-        state: "ready",
-        workspace: { ...fulfillmentWorkspace, sale_status: "reversed" },
-      },
+      document: sale({ status: "reversed" }),
+      fulfillment: { ...startingWorkspace, sale_status: "reversed" },
     })
     expect(await screen.findByText("Cancelled")).toBeInTheDocument()
     const menu = await openActions(user)
@@ -459,6 +470,7 @@ describe("InvoiceDetail", () => {
     const user = userEvent.setup()
     show()
     // A failed activity load keeps the page and retries in place.
+    await openActivity(user)
     expect(await screen.findByText("Activity unavailable")).toBeInTheDocument()
     expect(screen.getByText("Unpaid")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Try again" }))

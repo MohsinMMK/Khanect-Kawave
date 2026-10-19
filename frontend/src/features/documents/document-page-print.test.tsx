@@ -124,7 +124,7 @@ describe("DocumentPage invoice Print / PDF", () => {
         answerSettings = resolve
       })
     )
-    await screen.findByRole("heading", { level: 1, name: "Invoice SI-1" })
+    await screen.findByRole("heading", { level: 1, name: "SI-1" })
     // Before settings answer there is no choice to make yet.
     expect(
       screen.queryByRole("button", { name: "Print / PDF" })

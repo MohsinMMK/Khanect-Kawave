@@ -6,6 +6,8 @@ const iconTileSizes = {
   default: "size-11",
   lg: "size-12",
   photo: "size-20",
+  /** The 64px tile under a full record page's header. */
+  hero: "size-16 [&_svg]:size-7",
 } as const
 
 /**

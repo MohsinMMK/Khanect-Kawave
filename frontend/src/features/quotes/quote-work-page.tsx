@@ -9,11 +9,11 @@ import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { fetchSalesWorkItem } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { QuoteEditorPage } from "./quote-editor-page"
-import { QuoteRecordPage } from "./quote-record-page"
+import { QuotePage } from "./quote-page"
 
 /**
  * `/quotes/$workId`: loads the full saved record, then shows the editor for
- * a draft and the record page once issued, accepted or closed.
+ * a draft and the record's full page once issued, accepted or closed.
  */
 export function QuoteWorkPage({
   workId,
@@ -44,9 +44,10 @@ export function QuoteWorkPage({
     return work.data.status === "draft" ? (
       <QuoteEditorPage key={work.data.id} work={work.data} />
     ) : (
-      <QuoteRecordPage
+      <QuotePage
         key={work.data.id}
         work={work.data}
+        query={work}
         done={done}
         onClearDone={onClearDone}
       />

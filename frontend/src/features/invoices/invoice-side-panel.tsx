@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
@@ -22,16 +22,18 @@ import {
   PackageIcon,
   Tag01Icon,
   UserIcon,
+  ViewIcon,
 } from "@hugeicons/core-free-icons"
 
 import { FormSheet } from "@/components/form-sheet"
 import { DatePickerField } from "@/components/date-picker-field"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
-import { QueryGate } from "@/components/query-state"
+import { LoadingBlock, QueryGate } from "@/components/query-state"
+import { RecordPageTabs } from "@/components/record-page"
+import { useOpenRecordPage } from "@/components/record-page-model"
 import {
   NotAdded,
-  RecordProfileColumns,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -44,8 +46,8 @@ import {
 } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
-  useSheetLayout,
   type SheetLayout,
+  type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
@@ -58,6 +60,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { AfterSalesPanel } from "@/features/documents/after-sales-panel"
 import { CreditNotesPanel } from "@/features/documents/credit-notes-panel"
+import { CustomerInvoice } from "@/features/documents/customer-invoice"
 import { DeliveryHistory } from "@/features/documents/delivery-history"
 import {
   creditNotesQueryKey,
@@ -66,6 +69,7 @@ import {
 import { EmailDocumentDialog } from "@/features/documents/email-document-dialog"
 import { invoiceRecordedAccount } from "@/features/documents/invoice-labels"
 import { InvoicePrint } from "@/features/documents/invoice-print"
+import { initialPrintChoice } from "@/features/documents/print-choice"
 import { ReverseDocumentSheet } from "@/features/documents/reverse-document-sheet"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { ActivityTimeline } from "@/features/sales-documents/activity-timeline"
@@ -77,17 +81,18 @@ import {
   DocumentStatusDot,
   PaymentStatusDot,
 } from "@/features/sales-documents/document-status-dots"
+import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { DocumentActionMenuGroups } from "@/features/sales-documents/record-sheet-menu"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
 import { useNewSale } from "@/features/sell/use-new-sale"
+import { useIsMobile } from "@/hooks/use-mobile"
 import {
   fetchDocument,
   fetchFulfillments,
   fetchInvoiceActivity,
   fetchInvoiceDateWindow,
   fetchParties,
-  fetchSettings,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { listCreditNotes } from "@/lib/credit-notes"
@@ -97,11 +102,7 @@ import { lineIdentityLines, lineQuantityLabel } from "@/lib/line-identity"
 import { moneyEqual } from "@/lib/money"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
-import type {
-  DocumentPaymentState,
-  DocumentSummary,
-  DocumentView,
-} from "@/lib/types"
+import type { DocumentSummary, DocumentView } from "@/lib/types"
 import {
   canIssueAllowanceCredits,
   invoiceActions,
@@ -114,7 +115,6 @@ import { ConfirmCorrectionDialog, EditableValue } from "./invoice-correction"
 import {
   correctionAccess,
   draftChanged,
-  draftFromDocument,
   type CorrectionAccess,
   type CorrectionDraft,
   type CorrectionField,
@@ -128,15 +128,23 @@ import {
 } from "./invoice-editor-model"
 import { invoiceActivityQueryKey } from "./invoice-followup-keys"
 import { viewCustomerLink } from "./invoice-links"
+import {
+  registerPartyName,
+  useCorrection,
+  usePanelDocument,
+  usePanelPayment,
+  usePanelUi,
+  usePrintSetup,
+  type Correction,
+  type InvoiceSection,
+  type PanelDialog,
+  type PanelUiControl,
+} from "./invoice-panel-model"
 import type { PayableInvoice } from "./invoice-payment"
 import { InvoicePaymentSheet } from "./invoice-payment-sheet"
 import { formatBusinessDate } from "./invoice-register"
 import { copySupportReference } from "./invoice-support-reference"
-import {
-  deriveInvoicePaymentState,
-  invoiceReceivable,
-  qatarToday,
-} from "./invoice-terms"
+import { deriveInvoicePaymentState, qatarToday } from "./invoice-terms"
 import { SendReminderDialog } from "./send-reminder-dialog"
 import { ShareLinkDialog } from "./share-link-dialog"
 import { useDuplicateInvoiceDraft } from "./use-duplicate-invoice"
@@ -182,55 +190,30 @@ const DEFAULT_INVOICE_ACTIONS: readonly InvoiceAction[] = INVOICE_ACTIONS.map(
 
 const ACTIONS_STORAGE_KEY = "kawave.invoices.sheet-actions"
 
-const LAYOUT_STORAGE_KEY = "kawave.invoices.sheet-layout"
-
-type InvoiceSection = "details" | "items" | "activity"
-
-/** A dialog or sheet opened over the panel from a chip or the More menu. */
-type PanelDialog = "email" | "remind" | "share" | "payment" | "reverse"
-
-/** What the panel shows for one visit: tab, open dialog, open Activity forms. */
-type PanelUi = {
-  section: InvoiceSection
-  dialog: PanelDialog | null
-  /** A new delivery or pickup record is open under Activity. */
-  recording: boolean
-  /** A new credit note is open under Activity. */
-  crediting: boolean
-}
-
-type PanelUiControl = {
-  ui: PanelUi
-  update: (change: Partial<PanelUi>) => void
-}
-
-const PANEL_UI_START: PanelUi = {
-  section: "details",
-  dialog: null,
-  recording: false,
-  crediting: false,
-}
-
 /**
  * One invoice or return as a record sheet over the register
- * (`invoice=<id>`), like a customer's profile: a side sheet on tablets and
- * desktops (or the full width, from Layout), a tall drawer on phones. The
- * header carries the follow-up actions as chips (Payment, Email, Remind,
- * Share link) and a More menu with the invoice page's actions; Details,
- * Items and Activity are tabs, and Print / PDF sits in the footer. Take
- * payment and Cancel invoice open their own sheet over the panel. The owner
- * edits the customer, dates, reference and notes of an untouched posted
- * invoice by clicking them; the footer then saves or cancels the edit.
+ * (`invoice=<id>`), like a customer's: a side sheet on tablets and desktops,
+ * a tall drawer on phones. Choosing Full page opens the invoice's own page
+ * (`/documents/<id>`, `invoice-page.tsx`) instead. The header carries the
+ * follow-up actions as chips (Payment, Email, Remind, Share link) and a
+ * More menu with the invoice's other actions; Details, Preview, Items and
+ * Activity are tabs, and Print / PDF sits in the footer. Take payment and
+ * Cancel invoice open their own sheet over the panel. The owner edits the
+ * customer, dates, reference and notes of an untouched posted invoice by
+ * clicking them; the footer then saves or cancels the edit.
  */
 export function InvoiceSidePanel({
   documentId,
   row,
+  sheetLayout,
   onStartReturn,
   onClose,
 }: {
   documentId: string | undefined
   /** The register row when it is loaded: shows at once, before the fetch. */
   row: DocumentSummary | undefined
+  /** The register's Drawer or Full page choice. */
+  sheetLayout: SheetLayoutChoice
   /** Opens the return sheet for the invoice; null when returns are not allowed. */
   onStartReturn: ((documentId: string) => void) | null
   onClose: () => void
@@ -255,12 +238,28 @@ export function InvoiceSidePanel({
   }
   const shownId = documentId ?? last.documentId
   const shownRow = documentId ? row : last.row
-  const sheetLayout = useSheetLayout(LAYOUT_STORAGE_KEY)
+  const navigate = useNavigate()
+  // The Full page choice opens the record's own page instead of the sheet.
+  const openPage = sheetLayout.fullPage ? documentId : undefined
+  useOpenRecordPage(openPage, {
+    leaveRegister: () =>
+      void navigate({
+        from: "/invoices/",
+        to: "/invoices",
+        search: (previous) => ({ ...previous, invoice: undefined }),
+        replace: true,
+      }),
+    openPage: (id) =>
+      void navigate({
+        to: "/documents/$documentId",
+        params: { documentId: id },
+      }),
+  })
   // An opened link shows the number once the document loads.
   const document = useQuery({
     queryKey: keys.document(shownId ?? ""),
     queryFn: () => fetchDocument(shownId ?? ""),
-    enabled: Boolean(shownId),
+    enabled: Boolean(shownId) && !openPage,
   })
   const number = shownRow?.doc_number ?? document.data?.doc_number
   const docType = shownRow?.doc_type ?? document.data?.doc_type
@@ -271,14 +270,16 @@ export function InvoiceSidePanel({
   const customerName =
     document.data?.render_document?.customer?.name ??
     (shownRow ? registerPartyName(shownRow) : undefined)
+  const shown = shownId && !openPage ? shownId : undefined
   return (
     <FormSheet
-      open={open}
+      open={open && !openPage}
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
       title={number ?? (docType === "sale_return" ? "Return" : "Invoice")}
       headerLayout="record"
+      descriptionFit="yield"
       titleLeading={
         <IconTile size="sm">
           <HugeiconsIcon
@@ -291,18 +292,18 @@ export function InvoiceSidePanel({
       }
       description={customerName}
       headerRow={
-        shownId ? (
+        shown ? (
           <InvoiceActionChips
-            documentId={shownId}
+            documentId={shown}
             row={shownRow}
             onOpen={(dialog) => panel.update({ dialog })}
           />
         ) : undefined
       }
       headerActions={
-        shownId ? (
-          <PanelHeaderActions
-            documentId={shownId}
+        shown ? (
+          <InvoiceHeaderActions
+            documentId={shown}
             row={shownRow}
             panel={panel}
             onStartReturn={onStartReturn}
@@ -312,32 +313,32 @@ export function InvoiceSidePanel({
           />
         ) : null
       }
-      size={sheetLayout.fullPage ? "full" : "profile"}
+      size="profile"
       contentSizing="fill"
       mobileDrawerSize="tall"
       mobileClosePlacement="header"
       footerDensity="band"
       footer={
-        shownId && (correction.draft || docType === "sale") ? (
-          <PanelFooter
-            documentId={shownId}
+        shown && (correction.draft || docType === "sale") ? (
+          <InvoiceFooter
+            documentId={shown}
             row={shownRow}
             correction={correction}
           />
         ) : null
       }
     >
-      {shownId ? (
+      {shown ? (
         <>
-          <PanelBody
-            documentId={shownId}
+          <InvoiceSections
+            documentId={shown}
             row={shownRow}
             correction={correction}
             panel={panel}
-            fullPage={sheetLayout.fullPage}
+            layout="sheet"
           />
-          <PanelDialogs
-            documentId={shownId}
+          <InvoiceDialogs
+            documentId={shown}
             row={shownRow}
             dialog={open ? panel.ui.dialog : null}
             onClose={() => panel.update({ dialog: null })}
@@ -346,42 +347,6 @@ export function InvoiceSidePanel({
       ) : null}
     </FormSheet>
   )
-}
-
-/**
- * The panel's tab, open dialog and open Activity forms for one visit:
- * another invoice, or the same one opened again, starts on Details.
- */
-function usePanelUi(
-  documentId: string | undefined,
-  visit: number
-): PanelUiControl {
-  const [state, setState] = useState<{
-    documentId: string | undefined
-    visit: number
-    ui: PanelUi
-  } | null>(null)
-  const current =
-    state && state.documentId === documentId && state.visit === visit
-      ? state.ui
-      : PANEL_UI_START
-  return {
-    ui: current,
-    update(change) {
-      setState((previous) => ({
-        documentId,
-        visit,
-        ui: {
-          ...(previous &&
-          previous.documentId === documentId &&
-          previous.visit === visit
-            ? previous.ui
-            : PANEL_UI_START),
-          ...change,
-        },
-      }))
-    },
-  }
 }
 
 /**
@@ -434,121 +399,6 @@ function InvoiceDateEdit({
       </span>
     </span>
   )
-}
-
-type Correction = {
-  draft: CorrectionDraft | null
-  editing: ReadonlySet<CorrectionField>
-  start: (field: CorrectionField, document: DocumentView) => void
-  patch: (change: Partial<CorrectionDraft>) => void
-  cancel: () => void
-}
-
-/**
- * The owner's unsaved edit of the open invoice. It belongs to one visit of
- * the panel: another invoice, or the same one opened again, starts clean.
- */
-function useCorrection(
-  documentId: string | undefined,
-  visit: number
-): Correction {
-  const [state, setState] = useState<{
-    documentId: string
-    visit: number
-    draft: CorrectionDraft
-    editing: ReadonlySet<CorrectionField>
-  } | null>(null)
-  const current =
-    state && state.documentId === documentId && state.visit === visit
-      ? state
-      : null
-  return {
-    draft: current?.draft ?? null,
-    editing: current?.editing ?? NOTHING_EDITED,
-    start(field, document) {
-      setState((previous) => {
-        const same =
-          previous &&
-          previous.documentId === document.id &&
-          previous.visit === visit
-        return {
-          documentId: document.id,
-          visit,
-          draft: same ? previous.draft : draftFromDocument(document),
-          editing: new Set([...(same ? previous.editing : []), field]),
-        }
-      })
-    },
-    patch(change) {
-      setState((previous) =>
-        previous
-          ? { ...previous, draft: { ...previous.draft, ...change } }
-          : previous
-      )
-    },
-    cancel() {
-      setState(null)
-    },
-  }
-}
-
-const NOTHING_EDITED: ReadonlySet<CorrectionField> = new Set()
-
-function registerPartyName(row: DocumentSummary) {
-  return row.party_name ?? "Walk-in customer"
-}
-
-function usePanelDocument(documentId: string) {
-  return useQuery({
-    queryKey: keys.document(documentId),
-    queryFn: () => fetchDocument(documentId),
-  })
-}
-
-/**
- * Payment facts: the register row's server values when loaded, otherwise
- * the document's balances (an opened link before the list loads).
- */
-function usePanelPayment(
-  documentId: string,
-  row: DocumentSummary | undefined,
-  document: DocumentView | undefined
-) {
-  const sale = (row?.doc_type ?? document?.doc_type) === "sale"
-  const balances = useQuery({
-    queryKey: documentBalancesQueryKey(documentId),
-    queryFn: ({ signal }) => fetchDocumentBalances(documentId, signal),
-    retry: false,
-    enabled: sale && !row,
-  })
-  if (row)
-    return {
-      state: row.payment_state,
-      outstanding:
-        row.reversed || row.status === "reversed"
-          ? null
-          : row.outstanding_amount,
-      // A saved correction can move the due date before the row refreshes.
-      dueOn: document?.render_document?.terms.due_on ?? row.due_on,
-    }
-  if (!document || !sale)
-    return { state: undefined, outstanding: null, dueOn: null }
-  const dueOn = document.render_document?.terms.due_on ?? null
-  const reversed = document.status === "reversed"
-  const state = deriveInvoicePaymentState({
-    reversed,
-    total: document.render_document?.amounts.total ?? "0.00",
-    originalOnAccount: document.original_on_account,
-    balances: balances.data,
-    dueOn,
-    today: qatarToday(),
-  })
-  const receivable = balances.data ? invoiceReceivable(balances.data) : null
-  return {
-    state: (state ?? undefined) as DocumentPaymentState | undefined,
-    outstanding: reversed ? null : (receivable?.outstanding ?? null),
-    dueOn,
-  }
 }
 
 /** The return menu's subject: the register row, or the loaded document. */
@@ -604,11 +454,12 @@ function returnActions(subject: PanelActionSubject): DocumentActionGroup[] {
 }
 
 /**
- * Header controls beside the close button: the Drawer or Full page switch
- * (tablets and desktops) and More. An invoice's More menu holds the invoice
- * page's actions; a return's links its original invoice and customer.
+ * Header controls beside the close button (or, on the full page, Back): the
+ * Drawer or Full page switch and More. An invoice's More menu holds its
+ * other actions; a return's links its original invoice and customer. The
+ * full page leaves out Open page, being that page.
  */
-function PanelHeaderActions({
+export function InvoiceHeaderActions({
   documentId,
   row,
   panel,
@@ -642,13 +493,15 @@ function PanelHeaderActions({
         label={sale ? "More invoice actions" : "More return actions"}
       >
         <DropdownMenuGroup>
-          <DropdownMenuItem
-            render={
-              <Link to="/documents/$documentId" params={{ documentId }} />
-            }
-          >
-            {sale ? "Open invoice page" : "Open return page"}
-          </DropdownMenuItem>
+          {layout === "page" ? null : (
+            <DropdownMenuItem
+              render={
+                <Link to="/documents/$documentId" params={{ documentId }} />
+              }
+            >
+              {sale ? "Open invoice page" : "Open return page"}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onClick={() => void copyRecordLink(`/documents/${documentId}`)}
           >
@@ -784,41 +637,24 @@ function useSaleFacts(view: DocumentView) {
 }
 
 /**
- * The shop's print style (business defaults) and this person's saved print
- * choice, as the invoice page reads them for Print / PDF and Email.
- */
-function usePrintSetup() {
-  const { user } = useAuth()
-  const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
-  const defaults =
-    settings.data?.document_template_default &&
-    settings.data.document_paper_default
-      ? {
-          template: settings.data.document_template_default,
-          paper: settings.data.document_paper_default,
-        }
-      : undefined
-  const preferenceScope = user
-    ? `${user.current_business?.business_id ?? "legacy-public"}:${user.id}`
-    : undefined
-  return { settings, defaults, preferenceScope }
-}
-
-/**
  * The header's second row: the invoice's follow-up actions as chips, with
  * + Action to choose which show. Each opens the same dialog or sheet as the
  * More menu; an action the invoice cannot take leaves its chip out.
  */
-function InvoiceActionChips({
+export function InvoiceActionChips({
   documentId,
   row,
+  rows,
   onOpen,
 }: {
   documentId: string
   row: DocumentSummary | undefined
+  /** Lay the chips out in rows, as the full page does. */
+  rows?: boolean
   onOpen: (dialog: PanelDialog) => void
 }) {
   const { user } = useAuth()
+  const isMobile = useIsMobile()
   const document = usePanelDocument(documentId)
   const view = document.data
   const payment = usePanelPayment(documentId, row, view)
@@ -914,6 +750,8 @@ function InvoiceActionChips({
       storageKey={ACTIONS_STORAGE_KEY}
       words={ACTION_PICKER_WORDS}
       chip={chip}
+      rows={rows || !isMobile}
+      keepLabels={!isMobile}
     />
   )
 }
@@ -923,7 +761,7 @@ function InvoiceActionChips({
  * Each reviews before anything is sent or saved; nothing goes out from a
  * chip or menu item itself.
  */
-function PanelDialogs({
+export function InvoiceDialogs({
   documentId,
   row,
   dialog,
@@ -1043,23 +881,23 @@ function PanelActivity({
   )
 }
 
-function PanelBody({
+/**
+ * The invoice's details: its total, state, dates, reference and notes, then
+ * the customer. In the sheet they are the Details tab; on the full page they
+ * fill the left column. The owner edits a field by clicking it.
+ */
+export function InvoiceDetails({
   documentId,
   row,
   correction,
-  panel,
-  fullPage,
 }: {
   documentId: string
   row: DocumentSummary | undefined
   correction: Correction
-  panel: PanelUiControl
-  fullPage: boolean
 }) {
   const { user } = useAuth()
   const document = usePanelDocument(documentId)
   const payment = usePanelPayment(documentId, row, document.data)
-  const section = panel.ui.section
   const view = document.data
   const render = view?.render_document
   const sale = (row?.doc_type ?? view?.doc_type) === "sale"
@@ -1084,18 +922,13 @@ function PanelBody({
   })
   const reference = render?.presentation?.customer_reference ?? null
   const notes = render?.presentation?.customer_notes ?? null
-  const itemCount = view?.lines.length ?? row?.item_count
   function edit(field: CorrectionField) {
     if (view) correction.start(field, view)
   }
-  // Details sit in the left column on the full page, so its tabs start at
-  // Items.
-  const shownSection: InvoiceSection =
-    fullPage && section === "details" ? "items" : section
 
-  const details = (
+  return (
     <RecordSections>
-      <RecordSection title={sale ? "Invoice" : "Return"}>
+      <RecordSection title={sale ? "Invoice" : "Return"} oneLine>
         <RecordRow icon={Money01Icon} label="Total">
           {total ? <MoneyText value={total} /> : <NotAdded>—</NotAdded>}
         </RecordRow>
@@ -1203,7 +1036,7 @@ function PanelBody({
         ) : null}
       </RecordSection>
 
-      <RecordSection title="Customer">
+      <RecordSection title="Customer" oneLine>
         <RecordRow icon={UserIcon} label="Customer">
           {draft && editing.has("customer") ? (
             <CustomerCombobox
@@ -1250,8 +1083,87 @@ function PanelBody({
       </RecordSection>
     </RecordSections>
   )
+}
 
-  const tabs = (
+/**
+ * The invoice's section tabs in either layout: Details (the sheet only; the
+ * full page shows them in its left column), Preview, Items and Activity. The
+ * full page opens on Preview.
+ */
+export function InvoiceSections({
+  documentId,
+  row,
+  correction,
+  panel,
+  layout,
+}: {
+  documentId: string
+  row: DocumentSummary | undefined
+  correction: Correction
+  panel: PanelUiControl
+  layout: "sheet" | "page"
+}) {
+  const fullPage = layout === "page"
+  const document = usePanelDocument(documentId)
+  const view = document.data
+  const sale = (row?.doc_type ?? view?.doc_type) === "sale"
+  const reversed = row?.reversed || (row?.status ?? view?.status) === "reversed"
+  const itemCount = view?.lines.length ?? row?.item_count
+  const section = panel.ui.section
+  const shownSection: InvoiceSection =
+    fullPage && section === "details" ? (sale ? "preview" : "items") : section
+  const content = fullPage ? "mt-0" : "mt-2"
+  const gate = (
+    children: (view: DocumentView) => ReactNode,
+    recovery?: string
+  ) => (
+    <QueryGate
+      isPending={document.isPending}
+      error={document.error}
+      onRetry={() => void document.refetch()}
+      isRetrying={document.isFetching}
+      recovery={recovery}
+    >
+      {view ? children(view) : null}
+    </QueryGate>
+  )
+
+  const list = (
+    <TabsList
+      variant="bar"
+      aria-label={sale ? "Invoice sections" : "Return sections"}
+    >
+      {fullPage ? null : (
+        <TabsTrigger value="details">
+          <HugeiconsIcon icon={Note01Icon} aria-hidden="true" />
+          Details
+        </TabsTrigger>
+      )}
+      {sale ? (
+        <TabsTrigger value="preview">
+          <HugeiconsIcon icon={ViewIcon} aria-hidden="true" />
+          Preview
+        </TabsTrigger>
+      ) : null}
+      <TabsTrigger value="items">
+        <HugeiconsIcon icon={PackageIcon} aria-hidden="true" />
+        Items
+        {itemCount !== undefined ? (
+          <span className="text-muted-foreground tabular-nums">
+            {itemCount}
+          </span>
+        ) : null}
+      </TabsTrigger>
+      {sale ? (
+        <TabsTrigger value="activity">
+          <HugeiconsIcon icon={Activity01Icon} aria-hidden="true" />
+          Activity
+        </TabsTrigger>
+      ) : null}
+    </TabsList>
+  )
+
+  return (
     <Tabs
       value={shownSection}
       onValueChange={(value) =>
@@ -1259,73 +1171,105 @@ function PanelBody({
       }
       className="min-w-0"
     >
-      <TabsList
-        variant="bar"
-        aria-label={sale ? "Invoice sections" : "Return sections"}
-      >
+      <RecordPageTabs layout={layout} list={list}>
         {fullPage ? null : (
-          <TabsTrigger value="details">
-            <HugeiconsIcon icon={Note01Icon} aria-hidden="true" />
-            Details
-          </TabsTrigger>
+          <TabsContent value="details" className="mt-2">
+            <InvoiceDetails
+              documentId={documentId}
+              row={row}
+              correction={correction}
+            />
+          </TabsContent>
         )}
-        <TabsTrigger value="items">
-          <HugeiconsIcon icon={PackageIcon} aria-hidden="true" />
-          Items
-          {itemCount !== undefined ? (
-            <span className="text-muted-foreground tabular-nums">
-              {itemCount}
-            </span>
-          ) : null}
-        </TabsTrigger>
         {sale ? (
-          <TabsTrigger value="activity">
-            <HugeiconsIcon icon={Activity01Icon} aria-hidden="true" />
-            Activity
-          </TabsTrigger>
+          <TabsContent value="preview" className={content}>
+            {gate((loaded) => (
+              <InvoicePreview document={loaded} row={row} />
+            ))}
+          </TabsContent>
         ) : null}
-      </TabsList>
-      {fullPage ? null : (
-        <TabsContent value="details" className="mt-2">
-          {details}
+        <TabsContent value="items" className={content}>
+          {gate(
+            (loaded) => (
+              <PanelLines document={loaded} />
+            ),
+            "The items could not be loaded. Check the connection and try again."
+          )}
         </TabsContent>
-      )}
-      <TabsContent value="items" className="mt-2">
-        <QueryGate
-          isPending={document.isPending}
-          error={document.error}
-          onRetry={() => void document.refetch()}
-          isRetrying={document.isFetching}
-          recovery="The items could not be loaded. Check the connection and try again."
-        >
-          {view ? <PanelLines document={view} /> : null}
-        </QueryGate>
-      </TabsContent>
-      {sale ? (
-        <TabsContent value="activity" className="mt-2">
-          <QueryGate
-            isPending={document.isPending}
-            error={document.error}
-            onRetry={() => void document.refetch()}
-            isRetrying={document.isFetching}
-          >
-            {view ? (
+        {sale ? (
+          <TabsContent value="activity" className={content}>
+            {gate((loaded) => (
               <PanelActivity
-                document={view}
+                document={loaded}
                 reversed={Boolean(reversed)}
                 panel={panel}
               />
-            ) : null}
-          </QueryGate>
-        </TabsContent>
-      ) : null}
+            ))}
+          </TabsContent>
+        ) : null}
+      </RecordPageTabs>
     </Tabs>
   )
+}
 
-  return fullPage ? (
-    <RecordProfileColumns details={details}>{tabs}</RecordProfileColumns>
-  ) : (
-    tabs
+/**
+ * The customer's paper in the style Print / PDF opens on: the shop's default
+ * and this person's saved choice, read once settings answer.
+ */
+function InvoicePreview({
+  document,
+  row,
+}: {
+  document: DocumentView
+  row: DocumentSummary | undefined
+}) {
+  const print = usePrintSetup()
+  if (print.settings.isPending)
+    return <LoadingBlock label="Loading invoice preview" />
+  const partyName =
+    row?.party_name ?? document.render_document?.customer?.name ?? undefined
+  return (
+    <PaperPreview label="Customer invoice preview">
+      <InlinePaper
+        // A saved correction re-renders the paper under a new hash.
+        key={`${document.id}:${document.render_document_sha256 ?? ""}`}
+        document={document}
+        partyName={partyName}
+        shopName={print.settings.data?.shop_name || undefined}
+        defaults={print.defaults}
+        preferenceScope={print.preferenceScope}
+      />
+    </PaperPreview>
+  )
+}
+
+/** The paper itself; the style is read once, as Print / PDF reads it. */
+function InlinePaper({
+  document,
+  partyName,
+  shopName,
+  defaults,
+  preferenceScope,
+}: {
+  document: DocumentView
+  partyName: string | undefined
+  shopName: string | undefined
+  defaults: ReturnType<typeof usePrintSetup>["defaults"]
+  preferenceScope: string | undefined
+}) {
+  const [template] = useState(
+    () =>
+      initialPrintChoice({ document, defaults, preferenceScope, partyName })
+        .template
+  )
+  return (
+    <CustomerInvoice
+      document={document}
+      partyName={partyName}
+      shopName={shopName}
+      template={template}
+      headingLevel={2}
+    />
   )
 }
 
@@ -1424,7 +1368,7 @@ function PanelLines({ document }: { document: DocumentView }) {
  * Print / PDF for a sale (a return prints from its own page, titled as a
  * return).
  */
-function PanelFooter({
+export function InvoiceFooter({
   documentId,
   row,
   correction,

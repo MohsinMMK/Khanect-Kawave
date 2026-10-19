@@ -1,34 +1,17 @@
 import { useState, type ReactNode } from "react"
-import { useQuery, type UseQueryResult } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { useQuery } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowRight01Icon,
-  Calendar03Icon,
-  CheckmarkCircle02Icon,
-  Clock01Icon,
   Copy01Icon,
-  File01Icon,
   FileDollarIcon,
   FileDownloadIcon,
-  Money01Icon,
-  Note01Icon,
-  PackageIcon,
-  RefreshIcon,
-  UserIcon,
 } from "@hugeicons/core-free-icons"
 
 import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
-import { MoneyText } from "@/components/money-text"
-import { ErrorAlert, QueryGate } from "@/components/query-state"
-import {
-  NotAdded,
-  RecordProfileColumns,
-  RecordRow,
-  RecordSection,
-  RecordSections,
-} from "@/components/record-profile"
+import { useOpenRecordPage } from "@/components/record-page-model"
 import {
   ActionChipLabel,
   RecordActionChips,
@@ -37,8 +20,8 @@ import {
 } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
-  useSheetLayout,
   type SheetLayout,
+  type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
@@ -46,14 +29,11 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { viewCustomerLink } from "@/features/invoices/invoice-links"
-import { displayQuantity } from "@/features/sales-documents/display-quantity"
-import { QuoteStatusDot } from "@/features/sales-documents/document-status-dots"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { DocumentActionMenuGroups } from "@/features/sales-documents/record-sheet-menu"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { fetchSalesWorkItem } from "@/lib/api"
-import { useAuth } from "@/lib/auth"
 import type { DocumentActionGroup } from "@/lib/document-actions"
 import { keys } from "@/lib/query-keys"
 import type { SalesWorkItem, SalesWorkSummary } from "@/lib/types"
@@ -64,12 +44,8 @@ import type {
 } from "./quote-lifecycle"
 import { kindLabel } from "./quote-lines"
 import { QuoteRecordDialogs } from "./quote-record-dialogs"
-import {
-  formatQuoteDay,
-  quoteExpired,
-  salesWorkPartyName,
-} from "./quotes-filters"
-import { quoteCapabilities, useQuoteRevision } from "./use-quote-revision"
+import { QuoteAlerts, QuoteSections } from "./quote-record-parts"
+import { salesWorkPartyName } from "./quotes-filters"
 import {
   useQuoteRecordActions,
   type QuoteRecordActions,
@@ -104,29 +80,29 @@ const DEFAULT_QUOTE_ACTIONS: readonly QuoteAction[] = QUOTE_ACTIONS.map(
 
 const ACTIONS_STORAGE_KEY = "kawave.quotes.sheet-actions"
 
-const LAYOUT_STORAGE_KEY = "kawave.quotes.sheet-layout"
-
-type QuoteSection = "details" | "items"
-
 /** Draft steps run in the editor, which opens from More. */
 const EDITOR_ONLY: readonly QuoteActionId[] = ["issue", "accept-order"]
 
 /**
  * One quote, sales order or held sale as a record sheet over the register
- * (`quote=<id>`), like a customer's profile: a side sheet on tablets and
- * desktops (or the full width, from Layout), a tall drawer on phones. The
- * header carries the next step (send, accept or invoice), PDF and Duplicate
- * as chips, and More holds the quote page's other actions; each opens the
- * same dialog as the quote page, over the sheet.
+ * (`quote=<id>`), laid out like a customer's profile: a side sheet on
+ * tablets and desktops, a tall drawer on phones. The header carries the
+ * next step (send, accept or invoice), PDF and Duplicate as chips, and More
+ * holds the record's other actions; each opens the same dialog as the full
+ * page, over the sheet. The header can switch to the record's full page
+ * (`/quotes/<id>`), which the viewer's choice (`sheetLayout`, read once by
+ * the register) then opens instead of this sheet.
  */
 export function QuoteSidePanel({
   workId,
   row,
+  sheetLayout,
   onClose,
 }: {
   workId: string | undefined
   /** The register row when it is loaded: shows at once, before the fetch. */
   row: SalesWorkSummary | undefined
+  sheetLayout: SheetLayoutChoice
   onClose: () => void
 }) {
   const open = Boolean(workId)
@@ -137,11 +113,24 @@ export function QuoteSidePanel({
   }
   const shownId = workId ?? last.workId
   const shownRow = workId ? row : last.row
-  const sheetLayout = useSheetLayout(LAYOUT_STORAGE_KEY)
+  const navigate = useNavigate()
+  // The Full page choice opens the record's own page instead of the sheet.
+  const openPage = sheetLayout.fullPage ? workId : undefined
+  useOpenRecordPage(openPage, {
+    leaveRegister: () =>
+      void navigate({
+        from: "/quotes/",
+        to: "/quotes",
+        search: (previous) => ({ ...previous, quote: undefined }),
+        replace: true,
+      }),
+    openPage: (id) =>
+      void navigate({ to: "/quotes/$workId", params: { workId: id } }),
+  })
   const work = useQuery({
     queryKey: keys.salesWorkItem(shownId ?? ""),
     queryFn: () => fetchSalesWorkItem(shownId ?? ""),
-    enabled: Boolean(shownId),
+    enabled: Boolean(shownId) && !openPage,
   })
   const actions = useQuoteRecordActions(shownId ?? "", work.data)
   // Another quote starts with no dialog open.
@@ -159,12 +148,13 @@ export function QuoteSidePanel({
   return (
     <>
       <FormSheet
-        open={open}
+        open={open && !openPage}
         onOpenChange={(next) => {
           if (!next) onClose()
         }}
         title={number ?? (kind ? kindLabel(kind) : "Quote")}
         headerLayout="record"
+        descriptionFit="yield"
         titleLeading={
           <IconTile size="sm">
             <HugeiconsIcon icon={FileDollarIcon} aria-hidden="true" />
@@ -183,7 +173,7 @@ export function QuoteSidePanel({
         }
         headerActions={
           shownId ? (
-            <PanelHeaderActions
+            <QuoteHeaderActions
               workId={shownId}
               row={shownRow}
               work={work.data}
@@ -194,7 +184,7 @@ export function QuoteSidePanel({
             />
           ) : null
         }
-        size={sheetLayout.fullPage ? "full" : "profile"}
+        size="profile"
         contentSizing="fill"
         mobileDrawerSize="tall"
         mobileClosePlacement="header"
@@ -202,70 +192,22 @@ export function QuoteSidePanel({
       >
         {shownId ? (
           <div className="flex min-w-0 flex-col gap-3">
-            <PanelNotices actions={actions} />
-            <PanelBody
+            <QuoteAlerts work={work.data} actions={actions} />
+            <QuoteSections
+              key={shownId}
               row={shownRow}
               work={work}
-              fullPage={sheetLayout.fullPage}
+              actions={actions}
+              layout="sheet"
             />
           </div>
         ) : null}
       </FormSheet>
-      {work.data && open ? (
+      {work.data && open && !openPage ? (
         <QuoteRecordDialogs work={work.data} actions={actions} />
       ) : null}
     </>
   )
-}
-
-/** What the last action left to say: a notice, or why it stopped. */
-function PanelNotices({ actions }: { actions: QuoteRecordActions }) {
-  return (
-    <>
-      {actions.notice ? (
-        <p role="status" className="text-sm">
-          {actions.notice}
-        </p>
-      ) : null}
-      {actions.transition.error && actions.dialog === null ? (
-        <ErrorAlert error={actions.transition.error} />
-      ) : null}
-      {actions.reloadError ? (
-        <ErrorAlert error={actions.reloadError} title="Could not reload" />
-      ) : null}
-      {actions.pathNotice ? (
-        <ErrorAlert
-          error={null}
-          title={actions.pathNotice}
-          recovery="Sending and accepting wait until it loads."
-          onRetry={() => void actions.reload()}
-          isRetrying={actions.busy}
-          retryLabel="Reload"
-        />
-      ) : null}
-    </>
-  )
-}
-
-/**
- * The current saved version: the quote's PDF, validity end and revision
- * state. The register row's facts stand in for the dates until it loads.
- */
-function usePanelRevision(
-  row: SalesWorkSummary | undefined,
-  work: SalesWorkItem | undefined
-) {
-  const { user } = useAuth()
-  const caps = quoteCapabilities(user, false)
-  const subject = row ?? work
-  const revision = useQuoteRevision(
-    subject ?? { id: "", kind: "held_cart", status: "draft" },
-    caps.readRevision && Boolean(subject)
-  )
-  return {
-    expiresAt: row ? row.expires_at : (revision.quote?.expires_at ?? null),
-    quoteState: row ? row.quote_state : (revision.quote?.state ?? null),
-  }
 }
 
 /** The step the quote's stage leads to, shown as the first chip. */
@@ -276,10 +218,10 @@ function nextStep(actions: QuoteRecordActions): QuoteLifecycleAction | null {
 
 /**
  * Header controls beside the close button: the Drawer or Full page switch
- * (tablets and desktops) and More, with the quote page, the link, the
- * quote's other actions and its customer.
+ * and More, with the full page (from the sheet), the link, the record's
+ * other actions and its customer.
  */
-function PanelHeaderActions({
+export function QuoteHeaderActions({
   workId,
   row,
   work,
@@ -340,11 +282,13 @@ function PanelHeaderActions({
       ) : null}
       <SheetMoreMenu label={`More ${noun} actions`}>
         <DropdownMenuGroup>
-          <DropdownMenuItem
-            render={<Link to="/quotes/$workId" params={{ workId }} />}
-          >
-            {`Open ${noun} page`}
-          </DropdownMenuItem>
+          {layout === "page" ? null : (
+            <DropdownMenuItem
+              render={<Link to="/quotes/$workId" params={{ workId }} />}
+            >
+              {`Open ${noun} page`}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onClick={() => void copyRecordLink(`/quotes/${workId}`)}
           >
@@ -359,20 +303,25 @@ function PanelHeaderActions({
 
 /**
  * The header's second row: the next step, PDF and Duplicate as chips, with
- * + Action to choose which show. Each opens the same dialog as the quote
- * page; an action the record cannot take leaves its chip out.
+ * + Action to choose which show. Each opens the same dialog in the sheet
+ * and on the full page; an action the record cannot take leaves its chip
+ * out.
  */
-function QuoteActionChips({
+export function QuoteActionChips({
   workId,
   row,
   work,
   actions,
+  rows = false,
 }: {
   workId: string
   row: SalesWorkSummary | undefined
   work: SalesWorkItem | undefined
   actions: QuoteRecordActions
+  /** Two rows of chips (the full page's left column). */
+  rows?: boolean
 }) {
+  const isMobile = useIsMobile()
   const kind = row?.kind ?? work?.kind
   const noun = kind ? kindLabel(kind).toLocaleLowerCase() : "quote"
   const next = nextStep(actions)
@@ -436,163 +385,10 @@ function QuoteActionChips({
       storageKey={ACTIONS_STORAGE_KEY}
       words={ACTION_PICKER_WORDS}
       chip={chip}
+      // Desktop always shows each chip's word, wrapping onto more lines
+      // instead; phones fit the row (icons alone when tight).
+      rows={rows || !isMobile}
+      keepLabels={!isMobile}
     />
-  )
-}
-
-function PanelBody({
-  row,
-  work,
-  fullPage,
-}: {
-  row: SalesWorkSummary | undefined
-  work: UseQueryResult<SalesWorkItem>
-  fullPage: boolean
-}) {
-  const item = work.data
-  const { expiresAt, quoteState } = usePanelRevision(row, item)
-  const [section, setSection] = useState<QuoteSection>("details")
-  const kind = row?.kind ?? item?.kind
-  const status = row?.status ?? item?.status
-  const total = row?.total ?? item?.total
-  const party = row ?? item
-  const itemCount = item?.lines.length ?? row?.line_count
-  const memo = item?.memo.trim() ? item.memo : null
-  const expired =
-    status !== undefined &&
-    quoteExpired({ status, quote_state: quoteState, expires_at: expiresAt })
-  // Details sit in the left column on the full page, so its tabs start at
-  // Items.
-  const shownSection: QuoteSection =
-    fullPage && section === "details" ? "items" : section
-  const noun = kind ? kindLabel(kind) : "Quote"
-
-  const details = (
-    <RecordSections>
-      <RecordSection title={noun}>
-        <RecordRow icon={Money01Icon} label="Total">
-          {total ? <MoneyText value={total} /> : <NotAdded>—</NotAdded>}
-        </RecordRow>
-        <RecordRow icon={CheckmarkCircle02Icon} label="Status">
-          {status ? (
-            <QuoteStatusDot
-              status={status}
-              revisionState={quoteState}
-              expired={expired}
-            />
-          ) : (
-            "—"
-          )}
-        </RecordRow>
-        <RecordRow icon={File01Icon} label="Type">
-          {kind ? kindLabel(kind) : "—"}
-        </RecordRow>
-        <RecordRow icon={Calendar03Icon} label="Created">
-          {formatQuoteDay(row?.created_at ?? item?.created_at)}
-        </RecordRow>
-        {kind === "held_cart" ? null : (
-          <RecordRow icon={Clock01Icon} label="Valid until">
-            {formatQuoteDay(expiresAt)}
-          </RecordRow>
-        )}
-        <RecordRow icon={RefreshIcon} label="Last change">
-          {formatQuoteDay(row?.updated_at ?? item?.updated_at)}
-        </RecordRow>
-        {memo ? (
-          // Staff only; never printed or sent to the customer.
-          <RecordRow icon={Note01Icon} label="Internal memo">
-            {memo}
-          </RecordRow>
-        ) : null}
-      </RecordSection>
-      <RecordSection title="Customer">
-        <RecordRow icon={UserIcon} label="Customer">
-          <bdi dir="auto">{party ? salesWorkPartyName(party) : "—"}</bdi>
-        </RecordRow>
-      </RecordSection>
-    </RecordSections>
-  )
-
-  const tabs = (
-    <Tabs
-      value={shownSection}
-      onValueChange={(value) => setSection(value as QuoteSection)}
-      className="min-w-0"
-    >
-      <TabsList variant="bar" aria-label={`${noun} sections`}>
-        {fullPage ? null : (
-          <TabsTrigger value="details">
-            <HugeiconsIcon icon={Note01Icon} aria-hidden="true" />
-            Details
-          </TabsTrigger>
-        )}
-        <TabsTrigger value="items">
-          <HugeiconsIcon icon={PackageIcon} aria-hidden="true" />
-          Items
-          {itemCount !== undefined ? (
-            <span className="text-muted-foreground tabular-nums">
-              {itemCount}
-            </span>
-          ) : null}
-        </TabsTrigger>
-      </TabsList>
-      {fullPage ? null : (
-        <TabsContent value="details" className="mt-2">
-          {details}
-        </TabsContent>
-      )}
-      <TabsContent value="items" className="mt-2">
-        <QueryGate
-          isPending={work.isPending}
-          error={work.error}
-          onRetry={() => void work.refetch()}
-        >
-          {item ? <PanelLines work={item} /> : null}
-        </QueryGate>
-      </TabsContent>
-    </Tabs>
-  )
-
-  return fullPage ? (
-    <RecordProfileColumns details={details}>{tabs}</RecordProfileColumns>
-  ) : (
-    tabs
-  )
-}
-
-function PanelLines({ work }: { work: SalesWorkItem }) {
-  return work.lines.length ? (
-    <ul className="flex min-w-0 flex-col divide-y divide-border">
-      {work.lines.map((line) => {
-        const unit = line.pack_symbol ?? line.base_unit_symbol
-        return (
-          <li
-            key={line.id}
-            className="flex min-w-0 items-start justify-between gap-3 py-3 text-sm"
-          >
-            <span className="flex min-w-0 flex-col gap-1">
-              <bdi className="font-medium break-words">{line.item_name}</bdi>
-              {line.sku ? (
-                <bdi className="truncate text-xs text-muted-foreground">
-                  {line.sku}
-                </bdi>
-              ) : null}
-              <span className="text-xs text-muted-foreground">
-                <bdi dir="ltr">
-                  {displayQuantity(line.transaction_quantity ?? line.quantity)}
-                  {unit ? ` ${unit}` : ""}
-                </bdi>{" "}
-                × <MoneyText value={line.unit_price} />
-              </span>
-            </span>
-            <span className="shrink-0 tabular-nums">
-              <MoneyText value={line.line_amount} />
-            </span>
-          </li>
-        )
-      })}
-    </ul>
-  ) : (
-    <p className="py-3 text-sm text-muted-foreground">No item lines.</p>
   )
 }

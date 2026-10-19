@@ -37,6 +37,7 @@ import {
 import {
   ACTION_CHIP_CLASS,
   ACTION_PICKER_WORDS,
+  DRAWER_ONLY_LAYOUT,
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { type RegisterViewDefinition } from "@/components/register-view-tabs"
@@ -483,6 +484,7 @@ export function CustomerSections({
         }
         row={openDocument?.kind === "invoice" ? openDocument.row : undefined}
         onStartReturn={null}
+        sheetLayout={DRAWER_ONLY_LAYOUT}
         onClose={() => setOpenDocument(null)}
       />
       <QuoteSidePanel
@@ -490,6 +492,7 @@ export function CustomerSections({
           openDocument?.kind === "quote" ? openDocument.row.id : undefined
         }
         row={openDocument?.kind === "quote" ? openDocument.row : undefined}
+        sheetLayout={DRAWER_ONLY_LAYOUT}
         onClose={() => setOpenDocument(null)}
       />
     </>

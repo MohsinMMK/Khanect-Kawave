@@ -75,3 +75,14 @@ export function useSheetLayout(
 
 /** One record kind's layout choice, read once and handed to its sheet. */
 export type SheetLayoutChoice = ReturnType<typeof useSheetLayout>
+
+/**
+ * A sheet opened over another record (an invoice over its customer): always
+ * the drawer, so closing it comes back to that record.
+ */
+export const DRAWER_ONLY_LAYOUT: SheetLayoutChoice = {
+  layout: "drawer",
+  setLayout: () => {},
+  fullPage: false,
+  showMenu: false,
+}

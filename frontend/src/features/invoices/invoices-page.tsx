@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowTurnBackwardIcon,
@@ -20,6 +20,7 @@ import { IconTile } from "@/components/icon-tile"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
+import { useSheetLayout } from "@/components/record-sheet-model"
 import {
   RecordsTable,
   type RecordsTableColumn,
@@ -95,6 +96,7 @@ import {
   type InvoiceView,
   type InvoicesSearch,
 } from "./invoice-search"
+import { INVOICE_LAYOUT_STORAGE_KEY } from "./invoice-panel-model"
 import { InvoiceSidePanel } from "./invoice-side-panel"
 import { InvoiceSummaryCards } from "./invoice-summary-cards"
 import { qatarToday } from "./invoice-terms"
@@ -229,12 +231,25 @@ export function InvoicesPage({
   const panelRow =
     registerRow ??
     (openedRow && openedRow.id === search.invoice ? openedRow : undefined)
+  const navigate = useNavigate()
+  const sheetLayout = useSheetLayout(INVOICE_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const fullPage = sheetLayout.fullPage
   const openRow = useCallback(
     (row: DocumentSummary) => {
+      // The Full page choice opens the record's own page, not the sheet.
+      if (fullPage) {
+        void navigate({
+          to: "/documents/$documentId",
+          params: { documentId: row.id },
+        })
+        return
+      }
       setOpenedRow(row)
       onSearchChange({ invoice: row.id })
     },
-    [onSearchChange]
+    [fullPage, navigate, onSearchChange]
   )
   const startReturn = useMemo(
     () =>
@@ -491,6 +506,7 @@ export function InvoicesPage({
       <InvoiceSidePanel
         documentId={search.invoice}
         row={panelRow}
+        sheetLayout={sheetLayout}
         onStartReturn={startReturn}
         onClose={() => onSearchChange({ invoice: undefined })}
       />

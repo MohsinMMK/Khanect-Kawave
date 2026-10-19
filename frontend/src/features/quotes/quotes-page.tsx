@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { InboxIcon, FileDollarIcon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
@@ -10,6 +10,7 @@ import { IconTile } from "@/components/icon-tile"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
+import { useSheetLayout } from "@/components/record-sheet-model"
 import {
   RecordsTable,
   type RecordsTableColumn,
@@ -68,6 +69,7 @@ import {
   type QuoteView,
   type QuotesSearch,
 } from "./quote-search"
+import { QUOTE_LAYOUT_STORAGE_KEY } from "./quote-sheet-model"
 import { QuoteSidePanel } from "./quote-side-panel"
 import {
   DEFAULT_QUOTE_TABS,
@@ -162,12 +164,23 @@ export function QuotesPage({
   const panelRow =
     registerRow ??
     (openedRow && openedRow.id === search.quote ? openedRow : undefined)
+  // With the Full page layout a row opens the record's page as a new step,
+  // so Back returns to this register as it was left.
+  const navigate = useNavigate()
+  const sheetLayout = useSheetLayout(QUOTE_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const { fullPage } = sheetLayout
   const openRow = useCallback(
     (row: SalesWorkSummary) => {
+      if (fullPage) {
+        void navigate({ to: "/quotes/$workId", params: { workId: row.id } })
+        return
+      }
       setOpenedRow(row)
       onSearchChange({ quote: row.id })
     },
-    [onSearchChange]
+    [fullPage, navigate, onSearchChange]
   )
 
   function openView(next: QuoteView) {
@@ -383,6 +396,7 @@ export function QuotesPage({
       <QuoteSidePanel
         workId={search.quote}
         row={panelRow}
+        sheetLayout={sheetLayout}
         onClose={() => onSearchChange({ quote: undefined })}
       />
     </div>

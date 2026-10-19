@@ -18,6 +18,7 @@ import userEvent from "@testing-library/user-event"
 import type { ReactElement } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { DRAWER_ONLY_LAYOUT } from "@/components/record-sheet-model"
 import type { RenderDocument } from "@/lib/render-document"
 import type { AuthUser, DocumentSummary, DocumentView } from "@/lib/types"
 import { InvoiceSidePanel } from "./invoice-side-panel"
@@ -177,6 +178,7 @@ function showPanel(user: AuthUser, panelRow: DocumentSummary = row()) {
     <InvoiceSidePanel
       documentId="sale-1"
       row={panelRow}
+      sheetLayout={DRAWER_ONLY_LAYOUT}
       onStartReturn={() => {}}
       onClose={() => {}}
     />

@@ -16,23 +16,13 @@ import { QueryGate } from "@/components/query-state"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
-import {
-  fetchDocument,
-  fetchFulfillments,
-  fetchParties,
-  fetchSettings,
-} from "@/lib/api"
+import { fetchDocument, fetchParties, fetchSettings } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { documentDateFacts } from "@/lib/render-document-dates"
 import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
 import { staffLabel } from "@/lib/staff-labels"
-import {
-  invoiceIsReversed,
-  reverseInvoiceReason,
-  type InvoiceFulfillmentState,
-} from "@/features/invoices/invoice-actions"
-import { InvoiceDetail } from "@/features/invoices/invoice-detail"
+import { InvoicePage } from "@/features/invoices/invoice-page"
 
 /** Name the printed record so a purchase never reads as a receipt. */
 function printLabel(docType: string): string {
@@ -48,15 +38,9 @@ export function DocumentPage() {
   })
   const parties = useQuery({ queryKey: keys.parties, queryFn: fetchParties })
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
-  const fulfillment = useQuery({
-    queryKey: keys.fulfillments(documentId),
-    queryFn: () => fetchFulfillments(documentId),
-    enabled: document.data?.doc_type === "sale",
-  })
   const [reverseOpen, setReverseOpen] = useState(false)
   const canReverse = can(user, "document_reverse")
   const canPaySupplier = can(user, "supplier_payment_record")
-  const isInvoice = document.data?.doc_type === "sale"
 
   const partyName = parties.data?.find(
     (party) => party.id === document.data?.party_id
@@ -75,27 +59,14 @@ export function DocumentPage() {
         }
       : null
   )
-  const saleFulfillment: InvoiceFulfillmentState = fulfillment.isSuccess
-    ? { state: "ready", workspace: fulfillment.data }
-    : fulfillment.isError
-      ? { state: "error" }
-      : { state: "pending" }
+  // A sale cancels from its own page's menu (`InvoicePage`).
   const documentCanReverse = Boolean(
     canReverse &&
     doc &&
-    (isSale
-      ? reverseInvoiceReason(doc, {
-          role: user?.role ?? null,
-          capabilities: user?.capabilities,
-          reversed: invoiceIsReversed(
-            doc,
-            fulfillment.isSuccess ? fulfillment.data : null
-          ),
-          fulfillment: saleFulfillment,
-        }) === null
-      : !doc.sales_work_item_id &&
-        doc.source !== "deposit_apply" &&
-        doc.source !== "advance_apply")
+    !isSale &&
+    !doc.sales_work_item_id &&
+    doc.source !== "deposit_apply" &&
+    doc.source !== "advance_apply"
   )
   const parentByDocType: Record<
     string,
@@ -169,20 +140,6 @@ export function DocumentPage() {
     if (result.error) throw result.error
     return result.data!
   }
-  const backLink = (
-    <Link
-      to={parent?.to ?? "/"}
-      className={buttonVariants({ variant: "outline", size: "icon" })}
-      aria-label={`Back to ${parent?.label ?? "Home"}`}
-    >
-      <HugeiconsIcon
-        icon={ArrowLeft01Icon}
-        aria-hidden="true"
-        className="rtl:rotate-180"
-      />
-    </Link>
-  )
-
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {isSale ? null : (
@@ -244,7 +201,7 @@ export function DocumentPage() {
                   ...(documentCanReverse
                     ? [
                         {
-                          label: isInvoice ? "Cancel invoice" : "Undo",
+                          label: "Undo",
                           variant: "destructive" as const,
                           onSelect: () => setReverseOpen(true),
                         },
@@ -268,29 +225,7 @@ export function DocumentPage() {
         />
       )}
       <QueryGate isPending={document.isPending} error={document.error}>
-        {doc && isSale ? (
-          <InvoiceDetail
-            key={doc.id}
-            document={doc}
-            back={backLink}
-            partyName={partyName}
-            shopName={settings.data?.shop_name}
-            defaults={printDefaults}
-            settingsSettled={!settings.isPending}
-            notice={settingsNotice}
-            preferenceScope={
-              user
-                ? `${user.current_business?.business_id ?? "legacy-public"}:${user.id}`
-                : undefined
-            }
-            user={user}
-            fulfillment={saleFulfillment}
-            onReverse={() => {
-              if (documentCanReverse) setReverseOpen(true)
-            }}
-            onReload={reloadDocument}
-          />
-        ) : null}
+        {doc && isSale ? <InvoicePage key={doc.id} document={doc} /> : null}
         {doc && !isSale ? (
           <>
             {settingsNotice}
@@ -358,7 +293,7 @@ export function DocumentPage() {
         ) : null}
         {doc ? (
           <>
-            {canReverse ? (
+            {canReverse && !isSale ? (
               <ReverseDocumentSheet
                 key={doc.id}
                 document={doc}
