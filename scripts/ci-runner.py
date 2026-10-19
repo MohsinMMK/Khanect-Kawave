@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-hosted runner choice, persistent Rust build cache and automatic cleanup.
+"""Self-hosted runner choice, per-runner Rust install and build cache, and automatic cleanup.
 
 The same commands run on the two VPS runners and on the optional Mac runners. Runner
 choice and cleanup never fail a job: anything unclear picks the VPS or skips cleanup.
@@ -165,6 +165,44 @@ def prepare_rust_target(environ, now=None):
     return target, reason
 
 
+# Rust install ----------------------------------------------------------------------------
+
+def prepare_rust_home(environ, now=None):
+    """Per-runner CARGO_HOME and RUSTUP_HOME. Runners on one machine used to share ~/.cargo, so one
+    job's toolchain step could replace the cargo another job was running ("Text file busy")."""
+    now = time.time() if now is None else now
+    root = cache_root(environ)
+    home = root / f"rust-home-{runner_slug(environ)}"
+    cargo_home, rustup_home = home / "cargo", home / "rustup"
+    bin_dir = cargo_home / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    rustup_home.mkdir(parents=True, exist_ok=True)
+    source = None
+    if not (bin_dir / "rustup").is_file():
+        # Bootstrap from the machine's rustup without the network: a private copy run as rustup-init
+        # installs rustup and its proxies here. Without one, dtolnay/rust-toolchain installs it.
+        source = shutil.which("rustup", path=environ.get("PATH"))
+        if source:
+            init = bin_dir / "rustup-init"
+            shutil.copy2(os.path.realpath(source), init)
+            try:
+                subprocess.run([str(init), "-y", "--no-modify-path", "--default-toolchain", "none"],
+                               env=dict(environ, CARGO_HOME=str(cargo_home), RUSTUP_HOME=str(rustup_home),
+                                        RUSTUP_INIT_SKIP_PATH_CHECK="yes"),
+                               capture_output=True, text=True, timeout=300, check=True)
+            except (OSError, subprocess.SubprocessError):
+                shutil.rmtree(bin_dir, ignore_errors=True)  # retried by the next job
+                raise
+            finally:
+                init.unlink(missing_ok=True)
+    write_stamp(home / ".kawave-last-used", now)
+    log(f"Rust install {home}" + (f" (rustup copied from {source})" if source else ""))
+    append_github_file(environ, "GITHUB_ENV", f"CARGO_HOME={cargo_home}")
+    append_github_file(environ, "GITHUB_ENV", f"RUSTUP_HOME={rustup_home}")
+    append_github_file(environ, "GITHUB_PATH", str(bin_dir))
+    return home
+
+
 # Cleanup ---------------------------------------------------------------------------------
 
 def running_jobs():
@@ -203,14 +241,16 @@ def prune_node_versions(tool_cache, keep):
     return removed
 
 
-def remove_unused_targets(root, current, now):
+def remove_unused_caches(root, slug, now):
+    """Build caches and Rust installs of runners that stopped taking Rust jobs."""
+    current = {root / f"cargo-target-{slug}", root / f"rust-home-{slug}"}
     removed = []
     if root.is_dir():
         for path in root.iterdir():
             if path.name.startswith(".trash-"):
                 shutil.rmtree(path, ignore_errors=True)
                 removed.append(path.name)
-            elif path.name.startswith("cargo-target-") and path != current:
+            elif path.name.startswith(("cargo-target-", "rust-home-")) and path not in current:
                 last_used = read_stamp(path / ".kawave-last-used")
                 if last_used is None or now - last_used > TARGET_UNUSED_AGE:
                     remove_tree(path, root)
@@ -254,8 +294,7 @@ def sweep(environ, now=None):
     if jobs != 1:
         log(f"machine-wide cleanup postponed: {jobs if jobs is not None else 'unknown'} jobs running here")
         return False
-    current = root / f"cargo-target-{slug}"
-    log(f"removed Rust caches unused for 14 days: {remove_unused_targets(root, current, now) or 'none'}")
+    log(f"removed Rust caches unused for 14 days: {remove_unused_caches(root, slug, now) or 'none'}")
     if environ.get("KAWAVE_CI_PERSONAL_ACCOUNT") == "1":
         # A runner under the owner's own account shares their pnpm store and Docker Desktop.
         log("pnpm store and Docker left alone on a personal account")
@@ -275,7 +314,7 @@ def sweep(environ, now=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["frontend-runner", "rust-target", "sweep"])
+    parser.add_argument("command", choices=["frontend-runner", "rust-home", "rust-target", "sweep"])
     args = parser.parse_args()
     environ = dict(os.environ)
     if args.command == "frontend-runner":
@@ -284,6 +323,11 @@ def main():
         except Exception as error:  # An unclear Mac state always falls back to the VPS.
             log(f"frontend stays on the VPS after {error.__class__.__name__}: {error}")
             write_runner_outputs(environ, VPS_LABELS)
+    elif args.command == "rust-home":
+        try:
+            prepare_rust_home(environ)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:  # Falls back to ~/.cargo.
+            log(f"own Rust install unavailable ({error.__class__.__name__}: {error}); using the shared one")
     elif args.command == "rust-target":
         try:
             prepare_rust_target(environ)

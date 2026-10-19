@@ -30,14 +30,62 @@ pub enum UpgradeError {
     MigrationFailed,
 }
 
+/// Production PostgreSQL is published only on this loopback port.
+pub const PRODUCTION_DATABASE_PORT: u16 = 55432;
+/// Development, test and foundation runtimes; never an upgrade target.
+const DEVELOPMENT_PORTS: [u16; 4] = [5433, 55200, 55201, 55220];
+
+/// Which database the operator declared. Production is an explicit opt-in
+/// bound to [`PRODUCTION_DATABASE_PORT`]; owned targets may never use it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetKind {
+    Owned,
+    Production,
+}
+
 /// Connection options intentionally have no Debug implementation or URL getter.
 pub struct LocalTarget {
     options: PgConnectOptions,
     database: String,
     latest_version: i64,
+    kind: TargetKind,
 }
 impl LocalTarget {
+    /// An owned disposable or rehearsal database on any loopback port other
+    /// than the development ports and the production port.
     pub fn new(
+        url: &str,
+        expected_database: &str,
+        expected_port: u16,
+        expected_latest_version: i64,
+    ) -> Result<Self, UpgradeError> {
+        Self::checked(
+            TargetKind::Owned,
+            url,
+            expected_database,
+            expected_port,
+            expected_latest_version,
+        )
+    }
+    /// The production database, reachable only on loopback at
+    /// [`PRODUCTION_DATABASE_PORT`]; `expected_port` must name that port.
+    pub fn production(
+        url: &str,
+        expected_database: &str,
+        expected_port: u16,
+        expected_latest_version: i64,
+    ) -> Result<Self, UpgradeError> {
+        Self::checked(
+            TargetKind::Production,
+            url,
+            expected_database,
+            expected_port,
+            expected_latest_version,
+        )
+    }
+    fn checked(
+        kind: TargetKind,
         url: &str,
         expected_database: &str,
         expected_port: u16,
@@ -49,10 +97,15 @@ impl LocalTarget {
         let address: IpAddr = literal_host
             .parse()
             .map_err(|_| UpgradeError::TargetRejected)?;
+        let port_matches_kind = match kind {
+            TargetKind::Owned => expected_port != PRODUCTION_DATABASE_PORT,
+            TargetKind::Production => expected_port == PRODUCTION_DATABASE_PORT,
+        };
         if !matches!(parsed.scheme(), "postgres" | "postgresql")
             || !address.is_loopback()
             || parsed.port() != Some(expected_port)
-            || matches!(expected_port, 5433 | 55200 | 55201 | 55220 | 55432)
+            || DEVELOPMENT_PORTS.contains(&expected_port)
+            || !port_matches_kind
             || expected_database.is_empty()
             || expected_latest_version != compiled_latest_version()
         {
@@ -71,6 +124,7 @@ impl LocalTarget {
             options,
             database: expected_database.to_owned(),
             latest_version: expected_latest_version,
+            kind,
         })
     }
 }
@@ -153,6 +207,7 @@ pub enum UpgradeMode {
 }
 #[derive(Debug, Serialize)]
 pub struct UpgradeReport {
+    pub target: TargetKind,
     pub business_id: String,
     pub schema: String,
     pub compiled_latest_version: i64,
@@ -355,6 +410,7 @@ async fn run_inner(
         return Err(UpgradeError::LedgerRejected);
     }
     let report = UpgradeReport {
+        target: target.kind,
         business_id: business_id.to_owned(),
         schema,
         compiled_latest_version: target.latest_version,
@@ -437,6 +493,96 @@ mod tests {
             (valid, "owned_fixture", 55999, latest + 1),
         ] {
             assert!(LocalTarget::new(url, database, port, version).is_err());
+        }
+    }
+    #[test]
+    fn production_target_is_opt_in_loopback_only_and_bound_to_its_port() {
+        let latest = compiled_latest_version();
+        let production = "postgres://kawave:dummy@127.0.0.1:55432/khanect_kawave";
+        let target = LocalTarget::production(production, "khanect_kawave", 55432, latest).unwrap();
+        assert_eq!(target.kind, TargetKind::Production);
+        assert!(
+            LocalTarget::production(
+                "postgres://kawave:dummy@[::1]:55432/khanect_kawave",
+                "khanect_kawave",
+                55432,
+                latest,
+            )
+            .is_ok()
+        );
+        // Without the opt-in, the production port stays refused.
+        assert!(LocalTarget::new(production, "khanect_kawave", 55432, latest).is_err());
+        for (url, database, port, version) in [
+            (
+                "postgres://kawave:dummy@198.51.100.2:55432/khanect_kawave",
+                "khanect_kawave",
+                55432,
+                latest,
+            ),
+            (
+                "postgres://kawave:dummy@localhost:55432/khanect_kawave",
+                "khanect_kawave",
+                55432,
+                latest,
+            ),
+            (
+                "postgres://kawave:dummy@0.0.0.0:55432/khanect_kawave",
+                "khanect_kawave",
+                55432,
+                latest,
+            ),
+            // A relay or any other loopback port is not production.
+            (
+                "postgres://kawave:dummy@127.0.0.1:55490/khanect_kawave",
+                "khanect_kawave",
+                55490,
+                latest,
+            ),
+            (
+                "postgres://kawave:dummy@127.0.0.1:55490/khanect_kawave",
+                "khanect_kawave",
+                55432,
+                latest,
+            ),
+            (
+                "postgres://kawave:dummy@127.0.0.1:5433/khanect_kawave",
+                "khanect_kawave",
+                5433,
+                latest,
+            ),
+            (
+                "postgres://kawave:dummy@127.0.0.1:55200/khanect_kawave",
+                "khanect_kawave",
+                55200,
+                latest,
+            ),
+            (
+                "postgres://kawave:dummy@127.0.0.1:55201/khanect_kawave",
+                "khanect_kawave",
+                55201,
+                latest,
+            ),
+            (
+                "postgres://kawave:dummy@127.0.0.1:55220/khanect_kawave",
+                "khanect_kawave",
+                55220,
+                latest,
+            ),
+            (
+                "postgres://kawave:dummy@127.0.0.1:55432/khanect_kawave?options=-csearch_path%3Dpublic",
+                "khanect_kawave",
+                55432,
+                latest,
+            ),
+            (production, "another_database", 55432, latest),
+            (production, "", 55432, latest),
+            (production, "khanect_kawave", 55432, latest + 1),
+        ] {
+            assert!(LocalTarget::production(url, database, port, version).is_err());
+        }
+        for port in DEVELOPMENT_PORTS {
+            let url = format!("postgres://fixture:dummy@127.0.0.1:{port}/owned_fixture");
+            assert!(LocalTarget::new(&url, "owned_fixture", port, latest).is_err());
         }
     }
     fn applied_prefix(count: usize) -> Vec<LedgerRow> {
@@ -632,6 +778,7 @@ mod tests {
         assert_eq!(ledger(&mut first).await.unwrap(), before_first);
         let dry = run(&target, &a, UpgradeMode::DryRun).await.unwrap();
         assert!(!dry.applied);
+        assert_eq!(dry.target, TargetKind::Owned);
         assert_eq!(dry.pending_versions, vec![latest]);
         assert_eq!(dry.versions_before, dry.versions_after);
         assert_eq!(ledger(&mut first).await.unwrap(), before_first);

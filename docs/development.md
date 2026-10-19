@@ -169,7 +169,7 @@ Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `
 | `scripts/ci-checks.sh backend\|frontend\|python\|security` | Independent check lanes shared by local and CI runs. No runtime, dotenv or business DB. |
 | `scripts/ci-plan.py` | Conservative lane selection from Git history (`--base` locally, event payload in CI). |
 | `scripts/ci-gate.py` | Aggregate `verify` gate: rejects failed classifiers, failed checks and unexpected skips. |
-| `scripts/ci-runner.py frontend-runner\|rust-target\|sweep` | Picks the Mac or VPS for the frontend lane, points cargo at the runner's persistent build cache, and runs the automatic runner cleanup. |
+| `scripts/ci-runner.py frontend-runner\|rust-home\|rust-target\|sweep` | Picks the Mac or VPS for the frontend lane, gives the runner its own `CARGO_HOME`/`RUSTUP_HOME`, points cargo at the runner's persistent build cache, and runs the automatic runner cleanup. |
 | `scripts/ci-mac-runner/` | Installs or removes the optional Mac CI runners: the hidden-account runner (`install.sh`, `uninstall.sh`) and the owner's own runner (`install-owner.sh`, `uninstall-owner.sh`); see [operations](operations.md#ci-runner). |
 | `scripts/ci-shards.py prepare\|prepare-once\|run` | Compiles the library test executable once (`prepare-once` reuses a finished compile of the same run on that machine), validates the shard manifest, runs one shard's exact ignored tests serially. |
 | `scripts/ci-integration-shards.json` | Manifest assigning every ignored library test to exactly one shard, with timing estimates. |
@@ -262,6 +262,7 @@ Jobs: `plan` → `backend`, `frontend`, `python`, `security` (independent) → `
 
 `plan`, `backend`, `verify` and the Linux `release` build run on the two VPS runners (`runs-on: [self-hosted, kawave-vps]`). `frontend` goes to a Mac runner (`kawave-mac`) while the Mac is online on the tailnet, otherwise to the VPS. While the Mac is online, `integration` shards and `security` take any free runner with Rust, Docker and Chrome (`kawave-docker`: both VPS runners and the owner's Mac runner) and `python` takes any free runner (`self-hosted`); while it is offline they stay on `kawave-vps`, because a sleeping Mac can still look online to GitHub. `plan` writes the three choices as `frontend_runs_on`, `any_runs_on` and `docker_runs_on`. See [operations](operations.md#ci-runner). At most two VPS jobs run at once; the rest queue.
 
+- Every job that installs the Rust toolchain first switches to the runner's own Rust install (`~/.cache/kawave-ci/rust-home-<runner>`), so runners on one machine never share `~/.cargo` or `~/.rustup`.
 - `backend`, `release` and a shard that compiles its own tests build in a per-runner cargo folder outside the checkout (`~/.cache/kawave-ci/cargo-target-<runner>`), so unchanged dependencies are not recompiled. It starts from scratch weekly or above 15 GiB. `backend/build.rs` makes cargo rebuild when a migration file is added or removed, because `sqlx::migrate!` embeds both folders.
 - `verify` and `frontend` end with `ci-runner.py sweep`, at most once per runner per 20 hours: old runner logs, other Node versions and unused Rust caches; pnpm store, Docker images, containers, volumes and build cache when no other job runs on that machine. Cleanup never fails a job.
 

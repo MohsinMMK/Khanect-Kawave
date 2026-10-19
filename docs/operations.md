@@ -107,12 +107,13 @@ CI jobs run on two self-hosted runners on the VPS, `khanect-vps-kawave` (`/home/
 
 The frontend lane (types, lint, the frontend suite, build) takes about 2.5 minutes on the owner's Mac and about 30 on the VPS, so it runs on the Mac whenever it can (see [Mac runners](#mac-runners)). While the Mac is online on the tailnet, integration shards, the audit and the Python checks also take a free Mac runner that can run them, which leaves the two VPS CPUs to the backend compile and release. While it is offline they stay on the VPS, because a sleeping Mac can still look online to GitHub and would hold the job.
 
-- Both run as system user `kawave-runner`: no sudo, not in the `docker` group, no access to production secrets, releases or data. Services: `actions.runner.MohsinMMK-khanect-kawave.<runner name>.service`. They share the user's Rust, Cargo, pnpm and `cargo-audit` installs.
+- Both run as system user `kawave-runner`: no sudo, not in the `docker` group, no access to production secrets, releases or data. Services: `actions.runner.MohsinMMK-khanect-kawave.<runner name>.service`. They share the user's pnpm and `cargo-audit` (`~/.cargo/bin`) installs.
 - Integration tests from both runners use the user's one rootless Docker (`systemctl --user` unit `docker.service`, socket `/run/user/<uid>/docker.sock`, started at boot through linger). It cannot see the system Docker containers, and its containers cannot reach host loopback services.
 - Chrome for renderer tests is the `google-chrome-stable` package at `/opt/google/chrome/chrome`.
 - No CPU or memory cap (owner choice): a full run competes with production for the 2 CPUs while it runs.
+- Each runner has its own Rust install, `CARGO_HOME` and `RUSTUP_HOME` under `~/.cache/kawave-ci/rust-home-<runner>` (`scripts/ci-runner.py rust-home`, before every toolchain step), so one job's toolchain step never replaces the `cargo` another runner's job is running ("Text file busy"). The first job on a runner copies the user's `rustup` there without the network, then downloads the toolchain and crates once. The user's own `~/.cargo` and `~/.rustup` are no longer used by CI except for `cargo-audit`.
 - Each runner keeps its Rust build in `~/.cache/kawave-ci/cargo-target-<runner>`, outside the checkout that `actions/checkout` cleans. It is rebuilt from scratch weekly or above 15 GiB. See [CI workflow](development.md#ci-workflow).
-- Cleanup is automatic (`scripts/ci-runner.py sweep`, from the `verify` and `frontend` jobs): runner logs older than 14 days, Node versions other than `frontend/.node-version`, Rust caches unused for 14 days, the pnpm store, and in the rootless Docker stopped containers older than a day, unused volumes, untagged images and build cache older than a week. Integration handoff folders older than two days are removed by the backend job. Cargo prunes its own download cache.
+- Cleanup is automatic (`scripts/ci-runner.py sweep`, from the `verify` and `frontend` jobs): runner logs older than 14 days, Node versions other than `frontend/.node-version`, Rust build caches and installs unused for 14 days, the pnpm store, and in the rootless Docker stopped containers older than a day, unused volumes, untagged images and build cache older than a week. Integration handoff folders older than two days are removed by the backend job. Cargo prunes its own download cache.
 - CI still uploads artifacts to GitHub, and the autodeployer still downloads them from there.
 
 | Task | Command (on the VPS) |
@@ -122,6 +123,7 @@ The frontend lane (types, lint, the frontend suite, build) takes about 2.5 minut
 | Update `cargo-audit` (CI installs it only when missing) | `cd /tmp && sudo -u kawave-runner -H env PATH=/home/kawave-runner/.cargo/bin:/usr/bin:/bin /home/kawave-runner/.cargo/bin/cargo install cargo-audit --locked --force` |
 | Free CI disk space now (cleanup is otherwise automatic) | `sudo -u kawave-runner DOCKER_HOST=unix:///run/user/$(id -u kawave-runner)/docker.sock docker system prune -af` |
 | Reset a runner's Rust cache | `sudo rm -rf /home/kawave-runner/.cache/kawave-ci/cargo-target-<runner name>` |
+| Reset a runner's Rust install (the next job rebuilds it) | `sudo rm -rf /home/kawave-runner/.cache/kawave-ci/rust-home-<runner name>` |
 
 ### Mac runners
 
@@ -172,7 +174,7 @@ Pause the autodeployer first and wait for any run already in progress: `sudo tou
 2. **Wait for the release job.** The workflow must pass `verify` and `release`. The artifact `kawave-linux-<sha>.tar.gz` contains `frontend/`, `bin/khanect-api`, `bin/khanect-bootstrap`, `bin/khanect-migrate-business`, `bin/khanect-shop-access` and `manifest.json` (`source_commit` plus SHA-256 of every file). It never contains environment files, dumps, uploads or review captures. `package-release.py` refuses symlinks, missing builds and existing destinations.
 3. **Inspect production.** Record users, businesses and documents, both migration ledgers (business `_sqlx_migrations`, control `kawave_control.control_schema_migrations`) and the current release. Take an encrypted pre-release backup.
 4. **Install.** Download the exact successful artifact and record its SHA-256. Verify every manifest hash, with no extra files, locally and again on the VPS. Install as a new immutable release directory, switch `current`, and restart only `khanect-kawave-api.service`. Do not touch Caddy, other services or persistent data. API startup applies control and legacy business migrations.
-5. **Upgrade managed businesses.** API startup does not migrate already-ready managed businesses. Before installing a release that adds business migrations, count the ready managed businesses in production (Google sign-ups create them). With none, this step is a no-op. With any, each needs the [managed-business upgrade](#managed-business-upgrade-runbook) (see its production gap).
+5. **Upgrade managed businesses.** API startup does not migrate already-ready managed businesses. Before installing a release that adds business migrations, count the ready managed businesses in production (`SELECT business_id FROM kawave_control.businesses WHERE status = 'ready'`; Google and email sign-ups create them). With none, this step is a no-op. With any, do this in place of step 4's restart: stop the API, switch `current`, upgrade each business with the [production upgrade](#production-upgrade), then start the API (which applies control and legacy migrations).
 6. **Check.** The running API executable hash matches the manifest; `/api/ready` passes; HTTPS is trusted and HTTP redirects; unauthenticated business routes return 401; email sign-up is still closed and Google sign-up matches [status](status.md#current-production-release); the live index and assets match the manifest; both ledgers show only the expected new rows; table counts are as expected. Review login on desktop and phone.
 7. **Prove recovery.** Take a post-release encrypted backup. Restore pre- and post-release backups into owned temporary databases, compare per-table row counts (and row digests), then remove only those temporary databases.
 8. **Record** the source SHA, CI run, artifact hash, release directory, migrations applied and recovery result in the release table in [status](status.md).
@@ -232,17 +234,18 @@ The CLI never scans all businesses, creates a schema, seeds records, changes rea
 ### CLI contract
 
 ```text
-khanect-migrate-business --business-id UUID --expected-database NAME --expected-port PORT
-  --expected-latest-version VERSION
+khanect-migrate-business [--production] --business-id UUID --expected-database NAME
+  --expected-port PORT --expected-latest-version VERSION
   [--dry-run | --apply --app-paused --backup-file PRIVATE_CUSTOM_DUMP --backup-sha256 SHA256]
 ```
 
 - Database URL comes only from `KHANECT_LOCAL_MIGRATION_DATABASE_URL`. No dotenv, no `DATABASE_URL`, no credentials in arguments.
 - Dry-run is the default. Missing, duplicate or unknown flags fail. `--apply` requires `--app-paused`, `--backup-file` and `--backup-sha256`; those flags are rejected without `--apply`.
-- Target guards: `postgres`/`postgresql` scheme; a **literal loopback IP** (not `localhost`); URL port equals `--expected-port`; URL database equals `--expected-database`; no socket or `options` (search-path) override; `--expected-latest-version` equals the binary's compiled latest business migration. Ports **5433, 55200, 55201, 55220 and 55432** are always rejected.
+- Target guards: `postgres`/`postgresql` scheme; a **literal loopback IP** (not `localhost`); URL port equals `--expected-port`; URL database equals `--expected-database`; no socket or `options` (search-path) override; `--expected-latest-version` equals the binary's compiled latest business migration. Development ports **5433, 55200, 55201 and 55220** are always rejected.
+- Production is an explicit opt-in. Without `--production`, port **55432** (production PostgreSQL) is rejected. With it, `--expected-port` and the URL port must both be 55432, and every other guard still applies: literal loopback IP, database name checked in the URL and again against `current_database()`, no options override, matching compiled version, and `--apply` still needs `--app-paused` plus a verified backup. `--production` with any other port (a relay, an owned or a development port) is a usage error. Production therefore no longer needs the temporary loopback relay used on 20 Oct 2026; never reach production through a relay or other port, which would bypass the opt-in.
 - `--business-id` must be a canonical lowercase UUID. Unknown, suspended, mismapped and legacy targets are rejected.
 - Backup check: regular non-symlink file with no group/other permission bits, `PGDMP` custom-dump header, SHA-256 equal to `--backup-sha256` (64 hex). This proves file identity and format only, not completeness, provenance or restorability.
-- Output: one JSON report with `business_id`, `schema`, `compiled_latest_version`, `applied`, `versions_before`, `pending_versions`, `versions_after`, `legacy_public_versions`, `legacy_public_pending_versions`, `control_versions`, `backup_sha256`. Errors are typed and redacted (never URLs, arguments, paths or SQL errors). Exit code 2 = usage error, 1 = rejected or failed.
+- Output: one JSON report with `target` (`owned` or `production`), `business_id`, `schema`, `compiled_latest_version`, `applied`, `versions_before`, `pending_versions`, `versions_after`, `legacy_public_versions`, `legacy_public_pending_versions`, `control_versions`, `backup_sha256`. Errors are typed and redacted (never URLs, arguments, paths or SQL errors). Exit code 2 = usage error, 1 = rejected or failed.
 
 ### Behaviour
 
@@ -252,6 +255,8 @@ khanect-migrate-business --business-id UUID --expected-database NAME --expected-
 - Apply runs the standard SQLx business migrator (its own advisory lock, checksums, one transaction per migration). Each migration commits separately: a later failure leaves earlier ones applied, and a failed transactional migration rolls back its own DDL and ledger row. Success requires no remaining pending versions and unchanged `public` and control ledgers.
 
 ### Procedure
+
+This is the owned-database procedure (rehearsals and disposable copies). For production, see [production upgrade](#production-upgrade).
 
 1. Build from the accepted source: `cargo build --locked --bin khanect-migrate-business`. Copy the binary to an owned, versioned location and record its SHA-256. Do not copy blindly from a shared target directory that may hold later migrations.
 2. Test the exact binary against disposable databases first.
@@ -285,6 +290,36 @@ khanect-migrate-business --business-id UUID --expected-database NAME --expected-
 7. Dry-run again: `pending_versions` must be empty. Verify the migration's schema change with a read-only check, and confirm `public` is also current (it upgrades through normal API startup). Then restart the app.
 8. On failure, run a fresh dry-run before any retry; only the missing versions remain pending. Never drop tables or columns, delete migration rows, or restore history to get past the gate.
 
+### Production upgrade
+
+Run on the VPS during a [manual release](#manual-release), with the API stopped and `current` switched to the new release. Use the release's own `bin/khanect-migrate-business`, whose hash was checked against the manifest in step 4, and set `LATEST_VERSION` to the newest business migration in the manifest's `migrations` inventory. `DATABASE_NAME` is the database in the API's `DATABASE_URL`.
+
+1. **Stop the API**: `sudo systemctl stop khanect-kawave-api.service`. Leave the database running.
+2. **Back up after the stop.** Take a fresh custom-format dump of the whole database (`pg_dump --format=custom`, PostgreSQL 18) into a private directory owned by `kawave` (for example `/var/lib/khanect-kawave/upgrade`, mode 0700) as a `kawave`-owned file with mode 0600, so the CLI, which runs as `kawave`, can read it. Check it with `pg_restore --list` and record `sha256sum "$BACKUP_FILE"`. The dump is not encrypted: delete it once the post-release encrypted backup has been restore-checked (step 7 of the manual release).
+3. **Hand over the database URL without printing it.** The CLI reads only `KHANECT_LOCAL_MIGRATION_DATABASE_URL`; copy the API's `DATABASE_URL` into a root-only file for systemd, never onto a command line:
+
+   ```sh
+   sudo install -m 600 -o root -g root /dev/null /run/khanect-migrate.env
+   sudo sh -c 'sed -n "s/^DATABASE_URL=/KHANECT_LOCAL_MIGRATION_DATABASE_URL=/p" /etc/khanect/kawave.env > /run/khanect-migrate.env'
+   ```
+
+4. **Dry-run, apply and dry-run again** for each ready business, reading every report (`target` must be `production`, the final `pending_versions` empty; `legacy_public_pending_versions` stays non-empty until the API starts):
+
+   ```sh
+   migrate() {
+     sudo systemd-run --quiet --pipe --wait --collect --uid=kawave --gid=kawave \
+       -p EnvironmentFile=/run/khanect-migrate.env -p WorkingDirectory=/var/lib/khanect-kawave \
+       "$RELEASE/bin/khanect-migrate-business" --production --business-id "$BUSINESS_ID" \
+       --expected-database "$DATABASE_NAME" --expected-port 55432 \
+       --expected-latest-version "$LATEST_VERSION" "$@"
+   }
+   migrate --dry-run
+   migrate --apply --app-paused --backup-file "$BACKUP_FILE" --backup-sha256 "$BACKUP_SHA256"
+   migrate --dry-run
+   ```
+
+5. **Clean up and start**: `sudo rm /run/khanect-migrate.env`, then `sudo systemctl start khanect-kawave-api.service` and continue with the release checks. On a failure, follow step 8 of the procedure above before any retry; the API stays stopped until the owner decides.
+
 There are no down migrations. An old binary can fail with SQLx `VersionMissing` after an apply, so do not promise immediate API rollback. Prefer forward repair or a frontend-only rollback. Restoring the pre-upgrade backup is a separate, explicitly approved data-loss decision if anything was saved after it.
 
 ### Tests
@@ -298,9 +333,9 @@ cargo test --locked known_71_74_gap_retries_pending_72_73_without_rewriting_hist
 cargo test --locked invalid_applied_version_or_checksum_rejects_without_database_mutation -- --ignored --test-threads=1
 ```
 
-They cover dry-run with no writes, upgrading only the selected business, unchanged control/`public`/other-business data, gap retry after a partial failure, and rejection of unknown versions and changed checksums. Synthetic dump bytes test the backup verifier only.
+They cover dry-run with no writes, upgrading only the selected business, unchanged control/`public`/other-business data, gap retry after a partial failure, rejection of unknown versions and changed checksums, and the production opt-in (port 55432 only with `--production`, `--production` only with port 55432, loopback only, pause and backup still required). Synthetic dump bytes test the backup verifier only.
 
-**Open gaps:** production publishes PostgreSQL on 55432, which the CLI rejects, so there is no approved production path for ready managed businesses. Backup completeness and restore evidence remain the operator's responsibility.
+**Open gaps:** backup completeness and restore evidence remain the operator's responsibility. The production mode changes only the target guard, which the unit tests cover; the upgrade itself is the same code path the database tests exercise.
 
 ## Hardware
 

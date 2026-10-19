@@ -2,14 +2,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use khanect_api::local_business_upgrade::{LocalTarget, UpgradeMode, VerifiedBackup, run};
+use khanect_api::local_business_upgrade::{
+    LocalTarget, PRODUCTION_DATABASE_PORT, UpgradeMode, VerifiedBackup, run,
+};
 
-const USAGE: &str = "khanect-migrate-business --business-id UUID --expected-database NAME --expected-port PORT --expected-latest-version VERSION [--dry-run | --apply --app-paused --backup-file PRIVATE_CUSTOM_DUMP --backup-sha256 SHA256]\nSet KHANECT_LOCAL_MIGRATION_DATABASE_URL explicitly to the owned loopback database. No dotenv, credentials in arguments, schema selector, bootstrap or seeding. Dry-run is the default.";
+const USAGE: &str = "khanect-migrate-business [--production] --business-id UUID --expected-database NAME --expected-port PORT --expected-latest-version VERSION [--dry-run | --apply --app-paused --backup-file PRIVATE_CUSTOM_DUMP --backup-sha256 SHA256]\nSet KHANECT_LOCAL_MIGRATION_DATABASE_URL explicitly to the owned loopback database. No dotenv, credentials in arguments, schema selector, bootstrap or seeding. Dry-run is the default.\n--production targets the production database on loopback port 55432 and requires --expected-port 55432; without it that port is refused.";
 struct Arguments {
     business_id: String,
     database: String,
     port: u16,
     latest_version: i64,
+    production: bool,
     apply: bool,
     app_paused: bool,
     backup: Option<PathBuf>,
@@ -21,7 +24,7 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Arguments, &'sta
     let mut flags = BTreeSet::new();
     while let Some(name) = arguments.next() {
         match name.as_str() {
-            "--dry-run" | "--apply" | "--app-paused" => {
+            "--dry-run" | "--apply" | "--app-paused" | "--production" => {
                 if !flags.insert(name) {
                     return Err("duplicate migration argument");
                 }
@@ -56,15 +59,21 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Arguments, &'sta
     {
         return Err("apply requires a paused app and verified backup; dry-run never applies");
     }
+    let production = flags.contains("--production");
+    let port: u16 = required("--expected-port")?
+        .parse()
+        .map_err(|_| "invalid expected port")?;
+    if production != (port == PRODUCTION_DATABASE_PORT) {
+        return Err("--production and --expected-port 55432 must be given together");
+    }
     Ok(Arguments {
         business_id: required("--business-id")?,
         database: required("--expected-database")?,
-        port: required("--expected-port")?
-            .parse()
-            .map_err(|_| "invalid expected port")?,
+        port,
         latest_version: required("--expected-latest-version")?
             .parse()
             .map_err(|_| "invalid expected version")?,
+        production,
         apply,
         app_paused,
         backup,
@@ -88,7 +97,11 @@ async fn main() {
     let outcome = async {
         let url = std::env::var("KHANECT_LOCAL_MIGRATION_DATABASE_URL")
             .map_err(|_| khanect_api::local_business_upgrade::UpgradeError::TargetRejected)?;
-        let target = LocalTarget::new(&url, &args.database, args.port, args.latest_version)?;
+        let target = if args.production {
+            LocalTarget::production(&url, &args.database, args.port, args.latest_version)?
+        } else {
+            LocalTarget::new(&url, &args.database, args.port, args.latest_version)?
+        };
         let mode = if args.apply {
             let backup = VerifiedBackup::from_file(
                 args.backup.as_deref().expect("validated apply arguments"),
@@ -164,5 +177,54 @@ mod tests {
             .map(str::to_owned),
         );
         assert!(parse(args).unwrap().apply);
+    }
+    fn production(port: &str) -> Vec<String> {
+        let mut args = required();
+        args[5] = port.to_owned();
+        args.push("--production".to_owned());
+        args
+    }
+    fn with_apply(mut args: Vec<String>) -> Vec<String> {
+        args.extend(
+            [
+                "--apply",
+                "--app-paused",
+                "--backup-file",
+                "/tmp/private-backup.dump",
+                "--backup-sha256",
+                "digest",
+            ]
+            .into_iter()
+            .map(str::to_owned),
+        );
+        args
+    }
+    #[test]
+    fn production_mode_is_opt_in_and_bound_to_the_production_port() {
+        let dry = parse(production("55432")).unwrap();
+        assert!(dry.production && !dry.apply && dry.port == 55432);
+        let apply = parse(with_apply(production("55432"))).unwrap();
+        assert!(apply.production && apply.apply && apply.app_paused);
+        // The production port without the opt-in, and the opt-in on any other
+        // port (development, relay or owned), are usage errors.
+        let mut unflagged = required();
+        unflagged[5] = "55432".to_owned();
+        assert!(parse(unflagged.clone()).is_err());
+        assert!(parse(with_apply(unflagged)).is_err());
+        for port in ["5433", "55200", "55201", "55220", "55490", "55999"] {
+            assert!(parse(production(port)).is_err());
+            assert!(parse(with_apply(production(port))).is_err());
+        }
+        let mut duplicate = production("55432");
+        duplicate.push("--production".to_owned());
+        assert!(parse(duplicate).is_err());
+        // Production apply keeps the pause and backup requirements.
+        for missing in ["--app-paused", "--backup-file", "--backup-sha256"] {
+            let mut args = with_apply(production("55432"));
+            let index = args.iter().position(|arg| arg == missing).unwrap();
+            let count = if missing == "--app-paused" { 1 } else { 2 };
+            args.drain(index..index + count);
+            assert!(parse(args).is_err());
+        }
     }
 }

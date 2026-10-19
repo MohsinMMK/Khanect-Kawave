@@ -89,6 +89,63 @@ class RustTargetTests(unittest.TestCase):
             runner.prepare_rust_target({"KAWAVE_CI_CACHE": str(self.root)}, NOW)
 
 
+class RustHomeTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.shared = self.root / "shared-cargo/bin"
+        self.shared.mkdir(parents=True)
+        # Stand-in rustup: run as rustup-init it installs itself and a cargo proxy into CARGO_HOME.
+        rustup = self.shared / "rustup"
+        rustup.write_text('#!/bin/sh\ncase "$(basename "$0")" in rustup-init) '
+                          'cp "$0" "$CARGO_HOME/bin/rustup" && ln "$CARGO_HOME/bin/rustup" "$CARGO_HOME/bin/cargo" '
+                          '&& echo "$RUSTUP_HOME $*" > "$CARGO_HOME/init-args";; esac\n')
+        rustup.chmod(0o755)
+        self.github_env, self.github_path = self.root / "github-env", self.root / "github-path"
+        self.environ = {"KAWAVE_CI_CACHE": str(self.root / "cache"), "RUNNER_NAME": "khanect vps/2",
+                        "GITHUB_ENV": str(self.github_env), "GITHUB_PATH": str(self.github_path),
+                        "PATH": f"{self.shared}:/usr/bin:/bin"}
+
+    def test_each_runner_gets_its_own_install_copied_from_the_shared_rustup(self):
+        home = runner.prepare_rust_home(self.environ, NOW)
+        self.assertEqual(home, self.root / "cache/rust-home-khanect-vps-2")
+        cargo_home, rustup_home = home / "cargo", home / "rustup"
+        self.assertTrue((cargo_home / "bin/rustup").is_file())
+        self.assertTrue((cargo_home / "bin/cargo").is_file())
+        self.assertFalse((cargo_home / "bin/rustup-init").exists())
+        self.assertEqual((cargo_home / "init-args").read_text().split(),
+                         [str(rustup_home), "-y", "--no-modify-path", "--default-toolchain", "none"])
+        # Private files: nothing in the shared install is linked or rewritten.
+        self.assertNotEqual((cargo_home / "bin/rustup").stat().st_ino, (self.shared / "rustup").stat().st_ino)
+        self.assertEqual(sorted(path.name for path in self.shared.iterdir()), ["rustup"])
+        self.assertEqual(self.github_env.read_text().splitlines(),
+                         [f"CARGO_HOME={cargo_home}", f"RUSTUP_HOME={rustup_home}"])
+        self.assertEqual(self.github_path.read_text().splitlines(), [str(cargo_home / "bin")])
+        self.assertEqual(runner.read_stamp(home / ".kawave-last-used"), NOW)
+        # Later jobs reuse the install without running the bootstrap again.
+        (cargo_home / "init-args").unlink()
+        self.assertEqual(runner.prepare_rust_home(self.environ, NOW + runner.DAY), home)
+        self.assertFalse((cargo_home / "init-args").exists())
+        other = runner.prepare_rust_home(dict(self.environ, RUNNER_NAME="khanect-vps"), NOW)
+        self.assertNotEqual(other, home)
+
+    def test_without_a_shared_rustup_the_toolchain_action_installs_it(self):
+        home = runner.prepare_rust_home(dict(self.environ, PATH="/usr/bin:/bin"), NOW)
+        self.assertFalse((home / "cargo/bin/rustup").exists())
+        self.assertIn(f"CARGO_HOME={home / 'cargo'}", self.github_env.read_text())
+
+    def test_failed_bootstrap_exports_nothing_and_is_retried(self):
+        (self.shared / "rustup").write_text("#!/bin/sh\nexit 3\n")
+        env = dict(os.environ, **self.environ)
+        result = subprocess.run([runner.sys.executable, str(ROOT / "scripts/ci-runner.py"), "rust-home"],
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("using the shared one", result.stdout)
+        self.assertFalse(self.github_env.exists())
+        self.assertFalse((self.root / "cache/rust-home-khanect-vps-2/cargo/bin").exists())
+
+
 class SweepTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -118,7 +175,9 @@ class SweepTests(unittest.TestCase):
         for version in (keep, "1.2.3"):
             (self.runner_dir / f"_work/_tool/node/{version}/arm64").mkdir(parents=True)
         for name, last_used in (("cargo-target-vps-1", NOW - 30 * runner.DAY), ("cargo-target-vps-2", NOW),
-                                ("cargo-target-gone", NOW - runner.TARGET_UNUSED_AGE - 1)):
+                                ("cargo-target-gone", NOW - runner.TARGET_UNUSED_AGE - 1),
+                                ("rust-home-vps-1", NOW - 30 * runner.DAY), ("rust-home-vps-2", NOW),
+                                ("rust-home-gone", NOW - runner.TARGET_UNUSED_AGE - 1)):
             (self.cache / name).mkdir()
             runner.write_stamp(self.cache / name / ".kawave-last-used", last_used)
         (self.cache / ".trash-cargo-target-x-1").mkdir()
@@ -127,7 +186,7 @@ class SweepTests(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in (self.runner_dir / "_work/_tool/node").iterdir()), [keep])
         # This runner's own cache is never removed by cleanup; prepare_rust_target owns it.
         self.assertEqual(sorted(path.name for path in self.cache.iterdir() if path.is_dir()),
-                         ["cargo-target-vps-1", "cargo-target-vps-2"])
+                         ["cargo-target-vps-1", "cargo-target-vps-2", "rust-home-vps-1", "rust-home-vps-2"])
 
     def test_throttled_and_machine_wide_work_waits_for_an_idle_machine(self):
         (self.cache / "cargo-target-gone").mkdir()
@@ -180,6 +239,12 @@ class WorkflowContractTests(unittest.TestCase):
     def test_rust_jobs_use_the_cache_and_frontend_uses_the_chosen_runner(self):
         workflow = (ROOT / ".github/workflows/verify.yml").read_text()
         self.assertEqual(workflow.count("python3 scripts/ci-runner.py rust-target"), 3)
+        # Every toolchain step runs right after this runner's own CARGO_HOME/RUSTUP_HOME is set.
+        toolchain = "      - uses: dtolnay/rust-toolchain@1.98.1"
+        self.assertEqual(workflow.count(toolchain), 4)
+        for part in workflow.split(toolchain)[:-1]:
+            steps = [line.strip() for line in part.splitlines() if line.strip() and not line.strip().startswith("#")]
+            self.assertEqual(steps[-1], "run: python3 scripts/ci-runner.py rust-home")
         self.assertIn("runs-on: ${{ fromJSON(needs.plan.outputs.frontend_runs_on) }}", workflow)
         self.assertIn("frontend_runs_on: ${{ steps.runner.outputs.frontend_runs_on }}", workflow)
         self.assertEqual(workflow.count("python3 scripts/ci-runner.py sweep"), 2)
@@ -197,7 +262,7 @@ class WorkflowContractTests(unittest.TestCase):
             self.assertIn("needs: plan", section[:200])
         # A shard away from the VPS compiles the tests itself only when the handoff is missing.
         self.assertIn('if [[ -f "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID/metadata.json" ]]', integration)
-        self.assertEqual(integration.count("if: steps.handoff.outputs.compile == 'true'"), 3)
+        self.assertEqual(integration.count("if: steps.handoff.outputs.compile == 'true'"), 4)
         self.assertIn("runner.os == 'macOS'", integration)
         # Plan, backend, verify and the Linux release build stay on the VPS.
         self.assertEqual(workflow.count("runs-on: [self-hosted, kawave-vps]"), 4)
