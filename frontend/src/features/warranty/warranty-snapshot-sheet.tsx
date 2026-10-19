@@ -8,7 +8,7 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { FormSheet } from "@/components/form-sheet"
-import { QueryGate } from "@/components/query-state"
+import { ErrorAlert, QueryGate } from "@/components/query-state"
 import {
   RecordPage,
   RecordPageDetails,
@@ -36,6 +36,7 @@ import {
   primaryDeviceLabel,
   warrantyStatusLabel,
 } from "./warranty-shared-model"
+import { isWarrantyNotFound } from "./warranty-snapshot-lookup"
 
 type SnapshotAction = "claim" | "sale" | "device"
 
@@ -168,7 +169,14 @@ export function WarrantySnapshotSheet({
       />
     ) : null
 
-  const loading = (
+  // A warranty the shop does not have cannot appear by trying again.
+  const loading = isWarrantyNotFound(lookup.error) ? (
+    <ErrorAlert
+      error={lookup.error}
+      title="Device warranty not found"
+      recovery="This device warranty could not be found. Search for its device in Device warranties."
+    />
+  ) : (
     <QueryGate
       isPending={lookup.isPending}
       error={lookup.error}

@@ -58,12 +58,28 @@ export function ErrorAlert({
   )
 }
 
-export function PermissionAlert({ action = "do this" }: { action?: string }) {
+/**
+ * Says the person cannot do something here. Most limits come from the role,
+ * which the owner or an accountant can help with; `ownerOnly` is for what
+ * only the owner may do, where pointing to an accountant would mislead.
+ */
+export function PermissionAlert({
+  action = "do this",
+  ownerOnly = false,
+}: {
+  /** What is blocked, for example "make stock corrections". */
+  action?: string
+  ownerOnly?: boolean
+}) {
   return (
     <Alert>
       <AlertTitle>Not permitted</AlertTitle>
       <AlertDescription>
-        Your role can&apos;t {action}. Ask the owner or an accountant.
+        {ownerOnly ? (
+          <>Only the owner can {action}. Ask the owner.</>
+        ) : (
+          <>Your role can&apos;t {action}. Ask the owner or an accountant.</>
+        )}
       </AlertDescription>
     </Alert>
   )

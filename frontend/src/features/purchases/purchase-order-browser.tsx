@@ -4,9 +4,13 @@ import { Task01Icon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { IconTile } from "@/components/icon-tile"
+import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
-import { announceHiddenColumn } from "@/components/records-table-notices"
+import {
+  announceHiddenColumn,
+  registerFooter,
+} from "@/components/records-table-notices"
 import {
   RecordsTable,
   type RecordsTableColumn,
@@ -23,15 +27,14 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { RegisterEmpty } from "@/features/money/register-parts"
-import { moneyAtLeast, moneyEqual } from "@/lib/money"
+import { RegisterEmpty } from "@/components/register-empty"
 import { formatPostedOn } from "@/lib/posted-on"
 import {
   useRegisterTabs,
   useStoredColumnOrder,
   useStoredHiddenColumns,
 } from "@/lib/register-preferences"
-import type { PurchaseOrderSummary } from "@/lib/types"
+import type { Party, PurchaseOrderSummary } from "@/lib/types"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 
 import {
@@ -39,7 +42,6 @@ import {
   ORDER_TABS_STORAGE_KEY,
   ORDER_VIEWS,
   type OrderRegisterView,
-  type OrderStatusFilter,
   type OrderSortKey,
   type OrderSort,
   DEFAULT_ORDER_SORT,
@@ -50,39 +52,6 @@ import {
   receivingLabel,
   receivingTone,
 } from "./purchase-order-search"
-
-function matchesStatus(
-  order: PurchaseOrderSummary,
-  status: OrderStatusFilter | undefined
-): boolean {
-  if (!status) return true
-  if (status === "partial") return order.receipt_status === "partially_received"
-  if (status === "received") return order.receipt_status === "fully_received"
-  return order.status === status
-}
-
-function compareMoney(left: string, right: string): number {
-  if (moneyEqual(left, right)) return 0
-  return moneyAtLeast(left, right) ? 1 : -1
-}
-
-function compareOrders(sort: OrderSort) {
-  const { key, direction } = tableSort(sort)
-  const sign = direction === "asc" ? 1 : -1
-  return (a: PurchaseOrderSummary, b: PurchaseOrderSummary) =>
-    sign *
-    (key === "total"
-      ? compareMoney(a.total, b.total)
-      : key === "number"
-        ? a.order_number.localeCompare(b.order_number, undefined, {
-            numeric: true,
-          })
-        : key === "supplier"
-          ? a.supplier_name.localeCompare(b.supplier_name, undefined, {
-              sensitivity: "base",
-            })
-          : a.updated_at.localeCompare(b.updated_at))
-}
 
 /* ------------------------------------------------------------------------ */
 /* Sort and columns                                                          */
@@ -156,11 +125,14 @@ const COLUMN_ORDER_STORAGE_KEY = "kawave.purchase-orders.column-order"
  * The purchase order register, laid out like Customers and Purchases: the
  * page header with one view per status, search, a supplier filter, sort and
  * columns, then one table row per order. A row opens the order's record
- * sheet (`order=<id>`); orders are loaded whole, so the table has no Load
- * more.
+ * sheet (`order=<id>`). The server filters, searches, sorts and counts;
+ * the table shows the pages loaded so far, Load more fetches the next, and
+ * the footer gives the server's total.
  */
 export function PurchaseOrderRegister({
   orders,
+  total,
+  parties,
   search,
   onSearchChange,
   onOpenOrder,
@@ -170,8 +142,17 @@ export function PurchaseOrderRegister({
   error,
   onRetry,
   retrying,
+  hasMore,
+  onLoadMore,
+  loadingMore,
+  loadMoreError,
 }: {
-  orders: PurchaseOrderSummary[] | undefined
+  /** The pages loaded so far. */
+  orders: PurchaseOrderSummary[]
+  /** Every order matching the view, search and supplier, from the server. */
+  total: number
+  /** Suppliers for the Supplier filter, inactive ones included. */
+  parties: Party[]
   search: PurchaseOrdersSearch
   onSearchChange: (patch: Partial<PurchaseOrdersSearch>) => void
   /** Opens an order: its sheet, or its full page when the viewer chose it. */
@@ -183,6 +164,10 @@ export function PurchaseOrderRegister({
   error: unknown
   onRetry: () => void
   retrying: boolean
+  hasMore: boolean
+  onLoadMore: () => void
+  loadingMore: boolean
+  loadMoreError: boolean
 }) {
   const view: OrderRegisterView = search.status ?? "all"
   const tabs = useRegisterTabs(
@@ -207,36 +192,26 @@ export function PurchaseOrderRegister({
 
   const sort = search.sort ?? DEFAULT_ORDER_SORT
   const { key: sortKey, direction } = tableSort(sort)
-  const rows = useMemo(() => {
-    const term = urlQuery.trim().toLocaleLowerCase()
-    return (orders ?? [])
-      .filter(
-        (order) =>
-          matchesStatus(order, search.status) &&
-          (!search.supplier || order.supplier_id === search.supplier) &&
-          (!term ||
-            [
-              order.order_number,
-              order.supplier_name,
-              order.supplier_reference,
-            ].some((value) => value.toLocaleLowerCase().includes(term)))
-      )
-      .sort(compareOrders(sort))
-  }, [orders, urlQuery, search.status, search.supplier, sort])
+  // The server already searches, filters and sorts.
+  const rows = orders
   // The status view is a tab, not a filter: Clear filters keeps it.
   const filtered = Boolean(urlQuery.trim() || search.supplier)
-  // Suppliers named on the loaded orders, for the Supplier filter.
+  // Every supplier, inactive ones too, plus any supplier named on a loaded
+  // order, for the Supplier filter.
   const suppliers = useMemo(() => {
     const byId = new Map<string, string>()
-    for (const order of orders ?? [])
-      byId.set(order.supplier_id, order.supplier_name)
+    for (const party of parties)
+      if (party.is_supplier) byId.set(party.id, party.display_name)
+    for (const order of orders)
+      if (!byId.has(order.supplier_id))
+        byId.set(order.supplier_id, order.supplier_name)
     return Array.from(byId, ([value, label]) => ({ value, label })).sort(
       (left, right) =>
         left.label.localeCompare(right.label, undefined, {
           sensitivity: "base",
         })
     )
-  }, [orders])
+  }, [orders, parties])
   const supplierLabel = search.supplier
     ? (suppliers.find((option) => option.value === search.supplier)?.label ??
       "Unknown supplier")
@@ -302,15 +277,13 @@ export function PurchaseOrderRegister({
         rows={rows}
         columns={columns}
         caption="Purchase orders"
-        emptyTitle="No purchase orders"
-        emptyDescription=""
         onRowClick={openRow}
         selectedRowId={search.order}
         sort={{ key: sortKey, direction }}
         columnMenu={columnMenu}
         columnFit
         pinFirstColumn
-        footer={`Total: ${rows.length.toLocaleString("en")} ${rows.length === 1 ? "order" : "orders"}`}
+        footer={registerFooter(total, { one: "order", many: "orders" })}
       />
     )
 
@@ -409,6 +382,24 @@ export function PurchaseOrderRegister({
           errorTitle="Could not load purchase orders"
         >
           {table}
+          <LoadMoreRecords
+            hasMore={hasMore && !loadMoreError}
+            pending={loadingMore}
+            onLoad={onLoadMore}
+          />
+          {loadMoreError ? (
+            <>
+              <div className="flex justify-center">
+                <Button type="button" variant="outline" onClick={onLoadMore}>
+                  Retry loading more
+                </Button>
+              </div>
+              <p role="alert" className="text-sm text-destructive">
+                More orders could not be loaded. Use Retry loading more to
+                retry.
+              </p>
+            </>
+          ) : null}
         </QueryGate>
       </section>
     </Tabs>

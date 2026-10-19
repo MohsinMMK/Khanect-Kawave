@@ -857,8 +857,7 @@ function ItemDetails({
           label="Item code"
           value={variant.sku}
           addLabel="Add item code"
-          editor={{ kind: "text", maxLength: 200 }}
-          display={<bdi dir="ltr">{variant.sku}</bdi>}
+          editor={{ kind: "text", maxLength: 200, code: true }}
           canEdit={canWrite}
           validate={(value) =>
             value.trim() ? undefined : "Enter an item code."
@@ -870,8 +869,7 @@ function ItemDetails({
           label="Barcode"
           value={variant.barcode ?? ""}
           addLabel="Add barcode"
-          editor={{ kind: "text", maxLength: 80 }}
-          display={<bdi dir="ltr">{variant.barcode}</bdi>}
+          editor={{ kind: "text", maxLength: 80, code: true }}
           canEdit={canWrite}
           validate={(value) => barcodeProblem(value.trim())}
           onSave={(value) => save({ barcode: value.trim() || null })}

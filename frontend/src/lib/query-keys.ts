@@ -76,6 +76,9 @@ export const keys = {
   },
   purchaseOrder: (id: string) =>
     businessQueryKey(["purchase-orders", id] as const),
+  /** Register pages; `purchaseOrders` is their prefix for invalidation. */
+  purchaseOrderPages: (filter: string) =>
+    businessQueryKey(["purchase-orders", "pages", filter] as const),
   get salesWork() {
     return businessQueryKey(["sales-work"] as const)
   },
@@ -204,6 +207,8 @@ export const keys = {
   },
   warrantyPages: (filter: WarrantyPagesFilter) =>
     businessQueryKey(["device-warranties", "pages", filter] as const),
+  deviceWarranty: (id: string) =>
+    businessQueryKey(["device-warranties", "one", id] as const),
   get warranties() {
     return businessQueryKey(["warranty-policies"] as const)
   },

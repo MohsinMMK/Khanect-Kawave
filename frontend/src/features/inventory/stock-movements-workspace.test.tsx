@@ -17,9 +17,16 @@ import {
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { optionalSearchChoice } from "@/lib/route-search"
+import {
+  optionalSearchChoice,
+  optionalSearchText,
+  useBatchedSearchPatch,
+} from "@/lib/route-search"
 import type { AuthUser, StockMovement } from "@/lib/types"
-import { MOVEMENT_VIEW_VALUES, type MovementView } from "./stock-movement-model"
+import {
+  MOVEMENT_VIEW_VALUES,
+  type StockMovementsSearch,
+} from "./stock-movement-model"
 import { StockMovementsWorkspace } from "./stock-movements-workspace"
 
 const authMock = vi.hoisted(() => ({
@@ -80,8 +87,8 @@ function renderWorkspace() {
   return render(<RouterProvider router={router} />)
 }
 
-/** Wires `view` to the URL the way `routes/_app/stock-movements.tsx` does. */
-function renderRoutedWorkspace() {
+/** Wires `view` and `q` to the URL the way `routes/_app/stock-movements.tsx` does. */
+function renderRoutedWorkspace(initialEntry = "/stock-movements") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -91,21 +98,27 @@ function renderRoutedWorkspace() {
     path: "/stock-movements",
     validateSearch: (search: Record<string, unknown>) => ({
       view: optionalSearchChoice(search.view, MOVEMENT_VIEW_VALUES),
+      q: optionalSearchText(search.q),
     }),
     component: function RoutedWorkspace() {
       // The route's own type is still being inferred here, so name it.
-      const search: { view?: MovementView } = pageRoute.useSearch()
+      const search: StockMovementsSearch = pageRoute.useSearch()
       const navigate = useNavigate({ from: "/stock-movements" })
+      const writeSearch = useBatchedSearchPatch<StockMovementsSearch>(
+        (patch) =>
+          void navigate({
+            search: (previous: StockMovementsSearch) => ({
+              ...previous,
+              ...patch,
+            }),
+            replace: true,
+          })
+      )
       return (
         <QueryClientProvider client={queryClient}>
           <StockMovementsWorkspace
-            view={search.view ?? "all"}
-            onViewChange={(next) =>
-              void navigate({
-                search: { view: next === "all" ? undefined : next },
-                replace: true,
-              })
-            }
+            search={search}
+            onSearchChange={writeSearch}
           />
         </QueryClientProvider>
       )
@@ -113,7 +126,7 @@ function renderRoutedWorkspace() {
   })
   const router = createRouter({
     routeTree: rootRoute.addChildren([pageRoute]),
-    history: createMemoryHistory({ initialEntries: ["/stock-movements"] }),
+    history: createMemoryHistory({ initialEntries: [initialEntry] }),
   })
   render(<RouterProvider router={router} />)
   return router
@@ -537,42 +550,55 @@ describe("StockMovementsWorkspace", () => {
     ).toBeNull()
   })
 
-  it("narrows the loaded page with search on a phone, clears it and applies a device filter", async () => {
+  it("searches the whole history on the server from a phone, keeps q in the URL and clears it", async () => {
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
       value: 390,
     })
-    mockDependencies(
-      json({
-        rows: [
-          movement("first"),
-          movement("second", false, {
-            product_name: "Second product",
-            document_number: "PUR-0002",
-          }),
-        ],
-        next_cursor: null,
-        limit: 50,
-      })
-    )
+    const first = movement("first")
+    const second = movement("second", false, {
+      product_name: "Second product",
+      document_number: "PUR-0002",
+    })
+    mockDependencies(() => {
+      const url = requestedUrls().at(-1) ?? ""
+      const search = new URL(url, "http://local").searchParams.get("search")
+      const rows =
+        search === null
+          ? [first]
+          : search === "pur-0002"
+            ? [second]
+            : ([] as StockMovement[])
+      return json({ rows, next_cursor: null, limit: 50 })
+    })
     const user = userEvent.setup()
-    renderWorkspace()
-    await screen.findByText("PUR-0002")
+    const router = renderRoutedWorkspace("/stock-movements?view=sale")
+    await screen.findByText("SALE-0001")
+    // A row outside the first page is not loaded until the server finds it.
+    expect(screen.queryByText("PUR-0002")).not.toBeInTheDocument()
 
     const searchButton = screen.queryByRole("button", {
-      name: "Search stock history on this page",
+      name: "Search stock history",
     })
     if (searchButton) await user.click(searchButton)
     const searchBox = screen.getByRole("textbox", {
-      name: "Search stock history on this page",
+      name: "Search stock history",
     })
     await user.type(searchBox, "pur-0002")
-    expect(
-      await screen.findByText("1 of 2 entries on this page")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("PUR-0002")).toBeInTheDocument()
     expect(screen.queryByText("SALE-0001")).not.toBeInTheDocument()
-    // Search never reaches the server; the API has no text search.
-    expect(requestedUrls().some((url) => url.includes("pur-0002"))).toBe(false)
+    expect(screen.getByText("1 entry on this page")).toBeInTheDocument()
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        view: "sale",
+        q: "pur-0002",
+      })
+    )
+    // Search goes to the API with the view, settled once (not per letter).
+    const searched = requestedUrls().filter((url) => url.includes("search="))
+    expect(searched).toHaveLength(1)
+    expect(searched[0]).toContain("event_kind=sale")
+    expect(searched[0]).toContain("search=pur-0002")
 
     await user.clear(searchBox)
     await user.type(searchBox, "nothing like this")
@@ -581,12 +607,34 @@ describe("StockMovementsWorkspace", () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        "Nothing on this page matches. Try other words or the next page."
+        "Nothing matches this search. Try other words or clear it."
       )
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
     expect(await screen.findByText("SALE-0001")).toBeInTheDocument()
-    expect(screen.getByText("PUR-0002")).toBeInTheDocument()
+    expect(searchBox).toHaveValue("")
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ view: "sale" })
+    )
+  })
+
+  it("opens with the URL's search and applies a device filter on top of it", async () => {
+    mockDependencies(
+      json({
+        rows: [movement("first", false, { document_number: "PUR-0002" })],
+        next_cursor: null,
+        limit: 50,
+      })
+    )
+    const user = userEvent.setup()
+    renderRoutedWorkspace("/stock-movements?q=PUR-0002")
+    expect(await screen.findByText("PUR-0002")).toBeInTheDocument()
+    expect(
+      screen.getByRole("textbox", { name: "Search stock history" })
+    ).toHaveValue("PUR-0002")
+    expect(requestedUrls().some((url) => url.includes("search=PUR-0002"))).toBe(
+      true
+    )
 
     await user.click(screen.getByRole("button", { name: "Filters" }))
     const filterPopover = screen.getByRole("dialog", { name: "Filters" })
@@ -601,7 +649,10 @@ describe("StockMovementsWorkspace", () => {
     )
     await waitFor(() =>
       expect(
-        requestedUrls().some((url) => url.includes("device_id=dev-7"))
+        requestedUrls().some(
+          (url) =>
+            url.includes("device_id=dev-7") && url.includes("search=PUR-0002")
+        )
       ).toBe(true)
     )
     // Applied filters close the popover so the list is visible again.

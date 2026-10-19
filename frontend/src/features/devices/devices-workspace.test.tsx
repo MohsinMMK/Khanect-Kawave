@@ -511,11 +511,12 @@ describe("DevicesWorkspace", () => {
     const actions = await within(sheet).findByRole("navigation", {
       name: "Device actions",
     })
+    // Correcting a number is a rare fix: it lives in More, not the chips.
     expect(
-      within(actions).getByRole("button", {
+      within(actions).queryByRole("button", {
         name: "Correct IMEI or serial number",
       })
-    ).toBeInTheDocument()
+    ).toBeNull()
     await user.click(
       within(actions).getByRole("button", { name: "Release for sale" })
     )
@@ -532,6 +533,11 @@ describe("DevicesWorkspace", () => {
     await user.click(
       within(sheet).getByRole("button", { name: "More device actions" })
     )
+    expect(
+      await screen.findByRole("menuitem", {
+        name: "Correct IMEI or serial number",
+      })
+    ).toBeInTheDocument()
     await user.click(await screen.findByRole("menuitem", { name: "Write off" }))
     expect(
       await screen.findByRole("dialog", { name: "Write off device" })
@@ -556,9 +562,14 @@ describe("DevicesWorkspace", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: sheetName })
     ).toBeInTheDocument()
+    // An available device has no one-tap action, so no action row.
     expect(
-      screen.getByRole("navigation", { name: "Device actions" })
-    ).toBeInTheDocument()
+      screen.queryByRole("navigation", { name: "Device actions" })
+    ).toBeNull()
+    // The IMEI is one of the device's details, not a page of its own.
+    const details = screen.getByRole("region", { name: "Device details" })
+    expect(within(details).getByText("Item code")).toBeInTheDocument()
+    expect(within(details).getByText("IMEI")).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Warranty" })).toHaveAttribute(
       "aria-selected",
       "true"
@@ -603,7 +614,10 @@ describe("DevicesWorkspace", () => {
     const user = userEvent.setup()
     renderPage(<DevicePage deviceId="dev-1" />)
     await user.click(
-      await screen.findByRole("button", {
+      await screen.findByRole("button", { name: "More device actions" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", {
         name: "Correct IMEI or serial number",
       })
     )

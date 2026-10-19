@@ -29,7 +29,7 @@ import {
   WorkspaceToolbar,
   type WorkspaceToolbarChip,
 } from "@/components/workspace-toolbar"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
 import { QuoteStatusDot } from "@/features/sales-documents/document-status-dots"
 import { useRegisterRow } from "@/features/sales-documents/use-register-row"
@@ -474,8 +474,6 @@ function QuoteList({
           rows={rows}
           columns={columns}
           caption="Quotes"
-          emptyTitle="No quotes"
-          emptyDescription=""
           onRowClick={onOpen}
           selectedRowId={selectedId}
           sort={quoteTableSort(query.sort)}

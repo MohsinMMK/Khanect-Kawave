@@ -28,11 +28,8 @@ import {
   recordStatusLabel,
   useRegisterPages,
 } from "@/features/money/register-state"
-import {
-  DateRangeFields,
-  RegisterEmpty,
-  RegisterList,
-} from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
+import { DateRangeFields, RegisterList } from "@/features/money/register-parts"
 import {
   fetchTradeInRegister,
   type TradeInRegisterRow,

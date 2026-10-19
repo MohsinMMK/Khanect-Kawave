@@ -371,6 +371,23 @@ describe("AccountingWorkspace", () => {
     await user.type(within(sheet).getByLabelText("Code"), "6110")
     await user.type(within(sheet).getByLabelText("Name"), "Utilities")
     await user.type(within(sheet).getByLabelText("Purpose"), "utilities")
+    const reportGroup = within(sheet).getByLabelText("Report group")
+    expect(reportGroup).toHaveTextContent("Operating expenses")
+    await user.click(reportGroup)
+    expect(
+      (await screen.findAllByRole("option")).map((option) =>
+        option.textContent?.trim()
+      )
+    ).toEqual([
+      "Current assets",
+      "Current liabilities",
+      "Equity",
+      "Income",
+      "Cost of sales",
+      "Operating expenses",
+    ])
+    await user.click(screen.getByRole("option", { name: "Cost of sales" }))
+    expect(reportGroup).toHaveTextContent("Cost of sales")
     await user.click(
       within(sheet).getByRole("button", { name: "Create account" })
     )
@@ -379,9 +396,44 @@ describe("AccountingWorkspace", () => {
       code: "6110",
       name: "Utilities",
       nature: "expense",
+      report_group: "cogs",
       account_purpose: "utilities",
     })
     expect(created[0]).not.toMatchObject({ account_purpose: "opex" })
+  })
+
+  it("sends the operating expenses group by default for a new account", async () => {
+    const created: unknown[] = []
+    mockBooksApi((url, init) => {
+      if (url.endsWith("/api/accounts") && init?.method === "POST") {
+        created.push(typeof init.body === "string" ? JSON.parse(init.body) : {})
+        return json({ error: { code: "conflict", message: "Taken" } }, 409)
+      }
+      return null
+    })
+    const user = userEvent.setup()
+    renderAccounting({ view: "accounts", task: "new-account" })
+    const sheet = await screen.findByRole("dialog", { name: "New account" })
+    await user.type(within(sheet).getByLabelText("Code"), "6120")
+    await user.type(within(sheet).getByLabelText("Name"), "Rent")
+    await user.type(within(sheet).getByLabelText("Purpose"), "rent")
+    await user.click(
+      within(sheet).getByRole("button", { name: "Create account" })
+    )
+    await waitFor(() => expect(created).toHaveLength(1))
+    expect(created[0]).toMatchObject({ report_group: "operating_expenses" })
+  })
+
+  it("shows an account's report group by its plain name", async () => {
+    mockBooksApi()
+    renderAccounting({ view: "accounts", account: "acc-opex" })
+    const sheet = await screen.findByRole("dialog", {
+      name: "Operating expense",
+    })
+    expect(
+      await within(sheet).findByText("Operating expenses")
+    ).toBeInTheDocument()
+    expect(within(sheet).queryByText("operating_expense")).toBeNull()
   })
 
   it("validates a packed opening-stock line, freezes it after an unknown outcome and resends it unchanged", async () => {

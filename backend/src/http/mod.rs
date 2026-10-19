@@ -351,6 +351,7 @@ pub(crate) fn router_with_document_dependencies(
             "/api/purchase-orders",
             get(purchase_orders::list).post(purchase_orders::create),
         )
+        .route("/api/purchase-orders/page", get(purchase_orders::page))
         .route(
             "/api/purchase-orders/{id}",
             get(purchase_orders::get).put(purchase_orders::update),
@@ -623,6 +624,10 @@ pub(crate) fn router_with_document_dependencies(
         .route(
             "/api/device-warranties/page",
             get(business::device_warranties_page),
+        )
+        .route(
+            "/api/device-warranties/{id}",
+            get(business::device_warranties_get),
         )
         .route(
             "/api/warranty-policies",

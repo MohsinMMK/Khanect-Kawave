@@ -562,8 +562,6 @@ function GroupedSection({
                 rows={rows}
                 columns={columns}
                 caption={`${group.label} invoices`}
-                emptyTitle={group.empty}
-                emptyDescription=""
                 onRowClick={onOpen}
                 selectedRowId={selectedId}
                 sort={invoiceTableSort(query.sort)}

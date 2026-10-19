@@ -79,14 +79,14 @@ describe("useNavMemory", () => {
     act(() => {
       for (let index = 0; index < NAV_MEMORY_RECENT_MAX + 3; index += 1)
         hook.result.current.recordVisit({
-          href: `/devices/d${index}`,
+          href: `/devices?device=d${index}`,
           label: `Device ${index}`,
           kind: "device",
         })
     })
     expect(hook.result.current.recent).toHaveLength(NAV_MEMORY_RECENT_MAX)
     expect(hook.result.current.recent[0]?.href).toBe(
-      `/devices/d${NAV_MEMORY_RECENT_MAX + 2}`
+      `/devices?device=d${NAV_MEMORY_RECENT_MAX + 2}`
     )
     expect(
       hook.result.current.recent.some((entry) => entry.href === customer.href)
@@ -212,6 +212,8 @@ describe("useNavMemory", () => {
           },
           { ...customer, label: "Duplicate" },
           { href: "/parties/s1", label: "Gulf Parts", kind: "supplier" },
+          // Saved with the device's full page: now opens the viewer's choice.
+          { href: "/devices/d1", label: "IMEI 3567", kind: "device" },
         ],
         recent: "nope",
       })
@@ -221,6 +223,7 @@ describe("useNavMemory", () => {
       page,
       customer,
       { href: "/suppliers?supplier=s1", label: "Gulf Parts", kind: "supplier" },
+      { href: "/devices?device=d1", label: "IMEI 3567", kind: "device" },
     ])
     expect(hook.result.current.recent).toEqual([])
 

@@ -82,9 +82,7 @@ export const homeEn = {
   "home.stock.browseCatalog": "Browse catalog",
   "home.stock.catalogNote": "Find products, accessories and services",
   "home.stock.devices": "View devices",
-  "home.stock.devicesNote": "Browse devices in stock",
-  "home.stock.findImei": "Find an IMEI or serial number",
-  "home.stock.findImeiNote": "Look up device information",
+  "home.stock.devicesNote": "Find a device by its IMEI or serial number",
 
   // Shop details sheet
   "home.details.tillOpened": "Opened {date}",
@@ -188,9 +186,7 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
   "home.stock.browseCatalog": "تصفح الأصناف",
   "home.stock.catalogNote": "ابحث عن المنتجات والإكسسوارات والخدمات",
   "home.stock.devices": "عرض الأجهزة",
-  "home.stock.devicesNote": "تصفح الأجهزة المتوفرة في المخزون",
-  "home.stock.findImei": "البحث عن رقم IMEI أو الرقم التسلسلي",
-  "home.stock.findImeiNote": "اعرض معلومات الجهاز",
+  "home.stock.devicesNote": "ابحث عن جهاز برقم IMEI أو الرقم التسلسلي",
 
   // Shop details sheet
   "home.details.tillOpened": "فُتح في {date}",

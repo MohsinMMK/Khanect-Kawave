@@ -29,6 +29,7 @@ export function RecordPage({
   label,
   backLabel = "Back",
   onBack,
+  backDisabled = false,
   headerActions,
   aside,
   children,
@@ -38,6 +39,11 @@ export function RecordPage({
   /** Back in the page's language; translated pages (the Console) pass it. */
   backLabel?: string
   onBack: () => void
+  /**
+   * Back waits while a save or other command is in flight, so leaving
+   * cannot drop an answer the record still needs.
+   */
+  backDisabled?: boolean
   /** The layout and More menus; left out while the record loads. */
   headerActions?: ReactNode
   /** The section tabs (`RecordPageTabs`), once the record is loaded. */
@@ -53,7 +59,12 @@ export function RecordPage({
         <div
           className={`flex h-16 items-center gap-3 border-b ${RECORD_PAGE_RULE} px-4 sm:px-6 md:h-14`}
         >
-          <Button type="button" variant="outline" onClick={onBack}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={backDisabled}
+            onClick={onBack}
+          >
             {backLabel}
           </Button>
           <p className="font-heading text-lg font-medium">{label}</p>

@@ -444,27 +444,7 @@ pub async fn list_claim_page(
         .iter()
         .map(|row| row.try_get("device_id"))
         .collect::<Result<_, sqlx::Error>>()?;
-    let identifier_rows = sqlx::query(
-        "SELECT device_id, id, identifier_type, value, manufacturer_scope
-         FROM device_identifiers WHERE device_id = ANY($1)
-         ORDER BY device_id, identifier_type, value",
-    )
-    .bind(&device_ids)
-    .fetch_all(pool)
-    .await?;
-    let mut identifiers: HashMap<String, Vec<IdentifierView>> = HashMap::new();
-    for row in identifier_rows {
-        let device_id: String = row.try_get("device_id")?;
-        identifiers
-            .entry(device_id)
-            .or_default()
-            .push(IdentifierView {
-                id: row.try_get("id")?,
-                identifier_type: row.try_get("identifier_type")?,
-                value: row.try_get("value")?,
-                manufacturer_scope: row.try_get("manufacturer_scope")?,
-            });
-    }
+    let identifiers = load_device_identifiers(pool, &device_ids).await?;
     let mut items = Vec::with_capacity(selected_rows.len());
     for row in selected_rows {
         let device_id: String = row.try_get("device_id")?;
@@ -589,27 +569,7 @@ pub async fn list_warranty_snapshot_page(
         .iter()
         .map(|row| row.try_get("device_id"))
         .collect::<Result<_, sqlx::Error>>()?;
-    let identifier_rows = sqlx::query(
-        "SELECT device_id, id, identifier_type, value, manufacturer_scope
-         FROM device_identifiers WHERE device_id = ANY($1)
-         ORDER BY device_id, identifier_type, value",
-    )
-    .bind(&device_ids)
-    .fetch_all(pool)
-    .await?;
-    let mut identifiers: HashMap<String, Vec<IdentifierView>> = HashMap::new();
-    for row in identifier_rows {
-        let device_id: String = row.try_get("device_id")?;
-        identifiers
-            .entry(device_id)
-            .or_default()
-            .push(IdentifierView {
-                id: row.try_get("id")?,
-                identifier_type: row.try_get("identifier_type")?,
-                value: row.try_get("value")?,
-                manufacturer_scope: row.try_get("manufacturer_scope")?,
-            });
-    }
+    let identifiers = load_device_identifiers(pool, &device_ids).await?;
     let mut items = Vec::with_capacity(selected_rows.len());
     let mut cursors = Vec::with_capacity(selected_rows.len());
     for row in selected_rows {
@@ -627,6 +587,77 @@ pub async fn list_warranty_snapshot_page(
     }
     let next_cursor = if has_more { cursors.pop() } else { None };
     Ok(WarrantySnapshotPage { items, next_cursor })
+}
+
+/// One saved warranty snapshot in the paged row shape
+/// (`{snapshot, device: {id, identifiers}}`, cost-free) so a link opens any
+/// warranty, however old. The pool is the caller's business pool, so another
+/// business's id is simply absent and reads as not found.
+pub async fn get_warranty_snapshot(
+    pool: &PgPool,
+    id: &str,
+) -> Result<WarrantySnapshotPageRecord, AppError> {
+    if !is_plausible_record_id(id) {
+        return Err(warranty_snapshot_not_found());
+    }
+    let row = sqlx::query(
+        "SELECT id, device_id, policy_id, sale_document_id, starts_on, ends_on, coverage_text, status
+         FROM device_warranties WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(warranty_snapshot_not_found)?;
+    let snapshot = map_device_warranty(row)?;
+    let device_id = snapshot.device_id.clone();
+    let mut identifiers = load_device_identifiers(pool, std::slice::from_ref(&device_id)).await?;
+    Ok(WarrantySnapshotPageRecord {
+        snapshot,
+        device: ClaimDeviceContext {
+            identifiers: identifiers.remove(&device_id).unwrap_or_default(),
+            id: device_id,
+        },
+    })
+}
+
+/// Record ids are server-generated and short; an empty or oversized path
+/// segment cannot name a warranty, so it is not found without a query.
+fn is_plausible_record_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128
+}
+
+fn warranty_snapshot_not_found() -> AppError {
+    AppError::not_found("This device warranty could not be found.")
+}
+
+/// Identifiers for a batch of devices, keyed by device id, in
+/// `identifier_type, value` order.
+async fn load_device_identifiers(
+    pool: &PgPool,
+    device_ids: &[String],
+) -> Result<HashMap<String, Vec<IdentifierView>>, AppError> {
+    let identifier_rows = sqlx::query(
+        "SELECT device_id, id, identifier_type, value, manufacturer_scope
+         FROM device_identifiers WHERE device_id = ANY($1)
+         ORDER BY device_id, identifier_type, value",
+    )
+    .bind(device_ids)
+    .fetch_all(pool)
+    .await?;
+    let mut identifiers: HashMap<String, Vec<IdentifierView>> = HashMap::new();
+    for row in identifier_rows {
+        let device_id: String = row.try_get("device_id")?;
+        identifiers
+            .entry(device_id)
+            .or_default()
+            .push(IdentifierView {
+                id: row.try_get("id")?,
+                identifier_type: row.try_get("identifier_type")?,
+                value: row.try_get("value")?,
+                manufacturer_scope: row.try_get("manufacturer_scope")?,
+            });
+    }
+    Ok(identifiers)
 }
 
 fn parse_warranty_cursor(value: &str) -> Result<(DateTime<Utc>, String), AppError> {
@@ -717,4 +748,34 @@ async fn write_claim_audit(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use http_body_util::BodyExt;
+
+    use super::{is_plausible_record_id, warranty_snapshot_not_found};
+
+    #[test]
+    fn only_short_non_empty_ids_reach_the_database() {
+        assert!(is_plausible_record_id("snap-warranty-0001"));
+        assert!(is_plausible_record_id(&"w".repeat(128)));
+        assert!(!is_plausible_record_id(""));
+        assert!(!is_plausible_record_id(&"w".repeat(129)));
+    }
+
+    #[tokio::test]
+    async fn missing_warranty_is_a_404_in_the_standard_envelope() {
+        let response = warranty_snapshot_not_found().into_response();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["error"]["code"], "not_found");
+        assert_eq!(
+            body["error"]["message"],
+            "This device warranty could not be found."
+        );
+    }
 }

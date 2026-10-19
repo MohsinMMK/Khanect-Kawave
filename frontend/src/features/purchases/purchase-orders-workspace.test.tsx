@@ -118,6 +118,48 @@ function orderSummary(full: PurchaseOrder): PurchaseOrderSummary {
   }
 }
 
+/** Whether a request is for a page of the order register. */
+function isOrderPage(input: string, method = "GET") {
+  return method === "GET" && input.includes("/api/purchase-orders/page")
+}
+
+/**
+ * A register page from fixture rows, filtered, searched and paged the way
+ * the server does it (rows stay in the order given).
+ */
+function orderPage(input: string, rows: PurchaseOrderSummary[]) {
+  const params = new URL(input, "http://localhost").searchParams
+  const status = params.get("status")
+  const supplier = params.get("supplier_id")
+  const words = (params.get("search") ?? "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+  const offset = Number(params.get("offset") ?? 0)
+  const limit = Number(params.get("limit") ?? 50)
+  const matched = rows.filter(
+    (row) =>
+      (!status ||
+        (status === "partial"
+          ? row.receipt_status === "partially_received"
+          : status === "received"
+            ? row.receipt_status === "fully_received"
+            : row.status === status)) &&
+      (!supplier || row.supplier_id === supplier) &&
+      words.every((word) =>
+        [row.order_number, row.supplier_name, row.supplier_reference]
+          .join(" ")
+          .toLowerCase()
+          .includes(word)
+      )
+  )
+  return json({
+    rows: matched.slice(offset, offset + limit),
+    has_more: matched.length > offset + limit,
+    total: matched.length,
+  })
+}
+
 function receivedOrder(received: number, version: number): PurchaseOrder {
   const current = order("confirmed", version)
   current.receipt_status =
@@ -191,7 +233,7 @@ function receiptDocument(index: number): DocumentView {
   }
 }
 
-function renderWorkspace() {
+function renderWorkspace(initialEntry = "/purchase-orders") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -222,7 +264,7 @@ function renderWorkspace() {
   })
   const router = createRouter({
     routeTree: rootRoute.addChildren([route]),
-    history: createMemoryHistory({ initialEntries: ["/purchase-orders"] }),
+    history: createMemoryHistory({ initialEntries: [initialEntry] }),
   })
   return render(<RouterProvider router={router} />)
 }
@@ -282,8 +324,7 @@ function choiceResponse(input: string, method = "GET") {
       },
     ])
   }
-  if (input.endsWith("/api/purchase-orders") && method === "GET")
-    return json([])
+  if (isOrderPage(input, method)) return orderPage(input, [])
   return null
 }
 
@@ -293,8 +334,8 @@ function mockReceiptOrder(receiptOrder: PurchaseOrder) {
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
       const method = init?.method ?? "GET"
-      if (input.endsWith("/api/purchase-orders") && method === "GET")
-        return json([orderSummary(receiptOrder)])
+      if (isOrderPage(input, method))
+        return orderPage(input, [orderSummary(receiptOrder)])
       if (input.endsWith(`/api/purchase-orders/${receiptOrder.id}`))
         return json(receiptOrder)
       if (input.endsWith("/api/periods/open"))
@@ -674,8 +715,7 @@ describe("PurchaseOrdersWorkspace", () => {
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
         const method = init?.method ?? "GET"
-        if (input.endsWith("/api/purchase-orders") && method === "GET")
-          return json([summary])
+        if (isOrderPage(input, method)) return orderPage(input, [summary])
         if (input.endsWith("/api/purchase-orders/order-1"))
           return json(partiallyReceived)
         const choice = choiceResponse(input, method)
@@ -748,28 +788,170 @@ describe("PurchaseOrdersWorkspace", () => {
     )
   })
 
+  it("pages orders from the server with its total and loads more", async () => {
+    const orders = Array.from({ length: 60 }, (_, index) => ({
+      ...orderSummary(order("confirmed", 2)),
+      id: `order-${index + 1}`,
+      order_number: `ORD-${String(index + 1).padStart(6, "0")}`,
+    }))
+    const pageUrls: URLSearchParams[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET"
+        if (isOrderPage(input, method)) {
+          pageUrls.push(new URL(input, "http://localhost").searchParams)
+          return orderPage(input, orders)
+        }
+        return (
+          choiceResponse(input, method) ??
+          json({ error: { code: "not_found", message: input } }, 404)
+        )
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    expect(
+      await screen.findByRole("button", { name: "Show ORD-000050" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Show ORD-000051" })
+    ).not.toBeInTheDocument()
+    // The footer counts every order on the server, not only the loaded page.
+    expect(screen.getByText("Total: 60 orders")).toBeInTheDocument()
+    expect(Object.fromEntries(pageUrls[0])).toEqual({
+      sort: "updated_desc",
+      offset: "0",
+      limit: "50",
+    })
+
+    await user.click(screen.getByRole("button", { name: "Load more" }))
+    expect(
+      await screen.findByRole("button", { name: "Show ORD-000060" })
+    ).toBeInTheDocument()
+    expect(pageUrls.at(-1)?.get("offset")).toBe("50")
+    expect(
+      screen.queryByRole("button", { name: "Load more" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText("Total: 60 orders")).toBeInTheDocument()
+  })
+
+  it("sends the view, supplier, search and sort to the server", async () => {
+    const pageUrls: URLSearchParams[] = []
+    const inactiveSupplier = {
+      ...(await (choiceResponse("/api/parties") as Response).json())[0],
+      id: "supplier-2",
+      display_name: "Old Supplier",
+      is_active: false,
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET"
+        if (isOrderPage(input, method)) {
+          pageUrls.push(new URL(input, "http://localhost").searchParams)
+          return orderPage(input, [orderSummary(order("draft", 1))])
+        }
+        if (input.endsWith("/api/parties")) {
+          const active = await (choiceResponse(input) as Response).json()
+          return json([...active, inactiveSupplier])
+        }
+        return (
+          choiceResponse(input, method) ??
+          json({ error: { code: "not_found", message: input } }, 404)
+        )
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace(
+      "/purchase-orders?status=draft&supplier=supplier-2&sort=total_asc&q=old"
+    )
+
+    // An inactive supplier with no loaded orders still names its filter.
+    expect(await screen.findByText("No matching orders")).toBeInTheDocument()
+    expect(screen.getByText("Old Supplier")).toBeInTheDocument()
+    expect(Object.fromEntries(pageUrls.at(-1)!)).toEqual({
+      status: "draft",
+      supplier_id: "supplier-2",
+      search: "old",
+      sort: "total_asc",
+      offset: "0",
+      limit: "50",
+    })
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(
+      await screen.findByRole("button", { name: "Show ORD-000001" })
+    ).toBeInTheDocument()
+    expect(Object.fromEntries(pageUrls.at(-1)!)).toEqual({
+      status: "draft",
+      sort: "total_asc",
+      offset: "0",
+      limit: "50",
+    })
+    expect(screen.getByText("Total: 1 order")).toBeInTheDocument()
+  })
+
+  it("keeps loaded orders when the next page fails and retries it", async () => {
+    const orders = Array.from({ length: 51 }, (_, index) => ({
+      ...orderSummary(order("draft", 1)),
+      id: `order-${index + 1}`,
+      order_number: `ORD-${String(index + 1).padStart(6, "0")}`,
+    }))
+    let nextPageCalls = 0
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET"
+        if (isOrderPage(input, method)) {
+          if (input.includes("offset=50")) {
+            nextPageCalls += 1
+            if (nextPageCalls === 1)
+              return json(
+                { error: { code: "internal", message: "Server unavailable" } },
+                500
+              )
+          }
+          return orderPage(input, orders)
+        }
+        return (
+          choiceResponse(input, method) ??
+          json({ error: { code: "not_found", message: input } }, 404)
+        )
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    await user.click(await screen.findByRole("button", { name: "Load more" }))
+    expect(
+      await screen.findByText(
+        "More orders could not be loaded. Use Retry loading more to retry."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Show ORD-000050" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Load more" })
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Retry loading more" }))
+    expect(
+      await screen.findByRole("button", { name: "Show ORD-000051" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
   it("opens an order as a full page in place of the register when the viewer chose Full page", async () => {
     const order = receivedOrder(1, 2)
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
         const method = init?.method ?? "GET"
-        if (input.endsWith("/api/purchase-orders") && method === "GET")
-          return json([
-            {
-              id: order.id,
-              order_number: order.order_number,
-              supplier_id: order.supplier_id,
-              supplier_name: order.supplier_name,
-              supplier_reference: order.supplier_reference,
-              status: order.status,
-              version: order.version,
-              total: order.total,
-              line_count: order.lines.length,
-              receipt_status: order.receipt_status,
-              updated_at: order.updated_at,
-            },
-          ])
+        if (isOrderPage(input, method))
+          return orderPage(input, [orderSummary(order)])
         if (input.endsWith("/api/purchase-orders/order-1")) return json(order)
         const choice = choiceResponse(input, method)
         return (
@@ -851,8 +1033,7 @@ describe("PurchaseOrdersWorkspace", () => {
         ) {
           return json(reorderSuggestion())
         }
-        if (input.endsWith("/api/purchase-orders") && method === "GET")
-          return json([])
+        if (isOrderPage(input, method)) return orderPage(input, [])
         if (input.endsWith("/api/purchase-orders") && method === "POST") {
           return json(order("draft", 1), 201)
         }
@@ -917,8 +1098,8 @@ describe("PurchaseOrdersWorkspace", () => {
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
         const method = init?.method ?? "GET"
-        if (input.endsWith("/api/purchase-orders") && method === "GET")
-          return json([orderSummary(receiptOrder)])
+        if (isOrderPage(input, method))
+          return orderPage(input, [orderSummary(receiptOrder)])
         if (input.endsWith(`/api/purchase-orders/${receiptOrder.id}`))
           return json(receiptOrder)
         if (input.endsWith("/api/periods/open"))
@@ -1045,8 +1226,7 @@ describe("PurchaseOrdersWorkspace", () => {
             },
           ])
         }
-        if (input.endsWith("/api/purchase-orders") && method === "GET")
-          return json([])
+        if (isOrderPage(input, method)) return orderPage(input, [])
         if (input.endsWith("/api/purchase-orders") && method === "POST") {
           createAttempts += 1
           return createAttempts === 1
@@ -1257,8 +1437,8 @@ describe("PurchaseOrdersWorkspace", () => {
         ) {
           return json(receivedOrder(receiptCount, 2 + receiptCount))
         }
-        if (input.endsWith("/api/purchase-orders") && method === "GET") {
-          return json([
+        if (isOrderPage(input, method)) {
+          return orderPage(input, [
             orderSummary(receivedOrder(receiptCount, 2 + receiptCount)),
           ])
         }

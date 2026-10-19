@@ -1,15 +1,19 @@
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
+use crate::domain::money_registers::RegisterSort;
 use crate::domain::purchase_orders::{
-    PurchaseOrderCreate, PurchaseOrderReceiptRequest, PurchaseOrderReceiptResult,
+    PURCHASE_ORDER_SORT_KEYS, PurchaseOrderCreate, PurchaseOrderPage, PurchaseOrderPageFilter,
+    PurchaseOrderReceiptRequest, PurchaseOrderReceiptResult, PurchaseOrderRegisterStatus,
     PurchaseOrderSummary, PurchaseOrderTransition, PurchaseOrderUpdate, PurchaseOrderView,
     cancel_purchase_order, confirm_purchase_order, create_purchase_order, get_purchase_order,
-    list_purchase_orders, receive_purchase_order, update_purchase_order,
+    list_purchase_order_page, list_purchase_orders, purchase_order_default_sort,
+    receive_purchase_order, update_purchase_order,
 };
 use crate::error::AppError;
 
@@ -24,6 +28,53 @@ pub async fn list(
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
     Ok(Json(list_purchase_orders(&__tenant_pool).await?))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PurchaseOrderPageQuery {
+    /// `draft`, `confirmed`, `partial`, `received` or `cancelled`; every
+    /// order when absent.
+    status: Option<String>,
+    supplier_id: Option<String>,
+    search: Option<String>,
+    /// `<updated|number|supplier|total>_<asc|desc>`; default `updated_desc`.
+    sort: Option<String>,
+    offset: Option<i64>,
+    limit: Option<i64>,
+}
+
+/// One page of the Purchase orders register, last changed first.
+pub async fn page(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<PurchaseOrderPageQuery>,
+) -> Result<Json<PurchaseOrderPage>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    books(&user)?;
+    let status = query
+        .status
+        .as_deref()
+        .filter(|value| !value.is_empty())
+        .map(PurchaseOrderRegisterStatus::parse)
+        .transpose()?;
+    let sort = match query.sort.as_deref().filter(|value| !value.is_empty()) {
+        Some(value) => RegisterSort::parse(value, &PURCHASE_ORDER_SORT_KEYS)?,
+        None => purchase_order_default_sort(),
+    };
+    Ok(Json(
+        list_purchase_order_page(
+            &__tenant_pool,
+            &PurchaseOrderPageFilter {
+                status,
+                supplier_id: query.supplier_id.as_deref().filter(|id| !id.is_empty()),
+                search: query.search.as_deref(),
+                sort,
+                offset: query.offset.unwrap_or(0),
+                limit: query.limit.unwrap_or(50),
+            },
+        )
+        .await?,
+    ))
 }
 
 pub async fn get(

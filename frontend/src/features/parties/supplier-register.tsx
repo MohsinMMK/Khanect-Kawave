@@ -36,7 +36,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 import { useAuth } from "@/lib/auth"
 import { partyEntityType } from "@/lib/party-profile"
 import { can } from "@/lib/permissions"
@@ -501,8 +501,6 @@ function SupplierList({
           rows={rows}
           columns={columns}
           caption={query.archived ? "Archived suppliers" : "Suppliers"}
-          emptyTitle="No suppliers"
-          emptyDescription=""
           onRowClick={onOpen}
           selectedRowId={selectedId}
           sort={tableSort(query.sort)}

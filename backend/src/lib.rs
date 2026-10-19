@@ -75,6 +75,8 @@ mod live_tests_pos_held_carts;
 #[cfg(test)]
 mod live_tests_pricing;
 #[cfg(test)]
+mod live_tests_purchase_order_paging;
+#[cfg(test)]
 mod live_tests_readiness;
 #[cfg(test)]
 mod live_tests_receiving;

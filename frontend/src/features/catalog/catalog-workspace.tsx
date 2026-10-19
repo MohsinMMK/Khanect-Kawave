@@ -21,7 +21,7 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import {
   fetchCatalogCategories,
@@ -967,8 +967,6 @@ export function CatalogWorkspace({
                   selectedRowId={records.product}
                   onRowClick={(row) => openProduct(row.id)}
                   footer={totalLabel("products", productRows.length)}
-                  emptyTitle="No products yet"
-                  emptyDescription=""
                 />
               )}
             </QueryGate>
@@ -1013,8 +1011,6 @@ export function CatalogWorkspace({
                   selectedRowId={brandSheetId}
                   onRowClick={(row) => openBrand(row.id)}
                   footer={totalLabel("brands", brandRows.length)}
-                  emptyTitle="No brands yet"
-                  emptyDescription=""
                 />
               )}
             </QueryGate>
@@ -1061,8 +1057,6 @@ export function CatalogWorkspace({
                   columnMenu={categoryLayout.columnMenu}
                   onRowClick={(row) => showCategoryProducts(row.id)}
                   footer={totalLabel("categories", categoryRows.length)}
-                  emptyTitle="No categories yet"
-                  emptyDescription=""
                 />
               )}
             </QueryGate>
@@ -1105,8 +1099,6 @@ export function CatalogWorkspace({
                   selectedRowId={itemSheetId}
                   onRowClick={(row) => openItem(row.id)}
                   footer={totalLabel("variants", itemRows.length)}
-                  emptyTitle="No items yet"
-                  emptyDescription=""
                 />
               )}
             </QueryGate>
@@ -1144,8 +1136,6 @@ export function CatalogWorkspace({
                   sort={serviceLayout.sort}
                   columnMenu={serviceLayout.columnMenu}
                   footer={totalLabel("services", serviceRows.length)}
-                  emptyTitle="No services yet"
-                  emptyDescription=""
                 />
               )}
             </QueryGate>

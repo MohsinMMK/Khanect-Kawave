@@ -60,7 +60,8 @@ import {
   recordStatusLabel,
   useRegisterPages,
 } from "./register-state"
-import { DateRangeFields, RegisterEmpty, RegisterList } from "./register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
+import { DateRangeFields, RegisterList } from "./register-parts"
 import { EXPENSE_LAYOUT_STORAGE_KEY, ExpenseSheet } from "./expense-sheet"
 import { PAYMENT_LAYOUT_STORAGE_KEY, PaymentSheet } from "./payment-sheet"
 

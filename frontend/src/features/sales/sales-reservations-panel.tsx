@@ -148,7 +148,6 @@ function HoldsTable({
       columns={holdColumns(holds, lines, actions)}
       caption={caption}
       emptyTitle="No reserved stock"
-      emptyDescription=""
       columnFit
       pinFirstColumn
       footer={`Total: ${holds.length} ${holds.length === 1 ? "reservation" : "reservations"}`}

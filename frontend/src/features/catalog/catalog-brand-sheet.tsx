@@ -330,7 +330,6 @@ export function CatalogBrandSheet({
       caption={`${brand.name} products`}
       rows={owned}
       emptyTitle="No products yet"
-      emptyDescription=""
       emptyAction={
         canWrite && brand.is_active ? (
           <Button type="button" onClick={() => onAddProduct(brand)}>

@@ -59,7 +59,7 @@ import {
   type OptionalDeviceColumn,
   type DevicesSearch,
 } from "./device-register-search"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 import { NewPurchaseSheet } from "@/features/purchases/purchase-new-sheet"
 
 import { catalogIdentity, type CatalogIdentity } from "./device-identity"
@@ -504,8 +504,6 @@ export function DevicesListPage({
                   rows={visibleDevices}
                   columns={columns}
                   caption="Devices"
-                  emptyTitle="No devices"
-                  emptyDescription=""
                   onRowClick={openRow}
                   selectedRowId={search.device}
                   columnMenu={columnMenu}

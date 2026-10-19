@@ -47,7 +47,7 @@ import { Button } from "@/components/ui/button"
 import { FieldDescription } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { formatBusinessDate } from "@/features/invoices/invoice-register"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 import {
   closePeriod,
   createPeriod,
@@ -144,8 +144,6 @@ export function PeriodsRegister({
           onRowClick={(row) => onOpen(row.id)}
           selectedRowId={selectedId}
           footer={`Total: ${rows.length.toLocaleString("en")} ${rows.length === 1 ? "period" : "periods"}`}
-          emptyTitle="No books open yet"
-          emptyDescription=""
           columns={[
             {
               id: "name",
@@ -532,9 +530,8 @@ export function PeriodSheet({
     return (
       <RecordPage
         label="Period"
-        onBack={() => {
-          if (!busy) (onBack ?? onClose)()
-        }}
+        onBack={onBack ?? onClose}
+        backDisabled={busy}
         headerActions={headerActions}
         aside={
           period ? (

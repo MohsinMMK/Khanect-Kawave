@@ -961,7 +961,11 @@ async fn stock_movement_history_is_permissioned_filtered_and_stably_paginated() 
              location_id, location_provenance
          ) SELECT 'movement-device', 'movement-device-variant', 'new', 'available', 12, 12,
                   current_location_id, 'captured_current_shop'
-           FROM shop_settings WHERE id = 1;",
+           FROM shop_settings WHERE id = 1;
+         INSERT INTO device_identifiers (id, device_id, identifier_type, value)
+         VALUES ('movement-device-imei', 'movement-device', 'imei', '490154203237518');
+         INSERT INTO documents (id, doc_type, status, doc_number)
+         VALUES ('movement-source', 'inventory_adjustment', 'draft', 'SRCH-0042');",
     )
     .execute(&pool)
     .await
@@ -987,6 +991,12 @@ async fn stock_movement_history_is_permissioned_filtered_and_stably_paginated() 
     .execute(&mut *fixture)
     .await
     .expect("movement events");
+    sqlx::query(
+        "UPDATE stock_cost_events SET document_id = 'movement-source' WHERE id = 'movement-c'",
+    )
+    .execute(&mut *fixture)
+    .await
+    .expect("movement source document");
     fixture.commit().await.expect("commit movement events");
 
     let forbidden = get_authed(router.clone(), "/api/inventory/stock-movements", &cashier).await;
@@ -1042,6 +1052,81 @@ async fn stock_movement_history_is_permissioned_filtered_and_stably_paginated() 
     .await;
     assert_eq!(device["rows"].as_array().unwrap().len(), 1);
     assert_eq!(device["rows"][0]["device_id"], "movement-device");
+
+    // STK-2: search covers the whole history, not one page, and combines
+    // with the view, filters and paging.
+    async fn ids_and_cursor(
+        router: &axum::Router,
+        path: String,
+        owner: &SessionCookies,
+    ) -> (Vec<String>, Option<String>) {
+        let body = json_body(get_authed(router.clone(), &path, owner).await).await;
+        let ids = body["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap().to_string())
+            .collect();
+        (ids, body["next_cursor"].as_str().map(str::to_string))
+    }
+    let searched_ids = |path: String| ids_and_cursor(&router, path, &owner);
+    let base = "/api/inventory/stock-movements";
+    assert_eq!(
+        searched_ids(format!("{base}?search=srch-0042")).await.0,
+        vec!["movement-c"],
+        "source document number, any case"
+    );
+    assert_eq!(
+        searched_ids(format!("{base}?search=7518")).await.0,
+        vec!["movement-device-event"],
+        "part of the device IMEI"
+    );
+    assert_eq!(
+        searched_ids(format!("{base}?search=DEVICE%20move-d"))
+            .await
+            .0,
+        vec!["movement-device-event"],
+        "every word matches the item name or code"
+    );
+    assert!(
+        searched_ids(format!("{base}?search=move-q%20nothing"))
+            .await
+            .0
+            .is_empty()
+    );
+    assert_eq!(
+        searched_ids(format!("{base}?search=Move-Q&event_kind=receipt"))
+            .await
+            .0,
+        vec!["movement-b"],
+        "search combines with the view"
+    );
+    assert_eq!(
+        searched_ids(format!("{base}?search=%20%20&limit=10"))
+            .await
+            .0
+            .len(),
+        4,
+        "blank search matches everything"
+    );
+    let (first_search_page, search_cursor) =
+        searched_ids(format!("{base}?search=quantity%20stock&limit=2")).await;
+    assert_eq!(first_search_page, vec!["movement-c", "movement-b"]);
+    let search_cursor = search_cursor.expect("searched next cursor");
+    let (second_search_page, last_cursor) = searched_ids(format!(
+        "{base}?search=quantity%20stock&limit=2&cursor={}",
+        search_cursor.replace('+', "%2B")
+    ))
+    .await;
+    assert_eq!(second_search_page, vec!["movement-a"]);
+    assert_eq!(last_cursor, None);
+    let too_long = get_authed(
+        router.clone(),
+        &format!("{base}?search={}", "x".repeat(121)),
+        &owner,
+    )
+    .await;
+    assert_eq!(too_long.status(), StatusCode::BAD_REQUEST);
 
     let invalid_range = get_authed(
         router.clone(),

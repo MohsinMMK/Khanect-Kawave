@@ -23,7 +23,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 import {
   discardInvoiceDraft,
   fetchInvoiceDraftPage,
@@ -146,8 +146,6 @@ export function InvoiceDraftsList({
             dividers={false}
             rows={rows}
             caption="Open invoice drafts, newest save first"
-            emptyTitle="No drafts"
-            emptyDescription=""
             onRowClick={(draft) => void navigate(invoiceDraftLink(draft.id))}
             columnFit
             pinFirstColumn

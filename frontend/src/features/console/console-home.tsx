@@ -475,8 +475,6 @@ export function ConsoleHome({
                   rows={rows}
                   columns={columns}
                   caption={t(VIEW_LABEL_KEYS[view])}
-                  emptyTitle={t("console.register.emptyView")}
-                  emptyDescription=""
                   onRowClick={openRow}
                   selectedRowId={search.shop}
                   sort={{ key: sortKey, direction }}

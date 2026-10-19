@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import {
   Award01Icon,
   BarCode01Icon,
@@ -32,7 +32,6 @@ import { Button } from "@/components/ui/button"
 import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
   createProduct,
   createService,
@@ -54,6 +53,23 @@ import { BrandPicker } from "./brand-picker"
 import { CatalogLabelSample } from "./catalog-label-print"
 import { canPrintAsBarcode, fitsStandardLabel } from "./label-barcode"
 import { suggestItemCode, uniqueItemCode } from "./item-code"
+import {
+  parseStorage,
+  splitStorageName,
+  storageOptions,
+  storageText,
+} from "./storage-capacity"
+import {
+  SAME_MODEL_PAGE_SIZE,
+  SAME_MODEL_PAGES,
+  findCatalogItem,
+  findImeiMatch,
+  isImeiLike,
+  isValidImei,
+  priceForField,
+  type ImeiLookup,
+} from "./add-item-scan"
+import { AddItemScanField } from "./add-item-scan-field"
 import {
   productBrand,
   productLabel,
@@ -191,8 +207,8 @@ export function useAddItem({
 
   // Item
   const [color, setColor] = useState("")
+  /** A size choice such as "256 GB", or none. */
   const [storage, setStorage] = useState("")
-  const [storageUnit, setStorageUnit] = useState("GB")
   const [itemName, setItemName] = useState("")
   const [price, setPrice] = useState("")
   const [identifierKind, setIdentifierKind] = useState<"imei" | "serial">(
@@ -215,6 +231,17 @@ export function useAddItem({
   // A product created by a save whose item then failed is reused on retry.
   const [createdProduct, setCreatedProduct] = useState<Product | null>(null)
 
+  // Scan to fill
+  const [scanCode, setScanCode] = useState("")
+  const [scanNote, setScanNote] = useState<string | null>(null)
+  const [scanPending, setScanPending] = useState(false)
+  /** Bumped by every scan and reset, so a slow IMEI look-up never fills a newer form. */
+  const scanRun = useRef(0)
+  const formKey = useRef(request.key)
+  useEffect(() => {
+    formKey.current = startedKey
+  }, [startedKey])
+
   function start(next: AddItemRequest) {
     setKind(startKindFor(next))
     setProductId(next.productId ?? "")
@@ -225,7 +252,6 @@ export function useAddItem({
     setCategoryId("")
     setColor("")
     setStorage("")
-    setStorageUnit("GB")
     setItemName("")
     setPrice("")
     setIdentifierKind("imei")
@@ -239,6 +265,9 @@ export function useAddItem({
     setPending(false)
     setError(null)
     setCreatedProduct(null)
+    setScanCode("")
+    setScanNote(null)
+    setScanPending(false)
   }
 
   // Each new Add item starts fresh.
@@ -280,14 +309,10 @@ export function useAddItem({
     .filter((unit) => unit.is_active)
     .map((unit) => ({ value: unit.id, label: `${unit.name} (${unit.symbol})` }))
 
-  const storageError =
-    storage.trim() &&
-    (!/^\d+(\.\d+)?$/.test(storage.trim()) || Number(storage) <= 0)
-      ? "Enter the storage as a number, like 256."
-      : null
+  const storageSize = parseStorage(storage)
   const generatedName =
     kind === "device"
-      ? [storage.trim() ? `${storage.trim()} ${storageUnit}` : "", color.trim()]
+      ? [storageSize ? storageText(storageSize) : "", color.trim()]
           .filter(Boolean)
           .join(" · ")
       : ""
@@ -314,8 +339,8 @@ export function useAddItem({
       product: selectedProductName,
       edition: editionName,
       name: resolvedName,
-      storage: kind === "device" ? storage : "",
-      storageUnit,
+      storage: kind === "device" ? (storageSize?.amount ?? "") : "",
+      storageUnit: storageSize?.unit ?? "GB",
       color: kind === "device" ? color : "",
     }),
     takenCodes
@@ -365,7 +390,6 @@ export function useAddItem({
         ? "Enter the product name."
         : null,
     brand: creatingProduct && !brandId ? "Choose its brand." : null,
-    storage: isService ? null : storageError,
     itemName: isService
       ? null
       : !resolvedName
@@ -395,14 +419,15 @@ export function useAddItem({
     (!initialBrand && brandId) ||
     categoryId ||
     color.trim() ||
-    storage.trim() ||
+    storage ||
     itemName.trim() ||
     price.trim() ||
     itemCode !== null ||
     box ||
     trimId ||
     baseUnitId ||
-    serviceName.trim()
+    serviceName.trim() ||
+    scanCode.trim()
   )
 
   function chooseKind(next: NewItemKind) {
@@ -428,6 +453,173 @@ export function useAddItem({
     )
     setError(null)
   }
+
+  /** A catalog item's name for a note: "Apple · iPhone 16 256 GB · Black". */
+  function itemLabel(variant: Variant): string {
+    const owner = allProducts.find((entry) => entry.id === variant.product_id)
+    return owner ? `${productLabel(owner)} ${variant.name}` : variant.name
+  }
+
+  /**
+   * Fills the form from an existing catalog item: its product (unless the
+   * form is fixed to one), edition, storage and color or name, unit, price
+   * and how its devices are recorded. Returns what was filled, in words.
+   */
+  function fillFromItem(
+    variant: Variant,
+    fill: "all" | "product" = "all"
+  ): string[] {
+    const filled: string[] = []
+    const itemKind: NewItemKind =
+      variant.tracking_mode === "serialized" ? "device" : "accessory"
+    const fillKind = contextual ? kind : itemKind
+    const sameProduct = contextual
+      ? variant.product_id === productId
+      : allProducts.some((entry) => entry.id === variant.product_id)
+    if (!contextual) {
+      chooseKind(itemKind)
+      if (sameProduct) {
+        chooseProduct(variant.product_id)
+        filled.push("product")
+      }
+    }
+    if (fill === "product") return filled
+    if (sameProduct) setTrimId(variant.trim_id ?? "")
+    if (fillKind === "device") {
+      const split = splitStorageName(variant.name)
+      if (split) {
+        setStorage(split.storage)
+        setColor(split.rest)
+        setItemName("")
+        filled.push(split.rest ? "storage, color" : "storage")
+      } else {
+        setStorage("")
+        setColor("")
+        setItemName(variant.name)
+        filled.push("item name")
+      }
+      setIdentifierKind(
+        variant.required_identifier_kind === "serial" ? "serial" : "imei"
+      )
+    } else {
+      setItemName(variant.name)
+      filled.push("item name")
+      if (fillKind === "accessory") setBaseUnitId(variant.base_unit_id ?? "")
+    }
+    const itemPrice = priceForField(variant.base_selling_price)
+    if (itemPrice) {
+      setPrice(itemPrice)
+      filled.push("price")
+    }
+    // A typed item code stays; an automatic one follows the new name.
+    return filled
+  }
+
+  /** "product, storage, color and price" */
+  function filledWords(filled: readonly string[]): string {
+    const words = filled.join(", ").split(", ")
+    return words.length > 1
+      ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`
+      : (words[0] ?? "")
+  }
+
+  function imeiNote(
+    { match, complete }: ImeiLookup,
+    validImei: boolean
+  ): string {
+    const recorded = "Record the IMEI itself when the phone is received."
+    if (!match) {
+      if (!validImei)
+        return `This looks like an IMEI. No phone with it is in the shop, so enter its details. ${recorded}`
+      return complete
+        ? `This is an IMEI. No phone of this model is in the shop yet, so enter its details. ${recorded}`
+        : `This is an IMEI. No phone of this model was found in the ${(SAME_MODEL_PAGE_SIZE * SAME_MODEL_PAGES).toLocaleString("en")} phones checked, so enter its details. ${recorded}`
+    }
+    const variant = allVariants.find(
+      (entry) => entry.id === match.device.variant_id
+    )
+    if (!variant) {
+      return `This is an IMEI, but its item isn’t in the catalog list. Enter the details. ${recorded}`
+    }
+    if (match.kind === "same-device") {
+      const filled = fillFromItem(variant)
+      return `This phone is already in the shop as ${itemLabel(variant)}. Filled the ${filledWords(filled)} from that item; you may not need a new one.`
+    }
+    if (match.variantIds.length > 1 && !contextual) {
+      const filled = fillFromItem(variant, "product")
+      if (filled.length === 0) {
+        return `This is an IMEI. Phones of this model are in the shop under different items; enter the details. ${recorded}`
+      }
+      return `Filled the product from another phone of this model in the shop. Choose its storage and color. ${recorded}`
+    }
+    const filled = fillFromItem(variant)
+    return `Filled the ${filledWords(filled)} from another phone of this model (${itemLabel(variant)}). Check the storage and color. ${recorded}`
+  }
+
+  /**
+   * Scan to fill: a catalog item's barcode or item code fills from that
+   * item; a valid IMEI fills from another shop phone of the same model; an
+   * IMEI-shaped code is only looked up as a phone; any other code becomes
+   * the barcode on the box. Nothing is saved.
+   */
+  async function scan(raw: string) {
+    const value = raw.trim()
+    if (!value || pending || scanPending) return
+    scanRun.current += 1
+    const run = scanRun.current
+    const key = formKey.current
+    setError(null)
+
+    const item = findCatalogItem(value, allVariants)
+    if (item) {
+      const filled = fillFromItem(item)
+      setScanNote(
+        `Filled the ${filledWords(filled)} from ${itemLabel(item)} (${item.sku}). That item is already in the catalog, so change what differs.`
+      )
+      return
+    }
+
+    const digits = value.replace(/\s+/g, "")
+    if (isImeiLike(digits)) {
+      const validImei = isValidImei(digits)
+      if (!contextual) chooseKind("device")
+      setIdentifierKind("imei")
+      setScanPending(true)
+      setScanNote(null)
+      let lookup: ImeiLookup = { match: null, complete: true }
+      let failed = false
+      try {
+        lookup = await findImeiMatch(digits, { sameModel: validImei })
+      } catch {
+        failed = true
+      }
+      if (scanRun.current !== run || formKey.current !== key) return
+      setScanPending(false)
+      setScanNote(
+        failed
+          ? "This is an IMEI, but the shop’s phones couldn’t be checked. Enter the details. Record the IMEI itself when the phone is received."
+          : imeiNote(lookup, validImei)
+      )
+      return
+    }
+
+    setBarcodeSource("box")
+    setBoxBarcode(value)
+    setScanNote(
+      "No item in the catalog uses this code, so it is set as the barcode on the box. Enter the other details."
+    )
+  }
+
+  const scanField = (
+    <AddItemScanField
+      value={scanCode}
+      onChange={setScanCode}
+      onScan={(code) => void scan(code)}
+      note={scanNote}
+      pending={scanPending}
+      disabled={pending}
+    />
+  )
 
   async function invalidateCatalog() {
     await Promise.all([
@@ -676,6 +868,7 @@ export function useAddItem({
   const productProblem = shown(problems.product)
   const productSection = isService ? null : (
     <RecordFieldSection title="Product">
+      {scanField}
       {typeRow}
       {creatingProduct ? (
         <>
@@ -820,39 +1013,15 @@ export function useAddItem({
             label="Storage"
             htmlFor="new-item-storage"
           >
-            <div className="flex min-w-0 items-center gap-2">
-              <Input
-                id="new-item-storage"
-                className="min-w-0 flex-1"
-                inputMode="decimal"
-                value={storage}
-                autoComplete="off"
-                placeholder="256"
-                disabled={pending}
-                aria-invalid={shown(problems.storage) ? true : undefined}
-                aria-describedby={
-                  shown(problems.storage) ? "new-item-storage-error" : undefined
-                }
-                onChange={(event) => setStorage(event.target.value)}
-              />
-              <ToggleGroup
-                variant="outline"
-                aria-label="Storage unit"
-                value={[storageUnit]}
-                disabled={pending}
-                onValueChange={(next) => {
-                  if (next[0]) setStorageUnit(next[0])
-                }}
-              >
-                <ToggleGroupItem value="GB">GB</ToggleGroupItem>
-                <ToggleGroupItem value="TB">TB</ToggleGroupItem>
-              </ToggleGroup>
-            </div>
-            {shown(problems.storage) ? (
-              <FieldError id="new-item-storage-error">
-                {problems.storage}
-              </FieldError>
-            ) : null}
+            <AppSelect
+              id="new-item-storage"
+              value={storage}
+              onChange={setStorage}
+              placeholder="Choose storage"
+              clearLabel="No storage"
+              disabled={pending}
+              options={storageOptions(storage)}
+            />
           </RecordFieldRow>
         </>
       ) : null}
@@ -1041,6 +1210,7 @@ export function useAddItem({
   const body =
     kind === null ? (
       <div className="flex min-w-0 flex-col gap-4">
+        <div className="@container text-sm">{scanField}</div>
         <ChoiceTiles
           intro="What are you adding? You can change this later."
           choices={kindChoices}
@@ -1109,12 +1279,15 @@ export function useAddItem({
       form: { onSubmit: submit, noValidate: true },
       footer:
         kind === null ? null : (
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" disabled={pending || scanPending}>
             {pending ? "Saving…" : saveLabel}
           </Button>
         ),
     },
     body,
-    reset: () => start(request),
+    reset: () => {
+      scanRun.current += 1
+      start(request)
+    },
   }
 }

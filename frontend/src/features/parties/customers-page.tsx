@@ -554,8 +554,6 @@ function CustomerList({
           rows={rows}
           columns={columns}
           caption={query.archived ? "Archived customers" : "Customers"}
-          emptyTitle="No customers"
-          emptyDescription=""
           onRowClick={onOpen}
           selectedRowId={selectedId}
           sort={customerTableSort(query.sort)}

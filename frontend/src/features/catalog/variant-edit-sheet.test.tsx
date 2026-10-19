@@ -38,7 +38,7 @@ beforeEach(() => {
   vi.mocked(updateVariant).mockResolvedValue(variant)
 })
 
-function renderEditor() {
+function renderEditor(shown: Variant = variant) {
   const onClose = vi.fn()
   render(
     <QueryClientProvider
@@ -46,7 +46,7 @@ function renderEditor() {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <VariantEditSheet variant={variant} onClose={onClose} />
+      <VariantEditSheet variant={shown} onClose={onClose} />
     </QueryClientProvider>
   )
   return onClose
@@ -58,8 +58,8 @@ describe("VariantEditSheet", () => {
     const onClose = renderEditor()
     await user.clear(await screen.findByRole("textbox", { name: "Color" }))
     await user.type(screen.getByRole("textbox", { name: "Color" }), "Blue")
-    await user.clear(screen.getByRole("textbox", { name: "Storage" }))
-    await user.type(screen.getByRole("textbox", { name: "Storage" }), "256")
+    await user.click(screen.getByLabelText("Storage"))
+    await user.click(await screen.findByRole("option", { name: "256 GB" }))
     await user.click(screen.getByRole("button", { name: "Save item" }))
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
     expect(updateVariant).toHaveBeenCalledWith(
@@ -73,18 +73,42 @@ describe("VariantEditSheet", () => {
     )
   })
 
-  it("blocks invalid capacities without calling the API and keeps edits visible on an identifier conflict", async () => {
+  it("offers the usual sizes in order and keeps an older size as a choice", async () => {
     const user = userEvent.setup()
-    renderEditor()
-    await user.clear(await screen.findByRole("textbox", { name: "Storage" }))
-    await user.type(screen.getByRole("textbox", { name: "Storage" }), "-1")
+    const onClose = renderEditor({ ...variant, name: "6 GB · Black" })
+    const storage = await screen.findByLabelText("Storage")
+    expect(storage).toHaveTextContent("6 GB")
+    // Nothing changed yet, so the name is saved exactly as it was.
     expect(screen.getByRole("button", { name: "Save item" })).toBeDisabled()
-    expect(screen.getByRole("textbox", { name: "Storage" })).toHaveAttribute(
-      "aria-invalid",
-      "true"
+    await user.click(storage)
+    const options = (await screen.findAllByRole("option")).map(
+      (option) => option.textContent
     )
-    expect(updateVariant).not.toHaveBeenCalled()
+    expect(options).toEqual([
+      "No storage",
+      "6 GB",
+      "8 GB",
+      "16 GB",
+      "32 GB",
+      "64 GB",
+      "128 GB",
+      "256 GB",
+      "512 GB",
+      "1 TB",
+      "2 TB",
+      "4 TB",
+    ])
+    await user.click(screen.getByRole("option", { name: "1 TB" }))
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(updateVariant).toHaveBeenCalledWith(
+      "option-1",
+      expect.objectContaining({ name: "1 TB · Black" })
+    )
+  })
 
+  it("keeps edits visible on an identifier conflict", async () => {
+    const user = userEvent.setup()
     cleanup()
     vi.mocked(updateVariant).mockRejectedValue(
       new Error("Barcode already belongs to another variant")

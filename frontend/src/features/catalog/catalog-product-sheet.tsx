@@ -507,7 +507,6 @@ function ProductSections({
       caption={`${product.name} items`}
       rows={items}
       emptyTitle="No items yet"
-      emptyDescription=""
       emptyAction={
         canWrite && product.is_active ? (
           <Button type="button" onClick={() => onAddItem(product.id)}>

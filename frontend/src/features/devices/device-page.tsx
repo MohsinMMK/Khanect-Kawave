@@ -20,7 +20,7 @@ import { useAuth } from "@/lib/auth"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 
-import { catalogIdentity } from "./device-identity"
+import { catalogIdentity, hasDeviceActions } from "./device-identity"
 import { deviceStatusLabel } from "./device-register-search"
 import {
   DEVICE_LAYOUT_STORAGE_KEY,
@@ -35,7 +35,7 @@ import {
 /**
  * A device's full page (`/devices/<id>`), the Full page layout of the
  * device sheet, laid out like the customer's (`RecordPage`): the item name,
- * status, one-tap actions and every detail in the left column; Warranty as
+ * status, any one-tap action and every detail in the left column; Warranty as
  * a tab on the right. Back returns to where the page was opened from, or to
  * the register when the page was opened directly. Choosing Drawer goes back
  * to the register with the sheet open.
@@ -83,6 +83,7 @@ export function DevicePage({ deviceId }: { deviceId: string }) {
         shown ? (
           <DeviceHeaderActions
             device={shown}
+            name={identity?.context ? identity.name : undefined}
             canBooks={canBooks}
             layout="page"
             showLayout={sheetLayout.showMenu}
@@ -95,6 +96,7 @@ export function DevicePage({ deviceId }: { deviceId: string }) {
                   replace: true,
                 })
             }}
+            onCorrect={() => setDialog("correct")}
             onWriteOff={() => setDialog("write-off")}
           />
         ) : undefined
@@ -129,7 +131,7 @@ export function DevicePage({ deviceId }: { deviceId: string }) {
               title={<bdi dir="auto">{identity?.name ?? "Device"}</bdi>}
               description={deviceStatusLabel(shown.status)}
             >
-              {canBooks ? (
+              {canBooks && hasDeviceActions(shown) ? (
                 <DeviceActionChips
                   device={shown}
                   onOpenDialog={setDialog}

@@ -33,7 +33,6 @@ import type {
   DeviceView,
   DevicePage,
   DueQueueRow,
-  DeviceWarrantyView,
   DocumentSettingsPatch,
   AdjustmentSummary,
   DocumentSummary,
@@ -49,7 +48,7 @@ import type {
   PromotionPreview,
   PromotionPreviewRequest,
   PromotionSummary,
-  PurchaseOrderSummary,
+  PurchaseOrderPage,
   SalesWorkSummary,
   SalesWorkPage,
   SalesWorkSort,
@@ -117,6 +116,7 @@ import type {
   WarrantyClaimSummary,
   WarrantyClaimPage,
   WarrantySnapshotPage,
+  WarrantySnapshotPageRecord,
   WarrantyPolicy,
 } from "@/lib/types"
 
@@ -273,8 +273,34 @@ export function fetchInventoryLocations() {
   return apiRequest<InventoryLocation[]>("GET", "/api/inventory/locations")
 }
 
-export function fetchPurchaseOrders() {
-  return apiRequest<PurchaseOrderSummary[]>("GET", "/api/purchase-orders")
+/**
+ * One page of the purchase order register. The server filters, searches,
+ * sorts and counts; `total` is every order matching the filters.
+ */
+export function fetchPurchaseOrderPage(
+  filters: {
+    /** `partial` and `received` follow receiving; the rest the order status. */
+    status?: "draft" | "confirmed" | "partial" | "received" | "cancelled"
+    supplier_id?: string
+    search?: string
+    /** `<updated|number|supplier|total>_<asc|desc>`; last changed first when absent. */
+    sort?: string
+    offset?: number
+    limit?: number
+  },
+  signal?: AbortSignal
+) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value === undefined) continue
+    const text = String(value)
+    if (text !== "") params.set(key, text)
+  }
+  return apiRequest<PurchaseOrderPage>(
+    "GET",
+    `/api/purchase-orders/page?${params}`,
+    { signal }
+  )
 }
 
 export function fetchPurchaseOrder(id: string) {
@@ -2203,8 +2229,13 @@ export function fetchOperationalAlerts() {
   return apiRequest<OperationalAlert[]>("GET", "/api/operational-alerts")
 }
 
-export function fetchDeviceWarranties() {
-  return apiRequest<DeviceWarrantyView[]>("GET", "/api/device-warranties")
+/** One saved device warranty with its device, however old (a link). */
+export function fetchDeviceWarranty(id: string, signal?: AbortSignal) {
+  return apiRequest<WarrantySnapshotPageRecord>(
+    "GET",
+    `/api/device-warranties/${encodeURIComponent(id)}`,
+    { signal }
+  )
 }
 
 export function fetchWarrantySnapshotPage(params: {

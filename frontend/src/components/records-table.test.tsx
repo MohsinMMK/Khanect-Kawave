@@ -281,4 +281,64 @@ describe("RecordsTable", () => {
       "tabular-nums"
     )
   })
+
+  it("shows an empty title alone, and nothing when the caller owns the empty state", () => {
+    const columns = [
+      { id: "name", header: "Name", cell: (row: { id: string }) => row.id },
+    ]
+    const { container } = render(
+      <RecordsTable rows={[]} columns={columns} emptyTitle="No records yet" />
+    )
+    expect(screen.getByText("No records yet")).toBeInTheDocument()
+    expect(container.querySelector("[data-slot='empty-description']")).toBe(
+      null
+    )
+    cleanup()
+
+    const owned = render(<RecordsTable rows={[]} columns={columns} />)
+    expect(owned.container).toBeEmptyDOMElement()
+  })
+
+  it("leaves the link cell blank for a row with nowhere to go", async () => {
+    const rootRoute = createRootRoute({ component: () => <Outlet /> })
+    const listRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/",
+      component: () => (
+        <RecordsTable
+          rows={[
+            { id: "r1", documentId: "d1", label: "SI-1" },
+            { id: "r2", documentId: null, label: "Opening stock" },
+          ]}
+          rowLink={(row) =>
+            row.documentId
+              ? {
+                  to: "/documents/$documentId",
+                  params: { documentId: row.documentId },
+                }
+              : null
+          }
+          rowLinkColumn={{ header: "Document", label: (row) => row.label }}
+          columns={[{ id: "label", header: "Entry", cell: (row) => row.label }]}
+        />
+      ),
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([listRoute]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    })
+    render(<RouterProvider router={router} />)
+
+    expect(await screen.findByRole("link", { name: "SI-1" })).toHaveAttribute(
+      "href",
+      "/documents/d1"
+    )
+    const blankRow = screen.getAllByRole("row")[2]
+    const cells = blankRow.querySelectorAll("td")
+    // Two cells keep the row aligned under Document and Entry.
+    expect(cells).toHaveLength(2)
+    expect(cells[0]).toBeEmptyDOMElement()
+    expect(cells[1]).toHaveTextContent("Opening stock")
+    expect(screen.getAllByRole("link")).toHaveLength(1)
+  })
 })

@@ -256,6 +256,8 @@ export type StockMovementFilters = {
   variant_id?: string
   device_id?: string
   event_kind?: string
+  /** Words matched in the item name, item code, source number and IMEI or serial. */
+  search?: string
   cursor?: string
   limit?: number
 }
@@ -423,6 +425,13 @@ export type PurchaseOrderSummary = {
   line_count: number
   receipt_status: PurchaseOrder["receipt_status"]
   updated_at: string
+}
+
+/** One page of the purchase order register; `total` counts every match. */
+export type PurchaseOrderPage = {
+  rows: PurchaseOrderSummary[]
+  has_more: boolean
+  total: number
 }
 
 export type PurchaseOrder = {

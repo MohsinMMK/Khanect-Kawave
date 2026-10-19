@@ -10,7 +10,6 @@ import {
   PackageIcon,
 } from "@hugeicons/core-free-icons"
 import type { UseQueryResult } from "@tanstack/react-query"
-import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
@@ -143,12 +142,8 @@ export function TransferSheet({
     return (
       <RecordPage
         label="Transfer"
-        onBack={() => {
-          // The shared Back cannot be disabled, so say why it waits.
-          if (locked)
-            toast.info("Wait for this transfer to save before going back.")
-          else (onBack ?? onClose)()
-        }}
+        onBack={onBack ?? onClose}
+        backDisabled={locked}
         headerActions={headerActions}
         aside={
           loaded ? (

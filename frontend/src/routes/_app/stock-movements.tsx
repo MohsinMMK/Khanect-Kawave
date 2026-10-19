@@ -2,17 +2,23 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
 import {
   MOVEMENT_VIEW_VALUES,
-  type MovementView,
+  type StockMovementsSearch,
 } from "@/features/inventory/stock-movement-model"
 import { StockMovementsWorkspace } from "@/features/inventory/stock-movements-workspace"
-import { optionalSearchChoice } from "@/lib/route-search"
+import {
+  optionalSearchChoice,
+  optionalSearchText,
+  useBatchedSearchPatch,
+} from "@/lib/route-search"
 
-type StockMovementsSearch = { view?: Exclude<MovementView, "all"> }
-
-/** `/stock-movements`: stock history. `view` opens one kind of entry. */
+/**
+ * `/stock-movements`: stock history. `view` opens one kind of entry and `q`
+ * searches the whole history; defaults stay out of the URL.
+ */
 export const Route = createFileRoute("/_app/stock-movements")({
   validateSearch: (search: Record<string, unknown>): StockMovementsSearch => ({
     view: optionalSearchChoice(search.view, MOVEMENT_VIEW_VALUES),
+    q: optionalSearchText(search.q),
   }),
   component: StockMovementsRoute,
 })
@@ -20,15 +26,14 @@ export const Route = createFileRoute("/_app/stock-movements")({
 function StockMovementsRoute() {
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
+  const writeSearch = useBatchedSearchPatch<StockMovementsSearch>(
+    (patch) =>
+      void navigate({
+        search: (previous) => ({ ...previous, ...patch }),
+        replace: true,
+      })
+  )
   return (
-    <StockMovementsWorkspace
-      view={search.view ?? "all"}
-      onViewChange={(next) =>
-        void navigate({
-          search: { view: next === "all" ? undefined : next },
-          replace: true,
-        })
-      }
-    />
+    <StockMovementsWorkspace search={search} onSearchChange={writeSearch} />
   )
 }

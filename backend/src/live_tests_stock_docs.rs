@@ -224,6 +224,7 @@ async fn posting_caps_transfer_keys_holds_qatar_dates_and_lock_scope() {
             variant_id: Some(qty_variant.clone()),
             device_id: None,
             event_kind: None,
+            search: None,
             cursor: None,
             limit: None,
         };

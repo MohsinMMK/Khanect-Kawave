@@ -4,7 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { FormSheet } from "@/components/form-sheet"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import {
   Add01Icon,
@@ -52,7 +56,7 @@ import {
   deleteReorderPolicy,
   fetchParties,
   fetchPurchaseOrder,
-  fetchPurchaseOrders,
+  fetchPurchaseOrderPage,
   fetchReorderPlanning,
   fetchVariantUnitProfiles,
   validateCatalogConversion,
@@ -91,11 +95,17 @@ import {
 } from "./purchase-order-draft"
 import { PurchaseOrderReceiptSheet } from "./purchase-order-receipt-sheet"
 import { PurchaseOrderLinesTable } from "./purchase-order-lines"
-import { type PurchaseOrdersSearch } from "./purchase-order-search"
+import {
+  DEFAULT_ORDER_SORT,
+  type PurchaseOrdersSearch,
+} from "./purchase-order-search"
 import {
   PURCHASE_ORDER_LAYOUT_STORAGE_KEY,
   PurchaseOrderSheet,
 } from "./purchase-order-sheet"
+
+/** Orders per register page; Load more fetches the next page. */
+const ORDER_PAGE_SIZE = 50
 
 function saveFailure(error: unknown) {
   if (
@@ -199,11 +209,41 @@ export function PurchaseOrdersWorkspace({
   // Field problems show once Save draft or Confirm order was pressed.
   const [orderSubmitted, setOrderSubmitted] = useState(false)
 
-  const orders = useQuery({
-    queryKey: keys.purchaseOrders,
-    queryFn: fetchPurchaseOrders,
+  // The server filters, searches, sorts and counts the register; Load more
+  // fetches the next 50 orders.
+  const orderFilter = {
+    status: search.status,
+    supplier_id: search.supplier,
+    search: search.q?.trim() || undefined,
+    sort: search.sort ?? DEFAULT_ORDER_SORT,
+  }
+  const orders = useInfiniteQuery({
+    queryKey: keys.purchaseOrderPages(JSON.stringify(orderFilter)),
+    queryFn: ({ pageParam, signal }) =>
+      fetchPurchaseOrderPage(
+        { ...orderFilter, offset: pageParam, limit: ORDER_PAGE_SIZE },
+        signal
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, pages) =>
+      lastPage.has_more
+        ? pages.reduce((count, page) => count + page.rows.length, 0)
+        : undefined,
     enabled: canWrite,
   })
+  // An order that moved between page loads can come back on a later page;
+  // it is listed once.
+  const orderRows = useMemo(
+    () => [
+      ...new Map(
+        (orders.data?.pages.flatMap((page) => page.rows) ?? []).map((order) => [
+          order.id,
+          order,
+        ])
+      ).values(),
+    ],
+    [orders.data]
+  )
   const parties = useQuery({
     queryKey: keys.parties,
     queryFn: fetchParties,
@@ -481,7 +521,7 @@ export function PurchaseOrdersWorkspace({
     : null
 
   const shownRow = search.order
-    ? orders.data?.find((order) => order.id === search.order)
+    ? orderRows.find((order) => order.id === search.order)
     : undefined
   const receivedLabels =
     search.order && receiptLabels?.orderId === search.order ? (
@@ -527,16 +567,22 @@ export function PurchaseOrdersWorkspace({
       <div hidden={pageOpen} className="flex min-w-0 flex-col gap-6">
         {mode === "list" ? (
           <PurchaseOrderRegister
-            orders={orders.data}
+            orders={orderRows}
+            total={orders.data?.pages[0]?.total ?? 0}
+            parties={parties.data ?? []}
             search={search}
             onSearchChange={onSearchChange}
             onOpenOrder={openOrder}
             onNew={canRecord ? beginNew : undefined}
             onPlanning={() => setMode("planning")}
             pending={orders.isPending}
-            error={orders.error}
+            error={orders.isFetchNextPageError ? null : orders.error}
             onRetry={() => void orders.refetch()}
             retrying={orders.isFetching}
+            hasMore={Boolean(orders.hasNextPage)}
+            onLoadMore={() => void orders.fetchNextPage()}
+            loadingMore={orders.isFetchingNextPage}
+            loadMoreError={orders.isFetchNextPageError}
           />
         ) : (
           <>

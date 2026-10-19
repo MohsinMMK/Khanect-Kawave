@@ -60,8 +60,9 @@ use crate::domain::stock_movements::{
 use crate::domain::trade_in::{TradeInRequest, post_trade_in};
 use crate::domain::transaction_date::DatedRequest;
 use crate::domain::warranty::{
-    ClaimPatch, ClaimWrite, PolicyWrite, create_claim, create_policy, list_claim_page, list_claims,
-    list_device_warranties, list_policies, list_warranty_snapshot_page, patch_claim,
+    ClaimPatch, ClaimWrite, PolicyWrite, create_claim, create_policy, get_warranty_snapshot,
+    list_claim_page, list_claims, list_device_warranties, list_policies,
+    list_warranty_snapshot_page, patch_claim,
 };
 use crate::error::AppError;
 
@@ -194,6 +195,7 @@ pub struct StockMovementQuery {
     pub variant_id: Option<String>,
     pub device_id: Option<String>,
     pub event_kind: Option<String>,
+    pub search: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<i64>,
     pub format: Option<String>,
@@ -1038,6 +1040,7 @@ pub async fn stock_movements(
             variant_id: query.variant_id,
             device_id: query.device_id,
             event_kind: query.event_kind,
+            search: query.search,
             cursor: query.cursor,
             limit: query.limit,
         },
@@ -1236,6 +1239,20 @@ pub async fn device_warranties_page(
             .await?,
         )
         .unwrap(),
+    ))
+}
+
+/// One saved warranty in the paged row shape; 404 when the id is not in the
+/// signed-in business.
+pub async fn device_warranties_get(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    staff(&user)?;
+    Ok(Json(
+        serde_json::to_value(get_warranty_snapshot(&__tenant_pool, &id).await?).unwrap(),
     ))
 }
 

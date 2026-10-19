@@ -4,11 +4,13 @@ use serde::Serialize;
 use sqlx::{PgPool, Row};
 
 use crate::domain::csv::csv_text;
+use crate::domain::money_registers::search_tokens;
 use crate::error::AppError;
 use crate::money::{money_string, quantity_string};
 
 const DEFAULT_LIMIT: i64 = 50;
 const MAX_LIMIT: i64 = 100;
+const MAX_SEARCH_CHARS: usize = 120;
 const QATAR_UTC_OFFSET_SECONDS: i32 = 3 * 60 * 60;
 
 #[derive(Debug, Clone)]
@@ -19,6 +21,9 @@ pub struct StockMovementFilter {
     pub variant_id: Option<String>,
     pub device_id: Option<String>,
     pub event_kind: Option<String>,
+    /// Words that must each appear (any case) in the item name, item code,
+    /// source document number or the device's IMEI or serial number.
+    pub search: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<i64>,
 }
@@ -68,6 +73,7 @@ pub async fn list_stock_movements(
     let cursor = filter.cursor.as_deref().map(parse_cursor).transpose()?;
     let cursor_time = cursor.as_ref().map(|value| value.0);
     let cursor_id = cursor.as_ref().map(|value| value.1.as_str());
+    let tokens = search_tokens(filter.search.as_deref());
     let rows = sqlx::query(
         "SELECT e.id, e.occurred_at, e.event_kind, e.quantity, e.unit_cost,
                 e.value_amount, e.location_id, l.code AS location_code,
@@ -103,6 +109,15 @@ pub async fn list_stock_movements(
            AND ($5::text IS NULL OR e.device_id = $5)
            AND ($6::text IS NULL OR e.event_kind = $6)
            AND ($7::timestamptz IS NULL OR (e.occurred_at, e.id) < ($7, $8))
+           -- Every search word ($10) appears in the item, its code, the
+           -- source number or the device's IMEI or serial number.
+           AND NOT EXISTS (
+               SELECT 1 FROM unnest($10::text[]) token
+               WHERE strpos(lower(concat_ws(' ', p.name, v.name, v.sku, d.doc_number,
+                                            (SELECT string_agg(di.value, ' ')
+                                             FROM device_identifiers di
+                                             WHERE di.device_id = e.device_id))),
+                            token) = 0)
          ORDER BY e.occurred_at DESC, e.id DESC
          LIMIT $9",
     )
@@ -115,6 +130,7 @@ pub async fn list_stock_movements(
     .bind(cursor_time)
     .bind(cursor_id)
     .bind(limit + 1)
+    .bind(&tokens)
     .fetch_all(pool)
     .await?;
 
@@ -139,6 +155,13 @@ pub async fn list_stock_movements(
 }
 
 fn validate_filter(filter: &StockMovementFilter) -> Result<(), AppError> {
+    if filter
+        .search
+        .as_deref()
+        .is_some_and(|search| search.trim().chars().count() > MAX_SEARCH_CHARS)
+    {
+        return Err(AppError::validation("Search is too long."));
+    }
     if matches!((filter.from_date, filter.to_date), (Some(from), Some(to)) if from > to) {
         return Err(AppError::validation(
             "The start date cannot be after the end date.",
@@ -270,6 +293,7 @@ mod tests {
             variant_id: None,
             device_id: None,
             event_kind: None,
+            search: None,
             cursor: None,
             limit: None,
         };
@@ -281,7 +305,22 @@ mod tests {
         filter.limit = None;
         filter.event_kind = Some("transfer".into());
         assert!(validate_filter(&filter).is_err());
+        filter.event_kind = None;
+        filter.search = Some("x".repeat(121));
+        assert!(validate_filter(&filter).is_err());
+        filter.search = Some(format!("  {}  ", "x".repeat(120)));
+        assert!(validate_filter(&filter).is_ok());
         assert!(parse_cursor("not-a-cursor").is_err());
+    }
+
+    #[test]
+    fn search_splits_into_lower_case_words_and_ignores_blank_text() {
+        assert!(search_tokens(None).is_empty());
+        assert!(search_tokens(Some("   ")).is_empty());
+        assert_eq!(
+            search_tokens(Some("  Galaxy  PUR-0002 ")),
+            vec!["galaxy".to_string(), "pur-0002".to_string()]
+        );
     }
 
     #[test]

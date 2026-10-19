@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type {
+  DeviceView,
   Role,
   Variant,
   VariantStock,
@@ -231,6 +232,7 @@ function stubCatalog({
   units = catalogBaseUnits,
   brands = [],
   stock = emptyVariantStock,
+  devices = [],
   failWrite = () => null,
 }: {
   products?: typeof catalogProducts
@@ -238,6 +240,8 @@ function stubCatalog({
   units?: typeof catalogBaseUnits
   brands?: { id: string; name: string; has_logo: boolean; is_active: boolean }[]
   stock?: VariantStock
+  /** The shop's devices, for scan to fill. */
+  devices?: DeviceView[]
   /** Returns a response to fail a write at this path, or null to accept it. */
   failWrite?: (path: string) => Response | null
 } = {}) {
@@ -286,6 +290,16 @@ function stubCatalog({
       if (url.endsWith("/api/catalog/unit-profiles"))
         return json(catalogUnitProfiles)
       if (url.endsWith("/api/services")) return json([])
+      if (url.includes("/api/devices/page"))
+        return json({ items: devices, next_cursor: null })
+      if (url.includes("/api/devices")) {
+        const imei = new URL(url, "http://localhost").searchParams.get("imei")
+        return json(
+          devices.filter((device) =>
+            device.identifiers.some((identifier) => identifier.value === imei)
+          )
+        )
+      }
       return json({ error: { code: "not_found", message: url } }, 404)
     })
   )
@@ -504,7 +518,8 @@ describe("CatalogWorkspace", () => {
     await user.click(screen.getByRole("combobox", { name: "Brand" }))
     await user.click(await screen.findByRole("option", { name: "Apple" }))
     await user.type(screen.getByLabelText("Color"), "Black")
-    await user.type(screen.getByLabelText("Storage"), "256")
+    await user.click(screen.getByLabelText("Storage"))
+    await user.click(await screen.findByRole("option", { name: "256 GB" }))
     expect(screen.getByLabelText("Item name")).toHaveValue("256 GB · Black")
     await user.type(screen.getByLabelText("Selling price"), "3499")
     expect(screen.getByLabelText("Item code")).toHaveValue("IP16-256-BLC")
@@ -557,28 +572,42 @@ describe("CatalogWorkspace", () => {
     ).toBeGreaterThan(0)
   })
 
-  it("shows problems after Save and rejects invalid storage and a used item code", async () => {
+  it("shows problems after Save, offers storage sizes and rejects a used item code", async () => {
     const writes = stubCatalog()
     const user = userEvent.setup()
     renderCatalog()
     await startAddItem(user, /^Device/)
     await chooseProduct(user, /iPhone 15/)
 
-    await user.type(screen.getByLabelText("Storage"), "-1")
+    // Storage is chosen from the usual sizes, smallest first.
+    await user.click(screen.getByLabelText("Storage"))
     expect(
-      screen.queryByText("Enter the storage as a number, like 256.")
-    ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Save item" }))
-    expect(
-      await screen.findByText("Enter the storage as a number, like 256.")
-    ).toBeInTheDocument()
-    await user.clear(screen.getByLabelText("Storage"))
-    await user.type(screen.getByLabelText("Storage"), "512")
-    expect(
-      screen.queryByText("Enter the storage as a number, like 256.")
-    ).not.toBeInTheDocument()
+      within(await screen.findByRole("listbox"))
+        .getAllByRole("option")
+        .map((option) => option.textContent)
+    ).toEqual([
+      "No storage",
+      "8 GB",
+      "16 GB",
+      "32 GB",
+      "64 GB",
+      "128 GB",
+      "256 GB",
+      "512 GB",
+      "1 TB",
+      "2 TB",
+      "4 TB",
+    ])
+    await user.click(screen.getByRole("option", { name: "1 TB" }))
+    expect(screen.getByLabelText("Item name")).toHaveValue("1 TB")
+    expect(screen.getByLabelText("Item code")).toHaveValue("IP15-1T")
 
+    // Problems show only after Save.
     const code = screen.getByLabelText("Item code")
+    await user.clear(code)
+    expect(screen.queryByText("Enter an item code.")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+    expect(await screen.findByText("Enter an item code.")).toBeInTheDocument()
     await user.clear(code)
     await user.type(code, "ip15-128-blk")
     expect(
@@ -594,6 +623,88 @@ describe("CatalogWorkspace", () => {
       )
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save item" }))
+    expect(writes).toHaveLength(0)
+  })
+
+  it("fills the form from a scanned barcode, IMEI or new box code", async () => {
+    const priced = catalogVariants.map((entry) =>
+      entry.id === "variant-iphone-black"
+        ? { ...entry, base_selling_price: "3499.00" }
+        : entry
+    )
+    const shopPhone: DeviceView = {
+      id: "device-1",
+      variant_id: "variant-iphone-black",
+      condition_at_acquisition: "new",
+      status: "available",
+      acquisition_cost: null,
+      current_cost: null,
+      notes: "",
+      identifiers: [
+        {
+          id: "identifier-1",
+          identifier_type: "imei",
+          value: "490154203237518",
+          manufacturer_scope: null,
+        },
+      ],
+      warranties: [],
+    }
+    const writes = stubCatalog({ variants: priced, devices: [shopPhone] })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    // A catalog barcode, scanned before choosing the kind.
+    await user.click(await screen.findByRole("button", { name: "Add item" }))
+    await user.type(
+      await screen.findByLabelText("Scan to fill"),
+      "0123456789012{Enter}"
+    )
+    expect(
+      await screen.findByText(
+        "Filled the product, storage, color and price from Apple · iPhone 15 128 GB Black (IP15-128-BLK). That item is already in the catalog, so change what differs."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Type")).toHaveValue("device")
+    expect(
+      screen.getByText(/Already in the catalog: 128 GB Black/)
+    ).toBeVisible()
+    expect(screen.getByLabelText("Color")).toHaveValue("Black")
+    expect(screen.getByLabelText("Item name")).toHaveValue("128 GB · Black")
+    expect(screen.getByLabelText("Selling price")).toHaveValue("3499")
+
+    // Another phone of the same model: same first 8 digits.
+    const scan = screen.getByLabelText("Scan to fill")
+    await user.clear(scan)
+    await user.type(scan, "490154201111111{Enter}")
+    expect(
+      await screen.findByText(
+        "Filled the product, storage, color and price from another phone of this model (Apple · iPhone 15 128 GB Black). Check the storage and color. Record the IMEI itself when the phone is received."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Recorded by")).toHaveValue("imei")
+
+    // An IMEI-shaped code with no valid check digit is never a box barcode.
+    await user.clear(scan)
+    await user.type(scan, "4901542032375180{Enter}")
+    expect(
+      await screen.findByText(
+        "This looks like an IMEI. No phone with it is in the shop, so enter its details. Record the IMEI itself when the phone is received."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Barcode")).not.toHaveValue("box")
+
+    // A code the shop doesn't know becomes the barcode on the box.
+    await user.clear(screen.getByLabelText("Scan to fill"))
+    await user.type(screen.getByLabelText("Scan to fill"), "NEWBOX-1{Enter}")
+    expect(screen.getByLabelText("Barcode")).toHaveValue("box")
+    expect(screen.getByLabelText("Barcode on the box")).toHaveValue("NEWBOX-1")
+    expect(
+      screen.getByText(
+        "No item in the catalog uses this code, so it is set as the barcode on the box. Enter the other details."
+      )
+    ).toBeInTheDocument()
+    // Scanning never saves.
     expect(writes).toHaveLength(0)
   })
 

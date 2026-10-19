@@ -42,6 +42,7 @@ import {
 import { keys } from "@/lib/query-keys"
 import type { Variant } from "@/lib/types"
 import { variantWrite } from "./catalog-utils"
+import { splitStorageName, storageOptions } from "./storage-capacity"
 
 export function VariantEditSheet({
   variant,
@@ -52,28 +53,15 @@ export function VariantEditSheet({
 }) {
   const client = useQueryClient()
   const [draft, setDraft] = useState(() => variantWrite(variant))
-  const optionParts = variant.name.match(
-    /^(\d+(?:\.\d+)?)\s*(GB|TB)\s*[·-]?\s*(.*)$/i
+  const optionParts = splitStorageName(variant.name)
+  const [color, setColor] = useState(optionParts?.rest ?? "")
+  /** A size choice such as "256 GB"; an older size stays one of the choices. */
+  const [storage, setStorage] = useState(optionParts?.storage ?? "")
+  const [storageChoices] = useState(() =>
+    storageOptions(optionParts?.storage ?? "")
   )
-  const [color, setColor] = useState(optionParts?.[3] ?? "")
-  const [capacity, setCapacity] = useState(optionParts?.[1] ?? "")
-  const [capacityUnit, setCapacityUnit] = useState(
-    optionParts?.[2]?.toUpperCase() ?? "GB"
-  )
-  const invalidCapacity = Boolean(
-    capacity && (!/^\d+(?:\.\d+)?$/.test(capacity) || Number(capacity) <= 0)
-  )
-  function setOptionName(
-    nextColor: string,
-    nextCapacity: string,
-    nextUnit: string
-  ) {
-    const name = [
-      nextCapacity.trim() ? `${nextCapacity.trim()} ${nextUnit}` : "",
-      nextColor.trim(),
-    ]
-      .filter(Boolean)
-      .join(" · ")
+  function setOptionName(nextColor: string, nextStorage: string) {
+    const name = [nextStorage, nextColor.trim()].filter(Boolean).join(" · ")
     setDraft((current) => ({ ...current, name }))
   }
   const [error, setError] = useState<string | null>(null)
@@ -102,10 +90,7 @@ export function VariantEditSheet({
     onError: (cause) => setError(errorMessage(cause)),
   })
   const canSave =
-    dirty &&
-    Boolean(draft.name.trim()) &&
-    Boolean(draft.sku.trim()) &&
-    !invalidCapacity
+    dirty && Boolean(draft.name.trim()) && Boolean(draft.sku.trim())
   return (
     <FormSheet
       motion="layered"
@@ -184,7 +169,7 @@ export function VariantEditSheet({
                   autoComplete="off"
                   onChange={(event) => {
                     setColor(event.target.value)
-                    setOptionName(event.target.value, capacity, capacityUnit)
+                    setOptionName(event.target.value, storage)
                   }}
                 />
               </RecordFieldRow>
@@ -193,40 +178,18 @@ export function VariantEditSheet({
                 label="Storage"
                 htmlFor="variant-edit-storage"
                 labelWidth="wide"
-                invalid={invalidCapacity}
               >
-                <div className="flex gap-2">
-                  <Input
-                    id="variant-edit-storage"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    aria-invalid={invalidCapacity}
-                    value={capacity}
-                    onChange={(event) => {
-                      setCapacity(event.target.value)
-                      setOptionName(color, event.target.value, capacityUnit)
-                    }}
-                  />
-                  <label
-                    htmlFor="variant-edit-storage-unit"
-                    className="sr-only"
-                  >
-                    Storage unit
-                  </label>
-                  <AppSelect
-                    id="variant-edit-storage-unit"
-                    placeholder="Unit"
-                    value={capacityUnit}
-                    onChange={(value) => {
-                      setCapacityUnit(value)
-                      setOptionName(color, capacity, value)
-                    }}
-                    options={[
-                      { value: "GB", label: "GB" },
-                      { value: "TB", label: "TB" },
-                    ]}
-                  />
-                </div>
+                <AppSelect
+                  id="variant-edit-storage"
+                  placeholder="Choose storage"
+                  clearLabel="No storage"
+                  value={storage}
+                  onChange={(value) => {
+                    setStorage(value)
+                    setOptionName(color, value)
+                  }}
+                  options={storageChoices}
+                />
               </RecordFieldRow>
             </>
           ) : null}

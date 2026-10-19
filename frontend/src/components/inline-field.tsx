@@ -42,11 +42,26 @@ export type InlineEditor =
       kind: "text"
       type?: "text" | "tel" | "email" | "url"
       maxLength?: number
+      /**
+       * A code typed exactly (item code, barcode, IMEI or serial): read and
+       * typed left to right on Arabic pages too, with no automatic
+       * capitals, corrections or spell check.
+       */
+      code?: boolean
     }
   | { kind: "multiline"; maxLength?: number }
   | { kind: "select"; options: readonly { value: string; label: string }[] }
   /** Country code (Qatar unless the number says otherwise) and number. */
   | { kind: "phone" }
+
+/** A code field keeps its characters as typed, left to right. */
+const CODE_INPUT_PROPS = {
+  dir: "ltr",
+  autoCapitalize: "off",
+  autoCorrect: "off",
+  autoComplete: "off",
+  spellCheck: false,
+} as const
 
 /**
  * A detail that turns into its field with one click: Save (or Enter) keeps
@@ -173,7 +188,10 @@ export function InlineField({
         ? errorMessage(remove.error)
         : null)
   const blank = !value.trim()
-  const shown = blank ? null : (display ?? value)
+  const code = editor.kind === "text" && editor.code === true
+  const shown = blank
+    ? null
+    : (display ?? (code ? <bdi dir="ltr">{value}</bdi> : value))
 
   if (editing) {
     const fieldProps = {
@@ -234,7 +252,7 @@ export function InlineField({
               ) : (
                 <Input
                   {...fieldProps}
-                  dir="auto"
+                  {...(editor.code ? CODE_INPUT_PROPS : { dir: "auto" })}
                   type={editor.type ?? "text"}
                   value={draft}
                   maxLength={editor.maxLength}

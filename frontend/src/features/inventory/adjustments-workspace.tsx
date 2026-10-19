@@ -21,7 +21,7 @@ import { useRetainedPostingGuard } from "@/components/command-palette/retained-p
 import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
 import { PostingDateRows } from "@/components/posting-date-row"
-import { QueryGate } from "@/components/query-state"
+import { PermissionAlert, QueryGate } from "@/components/query-state"
 import {
   RecordFieldRow,
   RecordFieldSection,
@@ -38,7 +38,7 @@ import { Input } from "@/components/ui/input"
 import { Tabs } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 import {
   createAdjustment,
   fetchAdjustments,
@@ -376,20 +376,13 @@ export function AdjustmentsWorkspace({
   useRetainedPostingGuard(() => create.isPending || uncertain)
 
   if (!isOwner) {
-    // PermissionAlert's shape; its "or an accountant" does not fit an
-    // owner-only page.
     return (
       <div className="flex min-w-0 flex-col gap-6">
         <WorkspaceToolbar
           title="Stock corrections"
           titleIcon={Settings02Icon}
         />
-        <Alert>
-          <AlertTitle>Not permitted</AlertTitle>
-          <AlertDescription>
-            Only the owner can make stock corrections. Ask the owner.
-          </AlertDescription>
-        </Alert>
+        <PermissionAlert ownerOnly action="make stock corrections" />
       </div>
     )
   }
@@ -675,8 +668,6 @@ export function AdjustmentsWorkspace({
                 rows={rows}
                 columns={columns}
                 caption="Saved stock corrections"
-                emptyTitle="No stock corrections yet"
-                emptyDescription=""
                 onRowClick={(row) => openAdjustment(row.id)}
                 // The correction just saved stays selected until another opens.
                 selectedRowId={search.adjustment ?? savedId ?? undefined}

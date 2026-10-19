@@ -19,6 +19,7 @@ use super::ledger::{
     DocumentView, hash_payload, load_document, load_document_pool, lock_idempotency,
     record_idempotency, require_idempotency_key,
 };
+use super::money_registers::{RegisterSort, check_paging, search_tokens};
 use super::purchase::{
     AccessoryReceiptValueOverride, PurchaseRequest, ReceiptQuantitySemantics,
     post_purchase_tx_with_accessory_value_overrides,
@@ -247,6 +248,183 @@ pub async fn list_purchase_orders(pool: &PgPool) -> Result<Vec<PurchaseOrderSumm
             })
         })
         .collect()
+}
+
+/// Sort keys of the Purchase orders register page.
+pub const PURCHASE_ORDER_SORT_KEYS: [&str; 4] = ["updated", "number", "supplier", "total"];
+
+/// A Purchase orders register view. `Confirmed` is every confirmed order,
+/// received or not; `Partial` and `Received` follow `receipt_status`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PurchaseOrderRegisterStatus {
+    Draft,
+    Confirmed,
+    Partial,
+    Received,
+    Cancelled,
+}
+
+impl PurchaseOrderRegisterStatus {
+    pub fn parse(value: &str) -> Result<Self, AppError> {
+        match value {
+            "draft" => Ok(Self::Draft),
+            "confirmed" => Ok(Self::Confirmed),
+            "partial" => Ok(Self::Partial),
+            "received" => Ok(Self::Received),
+            "cancelled" => Ok(Self::Cancelled),
+            _ => Err(AppError::validation(
+                "Choose draft, confirmed, partial, received or cancelled orders.",
+            )),
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Confirmed => "confirmed",
+            Self::Partial => "partial",
+            Self::Received => "received",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+pub struct PurchaseOrderPageFilter<'a> {
+    pub status: Option<PurchaseOrderRegisterStatus>,
+    pub supplier_id: Option<&'a str>,
+    /// Every word must appear in the order number, the supplier's current
+    /// name or the supplier reference.
+    pub search: Option<&'a str>,
+    /// `key` is one of [`PURCHASE_ORDER_SORT_KEYS`].
+    pub sort: RegisterSort,
+    pub offset: i64,
+    pub limit: i64,
+}
+
+/// One page of the Purchase orders register; `total` counts every order
+/// matching the filters.
+#[derive(Debug, Serialize)]
+pub struct PurchaseOrderPage {
+    pub rows: Vec<PurchaseOrderSummary>,
+    pub has_more: bool,
+    pub total: i64,
+}
+
+/// The register's default order: last changed first.
+pub fn purchase_order_default_sort() -> RegisterSort {
+    RegisterSort {
+        key: "updated",
+        ascending: false,
+    }
+}
+
+/// The Purchase orders register, filtered, ordered and paged by the server.
+/// Every order other than last changed breaks ties last changed first.
+pub async fn list_purchase_order_page(
+    pool: &PgPool,
+    filter: &PurchaseOrderPageFilter<'_>,
+) -> Result<PurchaseOrderPage, AppError> {
+    check_paging(filter.offset, filter.limit)?;
+    if !PURCHASE_ORDER_SORT_KEYS.contains(&filter.sort.key) {
+        return Err(AppError::validation("Choose a valid sort order."));
+    }
+    if filter
+        .search
+        .is_some_and(|value| value.trim().chars().count() > 120)
+    {
+        return Err(AppError::validation("Search is too long."));
+    }
+    let tokens = search_tokens(filter.search);
+    let rows = sqlx::query(
+        "WITH listed AS (
+            SELECT po.id, po.order_number, po.supplier_id, p.display_name AS supplier_name,
+                   po.supplier_reference, po.status, po.version, po.updated_at,
+                   COALESCE(SUM(pol.line_amount), 0) AS total,
+                   COUNT(pol.id) AS line_count,
+                   BOOL_OR(COALESCE(recv.qty, 0) > 0) AS any_received,
+                   BOOL_AND(COALESCE(recv.qty, 0) = pol.quantity) AS all_received
+            FROM purchase_orders po
+            JOIN parties p ON p.id = po.supplier_id
+            LEFT JOIN purchase_order_lines pol ON pol.purchase_order_id = po.id
+            LEFT JOIN (
+               SELECT purchase_order_line_id, SUM(quantity) AS qty
+               FROM purchase_order_receipt_lines
+               GROUP BY purchase_order_line_id
+            ) recv ON recv.purchase_order_line_id = pol.id
+            WHERE ($1::text IS NULL OR po.supplier_id = $1)
+              AND NOT EXISTS (
+                  SELECT 1 FROM unnest($2::text[]) token
+                  WHERE strpos(lower(concat_ws(' ', po.order_number, p.display_name,
+                                               po.supplier_reference)), token) = 0)
+            GROUP BY po.id, p.display_name
+         ), statused AS (
+            SELECT listed.*,
+                   CASE
+                       WHEN line_count = 0 OR any_received IS NOT TRUE THEN 'not_received'
+                       WHEN all_received THEN 'fully_received'
+                       ELSE 'partially_received'
+                   END AS receipt_status
+            FROM listed
+         )
+         SELECT statused.*, COUNT(*) OVER () AS total_count FROM statused
+         WHERE $3::text IS NULL
+            OR ($3 IN ('draft', 'confirmed', 'cancelled') AND status = $3)
+            OR ($3 = 'partial' AND receipt_status = 'partially_received')
+            OR ($3 = 'received' AND receipt_status = 'fully_received')
+         ORDER BY
+            CASE WHEN $4 = 'number' AND $5 THEN length(order_number) END ASC,
+            CASE WHEN $4 = 'number' AND $5 THEN order_number END ASC,
+            CASE WHEN $4 = 'number' AND NOT $5 THEN length(order_number) END DESC,
+            CASE WHEN $4 = 'number' AND NOT $5 THEN order_number END DESC,
+            CASE WHEN $4 = 'supplier' AND $5 THEN lower(supplier_name) END ASC,
+            CASE WHEN $4 = 'supplier' AND NOT $5 THEN lower(supplier_name) END DESC,
+            CASE WHEN $4 = 'total' AND $5 THEN total END ASC,
+            CASE WHEN $4 = 'total' AND NOT $5 THEN total END DESC,
+            CASE WHEN $4 = 'updated' AND $5 THEN updated_at END ASC,
+            CASE WHEN $4 = 'updated' AND $5 THEN id END ASC,
+            updated_at DESC, id DESC
+         LIMIT $6 OFFSET $7",
+    )
+    .bind(filter.supplier_id)
+    .bind(&tokens)
+    .bind(filter.status.map(PurchaseOrderRegisterStatus::as_str))
+    .bind(filter.sort.key)
+    .bind(filter.sort.ascending)
+    .bind(filter.limit + 1)
+    .bind(filter.offset)
+    .fetch_all(pool)
+    .await?;
+    let has_more = rows.len() as i64 > filter.limit;
+    let total = match rows.first() {
+        Some(row) => row.try_get::<i64, _>("total_count")?,
+        None => 0,
+    };
+    let rows = rows
+        .into_iter()
+        .take(filter.limit as usize)
+        .map(|row| {
+            Ok(PurchaseOrderSummary {
+                id: row.try_get("id")?,
+                order_number: row.try_get("order_number")?,
+                supplier_id: row.try_get("supplier_id")?,
+                supplier_name: row.try_get("supplier_name")?,
+                supplier_reference: row.try_get("supplier_reference")?,
+                status: row.try_get("status")?,
+                version: row.try_get("version")?,
+                total: money_string(row.try_get("total")?),
+                line_count: row.try_get("line_count")?,
+                receipt_status: row.try_get("receipt_status")?,
+                updated_at: row
+                    .try_get::<chrono::DateTime<chrono::Utc>, _>("updated_at")?
+                    .to_rfc3339(),
+            })
+        })
+        .collect::<Result<Vec<_>, AppError>>()?;
+    Ok(PurchaseOrderPage {
+        rows,
+        has_more,
+        total,
+    })
 }
 
 pub async fn get_purchase_order(pool: &PgPool, id: &str) -> Result<PurchaseOrderView, AppError> {
@@ -1516,4 +1694,51 @@ async fn load_purchase_order(pool: &PgPool, id: &str) -> Result<PurchaseOrderVie
         receipts,
         lines,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn register_status_parses_every_view_and_rejects_others() {
+        for (value, status) in [
+            ("draft", PurchaseOrderRegisterStatus::Draft),
+            ("confirmed", PurchaseOrderRegisterStatus::Confirmed),
+            ("partial", PurchaseOrderRegisterStatus::Partial),
+            ("received", PurchaseOrderRegisterStatus::Received),
+            ("cancelled", PurchaseOrderRegisterStatus::Cancelled),
+        ] {
+            let parsed = PurchaseOrderRegisterStatus::parse(value).expect("known view");
+            assert_eq!(parsed, status);
+            assert_eq!(parsed.as_str(), value);
+        }
+        for value in ["", "open", "Draft", "partially_received", "all"] {
+            let error = PurchaseOrderRegisterStatus::parse(value).unwrap_err();
+            assert_eq!(error.code, "validation_failed");
+        }
+    }
+
+    #[test]
+    fn register_sort_takes_only_order_keys() {
+        assert_eq!(
+            purchase_order_default_sort(),
+            RegisterSort {
+                key: "updated",
+                ascending: false,
+            }
+        );
+        for key in PURCHASE_ORDER_SORT_KEYS {
+            for (direction, ascending) in [("asc", true), ("desc", false)] {
+                let sort =
+                    RegisterSort::parse(&format!("{key}_{direction}"), &PURCHASE_ORDER_SORT_KEYS)
+                        .expect("register sort");
+                assert_eq!(sort.key, key);
+                assert_eq!(sort.ascending, ascending);
+            }
+        }
+        for value in ["date_desc", "updated", "total_up", "lines_asc", ""] {
+            assert!(RegisterSort::parse(value, &PURCHASE_ORDER_SORT_KEYS).is_err());
+        }
+    }
 }

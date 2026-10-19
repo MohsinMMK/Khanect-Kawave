@@ -335,6 +335,7 @@ function installFetch(options?: {
   snapshotPageSize?: number
   failSnapshotPages?: number
   holdCursorPages?: boolean
+  failWarrantyLookups?: number
 }) {
   const { devices, snapshots } = fixtureStore({
     bulkActives: options?.bulkActives,
@@ -346,6 +347,7 @@ function installFetch(options?: {
   const snapshotPageCalls: string[] = []
   const requested: string[] = []
   let remainingPageFailures = options?.failSnapshotPages ?? 0
+  let remainingLookupFailures = options?.failWarrantyLookups ?? 0
   const holdFirstCursorPage = options?.holdCursorPages ?? false
   let holdArmed = holdFirstCursorPage
   const cursorReleases: (() => void)[] = []
@@ -490,8 +492,34 @@ function installFetch(options?: {
       }
       if (url.endsWith("/api/warranty-claims")) return json(claims)
       // A device warranty opened from a link, outside the loaded rows.
-      if (url.endsWith("/api/device-warranties"))
-        return json(orderedSnapshots.map(projectSnapshot))
+      const warrantyMatch = url.match(/\/api\/device-warranties\/([^/?]+)$/)
+      if (warrantyMatch) {
+        if (remainingLookupFailures > 0) {
+          remainingLookupFailures -= 1
+          return json(
+            { error: { code: "unavailable", message: "lookup failed" } },
+            503
+          )
+        }
+        const id = decodeURIComponent(warrantyMatch[1])
+        const snapshot = snapshots.find((item) => item.id === id)
+        if (!snapshot)
+          return json(
+            {
+              error: {
+                code: "not_found",
+                message: "This device warranty could not be found.",
+              },
+            },
+            404
+          )
+        return json({
+          snapshot: projectSnapshot(snapshot),
+          device: projectDevice(
+            devices.find((item) => item.id === snapshot.device_id)
+          ),
+        })
+      }
       const deviceMatch = url.match(/\/api\/devices\/([^/?]+)$/)
       const linkedDevice = devices.find((item) => item.id === deviceMatch?.[1])
       if (linkedDevice)
@@ -772,6 +800,12 @@ describe("WarrantyWorkspace", () => {
       expect(
         screen.getByText("Deep archive active snapshot.")
       ).toBeInTheDocument()
+      // The link loads that one warranty by id, not a capped recent list.
+      expect(requested).toContain("/api/device-warranties/w-old")
+      expect(
+        requested.filter((url) => url.endsWith("/api/device-warranties"))
+      ).toHaveLength(0)
+      expect(legacyDeviceCalls(requested)).toHaveLength(0)
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
       expect(
         screen.queryByRole("tab", { name: "Device warranties" })
@@ -788,6 +822,68 @@ describe("WarrantyWorkspace", () => {
     } finally {
       window.localStorage.removeItem("kawave.warranties.sheet-layout")
     }
+  })
+
+  it("opens a linked warranty beyond the newest 200 by id in the drawer", async () => {
+    const { requested } = installFetch({ bulkActives: 205 })
+    renderWarrantyWorkspace("/warranties?warranty=w-old")
+
+    const sheet = await screen.findByRole("dialog")
+    expect(
+      await within(sheet).findByText("Deep archive active snapshot.")
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).getAllByText(/OLD-ARCHIVE-777/).length
+    ).toBeGreaterThan(0)
+    expect(
+      requested.filter((url) => url.includes("/api/device-warranties/w-old"))
+    ).toHaveLength(1)
+  })
+
+  it("says a linked warranty the shop does not have was not found, in the drawer and on the full page", async () => {
+    const { requested } = installFetch()
+    const drawer = renderWarrantyWorkspace("/warranties?warranty=w-missing")
+    const sheet = await screen.findByRole("dialog")
+    expect(
+      await within(sheet).findByText("Device warranty not found")
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).getByText(
+        "This device warranty could not be found. Search for its device in Device warranties."
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).queryByRole("button", { name: "Try again" })
+    ).not.toBeInTheDocument()
+    expect(requested).toContain("/api/device-warranties/w-missing")
+    drawer.unmount()
+
+    window.localStorage.setItem("kawave.warranties.sheet-layout", "page")
+    try {
+      renderWarrantyWorkspace("/warranties?warranty=w-missing")
+      expect(
+        await screen.findByText("Device warranty not found")
+      ).toBeInTheDocument()
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument()
+    } finally {
+      window.localStorage.removeItem("kawave.warranties.sheet-layout")
+    }
+  })
+
+  it("lets a failed warranty link be tried again", async () => {
+    installFetch({ failWarrantyLookups: 1 })
+    const user = userEvent.setup()
+    renderWarrantyWorkspace("/warranties?warranty=w-old")
+
+    const sheet = await screen.findByRole("dialog")
+    expect(
+      await within(sheet).findByText("Could not load device warranty")
+    ).toBeInTheDocument()
+    await user.click(within(sheet).getByRole("button", { name: "Try again" }))
+    expect(
+      await within(sheet).findByText("Deep archive active snapshot.")
+    ).toBeInTheDocument()
   })
 
   it("finds old device warranties and picker choices by server search, without paging or costs", async () => {

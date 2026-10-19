@@ -24,6 +24,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
+import { catalogIdentity } from "@/features/devices/device-identity"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
 import type { MoneyActionId } from "@/features/money/money-model"
 import { useNewSale } from "@/features/sell/use-new-sale"
@@ -434,6 +435,27 @@ export function CommandPalette({
     () => filterVariants(variantsQuery.data ?? [], trimmedQuery),
     [variantsQuery.data, trimmedQuery]
   )
+  // A device result reads as the device (its item), its numbers after.
+  const productsById = useMemo(
+    () =>
+      new Map(
+        (productsQuery.data ?? []).map((product) => [product.id, product])
+      ),
+    [productsQuery.data]
+  )
+  const variantsById = useMemo(
+    () =>
+      new Map(
+        (variantsQuery.data ?? []).map((variant) => [variant.id, variant])
+      ),
+    [variantsQuery.data]
+  )
+  function deviceResultLabel(device: DeviceView): string {
+    const numbers = device.identifiers.map((entry) => entry.value).join(" · ")
+    const identity = catalogIdentity(device, variantsById, productsById)
+    const name = identity.context ? identity.name : ""
+    return [name, numbers].filter(Boolean).join(" · ") || device.id
+  }
 
   // Products and variants share one capped group instead of ten rows.
   const combinedProducts = useMemo(() => {
@@ -779,15 +801,13 @@ export function CommandPalette({
                               closeThenRun(
                                 () =>
                                   void navigate({
-                                    to: "/devices/$deviceId",
-                                    params: { deviceId: device.id },
+                                    to: "/devices",
+                                    search: { device: device.id },
                                   })
                               )
                             }
                           >
-                            {device.identifiers
-                              .map((entry) => entry.value)
-                              .join(" · ") || device.id}
+                            {deviceResultLabel(device)}
                           </CommandItem>
                         ))}
               </CommandGroup>

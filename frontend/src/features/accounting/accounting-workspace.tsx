@@ -195,7 +195,7 @@ export function AccountingWorkspace({
         onValueChange={(value) => openView(value as AccountingView)}
         className="min-w-0"
       >
-        <div className="flex min-w-0 flex-col gap-6">
+        <>
           <WorkspaceToolbar
             title="Accounting"
             titleIcon={Invoice01Icon}
@@ -244,7 +244,7 @@ export function AccountingWorkspace({
 
           {accountPageOpen ? null : accountSheet}
           {periodPageOpen ? null : periodSheet}
-        </div>
+        </>
       </Tabs>
       {view === "accounts" ? (
         <NewAccountSheet

@@ -7,7 +7,6 @@ import {
   CheckmarkCircle02Icon,
   Coins01Icon,
   Copy01Icon,
-  Edit02Icon,
   InformationCircleIcon,
   LabelIcon,
   Location01Icon,
@@ -66,21 +65,22 @@ import {
   ReleaseHoldDialog,
   WriteOffDialog,
 } from "./device-actions"
-import type { CatalogIdentity } from "./device-identity"
+import {
+  deviceHref,
+  hasDeviceActions,
+  type CatalogIdentity,
+} from "./device-identity"
 import { deviceStatusLabel, deviceStatusTone } from "./device-register-search"
 
 type DeviceSection = "details" | "warranty"
 
-type DeviceAction = "correct" | "release"
+type DeviceAction = "release"
 
-/** The header's one-tap actions, in chip and + Action picker order. */
+/**
+ * The header's one-tap actions, in chip and + Action picker order. Correcting
+ * an IMEI or serial number is a rare fix, so it lives in More instead.
+ */
 const DEVICE_ACTIONS: readonly RegisterViewDefinition<DeviceAction>[] = [
-  {
-    value: "correct",
-    label: "Correct",
-    description: "Correct an IMEI or serial number",
-    icon: Edit02Icon,
-  },
   {
     value: "release",
     label: "Release for sale",
@@ -130,12 +130,13 @@ async function copyIdentifier(label: string, value: string) {
 /**
  * Device profile over the register (`device=<id>`), laid out like the
  * customer sheet: the phone icon and item name in the header with the status
- * after it, then one-tap actions for the owner and accountant (correct an
- * IMEI or serial number, release a returned device for sale), then the
- * Details and Warranty tabs. The header can switch to the device's full page
- * (`/devices/<id>`), which the viewer's choice (`sheetLayout`, read once by
- * the register) then opens instead of this sheet. More pins the device to
- * the sidebar, copies its link or writes it off.
+ * after it, then the owner's and accountant's one-tap action (release a
+ * returned device for sale), then the Details and Warranty tabs. The IMEI
+ * and serial numbers are details of the device, not its title. The header
+ * can switch to the device's full page (`/devices/<id>`), which the viewer's
+ * choice (`sheetLayout`, read once by the register) then opens instead of
+ * this sheet. More pins the device to the sidebar, copies its link, corrects
+ * an IMEI or serial number or writes it off.
  */
 export function DeviceSideSheet({
   deviceId,
@@ -204,7 +205,7 @@ export function DeviceSideSheet({
       description={shown ? deviceStatusLabel(shown.status) : undefined}
       descriptionFit="yield"
       headerRow={
-        shown && canBooks ? (
+        shown && canBooks && hasDeviceActions(shown) ? (
           <DeviceActionChips device={shown} onOpenDialog={setDialog} />
         ) : undefined
       }
@@ -216,10 +217,12 @@ export function DeviceSideSheet({
         shown ? (
           <DeviceHeaderActions
             device={shown}
+            name={identity?.context ? identity.name : undefined}
             canBooks={canBooks}
             layout={sheetLayout.layout}
             showLayout={sheetLayout.showMenu}
             onLayoutChange={sheetLayout.setLayout}
+            onCorrect={() => setDialog("correct")}
             onWriteOff={() => setDialog("write-off")}
           />
         ) : null
@@ -309,10 +312,9 @@ export function DeviceDialogs({
 }
 
 /**
- * The one-tap actions: correct an IMEI or serial number, and release a
- * device that a customer returned. Release leaves its chip out unless the
- * device is awaiting inspection. `rows` lets them wrap in the full page's
- * left column.
+ * The one-tap action: release a device that a customer returned. Callers
+ * show the row only when `hasDeviceActions` says the device is awaiting
+ * inspection. `rows` lets the chips wrap in the full page's left column.
  */
 export function DeviceActionChips({
   device,
@@ -325,18 +327,6 @@ export function DeviceActionChips({
 }) {
   function chip(action: DeviceAction): ReactNode {
     switch (action) {
-      case "correct":
-        return device.identifiers.length > 0 ? (
-          <Button
-            type="button"
-            variant="view-chip"
-            size="view-chip"
-            aria-label="Correct IMEI or serial number"
-            onClick={() => onOpenDialog("correct")}
-          >
-            <ActionChipLabel icon={Edit02Icon} label="Correct" />
-          </Button>
-        ) : null
       case "release":
         return device.status === "return_hold" ? (
           <Button
@@ -371,28 +361,38 @@ export function DeviceActionChips({
 /**
  * Header controls beside the close button or Back: the Drawer or Full page
  * switch and a More menu to open the device's page (from the drawer), copy
- * its link, pin it to the sidebar or write it off.
+ * its link, pin it to the sidebar, and for the owner and accountant correct
+ * an IMEI or serial number or write it off.
  */
 export function DeviceHeaderActions({
   device,
+  name,
   canBooks,
   layout,
   showLayout,
   onLayoutChange,
+  onCorrect,
   onWriteOff,
 }: {
   device: DeviceView
+  /** The item name; the IMEI or serial stands in until the catalog loads. */
+  name: string | undefined
   canBooks: boolean
   layout: SheetLayout
   showLayout: boolean
   onLayoutChange: (layout: SheetLayout) => void
+  onCorrect: () => void
   onWriteOff: () => void
 }) {
   // Opening a device remembers it in the sidebar's Recent list; More can
-  // also pin it.
+  // also pin it. The entry and the copied link open the device the way the
+  // viewer chose (drawer or full page), named by its item.
   const navEntry = {
-    href: `/devices/${device.id}`,
-    label: deviceIdentityLabel(device),
+    href: deviceHref(device.id),
+    // Two phones of one item tell apart by their numbers.
+    label: name
+      ? `${name} · ${deviceIdentityLabel(device)}`
+      : deviceIdentityLabel(device),
     kind: "device" as const,
   }
   useRecordRecent(navEntry)
@@ -433,6 +433,11 @@ export function DeviceHeaderActions({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
+              {device.identifiers.length > 0 ? (
+                <DropdownMenuItem onClick={onCorrect}>
+                  Correct IMEI or serial number
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem variant="destructive" onClick={onWriteOff}>
                 Write off
               </DropdownMenuItem>
@@ -539,8 +544,9 @@ export function DeviceSections({
 }
 
 /**
- * The device's details: IMEI and serial numbers to copy, the item,
- * condition, location and status, and for the owner and accountant its cost.
+ * The device's details in one list: its item code, then its IMEI and serial
+ * numbers to copy, its condition, location and status, and for the owner and
+ * accountant its cost.
  */
 export function DeviceDetails({
   device,
@@ -557,7 +563,14 @@ export function DeviceDetails({
   )
   return (
     <RecordSections>
-      <RecordSection title="IMEI and serial numbers" oneLine>
+      <RecordSection title="Device details" oneLine>
+        <RecordRow icon={Tag01Icon} label="Item code">
+          {sku ? (
+            <bdi className="break-all">{sku}</bdi>
+          ) : (
+            <NotAdded>Unavailable</NotAdded>
+          )}
+        </RecordRow>
         {device.identifiers.length === 0 ? (
           <RecordRow icon={BarCode02Icon} label="IMEI or serial">
             <NotAdded>Not recorded</NotAdded>
@@ -589,15 +602,6 @@ export function DeviceDetails({
             )
           })
         )}
-      </RecordSection>
-      <RecordSection title="Product details" oneLine>
-        <RecordRow icon={Tag01Icon} label="Item code">
-          {sku ? (
-            <bdi className="break-all">{sku}</bdi>
-          ) : (
-            <NotAdded>Unavailable</NotAdded>
-          )}
-        </RecordRow>
         <RecordRow icon={PackageOpenIcon} label="Condition">
           {staffLabel(device.condition_at_acquisition)}
         </RecordRow>

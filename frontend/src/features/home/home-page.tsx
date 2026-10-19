@@ -22,7 +22,6 @@ import {
   Money01Icon,
   MoreHorizontalIcon,
   Package01Icon,
-  Search01Icon,
   ShoppingBag01Icon,
   ShoppingCart01Icon,
   SmartPhone01Icon,
@@ -716,12 +715,6 @@ export function HomePage() {
               title={t("home.stock.devices")}
               description={t("home.stock.devicesNote")}
               icon={SmartPhone01Icon}
-              to="/devices"
-            />
-            <TaskLink
-              title={t("home.stock.findImei")}
-              description={t("home.stock.findImeiNote")}
-              icon={Search01Icon}
               to="/devices"
             />
           </div>

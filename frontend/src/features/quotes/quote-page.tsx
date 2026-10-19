@@ -88,8 +88,10 @@ export function QuotePage({
       <RecordPage
         label={kindLabel(work.kind)}
         onBack={() => {
+          // The lock is also checked here: it closes before the next render.
           if (!actions.transition.isLocked()) goBack()
         }}
+        backDisabled={actions.transition.pending}
         headerActions={
           <QuoteHeaderActions
             workId={work.id}

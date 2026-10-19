@@ -32,7 +32,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 import { formatQatarPostedOn } from "@/lib/posted-on"
 import {
   useRegisterTabs,
@@ -447,8 +447,6 @@ export function PurchaseBillRegister({
               rows={rows}
               columns={columns}
               caption={view === "returns" ? "Returns" : "Purchases"}
-              emptyTitle="No purchases"
-              emptyDescription=""
               onRowClick={openRow}
               selectedRowId={search.bill}
               sort={{ key: "date", direction }}

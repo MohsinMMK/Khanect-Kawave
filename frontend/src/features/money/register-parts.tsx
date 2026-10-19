@@ -1,5 +1,4 @@
 import type { ReactNode } from "react"
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import { DatePickerField } from "@/components/date-picker-field"
 import { LoadMoreRecords } from "@/components/load-more-records"
@@ -11,23 +10,14 @@ import {
   type RecordsTableSort,
 } from "@/components/records-table"
 import { StatusDot } from "@/components/register-cells"
-import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import type { RegisterRecordStatus } from "@/lib/api-registers"
 import { registerFooter } from "@/components/records-table-notices"
 import { recordStatusLabel, type useRegisterPages } from "./register-state"
 
 /**
- * The register List, its empty state, the date range Filters fields and
- * the record status dot, shared by the Payments, Expenses and Trade-ins
- * registers (state and words live in `register-state.ts`).
+ * The register List, the date range Filters fields and the record status
+ * dot, shared by the Payments, Expenses and Trade-ins registers (state and
+ * words live in `register-state.ts`).
  */
 
 /**
@@ -75,8 +65,6 @@ export function RegisterList<R extends { id: string }>({
           rows={rows}
           columns={columns}
           caption={caption}
-          emptyTitle={`No ${noun[1]}`}
-          emptyDescription=""
           onRowClick={onOpen}
           selectedRowId={selectedId}
           sort={sort}
@@ -99,45 +87,6 @@ export function RegisterList<R extends { id: string }>({
         </p>
       ) : null}
     </QueryGate>
-  )
-}
-
-/** A register's empty state; filtered registers offer Clear filters. */
-export function RegisterEmpty({
-  icon,
-  title,
-  description,
-  filtered,
-  onClearFilters,
-}: {
-  icon: IconSvgElement
-  title: string
-  /** One short sentence at most; a first-use empty state has none. */
-  description?: string
-  filtered: boolean
-  onClearFilters: () => void
-}) {
-  return (
-    <Empty className="min-h-64" kind={filtered ? "no-results" : "nothing-yet"}>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <HugeiconsIcon icon={icon} aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={2}>
-          {title}
-        </EmptyTitle>
-        {description ? (
-          <EmptyDescription>{description}</EmptyDescription>
-        ) : null}
-      </EmptyHeader>
-      {filtered ? (
-        <EmptyContent>
-          <Button type="button" variant="outline" onClick={onClearFilters}>
-            Clear filters
-          </Button>
-        </EmptyContent>
-      ) : null}
-    </Empty>
   )
 }
 

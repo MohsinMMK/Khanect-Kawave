@@ -11,8 +11,6 @@ import {
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { staffLabel } from "@/lib/staff-labels"
 import type { StockMovement } from "@/lib/types"
-import { matchesSearch } from "./inventory-register"
-import { movementLabel, movementLocation } from "./stock-movement-display"
 
 /**
  * Stock history's views: every entry, or one kind of entry (the API's
@@ -79,6 +77,15 @@ export const MOVEMENT_VIEWS: readonly RegisterViewDefinition<MovementView>[] = [
     icon: Package01Icon,
   },
 ]
+/**
+ * Stock history's URL search params: the open view and the search text
+ * (`q`, matched by the API). Defaults stay out of the URL.
+ */
+export type StockMovementsSearch = {
+  view?: Exclude<MovementView, "all">
+  q?: string
+}
+
 export const DEFAULT_MOVEMENT_TABS: readonly MovementView[] = [
   "all",
   "sale",
@@ -138,27 +145,4 @@ export function movementSource(row: StockMovement) {
     row.document_number ??
     (row.document_type ? staffLabel(row.document_type) : "No document")
   )
-}
-
-/**
- * Search over the loaded page: the stock history API has no text search,
- * so the box narrows the rows already fetched (item, item code, type,
- * location, source, reason, person and device).
- */
-export function movementMatches(
-  row: StockMovement,
-  query: string,
-  deviceLabel: (deviceId: string) => string
-) {
-  return matchesSearch(query, [
-    row.product_name,
-    row.variant_name,
-    row.sku,
-    movementLabel(row),
-    movementLocation(row),
-    movementSource(row),
-    row.reason,
-    row.actor_username,
-    row.device_id ? deviceLabel(row.device_id) : null,
-  ])
 }

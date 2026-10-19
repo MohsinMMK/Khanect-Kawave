@@ -29,3 +29,16 @@ export function catalogIdentity(
     context: variant.sku,
   }
 }
+
+/**
+ * A device's address: the register with its sheet open, which becomes the
+ * full page when the viewer chose Full page.
+ */
+export function deviceHref(deviceId: string): string {
+  return `/devices?device=${encodeURIComponent(deviceId)}`
+}
+
+/** Whether a device has a one-tap action to show (books roles only). */
+export function hasDeviceActions(device: DeviceView): boolean {
+  return device.status === "return_hold"
+}

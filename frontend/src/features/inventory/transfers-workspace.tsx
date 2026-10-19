@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 import {
   Empty,
   EmptyContent,
@@ -547,7 +547,7 @@ export function TransfersWorkspace({
         <Alert variant="warning">
           <AlertTitle>We couldn't confirm the transfer was saved</AlertTitle>
           <AlertDescription>
-            Try again before leaving — it won't be saved twice.
+            Try again before going back — it won't be saved twice.
             {retainedAction ? (
               <Button
                 type="button"
@@ -788,8 +788,6 @@ export function TransfersWorkspace({
                 rows={rows}
                 columns={columns}
                 caption="Transfers"
-                emptyTitle="No transfers"
-                emptyDescription=""
                 onRowClick={(row) => openTransfer(row.id)}
                 selectedRowId={selectedId ?? undefined}
                 sort={sort}

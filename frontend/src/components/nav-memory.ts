@@ -85,12 +85,17 @@ function sanitizeEntry(value: unknown): NavMemoryEntry | null {
 }
 
 const OLD_PARTY_HREF = /^\/parties\/([^/?#]+)(?:\?from=(customer|supplier))?$/
+const OLD_DEVICE_HREF = /^\/devices\/([^/?#]+)$/
 
 /**
  * Entries saved before customers and suppliers opened in their register's
- * sheet point at the old profile page; they now open that sheet.
+ * sheet point at the old profile page; they now open that sheet. Devices
+ * saved with their full page now open the way the viewer chose (the
+ * register's sheet, or the full page when that is the choice).
  */
 function currentHref(href: string, kind: string): string {
+  const device = kind === "device" ? OLD_DEVICE_HREF.exec(href) : null
+  if (device) return `/devices?device=${device[1]}`
   const match = OLD_PARTY_HREF.exec(href)
   if (!match || (kind !== "customer" && kind !== "supplier")) return href
   const [, id, from] = match

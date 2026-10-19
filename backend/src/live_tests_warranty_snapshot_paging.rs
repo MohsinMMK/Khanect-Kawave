@@ -1,7 +1,7 @@
 use axum::http::{Method, StatusCode};
 
 use crate::bootstrap_owner;
-use crate::domain::warranty::list_warranty_snapshot_page;
+use crate::domain::warranty::{get_warranty_snapshot, list_warranty_snapshot_page};
 use crate::test_support::{
     LIVE_DB, OwnedTestPostgres, call, cookies_from, get_authed, json_body, json_request, send,
 };
@@ -429,6 +429,123 @@ async fn snapshot_pages_search_before_load_and_keep_cost_free_context() {
     assert!(cashier_item["snapshot"]["coverage_text"].is_string());
 
     // Legacy endpoint keeps its existing contract.
-    let legacy = json_body(get_authed(router, "/api/device-warranties", &cookies).await).await;
+    let legacy =
+        json_body(get_authed(router.clone(), "/api/device-warranties", &cookies).await).await;
     assert_eq!(legacy.as_array().unwrap().len(), 200);
+    assert!(
+        legacy
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["id"] != "snap-warranty-0001")
+    );
+
+    // One warranty by id: the oldest snapshot, outside the 200 newest, opens
+    // by link in the paged row shape without costs.
+    let one_response = get_authed(
+        router.clone(),
+        "/api/device-warranties/snap-warranty-0001",
+        &cookies,
+    )
+    .await;
+    assert_eq!(one_response.status(), StatusCode::OK);
+    let one = json_body(one_response).await;
+    assert_eq!(one["snapshot"]["id"], "snap-warranty-0001");
+    assert_eq!(one["snapshot"]["device_id"], "snap-device-0001");
+    assert_eq!(
+        one["snapshot"]["coverage_text"],
+        "Oldest saved coverage alpha"
+    );
+    assert_eq!(one["snapshot"]["status"], "expired");
+    assert_eq!(one["snapshot"]["not_legal_guidance"], true);
+    assert_eq!(one["device"]["id"], "snap-device-0001");
+    let one_identifiers = one["device"]["identifiers"].as_array().unwrap();
+    assert_eq!(one_identifiers.len(), 2);
+    assert_eq!(one_identifiers[0]["identifier_type"], "imei");
+    assert_eq!(one_identifiers[0]["value"], "000000000000001");
+    assert_eq!(one_identifiers[1]["manufacturer_scope"], "ScopeOldest");
+    assert!(one["device"].get("current_cost").is_none());
+    assert!(one["device"].get("acquisition_cost").is_none());
+    // The linked policy id is the saved snapshot's, never re-read text.
+    let linked = json_body(
+        get_authed(
+            router.clone(),
+            "/api/device-warranties/snap-warranty-0003",
+            &cookies,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(linked["snapshot"]["policy_id"], "snap-policy");
+    assert_eq!(linked["snapshot"]["coverage_text"], "Saved coverage");
+    // The static paging route still wins over the id route.
+    assert_eq!(
+        get_authed(
+            router.clone(),
+            "/api/device-warranties/page?limit=1",
+            &cookies
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+
+    let cashier_one = get_authed(
+        router.clone(),
+        "/api/device-warranties/snap-warranty-0001",
+        &cashier_cookies,
+    )
+    .await;
+    assert_eq!(cashier_one.status(), StatusCode::OK);
+    let cashier_one = json_body(cashier_one).await;
+    assert_eq!(cashier_one["snapshot"]["id"], "snap-warranty-0001");
+    assert!(cashier_one["device"].get("current_cost").is_none());
+
+    let anonymous_one = call(router.clone(), "/api/device-warranties/snap-warranty-0001").await;
+    assert_eq!(anonymous_one.status(), StatusCode::UNAUTHORIZED);
+
+    let long_id = format!("/api/device-warranties/{}", "w".repeat(129));
+    for missing in [
+        "/api/device-warranties/snap-warranty-9999",
+        "/api/device-warranties/snap-device-0001",
+        long_id.as_str(),
+    ] {
+        let response = get_authed(router.clone(), missing, &cookies).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{missing}");
+        let envelope = json_body(response).await;
+        assert_eq!(envelope["error"]["code"], "not_found");
+        assert_eq!(
+            envelope["error"]["message"],
+            "This device warranty could not be found."
+        );
+    }
+
+    // Business isolation: a separately provisioned business cannot read this
+    // business's warranty by id; it is not found, exactly like a missing id.
+    let control = crate::tenancy::connect_control_pool(&postgres.url).unwrap();
+    let base: sqlx::postgres::PgConnectOptions = postgres.url.parse().unwrap();
+    let registry = crate::tenancy::TenantRegistry::new();
+    let business_id = uuid::Uuid::new_v4().to_string();
+    crate::tenancy::provision_business_with_id(
+        &control,
+        &base,
+        &business_id,
+        "Other warranty shop",
+        &registry,
+    )
+    .await
+    .unwrap();
+    let lease = registry
+        .acquire(&control, &base, &business_id)
+        .await
+        .unwrap();
+    let foreign = get_warranty_snapshot(lease.pool(), "snap-warranty-0001")
+        .await
+        .expect_err("another business's warranty is not found");
+    let foreign = axum::response::IntoResponse::into_response(foreign);
+    assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
+    let own = get_warranty_snapshot(&pool, "snap-warranty-0001")
+        .await
+        .expect("own business still reads its warranty");
+    assert_eq!(own.snapshot.id, "snap-warranty-0001");
 }

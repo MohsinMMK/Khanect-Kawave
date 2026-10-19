@@ -114,11 +114,22 @@ export function RecordsTable<T extends { id: string }>({
   rows: T[]
   columns: RecordsTableColumn<T>[]
   caption?: string
-  emptyTitle: string
-  emptyDescription: string
+  /**
+   * The empty state's title. Leave it out when the caller shows its own
+   * empty state (such as `RegisterEmpty`) in place of the table; with no
+   * rows and no title the table renders nothing.
+   */
+  emptyTitle?: string
+  /** One short sentence under the empty title; left out, none shows. */
+  emptyDescription?: string
+  /** The empty state's action; shown only with `emptyTitle`. */
   emptyAction?: ReactNode
   emptyKind?: "nothing-yet" | "no-results" | "read-only"
-  rowLink?: (row: T) => RecordsTableRowLink
+  /**
+   * Adds a leading link column. A row with nowhere to go returns `null`
+   * and its cell stays blank.
+   */
+  rowLink?: (row: T) => RecordsTableRowLink | null
   /** Header and link text for the row-link column (default "Open"). */
   rowLinkColumn?: { header: string; label: (row: T) => string }
   rowActions?: (row: T) => ReactNode
@@ -152,14 +163,16 @@ export function RecordsTable<T extends { id: string }>({
 }) {
   const t = useT()
   if (rows.length === 0)
-    return (
+    return emptyTitle === undefined ? null : (
       <Empty className="min-h-64" kind={emptyKind}>
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
           </EmptyMedia>
           <EmptyTitle>{emptyTitle}</EmptyTitle>
-          <EmptyDescription>{emptyDescription}</EmptyDescription>
+          {emptyDescription ? (
+            <EmptyDescription>{emptyDescription}</EmptyDescription>
+          ) : null}
         </EmptyHeader>
         {emptyAction ? <EmptyContent>{emptyAction}</EmptyContent> : null}
       </Empty>
@@ -252,15 +265,17 @@ export function RecordsTable<T extends { id: string }>({
                   : undefined
               }
             >
-              {link ? (
+              {rowLink ? (
                 <TableCell variant="records" wrap>
-                  <Link
-                    to={link.to}
-                    params={link.params}
-                    className="whitespace-nowrap underline underline-offset-4"
-                  >
-                    {rowLinkColumn?.label(row) ?? t("table.open")}
-                  </Link>
+                  {link ? (
+                    <Link
+                      to={link.to}
+                      params={link.params}
+                      className="whitespace-nowrap underline underline-offset-4"
+                    >
+                      {rowLinkColumn?.label(row) ?? t("table.open")}
+                    </Link>
+                  ) : null}
                 </TableCell>
               ) : null}
               {columns.map((column, index) => (

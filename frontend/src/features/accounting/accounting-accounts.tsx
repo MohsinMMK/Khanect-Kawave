@@ -12,6 +12,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
+import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
 import { IconTile } from "@/components/icon-tile"
@@ -38,11 +39,17 @@ import { Button } from "@/components/ui/button"
 import { FieldDescription } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 import { createAccount, fetchAccounts } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { Account } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
+
+import {
+  ACCOUNT_REPORT_GROUPS,
+  DEFAULT_ACCOUNT_REPORT_GROUP,
+  reportGroupLabel,
+} from "./account-report-groups"
 
 const NATURES = ["asset", "liability", "equity", "revenue", "expense"] as const
 
@@ -107,8 +114,6 @@ export function AccountsRegister({
           onRowClick={(row) => onOpen(row.id)}
           selectedRowId={selectedId}
           footer={`Total: ${rows.length.toLocaleString("en")} ${rows.length === 1 ? "account" : "accounts"}`}
-          emptyTitle="No accounts"
-          emptyDescription=""
           columns={[
             {
               id: "name",
@@ -165,7 +170,9 @@ export function NewAccountSheet({
   const [code, setCode] = useState("")
   const [name, setName] = useState("")
   const [nature, setNature] = useState("expense")
-  const [reportGroup, setReportGroup] = useState("operating_expense")
+  const [reportGroup, setReportGroup] = useState<string>(
+    DEFAULT_ACCOUNT_REPORT_GROUP
+  )
   const [purpose, setPurpose] = useState("")
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -178,7 +185,7 @@ export function NewAccountSheet({
     setCode("")
     setName("")
     setNature("expense")
-    setReportGroup("operating_expense")
+    setReportGroup(DEFAULT_ACCOUNT_REPORT_GROUP)
     setPurpose("")
     setError(null)
   }
@@ -193,7 +200,7 @@ export function NewAccountSheet({
           code: code.trim(),
           name: name.trim(),
           nature,
-          report_group: reportGroup.trim(),
+          report_group: reportGroup,
           account_purpose: purpose.trim(),
         })
       )
@@ -297,13 +304,18 @@ export function NewAccountSheet({
             label="Report group"
             htmlFor="acc-group"
           >
-            <Input
+            <AppSelect
               id="acc-group"
               value={reportGroup}
-              dir="ltr"
-              autoComplete="off"
+              onChange={(next) => {
+                if (next) setReportGroup(next)
+              }}
+              placeholder="Choose report group"
+              options={ACCOUNT_REPORT_GROUPS.map(({ value, label }) => ({
+                value,
+                label,
+              }))}
               disabled={pending}
-              onChange={(event) => setReportGroup(event.target.value)}
             />
           </RecordFieldRow>
           <RecordFieldRow
@@ -475,7 +487,7 @@ function AccountDetails({ account }: { account: Account }) {
         {natureLabel(account.nature)}
       </RecordRow>
       <RecordRow icon={Folder01Icon} label="Report group">
-        {account.report_group || <NotAdded />}
+        {reportGroupLabel(account.report_group) || <NotAdded />}
       </RecordRow>
       <RecordRow icon={Note01Icon} label="Purpose">
         {account.account_purpose || <NotAdded />}

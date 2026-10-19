@@ -1605,7 +1605,6 @@ export function MoneyWorkspace({
               id: row.document_id,
             }))}
             emptyTitle="Nothing due"
-            emptyDescription=""
             rowLink={(row) => ({
               to: "/documents/$documentId" as const,
               params: { documentId: row.document_id },
@@ -1793,7 +1792,6 @@ export function MoneyWorkspace({
               rows={categories.data ?? []}
               caption="Expense categories"
               emptyTitle="No expense categories"
-              emptyDescription=""
               columns={[
                 {
                   id: "name",
@@ -2389,8 +2387,6 @@ function TillReconciliation({
               ...row,
               id: `${row.document_id}-${row.method}-${row.direction}-${index}`,
             }))}
-            emptyTitle="Nothing recorded yet"
-            emptyDescription=""
             columns={[
               {
                 id: "document",
@@ -2436,8 +2432,6 @@ function TillReconciliation({
               ...row,
               id: `${row.document_id}-${row.direction}-${index}`,
             }))}
-            emptyTitle="No card payments yet"
-            emptyDescription=""
             columns={[
               {
                 id: "document",

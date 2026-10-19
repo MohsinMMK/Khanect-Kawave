@@ -161,6 +161,7 @@ const PAGE_PATHS = [
   "/documents/$documentId",
   "/customers",
   "/suppliers",
+  "/devices",
   "/devices/$deviceId",
   "/catalog",
   "/purchases",
@@ -587,6 +588,19 @@ describe("search groups", () => {
           ],
         }),
       ])
+      // The result names the device by its item, its IMEI after.
+      apiMock.fetchProducts.mockResolvedValueOnce([
+        { id: "product-1", name: "iPhone 16", brand: "Apple" },
+      ])
+      apiMock.fetchVariants.mockResolvedValueOnce([
+        {
+          id: "variant-1",
+          product_id: "product-1",
+          name: "256 GB · Black",
+          sku: "IP16-256-BLC",
+          barcode: null,
+        },
+      ])
       const { router } = await renderPalette()
       await openPalette()
       fireEvent.change(paletteInput(), { target: { value: "355123456789012" } })
@@ -598,11 +612,16 @@ describe("search groups", () => {
       )
       expect(apiMock.fetchDevices).toHaveBeenCalledTimes(1)
       await user.click(
-        await screen.findByRole("option", { name: /355123456789012/ })
+        await screen.findByRole("option", {
+          name: "Apple iPhone 16 256 GB · Black · 355123456789012",
+        })
       )
+      // The device opens the way the viewer chose: the register's sheet,
+      // which becomes the full page when that is the choice.
       await waitFor(() =>
-        expect(router.state.location.pathname).toBe("/devices/device-9")
+        expect(router.state.location.pathname).toBe("/devices")
       )
+      expect(router.state.location.search).toEqual({ device: "device-9" })
       await waitFor(() =>
         expect(screen.queryByPlaceholderText(/Search actions/)).toBeNull()
       )

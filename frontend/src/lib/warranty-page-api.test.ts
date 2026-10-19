@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { fetchWarrantySnapshotPage } from "./api"
+import { fetchDeviceWarranty, fetchWarrantySnapshotPage } from "./api"
+import { ApiRequestError } from "./http"
 import { keys } from "./query-keys"
 import { businessQueryKey } from "./session-runtime"
 
@@ -70,6 +71,51 @@ describe("fetchWarrantySnapshotPage", () => {
     expect(bare.searchParams.has("cursor")).toBe(false)
     expect(bare.searchParams.has("search")).toBe(false)
     expect(bare.searchParams.has("limit")).toBe(false)
+  })
+})
+
+describe("fetchDeviceWarranty", () => {
+  it("requests one warranty by its encoded id and returns the row shape", async () => {
+    const record = {
+      snapshot: { id: "w/1 a", device_id: "dev-1" },
+      device: { id: "dev-1", identifiers: [] },
+    }
+    const fetchMock = vi.fn(async () => json(record))
+    vi.stubGlobal("fetch", fetchMock)
+
+    await expect(fetchDeviceWarranty("w/1 a")).resolves.toEqual(record)
+    expect(lastFetchUrl(fetchMock)).toBe("/api/device-warranties/w%2F1%20a")
+  })
+
+  it("rejects a warranty the shop does not have as a 404", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        json(
+          {
+            error: {
+              code: "not_found",
+              message: "This device warranty could not be found.",
+            },
+          },
+          404
+        )
+      )
+    )
+
+    const failure = await fetchDeviceWarranty("w-missing").catch(
+      (error: unknown) => error
+    )
+    expect(failure).toBeInstanceOf(ApiRequestError)
+    expect((failure as ApiRequestError).status).toBe(404)
+    expect((failure as ApiRequestError).code).toBe("not_found")
+  })
+
+  it("keys one warranty under the device-warranties prefix", () => {
+    expect(keys.deviceWarranty("w-1")).toEqual(
+      businessQueryKey(["device-warranties", "one", "w-1"] as const)
+    )
+    expect(keys.deviceWarranty("w-1")).not.toEqual(keys.deviceWarranty("w-2"))
   })
 })
 

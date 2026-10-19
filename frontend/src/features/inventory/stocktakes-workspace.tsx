@@ -51,7 +51,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Tabs } from "@/components/ui/tabs"
 import { SectionTitle } from "@/components/workspace-heading"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import {
   approveStocktake,
@@ -903,7 +903,7 @@ export function StocktakesWorkspace({
         onValueChange={(value) => openView(value as StocktakeView)}
         className="min-w-0"
       >
-        <div className="flex min-w-0 flex-col gap-6">
+        <>
           <WorkspaceToolbar
             title="Stock counts"
             titleIcon={Task01Icon}
@@ -1111,17 +1111,16 @@ export function StocktakesWorkspace({
             </RecordSections>
           </FormSheet>
 
-          {formError && !createOpen && !editing ? (
-            <Alert variant="destructive">
-              <AlertTitle>Stock count action failed</AlertTitle>
-              <AlertDescription>{formError}</AlertDescription>
-            </Alert>
-          ) : null}
-
           <section
             aria-label="Stock counts"
             className="flex min-w-0 flex-col gap-4 pt-4"
           >
+            {formError && !createOpen && !editing ? (
+              <Alert variant="destructive">
+                <AlertTitle>Stock count action failed</AlertTitle>
+                <AlertDescription>{formError}</AlertDescription>
+              </Alert>
+            ) : null}
             <QueryGate
               isPending={sessions.isPending}
               error={sessions.error}
@@ -1530,7 +1529,7 @@ export function StocktakesWorkspace({
               ) : null}
             </QueryGate>
           </FormSheet>
-        </div>
+        </>
       </Tabs>
     </>
   )

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react"
+import { useMemo, useState } from "react"
 import {
   Agreement01Icon,
   Package01Icon,
@@ -34,9 +34,9 @@ import {
   type SortDirection,
 } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
+import { SettlingNote, SettlingRows } from "@/components/settling-rows"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Spinner } from "@/components/ui/spinner"
 import { Tabs } from "@/components/ui/tabs"
 import {
   WorkspaceToolbar,
@@ -63,7 +63,6 @@ import type {
   WarrantySnapshotPageRecord,
 } from "@/lib/types"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
-import { cn } from "@/lib/utils"
 
 import { WarrantyClaimSheet } from "./warranty-claim-sheet"
 import { WarrantyPolicySheet } from "./warranty-policy-sheet"
@@ -127,38 +126,6 @@ import { WarrantySnapshotSheet } from "./warranty-snapshot-sheet"
 
 type ClaimRow = ClaimRecord & { id: string }
 type DeviceRow = WarrantySnapshotPageRecord & { id: string }
-
-/** Says a search is on its way while the last rows stay on screen. */
-function SettlingNote({ children }: { children: ReactNode }) {
-  return (
-    <p
-      className="flex items-center gap-2 text-sm text-muted-foreground"
-      role="status"
-    >
-      <Spinner aria-hidden="true" role="presentation" />
-      {children}
-    </p>
-  )
-}
-
-/** The last rows, busy and inert while a new search settles. */
-function SettlingRows({
-  settling,
-  children,
-}: {
-  settling: boolean
-  children: ReactNode
-}) {
-  return (
-    <div
-      aria-busy={settling || undefined}
-      inert={settling}
-      className={cn("min-w-0", settling && "opacity-60")}
-    >
-      {children}
-    </div>
-  )
-}
 
 /** The register's name cell: an icon tile and the record's name. */
 function NameCell({
@@ -950,8 +917,6 @@ export function WarrantyWorkspace({
                     rows={visibleClaims}
                     columns={claimTableColumns}
                     caption="Claim notes"
-                    emptyTitle="No claim notes"
-                    emptyDescription=""
                     onRowClick={openClaim}
                     selectedRowId={sheetClaimId}
                     sort={{ key: "recorded", direction: claimDirection }}
@@ -1030,8 +995,6 @@ export function WarrantyWorkspace({
                     rows={sortedDevices}
                     columns={deviceTableColumns}
                     caption="Device warranties"
-                    emptyTitle="No device warranties"
-                    emptyDescription=""
                     onRowClick={openSnapshot}
                     selectedRowId={warrantyId}
                     sort={deviceSort}
@@ -1108,8 +1071,6 @@ export function WarrantyWorkspace({
                   rows={visiblePolicies}
                   columns={policyTableColumns}
                   caption="Warranty terms"
-                  emptyTitle="No warranty terms"
-                  emptyDescription=""
                   sort={policySort}
                   columnMenu={policyColumnMenu}
                   columnFit

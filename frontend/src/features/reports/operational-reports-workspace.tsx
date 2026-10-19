@@ -46,7 +46,7 @@ import {
 } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
 import type { OperationalReport, OperationalReportKind } from "@/lib/types"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 
 import { reportTableColumns } from "./report-columns"
 import {
@@ -334,15 +334,23 @@ export function OperationalReportsWorkspace({
     kind === "purchases" ||
     kind === "returns" ||
     kind === "dues"
-      ? (row: OperationalReport["rows"][number]) => ({
-          to: "/documents/$documentId" as const,
-          params: { documentId: row.document_id ?? row.id },
-        })
+      ? (row: OperationalReport["rows"][number]) =>
+          // A sale line's own id is not a document's, so a row without
+          // its document has no link.
+          row.document_id
+            ? {
+                to: "/documents/$documentId" as const,
+                params: { documentId: row.document_id },
+              }
+            : null
       : kind === "stock_age"
-        ? (row: OperationalReport["rows"][number]) => ({
-            to: "/devices/$deviceId" as const,
-            params: { deviceId: row.device_id ?? row.id },
-          })
+        ? (row: OperationalReport["rows"][number]) =>
+            row.device_id
+              ? {
+                  to: "/devices/$deviceId" as const,
+                  params: { deviceId: row.device_id },
+                }
+              : null
         : undefined
 
   return (
@@ -496,8 +504,6 @@ export function OperationalReportsWorkspace({
                   columns={columns}
                   columnMenu={columnMenu}
                   caption={view.label}
-                  emptyTitle={`No ${view.unit}`}
-                  emptyDescription=""
                   rowLink={rowLink}
                   rowLinkColumn={
                     kind === "stock_age"

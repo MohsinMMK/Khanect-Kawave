@@ -648,6 +648,7 @@ Purchase orders (owner/accountant):
 | Method | Route | Request → response |
 | --- | --- | --- |
 | GET/POST | `/api/purchase-orders` | List; create `{idempotency_key, supplier_id, supplier_reference?, memo?, lines}` → 201 |
+| GET | `/api/purchase-orders/page?status=&supplier_id=&search=&sort=&offset=&limit=` | Register page `{rows, has_more, total}`; `status` `draft\|confirmed\|partial\|received\|cancelled`; search words (≤120 characters) all match the order number, supplier or supplier reference; `sort` `<updated\|number\|supplier\|total>_<asc\|desc>`, default and empty `updated_desc`; limit 1–100 (default 50) |
 | GET/PUT | `/api/purchase-orders/{id}` | Detail; update `{expected_version, ...}` |
 | POST | `/api/purchase-orders/{id}/confirm` | `{expected_version}` |
 | POST | `/api/purchase-orders/{id}/cancel` | `{expected_version}` |
@@ -804,6 +805,7 @@ The bearer routes are under [Public routes](#public-unauthenticated-routes).
 | POST | `/api/devices/{id}/write-off` | Owner/accountant; `{idempotency_key, period_id, memo}` from `available`/`return_hold`; Dr opex Cr inventory |
 | GET | `/api/device-warranties` | Staff; legacy snapshot list capped at 200 |
 | GET | `/api/device-warranties/page?search=&status=&cursor=&limit=` | Staff; `{items: [{snapshot, device: {id, identifiers}}], next_cursor}`; `status` `none\|active\|expired\|voided`; literal case-insensitive search ≤200 bytes; no costs |
+| GET | `/api/device-warranties/{id}` | Staff; one saved warranty in the page row shape `{snapshot, device: {id, identifiers}}`; `404 not_found` when it is not in the business |
 | GET/POST | `/api/warranty-policies` | Staff read; owner/accountant create |
 | GET/POST | `/api/warranty-claims` | Staff; create `{warranty_id, notes}` → status `open`; legacy list capped at 200 |
 | GET | `/api/warranty-claims/page?search=&status=&cursor=&limit=` | Staff; `{items, next_cursor}` newest first with snapshot and identifiers; default 50, max 100 |
@@ -854,7 +856,7 @@ Financial reports (owner/accountant), from posted journals only; date filters ar
 - `GET /api/reports/balance-sheet?as_of=&format=csv` (`current_result` is unclosed P&L so the sheet balances)
 - `GET /api/reports/stock-valuation?format=csv` (available, return-hold and in-transit devices at current cost, in-transit rows on the TRANSIT location; accessory quantity/value plus an exact active-pack equivalent when exactly one active pack exists)
 - `GET /api/reports/ar?format=csv`, `GET /api/reports/ap?format=csv`
-- `GET /api/inventory/stock-movements` (filtered, cursor-paged, CSV). `from_date`/`to_date` are Asia/Qatar business dates (inclusive). `occurred_at` stays a UTC instant in JSON (it is the paging cursor); the CSV prints it in Qatar time (`+03:00`). Transfer legs carry `event_kind: adjustment` with `location_provenance` `transfer_dispatch`, `transfer_receipt`, `transfer_return` or `transfer_loss`.
+- `GET /api/inventory/stock-movements` (filtered, cursor-paged, CSV). `search` (≤120 characters) keeps entries where every word appears in the item name, item code, source document number or the device's IMEI or serial number; the CSV takes the same search. `from_date`/`to_date` are Asia/Qatar business dates (inclusive). `occurred_at` stays a UTC instant in JSON (it is the paging cursor); the CSV prints it in Qatar time (`+03:00`). Transfer legs carry `event_kind: adjustment` with `location_provenance` `transfer_dispatch`, `transfer_receipt`, `transfer_return` or `transfer_loss`.
 
 Operational reports (staff, role-filtered): `GET /api/reports/operational/{kind}?from_date=&to_date=&location_id=&entry_kind=&cursor=&limit=&format=` with `kind` `sales`, `purchases`, `returns`, `dues`, `shifts`, `audit` or `stock_age`.
 

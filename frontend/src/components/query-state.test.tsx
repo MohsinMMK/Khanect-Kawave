@@ -17,4 +17,13 @@ describe("PermissionAlert", () => {
       "Your role can't write catalog. Ask the owner or an accountant."
     )
   })
+
+  it("names only the owner for an owner-only action", () => {
+    render(<PermissionAlert ownerOnly action="make stock corrections" />)
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent(
+      "Only the owner can make stock corrections. Ask the owner."
+    )
+    expect(alert).not.toHaveTextContent(/accountant|Your role/)
+  })
 })

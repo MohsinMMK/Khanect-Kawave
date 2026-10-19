@@ -1,5 +1,5 @@
 import { PackageReceive01Icon } from "@hugeicons/core-free-icons"
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useMemo, useRef, useState } from "react"
 
 import { AppSelect } from "@/components/app-select"
@@ -13,6 +13,7 @@ import { RecordsTable } from "@/components/records-table"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterPagination } from "@/components/register-pagination"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
+import { SettlingNote, SettlingRows } from "@/components/settling-rows"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
@@ -23,7 +24,7 @@ import {
   type WorkspaceToolbarChip,
 } from "@/components/workspace-toolbar"
 import { downloadCsv } from "@/lib/csv-download"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 import {
   fetchDevices,
   fetchInventoryLocations,
@@ -42,7 +43,9 @@ import type {
 } from "@/lib/types"
 import { useRegisterTabs } from "@/lib/register-preferences"
 import { useRegisterColumns } from "@/lib/register-state"
+import { useUrlSearchText } from "@/lib/use-url-search-text"
 
+import { useInventorySearch } from "./inventory-register"
 import { movementColumns } from "./stock-movement-columns"
 import {
   STOCK_MOVEMENT_LAYOUT_STORAGE_KEY,
@@ -55,10 +58,10 @@ import {
   MOVEMENT_TABS_STORAGE_KEY,
   MOVEMENT_VIEWS,
   OPTIONAL_MOVEMENT_COLUMNS,
-  movementMatches,
   type MovementColumn,
   type MovementView,
   type OptionalMovementColumn,
+  type StockMovementsSearch,
 } from "./stock-movement-model"
 
 const emptyFilters: StockMovementFilters = {}
@@ -192,19 +195,24 @@ function FilterFields({
 
 /**
  * `/stock-movements`: every stock entry, newest first. The open view (one
- * kind of entry) lives in the URL when the route passes `view`; filters stay
- * on the page.
+ * kind of entry) and the search (`q`, matched by the API across the whole
+ * history) live in the URL when the route passes them; filters stay on the
+ * page.
  */
 export function StockMovementsWorkspace({
-  view: routeView,
-  onViewChange,
+  search: routeSearch,
+  onSearchChange: onRouteSearchChange,
 }: {
-  view?: MovementView
-  onViewChange?: (view: MovementView) => void
+  /** The route's search params; without them the page keeps its own. */
+  search?: StockMovementsSearch
+  onSearchChange?: (patch: Partial<StockMovementsSearch>) => void
 } = {}) {
   const { user } = useAuth()
-  const [localView, setLocalView] = useState<MovementView>("all")
-  const view = routeView ?? localView
+  const [search, onSearchChange] = useInventorySearch(
+    routeSearch,
+    onRouteSearchChange
+  )
+  const view: MovementView = search.view ?? "all"
   const tabs = useRegisterTabs(
     MOVEMENT_TABS_STORAGE_KEY,
     MOVEMENT_VIEWS,
@@ -241,8 +249,18 @@ export function StockMovementsWorkspace({
     draft.from_date && draft.to_date && draft.from_date > draft.to_date
   )
 
-  // The API has no text search, so the box narrows the loaded page.
-  const [searchText, setSearchText] = useState("")
+  // Typing settles into `q` (and the request) after a short pause.
+  const [searchText, setSearchText] = useUrlSearchText(search.q ?? "", (q) =>
+    onSearchChange({ q })
+  )
+  const settledSearch = (search.q ?? "").trim()
+  // A new search, however it arrives, starts again from the first page.
+  const [pagedSearch, setPagedSearch] = useState(settledSearch)
+  if (pagedSearch !== settledSearch) {
+    setPagedSearch(settledSearch)
+    setCursor(undefined)
+    setSelectedMovementId(null)
+  }
 
   const locations = useQuery({
     queryKey: keys.inventoryLocations,
@@ -280,6 +298,7 @@ export function StockMovementsWorkspace({
   const requestFilters = {
     ...applied,
     event_kind: eventKind,
+    search: settledSearch || undefined,
     cursor,
     limit: 50,
   }
@@ -287,6 +306,8 @@ export function StockMovementsWorkspace({
     queryKey: keys.stockMovements(requestFilters),
     queryFn: () => fetchStockMovements(requestFilters),
     enabled: user?.role !== "cashier",
+    // The current rows stay while a new search, view or page loads.
+    placeholderData: keepPreviousData,
   })
 
   if (user?.role === "cashier") {
@@ -302,23 +323,23 @@ export function StockMovementsWorkspace({
   }
 
   const rows = movements.data?.rows ?? []
-  const settledSearch = searchText.trim()
-  const shownRows = settledSearch
-    ? rows.filter((row) => movementMatches(row, settledSearch, deviceLabel))
-    : rows
   const selectedMovement = selectedMovementId
     ? rows.find((row) => row.id === selectedMovementId)
     : undefined
   const pageOpen = movementLayout.fullPage && Boolean(selectedMovement)
   const activeFilterCount = Object.values(applied).filter(Boolean).length
   const setView = (next: MovementView) => {
-    if (onViewChange) onViewChange(next)
-    else setLocalView(next)
+    onSearchChange({ view: next === "all" ? undefined : next })
     setCursor(undefined)
     setSelectedMovementId(null)
   }
   // The view is not a filter: an empty view names itself instead.
   const filtered = activeFilterCount > 0 || settledSearch !== ""
+  // Typed text not yet sent, or rows still from the last search, view or
+  // page: they stay on screen, busy and inert, so they are not read as
+  // results.
+  const settling =
+    movements.isPlaceholderData || searchText.trim() !== settledSearch
   const viewDefinition =
     MOVEMENT_VIEWS.find((item) => item.value === view) ?? MOVEMENT_VIEWS[0]
   const filterFields = {
@@ -411,6 +432,7 @@ export function StockMovementsWorkspace({
     setDeviceError(null)
     setApplied(emptyFilters)
     setSearchText("")
+    onSearchChange({ q: undefined })
     setCursor(undefined)
     setSelectedMovementId(null)
     setFiltersOpen(false)
@@ -494,6 +516,7 @@ export function StockMovementsWorkspace({
         await fetchStockMovementsCsv({
           ...applied,
           event_kind: eventKind,
+          search: settledSearch || undefined,
           limit: 100,
         })
       )
@@ -544,7 +567,7 @@ export function StockMovementsWorkspace({
           }
           search={{
             id: "stock-history-search",
-            label: "Search stock history on this page",
+            label: "Search stock history",
             placeholder: "Find item, code, source or device",
             shortPlaceholder: "Search",
             value: searchText,
@@ -614,54 +637,59 @@ export function StockMovementsWorkspace({
             isRetrying={movements.isFetching}
             errorTitle="Could not load stock history"
           >
-            {shownRows.length === 0 ? (
-              <RegisterEmpty
-                icon={PackageReceive01Icon}
-                title={
-                  filtered
-                    ? "No matching stock history"
-                    : view === "all"
-                      ? "No stock history yet"
-                      : `No ${viewDefinition.label.toLocaleLowerCase("en")} yet`
-                }
-                description={
-                  filtered
-                    ? settledSearch && rows.length > 0
-                      ? "Nothing on this page matches. Try other words or the next page."
-                      : "Try another date range, location, item or device, or another view."
-                    : view === "all"
-                      ? "Sales, purchases, stock corrections and transfers appear here."
-                      : viewDefinition.description
-                }
-                filtered={filtered}
-                onClearFilters={clearFilters}
-              />
+            {settling ? (
+              <SettlingNote>Loading stock history…</SettlingNote>
+            ) : null}
+            {rows.length === 0 ? (
+              settling ? null : (
+                <RegisterEmpty
+                  icon={PackageReceive01Icon}
+                  title={
+                    filtered
+                      ? "No matching stock history"
+                      : view === "all"
+                        ? "No stock history yet"
+                        : `No ${viewDefinition.label.toLocaleLowerCase("en")} yet`
+                  }
+                  description={
+                    filtered
+                      ? settledSearch
+                        ? "Nothing matches this search. Try other words or clear it."
+                        : "Try another date range, location, item or device, or another view."
+                      : view === "all"
+                        ? "Sales, purchases, stock corrections and transfers appear here."
+                        : viewDefinition.description
+                  }
+                  filtered={filtered}
+                  onClearFilters={clearFilters}
+                />
+              )
             ) : (
-              <RecordsTable
-                density="register"
-                dividers={false}
-                rows={shownRows}
-                columns={columns}
-                caption="Stock history"
-                emptyTitle="No stock history yet"
-                emptyDescription=""
-                onRowClick={(row) => setSelectedMovementId(row.id)}
-                selectedRowId={selectedMovement?.id}
-                columnFit
-                pinFirstColumn
-                columnMenu={registerColumns.menu}
-                footer={
-                  shownRows.length === rows.length
-                    ? `${rows.length.toLocaleString("en")} ${rows.length === 1 ? "entry" : "entries"} on this page`
-                    : `${shownRows.length.toLocaleString("en")} of ${rows.length.toLocaleString("en")} entries on this page`
-                }
-              />
+              <SettlingRows settling={settling}>
+                <RecordsTable
+                  density="register"
+                  dividers={false}
+                  rows={rows}
+                  columns={columns}
+                  caption="Stock history"
+                  onRowClick={(row) => setSelectedMovementId(row.id)}
+                  selectedRowId={selectedMovement?.id}
+                  columnFit
+                  pinFirstColumn
+                  columnMenu={registerColumns.menu}
+                  footer={
+                    settling
+                      ? undefined
+                      : `${rows.length.toLocaleString("en")} ${rows.length === 1 ? "entry" : "entries"} on this page`
+                  }
+                />
+              </SettlingRows>
             )}
             {rows.length > 0 ? (
               <div className="flex items-center justify-end gap-3">
                 <RegisterPagination
                   label="Stock history pages"
-                  canNext={Boolean(movements.data?.next_cursor)}
+                  canNext={Boolean(movements.data?.next_cursor) && !settling}
                   pending={movements.isFetching}
                   nextLabel="Next page"
                   onNext={() => {

@@ -26,18 +26,10 @@ import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { TextCell } from "@/components/register-cells"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { RegisterEmpty } from "@/features/money/register-parts"
+import { RegisterEmpty } from "@/components/register-empty"
 import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
 import {
   DocumentStatusDot,
@@ -584,8 +576,6 @@ function RegisterList({
           rows={rows}
           columns={columns}
           caption={invoices ? "Invoices" : "Returns"}
-          emptyTitle={`No ${noun}`}
-          emptyDescription=""
           onRowClick={props.onOpen}
           selectedRowId={props.selectedId}
           sort={invoiceTableSort(props.query.sort)}
@@ -696,26 +686,20 @@ function RegisterEmptyState({
       />
     )
   }
-  // A first-use register offers a next step the shared empty state has no
-  // slot for: New invoice is the header's primary action, so Invoices offers
-  // the secondary counter sale and Returns points back to the invoices.
+  // New invoice is the header's primary action, so a first-use Invoices
+  // offers the secondary counter sale and Returns points back to the
+  // invoices.
   return (
-    <Empty className="min-h-64" kind="nothing-yet">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <HugeiconsIcon icon={Invoice01Icon} aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={2}>
-          {invoices ? "No invoices yet" : "No returns yet"}
-        </EmptyTitle>
-        <EmptyDescription>
-          {invoices
-            ? "Saved invoices appear here."
-            : "Returns start from a saved invoice."}
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        {invoices ? (
+    <RegisterEmpty
+      icon={Invoice01Icon}
+      title={invoices ? "No invoices yet" : "No returns yet"}
+      description={
+        invoices
+          ? "Saved invoices appear here."
+          : "Returns start from a saved invoice."
+      }
+      action={
+        invoices ? (
           <Button type="button" variant="outline" onClick={onNewSale}>
             New sale
           </Button>
@@ -723,9 +707,9 @@ function RegisterEmptyState({
           <Button type="button" variant="outline" onClick={onBrowseInvoices}>
             Browse invoices
           </Button>
-        )}
-      </EmptyContent>
-    </Empty>
+        )
+      }
+    />
   )
 }
 
