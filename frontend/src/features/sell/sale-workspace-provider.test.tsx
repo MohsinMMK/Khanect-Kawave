@@ -26,6 +26,13 @@ import { sessionRuntime } from "@/lib/session-runtime"
 import { SaleWorkspaceProvider } from "./sale-workspace-provider"
 import { useNewSale } from "./use-new-sale"
 
+// The first load of the lazy workspace takes a moment, as a first download
+// does, so the loading sheet shows before the sale.
+vi.mock("@/features/sell/sell-workspace", async (importOriginal) => {
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  return importOriginal()
+})
+
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({ user: { id: "owner", username: "owner", role: "owner" } }),
 }))
@@ -201,6 +208,36 @@ async function startService(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("global sale workspace", () => {
+  // First in the file, so the lazy workspace is still loading when it opens.
+  it("keeps the new sale sheet one width from loading to ready", async () => {
+    renderWorkspace()
+    const user = userEvent.setup()
+    const launch = await screen.findByRole("button", { name: "Launch sale" })
+    // The loading sheet can come and go within one update, so record every
+    // sheet the DOM shows rather than polling for it.
+    const widths = new Set<string>()
+    let sawLoading = false
+    const observer = new MutationObserver(() => {
+      for (const sheet of document.querySelectorAll(
+        '[data-slot="sheet-content"]'
+      )) {
+        widths.add(sheet.getAttribute("data-size") ?? "")
+        if (sheet.querySelector('[aria-label="Preparing new sale"]'))
+          sawLoading = true
+      }
+    })
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+    })
+    await user.click(launch)
+    expect(await screen.findByRole("tab", { name: "Service" })).toBeVisible()
+    observer.disconnect()
+    expect(sawLoading).toBe(true)
+    expect([...widths]).toEqual(["lg"])
+  })
+
   it("starts a sale for a customer chosen first and keeps them on the draft", async () => {
     const baseFetch = fetch
     const maya = {

@@ -32,7 +32,7 @@ import {
   type RefObject,
   type KeyboardEvent,
 } from "react"
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
+import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Add01Icon,
   BarcodeScanIcon,
@@ -73,7 +73,6 @@ import { FormSheet } from "@/components/form-sheet"
 import { RecordAddFooter } from "@/components/record-add-sheet"
 import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
 import { SheetMoreMenu } from "@/components/record-sheet-parts"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -89,7 +88,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { PostingReview } from "@/components/posting-review"
-import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { ErrorAlert } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -193,6 +192,11 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { SaleCustomerBalance } from "./sale-customer-balance"
 import { SalePaymentFields } from "./sale-payment-fields"
 import { useDefaultSaleTill } from "./use-default-sale-till"
+import {
+  SaleLoadingBody,
+  SaleLoadingFooter,
+  SaleSheetIcon,
+} from "./sale-sheet-parts"
 import {
   applySalePayment,
   remainingSaleBalance,
@@ -1566,7 +1570,7 @@ export function SellWorkspace({
     return () => window.cancelAnimationFrame(frame)
   }, [open, loading, checkoutStep, postedSale])
 
-  function statusPanel(content: ReactNode) {
+  function statusPanel(content: ReactNode, footer: ReactNode) {
     return (
       <FormSheet
         open={open}
@@ -1576,19 +1580,13 @@ export function SellWorkspace({
         titleLeading={<SaleSheetIcon icon={ShoppingCart01Icon} />}
         presentation="sale"
         size={checkoutStep === 0 && lines.length === 0 ? "lg" : "xl"}
+        contentSizing="content"
+        desktopContentSizing="fill"
         pending={checkoutPending}
         returnFocusRef={returnFocusRef}
         showMobileClose={false}
         footerDensity="band"
-        footer={
-          <Button
-            variant="outline"
-            disabled={checkoutPending}
-            onClick={() => changeOpen(false)}
-          >
-            Close
-          </Button>
-        }
+        footer={footer}
       >
         {content}
       </FormSheet>
@@ -1596,7 +1594,13 @@ export function SellWorkspace({
   }
 
   if (loading && !attemptedReview && !postedSale)
-    return statusPanel(<LoadingBlock label="Loading new sale" />)
+    return statusPanel(
+      <SaleLoadingBody label="Loading new sale" />,
+      <SaleLoadingFooter
+        disabled={checkoutPending}
+        onClose={() => changeOpen(false)}
+      />
+    )
   const loadError =
     periods.error ||
     parties.error ||
@@ -1628,7 +1632,14 @@ export function SellWorkspace({
           cash.isFetching ||
           settings.isFetching
         }
-      />
+      />,
+      <Button
+        variant="outline"
+        disabled={checkoutPending}
+        onClick={() => changeOpen(false)}
+      >
+        Close
+      </Button>
     )
   }
 
@@ -3372,16 +3383,5 @@ export function SellWorkspace({
         </AlertDialogContent>
       </AlertDialog>
     </>
-  )
-}
-
-/** The task sheet's header icon, where a record sheet shows its picture. */
-function SaleSheetIcon({ icon }: { icon: IconSvgElement }) {
-  return (
-    <Avatar>
-      <AvatarFallback>
-        <HugeiconsIcon icon={icon} aria-hidden="true" />
-      </AvatarFallback>
-    </Avatar>
   )
 }

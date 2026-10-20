@@ -7,12 +7,11 @@ import {
   useState,
   type ReactNode,
 } from "react"
+import { ShoppingCart01Icon } from "@hugeicons/core-free-icons"
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 
 import { FormSheet } from "@/components/form-sheet"
-import { LoadingBlock } from "@/components/query-state"
-import { Button } from "@/components/ui/button"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,6 +22,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import {
+  SaleLoadingBody,
+  SaleLoadingFooter,
+  SaleSheetIcon,
+} from "./sale-sheet-parts"
 import { NewSaleContext } from "./use-new-sale"
 import { prefetchSell } from "@/lib/prefetch"
 
@@ -169,21 +173,24 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
       {draft ? (
         <Suspense
           fallback={
+            // Matches the empty sale it gives way to (width, phone height,
+            // header and footer), so the sheet keeps its size once it loads.
             <FormSheet
               open={open}
               onOpenChange={changeOpen}
               title="New sale"
+              headerLayout="record"
+              titleLeading={<SaleSheetIcon icon={ShoppingCart01Icon} />}
               presentation="sale"
-              size="xl"
+              size="lg"
+              contentSizing="content"
+              desktopContentSizing="fill"
               returnFocusRef={returnFocusRef}
-              footer={
-                <Button variant="outline" onClick={() => changeOpen(false)}>
-                  Close
-                </Button>
-              }
+              footerDensity="band"
+              footer={<SaleLoadingFooter onClose={() => changeOpen(false)} />}
               showMobileClose={false}
             >
-              <LoadingBlock label="Preparing new sale" />
+              <SaleLoadingBody label="Preparing new sale" />
             </FormSheet>
           }
         >
