@@ -123,6 +123,56 @@ describe("StepFlow", () => {
   })
 })
 
+describe("StepFlow Enter", () => {
+  it("continues from a one-line field only when the step is valid, never posts from the last step", async () => {
+    const user = userEvent.setup()
+    const post = vi.fn()
+    render(<Harness post={post} />)
+    await user.click(screen.getByLabelText("Name"))
+    await user.keyboard("{Enter}")
+    expect(screen.getByRole("heading", { name: "Details" })).toBeInTheDocument()
+    await user.type(screen.getByLabelText("Name"), "Phone{Enter}")
+    expect(screen.getByRole("heading", { name: "Payment" })).toHaveFocus()
+    await user.type(screen.getByLabelText("Amount"), "5{Shift>}{Enter}{/Shift}")
+    expect(screen.getByRole("heading", { name: "Payment" })).toBeInTheDocument()
+    await user.type(screen.getByLabelText("Amount"), "{Enter}")
+    expect(screen.getByRole("heading", { name: "Review" })).toHaveFocus()
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it("leaves Enter to text areas, comboboxes, buttons and a pending step", async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(
+      <StepFlow
+        steps={[
+          { title: "Extras", description: "Extras" },
+          { title: "Done", description: "Finish" },
+        ]}
+      >
+        <StepPanel step={0}>
+          <textarea aria-label="Notes" />
+          <input aria-label="Account" role="combobox" />
+          <input aria-label="Paid" type="checkbox" />
+        </StepPanel>
+      </StepFlow>
+    )
+    await user.type(screen.getByLabelText("Notes"), "one{Enter}two")
+    expect(screen.getByLabelText("Notes")).toHaveValue("one\ntwo")
+    await user.type(
+      screen.getByRole("combobox", { name: "Account" }),
+      "{Enter}"
+    )
+    await user.type(screen.getByLabelText("Paid"), "{Enter}")
+    expect(screen.getByRole("heading", { name: "Extras" })).toBeInTheDocument()
+    rerender(<Harness pending />)
+    screen.getByLabelText("Name").focus()
+    await user.keyboard("{Enter}")
+    expect(screen.getByRole("heading", { name: "Details" })).toBeInTheDocument()
+  })
+})
+
 describe("StepFlow opt-in foundations", () => {
   const steps = [
     {

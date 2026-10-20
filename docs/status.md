@@ -96,8 +96,6 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | ACC-1 | Signing up and then accepting an invite to the same email closes the pending signup, so that email can no longer start its own shop; decide whether a verified invited user may start a shop |
 | POS-1 | Multiple eligible tills: one open till per business is enforced by `cash_sessions_one_open`; decide whether multi-till is in scope |
 | OPS-2 | The automatic deployer's read-only GitHub token expires on 2027-10-12; replace it before then (see [operations](operations.md#automatic-deploys), "Replace the token") or deploys stop |
-| OPS-3 | `khanect-kawave-api.service` has `TimeoutStopSec=30s`, but the API may wait up to 90 s for the document worker on shutdown (see [operations](operations.md#production-topology)); raise it to at least 95 s on the VPS |
-| FU-15 | `StepFlow` (onboarding, manual journal, opening balances) has no Enter-to-advance; Enter in a step field does nothing until the person presses Next |
 | REV-1 | Card refunds after the card batch was paid out are refused (staff refund as cash or bank). Full fix: signed or netted card payouts so a refund can reduce a later payout, and refunds before payout stop the refunded receipt from being paid out first. Needs a migration |
 | REV-2 | Location-state advisory lock `740_017` is still database-wide: migrations 0018/0019 trigger functions take it. Scope it per business with a trigger migration, then use `lock_business_key` |
 | REV-3 | Transfer stock events are stored as `adjustment`, so the Stock history Corrections view still includes transfer legs. Needs a `transfer_id` link or a new event kind (migration plus owner approval) |

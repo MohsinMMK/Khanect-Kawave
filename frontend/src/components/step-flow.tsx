@@ -5,6 +5,7 @@ import {
   useId,
   useRef,
   useState,
+  type KeyboardEvent,
   type ReactNode,
 } from "react"
 
@@ -98,6 +99,15 @@ export function StepFlow({
   }, [activeStep])
 
   if (!current) return null
+  const canContinue =
+    !pending && current.valid !== false && activeStep < steps.length - 1
+  // Enter in a one-line field is Continue. The last step never posts from a
+  // field (scanners end every read with Enter); only its button posts.
+  const continueOnEnter = (event: KeyboardEvent<HTMLFieldSetElement>) => {
+    if (!enterInField(event)) return
+    event.preventDefault()
+    if (canContinue) requestStep(activeStep + 1)
+  }
   const skip =
     current.optional && activeStep < steps.length - 1
       ? () => {
@@ -185,7 +195,11 @@ export function StepFlow({
           </div>
         )}
       </header>
-      <fieldset disabled={pending} className="min-w-0">
+      <fieldset
+        disabled={pending}
+        className="min-w-0"
+        onKeyDown={continueOnEnter}
+      >
         <StepContext.Provider value={activeStep}>
           {children}
         </StepContext.Provider>
@@ -222,7 +236,7 @@ export function StepFlow({
                 </Button>
                 <Button
                   type="button"
-                  disabled={pending || current.valid === false}
+                  disabled={!canContinue}
                   aria-describedby={
                     current.valid === false ? hintId : undefined
                   }
@@ -234,7 +248,7 @@ export function StepFlow({
             ) : (
               <Button
                 type="button"
-                disabled={pending || current.valid === false}
+                disabled={!canContinue}
                 aria-describedby={current.valid === false ? hintId : undefined}
                 onClick={() => requestStep(activeStep + 1)}
               >
@@ -247,6 +261,38 @@ export function StepFlow({
         </TaskActionBar>
       ) : null}
     </section>
+  )
+}
+
+const ENTER_INPUT_TYPES = new Set([
+  "text",
+  "email",
+  "tel",
+  "url",
+  "search",
+  "number",
+  "password",
+])
+
+/**
+ * A plain Enter in a one-line text field. Text areas keep their new line,
+ * comboboxes and pickers keep Enter for choosing, and IME composition and
+ * modified Enter (editor shortcuts) are left alone.
+ */
+function enterInField(event: KeyboardEvent) {
+  const target = event.target
+  return (
+    event.key === "Enter" &&
+    !event.defaultPrevented &&
+    !event.nativeEvent.isComposing &&
+    !event.shiftKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    target instanceof HTMLInputElement &&
+    ENTER_INPUT_TYPES.has(target.type) &&
+    target.getAttribute("role") !== "combobox" &&
+    target.getAttribute("aria-expanded") !== "true"
   )
 }
 
