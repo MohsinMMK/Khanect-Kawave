@@ -3,8 +3,11 @@
 //! queues one outbox message per event and person, only for people who turned
 //! that email on, can see sales documents and have a verified email address.
 //! The outbox's unique dedupe key makes each message at most once, so the
-//! sweep can look back over a window without remembering a cursor. It only
-//! reads posted records; nothing financial changes here.
+//! sweep can look back over a window without remembering a cursor. The
+//! window never reaches more than an hour before the process started, so a
+//! first run or restart does not mail old news, and staff mail has its own
+//! daily budget so it cannot use up the sign-in and invitation mail quota.
+//! It only reads posted records; nothing financial changes here.
 //!
 //! Legacy username accounts have no email address and get none of these.
 
@@ -30,6 +33,12 @@ const MESSAGE_HOURS: i64 = 48;
 /// Events per kind per business per sweep.
 const EVENT_LIMIT: i64 = 50;
 const PRIORITY: i16 = -1;
+/// Staff messages queued per rolling 24 hours for the whole installation,
+/// well under the shared lifecycle quota (`lifecycle_quota`, 100 a day) so
+/// password resets and invitations always have room.
+const DAILY_BUDGET: i64 = 40;
+/// How far before the process start a sweep may look back.
+const START_GRACE_HOURS: i64 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -80,6 +89,7 @@ struct Notice {
 
 /// Runs until the process stops. Ticks that fail are logged and skipped.
 pub async fn run_worker(state: crate::AppState) {
+    let floor = Utc::now() - Duration::hours(START_GRACE_HOURS);
     let mut timer = tokio::time::interval(std::time::Duration::from_secs(SWEEP_SECONDS));
     timer.tick().await;
     loop {
@@ -87,13 +97,17 @@ pub async fn run_worker(state: crate::AppState) {
         let LifecycleMail::Ready(mail) = state.lifecycle.resolve_mail() else {
             continue;
         };
-        if let Err(error) = sweep_once(&state, &mail).await {
+        if let Err(error) = sweep_once(&state, &mail, floor).await {
             tracing::warn!(code = error.code, "staff notification sweep failed");
         }
     }
 }
 
-async fn sweep_once(state: &crate::AppState, mail: &MailCtx) -> Result<(), AppError> {
+async fn sweep_once(
+    state: &crate::AppState,
+    mail: &MailCtx,
+    floor: DateTime<Utc>,
+) -> Result<(), AppError> {
     let control = crate::db::require_pool(&state.control)?;
     let businesses: Vec<(String, String)> = sqlx::query_as(
         "SELECT business_id, display_name FROM kawave_control.businesses
@@ -106,7 +120,9 @@ async fn sweep_once(state: &crate::AppState, mail: &MailCtx) -> Result<(), AppEr
             Ok(lease) => lease,
             Err(_) => continue,
         };
-        if let Err(error) = sweep_business(lease.pool(), &business_id, &shop_name, mail).await {
+        if let Err(error) =
+            sweep_business(lease.pool(), &business_id, &shop_name, mail, floor).await
+        {
             tracing::warn!(
                 code = error.code,
                 "staff notification business sweep failed"
@@ -156,7 +172,7 @@ async fn recipients(pool: &PgPool, business_id: &str) -> Result<Vec<Recipient>, 
     Ok(out)
 }
 
-async fn payments(pool: &PgPool) -> Result<Vec<Notice>, AppError> {
+async fn payments(pool: &PgPool, floor: DateTime<Utc>) -> Result<Vec<Notice>, AppError> {
     let rows = sqlx::query(
         "SELECT d.id, d.doc_number, COALESCE(p.display_name, '') AS party,
                 COALESCE((SELECT SUM(r.amount) FROM recorded_settlements r
@@ -164,10 +180,11 @@ async fn payments(pool: &PgPool) -> Result<Vec<Notice>, AppError> {
          FROM documents d LEFT JOIN parties p ON p.id = d.party_id
          WHERE d.doc_type IN ('customer_receipt', 'customer_deposit')
            AND d.status = 'posted'
-           AND d.posted_at > clock_timestamp() - make_interval(hours => $1)
-         ORDER BY d.posted_at LIMIT $2",
+           AND d.posted_at > GREATEST(clock_timestamp() - make_interval(hours => $1), $2)
+         ORDER BY d.posted_at LIMIT $3",
     )
     .bind(LOOKBACK_HOURS as i32)
+    .bind(floor)
     .bind(EVENT_LIMIT)
     .fetch_all(pool)
     .await?;
@@ -194,10 +211,11 @@ async fn payments(pool: &PgPool) -> Result<Vec<Notice>, AppError> {
         .collect()
 }
 
-async fn overdue_invoices(pool: &PgPool) -> Result<Vec<Notice>, AppError> {
+async fn overdue_invoices(pool: &PgPool, floor: DateTime<Utc>) -> Result<Vec<Notice>, AppError> {
     // Invoices whose due date passed in the last three Qatar days and that
     // still have money open: each is reported once, the day it turns overdue
-    // or soon after if the server was down.
+    // or soon after if the server was down. Invoices that were already
+    // overdue before the Qatar day of `floor` are old news.
     let rows = sqlx::query(
         "SELECT d.id, d.doc_number, COALESCE(p.display_name, '') AS party,
                 MIN(s.due_on) AS due_on, SUM(s.open_amount) AS open_amount
@@ -206,11 +224,13 @@ async fn overdue_invoices(pool: &PgPool) -> Result<Vec<Notice>, AppError> {
          LEFT JOIN parties p ON p.id = s.party_id
          WHERE s.entry_kind = 'receivable' AND s.open_amount > 0 AND d.status = 'posted'
            AND s.due_on < (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date
-           AND s.due_on >= (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date - 3
+           AND s.due_on >= GREATEST((clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date - 3,
+                                    ($1::timestamptz AT TIME ZONE 'Asia/Qatar')::date - 1)
          GROUP BY d.id, d.doc_number, p.display_name
          HAVING SUM(s.open_amount) > 0
-         ORDER BY MIN(s.due_on), d.doc_number LIMIT $1",
+         ORDER BY MIN(s.due_on), d.doc_number LIMIT $2",
     )
+    .bind(floor)
     .bind(EVENT_LIMIT)
     .fetch_all(pool)
     .await?;
@@ -239,7 +259,7 @@ async fn overdue_invoices(pool: &PgPool) -> Result<Vec<Notice>, AppError> {
         .collect()
 }
 
-async fn quote_decisions(pool: &PgPool) -> Result<Vec<Notice>, AppError> {
+async fn quote_decisions(pool: &PgPool, floor: DateTime<Utc>) -> Result<Vec<Notice>, AppError> {
     // Customer answers only: staff approvals are made by the reader already.
     let rows = sqlx::query(
         "SELECT a.revision_id AS event_id, w.work_number, COALESCE(p.display_name, '') AS party,
@@ -248,16 +268,17 @@ async fn quote_decisions(pool: &PgPool) -> Result<Vec<Notice>, AppError> {
          JOIN sales_work_items w ON w.id = a.work_item_id
          LEFT JOIN parties p ON p.id = w.party_id
          WHERE a.actor_kind = 'customer_recipient'
-           AND a.accepted_at > clock_timestamp() - make_interval(hours => $1)
+           AND a.accepted_at > GREATEST(clock_timestamp() - make_interval(hours => $1), $2)
          UNION ALL
          SELECT x.revision_id, w.work_number, COALESCE(p.display_name, ''), FALSE
          FROM quote_decline_receipts x
          JOIN sales_work_items w ON w.id = x.work_item_id
          LEFT JOIN parties p ON p.id = w.party_id
-         WHERE x.declined_at > clock_timestamp() - make_interval(hours => $1)
-         LIMIT $2",
+         WHERE x.declined_at > GREATEST(clock_timestamp() - make_interval(hours => $1), $2)
+         LIMIT $3",
     )
     .bind(LOOKBACK_HOURS as i32)
+    .bind(floor)
     .bind(EVENT_LIMIT)
     .fetch_all(pool)
     .await?;
@@ -293,14 +314,17 @@ async fn weekly_summary(pool: &PgPool, now: DateTime<Utc>) -> Result<Option<Noti
     let Some(sunday) = summary_week(now) else {
         return Ok(None);
     };
+    // The week runs midnight to midnight in Qatar, not UTC.
     let row = sqlx::query(
         "SELECT
             (SELECT COUNT(*) FROM documents WHERE doc_type = 'sale' AND status = 'posted'
-               AND posted_at >= $1::date - 7 AND posted_at < $1::date) AS sales,
+               AND posted_at >= ($1::date - 7)::timestamp AT TIME ZONE 'Asia/Qatar'
+               AND posted_at < $1::date::timestamp AT TIME ZONE 'Asia/Qatar') AS sales,
             (SELECT COALESCE(SUM(r.amount), 0) FROM recorded_settlements r
                JOIN documents d ON d.id = r.document_id
                WHERE d.doc_type IN ('customer_receipt', 'customer_deposit') AND d.status = 'posted'
-                 AND d.posted_at >= $1::date - 7 AND d.posted_at < $1::date) AS received,
+                 AND d.posted_at >= ($1::date - 7)::timestamp AT TIME ZONE 'Asia/Qatar'
+                 AND d.posted_at < $1::date::timestamp AT TIME ZONE 'Asia/Qatar') AS received,
             (SELECT COALESCE(SUM(s.open_amount), 0) FROM subledger_entries s
                JOIN documents d ON d.id = s.document_id
                WHERE s.entry_kind = 'receivable' AND s.open_amount > 0 AND d.status = 'posted'
@@ -386,6 +410,7 @@ async fn sweep_business(
     business_id: &str,
     shop_name: &str,
     mail: &MailCtx,
+    floor: DateTime<Utc>,
 ) -> Result<(), AppError> {
     let people = recipients(pool, business_id).await?;
     if people.is_empty() {
@@ -394,13 +419,13 @@ async fn sweep_business(
     let now = Utc::now();
     let mut notices = Vec::new();
     if people.iter().any(|p| p.wants(Kind::PaymentReceived)) {
-        notices.extend(payments(pool).await?);
+        notices.extend(payments(pool, floor).await?);
     }
     if people.iter().any(|p| p.wants(Kind::InvoiceOverdue)) {
-        notices.extend(overdue_invoices(pool).await?);
+        notices.extend(overdue_invoices(pool, floor).await?);
     }
     if people.iter().any(|p| p.wants(Kind::QuoteDecided)) {
-        notices.extend(quote_decisions(pool).await?);
+        notices.extend(quote_decisions(pool, floor).await?);
     }
     if people.iter().any(|p| p.wants(Kind::WeeklySummary)) {
         notices.extend(weekly_summary(pool, now).await?);
@@ -409,16 +434,38 @@ async fn sweep_business(
         return Ok(());
     }
     let mut tx = pool.begin().await?;
-    for notice in &notices {
+    let mut budget = DAILY_BUDGET - staff_messages_today(&mut tx).await?;
+    'notices: for notice in &notices {
         for person in people.iter().filter(|p| p.wants(notice.kind)) {
+            if budget <= 0 {
+                tracing::warn!("staff notification daily budget reached");
+                break 'notices;
+            }
             let message = message(business_id, shop_name, notice, person, &mail.app_url, now);
-            enqueue_email(&mut tx, &mail.key, &message)
+            // A dedupe hit queues nothing and costs nothing.
+            if enqueue_email(&mut tx, &mail.key, &message)
                 .await
-                .map_err(|_| AppError::internal())?;
+                .map_err(|_| AppError::internal())?
+            {
+                budget -= 1;
+            }
         }
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// Staff messages queued by every shop in the last 24 hours.
+async fn staff_messages_today(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<i64, AppError> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM kawave_control.email_outbox
+         WHERE purpose LIKE 'staff\\_%' AND created_at > now() - interval '24 hours'",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(count)
 }
 
 #[cfg(test)]
@@ -489,5 +536,50 @@ mod tests {
         assert_eq!(summary_week(early), None);
         assert_eq!(summary_week(morning), NaiveDate::from_ymd_opt(2026, 10, 25));
         assert_eq!(summary_week(monday), None);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "needs Docker; cargo test staff_notifications -- --ignored --test-threads=1"]
+    async fn sweep_queries_run_on_a_migrated_business() {
+        let _guard = crate::test_support::LIVE_DB.lock().await;
+        let postgres = crate::test_support::OwnedTestPostgres::spawn();
+        let pool = postgres.migrated_pool().await;
+        let floor = Utc::now() - Duration::hours(START_GRACE_HOURS);
+
+        recipients(&pool, "legacy-public").await.unwrap();
+        assert!(payments(&pool, floor).await.unwrap().is_empty());
+        assert!(overdue_invoices(&pool, floor).await.unwrap().is_empty());
+        assert!(quote_decisions(&pool, floor).await.unwrap().is_empty());
+        // Sunday 25 Oct 2026, 08:00 Qatar.
+        let sunday = Utc.with_ymd_and_hms(2026, 10, 25, 5, 0, 0).unwrap();
+        let summary = weekly_summary(&pool, sunday).await.unwrap().unwrap();
+        assert_eq!(summary.event_key, "2026-10-25");
+        assert_eq!(summary.lines[0], "Sales last week: 0");
+
+        // Only staff notices from the last 24 hours use the budget; the
+        // underscore in the prefix is literal.
+        for (id, purpose, age_hours) in [
+            ("staff-new", "staff_payment_received", 0),
+            ("staff-old", "staff_invoice_overdue", 25),
+            ("not-staff", "staffing", 0),
+            ("setup", "setup", 0),
+        ] {
+            sqlx::query(
+                "INSERT INTO kawave_control.email_outbox
+                    (id, recipient, dedupe_key, purpose, expires_at, created_at)
+                 VALUES ($1, 'owner@example.test', $1, $2, now() + interval '1 day',
+                         now() - make_interval(hours => $3))",
+            )
+            .bind(id)
+            .bind(purpose)
+            .bind(age_hours)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let mut tx = pool.begin().await.unwrap();
+        assert_eq!(staff_messages_today(&mut tx).await.unwrap(), 1);
+        tx.rollback().await.unwrap();
+        pool.close().await;
     }
 }

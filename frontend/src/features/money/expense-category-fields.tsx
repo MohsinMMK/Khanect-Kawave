@@ -6,6 +6,7 @@ import { RECORD_ROWS } from "@/components/record-profile"
 import { StatusDot } from "@/components/register-cells"
 import { fetchAccounts, updateExpenseCategory } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
+import { useBusinessAction } from "@/lib/use-business-action"
 import type { Account, ExpenseCategory } from "@/lib/types"
 
 /**
@@ -27,6 +28,7 @@ export function ExpenseCategoryFields({
   menu: ReactNode
 }) {
   const queryClient = useQueryClient()
+  const businessAction = useBusinessAction()
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: fetchAccounts })
   const offered = (accounts.data ?? []).filter(
     (account) => account.manual_posting_allowed && isExpenseAccount(account)
@@ -49,10 +51,13 @@ export function ExpenseCategoryFields({
   }))
 
   async function save(change: { name?: string; account_id?: string }) {
-    await updateExpenseCategory(category.id, {
-      name: change.name ?? category.name,
-      account_id: change.account_id ?? category.account_id,
-    })
+    // Pinned to the shop this screen opened for, like every field save.
+    await businessAction(() =>
+      updateExpenseCategory(category.id, {
+        name: change.name ?? category.name,
+        account_id: change.account_id ?? category.account_id,
+      })
+    )
     await queryClient.invalidateQueries({ queryKey: keys.expenseCategories })
   }
 

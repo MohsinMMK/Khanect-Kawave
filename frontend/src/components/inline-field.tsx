@@ -357,9 +357,14 @@ export function InlineField({
           ) : editor.kind === "select" ? (
             <NativeSelect
               {...fieldProps}
+              // A list has no read-only state. While a choice saves, another
+              // is not taken (the list shows the one saving) and the field
+              // keeps focus, which `disabled` would drop.
+              aria-disabled={pending || undefined}
               className="w-full"
               value={draft}
               onChange={(event) => {
+                if (pending || confirming.current) return
                 change(event.target.value)
                 commit(event.target.value, { chosen: true })
               }}

@@ -11,8 +11,8 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import {
   businessLogoUrl,
+  MEMBERSHIP_ROLE_LABELS,
   useBusinessChoices,
-  type BusinessChoice,
 } from "@/components/business-choices"
 import { SwitchShopDialog } from "@/components/business-switcher"
 import { CreateShopDialog } from "@/components/create-shop-dialog"
@@ -24,6 +24,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { Separator } from "@/components/ui/separator"
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -37,12 +38,6 @@ import type { Role } from "@/lib/types"
 
 const ROLE_LABELS: Record<Role, MessageKey> = {
   owner: "shell.role.owner",
-  accountant: "shell.role.accountant",
-  cashier: "shell.role.cashier",
-}
-
-const MEMBERSHIP_ROLE_LABELS: Record<BusinessChoice["role"], MessageKey> = {
-  admin: "shell.role.owner",
   accountant: "shell.role.accountant",
   cashier: "shell.role.cashier",
 }
@@ -231,9 +226,7 @@ export function SidebarShopMenu({
                   />
                   {t("shell.addShop")}
                 </Button>
-                {showProfile || showTeam ? (
-                  <div className="mx-2 my-1 border-t border-border" />
-                ) : null}
+                {showProfile || showTeam ? <Separator variant="menu" /> : null}
               </>
             ) : null}
             {showProfile ? (
@@ -288,8 +281,8 @@ export function SidebarShopMenu({
         {auth.switchError ? (
           <ErrorAlert
             error={auth.switchError}
-            title="We couldn’t confirm the switch"
-            recovery="Access was checked again. The shop name above is the shop you are signed in to."
+            title={t("shell.switchShop.failed")}
+            recovery={t("shell.switchShop.failedHelp")}
           />
         ) : null}
         <SwitchShopDialog

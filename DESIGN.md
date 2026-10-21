@@ -746,6 +746,7 @@ A Drawer with `fill` fills its cap; without it the Drawer sizes to its content u
 | Dialog | `command`; `size` (`default`, `lg`) | Search & actions palette; the named dialog widths |
 | Sheet, Drawer, Popover | `variant`, `printHidden`, `showSwipeHandle`, `motion`; `size` on Sheet (`md`, `lg`, `xl`, `half`, `profile`, `full`) and Drawer (`short`, `medium`, `tall`, `full`); Drawer `fill`; `keepMounted` on Sheet and Drawer | Overlay geometries, the named overlay sizes, drafts that survive closing, and print |
 | Item, Label, Collapsible, Select, Avatar, Switch, NativeSelect, ToggleGroup, Calendar, Combobox, Command | the named `variant`/`size`/`spacing` props in their files | Line-item, register-row and picker compositions |
+| Separator | `variant="menu"` | The rule between groups of rows in a compact popover menu (shop and account menus), inset to the rows |
 | `RecordPanel` (project primitive) | `variant`, `size`, `tone`, `padding` (`column`: a board column with no top padding, so its 44px heading sits on the row step), `spacing`, `scroll`, `interactive` (`true`, `card`, `tile`, `selectable`, `dropTarget` for a board column during a card drag), `divided` | Flat fact groups without Card anatomy |
 | `HelpPopper` (project primitive) | — | Inline field help |
 

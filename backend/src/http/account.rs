@@ -231,7 +231,7 @@ pub async fn two_factor_disable(
 ) -> Result<StatusCode, AppError> {
     let pool = user.tenant_pool(&state)?;
     let mut tx = pool.begin().await?;
-    two_factor::disable(&mut tx, factor_owner(&user)?, &body.code)
+    two_factor::disable(&pool, &mut tx, factor_owner(&user)?, &body.code)
         .await
         .map_err(settings_code_error)?;
     audit_two_factor(&mut tx, &user, "user.two_factor_disable").await?;
@@ -246,9 +246,10 @@ pub async fn two_factor_recovery_codes(
 ) -> Result<Json<TwoFactorEnabled>, AppError> {
     let pool = user.tenant_pool(&state)?;
     let mut tx = pool.begin().await?;
-    let codes = two_factor::regenerate_recovery_codes(&mut tx, factor_owner(&user)?, &body.code)
-        .await
-        .map_err(settings_code_error)?;
+    let codes =
+        two_factor::regenerate_recovery_codes(&pool, &mut tx, factor_owner(&user)?, &body.code)
+            .await
+            .map_err(settings_code_error)?;
     audit_two_factor(&mut tx, &user, "user.two_factor_recovery_codes").await?;
     tx.commit().await?;
     Ok(Json(codes))

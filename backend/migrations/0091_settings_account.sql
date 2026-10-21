@@ -48,6 +48,7 @@ CREATE TABLE user_notification_preferences (
 -- in the control plane). The base32 secret exists from setup; enabled_at is
 -- set once a code proves the app has it. last_step blocks code reuse.
 -- Recovery codes are stored as SHA-256 hashes and removed when used.
+-- Five wrong codes in a row lock the factor until locked_until.
 CREATE TABLE user_two_factor (
     user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
     secret TEXT NOT NULL CONSTRAINT user_two_factor_secret_valid
@@ -56,5 +57,8 @@ CREATE TABLE user_two_factor (
     last_step BIGINT,
     recovery_hashes TEXT[] NOT NULL DEFAULT '{}' CONSTRAINT user_two_factor_recovery_valid
         CHECK (cardinality(recovery_hashes) <= 10),
+    failed_attempts INTEGER NOT NULL DEFAULT 0 CONSTRAINT user_two_factor_failed_valid
+        CHECK (failed_attempts BETWEEN 0 AND 5),
+    locked_until TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

@@ -107,8 +107,13 @@ pub struct SettingsPatch {
     pub business_address: Option<String>,
     pub business_phone: Option<String>,
     pub business_email: Option<String>,
+    // Left out when absent so a setup retry hashes the same payload it did
+    // before these fields existed (`business_setup` request hash).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub business_website: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commercial_registration: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tax_number: Option<String>,
     pub document_template_default: Option<String>,
     pub document_paper_default: Option<String>,
@@ -445,9 +450,14 @@ fn merge_contact(
 
 /// The shop's website as a bare host and optional path (`shop.qa`,
 /// `shop.qa/menu`): any `http://` or `https://` is dropped and the host is
-/// lowercased. Empty clears it.
+/// lowercased. Empty clears it; a scheme with nothing after it is refused.
+/// Each host label is 1–63 letters, digits or inner hyphens.
 fn normalize_website(raw: &str) -> Result<Option<String>, AppError> {
     let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let invalid = || AppError::validation("Enter the shop website like shop.qa, without spaces.");
     let lowered = trimmed.to_ascii_lowercase();
     let bare = lowered
         .strip_prefix("https://")
@@ -456,17 +466,19 @@ fn normalize_website(raw: &str) -> Result<Option<String>, AppError> {
         .unwrap_or(trimmed)
         .trim_end_matches('/');
     if bare.is_empty() {
-        return Ok(None);
+        return Err(invalid());
     }
     let (host, path) = bare.split_once('/').unwrap_or((bare, ""));
     let host = host.to_ascii_lowercase();
+    let labels: Vec<&str> = host.split('.').collect();
     let host_valid = host.len() >= 4
-        && host.contains('.')
-        && !host.starts_with('.')
-        && !host.ends_with('.')
-        && host
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'));
+        && labels.len() >= 2
+        && labels.iter().all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        });
     let path_valid = path
         .chars()
         .all(|c| c.is_ascii_graphic() && !matches!(c, '"' | '<' | '>' | '\\' | '`'));
@@ -476,15 +488,14 @@ fn normalize_website(raw: &str) -> Result<Option<String>, AppError> {
         format!("{host}/{path}")
     };
     if !host_valid || !path_valid || website.len() > 253 {
-        return Err(AppError::validation(
-            "Enter the shop website like shop.qa, without spaces.",
-        ));
+        return Err(invalid());
     }
     Ok(Some(website))
 }
 
 /// A registration or tax number: trimmed, 1–40 letters, digits, spaces,
-/// `-` or `/`. Empty clears it; absent keeps the stored value.
+/// `-` or `/`, with at least one letter or digit. Empty clears it; absent
+/// keeps the stored value.
 fn merge_registration(
     incoming: Option<String>,
     prior: Option<String>,
@@ -498,6 +509,7 @@ fn merge_registration(
         return Ok(None);
     }
     if value.chars().count() > 40
+        || !value.chars().any(char::is_alphanumeric)
         || !value
             .chars()
             .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '/'))
@@ -545,8 +557,8 @@ fn validate_capabilities(
 #[cfg(test)]
 mod tests {
     use super::{
-        BusinessProfile, RetailCapabilities, SHOP_NAME_MAX_BYTES, normalize_shop_name,
-        shop_name_limit_message, validate_capabilities,
+        BusinessProfile, RetailCapabilities, SHOP_NAME_MAX_BYTES, merge_registration,
+        normalize_shop_name, normalize_website, shop_name_limit_message, validate_capabilities,
     };
 
     #[test]
@@ -600,5 +612,77 @@ mod tests {
             },
         );
         assert!(error.is_err());
+    }
+
+    #[test]
+    fn website_drops_the_scheme_and_lowercases_the_host() {
+        assert_eq!(
+            normalize_website(" HTTPS://Shop.QA/Menu/ ")
+                .unwrap()
+                .as_deref(),
+            Some("shop.qa/Menu")
+        );
+        assert_eq!(
+            normalize_website("http://al-noor.com.qa")
+                .unwrap()
+                .as_deref(),
+            Some("al-noor.com.qa")
+        );
+        assert_eq!(normalize_website("   ").unwrap(), None);
+    }
+
+    #[test]
+    fn website_refuses_malformed_hosts_and_a_bare_scheme() {
+        let long_label = format!("{}.qa", "a".repeat(64));
+        let long_site = format!("shop.qa/{}", "a".repeat(250));
+        for raw in [
+            "https://",
+            "http:///",
+            "a..qa",
+            "-.-qa",
+            "x-.qa",
+            "-x.qa",
+            "shopqa",
+            "shop .qa",
+            "shop.qa/<script>",
+            long_label.as_str(),
+            long_site.as_str(),
+        ] {
+            assert!(normalize_website(raw).is_err(), "{raw} should be refused");
+        }
+        let longest_label = format!("{}.qa", "a".repeat(63));
+        assert!(normalize_website(&longest_label).is_ok());
+    }
+
+    #[test]
+    fn registration_keeps_clears_and_checks() {
+        let prior = Some("CR 123".to_string());
+        let message = "bad";
+        assert_eq!(
+            merge_registration(None, prior.clone(), message).unwrap(),
+            prior
+        );
+        assert_eq!(
+            merge_registration(Some("  ".into()), prior.clone(), message).unwrap(),
+            None
+        );
+        assert_eq!(
+            merge_registration(Some(" 12-34/5 ".into()), None, message)
+                .unwrap()
+                .as_deref(),
+            Some("12-34/5")
+        );
+        assert_eq!(
+            merge_registration(Some("١٢٣٤".into()), None, message)
+                .unwrap()
+                .as_deref(),
+            Some("١٢٣٤")
+        );
+        for raw in ["---", "/ /", "12#4", &"9".repeat(41)] {
+            assert!(
+                merge_registration(Some(raw.to_string()), None, message).is_err(),
+                "{raw} should be refused"
+            );
+        }
     }
 }

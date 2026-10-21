@@ -287,6 +287,46 @@ describe("InlineField", () => {
     expect(onSave).toHaveBeenCalledTimes(1)
   })
 
+  it("keeps the choice that is saving when another is picked meanwhile", async () => {
+    const user = userEvent.setup()
+    let finish: () => void = () => undefined
+    const onSave = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        })
+    )
+    renderField(
+      <InlineField
+        label="Type"
+        value="company"
+        editor={{
+          kind: "select",
+          options: [
+            { value: "company", label: "Company" },
+            { value: "individual", label: "Individual" },
+            { value: "government", label: "Government" },
+          ],
+        }}
+        canEdit
+        onSave={onSave}
+      />
+    )
+    const select = screen.getByRole("combobox", { name: "Type" })
+    await user.selectOptions(select, "individual")
+    await waitFor(() => expect(select).toHaveAttribute("aria-busy", "true"))
+    expect(select).toHaveAttribute("aria-disabled", "true")
+
+    await user.selectOptions(select, "government")
+    expect(select).toHaveValue("individual")
+    expect(onSave).toHaveBeenCalledTimes(1)
+    expect(onSave).toHaveBeenCalledWith("individual")
+
+    finish()
+    await waitFor(() => expect(select).not.toHaveAttribute("aria-busy"))
+    expect(onSave).toHaveBeenCalledTimes(1)
+  })
+
   it("says what a blank field needs when Enter is pressed on it", async () => {
     const user = userEvent.setup()
     const onSave = vi.fn().mockResolvedValue(undefined)

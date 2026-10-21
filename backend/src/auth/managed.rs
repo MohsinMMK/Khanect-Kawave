@@ -521,7 +521,8 @@ pub async fn revoke_other_own_sessions(
 ) -> Result<u64, AppError> {
     let result = sqlx::query(
         "UPDATE kawave_control.sessions SET revoked_at = now()
-         WHERE identity_id = $1 AND session_id <> $2 AND revoked_at IS NULL",
+         WHERE identity_id = $1 AND session_id <> $2 AND revoked_at IS NULL
+           AND expires_at > now()",
     )
     .bind(identity_id)
     .bind(keep_session_id)

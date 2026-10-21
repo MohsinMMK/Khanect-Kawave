@@ -61,7 +61,15 @@ export function CommunicationSection() {
     user?.role === "owner" ||
     (user?.capabilities?.includes("sales_document_read") ?? false)
 
+  const saveKey = [...queryKey, "save"]
+  // Saves run one at a time in the order the switches moved, and each sends
+  // every switch, so the last one leaves the server on what the screen shows.
+  // While a later save waits, an earlier one leaves the screen alone.
+  const laterSaveWaiting = () =>
+    queryClient.isMutating({ mutationKey: saveKey }) > 1
   const save = useMutation({
+    mutationKey: saveKey,
+    scope: { id: "notification-preferences" },
     mutationFn: saveNotificationPreferences,
     onMutate: async (next: NotificationPreferences) => {
       await queryClient.cancelQueries({ queryKey })
@@ -75,12 +83,16 @@ export function CommunicationSection() {
       return { previous }
     },
     onSuccess: (saved) => {
-      queryClient.setQueryData(queryKey, saved)
+      if (!laterSaveWaiting()) queryClient.setQueryData(queryKey, saved)
       toast.success(t("settings.communication.saved"))
     },
     onError: (error, _next, context) => {
-      if (context?.previous)
-        queryClient.setQueryData(queryKey, context.previous)
+      if (!laterSaveWaiting()) {
+        if (context?.previous)
+          queryClient.setQueryData(queryKey, context.previous)
+        // An earlier save may have failed too; read back what was kept.
+        void queryClient.invalidateQueries({ queryKey })
+      }
       toast.error(
         t("settings.communication.notSaved", { reason: errorMessage(error) })
       )
@@ -115,7 +127,9 @@ export function CommunicationSection() {
         </Alert>
       ) : null}
 
+      {/* Switches stay enabled while saving, so focus stays on the one pressed. */}
       <SettingsGroup
+        aria-busy={save.isPending || undefined}
         title={t("settings.communication.group")}
         description={
           data?.email
@@ -156,7 +170,6 @@ export function CommunicationSection() {
                 <Switch
                   {...control}
                   checked={settings.data[key]}
-                  disabled={save.isPending}
                   onCheckedChange={(on) => toggle(key, on)}
                 />
               )}

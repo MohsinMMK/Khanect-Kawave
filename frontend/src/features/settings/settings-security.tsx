@@ -17,7 +17,8 @@ import { confirmsWithGoogle } from "./step-up"
 /**
  * Settings › Security: the password (changed in place), Google sign-in,
  * two-factor sign-in and the active sessions (each device and browser),
- * with Sign out all other devices.
+ * with Sign out all other devices. Two-factor sign-in guards the password,
+ * so an account that signs in only with Google does not see it.
  */
 export function SecuritySection() {
   const t = useT()
@@ -58,7 +59,7 @@ export function SecuritySection() {
 
       {managed ? <ProfileGoogleGroup user={user} /> : null}
 
-      <ProfileTwoFactor />
+      {googleOnly ? null : <ProfileTwoFactor />}
 
       <ProfileSessions businesses={businesses.data?.businesses} />
     </div>

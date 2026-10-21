@@ -78,6 +78,8 @@ export const settingsProfileEn = {
     "That code did not work. Check the time on your phone and try the newest code.",
   "settings.twoFactor.setupMissing":
     "Setup expired. Close this and start again.",
+  "settings.twoFactor.locked":
+    "Too many wrong codes. Wait 15 minutes and try again.",
   "settings.twoFactor.setupTitle": "Turn on two-factor sign-in",
   "settings.twoFactor.setupHelp":
     "Scan the code with your authenticator app, then enter the 6 digits it shows.",

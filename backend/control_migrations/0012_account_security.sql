@@ -21,5 +21,9 @@ CREATE TABLE kawave_control.identity_two_factor (
     last_step BIGINT,
     recovery_hashes TEXT[] NOT NULL DEFAULT '{}' CONSTRAINT identity_two_factor_recovery_valid
         CHECK (cardinality(recovery_hashes) <= 10),
+    -- Wrong codes since the last good one; five lock the factor for a while.
+    failed_attempts INTEGER NOT NULL DEFAULT 0 CONSTRAINT identity_two_factor_failed_valid
+        CHECK (failed_attempts BETWEEN 0 AND 5),
+    locked_until TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

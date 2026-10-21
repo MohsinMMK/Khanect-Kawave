@@ -26,6 +26,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { Separator } from "@/components/ui/separator"
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -187,7 +188,7 @@ export function SidebarAccountMenu({
                 </p>
               </div>
             </div>
-            <div className="mx-2 my-1 border-t border-border" />
+            <Separator variant="menu" />
             {hasConsole ? <ConsoleMenuRow onNavigate={follow} /> : null}
             <Button
               role="link"
@@ -244,7 +245,7 @@ export function SidebarAccountMenu({
                 ))}
               </ToggleGroup>
             </div>
-            <div className="mx-2 my-1 border-t border-border" />
+            <Separator variant="menu" />
             <Button
               type="button"
               variant="menu-row"

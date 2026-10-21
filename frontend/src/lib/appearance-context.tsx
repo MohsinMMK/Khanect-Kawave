@@ -38,6 +38,18 @@ function getSystemTheme(): "light" | "dark" {
   return window.matchMedia(COLOR_SCHEME_QUERY).matches ? "dark" : "light"
 }
 
+/**
+ * Formatters read the date and clock format from a module setting. It is
+ * updated before each preferences state change, so the re-render that
+ * follows already uses the new format.
+ */
+function applyDateDisplay(preferences: AppearancePreferences) {
+  setDateDisplay({
+    dateFormat: preferences.dateFormat,
+    clock: preferences.clock,
+  })
+}
+
 export function AppearanceProvider({
   children,
   defaultTheme = DEFAULT_APPEARANCE_PREFERENCES.theme,
@@ -47,14 +59,13 @@ export function AppearanceProvider({
 }) {
   const [initial] = React.useState(() => {
     const read = readAppearancePreferences()
-    return {
-      ...read,
-      preferences:
-        read.preferences === DEFAULT_APPEARANCE_PREFERENCES &&
-        defaultTheme !== DEFAULT_APPEARANCE_PREFERENCES.theme
-          ? { ...read.preferences, theme: defaultTheme }
-          : read.preferences,
-    }
+    const preferences =
+      read.preferences === DEFAULT_APPEARANCE_PREFERENCES &&
+      defaultTheme !== DEFAULT_APPEARANCE_PREFERENCES.theme
+        ? { ...read.preferences, theme: defaultTheme }
+        : read.preferences
+    applyDateDisplay(preferences)
+    return { ...read, preferences }
   })
 
   const [preferences, setPreferencesState] = React.useState(initial.preferences)
@@ -78,6 +89,7 @@ export function AppearanceProvider({
         return
       }
       preferencesRef.current = resolved
+      applyDateDisplay(resolved)
       setPreferencesState(resolved)
       setStorageAvailable(writeAppearancePreferences(resolved))
     },
@@ -98,13 +110,6 @@ export function AppearanceProvider({
 
   const resolvedTheme =
     preferences.theme === "system" ? systemTheme : preferences.theme
-
-  // Formatters read this module setting, so it is set during render: the
-  // children rendered below already use the chosen date and clock format.
-  setDateDisplay({
-    dateFormat: preferences.dateFormat,
-    clock: preferences.clock,
-  })
 
   React.useEffect(() => {
     const root = document.documentElement
@@ -128,6 +133,7 @@ export function AppearanceProvider({
           return
         }
         preferencesRef.current = parsed
+        applyDateDisplay(parsed)
         setPreferencesState(parsed)
         setStorageAvailable(true)
       } catch {

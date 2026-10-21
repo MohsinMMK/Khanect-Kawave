@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { apiRequest } from "@/lib/http"
+import type { MessageKey } from "@/lib/i18n/i18n"
 import { businessQueryKey } from "@/lib/session-runtime"
 
 export type BusinessChoice = {
@@ -8,6 +9,16 @@ export type BusinessChoice = {
   role: "admin" | "accountant" | "cashier"
   /** The shop is waiting for the product owner's approval. */
   access_pending?: boolean
+}
+
+/** A shop membership's role, named as the shell names a role. */
+export const MEMBERSHIP_ROLE_LABELS: Record<
+  BusinessChoice["role"],
+  MessageKey
+> = {
+  admin: "shell.role.owner",
+  accountant: "shell.role.accountant",
+  cashier: "shell.role.cashier",
 }
 
 /** One of the person's shops' logo; 204 when the shop has none. */

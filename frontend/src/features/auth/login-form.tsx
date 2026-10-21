@@ -143,6 +143,17 @@ export function LoginForm({
         })
         return
       }
+      if (
+        error instanceof ApiRequestError &&
+        error.code === "two_factor_locked"
+      ) {
+        // Five wrong codes in a row lock the factor for 15 minutes; even the
+        // right code is refused until then.
+        setErrors({
+          code: "Too many wrong codes. Wait 15 minutes and try again.",
+        })
+        return
+      }
       if (error instanceof ApiRequestError && error.status === 401) {
         if (codeStep) leaveCodeStep()
         setServerError({

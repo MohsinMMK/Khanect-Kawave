@@ -1,5 +1,6 @@
 import { useId, useState, type FocusEvent, type KeyboardEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { cn } from "cn"
 import { toast } from "sonner"
 
 import { errorMessage } from "@/components/form-utils"
@@ -7,6 +8,7 @@ import { InlineField } from "@/components/inline-field"
 import {
   NotAdded,
   RecordRow,
+  RECORD_ROW_INVALID_LABEL,
   RECORD_ROW_STACK,
 } from "@/components/record-profile"
 import { Button } from "@/components/ui/button"
@@ -245,7 +247,7 @@ function SpecificationAddRow({
 
   return (
     <div data-invalid={failure ? true : undefined} className={RECORD_ROW_STACK}>
-      <dt className="flex min-w-0">
+      <dt className={cn("flex min-w-0", RECORD_ROW_INVALID_LABEL)}>
         <FieldLabel htmlFor={nameId}>New specification</FieldLabel>
       </dt>
       <dd

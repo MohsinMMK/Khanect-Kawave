@@ -167,8 +167,8 @@ describe("cashier sale review", () => {
     expect(
       screen
         .getByRole("combobox", { name: "Till" })
-        // The till row's field column: the select and its rule under it.
-        .closest("label + div")
+        // The till row: its label, the select and its rule under it.
+        .closest('[data-slot="record-field-row"]')
     ).toHaveTextContent(tillRule)
     tills = [
       { ...till, status: "closed" },
@@ -399,10 +399,10 @@ describe("cashier sale review", () => {
     const user = userEvent.setup()
     await addServiceAndPay(user)
     await openMoreDetails(user)
-    // The row's group carries the invalid state; its label turns red from it.
+    // The row carries the invalid state; its label turns red from it.
     const row = document
       .querySelector('label[for="discount"]')
-      ?.closest('[role="group"]')
+      ?.closest('[data-slot="record-field-row"]')
     expect(row).not.toHaveAttribute("data-invalid")
     const discount = screen.getByLabelText("Manual discount")
     await user.clear(discount)

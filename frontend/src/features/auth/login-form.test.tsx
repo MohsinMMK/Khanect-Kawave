@@ -233,6 +233,47 @@ describe("LoginForm", () => {
       screen.queryByRole("button", { name: "Try again" })
     ).not.toBeInTheDocument()
   })
+
+  it("keeps the code step open and asks for a wait once wrong codes lock two-factor", async () => {
+    const answers = [
+      { code: "two_factor_required", status: 401 },
+      { code: "two_factor_locked", status: 429 },
+    ]
+    // Only sign-in calls take an answer; the session and lifecycle checks
+    // see no session.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (!input.includes("/api/auth/login"))
+          return new Response("", { status: 401 })
+        const answer = answers.shift() ?? { code: "unexpected", status: 500 }
+        return new Response(
+          JSON.stringify({ error: { code: answer.code, message: "Refused." } }),
+          {
+            status: answer.status,
+            headers: { "Content-Type": "application/json" },
+          }
+        )
+      })
+    )
+    renderLogin()
+    await signIn("owner@example.com", "password")
+
+    const user = userEvent.setup()
+    await user.type(
+      await screen.findByLabelText("Authenticator code"),
+      "123456"
+    )
+    await user.click(screen.getByRole("button", { name: "Verify and sign in" }))
+
+    expect(
+      await screen.findByText(
+        "Too many wrong codes. Wait 15 minutes and try again."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Authenticator code")).toBeInTheDocument()
+    expect(screen.queryByText("Sign-in paused")).not.toBeInTheDocument()
+  })
 })
 
 describe("LoginForm with Google", () => {

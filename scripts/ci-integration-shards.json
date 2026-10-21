@@ -649,7 +649,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 311.568,
+      "estimated_seconds": 313.968,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -690,6 +690,10 @@
         {
           "name": "email::live_tests::rolling_window_ignores_utc_day_alignment",
           "estimated_seconds": 1.784
+        },
+        {
+          "name": "email::staff_notifications::tests::sweep_queries_run_on_a_migrated_business",
+          "estimated_seconds": 2.4
         },
         {
           "name": "live_tests_business_access::concurrent_last_admin_self_demotion_and_leave_are_one_locked_command",

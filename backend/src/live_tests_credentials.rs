@@ -258,10 +258,13 @@ mod live {
         )
         .await;
         assert_eq!(enabled.status(), StatusCode::OK);
-        let recovery = json_body(enabled).await["recovery_codes"][0]
-            .as_str()
-            .expect("recovery code")
-            .to_string();
+        let recovery_codes: Vec<String> = json_body(enabled).await["recovery_codes"]
+            .as_array()
+            .expect("recovery codes")
+            .iter()
+            .map(|code| code.as_str().expect("recovery code").to_string())
+            .collect();
+        let recovery = recovery_codes[0].clone();
 
         // The password alone no longer signs in, and no session is issued.
         let (status, response) = login_status(
@@ -312,6 +315,78 @@ mod live {
         let status = json_body(status).await;
         assert_eq!(status["enabled"], true);
         assert_eq!(status["recovery_codes_left"], 9);
+
+        // The reused recovery code was the first wrong code in a row. Three
+        // more wrong codes on Settings are refused one by one, even though
+        // each request rolls back, and the fifth locks the factor: then even
+        // a correct code is refused, at Settings and at sign-in.
+        for _ in 0..3 {
+            let wrong = send(
+                router.clone(),
+                post(
+                    "/api/auth/two-factor/disable",
+                    serde_json::json!({"code": wrong_code}),
+                ),
+            )
+            .await;
+            assert_eq!(wrong.status(), StatusCode::BAD_REQUEST);
+        }
+        let locking = send(
+            router.clone(),
+            post(
+                "/api/auth/two-factor/recovery-codes",
+                serde_json::json!({"code": wrong_code}),
+            ),
+        )
+        .await;
+        assert_eq!(locking.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            json_body(locking).await["error"]["code"],
+            "two_factor_locked"
+        );
+        let unused = recovery_codes[2].clone();
+        let refused = send(
+            router.clone(),
+            post(
+                "/api/auth/two-factor/disable",
+                serde_json::json!({"code": unused.clone()}),
+            ),
+        )
+        .await;
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        let locked_login = send(router.clone(), with_code(unused)).await;
+        assert_eq!(locked_login.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            json_body(locked_login).await["error"]["code"],
+            "two_factor_locked"
+        );
+        let still_on =
+            crate::test_support::get_authed(router.clone(), "/api/auth/two-factor", &cookies).await;
+        assert_eq!(json_body(still_on).await["enabled"], true);
+
+        // Once the lock has passed, a recovery code works and resets the count.
+        sqlx::query(
+            "UPDATE kawave_control.identity_two_factor
+             SET locked_until = now() - interval '1 second'",
+        )
+        .execute(&pool)
+        .await
+        .expect("end lock");
+        let after_lock = send(
+            router.clone(),
+            post(
+                "/api/auth/two-factor/recovery-codes",
+                serde_json::json!({"code": recovery_codes[1]}),
+            ),
+        )
+        .await;
+        assert_eq!(after_lock.status(), StatusCode::OK);
+        let failed: i32 =
+            sqlx::query_scalar("SELECT failed_attempts FROM kawave_control.identity_two_factor")
+                .fetch_one(&pool)
+                .await
+                .expect("failed attempts");
+        assert_eq!(failed, 0);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

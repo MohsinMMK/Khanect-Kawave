@@ -644,7 +644,7 @@ pub async fn sign_out_other_sessions(
             let pool = require_pool(&state.database)?;
             sqlx::query(
                 "UPDATE sessions SET revoked_at = now()
-                 WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL",
+                 WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL AND expires_at > now()",
             )
             .bind(&user.id)
             .bind(&user.session_id)

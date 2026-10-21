@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react"
+import { useId, useState, type FormEvent, type ReactNode } from "react"
 import { Copy01Icon, Download01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -41,6 +41,9 @@ function codeProblem(error: unknown, t: Translate): string {
       return t("settings.twoFactor.codeInvalid")
     if (error.code === "two_factor_setup_missing")
       return t("settings.twoFactor.setupMissing")
+    // Five wrong codes in a row pause code checks for 15 minutes (429).
+    if (error.code === "two_factor_locked")
+      return t("settings.twoFactor.locked")
     return error.message
   }
   return t("settings.twoFactor.failed")
@@ -69,6 +72,11 @@ export function ProfileTwoFactor() {
     return queryClient.invalidateQueries({
       queryKey: accountQueryKeys.twoFactor(),
     })
+  }
+
+  function close() {
+    setDialog(null)
+    void refresh()
   }
 
   return (
@@ -125,25 +133,22 @@ export function ProfileTwoFactor() {
         </>
       )}
 
-      <TwoFactorSetupDialog
-        open={dialog === "setup"}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDialog(null)
-            void refresh()
-          }
-        }}
-      />
-      <TwoFactorCodeDialog
-        mode={dialog === "regenerate" ? "regenerate" : "disable"}
+      {/* Each success refreshes the switch under the dialog at once. */}
+      <LockableDialog open={dialog === "setup"} onClose={close}>
+        {(step) => <SetupSteps {...step} onChanged={() => void refresh()} />}
+      </LockableDialog>
+      <LockableDialog
         open={dialog === "disable" || dialog === "regenerate"}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDialog(null)
-            void refresh()
-          }
-        }}
-      />
+        onClose={close}
+      >
+        {(step) => (
+          <CodeSteps
+            {...step}
+            mode={dialog === "regenerate" ? "regenerate" : "disable"}
+            onChanged={() => void refresh()}
+          />
+        )}
+      </LockableDialog>
     </SettingsGroup>
   )
 }
@@ -243,24 +248,58 @@ function RecoveryCodeList({ codes }: { codes: readonly string[] }) {
   )
 }
 
-function TwoFactorSetupDialog({
+/** What a dialog's steps get from `LockableDialog`. */
+type StepControls = {
+  /** Closes the dialog, also while it is locked. */
+  onDone: () => void
+  /** True while a request is in flight or recovery codes are on screen. */
+  onLockedChange: (locked: boolean) => void
+}
+
+/**
+ * A two-factor dialog that its steps can lock. While a request is in flight
+ * or the one-time recovery codes are on screen, Escape, an outside press and
+ * the close button do nothing, so only Done closes it: the server has
+ * already changed by then, and closing would throw the codes away.
+ */
+function LockableDialog({
   open,
-  onOpenChange,
+  onClose,
+  children,
 }: {
   open: boolean
-  onOpenChange: (open: boolean) => void
+  onClose: () => void
+  children: (step: StepControls) => ReactNode
 }) {
+  const [locked, setLocked] = useState(false)
+  function done() {
+    setLocked(false)
+    onClose()
+  }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        {/* Mounted only while open, so each opening starts a fresh setup. */}
-        {open ? <SetupSteps onDone={() => onOpenChange(false)} /> : null}
+    <Dialog
+      open={open}
+      disablePointerDismissal={locked}
+      onOpenChange={(next) => {
+        if (!next && !locked) onClose()
+      }}
+    >
+      <DialogContent showCloseButton={!locked}>
+        {/* Mounted only while open, so each opening starts fresh. */}
+        {open ? children({ onDone: done, onLockedChange: setLocked }) : null}
       </DialogContent>
     </Dialog>
   )
 }
 
-function SetupSteps({ onDone }: { onDone: () => void }) {
+function SetupSteps({
+  onDone,
+  onLockedChange,
+  onChanged,
+}: StepControls & {
+  /** Two-factor sign-in was turned on. */
+  onChanged: () => void
+}) {
   const t = useT()
   const codeId = useId()
   const setup = useQuery<TwoFactorSetup>({
@@ -283,13 +322,17 @@ function SetupSteps({ onDone }: { onDone: () => void }) {
       return
     }
     setPending(true)
+    onLockedChange(true)
     try {
       const result = await enableTwoFactor(code)
+      // Stays locked: the codes are shown once, until Done.
       setCodes(result.recovery_codes)
       setProblem(null)
+      onChanged()
       toast.success(t("settings.twoFactor.enabled"))
     } catch (error) {
       setProblem(codeProblem(error, t))
+      onLockedChange(false)
     } finally {
       setPending(false)
     }
@@ -382,32 +425,15 @@ function SetupSteps({ onDone }: { onDone: () => void }) {
   )
 }
 
-function TwoFactorCodeDialog({
-  mode,
-  open,
-  onOpenChange,
-}: {
-  mode: "disable" | "regenerate"
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        {open ? (
-          <CodeSteps mode={mode} onDone={() => onOpenChange(false)} />
-        ) : null}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 function CodeSteps({
   mode,
   onDone,
-}: {
+  onLockedChange,
+  onChanged,
+}: StepControls & {
   mode: "disable" | "regenerate"
-  onDone: () => void
+  /** Two-factor sign-in was turned off, or the recovery codes replaced. */
+  onChanged: () => void
 }) {
   const t = useT()
   const codeId = useId()
@@ -423,18 +449,23 @@ function CodeSteps({
       return
     }
     setPending(true)
+    onLockedChange(true)
     try {
       if (mode === "disable") {
         await disableTwoFactor(code)
+        onChanged()
         toast.success(t("settings.twoFactor.disabled"))
         onDone()
       } else {
         const result = await regenerateRecoveryCodes(code)
+        // Stays locked: the new codes are shown once, until Done.
         setCodes(result.recovery_codes)
         setProblem(null)
+        onChanged()
       }
     } catch (error) {
       setProblem(codeProblem(error, t))
+      onLockedChange(false)
     } finally {
       setPending(false)
     }

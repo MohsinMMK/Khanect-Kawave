@@ -76,6 +76,8 @@ export const settingsProfileAr: Record<keyof typeof settingsProfileEn, string> =
       "لم ينجح هذا الرمز. تحقّق من وقت هاتفك وجرّب أحدث رمز.",
     "settings.twoFactor.setupMissing":
       "انتهت مهلة الإعداد. أغلق هذه النافذة وابدأ من جديد.",
+    "settings.twoFactor.locked":
+      "رموز خاطئة كثيرة. انتظر 15 دقيقة ثم حاول مرة أخرى.",
     "settings.twoFactor.setupTitle": "تفعيل التحقق بخطوتين",
     "settings.twoFactor.setupHelp":
       "امسح الرمز بتطبيق المصادقة، ثم أدخل الأرقام الستة التي يعرضها.",

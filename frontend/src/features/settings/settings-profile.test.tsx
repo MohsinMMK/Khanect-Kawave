@@ -121,7 +121,7 @@ const sessions = [
 ]
 
 function mockProfileApi(
-  override?: (call: Call) => Response | null | undefined
+  override?: (call: Call) => Response | Promise<Response> | null | undefined
 ): Call[] {
   const calls: Call[] = []
   let live = [...sessions]
@@ -546,6 +546,80 @@ describe("Settings › Security › Google", () => {
     expect(
       screen.queryByRole("form", { name: "Change password" })
     ).not.toBeInTheDocument()
+  })
+})
+
+describe("Settings › Security › Two-factor", () => {
+  it("is not offered to an account that signs in only with Google", async () => {
+    authState.signIn = { password: true, google: true }
+    mockProfileApi()
+    renderSecurity()
+    expect(
+      await screen.findByRole("switch", {
+        name: "Ask for a code when I sign in",
+      })
+    ).toBeVisible()
+    cleanup()
+
+    authState.signIn = { password: false, google: true }
+    mockProfileApi()
+    renderSecurity()
+    expect(await screen.findByText("Connected", { exact: true })).toBeVisible()
+    expect(
+      screen.queryByRole("switch", { name: "Ask for a code when I sign in" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps Turn off open while the code is checked and says when wrong codes paused it", async () => {
+    let answer: (response: Response) => void = () => undefined
+    const calls = mockProfileApi((call) => {
+      if (call.url.endsWith("/api/auth/two-factor") && call.method === "GET")
+        return json({ enabled: true, recovery_codes_left: 8 })
+      if (call.url.endsWith("/api/auth/two-factor/disable"))
+        return new Promise<Response>((resolve) => {
+          answer = resolve
+        })
+      return null
+    })
+    const user = userEvent.setup()
+    renderSecurity()
+
+    await user.click(
+      await screen.findByRole("switch", {
+        name: "Ask for a code when I sign in",
+      })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Turn off two-factor sign-in",
+    })
+    await user.type(
+      within(dialog).getByLabelText("6-digit code or recovery code"),
+      "123456"
+    )
+    await user.click(within(dialog).getByRole("button", { name: "Turn off" }))
+    await waitFor(() =>
+      expect(
+        calls.some((call) => call.url.endsWith("/api/auth/two-factor/disable"))
+      ).toBe(true)
+    )
+    // While the code is checked the dialog cannot be dismissed.
+    expect(
+      within(dialog).queryByRole("button", { name: "Close" })
+    ).not.toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    expect(dialog).toBeInTheDocument()
+
+    answer(
+      json({ error: { code: "two_factor_locked", message: "Locked." } }, 429)
+    )
+    expect(
+      await within(dialog).findByText(
+        "Too many wrong codes. Wait 15 minutes and try again."
+      )
+    ).toBeVisible()
+    expect(
+      within(dialog).getByRole("button", { name: "Close" })
+    ).toBeInTheDocument()
   })
 })
 

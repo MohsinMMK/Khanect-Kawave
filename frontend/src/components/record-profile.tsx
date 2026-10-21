@@ -6,6 +6,7 @@ import {
 } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Tick02Icon } from "@hugeicons/core-free-icons"
+import { cn } from "cn"
 
 import { FieldGroup, FieldLabel } from "@/components/ui/field"
 import { SectionTitle } from "@/components/workspace-heading"
@@ -54,9 +55,16 @@ export function RecordSection({
 export const RECORD_ROWS =
   "grid min-w-0 grid-cols-1 gap-x-4 gap-y-5 text-sm @md/record:grid-cols-2 [&>:not([data-half])]:col-span-full"
 
-/** A detail row: its label over the value or field, at every width. */
-export const RECORD_ROW_STACK =
-  "group/field flex min-w-0 flex-col gap-1.5 data-[invalid=true]:text-destructive"
+/**
+ * A detail row: its label over the value or field, at every width. A row
+ * marked `data-invalid` turns only its label red (`RECORD_ROW_INVALID_LABEL`);
+ * the field's own error says what is wrong.
+ */
+export const RECORD_ROW_STACK = "group/field flex min-w-0 flex-col gap-1.5"
+
+/** The label's colour while its row is marked `data-invalid`. */
+export const RECORD_ROW_INVALID_LABEL =
+  "group-data-[invalid=true]/field:text-destructive"
 
 /** A read row's label, set like a field's label so both read alike. */
 export const RECORD_ROW_LABEL =
@@ -132,7 +140,12 @@ export function RecordOpenRow({
       data-invalid={invalid || undefined}
       className={RECORD_ROW_STACK}
     >
-      <dt className="flex min-w-0 items-center gap-1">
+      <dt
+        className={cn(
+          "flex min-w-0 items-center gap-1",
+          RECORD_ROW_INVALID_LABEL
+        )}
+      >
         {htmlFor ? (
           <FieldLabel htmlFor={htmlFor}>{label}</FieldLabel>
         ) : (
@@ -206,16 +219,20 @@ export function RecordFieldRow({
   children: ReactNode
 }) {
   return (
-    // A plain group like `SettingsRow`: `Field` owns its own spacing. The
-    // label takes the destructive colour from the group when invalid.
+    // A plain row like `SettingsRow`: `Field` owns its own spacing. The label
+    // names the field itself, so the row needs no group role.
     <div
-      role="group"
+      data-slot="record-field-row"
       data-invalid={invalid || undefined}
       className={RECORD_ROW_STACK}
     >
-      <FieldLabel id={labelId} htmlFor={htmlFor}>
-        {label}
-      </FieldLabel>
+      {/* Only the label turns red when invalid. FieldLabel owns its colour,
+          so the red sits on a wrapper, as on a detail row's `<dt>`. */}
+      <div className={cn("flex min-w-0", RECORD_ROW_INVALID_LABEL)}>
+        <FieldLabel id={labelId} htmlFor={htmlFor}>
+          {label}
+        </FieldLabel>
+      </div>
       <div className="flex min-w-0 flex-col gap-1">{children}</div>
     </div>
   )

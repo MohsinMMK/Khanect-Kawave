@@ -3,7 +3,9 @@
 //! 30-second steps, 6 digits, one step of clock drift either way. A code's
 //! step is stored once used, so the same code cannot sign in twice. Ten
 //! single-use recovery codes are shown once at enable and kept only as
-//! SHA-256 hashes.
+//! SHA-256 hashes. Five wrong codes in a row lock the factor for 15 minutes;
+//! wrong codes are counted outside the caller's transaction so a rolled-back
+//! request still counts.
 //!
 //! Legacy username accounts keep their factor in `user_two_factor`
 //! (business migration 0091); managed identities in
@@ -27,6 +29,8 @@ const DRIFT_STEPS: i64 = 1;
 const SECRET_BYTES: usize = 20;
 const RECOVERY_CODE_COUNT: usize = 10;
 const RECOVERY_CODE_CHARS: usize = 10;
+const MAX_FAILED_ATTEMPTS: i32 = 5;
+const LOCK_MINUTES: i32 = 15;
 const ISSUER: &str = "Khanect Kawave";
 const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -96,6 +100,14 @@ pub fn two_factor_invalid() -> AppError {
         StatusCode::UNAUTHORIZED,
         "two_factor_invalid",
         "That code did not work. Check your authenticator app and try again.",
+    )
+}
+
+pub fn two_factor_locked() -> AppError {
+    AppError::new(
+        StatusCode::TOO_MANY_REQUESTS,
+        "two_factor_locked",
+        "Too many wrong codes. Wait 15 minutes and try again.",
     )
 }
 
@@ -293,7 +305,7 @@ pub async fn begin_setup(
         "INSERT INTO {table} ({column}, secret) VALUES ($1, $2)
          ON CONFLICT ({column}) DO UPDATE
              SET secret = EXCLUDED.secret, last_step = NULL, recovery_hashes = '{{}}',
-                 created_at = now()
+                 failed_attempts = 0, locked_until = NULL, created_at = now()
              WHERE {table}.enabled_at IS NULL
          RETURNING 1",
         table = owner.table(),
@@ -355,17 +367,15 @@ pub async fn enable(
 }
 
 /// Turns two-factor off; needs a current app code or a recovery code.
+/// `pool` counts a wrong code outside `tx`, which the caller rolls back.
 pub async fn disable(
+    pool: &PgPool,
     tx: &mut Transaction<'_, Postgres>,
     owner: FactorOwner<'_>,
     code: &str,
 ) -> Result<(), AppError> {
-    if !consume_code(tx, owner, code)
-        .await?
-        .ok_or_else(not_enabled)?
-    {
-        return Err(two_factor_invalid());
-    }
+    let checked = consume_code(tx, owner, code).await?;
+    accept(pool, owner, checked).await?;
     let sql = format!(
         "DELETE FROM {} WHERE {} = $1",
         owner.table(),
@@ -379,17 +389,15 @@ pub async fn disable(
 }
 
 /// Replaces the recovery codes; needs a current app code or a recovery code.
+/// `pool` counts a wrong code outside `tx`, which the caller rolls back.
 pub async fn regenerate_recovery_codes(
+    pool: &PgPool,
     tx: &mut Transaction<'_, Postgres>,
     owner: FactorOwner<'_>,
     code: &str,
 ) -> Result<TwoFactorEnabled, AppError> {
-    if !consume_code(tx, owner, code)
-        .await?
-        .ok_or_else(not_enabled)?
-    {
-        return Err(two_factor_invalid());
-    }
+    let checked = consume_code(tx, owner, code).await?;
+    accept(pool, owner, checked).await?;
     let (shown, hashes) = new_recovery_codes();
     let sql = format!(
         "UPDATE {} SET recovery_hashes = $2 WHERE {} = $1",
@@ -408,8 +416,9 @@ pub async fn regenerate_recovery_codes(
 
 /// Sign-in gate, called after the password matched and before any session
 /// is issued. Off: passes. On without a code: `two_factor_required`. A
-/// wrong or reused code: `two_factor_invalid`. The caller's login throttle
-/// already counted the attempt and is cleared only on full success.
+/// wrong or reused code: `two_factor_invalid`, and the fifth in a row locks
+/// the factor (`two_factor_locked`). The caller's login throttle already
+/// counted the attempt and is cleared only on full success.
 pub async fn check_sign_in(
     pool: &PgPool,
     owner: FactorOwner<'_>,
@@ -431,42 +440,94 @@ pub async fn check_sign_in(
     let Some(code) = code else {
         return Err(two_factor_required());
     };
-    let mut conn = pool.acquire().await?;
-    match consume_code(&mut conn, owner, code).await? {
-        Some(true) => Ok(()),
-        _ => Err(two_factor_invalid()),
+    let checked = {
+        let mut conn = pool.acquire().await?;
+        consume_code(&mut conn, owner, code).await?
+    };
+    match checked {
+        Checked::Off => Ok(()),
+        other => accept(pool, owner, other).await,
+    }
+}
+
+/// What one typed code did.
+enum Checked {
+    Off,
+    Locked,
+    Wrong,
+    Used,
+}
+
+/// Maps a check to the request's answer and counts a wrong code on `pool`,
+/// committed on its own. The caller's transaction holds no lock on the row
+/// here: the check reads it and only a matching code updates it.
+async fn accept(pool: &PgPool, owner: FactorOwner<'_>, checked: Checked) -> Result<(), AppError> {
+    match checked {
+        Checked::Used => Ok(()),
+        Checked::Off => Err(not_enabled()),
+        Checked::Locked => Err(two_factor_locked()),
+        Checked::Wrong => {
+            let sql = format!(
+                "UPDATE {} SET
+                     failed_attempts = CASE WHEN failed_attempts + 1 >= $2 THEN 0
+                                            ELSE failed_attempts + 1 END,
+                     locked_until = CASE WHEN failed_attempts + 1 >= $2
+                                         THEN now() + make_interval(mins => $3)
+                                         ELSE locked_until END
+                 WHERE {} = $1 AND enabled_at IS NOT NULL
+                 RETURNING locked_until > now()",
+                owner.table(),
+                owner.column()
+            );
+            let locked: Option<Option<bool>> =
+                sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
+                    .bind(owner.key())
+                    .bind(MAX_FAILED_ATTEMPTS)
+                    .bind(LOCK_MINUTES)
+                    .fetch_optional(pool)
+                    .await?;
+            if locked.flatten() == Some(true) {
+                Err(two_factor_locked())
+            } else {
+                Err(two_factor_invalid())
+            }
+        }
     }
 }
 
 /// Uses one code atomically: an app code records its step (a code at or
-/// before the last used step is refused), a recovery code is removed.
-/// `None` when two-factor is off, `Some(false)` when the code fails.
+/// before the last used step is refused), a recovery code is removed, and
+/// a good code clears the wrong-code count. Nothing is tried while locked.
 async fn consume_code(
     conn: &mut sqlx::PgConnection,
     owner: FactorOwner<'_>,
     code: &str,
-) -> Result<Option<bool>, AppError> {
+) -> Result<Checked, AppError> {
     let sql = format!(
-        "SELECT secret FROM {} WHERE {} = $1 AND enabled_at IS NOT NULL",
+        "SELECT secret, COALESCE(locked_until > now(), FALSE)
+         FROM {} WHERE {} = $1 AND enabled_at IS NOT NULL",
         owner.table(),
         owner.column()
     );
-    let secret: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
+    let row: Option<(String, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(owner.key())
         .fetch_optional(&mut *conn)
         .await?;
-    let Some(secret) = secret else {
-        return Ok(None);
+    let secret = match row {
+        None => return Ok(Checked::Off),
+        Some((_, true)) => return Ok(Checked::Locked),
+        Some((secret, false)) => secret,
     };
     let used = match parse_code(code) {
         Some(TypedCode::App(digits)) => {
             let Some(step) = matching_step(&secret, &digits, now_unix()) else {
-                return Ok(Some(false));
+                return Ok(Checked::Wrong);
             };
             let sql = format!(
-                "UPDATE {} SET last_step = $2
+                "UPDATE {} SET last_step = $2, failed_attempts = 0, locked_until = NULL
                  WHERE {} = $1 AND enabled_at IS NOT NULL
                    AND (last_step IS NULL OR last_step < $2)
+                   AND (locked_until IS NULL OR locked_until <= now())
                  RETURNING 1",
                 owner.table(),
                 owner.column()
@@ -479,8 +540,10 @@ async fn consume_code(
         }
         Some(TypedCode::Recovery(compact)) => {
             let sql = format!(
-                "UPDATE {} SET recovery_hashes = array_remove(recovery_hashes, $2)
+                "UPDATE {} SET recovery_hashes = array_remove(recovery_hashes, $2),
+                         failed_attempts = 0, locked_until = NULL
                  WHERE {} = $1 AND enabled_at IS NOT NULL AND $2 = ANY(recovery_hashes)
+                   AND (locked_until IS NULL OR locked_until <= now())
                  RETURNING 1",
                 owner.table(),
                 owner.column()
@@ -493,7 +556,11 @@ async fn consume_code(
         }
         None => None,
     };
-    Ok(Some(used.is_some()))
+    Ok(if used.is_some() {
+        Checked::Used
+    } else {
+        Checked::Wrong
+    })
 }
 
 #[cfg(test)]

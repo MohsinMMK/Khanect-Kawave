@@ -1,6 +1,10 @@
 import { useRef, useState } from "react"
 import { useAuth } from "@/lib/auth"
-import { useBusinessChoices } from "@/components/business-choices"
+import { useT } from "@/lib/i18n/i18n"
+import {
+  MEMBERSHIP_ROLE_LABELS,
+  useBusinessChoices,
+} from "@/components/business-choices"
 import { Button } from "./ui/button"
 import {
   Dialog,
@@ -25,6 +29,7 @@ export function SwitchShopDialog({
   businessId: string | null
   onClose: () => void
 }) {
+  const t = useT()
   const auth = useAuth()
   const business = auth.user?.current_business
   const managed = auth.user?.identity?.kind === "managed"
@@ -49,24 +54,25 @@ export function SwitchShopDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Switch shop</DialogTitle>
-          <DialogDescription>
-            Open drafts close when you switch. Saved documents stay with their
-            shop. Confirm the shop before continuing.
-          </DialogDescription>
+          <DialogTitle>{t("shell.switchShop.title")}</DialogTitle>
+          <DialogDescription>{t("shell.switchShop.help")}</DialogDescription>
         </DialogHeader>
         {choices.isPending ? (
-          <LoadingBlock label="Loading available shops" />
+          <LoadingBlock label={t("shell.switchShop.loading")} />
         ) : choices.isError ? (
           <ErrorAlert
             error={choices.error}
+            title={t("shell.switchShop.unavailable")}
             onRetry={() => void choices.refetch()}
+            retryLabel={t("shell.switchShop.retry")}
           />
         ) : shops.length === 0 ? (
-          <p className="text-sm">No active shops are available.</p>
+          <p className="text-sm">{t("shell.switchShop.none")}</p>
         ) : (
           <Field>
-            <FieldLabel htmlFor="business-choice">Shop</FieldLabel>
+            <FieldLabel htmlFor="business-choice">
+              {t("shell.switchShop.shop")}
+            </FieldLabel>
             <NativeSelect
               id="business-choice"
               value={selected}
@@ -78,12 +84,8 @@ export function SwitchShopDialog({
                   key={choice.business_id}
                   value={choice.business_id}
                 >
-                  {choice.display_name || "Unnamed shop"} ·{" "}
-                  {choice.role === "admin"
-                    ? "Owner"
-                    : choice.role === "accountant"
-                      ? "Accountant"
-                      : "Cashier"}
+                  {choice.display_name || t("shell.switchShop.unnamed")} ·{" "}
+                  {t(MEMBERSHIP_ROLE_LABELS[choice.role])}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
@@ -91,7 +93,7 @@ export function SwitchShopDialog({
         )}
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={onClose}>
-            Cancel
+            {t("shell.switchShop.cancel")}
           </Button>
           <Button
             disabled={
@@ -113,7 +115,9 @@ export function SwitchShopDialog({
               }
             }}
           >
-            {pending ? "Switching…" : "Open selected shop"}
+            {pending
+              ? t("shell.switchShop.switching")
+              : t("shell.switchShop.confirm")}
           </Button>
         </DialogFooter>
       </DialogContent>
