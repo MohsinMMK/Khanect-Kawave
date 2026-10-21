@@ -113,12 +113,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       username: string
       password: string
       code?: string
-    }) => {
-      sessionRuntime.beginCheck()
-      return login(username, password, code)
-    },
+    }) => login(username, password, code),
+    // Only a successful sign-in opens a new session generation. A refusal
+    // (wrong password, `two_factor_required`, a bad code) re-reads the
+    // session in place, so the sign-in form keeps its fields and code step;
+    // a sign-in that did land despite the error still advances it there.
     onSuccess: adopt,
-    onError: recover,
+    onError: () =>
+      queryClient
+        .fetchQuery({
+          queryKey: keys.me,
+          queryFn: readCurrentSession,
+          staleTime: 0,
+          retry: false,
+        })
+        .catch(() => undefined),
     onSettled: notifySessionChanged,
   })
   const logoutMutation = useMutation({

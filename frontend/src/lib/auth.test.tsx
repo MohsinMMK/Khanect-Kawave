@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { AuthProvider, useAuth } from "./auth"
+import { ApiRequestError } from "./http"
 import { SessionWorkspaceBoundary } from "./session-workspace"
 import { sessionRuntime } from "./session-runtime"
 import { useState } from "react"
@@ -83,18 +84,44 @@ function Controls() {
     </>
   )
 }
-function setup() {
+function setup(controls = <Controls />) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   render(
     <QueryClientProvider client={client}>
-      <AuthProvider>
-        <Controls />
-      </AuthProvider>
+      <AuthProvider>{controls}</AuthProvider>
     </QueryClientProvider>
   )
 }
+function SignInForm() {
+  const { login } = useAuth()
+  const [result, setResult] = useState("none")
+  return (
+    <>
+      <Editor />
+      <button
+        onClick={() => {
+          void login("staff", "password").then(
+            () => setResult("signed in"),
+            (error: unknown) =>
+              setResult(
+                error instanceof ApiRequestError ? error.code : "failed"
+              )
+          )
+        }}
+      >
+        Sign in
+      </button>
+      <output aria-label="Sign-in result">{result}</output>
+    </>
+  )
+}
+const signInForm = (
+  <SessionWorkspaceBoundary>{() => <SignInForm />}</SessionWorkspaceBoundary>
+)
+const signedOut = () =>
+  json({ error: { code: "unauthenticated", message: "Sign in" } }, 401)
 afterEach(() => {
   sessionRuntime.adopt(null, true)
   vi.unstubAllGlobals()
@@ -353,6 +380,65 @@ describe("auth authority transitions", () => {
       cleanup()
       sessionRuntime.adopt(null, true)
     }
+  })
+  it("keeps the sign-in form when the server asks for a two-factor code", async () => {
+    const fetch = vi.fn(async (path: string) =>
+      path === "/api/auth/login"
+        ? json(
+            {
+              error: {
+                code: "two_factor_required",
+                message: "Enter the 6-digit code.",
+              },
+            },
+            401
+          )
+        : signedOut()
+    )
+    vi.stubGlobal("fetch", fetch)
+    setup(signInForm)
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText("Draft"), "staff")
+    await waitFor(() =>
+      expect(sessionRuntime.getSnapshot().phase).toBe("signed_out")
+    )
+    const epoch = sessionRuntime.getSnapshot().epoch
+    await user.click(screen.getByRole("button", { name: "Sign in" }))
+    expect(
+      await screen.findByText("two_factor_required", {
+        selector: "output",
+      })
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Draft")).toHaveValue("staff")
+    expect(sessionRuntime.getSnapshot()).toMatchObject({
+      epoch,
+      phase: "signed_out",
+      user: null,
+    })
+  })
+  it("opens a new session generation when sign-in succeeds", async () => {
+    let signedIn = false
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) => {
+        if (path === "/api/auth/login") {
+          signedIn = true
+          return json(a)
+        }
+        return signedIn ? json(a) : signedOut()
+      })
+    )
+    setup(signInForm)
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText("Draft"), "staff")
+    await waitFor(() =>
+      expect(sessionRuntime.getSnapshot().phase).toBe("signed_out")
+    )
+    const epoch = sessionRuntime.getSnapshot().epoch
+    await user.click(screen.getByRole("button", { name: "Sign in" }))
+    await waitFor(() => expect(sessionRuntime.getSnapshot().user).toEqual(a))
+    expect(sessionRuntime.getSnapshot().epoch).toBeGreaterThan(epoch)
+    expect(screen.getByLabelText("Draft")).toHaveValue("")
   })
   it("removes business editors when a session expires during refresh", async () => {
     let response = json(a)
