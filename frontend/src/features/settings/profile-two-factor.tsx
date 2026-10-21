@@ -185,7 +185,10 @@ function CodeField({
         inputMode={allowRecovery ? "text" : "numeric"}
         maxLength={TWO_FACTOR_CODE_MAX_CHARS}
         placeholder="123456"
-        disabled={disabled}
+        // Read-only rather than disabled so focus stays here and a wrong
+        // code can be fixed without finding the field again.
+        readOnly={disabled}
+        aria-disabled={disabled || undefined}
         autoFocus
         aria-invalid={problem ? true : undefined}
         onChange={(event) => onChange(event.target.value)}
@@ -317,6 +320,7 @@ function SetupSteps({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (pending) return
     if (!code.trim()) {
       setProblem(t("settings.twoFactor.codeRequired"))
       return
@@ -444,6 +448,7 @@ function CodeSteps({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (pending) return
     if (!code.trim()) {
       setProblem(t("settings.twoFactor.codeRequired"))
       return

@@ -173,7 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return currentUser
       }
       // Not shown as written: every switch-error alert gives its own
-      // translated recovery text in place of the message.
+      // recovery text in place of the message.
       if (!confirmsBusinessSwitch(user, previousUser, businessId))
         throw new ApiRequestError(
           "We couldn’t confirm the shop you chose.",

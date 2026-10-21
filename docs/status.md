@@ -145,6 +145,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | AUTH-4 | Shop access: a lost approver email (code and approve link) cannot be sent again; the shop can still be approved from the Console or with the operator command |
 | AUTH-5 | Google consent screen: the owner still has to review the privacy and terms text (it names no governing law), and the consent screen shows no logo and uses the owner's Gmail as support email. A logo needs Google brand verification with `khanect.com` verified in Search Console; `connect@khanect.com` as support email needs a Google account or Google Group for that address |
 | SET-7 | Settings › Integrations and Billing from the Settings reference are not built; they need an owner decision on what they hold. Two-factor sign-in covers password sign-in only (Google sign-in never asks for a code) |
+| EMAIL-1 | Staff notices share one 40-a-day budget across all shops, swept in shop-id order with payments first, so one busy shop can use it up and the others' notices (overdue invoices included) are skipped until it frees; give each shop a share or rotate the start, and send overdue notices first |
 | SET-8 | The shop settings audit entry records the profile and capabilities but not which of website, CR or tax number changed |
 | SEC-1 | Two-factor follow-ups: turning it on does not ask for the password again; there is no operator reset for a person who loses both the app and the recovery codes; the authenticator secret is stored unencrypted (encrypting it needs a migration) |
 
