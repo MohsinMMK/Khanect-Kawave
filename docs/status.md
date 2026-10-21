@@ -6,10 +6,10 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | `main` at `d75e7d2` (20 October 2026; the commit on top only updates this page), built by GitHub Actions "Verify and package main" on the self-hosted runners and installed by the [automatic deployer](operations.md#automatic-deploys) |
+| Source | `main` at `9977d47` (21 October 2026; the commit on top only updates this page), built by GitHub Actions "Verify and package main" on the self-hosted runners and installed by the [manual release](operations.md#manual-release), since it adds migrations |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within about 5 minutes |
 | URL | <https://kawave.khanect.com> |
-| Latest business migration | `0090_quote_draft_offer` (control plane at `0011_shop_access`) |
+| Latest business migration | `0091_settings_account` (control plane at `0012_account_security`) |
 | Registration, email, outbound document delivery | Email sign-up, email and outbound document delivery are closed in production; sign-up with Google is open (`KHANECT_REGISTRATION_ENABLED=true`) and new shops wait for approval |
 | Google sign-in, shop access approver | Google sign-in is on and the Google app is published (In production, basic sign-in scopes only). `KHANECT_ACCESS_APPROVER_EMAIL` is not set and email is off. The Console is deployed but stays off until `KHANECT_CONSOLE_OWNER_EMAIL` is set in `/etc/khanect/kawave.env`; until then waiting shops are approved with `khanect-shop-access approve BUSINESS_ID` on the VPS ([operations](operations.md)) |
 | Production data | No real shop data yet; authenticated production workflows not exercised |
@@ -155,6 +155,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-10-21 | `9977d47` | 0091 (control 0012) | Settings follow the reference redesign: Profile with photo and preferences, Security with two-factor sign-in (five wrong codes lock it for 15 minutes) and signed-in devices, Communication and a test print; shop website, CR and tax number; owners create another shop and switch shops from the sidebar; staff notices share a daily mail budget; a refused sign-in keeps the form and its code step; signed-in requests read the directory and business schema once and the first load is smaller; rustls-webpki and webpki-roots advisory updates. Manual release (CI run 39620632772, artifact sha256 `dc6d62d9…a25e`, `releases/20261021-main-9977d47`) with encrypted pre- and post-release backups, both restore-checked against production row counts and row digests; the one ready managed business upgraded with `--production` |
 | 2026-10-20 | `d75e7d2` | none | New sale opens at its final size: the first-load sheet is a skeleton of the empty sale, so it no longer opens wide (desktop) or full height (phone) and then shrinks. Enter in a guided-flow field continues to the next step (FU-15). The service stop timeout drop-in is documented (OPS-3). Automatic deploy |
 | 2026-10-20 | `b284888` | none | `khanect-migrate-business --production` upgrades ready managed businesses on the production port without a relay (OPS-1); each CI runner keeps its own Rust install so toolchain steps no longer collide (OPS-4). Automatic deploy |
 | 2026-10-20 | `4212553` | 0084–0090 | Customers-style register, drawer and full page on every record outside Settings; richer customers and suppliers (contact links, map link, notes, avatars, extra contacts); owner invoice corrections with sealed revisions; invoice and quote register redesign; quote drafts keep their offer and quotes carry warranty; email-and-password signup with step-by-step shop setup; shorter New sale; purchase orders and stock history paged on the server; CI hands later jobs a smaller plan. Manual release with encrypted pre- and post-release backups, both restore-checked; the one ready managed business upgraded through a temporary loopback relay, since replaced by the CLI's `--production` mode |
