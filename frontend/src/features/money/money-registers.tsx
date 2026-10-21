@@ -298,6 +298,7 @@ export function PaymentsRegister({
       <div className="contents" hidden={pageOpen}>
         <WorkspaceToolbar
           title="Cash & payments"
+          phoneTitle="Money"
           titleIcon={Money01Icon}
           viewRow
           view={tabs}
@@ -610,6 +611,7 @@ export function ExpensesRegister({
       <div className="contents" hidden={pageOpen}>
         <WorkspaceToolbar
           title="Cash & payments"
+          phoneTitle="Money"
           titleIcon={Money01Icon}
           viewRow
           view={tabs}

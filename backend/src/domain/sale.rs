@@ -536,7 +536,6 @@ pub async fn post_sale_tx(
 /// sales pass `None` and respect every active hold. Order fulfillment
 /// passes its own order id so its holds (consumed atomically in the same
 /// transaction) never block itself, while other orders' holds still apply.
-#[allow(clippy::too_many_arguments)]
 pub async fn post_sale_tx_with_reservation_owner(
     tx: &mut Transaction<'_, Postgres>,
     actor_id: &str,

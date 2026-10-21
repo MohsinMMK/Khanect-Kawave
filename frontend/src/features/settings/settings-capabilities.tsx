@@ -1,6 +1,8 @@
 import { useBusinessAction } from "@/lib/use-business-action"
+import { SmartPhone01Icon, Store01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { useQueryClient } from "@tanstack/react-query"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import {
@@ -8,7 +10,13 @@ import {
   SettingsRow,
   SettingsSaveBar,
 } from "@/components/settings-rows"
-import { Field, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+  FieldTitle,
+} from "@/components/ui/field"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Switch } from "@/components/ui/switch"
 import { patchSettings } from "@/lib/api"
@@ -22,10 +30,48 @@ import { capabilitiesError, errorMessage } from "./settings-model"
 
 type Profile = ShopSettings["business_profile"]
 
-const profileLabel: Record<Profile, MessageKey> = {
-  electronics: "settings.capabilities.profile.electronics",
-  general_retail: "settings.capabilities.profile.generalRetail",
+type ShopType = {
+  value: Profile
+  label: MessageKey
+  description: MessageKey
+  icon: IconSvgElement
+  /** The features choosing this type turns on; they stay editable before saving. */
+  features: RetailCapabilities
 }
+
+/**
+ * Every shop type the Features page offers, in display order. Each entry is
+ * one choice card, so adding a business type is one entry here once the
+ * server accepts its value (`business_profile` in `ShopSettings`).
+ */
+const SHOP_TYPES: readonly ShopType[] = [
+  {
+    value: "electronics",
+    label: "settings.capabilities.profile.electronics",
+    description: "settings.capabilities.profile.electronicsHelp",
+    icon: SmartPhone01Icon,
+    features: {
+      device_identity: true,
+      trade_ins: true,
+      warranties: true,
+      immediate_services: true,
+      delivery: false,
+    },
+  },
+  {
+    value: "general_retail",
+    label: "settings.capabilities.profile.generalRetail",
+    description: "settings.capabilities.profile.generalRetailHelp",
+    icon: Store01Icon,
+    features: {
+      device_identity: false,
+      trade_ins: false,
+      warranties: false,
+      immediate_services: true,
+      delivery: false,
+    },
+  },
+]
 
 const capabilityRows: Array<{
   key: keyof RetailCapabilities
@@ -68,8 +114,8 @@ const validationMessageKeys: Record<string, MessageKey> = {
 }
 
 /**
- * Settings › Features: the shop type and feature switches are rows saved
- * together with the page save bar. They do not apply instantly, because
+ * Settings › Features: the shop type (one choice card per `SHOP_TYPES`
+ * entry) and feature switches are rows saved together with the page save bar. They do not apply instantly, because
  * choosing a shop type rewrites the switches and turning off device identity
  * clears trade-ins and warranties.
  */
@@ -82,6 +128,7 @@ export function CapabilitiesSection({
 }) {
   const businessAction = useBusinessAction()
   const t = useT()
+  const choiceId = useId()
 
   const [profile, setProfile] = useState<Profile>(settings.business_profile)
   const [capabilities, setCapabilities] = useState<RetailCapabilities>(
@@ -134,25 +181,9 @@ export function CapabilitiesSection({
     if (saved) receiptRef.current?.focus()
   }, [saved])
 
-  function chooseProfile(nextProfile: Profile) {
-    setProfile(nextProfile)
-    setCapabilities(
-      nextProfile === "electronics"
-        ? {
-            device_identity: true,
-            trade_ins: true,
-            warranties: true,
-            immediate_services: true,
-            delivery: false,
-          }
-        : {
-            device_identity: false,
-            trade_ins: false,
-            warranties: false,
-            immediate_services: true,
-            delivery: false,
-          }
-    )
+  function chooseProfile(shopType: ShopType) {
+    setProfile(shopType.value)
+    setCapabilities({ ...shopType.features })
     setRequestError(null)
     setSaved(false)
   }
@@ -199,21 +230,16 @@ export function CapabilitiesSection({
         section="capabilities"
         id="capabilities-heading"
         title={t("settings.section.capabilities")}
-        description={t("settings.capabilities.description")}
       />
       {!canEdit ? (
         <SettingsPermissionNotice>
           {t("settings.capabilities.ownerOnly")}
         </SettingsPermissionNotice>
       ) : null}
-      <SettingsGroup title={t("settings.capabilities.shopType")}>
+      <SettingsGroup title={t("settings.capabilities.shopType")} hideTitle>
         <SettingsRow
-          label={t("settings.capabilities.shopTypeRow")}
+          label={t("settings.capabilities.shopType")}
           description={t("settings.capabilities.shopTypeHelp")}
-          note={t("settings.capabilities.shopTypeSaved", {
-            profile: t(profileLabel[settings.business_profile]),
-          })}
-          control="wide"
           disabled={!canEdit}
         >
           {(control) => (
@@ -222,31 +248,41 @@ export function CapabilitiesSection({
               value={profile}
               disabled={frozen}
               onValueChange={(value) => {
-                if (value === "electronics" || value === "general_retail") {
-                  chooseProfile(value)
-                }
+                const shopType = SHOP_TYPES.find(
+                  (candidate) => candidate.value === value
+                )
+                if (shopType) chooseProfile(shopType)
               }}
+              className="@md/field-group:grid-cols-2"
             >
-              <Field orientation="horizontal">
-                <RadioGroupItem
-                  id="profile-electronics"
-                  value="electronics"
-                  disabled={frozen}
-                />
-                <FieldLabel htmlFor="profile-electronics">
-                  {t("settings.capabilities.electronicsOption")}
-                </FieldLabel>
-              </Field>
-              <Field orientation="horizontal">
-                <RadioGroupItem
-                  id="profile-general-retail"
-                  value="general_retail"
-                  disabled={frozen}
-                />
-                <FieldLabel htmlFor="profile-general-retail">
-                  {t("settings.capabilities.generalRetailOption")}
-                </FieldLabel>
-              </Field>
+              {SHOP_TYPES.map((shopType) => {
+                const id = `${choiceId}-${shopType.value}`
+                return (
+                  <FieldLabel key={shopType.value} htmlFor={id}>
+                    <Field
+                      orientation="horizontal"
+                      data-disabled={frozen ? true : undefined}
+                    >
+                      <HugeiconsIcon
+                        icon={shopType.icon}
+                        aria-hidden="true"
+                        className="size-5 shrink-0 text-muted-foreground"
+                      />
+                      <FieldContent>
+                        <FieldTitle>{t(shopType.label)}</FieldTitle>
+                        <FieldDescription>
+                          {t(shopType.description)}
+                        </FieldDescription>
+                      </FieldContent>
+                      <RadioGroupItem
+                        id={id}
+                        value={shopType.value}
+                        disabled={frozen}
+                      />
+                    </Field>
+                  </FieldLabel>
+                )
+              })}
             </RadioGroup>
           )}
         </SettingsRow>

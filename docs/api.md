@@ -48,8 +48,12 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 | `forbidden` | 403 | Role, capability or price-override refusal |
 | `csrf_rejected` | 403 | Missing/foreign Origin or CSRF mismatch |
 | `password_required` | 403 | Managed session whose account has no password yet; only `me`, `logout`, Google `confirm` and `password-set` answer until it creates one |
-| `access_pending` | 403 | The shop is set up and waits for the product owner's approval; only `me`, `logout`, the business list and switch, onboarding, `PATCH /api/auth/profile`, `POST /api/business/access` and the person's own account security (sessions, `password-change`, Google link, unlink, confirm, password-set) answer |
+| `two_factor_required` | 401 | Correct password for an account with two-factor sign-in, but no `code`; send the login again with one |
+| `two_factor_invalid` | 401 | Wrong, expired or already-used sign-in or recovery code (400 on the Settings two-factor routes, where the person is already signed in) |
+| `two_factor_enabled`, `two_factor_not_enabled`, `two_factor_setup_missing` | 409 | Two-factor setup asked out of order: already on, not on, or enable without a started setup |
+| `access_pending` | 403 | The shop is set up and waits for the product owner's approval; only `me`, `logout`, the business list and switch, onboarding, `PATCH /api/auth/profile`, `POST /api/business/access` and the person's own account security (sessions, sign-out-others, `password-change`, Google link, unlink, confirm, password-set, two-factor) and own Settings (`/api/account/*`, `GET /api/staff/avatars`) answer |
 | `access_code_wrong` | 422 | Wrong shop access code |
+| `shop_waiting` | 409 | Add shop refused: another shop the person owns is still being set up or waiting for approval |
 | `access_link_invalid` | 404 | Shop approve link unknown, used or already approved |
 | `not_found` | 404 | Missing or out-of-scope resource (foreign scoped IDs are 404) |
 | `invoice_link_unavailable`, `quote_link_unavailable` | 404 | Uniform public-link refusal |
@@ -114,7 +118,8 @@ In the action table below, a Y can be narrowed per person by the capability name
 
 | Action | Owner | Accountant | Cashier |
 | --- | --- | --- | --- |
-| `GET /api/auth/me`, `/api/auth/sessions`, `/api/auth/businesses`; `POST /api/auth/logout`, `/api/auth/switch`, `/api/auth/password-change`; `DELETE /api/auth/sessions/{id}` | Y | Y | Y |
+| `GET /api/auth/me`, `/api/auth/sessions`, `/api/auth/businesses`, `/api/auth/businesses/{id}/logo` (managed); `POST /api/auth/logout`, `/api/auth/switch`, `/api/auth/businesses` (managed), `/api/auth/password-change`, `/api/auth/sessions/sign-out-others`; `DELETE /api/auth/sessions/{id}` | Y | Y | Y |
+| `GET/POST /api/auth/two-factor…`; `GET/POST/DELETE /api/account/avatar`; `GET/PUT /api/account/notifications`; `GET /api/staff/avatars`, `GET /api/staff/{id}/avatar` (own account; legacy and managed) | Y | Y | Y |
 | `GET/POST /api/users`, `PATCH /api/users/{id}` (legacy sessions only) | Y | N | N |
 | `GET /api/business/team`, member patch, invitations; `GET/PUT /api/business/onboarding`, `POST /api/business/onboarding/complete` (managed only) | Y | N | N |
 | `PUT /api/business/staff/{user_id}/permissions` (managed: `member_manage`; legacy: owner) | Y | N | N |
@@ -187,25 +192,52 @@ Rules for lifecycle, invitations, capabilities and password policy: [platform sp
 
 | Method | Route | Request → response |
 | --- | --- | --- |
-| POST | `/api/auth/login` | `{username, password, business_id?}` → 200 + cookies + `MeResponse`. A username containing `@` takes the managed email path; `business_id` picks one of that identity's active memberships (default: the first). An unauthorized business is an ordinary `401`. |
+| POST | `/api/auth/login` | `{username, password, business_id?, code?}` → 200 + cookies + `MeResponse`. When the account has [two-factor sign-in](specs/platform.md#two-factor-sign-in), a correct password without `code` is `401 two_factor_required` and no session; `code` is the app's 6-digit code or one unused recovery code (case and dashes ignored); a wrong or reused one is `401 two_factor_invalid`. A username containing `@` takes the managed email path; `business_id` picks one of that identity's active memberships (default: the first). An unauthorized business is an ordinary `401`. |
 | POST | `/api/auth/logout` | → 204; revokes the server session and clears cookies |
 | GET | `/api/auth/me` | `MeResponse` |
-| GET | `/api/auth/sessions` | `{sessions: [{session_id, business_id, created_at, expires_at, last_seen_at, current}]}` (own live sessions) |
+| GET | `/api/auth/sessions` | `{sessions: [{session_id, business_id, created_at, expires_at, last_seen_at, user_agent, current}]}` (own live sessions). `user_agent` is the browser's `User-Agent` saved on the session's first signed-in request (≤512 characters; null until then); Settings › Security names the device from it |
+| POST | `/api/auth/sessions/sign-out-others` | no body → 200 `{signed_out}` (count); revokes every own live session except this one, in every shop for a managed identity. This browser stays signed in |
 | DELETE | `/api/auth/sessions/{id}` | → 204; unknown or foreign session 404; revoking the current one clears cookies |
 | GET | `/api/auth/businesses` | `{businesses: [{business_id, display_name, role, access_pending}]}`; `access_pending` is true for a shop still waiting for approval; legacy sessions see one `legacy-public` entry |
+| POST | `/api/auth/businesses` | `{business_name}` → 201 `{business_id}`: a managed person starts another shop they own; the session stays on the current shop until `switch`. The new shop takes the signup path (setup wizard, then it waits for access). Blank name 400 `validation_failed`; legacy sessions 403; a session on a waiting shop 403 `access_pending`; while another shop the person owns waits, 409 `shop_waiting` |
+| GET | `/api/auth/businesses/{id}/logo` | The current logo of one of the caller's shops (the rows `GET /api/auth/businesses` returns), for the shop menu; also while the caller's shop waits for access. 200 image with an ETag, or 204 when the shop has no logo; both `private, max-age=300`. Any other business, and legacy sessions, 404 |
 | POST | `/api/auth/switch` | `{business_id}` → 200 `MeResponse` with a rotated session and CSRF token; legacy sessions or unauthorized businesses 403 |
-| POST | `/api/auth/password-change` | `{current_password, new_password}` → 200 `{signed_out: true}`; revokes every own session and clears cookies; managed accounts get a security notice when lifecycle mail is configured |
+| POST | `/api/auth/password-change` | `{current_password, new_password}` → 200 `{signed_out: true}`; revokes every own session and clears cookies; managed accounts get a security notice when lifecycle mail is configured. Both account kinds check and hash on the bounded KDF pool; saturation is `503` |
 | PATCH | `/api/auth/profile` | `{display_name}` → 200 `MeResponse`. Managed identities only; allowed while the shop waits for approval, so setup can save the owner's name; trimmed, 1–80 characters, no control characters (`400 validation_failed`). The name belongs to the identity, so it shows in every business the person belongs to; audited as `identity.profile_update` in the current business (length only). Legacy sessions: `403 profile_not_editable`. No sign-out |
 | POST | `/api/auth/google/link` | `{current_password}` → 200 `{authorization_url, window}`; the page opens the URL in a small window and accepts only a result tagged with `window`. Connects Google to this account; any Google email may be linked because the password already proved the person. Already connected `409 conflict`. Sessions stay signed in |
 | POST | `/api/auth/google/confirm` | no body → 200 `{authorization_url, confirmation, window}`; the page opens the URL in a small window and, once a result tagged with `window` reports success, sends `confirmation` as `google_confirmation` in one step-up. Not connected `409 conflict` |
 | POST | `/api/auth/google/unlink` | `{current_password}` or `{google_confirmation}` (exactly one) → 200 `{signed_out: true}`. Needs a password to remain (`409 conflict` "Set a password before you disconnect Google."); revokes every own session and outstanding lifecycle links and clears cookies |
 | POST | `/api/auth/password-set` | `{new_password, google_confirmation?}` → 200 `{signed_out: false}` with new session cookies, or `{signed_out: true}` with cookies cleared when no new session could be issued. First password for a Google-only account (managed password policy); an account that already has one gets `409 conflict`. Without `google_confirmation` the proof is this session's own Google sign-in within the last 10 minutes, spent once; otherwise `403 google_confirmation_required`. Revokes every own session, then signs this browser in again to the same business, and queues a security notice when lifecycle mail is configured |
 
+Two-factor sign-in (legacy and managed; managed identities keep one factor for every shop):
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/auth/two-factor` | `{enabled, recovery_codes_left}` |
+| POST | `/api/auth/two-factor/setup` | no body → `{secret, otpauth_uri}` (base32 secret and an `otpauth://totp/Khanect Kawave:{email or username}` URI for a QR code). Starts or restarts a pending setup; already on `409 two_factor_enabled` |
+| POST | `/api/auth/two-factor/enable` | `{code}` → `{recovery_codes}` (ten codes, shown once). A wrong code `400 two_factor_invalid`; no pending setup `409 two_factor_setup_missing`. Audited as `user.two_factor_enable` |
+| POST | `/api/auth/two-factor/disable` | `{code}` (app or recovery code) → 204; audited as `user.two_factor_disable` |
+| POST | `/api/auth/two-factor/recovery-codes` | `{code}` → `{recovery_codes}`; replaces every earlier recovery code; audited as `user.two_factor_recovery_codes` |
+
 `MeResponse`: `{id, username, role, capabilities: string[] (effective, see [staff permissions](#staff-permissions)), business_context, identity: {kind: "legacy"|"managed", email, email_verified, display_name, sign_in: {password, google}, console}, current_business: {business_id, display_name, access_pending}, onboarding: {complete, managed}}`. `onboarding.complete` reports saved business configuration only (always false for legacy sessions). `identity.console` is true only for the product owner whose identity is `KHANECT_CONSOLE_OWNER_EMAIL` while the [Console](#console) is on (legacy sessions: false). `identity.sign_in` says how the person signs in today (legacy sessions: `{password: true, google: false}`). A managed `sign_in.password: false` holds the app on the required create-password step until `password-set` succeeds; the server enforces the same hold, answering every other authenticated route with `403 password_required`. `current_business.access_pending: true` means the shop waits for approval ([shop access](#shop-access)); the app holds it on `/access`.
 
 Google link, confirm, unlink and password-set are managed-only (legacy sessions `403`) and need CSRF; link and confirm return `503 google_unavailable` when Google is not configured. Google sign-in, sign-up and invite acceptance start from the [pre-auth routes](#account-lifecycle-pre-auth).
 
 Pre-auth lifecycle routes are listed under [Public routes](#public-unauthenticated-routes).
+
+### Own account settings
+
+Each route acts on the signed-in person only; ids come from the session. Allowed while the shop waits for approval.
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/account/avatar` | The person's profile picture bytes with its type, `ETag` and `Cache-Control: private, no-cache`; 304 on match; 404 without one |
+| POST | `/api/account/avatar` | `{bytes_base64, mime}` (PNG, WebP or JPEG, at most 128 KiB, content must match the type) → 204; sets or replaces it |
+| DELETE | `/api/account/avatar` | → 204; removes it (no-op without one) |
+| GET | `/api/staff/avatars` | `{avatars: [{user_id, version}]}` for every staff member with a picture, so lists can skip missing ones |
+| GET | `/api/staff/{id}/avatar` | A teammate's picture, same caching as above; any signed-in staff member |
+| GET | `/api/account/notifications` | `{payment_received, invoice_overdue, quote_decided, weekly_summary, email, email_available}`. `email` is the verified address the emails go to (null for legacy accounts); `email_available` is false when there is no such address or the server cannot send mail |
+| PUT | `/api/account/notifications` | `{payment_received, invoice_overdue, quote_decided, weekly_summary}` (all four booleans) → the same shape as GET. Sending rules: [staff notifications](specs/document-delivery.md#staff-notifications) |
 
 ### Staff users (legacy)
 
@@ -303,7 +335,7 @@ Onboarding `settings` uses the `PATCH /api/settings` fields plus optional busine
 
 `GET /api/settings` returns shop settings, `business_profile` (`electronics`/`general_retail`), `capabilities` `{device_identity, trade_ins, warranties, immediate_services}`, `configuration_version`, `onboarding_completed_at` and the document fields below.
 
-Owner `PATCH /api/settings` may change shop name (trimmed, 1–120 UTF-8 bytes; longer → "Use a shorter name: up to 120 English letters or about 60 Arabic letters."), tax treatment flags, warranty text/days and the retail profile. Electronics requires device identity; trade-ins and warranties require device identity in either profile. Profile changes affect future workflow visibility only; they never rewrite posted documents, stock, devices, balances, warranty snapshots or accounting policy. The write is a locked read/merge/write/audit.
+Owner `PATCH /api/settings` may change shop name (trimmed, 1–120 UTF-8 bytes; longer → "Use a shorter name: up to 120 English letters or about 60 Arabic letters."), `business_website` (saved as a bare lowercase host with an optional path such as `shop.qa/menu`; any `http(s)://` and trailing `/` dropped; 4–253 characters), `commercial_registration` and `tax_number` (trimmed, 1–40 letters, digits, spaces, `-` or `/`), tax treatment flags, warranty text/days and the retail profile. Electronics requires device identity; trade-ins and warranties require device identity in either profile. Profile changes affect future workflow visibility only; they never rewrite posted documents, stock, devices, balances, warranty snapshots or accounting policy. The write is a locked read/merge/write/audit. For the website, CR and tax number an omitted field keeps its value and an empty one clears it; they are kept for the shop's records and do not print on documents.
 
 Document fields: `quote_validity_days` (1–365 or null), `invoice_default_notes` (≤2000), `quote_default_terms` (≤4000), `payment_details_text` (≤2000), `receipt_footer_text` (≤500), `return_policy_text` (≤2000), `receipt_shows_reference_notes` (bool), `invoice_number_prefix` / `quote_number_prefix` (null or `^[A-Z0-9]([A-Z0-9-]{0,10}[A-Z0-9])?$` without `--`), `document_template_default`, `document_paper_default` and `logo` (`null` or `{asset_id, sha256, mime, byte_size, width, height, uploaded_at}`). Limits count Unicode characters; line breaks and tabs are allowed, other control characters are not. Validity days, default notes and default terms are UI prefills only.
 

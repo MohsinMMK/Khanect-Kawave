@@ -66,7 +66,12 @@ export function AccountField({
         }))}
       />
       {error ? <FieldError id={errorId}>{error}</FieldError> : null}
-      <FieldDescription id={descriptionId} aria-live="polite">
+      {/* Stays mounted for the live region; takes no room while silent. */}
+      <FieldDescription
+        id={descriptionId}
+        aria-live="polite"
+        className="empty:sr-only"
+      >
         {accounts.isPending ? "Loading accounts." : null}
         {accounts.isError ? "Account choices could not be refreshed." : null}
         {accounts.isSuccess && selectableAccounts.length === 0

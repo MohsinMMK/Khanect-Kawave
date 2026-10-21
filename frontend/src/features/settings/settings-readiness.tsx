@@ -33,7 +33,6 @@ export function ReadinessSection({
         section="readiness"
         id="readiness-heading"
         title={t("settings.section.readiness")}
-        description={t("settings.readiness.description")}
       />
       <QueryGate
         isPending={readiness.isPending}

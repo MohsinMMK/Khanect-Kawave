@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import {
+  SettingsCharacterCount,
   SettingsGroup,
   SettingsRow,
   SettingsSaveBar,
@@ -18,27 +19,24 @@ import type { ShopSettings } from "@/lib/types"
 
 import { useReportSettingsDirty } from "./settings-dirty"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
-import {
-  errorMessage,
-  MAX_WARRANTY_DAYS,
-  warrantyDaysError,
-} from "./settings-model"
+import { errorMessage, warrantyDaysError } from "./settings-model"
+
+/** The server's limit for the default terms, in characters. */
+const TERMS_LIMIT = 4000
 
 /** The model owns the duration rule; only its message is chosen here. */
 function durationErrorText(value: string, t: Translate): string | undefined {
   if (warrantyDaysError(value) === undefined) return undefined
   return /^\d+$/.test(value.trim())
-    ? t("settings.warranty.durationRange", {
-        max: MAX_WARRANTY_DAYS.toLocaleString(),
-      })
+    ? t("settings.warranty.durationRange")
     : t("settings.warranty.durationWhole")
 }
 
 /**
  * Settings › Warranty: the shop default duration and terms are rows saved
  * with the page save bar, which sends only the changed fields. No sheet
- * opens for these values. Per-device warranty policies live under
- * Warranties › Policies and link back here.
+ * opens for these values. The header links to Warranties › Policies, where
+ * per-product warranty terms live.
  */
 export function WarrantySection({
   settings,
@@ -65,7 +63,7 @@ export function WarrantySection({
   const queryClient = useQueryClient()
   const durationError = durationErrorText(days, t)
   const termsError =
-    terms.length > 4000 ? t("settings.warranty.termsTooLong") : undefined
+    terms.length > TERMS_LIMIT ? t("settings.warranty.termsTooLong") : undefined
   const daysDirty = days !== savedDays
   const termsDirty = terms !== savedTerms
   const dirty = daysDirty || termsDirty
@@ -126,29 +124,17 @@ export function WarrantySection({
         section="warranty"
         id="warranty-heading"
         title={t("settings.section.warranty")}
-        description={t("settings.warranty.description")}
+        primaryAction={{
+          label: t("settings.warranty.policiesLink"),
+          render: <Link to="/warranties" search={{ tab: "policies" }} />,
+        }}
       />
       {!canEdit ? (
         <SettingsPermissionNotice>
           {t("settings.warranty.ownerOnly")}
         </SettingsPermissionNotice>
       ) : null}
-      <SettingsGroup
-        title={t("settings.warranty.defaultsGroup")}
-        note={
-          <>
-            {t("settings.warranty.policiesBefore")}{" "}
-            <Link
-              to="/warranties"
-              search={{ tab: "policies" }}
-              className="font-medium text-primary underline-offset-4 hover:underline focus-visible:underline"
-            >
-              {t("settings.warranty.policiesLink")}
-            </Link>
-            {t("settings.warranty.policiesAfter")}
-          </>
-        }
-      >
+      <SettingsGroup title={t("settings.warranty.defaultsGroup")}>
         <SettingsRow
           label={t("settings.warranty.daysLabel")}
           description={t("settings.warranty.daysHelp")}
@@ -173,9 +159,9 @@ export function WarrantySection({
         </SettingsRow>
         <SettingsRow
           label={t("settings.warranty.termsLabel")}
-          note={t("settings.warranty.termsCount", {
-            count: terms.length.toLocaleString(),
-          })}
+          note={
+            <SettingsCharacterCount count={terms.length} limit={TERMS_LIMIT} />
+          }
           htmlFor="warranty-terms"
           error={termsError}
           control="wide"

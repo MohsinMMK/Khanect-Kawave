@@ -21,7 +21,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
 
   return (
     <Sonner
-      position="top-center"
+      // Top right, clear of the Save and Continue buttons at a sheet's foot
+      // (owner decision, 21 Oct 2026); phones show it across the top.
+      position="top-right"
       offset={clearance ? { top: clearance + TOAST_GAP_PX } : undefined}
       mobileOffset={clearance ? { top: clearance + TOAST_GAP_PX } : undefined}
       theme={theme as ToasterProps["theme"]}

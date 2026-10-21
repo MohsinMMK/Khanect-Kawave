@@ -67,6 +67,10 @@ pub struct ShopSettings {
     pub business_address: Option<String>,
     pub business_phone: Option<String>,
     pub business_email: Option<String>,
+    /// Settings › Shop only (0091); issued documents keep their frozen issuer.
+    pub business_website: Option<String>,
+    pub commercial_registration: Option<String>,
+    pub tax_number: Option<String>,
     pub document_template_default: String,
     pub document_paper_default: String,
     pub configuration_version: i32,
@@ -103,6 +107,9 @@ pub struct SettingsPatch {
     pub business_address: Option<String>,
     pub business_phone: Option<String>,
     pub business_email: Option<String>,
+    pub business_website: Option<String>,
+    pub commercial_registration: Option<String>,
+    pub tax_number: Option<String>,
     pub document_template_default: Option<String>,
     pub document_paper_default: Option<String>,
     pub shop_name: Option<String>,
@@ -133,6 +140,7 @@ const SETTINGS_SELECT: &str =
     capability_warranties, capability_immediate_services, capability_delivery,
     warranty_terms_text, warranty_duration_days, updated_at,
     business_address, business_phone, business_email, document_template_default, document_paper_default,
+    business_website, commercial_registration, tax_number,
     configuration_version, onboarding_completed_at,
     quote_validity_days, invoice_default_notes, quote_default_terms, payment_details_text,
     receipt_footer_text, return_policy_text, receipt_shows_reference_notes,
@@ -202,6 +210,9 @@ fn map_settings(row: sqlx::postgres::PgRow) -> Result<ShopSettings, AppError> {
         business_address: row.try_get("business_address")?,
         business_phone: row.try_get("business_phone")?,
         business_email: row.try_get("business_email")?,
+        business_website: row.try_get("business_website")?,
+        commercial_registration: row.try_get("commercial_registration")?,
+        tax_number: row.try_get("tax_number")?,
         document_template_default: row.try_get("document_template_default")?,
         document_paper_default: row.try_get("document_paper_default")?,
         configuration_version: row.try_get("configuration_version")?,
@@ -264,6 +275,20 @@ pub async fn patch_settings_tx(
         crate::email::validate_email_address(email)
             .map_err(|_| AppError::validation("Enter a valid shop email address."))?;
     }
+    let business_website = match patch.business_website {
+        Some(raw) => normalize_website(&raw)?,
+        None => current.business_website,
+    };
+    let commercial_registration = merge_registration(
+        patch.commercial_registration,
+        current.commercial_registration,
+        "Enter the commercial registration number with letters, digits, spaces, - or / only.",
+    )?;
+    let tax_number = merge_registration(
+        patch.tax_number,
+        current.tax_number,
+        "Enter the tax number with letters, digits, spaces, - or / only.",
+    )?;
     let template = patch
         .document_template_default
         .unwrap_or(current.document_template_default);
@@ -334,6 +359,9 @@ pub async fn patch_settings_tx(
             business_email = $15,
             document_template_default = $16,
             document_paper_default = $17,
+            business_website = $18,
+            commercial_registration = $19,
+            tax_number = $20,
             shop_name = $1,
             tax_treatment = $2,
             tax_configured = $3,
@@ -371,6 +399,9 @@ pub async fn patch_settings_tx(
     .bind(business_email)
     .bind(&template)
     .bind(&paper)
+    .bind(business_website)
+    .bind(commercial_registration)
+    .bind(tax_number)
     .execute(&mut **tx)
     .await?;
 
@@ -410,6 +441,70 @@ fn merge_contact(
         return Err(AppError::validation("A shop contact detail is not valid."));
     }
     Ok((!value.is_empty()).then(|| value.to_owned()))
+}
+
+/// The shop's website as a bare host and optional path (`shop.qa`,
+/// `shop.qa/menu`): any `http://` or `https://` is dropped and the host is
+/// lowercased. Empty clears it.
+fn normalize_website(raw: &str) -> Result<Option<String>, AppError> {
+    let trimmed = raw.trim();
+    let lowered = trimmed.to_ascii_lowercase();
+    let bare = lowered
+        .strip_prefix("https://")
+        .or_else(|| lowered.strip_prefix("http://"))
+        .map(|rest| &trimmed[trimmed.len() - rest.len()..])
+        .unwrap_or(trimmed)
+        .trim_end_matches('/');
+    if bare.is_empty() {
+        return Ok(None);
+    }
+    let (host, path) = bare.split_once('/').unwrap_or((bare, ""));
+    let host = host.to_ascii_lowercase();
+    let host_valid = host.len() >= 4
+        && host.contains('.')
+        && !host.starts_with('.')
+        && !host.ends_with('.')
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'));
+    let path_valid = path
+        .chars()
+        .all(|c| c.is_ascii_graphic() && !matches!(c, '"' | '<' | '>' | '\\' | '`'));
+    let website = if path.is_empty() {
+        host
+    } else {
+        format!("{host}/{path}")
+    };
+    if !host_valid || !path_valid || website.len() > 253 {
+        return Err(AppError::validation(
+            "Enter the shop website like shop.qa, without spaces.",
+        ));
+    }
+    Ok(Some(website))
+}
+
+/// A registration or tax number: trimmed, 1–40 letters, digits, spaces,
+/// `-` or `/`. Empty clears it; absent keeps the stored value.
+fn merge_registration(
+    incoming: Option<String>,
+    prior: Option<String>,
+    message: &'static str,
+) -> Result<Option<String>, AppError> {
+    let Some(incoming) = incoming else {
+        return Ok(prior);
+    };
+    let value = incoming.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if value.chars().count() > 40
+        || !value
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '/'))
+    {
+        return Err(AppError::validation(message));
+    }
+    Ok(Some(value.to_owned()))
 }
 
 /// Trimmed shop or signup business name: 1–120 UTF-8 bytes.

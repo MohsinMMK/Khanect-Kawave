@@ -1,12 +1,12 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react"
-import { sessionRuntime } from "./session-runtime"
+import { sessionEpoch, sessionRuntime } from "./session-runtime"
 
 /** Pins manual form callbacks before each dispatch, including after asynchronous preparation. */
 export function useBusinessAction() {
-  const { epoch } = useSyncExternalStore(
+  const epoch = useSyncExternalStore(
     sessionRuntime.subscribe,
-    sessionRuntime.getSnapshot,
-    sessionRuntime.getSnapshot
+    sessionEpoch,
+    sessionEpoch
   )
   const capture = useMemo(() => sessionRuntime.capture(true, epoch), [epoch])
   return useCallback(

@@ -6,20 +6,13 @@ import {
   Activity01Icon,
   ArrowTurnBackwardIcon,
   Book02Icon,
-  Calendar03Icon,
-  CheckmarkCircle02Icon,
-  Clock01Icon,
   File01Icon,
   Invoice01Icon,
-  Money03Icon,
   MoneyReceive01Icon,
   MoneySend01Icon,
-  Note01Icon,
   PackageIcon,
   PrinterIcon,
-  TaxesIcon,
   UserCircleIcon,
-  Wallet01Icon,
 } from "@hugeicons/core-free-icons"
 
 import { CopyableId } from "@/components/copyable-id"
@@ -55,6 +48,7 @@ import {
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -518,8 +512,8 @@ function DocumentFacts({
   const link = buttonVariants({ variant: "link", size: "text-link" })
   return (
     <RecordSections>
-      <RecordSection title={title} oneLine>
-        <RecordRow icon={UserCircleIcon} label={PARTY_WORDS[side]}>
+      <RecordSection title={title}>
+        <RecordRow label={PARTY_WORDS[side]}>
           {document.party_id ? (
             partyLink(side, document.party_id, {
               className: link,
@@ -531,29 +525,29 @@ function DocumentFacts({
             </NotAdded>
           )}
         </RecordRow>
-        <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+        <RecordRow label="Status">
           <StatusDot tone={statusTone("bill", document.status)}>
             {staffLabel(document.status)}
           </StatusDot>
         </RecordRow>
-        <RecordRow icon={Calendar03Icon} label="Date">
+        <RecordRow label="Date">
           <bdi>{dates.transactionDate}</bdi>
         </RecordRow>
-        <RecordRow icon={Clock01Icon} label="Saved">
+        <RecordRow label="Saved">
           <bdi>{dates.recordedAt}</bdi>
         </RecordRow>
         {total !== null ? (
-          <RecordRow icon={Money03Icon} label="Total">
+          <RecordRow label="Total">
             <MoneyText value={total} />
           </RecordRow>
         ) : null}
         {document.offset_amount ? (
-          <RecordRow icon={Money03Icon} label="Offset">
+          <RecordRow label="Offset">
             <MoneyText value={document.offset_amount} />
           </RecordRow>
         ) : null}
         {document.originating_document_id ? (
-          <RecordRow icon={Invoice01Icon} label="Original">
+          <RecordRow label="Original">
             <Link
               to="/documents/$documentId"
               params={{ documentId: document.originating_document_id }}
@@ -563,12 +557,12 @@ function DocumentFacts({
             </Link>
           </RecordRow>
         ) : null}
-        <RecordRow icon={TaxesIcon} label="Tax">
+        <RecordRow label="Tax">
           {document.tax_applied
             ? "Not a tax invoice"
             : "No tax applied; not a tax invoice"}
         </RecordRow>
-        <RecordRow icon={Note01Icon} label="Notes">
+        <RecordRow label="Notes">
           {document.memo.trim() ? (
             <span className="whitespace-pre-line">{document.memo}</span>
           ) : (
@@ -576,12 +570,11 @@ function DocumentFacts({
           )}
         </RecordRow>
       </RecordSection>
-      <RecordSection title={paymentSectionTitle(document.doc_type)} oneLine>
+      <RecordSection title={paymentSectionTitle(document.doc_type)}>
         {document.settlements.length ? (
           document.settlements.map((settlement) => (
             <RecordRow
               key={settlement.id}
-              icon={Wallet01Icon}
               label={settlementLabel(settlement.method)}
             >
               <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
@@ -595,12 +588,12 @@ function DocumentFacts({
             </RecordRow>
           ))
         ) : (
-          <RecordRow icon={Wallet01Icon} label="Paid">
+          <RecordRow label="Paid">
             <NotAdded>No payments recorded</NotAdded>
           </RecordRow>
         )}
         {!moneyEqual(onAccount, "0.00") ? (
-          <RecordRow icon={Money03Icon} label="On account when saved">
+          <RecordRow label="On account when saved">
             <MoneyText value={onAccount} />
           </RecordRow>
         ) : null}
@@ -716,7 +709,13 @@ function DocumentSections({
 /** Each line with its quantity, price and amount. */
 function DocumentLines({ document }: { document: DocumentView }) {
   if (!document.lines.length)
-    return <p className="py-3 text-sm text-muted-foreground">No item lines.</p>
+    return (
+      <Empty variant="compact" kind="nothing-yet">
+        <EmptyHeader>
+          <EmptyDescription>No item lines.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    )
   return (
     <ul className="flex min-w-0 flex-col divide-y divide-border">
       {document.lines.map((line) => {

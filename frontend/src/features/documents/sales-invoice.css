@@ -184,7 +184,7 @@
   display: none;
 }
 .invoice-accounting summary svg {
-  transition: transform 160ms ease-out;
+  transition: transform var(--duration-quick) var(--ease-standard);
 }
 .invoice-accounting[open] summary svg {
   transform: rotate(180deg);

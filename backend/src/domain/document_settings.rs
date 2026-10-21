@@ -603,15 +603,21 @@ fn map_logo(row: sqlx::postgres::PgRow) -> Result<LogoBytes, AppError> {
 }
 
 pub async fn current_logo(pool: &PgPool) -> Result<LogoBytes, AppError> {
+    find_current_logo(pool)
+        .await?
+        .ok_or_else(|| AppError::not_found("No shop logo has been added."))
+}
+
+/// The shop's current logo, or `None` when it has none.
+pub async fn find_current_logo(pool: &PgPool) -> Result<Option<LogoBytes>, AppError> {
     let row = sqlx::query(
         "SELECT la.id, la.bytes, la.mime, la.sha256
          FROM shop_settings s JOIN business_logo_assets la ON la.id = s.current_logo_asset_id
          WHERE s.id = 1",
     )
     .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| AppError::not_found("No shop logo has been added."))?;
-    map_logo(row)
+    .await?;
+    row.map(map_logo).transpose()
 }
 
 /// Frozen asset by id (and, when given, the exact frozen hash).

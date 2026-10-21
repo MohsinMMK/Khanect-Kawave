@@ -209,31 +209,36 @@ pub async fn operational_report(
         ));
     }
     let cursor = decode_cursor(filter.cursor.as_deref())?;
-    let mut conn = pool.acquire().await?;
-    if interactive {
-        sqlx::query("SELECT set_config('statement_timeout', '5s', false)")
-            .execute(&mut *conn)
-            .await?;
+    if !interactive {
+        let mut conn = pool.acquire().await?;
+        return dispatch_report(
+            &mut conn,
+            kind,
+            &filter,
+            actor_id,
+            include_books,
+            cursor.as_ref(),
+        )
+        .await;
     }
-    let result = dispatch_report(
-        &mut conn,
+    // The 5s cap is transaction-local, so COMMIT or ROLLBACK ends it. That
+    // includes the rollback sqlx queues when a client disconnect drops this
+    // future mid-report, so a pooled connection never keeps the cap.
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT set_config('statement_timeout', '5s', true)")
+        .execute(&mut *tx)
+        .await?;
+    let report = dispatch_report(
+        &mut tx,
         kind,
         &filter,
         actor_id,
         include_books,
         cursor.as_ref(),
     )
-    .await;
-    if interactive
-        && sqlx::query("SELECT set_config('statement_timeout', '0', false)")
-            .execute(&mut *conn)
-            .await
-            .is_err()
-    {
-        // A failed reset would return this connection to the pool still capped at 5s.
-        conn.close_on_drop();
-    }
-    result
+    .await?;
+    tx.commit().await?;
+    Ok(report)
 }
 
 fn key_at_id(cursor: Option<&KeyCursor>) -> (Option<DateTime<Utc>>, Option<&str>) {

@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -128,6 +129,13 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
     [startSale]
   )
 
+  // Opening the sheet re-renders this provider; a stable value keeps every
+  // "New sale" button below it from re-rendering too.
+  const newSale = useMemo(
+    () => ({ openSale, sellTo, warmSale }),
+    [openSale, sellTo, warmSale]
+  )
+
   function changeOpen(next: boolean) {
     if (!next && saleGuard.current) return
     setOpen(next)
@@ -168,7 +176,7 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
   }, [openSale])
 
   return (
-    <NewSaleContext.Provider value={{ openSale, sellTo, warmSale }}>
+    <NewSaleContext.Provider value={newSale}>
       {children}
       {draft ? (
         <Suspense

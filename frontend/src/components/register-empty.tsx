@@ -51,7 +51,7 @@ export function RegisterEmpty({
     ) : null
   return (
     <Empty
-      className="min-h-64"
+      variant="page"
       kind={filtered ? "no-results" : readOnly ? "read-only" : "nothing-yet"}
     >
       <EmptyHeader>

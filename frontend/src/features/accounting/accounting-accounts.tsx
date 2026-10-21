@@ -4,11 +4,6 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   BookOpen01Icon,
   CheckmarkCircle02Icon,
-  Folder01Icon,
-  Note01Icon,
-  Tag01Icon,
-  TextIcon,
-  ToggleOnIcon,
 } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
@@ -260,7 +255,7 @@ export function NewAccountSheet({
     >
       <RecordSections>
         <RecordFieldSection title="Account">
-          <RecordFieldRow icon={Tag01Icon} label="Code" htmlFor="acc-code">
+          <RecordFieldRow label="Code" htmlFor="acc-code">
             <Input
               id="acc-code"
               value={code}
@@ -270,7 +265,7 @@ export function NewAccountSheet({
               onChange={(event) => setCode(event.target.value)}
             />
           </RecordFieldRow>
-          <RecordFieldRow icon={TextIcon} label="Name" htmlFor="acc-name">
+          <RecordFieldRow label="Name" htmlFor="acc-name">
             <Input
               id="acc-name"
               value={name}
@@ -281,7 +276,6 @@ export function NewAccountSheet({
             />
           </RecordFieldRow>
           <RecordFieldRow
-            icon={BookOpen01Icon}
             label="Nature"
             htmlFor="acc-nature"
             labelId="acc-nature-label"
@@ -306,11 +300,7 @@ export function NewAccountSheet({
               ))}
             </ToggleGroup>
           </RecordFieldRow>
-          <RecordFieldRow
-            icon={Folder01Icon}
-            label="Report group"
-            htmlFor="acc-group"
-          >
+          <RecordFieldRow label="Report group" htmlFor="acc-group">
             <AppSelect
               id="acc-group"
               value={reportGroup}
@@ -327,11 +317,7 @@ export function NewAccountSheet({
               disabled={pending}
             />
           </RecordFieldRow>
-          <RecordFieldRow
-            icon={Note01Icon}
-            label="Purpose"
-            htmlFor="acc-purpose"
-          >
+          <RecordFieldRow label="Purpose" htmlFor="acc-purpose">
             <Input
               id="acc-purpose"
               value={purpose}
@@ -486,19 +472,15 @@ export function AccountSheet({
 function AccountDetails({ account }: { account: Account }) {
   return (
     <RecordSection title="Details">
-      <RecordRow icon={Tag01Icon} label="Code">
+      <RecordRow label="Code">
         <bdi dir="ltr">{account.code}</bdi>
       </RecordRow>
-      <RecordRow icon={TextIcon} label="Name">
-        {account.name}
-      </RecordRow>
-      <RecordRow icon={BookOpen01Icon} label="Nature">
-        {natureLabel(account.nature)}
-      </RecordRow>
-      <RecordRow icon={Folder01Icon} label="Report group">
+      <RecordRow label="Name">{account.name}</RecordRow>
+      <RecordRow label="Nature">{natureLabel(account.nature)}</RecordRow>
+      <RecordRow label="Report group">
         {reportGroupLabel(account.report_group) || <NotAdded />}
       </RecordRow>
-      <RecordRow icon={Note01Icon} label="Purpose">
+      <RecordRow label="Purpose">
         {account.account_purpose || <NotAdded />}
       </RecordRow>
     </RecordSection>
@@ -508,18 +490,18 @@ function AccountDetails({ account }: { account: Account }) {
 function AccountPosting({ account }: { account: Account }) {
   return (
     <RecordSection title="Posting">
-      <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+      <RecordRow label="Status">
         {account.is_active ? "Active" : "Inactive"}
       </RecordRow>
-      <RecordRow icon={ToggleOnIcon} label="Manual journals">
+      <RecordRow label="Manual journals">
         {account.manual_posting_allowed ? "Allowed" : "Not allowed"}
       </RecordRow>
-      <RecordRow icon={BookOpen01Icon} label="Control account">
+      <RecordRow label="Control account">
         {account.is_control
           ? "Yes, kept by the system from sales, purchases and payments"
           : "No"}
       </RecordRow>
-      <RecordRow icon={Folder01Icon} label="Created by">
+      <RecordRow label="Created by">
         {account.is_system ? "Kawave" : "Your shop"}
       </RecordRow>
     </RecordSection>

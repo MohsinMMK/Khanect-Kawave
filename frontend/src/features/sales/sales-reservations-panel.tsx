@@ -2,12 +2,7 @@ import { businessQueryKey } from "@/lib/session-runtime"
 import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  Calendar03Icon,
-  Package01Icon,
-  SmartPhone01Icon,
-  TextIcon,
-} from "@hugeicons/core-free-icons"
+import { Package01Icon, SmartPhone01Icon } from "@hugeicons/core-free-icons"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
@@ -367,12 +362,8 @@ export function SalesReservationsPanel({
                 return (
                   <RecordFieldRow
                     key={line.id}
-                    icon={
-                      line.kind === "device" ? SmartPhone01Icon : Package01Icon
-                    }
                     label={line.item_name}
                     htmlFor={`reserve-${line.id}`}
-                    labelWidth="wide"
                   >
                     <Input
                       id={`reserve-${line.id}`}
@@ -398,12 +389,7 @@ export function SalesReservationsPanel({
               })}
             </RecordFieldSection>
             <RecordFieldSection title="Hold">
-              <RecordFieldRow
-                icon={Calendar03Icon}
-                label="Expires"
-                htmlFor="reserve-expires"
-                labelWidth="wide"
-              >
+              <RecordFieldRow label="Expires" htmlFor="reserve-expires">
                 <Input
                   id="reserve-expires"
                   aria-label="Expiry (optional, Qatar time)"
@@ -416,12 +402,7 @@ export function SalesReservationsPanel({
                   Optional · Qatar time
                 </p>
               </RecordFieldRow>
-              <RecordFieldRow
-                icon={TextIcon}
-                label="Reason"
-                htmlFor="reserve-reason"
-                labelWidth="wide"
-              >
+              <RecordFieldRow label="Reason" htmlFor="reserve-reason">
                 <Input
                   id="reserve-reason"
                   disabled={pending}

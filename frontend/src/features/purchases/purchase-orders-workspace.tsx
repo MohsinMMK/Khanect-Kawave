@@ -10,13 +10,7 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import {
   Add01Icon,
   ArrowLeft02Icon,
-  ChartDecreaseIcon,
-  Note01Icon,
-  Package01Icon,
   Settings02Icon,
-  Store01Icon,
-  Tag01Icon,
-  Target01Icon,
   Task01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -38,7 +32,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { FieldDescription, FieldError } from "@/components/ui/field"
+import { FieldDescription, FieldError, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
@@ -425,8 +419,12 @@ export function PurchaseOrdersWorkspace({
   if (!canWrite) {
     return (
       <div className="flex min-w-0 flex-col gap-6">
-        <WorkspaceToolbar title="Purchase orders" titleIcon={Task01Icon} />
-        <Empty kind="read-only">
+        <WorkspaceToolbar
+          title="Purchase orders"
+          phoneTitle="Orders"
+          titleIcon={Task01Icon}
+        />
+        <Empty variant="page" kind="read-only">
           <EmptyHeader>
             <EmptyTitle>Purchase orders are restricted</EmptyTitle>
             <EmptyDescription>
@@ -736,10 +734,8 @@ export function PurchaseOrdersWorkspace({
             ) : null}
             <RecordFieldSection title="Order">
               <RecordFieldRow
-                icon={Store01Icon}
                 label="Supplier"
                 htmlFor="order-supplier"
-                labelWidth="wide"
                 invalid={Boolean(supplierProblem)}
               >
                 <div className="flex min-w-0 items-center gap-2">
@@ -777,10 +773,8 @@ export function PurchaseOrdersWorkspace({
                 ) : null}
               </RecordFieldRow>
               <RecordFieldRow
-                icon={Tag01Icon}
                 label="Supplier reference"
                 htmlFor="order-supplier-reference"
-                labelWidth="wide"
               >
                 <Input
                   id="order-supplier-reference"
@@ -791,12 +785,7 @@ export function PurchaseOrdersWorkspace({
                   placeholder="Supplier quote or order reference"
                 />
               </RecordFieldRow>
-              <RecordFieldRow
-                icon={Note01Icon}
-                label="Notes"
-                htmlFor="order-memo"
-                labelWidth="wide"
-              >
+              <RecordFieldRow label="Notes" htmlFor="order-memo">
                 <Textarea
                   id="order-memo"
                   value={memo}
@@ -998,13 +987,8 @@ function ReorderPlanning({
               recovery="Review the threshold and active supplier, then try again."
             />
           ) : null}
-          <div className="@container text-sm">
-            <RecordFieldRow
-              icon={Package01Icon}
-              label="Accessory"
-              htmlFor="reorder-variant"
-              labelWidth="wide"
-            >
+          <FieldGroup layout="rows" className="min-w-0">
+            <RecordFieldRow label="Accessory" htmlFor="reorder-variant">
               <AppSelect
                 id="reorder-variant"
                 value={variantId}
@@ -1022,12 +1006,7 @@ function ReorderPlanning({
                 }
               />
             </RecordFieldRow>
-            <RecordFieldRow
-              icon={ChartDecreaseIcon}
-              label="Reorder point"
-              htmlFor="reorder-point"
-              labelWidth="wide"
-            >
+            <RecordFieldRow label="Reorder point" htmlFor="reorder-point">
               <Input
                 id="reorder-point"
                 inputMode="decimal"
@@ -1036,12 +1015,7 @@ function ReorderPlanning({
                 placeholder="0.0000"
               />
             </RecordFieldRow>
-            <RecordFieldRow
-              icon={Target01Icon}
-              label="Target quantity"
-              htmlFor="reorder-target"
-              labelWidth="wide"
-            >
+            <RecordFieldRow label="Target quantity" htmlFor="reorder-target">
               <Input
                 id="reorder-target"
                 inputMode="decimal"
@@ -1054,10 +1028,8 @@ function ReorderPlanning({
               </FieldDescription>
             </RecordFieldRow>
             <RecordFieldRow
-              icon={Store01Icon}
               label="Preferred supplier"
               htmlFor="reorder-supplier"
-              labelWidth="wide"
             >
               <AppSelect
                 id="reorder-supplier"
@@ -1076,7 +1048,7 @@ function ReorderPlanning({
                 Optional. Cost is never copied into a draft.
               </FieldDescription>
             </RecordFieldRow>
-          </div>
+          </FieldGroup>
           <div className="flex flex-wrap justify-end gap-2">
             {suggestions.some((item) => item.variant_id === variantId) ? (
               <Button
@@ -1110,7 +1082,7 @@ function ReorderPlanning({
         errorTitle="Could not load reorder planning"
       >
         {suggestions.length === 0 ? (
-          <Empty kind="nothing-yet" className="min-h-64">
+          <Empty variant="page" kind="nothing-yet">
             <EmptyHeader>
               <EmptyTitle>No reorder rules yet</EmptyTitle>
               <EmptyDescription>

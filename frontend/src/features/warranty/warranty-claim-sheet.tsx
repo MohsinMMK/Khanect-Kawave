@@ -13,11 +13,7 @@ import {
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  CalendarAdd01Icon,
-  InformationCircleIcon,
   Invoice01Icon,
-  Note01Icon,
-  Search01Icon,
   Shield01Icon,
   SmartPhone01Icon,
   StatusIcon,
@@ -62,6 +58,7 @@ import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { SearchField } from "@/components/search-field"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -281,11 +278,7 @@ function useClaimAdd({
   const body = (
     <RecordSections>
       <RecordFieldSection title="Warranty">
-        <RecordFieldRow
-          icon={Search01Icon}
-          label="Search"
-          htmlFor="cl-warranty-search"
-        >
+        <RecordFieldRow label="Search" htmlFor="cl-warranty-search">
           <SearchField
             id="cl-warranty-search"
             aria-label="Search active warranties"
@@ -296,11 +289,7 @@ function useClaimAdd({
             disabled={pending}
           />
         </RecordFieldRow>
-        <RecordFieldRow
-          icon={Shield01Icon}
-          label="Device warranty"
-          htmlFor="cl-warranty"
-        >
+        <RecordFieldRow label="Device warranty" htmlFor="cl-warranty">
           <AppSelect
             id="cl-warranty"
             value={warrantyId}
@@ -347,7 +336,7 @@ function useClaimAdd({
       </RecordFieldSection>
       {selectedRow ? <CoverageSection snapshot={selectedRow.snapshot} /> : null}
       <RecordFieldSection title="Claim">
-        <RecordFieldRow icon={Note01Icon} label="Claim note" htmlFor="cl-notes">
+        <RecordFieldRow label="Claim note" htmlFor="cl-notes">
           <Textarea
             id="cl-notes"
             value={notes}
@@ -687,14 +676,12 @@ function ClaimDetails({
   return (
     <RecordSections>
       <RecordSection title="Claim">
-        <RecordRow icon={StatusIcon} label="Status">
+        <RecordRow label="Status">
           <ClaimStatusDot value={claim.status} />
         </RecordRow>
         <InlineField
-          icon={Note01Icon}
           label="Note"
           value={claim.notes}
-          addLabel="Add a note"
           canEdit
           editor={{ kind: "multiline", maxLength: 4000 }}
           validate={(value) =>
@@ -702,17 +689,11 @@ function ClaimDetails({
           }
           onSave={saveNote}
         />
-        {recorded ? (
-          <RecordRow icon={CalendarAdd01Icon} label="Recorded">
-            {recorded}
-          </RecordRow>
-        ) : null}
+        {recorded ? <RecordRow label="Recorded">{recorded}</RecordRow> : null}
         {changed && changed !== recorded ? (
-          <RecordRow icon={WorkHistoryIcon} label="Last changed">
-            {changed}
-          </RecordRow>
+          <RecordRow label="Last changed">{changed}</RecordRow>
         ) : null}
-        <RecordRow icon={InformationCircleIcon} label="Support reference">
+        <RecordRow label="Support reference">
           <bdi className="min-w-0 break-all text-muted-foreground">
             {claim.id}
           </bdi>
@@ -766,7 +747,11 @@ function ClaimHistory({
           ))}
         </ol>
       ) : error ? null : (
-        <p className="text-sm text-muted-foreground">No status changes yet</p>
+        <Empty variant="compact" kind="nothing-yet">
+          <EmptyHeader>
+            <EmptyDescription>No status changes yet</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       )}
     </div>
   )

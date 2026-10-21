@@ -28,6 +28,7 @@ mod live_tests;
 mod outbox;
 mod quote_notification;
 mod sanitize;
+pub mod staff_notifications;
 mod transport;
 
 pub use config::{EmailConfig, EmailMode, SecretString, config_error, redacted_app_url};

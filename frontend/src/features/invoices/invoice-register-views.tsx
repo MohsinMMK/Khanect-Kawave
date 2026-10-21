@@ -30,6 +30,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { Item } from "@/components/ui/item"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import { useAuth } from "@/lib/auth"
@@ -530,7 +531,7 @@ function GroupedSection({
           icon={ArrowDown01Icon}
           aria-hidden="true"
           className={cn(
-            "size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
+            "size-4 shrink-0 transition-transform duration-(--duration-quick) motion-reduce:transition-none",
             !open && "-rotate-90 rtl:rotate-90"
           )}
         />
@@ -646,11 +647,14 @@ export function InvoiceShortList({
           <ul className="flex flex-col divide-y divide-border">
             {rows.slice(0, 5).map((row) => (
               <li key={row.id}>
-                <button
-                  type="button"
+                <Item
+                  render={<button type="button" />}
+                  variant="list-row"
+                  size="row-flush"
+                  interactive="text"
+                  className="justify-between"
                   aria-pressed={selectedId === row.id}
                   onClick={() => onOpen(row)}
-                  className="flex w-full min-w-0 items-center justify-between gap-3 py-3 text-start text-sm transition-colors outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span className="flex min-w-0 flex-col gap-1">
                     <span className="flex min-w-0 items-center gap-2">
@@ -676,12 +680,16 @@ export function InvoiceShortList({
                       }
                     />
                   </span>
-                </button>
+                </Item>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">{empty}</p>
+          <Empty variant="compact" kind="nothing-yet">
+            <EmptyHeader>
+              <EmptyDescription>{empty}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         )}
       </QueryGate>
     </RecordPanel>

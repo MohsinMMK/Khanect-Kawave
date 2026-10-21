@@ -1,3 +1,5 @@
+import type { ClockFormat, DateFormat } from "./qatar"
+
 export type AppearanceTheme = "light" | "dark" | "system"
 /** Interface language; Arabic also sets the layout right-to-left. */
 export type AppearanceLanguage = "en" | "ar"
@@ -5,6 +7,8 @@ export type AppearanceDensity = "comfortable" | "compact"
 export type AppearanceTextSize = "default" | "larger"
 export type AppearanceMotion = "system" | "reduce"
 export type AppearanceSidebar = "expanded" | "collapsed"
+/** First column of every date picker. */
+export type AppearanceWeekStart = "sunday" | "saturday" | "monday"
 
 export type AppearancePreferences = {
   theme: AppearanceTheme
@@ -13,6 +17,9 @@ export type AppearancePreferences = {
   textSize: AppearanceTextSize
   motion: AppearanceMotion
   sidebar: AppearanceSidebar
+  weekStart: AppearanceWeekStart
+  dateFormat: DateFormat
+  clock: ClockFormat
 }
 
 export const APPEARANCE_STORAGE_KEY = "khanect-appearance-v1"
@@ -24,6 +31,9 @@ export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
   textSize: "default",
   motion: "system",
   sidebar: "expanded",
+  weekStart: "sunday",
+  dateFormat: "medium",
+  clock: "24h",
 }
 
 const THEME_VALUES: AppearanceTheme[] = ["light", "dark", "system"]
@@ -32,6 +42,20 @@ const DENSITY_VALUES: AppearanceDensity[] = ["comfortable", "compact"]
 const TEXT_SIZE_VALUES: AppearanceTextSize[] = ["default", "larger"]
 const MOTION_VALUES: AppearanceMotion[] = ["system", "reduce"]
 const SIDEBAR_VALUES: AppearanceSidebar[] = ["expanded", "collapsed"]
+const WEEK_START_VALUES: AppearanceWeekStart[] = [
+  "sunday",
+  "saturday",
+  "monday",
+]
+const DATE_FORMAT_VALUES: DateFormat[] = ["medium", "dmy", "iso"]
+const CLOCK_VALUES: ClockFormat[] = ["24h", "12h"]
+
+/** `weekStartsOn` for the date picker: 0 Sunday, 1 Monday, 6 Saturday. */
+export function weekStartsOnFor(weekStart: AppearanceWeekStart): 0 | 1 | 6 {
+  if (weekStart === "monday") return 1
+  if (weekStart === "saturday") return 6
+  return 0
+}
 
 function includesValue<T extends string>(
   values: T[],
@@ -54,7 +78,10 @@ export function isAppearancePreferences(
     includesValue(DENSITY_VALUES, candidate.density) &&
     includesValue(TEXT_SIZE_VALUES, candidate.textSize) &&
     includesValue(MOTION_VALUES, candidate.motion) &&
-    includesValue(SIDEBAR_VALUES, candidate.sidebar)
+    includesValue(SIDEBAR_VALUES, candidate.sidebar) &&
+    includesValue(WEEK_START_VALUES, candidate.weekStart) &&
+    includesValue(DATE_FORMAT_VALUES, candidate.dateFormat) &&
+    includesValue(CLOCK_VALUES, candidate.clock)
   )
 }
 
@@ -66,20 +93,24 @@ export function directionForLanguage(
 }
 
 /**
- * Saved preferences from before the language choice carried a separate
- * direction. Direction now follows the language, so they start in English.
+ * Upgrades preferences saved by an earlier version:
+ * - before the language choice they carried a separate direction; direction
+ *   now follows the language, so they start in English;
+ * - before the date preferences they had no week start, date format or
+ *   clock; those start at the defaults.
  */
-function upgradeStoredPreferences(value: unknown): unknown {
+export function upgradeStoredPreferences(value: unknown): unknown {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return value
   }
-  const candidate = value as Record<string, unknown>
-  if ("language" in candidate || !("direction" in candidate)) return value
-  const upgraded: Record<string, unknown> = {
-    ...candidate,
-    language: DEFAULT_APPEARANCE_PREFERENCES.language,
+  const upgraded: Record<string, unknown> = { ...value }
+  if (!("language" in upgraded) && "direction" in upgraded) {
+    upgraded.language = DEFAULT_APPEARANCE_PREFERENCES.language
+    delete upgraded.direction
   }
-  delete upgraded.direction
+  for (const key of ["weekStart", "dateFormat", "clock"] as const) {
+    if (!(key in upgraded)) upgraded[key] = DEFAULT_APPEARANCE_PREFERENCES[key]
+  }
   return upgraded
 }
 

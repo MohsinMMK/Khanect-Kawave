@@ -184,6 +184,9 @@ export default defineConfig({
             "catalog-product-label-sku",
             "catalog-product-label-variant",
             "customer-invoice",
+            "device-test-print-edges",
+            "device-test-print-root",
+            "device-test-print-title",
             "invoice-accounting",
             "invoice-composition",
             "invoice-fact",
@@ -287,11 +290,21 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
-        // Everything the first page imports statically ships as one file
-        // instead of ~50 small preloaded ones. Lazy routes stay their own
-        // chunks; only modules already loaded at start join this group.
+        // Everything the first page imports statically ships as two files
+        // instead of ~50 small preloaded ones: its libraries, which keep their
+        // hash (and the browser's copy) across most releases, and the app's
+        // own code. Lazy routes stay their own chunks; only modules already
+        // loaded at start join these groups.
         codeSplitting: {
-          groups: [{ name: "app", tags: ["$initial"] }],
+          groups: [
+            {
+              name: "vendor",
+              tags: ["$initial"],
+              test: /[\\/]node_modules[\\/]/,
+              priority: 1,
+            },
+            { name: "app", tags: ["$initial"] },
+          ],
         },
       },
     },

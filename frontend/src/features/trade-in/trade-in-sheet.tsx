@@ -3,16 +3,11 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  Calendar03Icon,
   CardExchange01Icon,
-  CheckmarkCircle02Icon,
   File01Icon,
   Invoice01Icon,
-  Money03Icon,
-  Note01Icon,
   ShoppingBag01Icon,
   UserCircleIcon,
-  UserIcon,
 } from "@hugeicons/core-free-icons"
 
 import { FormSheet } from "@/components/form-sheet"
@@ -398,18 +393,16 @@ export function TradeInSheet({
 const LINK_CLASS = buttonVariants({ variant: "link", size: "text-link" })
 
 function DocumentRow({
-  icon,
   label,
   noun,
   link,
 }: {
-  icon: typeof Invoice01Icon
   label: string
   noun: string
   link: TradeInDocumentLink
 }) {
   return (
-    <RecordRow icon={icon} label={label}>
+    <RecordRow label={label}>
       <span className="flex min-w-0 flex-col gap-1">
         <span className="flex min-w-0 flex-wrap items-center gap-2">
           <DocumentLink
@@ -432,10 +425,10 @@ function DocumentRow({
 function TradeInSummary({ row }: { row: TradeInRegisterRow }) {
   return (
     <RecordSection title="Details">
-      <RecordRow icon={Calendar03Icon} label="Date">
+      <RecordRow label="Date">
         {formatBusinessDate(row.transaction_date)}
       </RecordRow>
-      <RecordRow icon={UserIcon} label="Customer">
+      <RecordRow label="Customer">
         {row.party_id ? (
           <Link
             to="/customers"
@@ -448,18 +441,16 @@ function TradeInSummary({ row }: { row: TradeInRegisterRow }) {
           <NotAdded />
         )}
       </RecordRow>
-      <RecordRow icon={Money03Icon} label="Trade-in value">
+      <RecordRow label="Trade-in value">
         <MoneyText value={row.value} />
       </RecordRow>
-      <RecordRow icon={Note01Icon} label="Note">
-        {tradeInNote(row) || <NotAdded />}
-      </RecordRow>
-      <RecordRow icon={UserCircleIcon} label="Saved by">
+      <RecordRow label="Note">{tradeInNote(row) || <NotAdded />}</RecordRow>
+      <RecordRow label="Saved by">
         {[row.staff_name, formatPostedOn(row.posted_at)]
           .filter((part) => part && part !== "—")
           .join(" · ") || <NotAdded>Unavailable</NotAdded>}
       </RecordRow>
-      <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+      <RecordRow label="Status">
         <RecordStatusDot status={row.status} />
       </RecordRow>
     </RecordSection>
@@ -470,17 +461,11 @@ function TradeInDocuments({ row }: { row: TradeInRegisterRow }) {
   return (
     <RecordSection title="Bought and sold">
       <DocumentRow
-        icon={ShoppingBag01Icon}
         label="Bought from customer"
         noun="purchase"
         link={row.purchase}
       />
-      <DocumentRow
-        icon={Invoice01Icon}
-        label="Sold to customer"
-        noun="sale"
-        link={row.sale}
-      />
+      <DocumentRow label="Sold to customer" noun="sale" link={row.sale} />
     </RecordSection>
   )
 }

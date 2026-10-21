@@ -63,6 +63,36 @@ const DOT_TONE: Record<StatusTone, string> = {
 }
 
 /**
+ * The dot alone, for a status shown beside its own label (the Home status
+ * popover) or a chart legend. `tone` is a status colour; `fill` is a chart
+ * series colour instead, so a legend dot matches its bar. `size="lg"` is the
+ * Home header's status trigger. `className` is for layout only.
+ */
+export function StatusDotMark({
+  tone,
+  fill,
+  size = "default",
+  className,
+}: {
+  tone?: StatusTone
+  fill?: string
+  size?: "default" | "lg"
+  className?: string
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "size-2 shrink-0 rounded-full",
+        size === "lg" && "size-2.5",
+        fill ?? (tone ? DOT_TONE[tone] : undefined),
+        className
+      )}
+    />
+  )
+}
+
+/**
  * A status as registers and profile rows show it: a small dot in the
  * status colour and its word, never a chip.
  */
@@ -75,10 +105,7 @@ export function StatusDot({
 }) {
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap text-foreground/70">
-      <span
-        aria-hidden="true"
-        className={cn("size-2 shrink-0 rounded-full", DOT_TONE[tone])}
-      />
+      <StatusDotMark tone={tone} />
       {children}
     </span>
   )

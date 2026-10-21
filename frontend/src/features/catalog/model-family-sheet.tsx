@@ -1,10 +1,5 @@
 import { useState, type FormEvent } from "react"
-import {
-  Folder01Icon,
-  PackageAddIcon,
-  SmartPhone01Icon,
-  FingerPrintIcon,
-} from "@hugeicons/core-free-icons"
+import { PackageAddIcon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -369,7 +364,6 @@ export function ModelFamilySheet({
             }}
           />
           <RecordFieldRow
-            icon={SmartPhone01Icon}
             label="Model"
             htmlFor="family-model"
             invalid={Boolean(shown(modelProblem))}
@@ -440,11 +434,7 @@ export function ModelFamilySheet({
             ) : null}
           </RecordFieldRow>
           {existingProduct ? null : (
-            <RecordFieldRow
-              icon={Folder01Icon}
-              label="Category"
-              htmlFor="family-category"
-            >
+            <RecordFieldRow label="Category" htmlFor="family-category">
               <AppSelect
                 id="family-category"
                 value={categoryId}
@@ -460,11 +450,7 @@ export function ModelFamilySheet({
               />
             </RecordFieldRow>
           )}
-          <RecordFieldRow
-            icon={FingerPrintIcon}
-            label="Counted as"
-            htmlFor="family-tracking"
-          >
+          <RecordFieldRow label="Counted as" htmlFor="family-tracking">
             <NativeSelect
               id="family-tracking"
               className="w-full"

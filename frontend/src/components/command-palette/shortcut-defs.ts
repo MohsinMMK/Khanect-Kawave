@@ -25,6 +25,7 @@ export type ShortcutKind =
   | "transfers"
   | "money"
   | "period"
+  | "guide"
 
 export type ShortcutDef = {
   id: string
@@ -122,6 +123,7 @@ export function shortcutDefs(
       kind: "period",
     })
   }
+  defs.push({ id: "getting-started", label: "Getting started", kind: "guide" })
   return defs
 }
 

@@ -6,7 +6,7 @@ import { toast } from "sonner"
 import { AccountPasswordInput } from "@/components/account-fields"
 import { GoogleButton } from "@/components/google-sign-in"
 import { ErrorAlert } from "@/components/query-state"
-import { SettingsRow } from "@/components/settings-rows"
+import { SettingsGroup, SettingsRow } from "@/components/settings-rows"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,11 +39,12 @@ import type { AuthUser } from "@/lib/types"
 import { stepUpFailure } from "./step-up"
 
 /**
- * Profile › Sign-in › Google. Connecting needs the current password, so a
+ * Settings › Security › Sign in with Google, shown only when Google is
+ * connected or offered. Connecting needs the current password, so a
  * person without one sees only the connected state. Disconnecting needs a
  * password to remain, and signs out every session.
  */
-export function ProfileGoogleRow({ user }: { user: AuthUser }) {
+export function ProfileGoogleGroup({ user }: { user: AuthUser }) {
   const t = useT()
   const methods = user.identity?.sign_in
   const connected = methods?.google === true
@@ -60,7 +61,7 @@ export function ProfileGoogleRow({ user }: { user: AuthUser }) {
   if (!connected && status.data?.google_sign_in !== true) return null
 
   return (
-    <>
+    <SettingsGroup title={t("settings.security.google")}>
       <SettingsRow
         label={t("settings.profile.google")}
         note={
@@ -68,7 +69,7 @@ export function ProfileGoogleRow({ user }: { user: AuthUser }) {
             ? hasPassword
               ? t("settings.profile.googleConnectedHelp")
               : t("settings.profile.googleOnlyHelp")
-            : t("settings.profile.googleNotConnectedHelp")
+            : undefined
         }
       >
         {connected ? (
@@ -99,7 +100,7 @@ export function ProfileGoogleRow({ user }: { user: AuthUser }) {
         open={disconnectOpen}
         onOpenChange={setDisconnectOpen}
       />
-    </>
+    </SettingsGroup>
   )
 }
 

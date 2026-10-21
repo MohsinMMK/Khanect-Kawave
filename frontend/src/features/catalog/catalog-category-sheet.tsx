@@ -89,7 +89,6 @@ export function CatalogCategorySheet({
       <RecordSections>
         <RecordFieldSection title="Category">
           <RecordFieldRow
-            icon={Folder01Icon}
             label="Name"
             htmlFor="catalog-category-name"
             invalid={Boolean(nameProblem)}

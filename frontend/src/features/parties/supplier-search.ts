@@ -24,7 +24,8 @@ export const DEFAULT_SUPPLIER_SORT: SupplierSort = "name_asc"
 
 /**
  * `/suppliers` search params. Defaults (List view, every type, A to Z, no
- * open sheet) stay out of the URL; `supplier` opens that supplier's sheet.
+ * open sheet) stay out of the URL; `supplier` opens that supplier's sheet
+ * and `create` opens the add form.
  */
 export type SuppliersSearch = {
   view?: SupplierUrlView
@@ -33,6 +34,7 @@ export type SuppliersSearch = {
   sort?: SupplierSort
   /** Shows this supplier in the side sheet. */
   supplier?: string
+  create?: boolean
 }
 
 export function validateSuppliersSearch(
@@ -45,5 +47,7 @@ export function validateSuppliersSearch(
     type: optionalSearchChoice(search.type, SUPPLIER_TYPES),
     sort: sort === DEFAULT_SUPPLIER_SORT ? undefined : sort,
     supplier: optionalSearchText(search.supplier),
+    create:
+      search.create === true || search.create === "true" ? true : undefined,
   }
 }

@@ -9,112 +9,114 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.chrome.proposed": "المقترح",
 
   // Appearance
-  "settings.appearance.description":
-    "اضبط مساحة العمل هذه للجهاز الذي أمامك. تبقى هذه الخيارات على هذا الجهاز.",
-  "settings.appearance.undo": "تراجع",
   "settings.appearance.resetDefaults": "استعادة الإعدادات الافتراضية",
   "settings.appearance.storageUnavailable": "تخزين الجهاز غير متاح",
   "settings.appearance.storageUnavailableHelp":
-    "تُطبَّق التغييرات خلال هذه الزيارة، لكن المتصفح لا يستطيع الاحتفاظ بها بعد إغلاق الصفحة.",
+    "تُطبَّق التغييرات الآن لكنها تضيع عند إغلاق الصفحة.",
   "settings.appearance.theme": "السمة",
   "settings.appearance.themeHelp":
-    "خيار النظام يتبع تفضيل الوضع الفاتح أو الداكن في هذا الجهاز عند تغيّره.",
+    "يتبع النظام إعداد الفاتح أو الداكن في هذا الجهاز.",
   "settings.appearance.theme.light": "فاتح",
-  "settings.appearance.theme.lightHelp": "مساحة عمل ساطعة",
   "settings.appearance.theme.dark": "داكن",
-  "settings.appearance.theme.darkHelp": "مساحة عمل للإضاءة الخافتة",
   "settings.appearance.theme.system": "النظام",
-  "settings.appearance.theme.systemHelp": "مطابقة هذا الجهاز",
-  "settings.appearance.density": "كثافة القوائم والجداول",
-  "settings.appearance.densityHelp":
-    "اعرض صفوفًا أكثر على الشاشة دون تصغير المحتوى.",
-  "settings.appearance.density.comfortable": "مريحة",
-  "settings.appearance.density.compact": "مضغوطة",
-  "settings.appearance.textSize": "حجم النص",
-  "settings.appearance.textSizeHelp": "كبّر نص الواجهة مع بقاء التخطيط متجاوبًا.",
-  "settings.appearance.textSize.default": "افتراضي",
-  "settings.appearance.textSize.larger": "أكبر",
-  "settings.appearance.motion": "الحركة",
-  "settings.appearance.motionHelp": "اتبع إعداد الجهاز أو قلّل الحركات دائمًا.",
-  "settings.appearance.motion.system": "اتباع النظام",
-  "settings.appearance.motion.reduce": "تقليل الحركات",
-  "settings.appearance.sidebar": "الشريط الجانبي الافتراضي على سطح المكتب",
+  "settings.appearance.density": "قوائم وجداول مضغوطة",
+  "settings.appearance.densityHelp": "اعرض صفوفًا أكثر على الشاشة.",
+  "settings.appearance.textSize": "نص أكبر",
+  "settings.appearance.textSizeHelp":
+    "نص واجهة أكبر، ويبقى التخطيط مناسبًا للشاشة.",
+  "settings.appearance.motion": "تقليل الحركة",
+  "settings.appearance.motionHelp": "يوقف الحركات. عند إيقافه يقرر جهازك.",
+  "settings.appearance.sidebar": "ابدأ والشريط الجانبي مطويّ",
   "settings.appearance.sidebarHelp":
-    "يحدد الحالة الأولى على هذا الجهاز. يمكنك طيّه من الشريط العلوي في أي وقت.",
-  "settings.appearance.sidebar.expanded": "موسّع",
-  "settings.appearance.sidebar.collapsed": "مطويّ",
-  "settings.appearance.choose": "اختر {label}",
-  "settings.appearance.preview.title": "معاينة مباشرة",
-  "settings.appearance.preview.description":
-    "تتغير الحقول والأزرار والشارات والصفوف حسب اختياراتك.",
-  "settings.appearance.preview.addSample": "إضافة مثال",
-  "settings.appearance.preview.removeSample": "إزالة المثال",
-  "settings.appearance.preview.find": "البحث عن صنف",
-  "settings.appearance.preview.searchPlaceholder": "ابحث في المخزون التجريبي",
-  "settings.appearance.preview.ready": "جاهز",
-  "settings.appearance.preview.shown": "المعروض: {count}",
-  "settings.appearance.preview.item": "الصنف",
-  "settings.appearance.preview.status": "الحالة",
-  "settings.appearance.preview.amount": "المبلغ",
-  "settings.appearance.preview.empty": "لا توجد أصناف تجريبية مطابقة.",
-  "settings.appearance.preview.inStock": "متوفر",
-  "settings.appearance.preview.reserved": "محجوز",
-  "settings.appearance.preview.lowStock": "مخزون منخفض",
-  "settings.appearance.preview.justAdded": "أضيف للتو",
+    "على الحاسوب، يفتح الشريط الجانبي بالأيقونات فقط.",
 
   // Printer and scanner
-  "settings.devices.description":
-    "إعدادات لهذا الجهاز فقط. لا يغيّر شيء هنا الأصناف أو المخزون أو إعدادات المتجر.",
-  "settings.devices.endingKey": "مفتاح إنهاء المسح",
-  "settings.devices.endingKeyHelp":
-    "اختر المفتاح الذي يضغطه الماسح بعد كل مسح. يبقى هذا الاختيار في هذا المتصفح فقط، والافتراضي هو {key}.",
+  "settings.devices.howToConnect": "طريقة التوصيل",
+  "settings.devices.phoneOrTablet": "هاتف أو جهاز لوحي",
+  "settings.devices.computer": "كمبيوتر",
+  "settings.devices.scannerPhone1":
+    "امسح رمز لوحة مفاتيح البلوتوث (HID) من دليل الماسح.",
+  "settings.devices.scannerPhone2":
+    "اقرن الماسح من إعدادات البلوتوث في هذا الهاتف.",
+  "settings.devices.scannerComputer1":
+    "وصّل كابل USB أو المستقبِل، أو اقرنه عبر البلوتوث.",
+  "settings.devices.scannerComputer2":
+    "أبقِ الماسح في وضع لوحة المفاتيح (HID)، وهو الوضع المعتاد.",
+  "settings.devices.scannerTry": "امسح باركودًا محفوظًا في خانة المسح التجريبي.",
+  "settings.devices.endingKey": "مفتاح الإنهاء",
+  "settings.devices.endingKeyHelp": "تضغط معظم الماسحات {key} بعد كل مسح.",
   "settings.devices.testScan": "مسح تجريبي",
-  "settings.devices.testScanHelp":
-    "امسح باركود تعرف أنه محفوظ. إذا ظهر الصنف فالماسح يعمل. لا يتحقق هذا من وضوح طباعة الملصقات.",
+  "settings.devices.testScanHelp": "امسح باركودًا محفوظًا في الأصناف.",
   "settings.devices.testScanner": "اختبار الماسح",
   "settings.devices.checking": "جارٍ فحص الباركود",
-  "settings.devices.sampleRequired": "امسح باركود أو أدخله قبل التحقق.",
+  "settings.devices.sampleRequired": "امسح باركودًا أو اكتبه أولًا.",
   "settings.devices.found": "تم العثور على: {name} · رمز الصنف {code}",
   "settings.devices.notFound":
-    "لم يُعثر على الباركود. تحقق من باركود المنتج ومفتاح إنهاء المسح ونوع الباركود في الماسح.",
-  "settings.devices.step1":
-    "في الأصناف، اختر مقاس الملصق الموجود في الطابعة واطبع ملصقًا تجريبيًا واحدًا بحجم 100%.",
+    "لم يُعثر على الباركود. تحقق من الباركود ومفتاح الإنهاء.",
+  "settings.devices.cameraGroup": "الكاميرا",
+  "settings.devices.cameraScan": "المسح بالكاميرا",
+  "settings.devices.cameraHelp": "اسمح بالكاميرا عندما يطلب المتصفح ذلك.",
+  "settings.devices.testCamera": "اختبار الكاميرا",
+  "settings.devices.cameraDescription": "ضع الباركود داخل الإطار.",
+  "settings.devices.cameraRead": "قرأت الكاميرا: {code}",
+  "settings.devices.receiptGroup": "طابعة الإيصالات والمستندات",
+  "settings.devices.paper": "الورق على هذا الجهاز",
+  "settings.devices.paperHelp": "تفتح نافذة الطباعة بهذا الورق.",
+  "settings.devices.paperNotKept": "لا يستطيع هذا المتصفح حفظ هذا الاختيار.",
+  "settings.devices.paper.thermal": "إيصال 80 مم",
+  "settings.devices.paper.a4": "A4",
+  "settings.devices.paper.a5": "A5",
+  "settings.devices.testPage": "صفحة تجريبية",
+  "settings.devices.testPageHelp": "تأكد من طباعة الحافتين وعدم قص أي جزء.",
+  "settings.devices.printTestPage": "طباعة صفحة تجريبية",
+  "settings.devices.iphone": "iPhone أو iPad",
+  "settings.devices.android": "هاتف أو جهاز لوحي Android",
+  "settings.devices.desktop": "Windows أو Mac",
+  "settings.devices.printerIphone1":
+    "استخدم طابعة تدعم AirPrint على شبكة Wi-Fi نفسها.",
+  "settings.devices.printerIphone2":
+    "طابعات الإيصالات التي تعمل بالبلوتوث فقط لا تطبع من iPhone أو iPad.",
+  "settings.devices.printerAndroid1":
+    "ثبّت تطبيق الطباعة من الشركة المصنّعة للطابعة، أو Mopria.",
+  "settings.devices.printerAndroid2": "فعّله من قسم الطباعة في إعدادات Android.",
+  "settings.devices.printerDesktop1": "ثبّت برنامج تشغيل الطابعة وأضف الطابعة.",
+  "settings.devices.printerDesktop2": "للإيصالات، اختر ورق 80 مم وبدون هوامش.",
+  "settings.devices.printerDesktop3":
+    "أوقف الرؤوس والتذييلات، ثم اطبع الصفحة التجريبية.",
+  "settings.devices.printerTry": "اختر طباعة صفحة تجريبية، ثم اختر الطابعة.",
+  "settings.devices.testPage.title": "صفحة تجريبية",
+  "settings.devices.testPage.paper": "الورق: {paper}",
+  "settings.devices.testPage.edges": "يجب أن يُطبع طرفا المربع أعلاه.",
+  "settings.devices.testPage.ready":
+    "إذا كانت هذه الصفحة واضحة فالطابعة جاهزة.",
+  "settings.devices.step1": "في الأصناف، اطبع ملصقًا واحدًا بحجم 100%.",
   "settings.devices.step2":
-    "قِس الملصق المطبوع بمسطرة. إذا كان المقاس خاطئًا فغيّر مقاس الورق أو نسبة التكبير في إعدادات الطابعة.",
-  "settings.devices.step3":
-    "امسح الملصق التجريبي هنا وتأكد أنه يجد الصنف الصحيح. أعد الاختبار بعد تغيير الطابعة أو الماسح.",
-  "settings.devices.note":
-    "لا يستطيع التطبيق رؤية الطابعة أو الماسح. إذا لم يعمل الماسح يمكنك كتابة الرمز يدويًا.",
+    "قِسه. إذا كان المقاس غير صحيح فغيّر مقاس الورق في الطابعة.",
+  "settings.devices.step3": "امسح الملصق في خانة المسح التجريبي أعلاه.",
+  "settings.devices.openCatalog": "فتح الأصناف",
 
   // About & checks
-  "settings.system.description":
-    "الضريبة وطريقة تكلفة المخزون والفحوصات الفنية.",
   "settings.system.tax": "الضريبة",
   "settings.system.taxApplied": "مطبّقة",
   "settings.system.taxNotApplied": "غير مطبّقة",
   "settings.system.taxAppliedHelp": "تستخدم المبيعات حاليًا إعداد الضريبة.",
   "settings.system.taxConfiguredHelp":
-    "الضريبة مُعدّة، لكن المبيعات تُحفظ حاليًا دون ضريبة.",
+    "الضريبة مُعدّة، لكن المبيعات تُحفظ دون ضريبة.",
   "settings.system.taxNotSetUpHelp":
-    "الضريبة غير مُعدّة. تُحفظ المبيعات حاليًا دون ضريبة.",
+    "الضريبة غير مُعدّة. تُحفظ المبيعات دون ضريبة.",
   "settings.system.viewDetails": "عرض التفاصيل",
   "settings.system.certified": "إعداد الضريبة هذا مُعلَّم بأنه معتمد.",
-  "settings.system.notCertificate":
-    "يعرض هذا إعداد الضريبة لديك فقط، وليس شهادة ضريبية.",
+  "settings.system.notCertificate": "هذه ليست شهادة ضريبية.",
   "settings.system.notLegalAdvice": "وهو ليس استشارة قانونية.",
   "settings.system.checkAdviser": "راجع القواعد الضريبية مع مستشارك.",
   "settings.system.costMethod": "طريقة تكلفة المخزون",
   "settings.system.averageCost": "متوسط التكلفة",
   "settings.system.averageCostHelp":
-    "تُحسب تكلفة الإكسسوارات بمتوسط السعر المدفوع للمخزون المتوفر في كل موقع.",
-  "settings.system.otherCostHelp": "تُحسب تكلفة الإكسسوارات بهذه الطريقة.",
+    "متوسط السعر المدفوع للإكسسوارات في كل موقع.",
   "settings.system.checks": "الفحوصات الفنية",
-  "settings.system.checksHelp": "افتح الفحوصات التي تساعد في اكتشاف المشكلات.",
   "settings.system.openChecks": "فتح الفحوصات الفنية",
 
   // Setup checklist
-  "settings.readiness.description":
-    "إكمال هذه الخطوات لا يؤكد جاهزية الضريبة أو الأجهزة أو الخدمات الإلكترونية.",
   "settings.readiness.loadError": "تعذّر تحميل قائمة الإعداد",
   "settings.readiness.needsReview": "بعض خطوات الإعداد تحتاج إلى مراجعتك",
   "settings.readiness.notFinished": "بعض خطوات الإعداد لم تكتمل",
@@ -135,17 +137,13 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.readiness.extrasJoin": "{first} و{second}",
 
   // Features
-  "settings.capabilities.description": "فعّل الميزات التي يستخدمها متجرك.",
   "settings.capabilities.shopType": "نوع المتجر",
   "settings.capabilities.profile.electronics": "إلكترونيات",
   "settings.capabilities.profile.generalRetail": "بيع بالتجزئة عام",
-  "settings.capabilities.electronicsOption":
-    "إلكترونيات — هواتف بأرقام IMEI أو أرقام تسلسلية، والاستبدال والضمانات والخدمات.",
-  "settings.capabilities.generalRetailOption":
-    "بيع بالتجزئة عام — أصناف تُحسب بالكمية، والخدمات.",
-  "settings.capabilities.shopTypeHelp":
-    "اختيار نوع المتجر يقترح الميزات المناسبة. يمكنك تغييرها أدناه قبل الحفظ.",
-  "settings.capabilities.shopTypeSaved": "المحفوظ حاليًا: {profile}.",
+  "settings.capabilities.profile.electronicsHelp":
+    "هواتف وأجهزة بأرقام IMEI أو أرقام تسلسلية.",
+  "settings.capabilities.profile.generalRetailHelp": "أصناف تُحسب بالكمية.",
+  "settings.capabilities.shopTypeHelp": "اختيار النوع يفعّل ميزاته المقترحة.",
   "settings.capabilities.features": "الميزات",
   "settings.capabilities.deviceIdentity": "تتبع الهواتف برقم IMEI",
   "settings.capabilities.deviceIdentityHelp":
@@ -161,23 +159,21 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.capabilities.deliveryHelp":
     "تتبع عمليات التوصيل التي يقوم بها موظفوك.",
   "settings.capabilities.electronicsNeedsIdentity":
-    "نوع الإلكترونيات يتطلب تتبع هوية الأجهزة.",
+    "متاجر الإلكترونيات تحتاج إلى تتبع الهواتف برقم IMEI.",
   "settings.capabilities.needsIdentity":
-    "الاستبدال والضمانات يتطلبان تتبع هوية الأجهزة.",
+    "الاستبدال والضمانات يحتاجان إلى تتبع الهواتف برقم IMEI.",
   "settings.capabilities.savedToast": "تم حفظ الميزات",
   "settings.capabilities.savedReceipt":
     "تم حفظ الميزات. تم تحديث نوع متجرك وميزاته.",
   "settings.capabilities.save": "حفظ الميزات",
   "settings.capabilities.note":
-    "تغيير هذه الإعدادات لا يغيّر المستندات المحفوظة أو المخزون أو الأجهزة أو الأرصدة أو المحاسبة.",
-  "settings.capabilities.ownerOnly":
-    "يمكن للمالك فقط تغيير الميزات. لا يزال بإمكانك رؤية ما هو مفعّل.",
+    "لا تغيّر التعديلات المستندات المحفوظة أو المخزون.",
+  "settings.capabilities.ownerOnly": "يمكن للمالك فقط تغيير الميزات.",
 
   "settings.appearance.group": "العرض",
   "settings.devices.scannerGroup": "ماسح الباركود",
   "settings.devices.printerGroup": "طابعة الملصقات",
   "settings.system.aboutGroup": "عن هذا المتجر",
-  "settings.capabilities.shopTypeRow": "ما يبيعه متجرك",
   "settings.capabilities.notSavedReason": "لم تُحفظ الميزات. {reason}",
   "settings.warranty.defaultsGroup": "الافتراضي للمتجر",
   "settings.warranty.notSavedReason": "لم تُحفظ شروط الضمان. {reason}",

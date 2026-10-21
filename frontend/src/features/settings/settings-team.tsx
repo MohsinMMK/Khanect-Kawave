@@ -9,9 +9,8 @@ import {
 } from "@/components/ui/input-group"
 import {
   Cancel01Icon,
-  InformationCircleIcon,
   Key01Icon,
-  MoreVerticalIcon,
+  MoreHorizontalIcon,
   Shield01Icon,
   UserBlock01Icon,
   UserCheck01Icon,
@@ -20,7 +19,14 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query"
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
@@ -81,7 +87,7 @@ import {
   PersonAvatar,
   RoleChoice,
   RoleDefaultsList,
-  RolesOverview,
+  RolesSheet,
   StaffPermissionsSheet,
   TeamListSection,
   type RoleOption,
@@ -95,6 +101,9 @@ import {
 } from "./team-access"
 
 const roleKeys = ROLE_LABELS
+
+/** Staff count above which Team shows search and filters. */
+const TEAM_FILTERS_FROM = 8
 
 /** Legacy staff rows gain `permissions` + `permissions_version` (12 Oct 2026). */
 type StaffRecord = UserRecord & {
@@ -134,12 +143,17 @@ export function TeamSection({
   currentRole,
   users,
   onTaskStateChange,
+  createRequested = false,
+  onCreateHandled,
 }: {
   canManage: boolean
   currentRole?: Role
   users: UseQueryResult<UserRecord[], Error>
   /** Reports an open permissions change so Settings can guard or block leaving. */
   onTaskStateChange?: (state: TeamTaskState) => void
+  /** Opens Add team member on arrival (the sidebar's Add team member). */
+  createRequested?: boolean
+  onCreateHandled?: () => void
 }) {
   const t = useT()
   const queryClient = useQueryClient()
@@ -147,6 +161,7 @@ export function TeamSection({
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all")
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
   const [createOpen, setCreateOpen] = useState(false)
+  const [rolesOpen, setRolesOpen] = useState(false)
   const [createUserSession, setCreateUserSession] = useState(0)
   const [permissionsUser, setPermissionsUser] = useState<StaffRecord | null>(
     null
@@ -189,6 +204,30 @@ export function TeamSection({
     setStatusFilter("all")
   }
 
+  // Search and filters help only once the team is longer than a glance.
+  const showFilters =
+    filtersActive || (users.data?.length ?? 0) > TEAM_FILTERS_FROM
+
+  function openCreate() {
+    setCreateUserSession((session) => session + 1)
+    setCreateOpen(true)
+  }
+
+  const openRequestedCreate = useEffectEvent(() => {
+    if (canManage) openCreate()
+    onCreateHandled?.()
+  })
+  useEffect(() => {
+    if (!createRequested) return
+    let active = true
+    queueMicrotask(() => {
+      if (active) openRequestedCreate()
+    })
+    return () => {
+      active = false
+    }
+  }, [createRequested])
+
   function closePermissions() {
     setPermissionsOpen(false)
     setPermissionsTask({ dirty: false, locked: false })
@@ -203,16 +242,18 @@ export function TeamSection({
         section="team"
         id="team-heading"
         title={t("settings.section.team")}
-        description={t("settings.team.members.description")}
+        moreActions={[
+          {
+            label: t("settings.team.roles.compare"),
+            onSelect: () => setRolesOpen(true),
+          },
+        ]}
         primaryAction={
           canManage
             ? {
                 label: t("settings.team.members.add"),
                 shortLabel: t("settings.team.members.addShort"),
-                onClick: () => {
-                  setCreateUserSession((session) => session + 1)
-                  setCreateOpen(true)
-                },
+                onClick: openCreate,
               }
             : null
         }
@@ -229,81 +270,87 @@ export function TeamSection({
           <TeamListSection
             id="team-staff"
             title={t("settings.team.list.staff")}
+            hideTitle
           >
-            <div className="grid grid-cols-2 gap-2 @lg/settings:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @xl/settings:grid-cols-[minmax(0,1fr)_8.5rem_8.5rem_auto] @xl/settings:items-end">
-              <Field className="col-span-2 @lg/settings:col-span-3 @xl/settings:col-span-1">
-                <FieldLabel htmlFor="staff-search" className="sr-only">
-                  {t("settings.team.members.searchLabel")}
-                </FieldLabel>
-                <SearchField
-                  id="staff-search"
-                  type="search"
-                  placeholder={t("settings.team.members.searchPlaceholder")}
-                  value={search}
-                  onValueChange={setSearch}
-                  clearLabel={t("settings.team.members.clearSearch")}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="staff-role" className="sr-only">
-                  {t("settings.team.members.role")}
-                </FieldLabel>
-                <AppSelect
-                  id="staff-role"
-                  value={roleFilter}
-                  onChange={(value) => setRoleFilter(value as RoleFilter)}
-                  placeholder={t("settings.team.members.role")}
-                  options={[
-                    {
-                      value: "all",
-                      label: t("settings.team.members.allRoles"),
-                    },
-                    { value: "owner", label: t("shell.role.owner") },
-                    { value: "accountant", label: t("shell.role.accountant") },
-                    { value: "cashier", label: t("shell.role.cashier") },
-                  ]}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="staff-status" className="sr-only">
-                  {t("settings.team.members.status")}
-                </FieldLabel>
-                <AppSelect
-                  id="staff-status"
-                  value={statusFilter}
-                  onChange={(value) => setStatusFilter(value as StatusFilter)}
-                  placeholder={t("settings.team.members.status")}
-                  options={[
-                    {
-                      value: "all",
-                      label: t("settings.team.members.allStatuses"),
-                    },
-                    {
-                      value: "active",
-                      label: t("settings.team.members.active"),
-                    },
-                    {
-                      value: "inactive",
-                      label: t("settings.team.list.disabled"),
-                    },
-                  ]}
-                />
-              </Field>
-              <Button
-                type="button"
-                variant="ghost"
-                className="col-span-2 justify-start @lg/settings:col-span-1"
-                disabled={!filtersActive}
-                onClick={resetFilters}
-              >
-                <HugeiconsIcon
-                  icon={Cancel01Icon}
-                  data-icon="inline-start"
-                  aria-hidden="true"
-                />
-                {t("settings.team.members.resetFilters")}
-              </Button>
-            </div>
+            {showFilters ? (
+              <div className="grid grid-cols-2 gap-2 @lg/settings:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @xl/settings:grid-cols-[minmax(0,1fr)_8.5rem_8.5rem_auto] @xl/settings:items-end">
+                <Field className="col-span-2 @lg/settings:col-span-3 @xl/settings:col-span-1">
+                  <FieldLabel htmlFor="staff-search" className="sr-only">
+                    {t("settings.team.members.searchLabel")}
+                  </FieldLabel>
+                  <SearchField
+                    id="staff-search"
+                    type="search"
+                    placeholder={t("settings.team.members.searchPlaceholder")}
+                    value={search}
+                    onValueChange={setSearch}
+                    clearLabel={t("settings.team.members.clearSearch")}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="staff-role" className="sr-only">
+                    {t("settings.team.members.role")}
+                  </FieldLabel>
+                  <AppSelect
+                    id="staff-role"
+                    value={roleFilter}
+                    onChange={(value) => setRoleFilter(value as RoleFilter)}
+                    placeholder={t("settings.team.members.role")}
+                    options={[
+                      {
+                        value: "all",
+                        label: t("settings.team.members.allRoles"),
+                      },
+                      { value: "owner", label: t("shell.role.owner") },
+                      {
+                        value: "accountant",
+                        label: t("shell.role.accountant"),
+                      },
+                      { value: "cashier", label: t("shell.role.cashier") },
+                    ]}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="staff-status" className="sr-only">
+                    {t("settings.team.members.status")}
+                  </FieldLabel>
+                  <AppSelect
+                    id="staff-status"
+                    value={statusFilter}
+                    onChange={(value) => setStatusFilter(value as StatusFilter)}
+                    placeholder={t("settings.team.members.status")}
+                    options={[
+                      {
+                        value: "all",
+                        label: t("settings.team.members.allStatuses"),
+                      },
+                      {
+                        value: "active",
+                        label: t("settings.team.members.active"),
+                      },
+                      {
+                        value: "inactive",
+                        label: t("settings.team.list.disabled"),
+                      },
+                    ]}
+                  />
+                </Field>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="col-span-2 justify-start @lg/settings:col-span-1"
+                  disabled={!filtersActive}
+                  onClick={resetFilters}
+                >
+                  <HugeiconsIcon
+                    icon={Cancel01Icon}
+                    data-icon="inline-start"
+                    aria-hidden="true"
+                  />
+                  {t("settings.team.members.resetFilters")}
+                </Button>
+              </div>
+            ) : null}
             <QueryGate
               isPending={users.isPending}
               error={users.error}
@@ -312,30 +359,25 @@ export function TeamSection({
               onRetry={() => void users.refetch()}
               isRetrying={users.isFetching}
             >
-              <p className="text-sm text-muted-foreground">
-                {t("settings.team.members.shown", {
-                  shown: filteredUsers.length,
-                  total: (users.data ?? []).length,
-                })}
-              </p>
+              {filtersActive ? (
+                <p className="text-sm text-muted-foreground">
+                  {t("settings.team.members.shown", {
+                    shown: filteredUsers.length,
+                    total: (users.data ?? []).length,
+                  })}
+                </p>
+              ) : null}
               <SettingsList aria-label={t("settings.team.members.caption")}>
                 {filteredUsers.length === 0 ? (
                   <div
                     role="listitem"
                     className="flex flex-col items-start gap-3 py-4 text-sm"
                   >
-                    <div>
-                      <p className="font-medium">
-                        {filtersActive
-                          ? t("settings.team.members.emptyFiltered")
-                          : t("settings.team.members.empty")}
-                      </p>
-                      <p className="text-muted-foreground">
-                        {filtersActive
-                          ? t("settings.team.members.emptyFilteredDescription")
-                          : t("settings.team.members.emptyDescription")}
-                      </p>
-                    </div>
+                    <p className="font-medium">
+                      {filtersActive
+                        ? t("settings.team.members.emptyFiltered")
+                        : t("settings.team.members.empty")}
+                    </p>
                     {filtersActive ? (
                       <Button
                         type="button"
@@ -344,17 +386,15 @@ export function TeamSection({
                       >
                         {t("settings.team.members.resetFilters")}
                       </Button>
-                    ) : (
-                      <Button type="button" onClick={() => setCreateOpen(true)}>
-                        {t("settings.team.members.add")}
-                      </Button>
-                    )}
+                    ) : null}
                   </div>
                 ) : (
                   filteredUsers.map((row) => (
                     <SettingsListItem
                       key={row.id}
-                      media={<PersonAvatar name={row.username} />}
+                      media={
+                        <PersonAvatar name={row.username} userId={row.id} />
+                      }
                       title={
                         <span className="break-all" dir="auto">
                           {row.username}
@@ -362,47 +402,42 @@ export function TeamSection({
                       }
                       actions={
                         row.role === "owner" ? (
-                          <Badge variant="outline">
-                            {t("settings.team.members.protected")}
-                          </Badge>
+                          <>
+                            <Badge variant="outline">
+                              {t("settings.team.members.protected")}
+                            </Badge>
+                            <span className="text-sm text-muted-foreground">
+                              {t(roleKeys[row.role])}
+                            </span>
+                          </>
                         ) : (
-                          <UserActions
-                            row={row}
-                            onPermissions={(trigger) => {
-                              permissionsTrigger.current = trigger
-                              setPermissionsUser(row)
-                              setPermissionsSession((session) => session + 1)
-                              setPermissionsOpen(true)
-                            }}
-                          />
+                          <>
+                            {row.is_active ? null : (
+                              <Badge variant="warning">
+                                {t("settings.team.list.disabled")}
+                              </Badge>
+                            )}
+                            <span className="text-sm text-muted-foreground">
+                              {t(roleKeys[row.role])}
+                            </span>
+                            <UserActions
+                              row={row}
+                              onPermissions={(trigger) => {
+                                permissionsTrigger.current = trigger
+                                setPermissionsUser(row)
+                                setPermissionsSession((session) => session + 1)
+                                setPermissionsOpen(true)
+                              }}
+                            />
+                          </>
                         )
                       }
-                    >
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        <Badge variant="outline">{t(roleKeys[row.role])}</Badge>
-                        <Badge
-                          variant={row.is_active ? "secondary" : "warning"}
-                        >
-                          {row.is_active
-                            ? t("settings.team.members.active")
-                            : t("settings.team.list.disabled")}
-                        </Badge>
-                      </div>
-                    </SettingsListItem>
+                    />
                   ))
                 )}
               </SettingsList>
             </QueryGate>
-            <p className="flex items-start gap-2 text-sm text-muted-foreground">
-              <HugeiconsIcon
-                icon={InformationCircleIcon}
-                className="mt-0.5 size-4 shrink-0"
-                aria-hidden="true"
-              />
-              {t("settings.team.members.protectedNote")}
-            </p>
           </TeamListSection>
-          <RolesOverview />
           {permissionsUser ? (
             <StaffPermissionsSheet
               key={permissionsSession}
@@ -438,6 +473,7 @@ export function TeamSection({
           />
         </>
       )}
+      <RolesSheet open={rolesOpen} onOpenChange={setRolesOpen} />
     </section>
   )
 }
@@ -496,7 +532,7 @@ export function UserActions({
             />
           }
         >
-          <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+          <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           {row.is_active ? (
@@ -1006,7 +1042,6 @@ export function CreateUserSheet({
             value={role}
             options={CREATE_ROLE_OPTIONS}
             onChange={setRole}
-            description={t("settings.team.create.noOwner")}
           />
         </FieldGroup>
       ) : stage === "review" ? (

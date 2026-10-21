@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react"
 import { createAppQueryClient } from "./query-client"
-import { sessionRuntime } from "./session-runtime"
+import { sessionEpoch, sessionRuntime } from "./session-runtime"
 
 /** A session generation owns both its cache and every mounted editor. */
 export function SessionWorkspaceBoundary({
@@ -14,10 +14,10 @@ export function SessionWorkspaceBoundary({
 }: {
   children: (client: QueryClient) => ReactNode
 }) {
-  const { epoch } = useSyncExternalStore(
+  const epoch = useSyncExternalStore(
     sessionRuntime.subscribe,
-    sessionRuntime.getSnapshot,
-    sessionRuntime.getSnapshot
+    sessionEpoch,
+    sessionEpoch
   )
   return <WorkspaceGeneration key={epoch}>{children}</WorkspaceGeneration>
 }

@@ -21,6 +21,7 @@ import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Tabs } from "@/components/ui/tabs"
 import { useRegisterTabs } from "@/lib/register-preferences"
 import { AppSelect } from "@/components/app-select"
+import { errorMessage } from "@/components/form-utils"
 import { PermissionAlert, QueryGate } from "@/components/query-state"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import {
@@ -46,7 +47,7 @@ import {
   receiveTransfer,
   returnTransfer,
 } from "@/lib/api"
-import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
+import { isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import type { InventoryTransfer } from "@/lib/types"
@@ -88,12 +89,6 @@ import {
   type TransferSortKey,
   type TransferView,
 } from "./transfer-register-model"
-
-function requestErrorMessage(error: unknown, fallback: string) {
-  if (error instanceof ApiRequestError) return error.message
-  if (error instanceof Error) return error.message
-  return fallback
-}
 
 const SECOND_LOCATION_REASON_ID = "transfer-second-location"
 const SECOND_LOCATION_REASON = "Add a second location to move stock."
@@ -289,9 +284,9 @@ export function TransfersWorkspace({
   }
 
   const failDraft = (error: unknown, fallback: string) =>
-    setDraftError(requestErrorMessage(error, fallback))
+    setDraftError(errorMessage(error, fallback))
   const failAction = (error: unknown, fallback: string) =>
-    setActionError(requestErrorMessage(error, fallback))
+    setActionError(errorMessage(error, fallback))
   const create = useMutation({
     mutationFn: async (command: CreateTransferCommand) => {
       const transfer = await createTransfer(command)
@@ -772,7 +767,7 @@ export function TransfersWorkspace({
             errorTitle="Could not load transfers"
           >
             {needsSecondLocation && allRows.length === 0 ? (
-              <Empty kind="nothing-yet" className="min-h-64">
+              <Empty variant="page" kind="nothing-yet">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
                     <HugeiconsIcon

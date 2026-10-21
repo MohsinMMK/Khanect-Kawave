@@ -1,4 +1,3 @@
-import { Location01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 
 import { errorMessage } from "@/components/form-utils"
@@ -36,7 +35,7 @@ export function UnbatchedStock({
   if (balances.isError) {
     return (
       <RecordSection title="Not in a batch">
-        <RecordRow icon={Location01Icon} label="Stock">
+        <RecordRow label="Stock">
           <NotAdded>{errorMessage(balances.error)}</NotAdded>
         </RecordRow>
       </RecordSection>
@@ -54,14 +53,13 @@ export function UnbatchedStock({
   return (
     <RecordSection title="Not in a batch">
       {rows.length === 0 ? (
-        <RecordRow icon={Location01Icon} label="Stock">
+        <RecordRow label="Stock">
           <NotAdded>None</NotAdded>
         </RecordRow>
       ) : (
         rows.map((balance, index) => (
           <RecordRow
             key={`${balance.location_id ?? ""}:${index}`}
-            icon={Location01Icon}
             label={placeName(balance.location_id, balance.in_transit)}
           >
             <span className="flex min-w-0 flex-wrap items-center gap-3">

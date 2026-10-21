@@ -2,11 +2,7 @@ import { useState, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowRight01Icon,
-  Calendar03Icon,
   CheckListIcon,
-  CheckmarkCircle02Icon,
-  Clock01Icon,
-  Location01Icon,
   Package01Icon,
   Task01Icon,
 } from "@hugeicons/core-free-icons"
@@ -38,6 +34,13 @@ import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { SearchField } from "@/components/search-field"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { Progress } from "@/components/ui/progress"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { SectionTitle } from "@/components/workspace-heading"
@@ -151,21 +154,19 @@ function LineReview({
           Nothing to count here. No expected items to review.
         </p>
       ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-start gap-2 py-4">
-          <p className="text-xs font-medium">No matching lines</p>
-          <p className="text-xs text-muted-foreground">
-            Try another name or item code, or clear the search and filters.
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-11"
-            onClick={clearReview}
-          >
-            Clear search and filters
-          </Button>
-        </div>
+        <Empty variant="compact" kind="no-results">
+          <EmptyHeader>
+            <EmptyTitle>No matching lines</EmptyTitle>
+            <EmptyDescription>
+              Try another name or item code, or clear the search and filters.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button type="button" variant="outline" onClick={clearReview}>
+              Clear search and filters
+            </Button>
+          </EmptyContent>
+        </Empty>
       ) : (
         <ul
           className={capped ? "max-h-64 divide-y overflow-y-auto" : "divide-y"}
@@ -272,19 +273,19 @@ function StocktakeDetails({ session }: { session: StocktakeSession }) {
     <div className="flex min-w-0 flex-col gap-6">
       <RecordSections>
         <RecordSection title="Details">
-          <RecordRow icon={Location01Icon} label="Location">
+          <RecordRow label="Location">
             <bdi>{sessionLocation(session)}</bdi>
           </RecordRow>
-          <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+          <RecordRow label="Status">
             <StocktakeStatus session={session} />
           </RecordRow>
-          <RecordRow icon={Calendar03Icon} label="Count started">
+          <RecordRow label="Count started">
             <bdi dir="ltr">{formatQatarTime(session.snapshot_at)}</bdi>
           </RecordRow>
-          <RecordRow icon={Clock01Icon} label="Updated">
+          <RecordRow label="Updated">
             <bdi dir="ltr">{formatQatarTime(session.updated_at)}</bdi>
           </RecordRow>
-          <RecordRow icon={CheckListIcon} label="Counted">
+          <RecordRow label="Counted">
             <span className="flex min-w-0 flex-col gap-2">
               <span className="tabular-nums">
                 <bdi dir="ltr">

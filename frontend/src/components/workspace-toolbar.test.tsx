@@ -328,6 +328,26 @@ describe("WorkspaceToolbar", () => {
     ).toBeInTheDocument()
   })
 
+  it("shows a short title on phones while the heading keeps the full name", () => {
+    vi.stubGlobal("innerWidth", 390)
+    const { unmount } = render(
+      <Fixture title="Purchase orders" phoneTitle="Orders" />
+    )
+    const heading = screen.getByRole("heading", { level: 1 })
+    expect(heading).toHaveAccessibleName("Purchase orders")
+    expect(within(heading).getByText("Orders")).toHaveAttribute(
+      "aria-hidden",
+      "true"
+    )
+    unmount()
+
+    vi.unstubAllGlobals()
+    render(<Fixture title="Purchase orders" phoneTitle="Orders" />)
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      /^Purchase orders$/
+    )
+  })
+
   it("renders the primary action, a native search field option and names the More menu after the page while warming it on hover", async () => {
     const { rerender } = render(
       <Fixture
@@ -403,5 +423,60 @@ describe("WorkspaceToolbar", () => {
     const more = screen.getByRole("button", { name: "More invoice actions" })
     await user.hover(more)
     expect(onMorePrefetch).toHaveBeenCalled()
+  })
+
+  it("keeps a page without views in the register's title band, with More beside the title and the actions at the end", async () => {
+    const user = userEvent.setup()
+    const primaryRef = { current: null as HTMLButtonElement | null }
+    const { unmount } = render(
+      <WorkspaceToolbar
+        titleBand
+        title="Team"
+        titleIcon={Invoice01Icon}
+        actions={<button type="button">Reset defaults</button>}
+        moreActions={[{ label: "Print labels", onSelect: onMore }]}
+        primaryAction={{
+          label: "Invite teammate",
+          onClick: onPrimary,
+          ref: primaryRef,
+        }}
+      />
+    )
+    const header = screen.getByRole("banner")
+    expect(header).toHaveAttribute("data-layout", "title-band")
+    expect(header).toHaveClass("md:h-14", "border-b")
+    const title = within(header).getByRole("heading", {
+      level: 1,
+      name: "Team",
+    })
+    expect(title).toHaveClass("md:text-lg")
+    // More sits in the title group, as on every register.
+    expect(
+      within(
+        header.querySelector(
+          '[data-slot="workspace-toolbar-title"]'
+        ) as HTMLElement
+      ).getByRole("button", { name: "More" })
+    ).toBeInTheDocument()
+    const primary = within(header).getByRole("button", {
+      name: "Invite teammate",
+    })
+    expect(primaryRef.current).toBe(primary)
+    expect(
+      within(header).getByRole("button", { name: "Reset defaults" })
+    ).toBeInTheDocument()
+    expect(
+      document.querySelector('[data-slot="workspace-toolbar-row"]')
+    ).toBeNull()
+    await user.click(primary)
+    expect(onPrimary).toHaveBeenCalled()
+    unmount()
+
+    // Phones use the compact header, still ruled like a register's.
+    vi.stubGlobal("innerWidth", 390)
+    render(<WorkspaceToolbar titleBand title="Team" />)
+    const phoneHeader = screen.getByRole("banner")
+    expect(phoneHeader).toHaveAttribute("data-layout", "compact")
+    expect(phoneHeader).toHaveClass("border-b")
   })
 })

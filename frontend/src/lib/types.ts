@@ -33,17 +33,14 @@ export type AuthUser = {
   onboarding?: { complete: boolean; managed: boolean }
 }
 
-export type ApiErrorBody = {
-  error: {
-    code: string
-    message: string
-  }
-}
-
 export type ShopSettings = {
   business_address?: string | null
   business_phone?: string | null
   business_email?: string | null
+  /** Bare host and optional path, e.g. `shop.qa`; not printed on documents. */
+  business_website?: string | null
+  commercial_registration?: string | null
+  tax_number?: string | null
   document_template_default?: "simple" | "detailed"
   document_paper_default?: "a4" | "a5" | "thermal"
   configuration_version?: number
@@ -863,13 +860,6 @@ export type PromotionSummary = {
   is_active: boolean
 }
 
-export type Promotion = PromotionSnapshot & {
-  is_active: boolean
-  item_eligibilities: { item_kind: "variant" | "service"; item_id: string }[]
-  category_ids: string[]
-  customer_group_ids: string[]
-}
-
 export type PricingSnapshot = {
   source_type: "price_group" | "base" | "manual" | "transaction_unit_manual"
   source_label: string
@@ -1316,11 +1306,6 @@ export type AccessoryIntake = {
   supplier_lot_code?: string | null
   expiry_date?: string | null
   supplier_id?: string | null
-}
-
-export type AllocationInput = {
-  document_id: string
-  amount: string
 }
 
 export type SaleLineInput = {

@@ -159,49 +159,46 @@ describe("shop logo model", () => {
 })
 
 describe("Shop profile (legacy shop)", () => {
-  it("lays out logo, name, contact and the example invoice, outlines focused rows and discards edits together", async () => {
+  it("lays out the logo, label-only fields and the two groups, and discards edits together", async () => {
     const { router, user } = await setup()
-    const identity = screen.getByRole("group", { name: "Logo and name" })
-    expect(within(identity).getByText("Logo")).toBeInTheDocument()
-    expect(within(identity).getByLabelText("Shop name")).toHaveValue(
+    const details = screen.getByRole("group", { name: "Shop details" })
+    expect(within(details).getByText("Logo")).toBeInTheDocument()
+    expect(within(details).getByLabelText("Shop name")).toHaveValue(
       "Khanect POS"
     )
-    const contact = screen.getByRole("group", { name: "Contact details" })
-    expect(within(contact).getByLabelText("Address")).toHaveValue(
+    expect(within(details).getByLabelText("Address")).toHaveValue(
       "Street 12\nDoha"
     )
-    expect(screen.getByLabelText("Phone")).toHaveAttribute("dir", "ltr")
-    expect(screen.getByLabelText("Email")).toHaveAttribute("dir", "ltr")
-    expect(
-      screen.getByText(
-        "New invoices, quotes and receipts use these details. Ones already issued keep theirs."
-      )
-    ).toBeInTheDocument()
-    const preview = screen.getByRole("region", { name: "Example invoice" })
-    expect(within(preview).getAllByText("Khanect POS").length).toBeGreaterThan(
-      0
+    expect(within(details).getByLabelText("Phone")).toHaveAttribute(
+      "dir",
+      "ltr"
     )
+    expect(within(details).getByLabelText("Email")).toHaveAttribute(
+      "dir",
+      "ltr"
+    )
+    const registration = screen.getByRole("group", {
+      name: "Website and registration",
+    })
+    expect(within(registration).getByLabelText("Website")).toBeInTheDocument()
     expect(
-      within(preview).getAllByText(/shop@example\.test/).length
-    ).toBeGreaterThan(0)
-    expect(screen.getByText("Example")).toBeInTheDocument()
-    // No logo yet: the first letter stands in on the logo row.
+      within(registration).getByLabelText("Commercial registration (CR)")
+    ).toBeInTheDocument()
+    expect(
+      within(registration).getByLabelText("Tax number")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("These don't print on documents yet.")
+    ).toBeInTheDocument()
+    // The example document lives in Invoices & quotes now.
+    expect(screen.queryByRole("region", { name: "Example invoice" })).toBeNull()
+    // No logo yet: the first letter stands in and the row names the files.
     expect(screen.getAllByText("K").length).toBeGreaterThan(0)
     expect(
-      screen.getByText("No logo. Documents show the shop name only.")
+      screen.getByText("PNG, JPEG or WebP, up to 256 KB")
     ).toBeInTheDocument()
     // Nothing changed: the one save bar stays closed.
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
-
-    // A focused row outlines the part of the example it prints on.
-    const sheet = preview.querySelector("[data-paper]")
-    expect(sheet).not.toHaveAttribute("data-highlight")
-    await user.click(screen.getByLabelText("Shop name"))
-    expect(sheet).toHaveAttribute("data-highlight", "header")
-    await user.click(screen.getByLabelText("Phone"))
-    expect(sheet).toHaveAttribute("data-highlight", "shop-contact")
-    await user.click(document.body)
-    expect(sheet).not.toHaveAttribute("data-highlight")
 
     // Name and contact edits are discarded together.
     await user.type(screen.getByLabelText("Shop name"), " Two")
@@ -213,7 +210,7 @@ describe("Shop profile (legacy shop)", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
 
     const link = screen.getByRole("link", {
-      name: "See full invoice and quote preview",
+      name: "Preview on invoices and quotes",
     })
     expect(link).toHaveAttribute("href", "/settings/documents")
     await user.click(link)
@@ -237,12 +234,6 @@ describe("Shop profile (legacy shop)", () => {
     await user.clear(screen.getByLabelText("Address"))
     await user.type(screen.getByLabelText("Address"), "Street 14")
     await user.type(screen.getByLabelText("Phone"), " +974 4400 0000 ")
-    // The example shows the unsaved name straight away.
-    expect(
-      within(
-        screen.getByRole("region", { name: "Example invoice" })
-      ).getAllByText("Doha Mobiles").length
-    ).toBeGreaterThan(0)
     expect(screen.getByText("3 unsaved changes")).toBeInTheDocument()
     expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1)
     await user.click(screen.getByRole("button", { name: "Save" }))
@@ -339,9 +330,6 @@ describe("Shop profile (legacy shop)", () => {
     expect(screen.getByText("PNG · 2 KB · 400 × 120 px")).toBeInTheDocument()
     expect(revoke).toHaveBeenCalledWith("blob:preview")
     expect(
-      screen.getByText(/Saves as soon as you choose a file\./)
-    ).toBeVisible()
-    expect(
       screen.getByRole("button", { name: "Replace logo" })
     ).toBeInTheDocument()
   })
@@ -409,7 +397,7 @@ describe("Shop profile (legacy shop)", () => {
       body: { expected_version: 7 },
     })
     expect(
-      await screen.findByText(/No logo. Documents show the shop name only/)
+      await screen.findByText("PNG, JPEG or WebP, up to 256 KB")
     ).toBeInTheDocument()
   })
 
@@ -419,9 +407,7 @@ describe("Shop profile (legacy shop)", () => {
     await setup(false, { ...settings, logo })
     expect(screen.getByText("View only")).toBeInTheDocument()
     expect(
-      screen.getByText(
-        "Only the owner can change the shop profile. Your role can still view the saved details."
-      )
+      screen.getByText("Only the owner can change the shop profile.")
     ).toBeInTheDocument()
     expect(screen.getByLabelText("Shop name")).toBeDisabled()
     expect(screen.getByLabelText("Address")).toBeDisabled()
@@ -436,8 +422,7 @@ describe("Shop profile (legacy shop)", () => {
     expect(
       screen.queryByRole("button", { name: /(upload|replace|remove) logo/i })
     ).toBeNull()
-    // The explanation stays reachable through its info button.
-    expect(screen.getByRole("button", { name: "About Logo" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "About Logo" })).toBeNull()
     expect(fetch).not.toHaveBeenCalled()
   })
 })

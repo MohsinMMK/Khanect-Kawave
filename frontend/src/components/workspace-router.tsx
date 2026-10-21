@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from "react"
 import type { QueryClient } from "@tanstack/react-query"
 import { RouterProvider, type AnyRouter } from "@tanstack/react-router"
 import { useAuth } from "@/lib/auth"
-import { sessionRuntime } from "@/lib/session-runtime"
+import { sessionEpoch, sessionRuntime } from "@/lib/session-runtime"
 export function WorkspaceRouter({
   client,
   authClient,
@@ -13,10 +13,10 @@ export function WorkspaceRouter({
   router: AnyRouter
 }) {
   const { user } = useAuth()
-  const { epoch } = useSyncExternalStore(
+  const epoch = useSyncExternalStore(
     sessionRuntime.subscribe,
-    sessionRuntime.getSnapshot,
-    sessionRuntime.getSnapshot
+    sessionEpoch,
+    sessionEpoch
   )
   useEffect(() => {
     void router.invalidate()

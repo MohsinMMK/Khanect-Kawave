@@ -44,9 +44,7 @@ describe("System information valuation", () => {
     await renderSystem(settings())
     expect(screen.getByText("Average cost")).toBeInTheDocument()
     expect(
-      screen.getByText(
-        "Accessories are costed at the average price paid for the stock on hand at each location."
-      )
+      screen.getByText("Average price paid for accessories at each location.")
     ).toBeInTheDocument()
     expect(screen.queryByText(/provisional/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/review before/i)).not.toBeInTheDocument()
@@ -56,7 +54,7 @@ describe("System information valuation", () => {
     await renderSystem(settings({ accessory_cost_method: "latest_purchase" }))
     expect(screen.getByText("Latest purchase")).toBeInTheDocument()
     expect(
-      screen.getByText("Accessories are costed this way.")
-    ).toBeInTheDocument()
+      screen.queryByText(/accessories are costed/i)
+    ).not.toBeInTheDocument()
   })
 })

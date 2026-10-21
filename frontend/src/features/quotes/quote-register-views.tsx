@@ -2,8 +2,11 @@ import type { CSSProperties, ReactNode } from "react"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
+import { StatusDotMark } from "@/components/register-cells"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { Item } from "@/components/ui/item"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Skeleton } from "@/components/ui/skeleton"
 import { SectionTitle } from "@/components/workspace-heading"
@@ -468,11 +471,13 @@ function FollowUps({
           const bucket = totals[item.bucket]
           return (
             <li key={item.bucket}>
-              <button
-                type="button"
-                disabled={bucket.count === 0}
+              <Item
+                render={<button type="button" disabled={bucket.count === 0} />}
+                variant="list-row"
+                size="row-flush"
+                interactive="text"
+                className="justify-between"
                 onClick={() => onShowStage(item.stage)}
-                className="flex w-full min-w-0 items-center justify-between gap-3 py-3 text-start text-sm transition-colors outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none"
               >
                 <span className="flex min-w-0 flex-col gap-1">
                   <span className="flex items-center gap-2 font-medium">
@@ -486,7 +491,7 @@ function FollowUps({
                 <span className="shrink-0 tabular-nums">
                   <MoneyText value={bucket.total} />
                 </span>
-              </button>
+              </Item>
             </li>
           )
         })}
@@ -547,10 +552,7 @@ function StageSplit({ totals }: { totals: SalesWorkTotals }) {
       <ul className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-5">
         {SPLIT.map((part) => (
           <li key={part.bucket} className="flex min-w-0 items-center gap-2">
-            <span
-              aria-hidden="true"
-              className={cn("size-2 shrink-0 rounded-full", part.fill)}
-            />
+            <StatusDotMark fill={part.fill} />
             <span className="truncate">{part.label}</span>
             <span className="ms-auto text-muted-foreground tabular-nums">
               {Math.round((totals[part.bucket].count / total) * 100)}%
@@ -605,11 +607,14 @@ function QuoteShortList({
               const expired = quoteExpired(row)
               return (
                 <li key={row.id}>
-                  <button
-                    type="button"
+                  <Item
+                    render={<button type="button" />}
+                    variant="list-row"
+                    size="row-flush"
+                    interactive="text"
+                    className="justify-between"
                     aria-pressed={selectedId === row.id}
                     onClick={() => onOpen(row)}
-                    className="flex w-full min-w-0 items-center justify-between gap-3 py-3 text-start text-sm transition-colors outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="flex min-w-0 flex-col gap-1">
                       <span className="flex min-w-0 items-center gap-2">
@@ -630,13 +635,17 @@ function QuoteShortList({
                     <span className="shrink-0 tabular-nums">
                       <MoneyText value={row.total} />
                     </span>
-                  </button>
+                  </Item>
                 </li>
               )
             })}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">{empty}</p>
+          <Empty variant="compact" kind="nothing-yet">
+            <EmptyHeader>
+              <EmptyDescription>{empty}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         )}
       </QueryGate>
     </RecordPanel>

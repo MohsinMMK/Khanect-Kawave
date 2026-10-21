@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { Add01Icon, Money03Icon } from "@hugeicons/core-free-icons"
+import { Add01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { RecordFieldRow } from "@/components/record-profile"
@@ -39,11 +39,7 @@ export function PriceRow({
   disabled: boolean
 }) {
   return (
-    <RecordFieldRow
-      icon={Money03Icon}
-      label="Selling price"
-      htmlFor="new-item-price"
-    >
+    <RecordFieldRow label="Selling price" htmlFor="new-item-price">
       <InputGroup>
         <InputGroupAddon>
           <InputGroupText>QAR</InputGroupText>

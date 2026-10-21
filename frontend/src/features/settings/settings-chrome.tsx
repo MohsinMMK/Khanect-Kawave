@@ -1,70 +1,68 @@
 import { RecordPanel } from "@/components/ui/record-panel"
-import { useContext, type ReactNode } from "react"
+import { useContext, type ReactNode, type Ref } from "react"
+import { createPortal } from "react-dom"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   WorkspaceToolbar,
   type WorkspaceToolbarMoreAction,
   type WorkspaceToolbarPrimaryAction,
 } from "@/components/workspace-toolbar"
-import { useIsMobile } from "@/hooks/use-mobile"
 
-import { SettingsBackLinkContext } from "./settings-back-link"
+import {
+  SettingsBackLinkContext,
+  SettingsHeaderSlotContext,
+} from "./settings-back-link"
 import type { SettingsSection } from "./settings-model"
 import { SECTION_OPTIONS } from "./settings-sections"
 import { useT } from "@/lib/i18n/i18n"
 
 /**
- * A Settings page's header, the shared register header (`WorkspaceToolbar`):
- * the page's own title (its name in the sidebar) after the section's icon,
- * More beside the title for secondary actions and the page's one primary
- * action. On phones the back link to the Settings list leads the title and
- * the description follows the header. `actions` are visible buttons under
- * the header.
+ * A Settings page's header (owner decision, 21 Oct 2026): the shared
+ * workspace header every other page uses, as a title band without views.
+ * The page's icon and title (its name in the sidebar) with More beside them,
+ * then `actions` and the page's one primary action at the end. No text
+ * under the title. On phones the back link to the Settings list leads.
  */
 export function SectionHeader({
   id,
   section,
   title,
-  description,
   actions,
   primaryAction,
+  primaryActionRef,
   moreActions,
 }: {
+  /** Id of the title, for `aria-labelledby` on the page section. */
   id?: string
-  /** Picks the section's sidebar icon for the title. */
+  /** The section this header opens; gives the title its icon. */
   section: SettingsSection
   title: string
-  description?: string
   actions?: ReactNode
   primaryAction?: WorkspaceToolbarPrimaryAction | null
+  /** The primary button, so a page can return focus to it after a sheet. */
+  primaryActionRef?: Ref<HTMLButtonElement>
   moreActions?: readonly WorkspaceToolbarMoreAction[]
 }) {
   const backLink = useContext(SettingsBackLinkContext)
-  // The toolbar shows the description only from the tablet breakpoint.
-  const phone = useIsMobile()
+  const slot = useContext(SettingsHeaderSlotContext)
   const icon = SECTION_OPTIONS.find((option) => option.value === section)?.icon
-  return (
-    <>
-      <WorkspaceToolbar
-        viewRow
-        title={title}
-        titleIcon={icon}
-        titleProps={id ? { id } : undefined}
-        description={phone ? undefined : description}
-        leading={
-          backLink ? (
-            <div className="-ms-2 shrink-0 md:hidden">{backLink}</div>
-          ) : undefined
-        }
-        moreActions={moreActions}
-        primaryAction={primaryAction}
-      />
-      {phone && description ? (
-        <p className="-mt-3 text-sm text-muted-foreground">{description}</p>
-      ) : null}
-      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
-    </>
+  const header = (
+    <WorkspaceToolbar
+      titleBand
+      title={title}
+      titleIcon={icon}
+      titleProps={id ? { id } : undefined}
+      leading={backLink ? <div className="md:hidden">{backLink}</div> : null}
+      actions={actions}
+      moreActions={moreActions}
+      primaryAction={
+        primaryAction && primaryActionRef
+          ? { ...primaryAction, ref: primaryActionRef }
+          : primaryAction
+      }
+    />
   )
+  return slot ? createPortal(header, slot) : header
 }
 
 export function SettingsPermissionNotice({

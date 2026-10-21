@@ -1,15 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import {
-  Award01Icon,
-  BarCode01Icon,
-  BarCode02Icon,
-  FingerPrintIcon,
-  Folder01Icon,
   Package01Icon,
   PackageAddIcon,
   PaintBoardIcon,
-  RulerIcon,
-  SdCardIcon,
   SmartPhone01Icon,
   TextIcon,
   Wrench01Icon,
@@ -821,7 +814,7 @@ export function useAddItem({
   }) {
     const problem = shown(props.problem ?? null)
     return (
-      <RecordFieldRow icon={props.icon} label={props.label} htmlFor={props.id}>
+      <RecordFieldRow label={props.label} htmlFor={props.id}>
         <Input
           id={props.id}
           value={props.value}
@@ -877,11 +870,7 @@ export function useAddItem({
 
   const typeRow =
     kind === null ? null : (
-      <RecordFieldRow
-        icon={KIND_ICON[kind]}
-        label="Type"
-        htmlFor="new-item-kind"
-      >
+      <RecordFieldRow label="Type" htmlFor="new-item-kind">
         <NativeSelect
           id="new-item-kind"
           className="w-full"
@@ -922,11 +911,7 @@ export function useAddItem({
               setBrandName(name)
             }}
           />
-          <RecordFieldRow
-            icon={Package01Icon}
-            label="Product name"
-            htmlFor="new-product-name"
-          >
+          <RecordFieldRow label="Product name" htmlFor="new-product-name">
             <Input
               id="new-product-name"
               value={newProductName ?? ""}
@@ -966,11 +951,7 @@ export function useAddItem({
               </FieldError>
             ) : null}
           </RecordFieldRow>
-          <RecordFieldRow
-            icon={Folder01Icon}
-            label="Category"
-            htmlFor="new-product-category"
-          >
+          <RecordFieldRow label="Category" htmlFor="new-product-category">
             <AppSelect
               id="new-product-category"
               value={categoryId}
@@ -1000,11 +981,7 @@ export function useAddItem({
           </Button>
         </>
       ) : (
-        <RecordFieldRow
-          icon={Package01Icon}
-          label="Product"
-          htmlFor="new-item-product"
-        >
+        <RecordFieldRow label="Product" htmlFor="new-item-product">
           <ProductSearch
             products={activeProducts}
             variants={allVariants}
@@ -1044,11 +1021,7 @@ export function useAddItem({
             onChange: setColor,
             placeholder: "Black",
           })}
-          <RecordFieldRow
-            icon={SdCardIcon}
-            label="Storage"
-            htmlFor="new-item-storage"
-          >
+          <RecordFieldRow label="Storage" htmlFor="new-item-storage">
             <AppSelect
               id="new-item-storage"
               value={storage}
@@ -1075,11 +1048,7 @@ export function useAddItem({
       })}
       {priceRow}
       {kind === "device" ? (
-        <RecordFieldRow
-          icon={FingerPrintIcon}
-          label="Recorded by"
-          htmlFor="new-item-identifier"
-        >
+        <RecordFieldRow label="Recorded by" htmlFor="new-item-identifier">
           <NativeSelect
             id="new-item-identifier"
             className="w-full"
@@ -1101,11 +1070,7 @@ export function useAddItem({
         </RecordFieldRow>
       ) : null}
       {product && activeTrims.length > 0 ? (
-        <RecordFieldRow
-          icon={Award01Icon}
-          label="Edition"
-          htmlFor="new-item-edition"
-        >
+        <RecordFieldRow label="Edition" htmlFor="new-item-edition">
           <AppSelect
             id="new-item-edition"
             value={trimId}
@@ -1120,7 +1085,7 @@ export function useAddItem({
         </RecordFieldRow>
       ) : null}
       {kind === "accessory" && unitOptions.length > 0 ? (
-        <RecordFieldRow icon={RulerIcon} label="Unit" htmlFor="new-item-unit">
+        <RecordFieldRow label="Unit" htmlFor="new-item-unit">
           <AppSelect
             id="new-item-unit"
             value={baseUnitId}
@@ -1138,11 +1103,7 @@ export function useAddItem({
   const boxProblem = shown(problems.box)
   const barcodeSection = isService ? null : (
     <RecordFieldSection title="Barcode and label">
-      <RecordFieldRow
-        icon={BarCode02Icon}
-        label="Item code"
-        htmlFor="new-item-code"
-      >
+      <RecordFieldRow label="Item code" htmlFor="new-item-code">
         <Input
           id="new-item-code"
           value={itemCode ?? suggestedCode}
@@ -1158,11 +1119,7 @@ export function useAddItem({
           <FieldError id="new-item-code-error">{codeProblem}</FieldError>
         ) : null}
       </RecordFieldRow>
-      <RecordFieldRow
-        icon={BarCode01Icon}
-        label="Barcode"
-        htmlFor="new-item-barcode"
-      >
+      <RecordFieldRow label="Barcode" htmlFor="new-item-barcode">
         <NativeSelect
           id="new-item-barcode"
           className="w-full"
@@ -1182,7 +1139,6 @@ export function useAddItem({
       </RecordFieldRow>
       {barcodeSource === "box" ? (
         <RecordFieldRow
-          icon={BarCode01Icon}
           label="Barcode on the box"
           htmlFor="new-item-box-barcode"
         >
@@ -1246,7 +1202,7 @@ export function useAddItem({
   const body =
     kind === null ? (
       <div className="flex min-w-0 flex-col gap-4">
-        <div className="@container text-sm">{scanField}</div>
+        {scanField}
         <ChoiceTiles
           intro="What are you adding? You can change this later."
           choices={kindChoices}

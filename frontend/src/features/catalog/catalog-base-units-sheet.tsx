@@ -2,7 +2,7 @@ import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import { useMemo, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { RulerIcon, TextIcon, TextSquareIcon } from "@hugeicons/core-free-icons"
+import { RulerIcon } from "@hugeicons/core-free-icons"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { toast } from "sonner"
 
@@ -11,6 +11,7 @@ import { errorMessage } from "@/components/form-utils"
 import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
 import { InlineField } from "@/components/inline-field"
+import { RECORD_ROWS } from "@/components/record-profile"
 import { StatusBadge } from "@/components/staff-status"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -300,12 +301,10 @@ export function CatalogBaseUnitsSheet({
                   aria-label={unit.name}
                   className="flex flex-col gap-1 px-4 py-3"
                 >
-                  <dl className="@container text-sm">
+                  <dl className={RECORD_ROWS}>
                     <InlineField
-                      icon={TextIcon}
                       label="Name"
                       value={unit.name}
-                      addLabel="Add name"
                       editor={{ kind: "text", maxLength: 80 }}
                       canEdit={!pending}
                       validate={(value) =>
@@ -319,10 +318,8 @@ export function CatalogBaseUnitsSheet({
                       }
                     />
                     <InlineField
-                      icon={TextSquareIcon}
                       label="Symbol"
                       value={unit.symbol}
-                      addLabel="Add symbol"
                       editor={{ kind: "text", maxLength: 20, code: true }}
                       canEdit={!pending}
                       validate={(value) =>

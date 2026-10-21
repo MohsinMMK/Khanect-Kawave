@@ -1,10 +1,7 @@
 /** Settings › Shop profile, Locations and Warranty. */
 export const settingsShopEn = {
   // Shop profile page (legacy and managed shops)
-  "settings.shop.description":
-    "Your shop's logo, name and contact details. They print on every invoice, quote and receipt.",
-  "settings.shop.ownerOnly":
-    "Only the owner can change the shop profile. Your role can still view the saved details.",
+  "settings.shop.ownerOnly": "Only the owner can change the shop profile.",
   "settings.shop.ownerNeededTitle": "Owner access needed",
   "settings.shop.ownerNeededDescription":
     "Only an owner can change the shop profile.",
@@ -25,51 +22,45 @@ export const settingsShopEn = {
   "settings.shop.notProvided": "Not provided",
   "settings.shop.tryAgain": "Try again",
   "settings.shop.formLabel": "Shop profile",
-  "settings.shop.identity.legend": "Logo and name",
+  "settings.shop.identity.legend": "Shop details",
   "settings.shop.savedToast": "Shop profile saved",
   "settings.shop.savedReceipt":
     "Shop profile saved. New invoices, quotes and receipts will show these details.",
   "settings.shop.notSaved": "Shop profile was not saved",
-  "settings.shop.preview.fullLink": "See full invoice and quote preview",
+  "settings.shop.preview.fullLink": "Preview on invoices and quotes",
 
-  // Shop name card
+  // Shop name
   "settings.shop.name.title": "Shop name",
-  "settings.shop.name.description":
-    "Staff see it in the app; customers see it on documents.",
-  "settings.shop.name.hint":
-    "Up to 120 English letters or about 60 Arabic letters.",
   "settings.shop.name.required": "Shop name is required.",
   "settings.shop.name.tooLong":
     "Use a shorter name: up to 120 English letters or about 60 Arabic letters.",
 
-  // Contact details card
-  "settings.shop.contact.title": "Contact details",
-  "settings.shop.contact.description":
-    "How customers reach you. Each detail you fill in prints under the shop name.",
+  // Contact details
   "settings.shop.contact.address": "Address",
   "settings.shop.contact.phone": "Phone",
   "settings.shop.contact.email": "Email",
-  "settings.shop.contact.hint":
-    "All optional. Leave a field blank to keep it off documents.",
+  "settings.shop.registration.title": "Website and registration",
+  "settings.shop.registration.note": "These don't print on documents yet.",
+  "settings.shop.registration.website": "Website",
+  "settings.shop.registration.websiteInvalid":
+    "Enter the website like shop.qa, without spaces.",
+  "settings.shop.registration.cr": "Commercial registration (CR)",
+  "settings.shop.registration.tax": "Tax number",
   "settings.shop.contact.emailInvalid":
     "Enter a valid email address or leave it blank.",
 
-  // Logo card
+  // Logo
   "settings.shop.logo.title": "Logo",
-  "settings.shop.logo.description":
-    "Appears on new invoices and quotes, their PDFs and the customer quote page. Invoices and quotes already saved or sent keep their original logo.",
-  "settings.shop.logo.hint": "Saves as soon as you choose a file.",
   "settings.shop.logo.current": "Current logo",
   "settings.shop.logo.newPreview": "New logo preview",
   "settings.shop.logo.kilobytes": "{size} KB",
   "settings.shop.logo.pixels": "{width} × {height} px",
   "settings.shop.logo.notUploaded": "not uploaded yet",
   "settings.shop.logo.uploadingFile": "uploading",
-  "settings.shop.logo.none": "No logo. Documents show the shop name only.",
+  "settings.shop.logo.none": "No logo",
   "settings.shop.logo.chooseImage": "Choose an image",
   "settings.shop.logo.replaceImage": "Replace with another image",
-  "settings.shop.logo.fileHelp":
-    "PNG, JPEG or WebP, up to 256 KB. SVG is not accepted. A wide logo on a transparent or white background prints best.",
+  "settings.shop.logo.fileShort": "PNG, JPEG or WebP, up to 256 KB",
   "settings.shop.logo.upload": "Upload logo",
   "settings.shop.logo.replace": "Replace logo",
   "settings.shop.logo.uploading": "Uploading…",
@@ -77,7 +68,7 @@ export const settingsShopEn = {
   "settings.shop.logo.remove": "Remove logo",
   "settings.shop.logo.removeTitle": "Remove the logo?",
   "settings.shop.logo.removeDescription":
-    "New invoices, quotes, their PDFs and the customer quote page will show the shop name without a logo. Invoices and quotes already saved or sent keep their logo.",
+    "New documents will show the shop name only. Ones already saved or sent keep their logo.",
   "settings.shop.logo.keep": "Keep logo",
   "settings.shop.logo.notChanged": "The logo was not changed",
   "settings.shop.logo.uploaded": "Logo uploaded",
@@ -89,27 +80,19 @@ export const settingsShopEn = {
     "The logo must be 256 KB or smaller (this file is {size} KB).",
   "settings.shop.logo.errorEmpty": "The chosen file is empty.",
 
-  // Document preview card
-  "settings.shop.preview.title": "How it looks on documents",
-  "settings.shop.preview.description":
-    "New invoices, quotes and receipts use these details. Ones already issued keep theirs.",
-
   // LocationsSection
   "settings.locations.typeMain": "Main location",
   "settings.locations.typeTransit": "Stock on the way",
-  "settings.locations.typeStock": "Stock location",
+  "settings.locations.actionsFor": "Actions for {name}",
   "settings.locations.codeInvalid": "Use 2 to 24 letters, numbers, or hyphens.",
   "settings.locations.nameRequired": "Location name is required.",
   "settings.locations.nameTooLong":
     "Location name must be 120 characters or fewer.",
-  "settings.locations.description": "The places where you keep stock.",
   "settings.locations.add": "Add location",
   "settings.locations.addShort": "Add",
   "settings.locations.byLocationTitle": "Stock by location",
-  "settings.locations.byLocationDescription":
-    "Move stock between active locations. Stock on the way is counted separately until it arrives or is sent back.",
   "settings.locations.viewOnly":
-    "Cashiers can view locations. Owners and accountants can create or manage them.",
+    "Only owners and accountants can change locations.",
   "settings.locations.notChanged": "Location was not changed",
   "settings.locations.unavailable": "Locations are unavailable",
   "settings.locations.caption": "Stock locations",
@@ -119,11 +102,10 @@ export const settingsShopEn = {
   "settings.locations.mainUpdated": "Main location updated",
   "settings.locations.makeMain": "Make main location",
   "settings.locations.deactivated": "Location deactivated",
-  "settings.locations.activated": "Location activated",
+  "settings.locations.activated": "Location reactivated",
   "settings.locations.deactivate": "Deactivate",
-  "settings.locations.activate": "Activate",
-  "settings.locations.mainReason":
-    "Make another location main before you deactivate this one.",
+  "settings.locations.activate": "Reactivate",
+  "settings.locations.mainReason": "Make another location main first.",
   "settings.locations.review": "Review location",
   "settings.locations.addedTitle": "Location added",
   "settings.locations.listUpToDate": "The location list is up to date.",
@@ -133,11 +115,9 @@ export const settingsShopEn = {
   "settings.locations.added": "Location added.",
   "settings.locations.done": "Done",
   "settings.locations.edit": "Edit",
-  "settings.locations.editLabel": "Edit {name}",
   "settings.locations.nameLabel": "Location name",
   "settings.locations.codeLabel": "Location code",
-  "settings.locations.codeHelp":
-    "A short code of 2–24 characters, such as DOHA-2.",
+  "settings.locations.codeHelp": "2–24 characters, such as DOHA-2.",
   "settings.locations.confirmEmpty": "Confirm the empty location",
   "settings.locations.rowName": "Name",
   "settings.locations.rowCode": "Code",
@@ -146,33 +126,22 @@ export const settingsShopEn = {
   "settings.locations.noStock": "No stock",
   "settings.locations.emptyStock": "Empty stock location",
   "settings.locations.notAdded": "Location was not added",
-  "settings.locations.readyForTransfers":
-    "This location is ready to use for stock transfers.",
+  "settings.locations.readyForTransfers": "Ready to use for stock transfers.",
 
   // WarrantySection
   "settings.warranty.termsTooLong":
     "Warranty terms must be 4,000 characters or fewer.",
   "settings.warranty.durationWhole":
     "Warranty duration must be a whole number of days.",
-  "settings.warranty.durationRange":
-    "Warranty duration must be between 0 and {max}.",
+  "settings.warranty.durationRange": "Warranty duration is too long.",
   "settings.warranty.savedToast": "Warranty terms saved",
-  "settings.warranty.description":
-    "Default warranty terms for new sales. Warranties already sold keep their original terms.",
-  "settings.warranty.daysLabel": "Default duration in days",
-  "settings.warranty.daysHelp":
-    "Leave blank for no fixed duration. Use a whole number from 0 to 2,147,483,647.",
+  "settings.warranty.daysLabel": "Default duration (days)",
+  "settings.warranty.daysHelp": "Blank means no fixed duration.",
   "settings.warranty.termsLabel": "Default terms",
-  "settings.warranty.termsCount":
-    "{count} of 4,000 characters. Not legal guidance.",
   "settings.warranty.savedReceipt":
     "Warranty terms saved. New sales will use these default terms.",
   "settings.warranty.save": "Save terms",
-  "settings.warranty.policiesBefore":
-    "Warranty terms for individual products live under",
   "settings.warranty.policiesLink": "Manage warranty terms",
-  "settings.warranty.policiesAfter":
-    ". This page keeps the default terms used for new sales.",
   "settings.warranty.ownerOnly":
     "Only the owner can change these shop defaults. You can manage warranty terms.",
 } satisfies Record<string, string>

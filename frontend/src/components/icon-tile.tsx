@@ -4,6 +4,8 @@ import { cn } from "cn"
 const iconTileSizes = {
   /** The 32px kind tile beside a drawer's record title. */
   drawer: "size-8",
+  /** The 32px shop mark in the sidebar's shop menu. */
+  shop: "size-8",
   sm: "size-9",
   default: "size-11",
   lg: "size-12",

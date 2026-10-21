@@ -79,18 +79,32 @@ it("saves a chosen brand by brand_id alone", async () => {
   const patches = stubApi()
   const user = userEvent.setup()
   renderFields()
-  await user.click(screen.getByRole("button", { name: /Old text/ }))
   await screen.findByRole("option", { name: "Apple" })
-  await user.selectOptions(screen.getByRole("combobox"), "brand-apple")
-  await user.click(screen.getByRole("button", { name: "Save brand" }))
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Brand" }),
+    "brand-apple"
+  )
   await waitFor(() => expect(patches).toEqual([{ brand_id: "brand-apple" }]))
+})
+
+it("drops a new specification left blank", async () => {
+  stubApi()
+  const user = userEvent.setup()
+  renderFields()
+  await user.click(screen.getByRole("button", { name: "Add specification" }))
+  expect(
+    screen.getByRole("textbox", { name: "Specification name" })
+  ).toHaveFocus()
+  await user.click(screen.getByRole("textbox", { name: "Notes" }))
+  expect(
+    screen.queryByRole("textbox", { name: "Specification name" })
+  ).toBeNull()
 })
 
 it("clears the category with its remove button", async () => {
   const patches = stubApi()
   const user = userEvent.setup()
   renderFields()
-  await user.click(screen.getByRole("button", { name: /Edit category/ }))
   await user.click(screen.getByRole("button", { name: "Remove category" }))
   await waitFor(() => expect(patches).toEqual([{ category_id: null }]))
 })
@@ -99,7 +113,7 @@ it("adds a specification beside the saved ones and offers an empty Notes row", a
   const patches = stubApi()
   const user = userEvent.setup()
   renderFields()
-  expect(screen.getByRole("button", { name: "Add notes" })).toBeInTheDocument()
+  expect(screen.getByRole("textbox", { name: "Notes" })).toHaveValue("")
   await user.click(screen.getByRole("button", { name: "Add specification" }))
   await user.type(
     screen.getByRole("textbox", { name: "Specification name" }),
@@ -107,18 +121,16 @@ it("adds a specification beside the saved ones and offers an empty Notes row", a
   )
   await user.type(
     screen.getByRole("textbox", { name: "Specification value" }),
-    "Metal"
+    "Metal{Enter}"
   )
-  await user.click(screen.getByRole("button", { name: "Save specification" }))
   expect(
     await screen.findByText("This product already has that specification.")
   ).toBeInTheDocument()
   await user.clear(screen.getByRole("textbox", { name: "Specification name" }))
   await user.type(
     screen.getByRole("textbox", { name: "Specification name" }),
-    "Connector"
+    "Connector{Enter}"
   )
-  await user.click(screen.getByRole("button", { name: "Save specification" }))
   await waitFor(() =>
     expect(patches).toEqual([
       {

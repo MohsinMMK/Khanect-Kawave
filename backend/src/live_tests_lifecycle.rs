@@ -3533,4 +3533,194 @@ mod live {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["access_pending"], false);
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs Docker; cargo test live_tests_lifecycle -- --ignored --test-threads=1"]
+    async fn signed_in_owner_creates_another_shop_and_switches_to_it() {
+        let _guard = LIVE_DB.lock().await;
+        let postgres = OwnedTestPostgres::spawn();
+        let pool = postgres.migrated_pool().await;
+        let (state, spool) = shop_access_state(&pool, &postgres.url);
+        let router = app(state.clone());
+        let email = "two.shops@example.com";
+        let cookies = signed_up_owner(router.clone(), &state, &spool.0, email).await;
+        finish_setup(router.clone(), &cookies, "First Shop").await;
+        let_shop_in(&state, email).await;
+        drain_lifecycle_once(&state)
+            .await
+            .expect("drain first shop mail");
+        clear_spool(&spool.0);
+        let first = me(router.clone(), &cookies).await["current_business"]["business_id"]
+            .as_str()
+            .expect("first shop")
+            .to_string();
+
+        // A name is required and follows the shop-name rule.
+        let (status, _) = post(
+            router.clone(),
+            "/api/auth/businesses",
+            serde_json::json!({"business_name": "   "}),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, body) = post(
+            router.clone(),
+            "/api/auth/businesses",
+            serde_json::json!({"business_name": "Second Shop"}),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let second = body["business_id"].as_str().expect("new shop").to_string();
+        assert_ne!(second, first);
+        // The session stays on the first shop until the person switches.
+        assert_eq!(
+            me(router.clone(), &cookies).await["current_business"]["business_id"],
+            first
+        );
+        let list = json_body(
+            crate::test_support::get_authed(router.clone(), "/api/auth/businesses", &cookies).await,
+        )
+        .await;
+        let shops = list["businesses"].as_array().expect("shops");
+        assert_eq!(shops.len(), 2);
+        assert_eq!(shops[1]["business_id"], second);
+        assert_eq!(shops[1]["display_name"], "Second Shop");
+        assert_eq!(shops[1]["role"], "admin");
+        assert_eq!(shops[1]["access_pending"], true);
+        assert_eq!(shops[0]["access_pending"], false);
+
+        // The shop menu shows each shop by its own logo: the first shop's
+        // logo while signed in to it, nothing for one without a logo, and
+        // nothing about a shop the person is not in.
+        let settings = json_body(
+            crate::test_support::get_authed(router.clone(), "/api/settings", &cookies).await,
+        )
+        .await;
+        let (status, body) = post(
+            router.clone(),
+            "/api/settings/logo",
+            serde_json::json!({
+                "expected_version": settings["configuration_version"],
+                "logo_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+                "logo_mime": "image/png",
+            }),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let logo = crate::test_support::get_authed(
+            router.clone(),
+            &format!("/api/auth/businesses/{first}/logo"),
+            &cookies,
+        )
+        .await;
+        assert_eq!(logo.status(), StatusCode::OK);
+        assert_eq!(logo.headers()["content-type"], "image/png");
+        assert_eq!(logo.headers()["cache-control"], "private, max-age=300");
+        let none = crate::test_support::get_authed(
+            router.clone(),
+            &format!("/api/auth/businesses/{second}/logo"),
+            &cookies,
+        )
+        .await;
+        assert_eq!(none.status(), StatusCode::NO_CONTENT);
+        let stranger = crate::test_support::get_authed(
+            router.clone(),
+            &format!("/api/auth/businesses/{}/logo", uuid::Uuid::new_v4()),
+            &cookies,
+        )
+        .await;
+        assert_eq!(stranger.status(), StatusCode::NOT_FOUND);
+
+        // While the new shop waits, another cannot be started.
+        let (status, body) = post(
+            router.clone(),
+            "/api/auth/businesses",
+            serde_json::json!({"business_name": "Third Shop"}),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["error"]["code"], "shop_waiting");
+
+        // Switching opens the new shop's setup, prefilled with its name.
+        let switched = send(
+            router.clone(),
+            json_request(
+                Method::POST,
+                "/api/auth/switch",
+                serde_json::json!({"business_id": second}),
+                Some(&cookies),
+                true,
+            ),
+        )
+        .await;
+        assert_eq!(switched.status(), StatusCode::OK);
+        let second_cookies = cookies_from(&switched);
+        let body = me(router.clone(), &second_cookies).await;
+        assert_eq!(body["current_business"]["business_id"], second);
+        assert_eq!(body["current_business"]["access_pending"], true);
+        assert_eq!(body["onboarding"]["complete"], false);
+        // The waiting shop's menu still shows the other shop's logo.
+        let logo = crate::test_support::get_authed(
+            router.clone(),
+            &format!("/api/auth/businesses/{first}/logo"),
+            &second_cookies,
+        )
+        .await;
+        assert_eq!(logo.status(), StatusCode::OK);
+        let onboarding = json_body(
+            crate::test_support::get_authed(
+                router.clone(),
+                "/api/business/onboarding",
+                &second_cookies,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(
+            onboarding["settings"]["shop_name"], "Second Shop",
+            "{onboarding}"
+        );
+        // A waiting shop's session cannot start another shop either.
+        let (status, body) = post(
+            router.clone(),
+            "/api/auth/businesses",
+            serde_json::json!({"business_name": "Third Shop"}),
+            Some(&second_cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"]["code"], "access_pending");
+
+        // Setup asks for access like a signup shop; once let in, a third
+        // shop can be started.
+        finish_setup(router.clone(), &second_cookies, "Second Shop").await;
+        drain_lifecycle_once(&state)
+            .await
+            .expect("drain approver mail");
+        assert_eq!(shop_mail(&spool.0).len(), 1, "one approver email");
+        let_shop_in(&state, email).await;
+        let (status, body) = post(
+            router.clone(),
+            "/api/auth/businesses",
+            serde_json::json!({"business_name": "Third Shop"}),
+            Some(&second_cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let admins: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM kawave_control.memberships m
+             JOIN kawave_control.identities i ON i.identity_id = m.identity_id
+             WHERE i.email_normalized = $1 AND m.canonical_role = 'admin'
+               AND m.status = 'active'",
+        )
+        .bind(email)
+        .fetch_one(&pool)
+        .await
+        .expect("memberships");
+        assert_eq!(admins, 3, "owner of three shops");
+    }
 }

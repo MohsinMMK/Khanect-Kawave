@@ -9,13 +9,11 @@ import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Book02Icon,
-  Calendar03Icon,
   FileDollarIcon,
   Files01Icon,
   Invoice01Icon,
   Note01Icon,
   ShoppingCart01Icon,
-  Tag01Icon,
   UserCircleIcon,
   Wallet01Icon,
 } from "@hugeicons/core-free-icons"
@@ -393,7 +391,7 @@ export function CustomerDetails({
   return (
     <RecordSections>
       {fields.company ? (
-        <RecordSection title="Company" oneLine>
+        <RecordSection title="Company">
           {fields.name}
           {fields.type}
           {fields.legalName}
@@ -405,12 +403,12 @@ export function CustomerDetails({
           {fields.role}
         </RecordSection>
       ) : (
-        <RecordSection title="Contact" oneLine>
+        <RecordSection title="Contact">
           {fields.name}
+          {fields.type}
           {fields.mobiles}
           {fields.emails}
           {fields.about}
-          {fields.type}
           {fields.location}
           {fields.address}
           {fields.legalName}
@@ -418,7 +416,7 @@ export function CustomerDetails({
         </RecordSection>
       )}
       {fields.showContactPerson ? (
-        <RecordSection title="Contact person" oneLine>
+        <RecordSection title="Contact person">
           {fields.contactPerson}
         </RecordSection>
       ) : null}
@@ -553,24 +551,22 @@ function CustomerTerms({
     <RecordSection title="Terms">
       {books ? (
         <InlineField
-          icon={Tag01Icon}
           label="Pricing"
           value={party.customer_group_id ?? ""}
           display={party.customer_group_name ?? undefined}
-          addLabel="Default or base price"
+          placeholder="Default or base price"
           canEdit={editable && groups.isSuccess}
           editor={{ kind: "select", options: groupOptions }}
           onSave={(value) => saveField({ field: "customer_group_id", value })}
         />
       ) : null}
       <InlineField
-        icon={Calendar03Icon}
         label="Payment terms"
         value={ownTerms === null ? "" : String(ownTerms)}
         display={termsLabel(party.effective_customer_payment_terms_days)}
-        addLabel={`${termsLabel(party.effective_customer_payment_terms_days)} (group default)`}
+        placeholder={`${party.effective_customer_payment_terms_days} (group default)`}
         canEdit={editable}
-        editor={{ kind: "text", maxLength: 4 }}
+        editor={{ kind: "text", maxLength: 4, suffix: "days" }}
         validate={(value) =>
           parseTermsDays(value) === undefined
             ? "Enter whole days from 0 to 3650, or leave it blank for the group default."

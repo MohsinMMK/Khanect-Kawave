@@ -1,0 +1,137 @@
+import type { consolePagesEn } from "./console-pages-en"
+
+/** The Console's pages in Arabic; loads with the Console route. */
+export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
+  // Frame and shared words
+  "console.backToApp": "العودة إلى التطبيق",
+  "console.allShops": "كل المتاجر",
+  "console.approveShop": "الموافقة على المتجر",
+  "console.cancel": "إلغاء",
+
+  // Console home
+  "console.home.loading": "جارٍ تحميل المتاجر",
+  "console.home.loadFailed": "تعذّر تحميل المتاجر",
+  "console.home.refreshFailed": "تعذّر تحديث المتاجر",
+  "console.home.unavailable": "وحدة التحكم غير متاحة",
+  "console.home.unavailableNote":
+    "لم تعد وحدة التحكم متاحة لهذا الحساب. سجّل الدخول بحساب مالك المنتج لاستخدامها.",
+  "console.home.waiting": "بانتظار الموافقة",
+  "console.home.noneWaiting": "لا توجد متاجر بانتظار الموافقة.",
+  "console.home.shopCountOne": "{count} متجر",
+  "console.home.shopCountMany": "{count} متاجر",
+  "console.home.noShops": "لم يسجّل أي متجر بعد.",
+  "console.home.reviewShop": "مراجعة {name}",
+  "console.home.viewShop": "عرض {name}",
+
+  // Times
+  "console.justNow": "الآن",
+  "console.onDate": "في {date}",
+  "console.lastActive": "آخر نشاط {when}",
+  "console.notOpenedYet": "لم يُفتح بعد",
+
+  // Where a shop stands
+  "console.badge.failed": "فشل",
+  "console.badge.suspended": "موقوف",
+  "console.badge.settingUp": "الإعداد جارٍ",
+  "console.badge.approved": "تمت الموافقة",
+  "console.badge.waiting": "بانتظار الموافقة",
+
+  // Users of a shop
+  "console.role.admin": "المالك",
+  "console.role.accountant": "المحاسب",
+  "console.role.cashier": "أمين الصندوق",
+  "console.member.active": "نشط",
+  "console.member.suspended": "موقوف",
+  "console.member.revoked": "أُزيلت الصلاحية",
+
+  // Setup values
+  "console.businessType.electronics": "الهواتف والإلكترونيات",
+  "console.businessType.generalRetail": "تجزئة عامة",
+  "console.approvedVia.code": "رمز الوصول",
+  "console.approvedVia.link": "رابط عبر البريد الإلكتروني",
+  "console.approvedVia.command": "موافقة مباشرة",
+  "console.tax.notConfigured": "غير مُعدّة",
+
+  // One shop
+  "console.detail.loading": "جارٍ تحميل المتجر",
+  "console.detail.notFound": "تعذّر العثور على هذا المتجر.",
+  "console.detail.loadFailed": "تعذّر تحميل هذا المتجر",
+  "console.detail.refreshFailed": "تعذّر تحديث هذا المتجر",
+  "console.detail.approved": "تمت الموافقة على {name}. يمكنهم فتح متجرهم الآن.",
+  "console.detail.alreadyApproved": "تمت الموافقة على هذا المتجر من قبل.",
+  "console.detail.shop": "المتجر",
+  "console.detail.owner": "المالك",
+  "console.detail.users": "المستخدمون",
+  "console.detail.usersActive": "{active} نشط من {total}",
+  "console.detail.created": "تاريخ الإنشاء",
+  "console.detail.finishedSetup": "اكتمال الإعداد",
+  "console.detail.approvedFact": "الموافقة",
+  "console.detail.yes": "نعم",
+  "console.detail.notYet": "ليس بعد",
+  "console.detail.lastActive": "آخر نشاط",
+  "console.detail.setup": "تفاصيل الإعداد",
+  "console.detail.businessType": "نوع النشاط",
+  "console.detail.currency": "العملة",
+  "console.detail.taxStatus": "حالة الضريبة",
+  "console.detail.address": "العنوان",
+  "console.detail.phone": "الهاتف",
+  "console.detail.email": "البريد الإلكتروني",
+  "console.detail.notGiven": "غير مُدخل",
+  "console.detail.setupMissing": "تفاصيل الإعداد غير متاحة بعد.",
+  "console.detail.noUsers": "لا يوجد مستخدمون بعد.",
+  "console.detail.joined": "انضم في {date}",
+
+  // Approve dialog
+  "console.approve.title": "الموافقة على {name}؟",
+  "console.approve.description": "يمكن لـ {owner} فتح متجره فور موافقتك.",
+  "console.approve.signedOut":
+    "تم تسجيل خروجك. سجّل الدخول مرة أخرى للموافقة على هذا المتجر.",
+  "console.approve.failed": "تعذّرت الموافقة على هذا المتجر",
+  "console.approve.approving": "جارٍ الموافقة",
+
+  // Shop register
+  "console.register.views": "عروض المتاجر",
+  "console.register.viewNote.all": "كل المتاجر المسجّلة",
+  "console.register.viewNote.waiting": "متاجر أكملت الإعداد وتنتظر موافقتك",
+  "console.register.viewNote.approved": "المتاجر التي وافقت عليها",
+  "console.register.viewNote.setup": "متاجر لم تُكمل الإعداد بعد",
+  "console.register.viewNote.suspended": "المتاجر الموقوفة",
+  "console.register.viewNote.failed": "متاجر فشل إعدادها",
+  "console.register.waitingBadge": "{count} بالانتظار",
+  "console.register.searchLabel": "البحث في المتاجر",
+  "console.register.searchPlaceholder": "ابحث باسم المتجر أو المالك أو البريد",
+  "console.register.status": "الحالة",
+  "console.register.name": "الاسم",
+  "console.register.ownerEmail": "بريد المالك",
+  "console.register.oldestFirst": "الأقدم أولاً",
+  "console.register.newestFirst": "الأحدث أولاً",
+  "console.register.aToZ": "من أ إلى ي",
+  "console.register.zToA": "من ي إلى أ",
+  "console.register.total": "المجموع: {shops}",
+  "console.register.activity": "النشاط",
+  "console.register.activityAny": "أي نشاط",
+  "console.register.activityOpened": "فُتح",
+  "console.register.clearActivity": "مسح فلتر النشاط",
+  "console.register.noMatch": "لا توجد متاجر مطابقة",
+  "console.register.noMatchNote": "جرّب اسم متجر أو مالك أو بريدًا آخر.",
+  "console.register.clearFilters": "مسح الفلاتر",
+  "console.register.emptyView": "لا توجد متاجر هنا بعد.",
+  "console.register.more": "إجراءات أخرى في وحدة التحكم",
+  "console.register.refresh": "تحديث",
+
+  // Shop sheet and page
+  "console.shop.actions": "إجراءات المتجر",
+  "console.shop.approve": "موافقة",
+  "console.shop.approveNote": "الموافقة على متجر أكمل الإعداد",
+  "console.shop.email": "البريد",
+  "console.shop.emailNote": "مراسلة مالك المتجر",
+  "console.shop.emailOwner": "مراسلة {email}",
+  "console.shop.call": "اتصال",
+  "console.shop.callNote": "الاتصال بهاتف المتجر",
+  "console.shop.callShop": "اتصال بـ {phone}",
+  "console.shop.more": "إجراءات أخرى للمتجر",
+  "console.shop.openPage": "فتح صفحة المتجر",
+  "console.shop.sections": "أقسام المتجر",
+  "console.shop.details": "التفاصيل",
+  "console.shop.back": "رجوع",
+}

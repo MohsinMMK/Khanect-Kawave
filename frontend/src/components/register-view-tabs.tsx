@@ -261,7 +261,7 @@ export function RegisterItemPicker<V extends string>({
         render={
           <Button
             type="button"
-            variant="quiet"
+            variant="outline"
             size={chip ? "view-chip" : "sm"}
             disabled={disabled}
             aria-label={words.buttonLabel}

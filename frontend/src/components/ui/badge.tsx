@@ -23,7 +23,7 @@ const badgeVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
         // Count bubble on a control (applied filters); pops in when the number changes.
         count:
-          "min-w-5 animate-in bg-primary px-1 text-primary-foreground duration-200 zoom-in-50",
+          "min-w-5 animate-in bg-primary px-1 text-primary-foreground duration-(--duration-moderate) ease-(--ease-enter) zoom-in-50",
         // A small red dot that flags something waiting (a due follow-up on
         // a tab); pair it with screen-reader text.
         dot: "size-2 rounded-full border-0 bg-destructive p-0",

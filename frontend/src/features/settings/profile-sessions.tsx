@@ -1,3 +1,10 @@
+import {
+  ComputerIcon,
+  LaptopIcon,
+  SmartPhone01Icon,
+  Tablet01Icon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -6,12 +13,13 @@ import { ErrorAlert } from "@/components/query-state"
 import {
   SettingsGroup,
   SettingsList,
+  SettingsListIcon,
   SettingsListItem,
 } from "@/components/settings-rows"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
+import { describeDevice, type DeviceKind } from "@/lib/device-label"
 import { ApiRequestError } from "@/lib/http"
 import { useLanguage, useT } from "@/lib/i18n/i18n"
 import {
@@ -19,10 +27,18 @@ import {
   formatLastActive,
   formatSignedInAt,
   profileQueryKeys,
+  signOutOtherSessions,
   signOutSession,
   type MyBusiness,
   type SignedInSession,
 } from "@/lib/profile-api"
+
+const DEVICE_ICONS: Record<DeviceKind, typeof ComputerIcon> = {
+  laptop: LaptopIcon,
+  desktop: ComputerIcon,
+  phone: SmartPhone01Icon,
+  tablet: Tablet01Icon,
+}
 
 /** A missing sign-in is already signed out. */
 function alreadyGone(error: unknown): boolean {
@@ -30,9 +46,10 @@ function alreadyGone(error: unknown): boolean {
 }
 
 /**
- * Settings › Profile › Signed-in devices: each live sign-in of this person
- * with when it started and was last used, the current one marked. Others
- * can be signed out one by one or all at once.
+ * Settings › Security › Active sessions: each live sign-in of this person,
+ * named by its device and browser (“Mac · Chrome”, “iPhone · Safari”) with
+ * when it was last used and started, the current one marked. Others can be
+ * signed out one by one, or all at once in one server call.
  */
 export function ProfileSessions({
   businesses,
@@ -52,6 +69,12 @@ export function ProfileSessions({
     retry: false,
   })
   const rows = sessions.data?.sessions ?? []
+
+  function deviceTitle(session: SignedInSession): string {
+    const label = describeDevice(session.user_agent)
+    const device = t(`settings.security.device.${label.device}`)
+    return label.browser ? `${device} · ${label.browser}` : device
+  }
   const others = rows.filter((session) => !session.current)
   // “Active … ago” is measured from when the list was read, not each render.
   const now = sessions.dataUpdatedAt
@@ -72,11 +95,19 @@ export function ProfileSessions({
     setBusy(scope)
     setFailure(null)
     let firstError: unknown = null
-    for (const session of targets) {
+    if (scope === "others") {
       try {
-        await signOutSession(session.session_id)
+        await signOutOtherSessions()
       } catch (error) {
-        if (!alreadyGone(error) && !firstError) firstError = error
+        firstError = error
+      }
+    } else {
+      for (const session of targets) {
+        try {
+          await signOutSession(session.session_id)
+        } catch (error) {
+          if (!alreadyGone(error) && !firstError) firstError = error
+        }
       }
     }
     await queryClient.invalidateQueries({ queryKey })
@@ -119,13 +150,13 @@ export function ProfileSessions({
         <div
           role="status"
           aria-label={t("settings.profile.sessionsLoading")}
-          className="flex flex-col gap-2 py-4"
+          className="flex flex-col gap-2"
         >
           <Skeleton className="h-5 w-2/3" />
           <Skeleton className="h-5 w-1/2" />
         </div>
       ) : sessions.isError ? (
-        <div className="py-4">
+        <div>
           <ErrorAlert
             error={sessions.error}
             title={t("settings.profile.sessionsUnavailable")}
@@ -135,10 +166,7 @@ export function ProfileSessions({
           />
         </div>
       ) : (
-        <SettingsList
-          aria-label={t("settings.profile.sessions")}
-          className="border-y-0"
-        >
+        <SettingsList aria-label={t("settings.profile.sessions")}>
           {rows.map((session) => {
             const signedIn = formatSignedInAt(session.created_at, language)
             const active = formatLastActive(
@@ -148,30 +176,41 @@ export function ProfileSessions({
               t
             )
             const shop = shopName(session)
+            const title = deviceTitle(session)
             return (
               <SettingsListItem
                 key={session.session_id}
-                title={t("settings.profile.signedIn", { date: signedIn })}
-                description={
+                media={
+                  <SettingsListIcon>
+                    <HugeiconsIcon
+                      icon={
+                        DEVICE_ICONS[describeDevice(session.user_agent).kind]
+                      }
+                    />
+                  </SettingsListIcon>
+                }
+                title={title}
+                description={[
+                  session.current ? t("settings.profile.thisDevice") : null,
                   shop
                     ? t("settings.profile.activeWithShop", {
                         time: active,
                         shop,
                       })
-                    : t("settings.profile.active", { time: active })
-                }
+                    : t("settings.profile.active", { time: active }),
+                  t("settings.profile.signedIn", { date: signedIn }),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
                 actions={
-                  session.current ? (
-                    <Badge variant="secondary">
-                      {t("settings.profile.thisDevice")}
-                    </Badge>
-                  ) : (
+                  session.current ? null : (
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
                       disabled={busy !== null}
                       aria-label={t("settings.profile.signOutNamed", {
+                        device: title,
                         date: signedIn,
                       })}
                       onClick={() =>
@@ -191,12 +230,12 @@ export function ProfileSessions({
         </SettingsList>
       )}
       {sessions.isSuccess && !others.length ? (
-        <p className="py-3 text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {t("settings.profile.sessionsEmpty")}
         </p>
       ) : null}
       {failure ? (
-        <div className="py-4">
+        <div>
           <ErrorAlert
             error={failure}
             title={t("settings.profile.signOutFailed")}

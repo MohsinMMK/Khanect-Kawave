@@ -29,6 +29,8 @@ export function RecordAddSheet({
 }) {
   return (
     <FormSheet
+      // The title names the task; its hint gives way on a tight header.
+      descriptionFit="yield"
       {...props}
       headerLayout="record"
       titleLeading={

@@ -146,7 +146,7 @@ export function SetupChecklist() {
   const failed = query.isError || (query.isSuccess && !ready)
 
   return (
-    <div className="mt-6">
+    <div className="mb-2">
       <Card
         role="region"
         aria-labelledby={titleId}

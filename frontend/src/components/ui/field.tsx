@@ -5,6 +5,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 import { Label } from "@/components/ui/label"
+import { Separator } from "@/components/ui/separator"
 
 function FieldSet({
   className,
@@ -49,9 +50,8 @@ function FieldLegend({
 type FieldGroupProps = React.ComponentProps<"div"> & {
   density?: "default" | "compact" | "comfortable" | "form" | "form-compact"
   /**
-   * `rows`: Settings rows under a group heading, separated by spacing (no
-   * hairlines between rows); one hairline above the first row closes the
-   * group heading (owner decision, 13 Oct 2026).
+   * `rows`: Settings rows under a group heading, separated by spacing only
+   * (owner decision, 20 Oct 2026).
    */
   layout?: "stack" | "responsive-two-column" | "rows"
 }
@@ -74,8 +74,7 @@ function FieldGroup({
         density === "form" && "gap-4 md:gap-6",
         density === "form-compact" && "gap-4 md:gap-5",
         layout === "responsive-two-column" && "grid sm:grid-cols-2",
-        layout === "rows" &&
-          "gap-6 border-t border-border pt-4 @md/field-group:gap-5",
+        layout === "rows" && "gap-5",
         className
       )}
       {...props}
@@ -152,11 +151,41 @@ function FieldTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="field-label"
       className={cn(
-        "flex w-fit items-center gap-2 text-sm leading-snug font-medium group-data-[disabled=true]/field:opacity-50",
+        "flex w-fit items-center gap-2 text-sm font-medium group-data-[disabled=true]/field:opacity-50",
         className
       )}
       {...props}
     />
+  )
+}
+
+function FieldSeparator({
+  children,
+  className,
+  ...props
+}: React.ComponentProps<"div"> & {
+  children?: React.ReactNode
+}) {
+  return (
+    <div
+      data-slot="field-separator"
+      data-content={!!children}
+      className={cn(
+        "relative -my-2 h-5 text-sm group-data-[variant=outline]/field-group:-mb-2",
+        className
+      )}
+      {...props}
+    >
+      <Separator className="absolute inset-0 top-1/2" />
+      {children && (
+        <span
+          className="relative mx-auto block w-fit bg-background px-2 text-muted-foreground"
+          data-slot="field-separator-content"
+        >
+          {children}
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -236,4 +265,5 @@ export {
   FieldGroup,
   FieldLegend,
   FieldSet,
+  FieldSeparator,
 }

@@ -14,6 +14,7 @@ import { toast } from "sonner"
 
 import { settingsRegionOf } from "@/components/settings-region"
 import {
+  SettingsCharacterCount,
   SettingsGroup,
   SettingsRow,
   SettingsSaveBar,
@@ -114,8 +115,8 @@ function errorText(error: unknown): string {
 
 /**
  * Settings › Invoices & quotes: look, quote and invoice defaults,
- * payment details, receipt text and numbering for new documents (the logo,
- * name and contact details live in Shop profile), beside a live example of
+ * payment details, receipt text and numbering for new documents (the Look
+ * group links to Shop profile, the logo's home), beside a live example of
  * the real invoice and quote papers. Owners and accountants edit with
  * the settings `configuration_version` (compare-and-set) through one save
  * bar; other roles see the saved values. Issued documents keep what they
@@ -327,8 +328,8 @@ export function DocumentSettingsSection({
   function textRow(
     field: DocumentTextField,
     label: MessageKey,
-    description: MessageKey,
-    highlight: string
+    highlight: string,
+    description?: MessageKey
   ) {
     const limit = DOCUMENT_TEXT_LIMITS[field]
     return (
@@ -338,11 +339,13 @@ export function DocumentSettingsSection({
         control="wide"
         highlight={highlight}
         error={errors[field]}
-        description={t(description)}
-        note={t("settings.documents.characterCount", {
-          count: characterCount(draft[field].trim()).toLocaleString(),
-          limit: limit.toLocaleString(),
-        })}
+        description={description ? t(description) : undefined}
+        note={
+          <SettingsCharacterCount
+            count={characterCount(draft[field].trim())}
+            limit={limit}
+          />
+        }
       >
         {(control) => (
           <>
@@ -383,18 +386,12 @@ export function DocumentSettingsSection({
         error={error}
         note={
           <>
-            {t(
-              kind === "invoice"
-                ? "settings.documents.numbers.invoiceExample"
-                : "settings.documents.numbers.quoteExample"
-            )}{" "}
+            {t("settings.documents.numbers.example")}{" "}
             <bdi className="font-medium text-foreground tabular-nums">
               {exampleDocumentNumber(kind, error ? "" : value)}
-            </bdi>{" "}
-            {t("settings.documents.numbers.exampleNote")}
-            {value.trim()
-              ? ""
-              : ` ${t("settings.documents.numbers.blankKeeps")}`}
+            </bdi>
+            {". "}
+            {t("settings.documents.numbers.existingKept")}
           </>
         }
       >
@@ -437,12 +434,18 @@ export function DocumentSettingsSection({
     >
       <SettingsGroup
         title={t("settings.documents.look.legend")}
-        description={t("settings.documents.look.description")}
+        action={
+          // The logo, name and contact details have one home: Shop profile.
+          <Link
+            to="/settings/$section"
+            params={{ section: "shop" }}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            {t("settings.documents.shopProfileLink")}
+          </Link>
+        }
       >
-        <SettingsRow
-          label={t("settings.documents.look.styleLabel")}
-          description={t("settings.documents.look.styleHelp")}
-        >
+        <SettingsRow label={t("settings.documents.look.styleLabel")}>
           {(control) => (
             <ToggleGroup
               {...control}
@@ -464,10 +467,7 @@ export function DocumentSettingsSection({
             </ToggleGroup>
           )}
         </SettingsRow>
-        <SettingsRow
-          label={t("settings.documents.look.paperLabel")}
-          description={t("settings.documents.look.paperHelp")}
-        >
+        <SettingsRow label={t("settings.documents.look.paperLabel")}>
           {(control) => (
             <ToggleGroup
               {...control}
@@ -528,7 +528,6 @@ export function DocumentSettingsSection({
         {textRow(
           "quote_default_terms",
           "settings.documents.quoteTerms.label",
-          "settings.documents.quoteTerms.help",
           "quote-terms"
         )}
       </SettingsGroup>
@@ -537,7 +536,6 @@ export function DocumentSettingsSection({
         {textRow(
           "invoice_default_notes",
           "settings.documents.invoiceNotes.label",
-          "settings.documents.invoiceNotes.help",
           "invoice-notes"
         )}
       </SettingsGroup>
@@ -546,25 +544,20 @@ export function DocumentSettingsSection({
         {textRow(
           "payment_details_text",
           "settings.documents.payment.label",
-          "settings.documents.payment.help",
-          "payment"
+          "payment",
+          "settings.documents.payment.help"
         )}
       </SettingsGroup>
 
-      <SettingsGroup
-        title={t("settings.documents.receipt.title")}
-        description={t("settings.documents.receipt.description")}
-      >
+      <SettingsGroup title={t("settings.documents.receipt.title")}>
         {textRow(
           "receipt_footer_text",
           "settings.documents.footer.label",
-          "settings.documents.footer.help",
           "footer"
         )}
         {textRow(
           "return_policy_text",
           "settings.documents.returnPolicy.label",
-          "settings.documents.returnPolicy.help",
           "return-policy"
         )}
         <SettingsRow
@@ -590,10 +583,7 @@ export function DocumentSettingsSection({
         </SettingsRow>
       </SettingsGroup>
 
-      <SettingsGroup
-        title={t("settings.documents.numbers.title")}
-        description={t("settings.documents.numbers.description")}
-      >
+      <SettingsGroup title={t("settings.documents.numbers.title")}>
         {prefixRow("invoice")}
         {prefixRow("quote")}
       </SettingsGroup>
@@ -637,19 +627,7 @@ export function DocumentSettingsSection({
         section="documents"
         id="documents-heading"
         title={t("settings.section.documents")}
-        description={t("settings.documents.description")}
       />
-      <p className="text-sm text-muted-foreground">
-        {t("settings.documents.shopProfileBefore")}{" "}
-        <Link
-          to="/settings/$section"
-          params={{ section: "shop" }}
-          className={buttonVariants({ variant: "link", size: "text-link" })}
-        >
-          {t("settings.documents.shopProfileLink")}
-        </Link>
-        {t("settings.documents.shopProfileAfter")}
-      </p>
       {!canEdit ? (
         <SettingsPermissionNotice>
           {t("settings.documents.permission")}

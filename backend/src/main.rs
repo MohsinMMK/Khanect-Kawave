@@ -111,6 +111,11 @@ async fn run() {
         tokio::spawn(async move {
             khanect_api::lifecycle::run_recovery_worker(worker_state).await;
         });
+        // Settings › Communication emails to staff; idle while mail is off.
+        let notify_state = state.clone();
+        tokio::spawn(async move {
+            khanect_api::email::staff_notifications::run_worker(notify_state).await;
+        });
     }
     if let khanect_api::DatabaseState::Configured(pool) = &state.database {
         let sweep_state = state.clone();
@@ -148,11 +153,7 @@ async fn run() {
                     .fetch_all(control)
                     .await
                     .unwrap_or_default();
-                    let base: Option<sqlx::postgres::PgConnectOptions> = sweep_state
-                        .database_url
-                        .as_deref()
-                        .and_then(|url| url.parse().ok());
-                    if let Some(base) = base {
+                    if let Some(base) = sweep_state.connect_options.clone() {
                         for (business_id, schema) in ready {
                             if khanect_api::tenancy::validate_tenant_schema(&schema).is_err() {
                                 continue;

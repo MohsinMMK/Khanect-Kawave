@@ -1,7 +1,5 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useId, useRef, useState, type FormEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { PencilEdit02Icon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { AccountPasswordInput } from "@/components/account-fields"
@@ -40,35 +38,6 @@ import {
   CORRECTION_REASON_MAX_LENGTH,
   type CorrectionDraft,
 } from "./invoice-correction-model"
-
-/** A read value the owner clicks to turn into its field. */
-export function EditableValue({
-  label,
-  onEdit,
-  children,
-}: {
-  label: string
-  onEdit: () => void
-  children: ReactNode
-}) {
-  return (
-    <Button
-      type="button"
-      variant="inline-edit-start"
-      size="inline-edit-start"
-      aria-label={label}
-      onClick={onEdit}
-    >
-      <span className="min-w-0">{children}</span>
-      <HugeiconsIcon
-        icon={PencilEdit02Icon}
-        aria-hidden="true"
-        data-icon="inline-end"
-        className="text-muted-foreground"
-      />
-    </Button>
-  )
-}
 
 function correctionFailure(error: unknown): unknown {
   if (error instanceof ApiRequestError && error.code === "version_conflict")

@@ -68,9 +68,13 @@ function server(
 function LegacyTeam({
   canManage,
   onTaskStateChange,
+  createRequested,
+  onCreateHandled,
 }: {
   canManage: boolean
   onTaskStateChange?: (state: TeamTaskState) => void
+  createRequested?: boolean
+  onCreateHandled?: () => void
 }) {
   const users = useQuery({
     queryKey: keys.users,
@@ -82,6 +86,8 @@ function LegacyTeam({
       canManage={canManage}
       users={users}
       onTaskStateChange={onTaskStateChange}
+      createRequested={createRequested}
+      onCreateHandled={onCreateHandled}
     />
   )
 }
@@ -270,9 +276,45 @@ describe("legacy team", () => {
     expect(
       screen.getByRole("radio", { name: "Cashier" })
     ).toHaveAccessibleDescription(
-      "Sells, takes payments, makes quotes and sends documents. Can’t see costs, purchases or the books."
+      "Sells, takes payments and sends quotes. No costs or books."
     )
     expect(screen.getByRole("radio", { name: "Accountant" })).toBeVisible()
+  })
+
+  it("opens the add form when the shop menu asks for it, then clears the request", async () => {
+    server([owner, sara], () => json({}))
+    const handled = vi.fn()
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <div className="@container/settings">
+          <LegacyTeam canManage createRequested onCreateHandled={handled} />
+        </div>
+      </QueryClientProvider>
+    )
+    expect(
+      await screen.findByRole("radio", { name: "Cashier" })
+    ).toBeInTheDocument()
+    expect(handled).toHaveBeenCalledOnce()
+  })
+
+  it("keeps the role comparison out of the page and opens it from More", async () => {
+    server([owner, sara], () => json({}))
+    const user = userEvent.setup()
+    setup()
+    await screen.findByRole("button", { name: "Actions for sara" })
+    expect(screen.queryByRole("table")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "More" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Compare roles" })
+    )
+    const sheet = await screen.findByRole("dialog", {
+      name: "What each role can do",
+    })
+    expect(within(sheet).getByRole("list", { name: "Roles" })).toBeVisible()
+    expect(within(sheet).getByRole("table")).toBeInTheDocument()
   })
 
   it("shows the role's defaults to someone who cannot manage the team", () => {

@@ -30,7 +30,7 @@ Paths are relative to `backend/src/`.
 | --- | --- |
 | `main.rs`, `lib.rs`, `config.rs`, `db.rs` | Startup, validated configuration, connection pool, migrations |
 | `error.rs`, `ids.rs`, `money.rs` | Error envelope, typed IDs, exact QAR decimals |
-| `tenancy.rs` | Control plane, business provisioning, pinned schemas, session directory |
+| `tenancy.rs` | Control plane, business provisioning, pinned schemas, session directory (a signed-in request reads the directory once, then its business schema once) |
 | `seed.rs` | Built-in chart of accounts and default settings |
 | `local_business_upgrade.rs`, `bin/khanect-migrate-business.rs` | Operator upgrade of existing business schemas ([runbook](operations.md#managed-business-upgrade-runbook)) |
 | `auth/` | Sessions, CSRF/origin, password hashing, rate limiting, capabilities, business context, account lifecycle, managed identities, Sign in with Google (`google.rs` OIDC flow and ID token checks, `google_account.rs` link, unlink and first password), new-shop approval (`shop_access.rs` code, approve link, approver email; `bin/khanect-shop-access.rs` operator command), the product owner's Console (`console.rs` owner check, shop list and detail, approval) |
@@ -69,7 +69,7 @@ Paths are relative to `frontend/src/`.
 | `components/` | Shared composites: `workspace-toolbar`, `form-sheet`, `step-flow`, `records-table` (with `records-table-notices` for `registerFooter` and the hidden-column toast), `register-view-tabs`, `register-display-menu`, `register-cells`, `register-empty`, `register-pagination`, `load-more-records`, `settling-rows`, `record-page` and `record-page-model` (the record full page), `record-sheet-model`, `record-profile` and `record-sheet-parts` (record sheets), `posting-date-row`, `search-field`, `settlement-fields`, `command-palette/`, `business-switcher`, `auth-layout`, `google-sign-in` |
 | `features/` | accounting, auth, catalog, devices, documents, home, inventory, invoices, money, onboarding, parties, purchases, quotes, reports, sales, sales-documents (shared invoice/quote editor parts), sell, settings, trade-in, warranty |
 | `features/sell/sale-workspace-provider.tsx` | One lazy global sale workspace and in-memory draft across routes; `use-new-sale.ts` opens it |
-| `lib/` | Typed API client (`api.ts`, `api-registers.ts`), session and business-context fencing, transaction dates, money, documents; register helpers: `register-state.ts` (offset paging, stored columns and URL sort), `qatar.ts` (Qatar business dates and times), `status-tones.ts` (status colours per record kind), `register-preferences.ts` (per-browser tabs, hidden columns, column order), `use-url-search-text.ts` (debounced `?q=` search), `keep-enter-from-posting.ts` (Enter in a posting sheet's field never posts) |
+| `lib/` | Typed API client (`api.ts`, `api-registers.ts`), session and business-context fencing, transaction dates, money, documents; register helpers: `register-state.ts` (offset paging, stored columns and URL sort), `qatar.ts` (Qatar business dates and times), `status-tones.ts` (status colours per record kind), `register-preferences.ts` (per-browser tabs, hidden columns, column order), `use-url-search-text.ts` (debounced `?q=` search), `keep-enter-from-posting.ts` (Enter in a posting sheet's field never posts); `i18n/` English and Arabic text: the shell's catalogs ship with start-up, while Settings and Console text loads with its route (`loadMessages` in the route loader), in the saved language only |
 | `qa/plain-copy.test.ts`, `../qa/` | Copy guard; design-token check and synthetic preview harnesses (not business logic) |
 
 TanStack Query owns server state; mutations invalidate affected queries. Every posting (sale, return, purchase, journal, opening balances, stocktake approval, transfer movement) refreshes through `postingRefreshKeys()`/`refreshAfterPosting()` in `lib/query-keys.ts`: business-scoped prefixes matched by TanStack Query's prefix rule (`inventory` covers lots and transfers), so a new query under an existing prefix is refreshed without editing the helper. Build every key with `businessQueryKey` once; never wrap an existing `keys.*` value again. Local form and cart state is a draft, never proof that something posted. Business switching retires the session generation and clears business-scoped queries and drafts.
@@ -120,8 +120,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (79 files, latest `0090_quote_draft_offer.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0011_shop_access.sql`).
-- **Next free business number: 0091.** Next free control number: 0012.
+- `backend/migrations/` holds business migrations (80 files, latest `0091_settings_account.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0012_account_security.sql`).
+- **Next free business number: 0092.** Next free control number: 0013.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
 - Reserve a number by adding it to the table below in the same change that adds the SQL. Check `backend/migrations/` first.
@@ -150,5 +150,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | 0088 | Extra contacts: nullable `parties.extra_phones`, `extra_emails`, `contact_extra_phones`, `contact_extra_emails` (1–10 entries each, checked by `party_phone_list_valid`/`party_email_list_valid`; never captured on documents) |
 | 0089 | Replaces `guard_subledger_entry_update` so an owner correction may keep the terms source and days when the due date moves by exactly the invoice-date shift; adds nullable `party_notes.idempotency_key` and `request_hash` (set together, unique per author and key, immutable) for retry-safe note creation |
 | 0090 | Adds nullable `sales_work_items.valid_until` (date), `terms` (up to 4000 characters) and `customer_reference` (up to 200) so a draft quote keeps its offer; issue falls back to them and still freezes its own copy in the revision snapshot |
+| 0091 | Settings account: nullable `sessions.user_agent`; `shop_settings.business_website` (4–253), `commercial_registration` and `tax_number` (1–40); `user_avatars` (one PNG, WebP or JPEG up to 128 KiB per person, with its SHA-256); `user_notification_preferences` (four email switches per person); `user_two_factor` (legacy accounts' authenticator secret, last used step and hashed recovery codes) |
 | Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |
+| Control 0012 | Account security: nullable `kawave_control.sessions.user_agent`; `kawave_control.identity_two_factor` (one authenticator factor per identity, covering every shop) |

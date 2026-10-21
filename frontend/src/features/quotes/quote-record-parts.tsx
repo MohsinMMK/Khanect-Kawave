@@ -4,17 +4,8 @@ import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
-  Calendar03Icon,
-  CheckmarkCircle02Icon,
-  Clock01Icon,
-  File01Icon,
-  Invoice01Icon,
-  Money01Icon,
   Note01Icon,
   PackageIcon,
-  RefreshIcon,
-  Tag01Icon,
-  UserIcon,
   ViewIcon,
 } from "@hugeicons/core-free-icons"
 
@@ -30,6 +21,7 @@ import { RecordPageTabs } from "@/components/record-page"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ActivityTimeline } from "@/features/sales-documents/activity-timeline"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
@@ -245,11 +237,11 @@ export function QuoteDetails({
   const noun = kind ? kindLabel(kind) : "Quote"
   return (
     <RecordSections>
-      <RecordSection title={noun} oneLine>
-        <RecordRow icon={Money01Icon} label="Total">
+      <RecordSection title={noun}>
+        <RecordRow label="Total">
           {total ? <MoneyText value={total} /> : <NotAdded>—</NotAdded>}
         </RecordRow>
-        <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+        <RecordRow label="Status">
           {status ? (
             <QuoteStatusDot
               status={status}
@@ -260,50 +252,48 @@ export function QuoteDetails({
             "—"
           )}
         </RecordRow>
-        <RecordRow icon={File01Icon} label="Type">
-          {kind ? kindLabel(kind) : "—"}
-        </RecordRow>
-        <RecordRow icon={Calendar03Icon} label="Created">
+        <RecordRow label="Type">{kind ? kindLabel(kind) : "—"}</RecordRow>
+        <RecordRow label="Created">
           {formatQatarPostedOn(work?.created_at ?? row?.created_at ?? null)}
         </RecordRow>
         {kind === "held_cart" ? null : (
-          <RecordRow icon={Clock01Icon} label="Valid until">
+          <RecordRow label="Valid until">
             {expiresAt ? formatQatarPostedOn(expiresAt) : "—"}
           </RecordRow>
         )}
         {quote?.snapshot.customer_reference ? (
-          <RecordRow icon={Tag01Icon} label="Reference">
+          <RecordRow label="Reference">
             <bdi dir="auto">{quote.snapshot.customer_reference}</bdi>
           </RecordRow>
         ) : null}
         {quote?.snapshot.terms ? (
-          <RecordRow icon={Note01Icon} label="Terms">
+          <RecordRow label="Terms">
             <bdi dir="auto" className="whitespace-pre-line">
               {quote.snapshot.terms}
             </bdi>
           </RecordRow>
         ) : null}
-        <RecordRow icon={RefreshIcon} label="Last change">
+        <RecordRow label="Last change">
           {formatQatarPostedOn(work?.updated_at ?? row?.updated_at ?? null)}
         </RecordRow>
         {memo ? (
           // Staff only; never printed or sent to the customer.
-          <RecordRow icon={Note01Icon} label="Internal memo">
+          <RecordRow label="Internal memo">
             <span dir="auto" className="whitespace-pre-line">
               {memo}
             </span>
           </RecordRow>
         ) : null}
       </RecordSection>
-      <RecordSection title="Customer" oneLine>
-        <RecordRow icon={UserIcon} label="Customer">
+      <RecordSection title="Customer">
+        <RecordRow label="Customer">
           <bdi dir="auto">{party ? salesWorkPartyName(party) : "—"}</bdi>
         </RecordRow>
       </RecordSection>
       {work?.fulfillments.length ? (
-        <RecordSection title="Invoices" oneLine>
+        <RecordSection title="Invoices">
           {work.fulfillments.map((item) => (
-            <RecordRow key={item.id} icon={Invoice01Icon} label="Invoice">
+            <RecordRow key={item.id} label="Invoice">
               <span className="flex min-w-0 flex-wrap items-center gap-x-3">
                 <Link
                   to="/documents/$documentId"
@@ -446,7 +436,13 @@ export function QuoteSections({
 function QuoteLines({ work }: { work: SalesWorkItem }) {
   const closed = work.status === "fulfilled" || work.status === "cancelled"
   if (!work.lines.length)
-    return <p className="py-3 text-sm text-muted-foreground">No item lines.</p>
+    return (
+      <Empty variant="compact" kind="nothing-yet">
+        <EmptyHeader>
+          <EmptyDescription>No item lines.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    )
   return (
     <ul
       aria-label="Lines"

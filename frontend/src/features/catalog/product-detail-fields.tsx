@@ -1,15 +1,5 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react"
+import { useId, useState, type FocusEvent, type KeyboardEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  Add01Icon,
-  Cancel01Icon,
-  Folder01Icon,
-  InformationCircleIcon,
-  Note01Icon,
-  Tag01Icon,
-  Tick02Icon,
-} from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { errorMessage } from "@/components/form-utils"
@@ -17,12 +7,11 @@ import { InlineField } from "@/components/inline-field"
 import {
   NotAdded,
   RecordRow,
-  STACKED_ROW_GRID,
+  RECORD_ROW_STACK,
 } from "@/components/record-profile"
 import { Button } from "@/components/ui/button"
-import { FieldError } from "@/components/ui/field"
+import { FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Spinner } from "@/components/ui/spinner"
 import { fetchBrands, fetchCatalogCategories, updateProduct } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { CatalogAttribute, Product } from "@/lib/types"
@@ -70,12 +59,11 @@ export function ProductBrandField({
     .map((brand) => ({ value: brand.id, label: brand.name }))
   return (
     <InlineField
-      icon={Tag01Icon}
       label="Brand"
       value={brandId}
       display={productBrandName(product)}
       // A brand typed before brands were managed reads until one is chosen.
-      addLabel={productBrandName(product) || "Needs brand"}
+      placeholder={productBrandName(product) || "Needs brand"}
       editor={{ kind: "select", options }}
       canEdit={canEdit}
       validate={(value) => (value ? undefined : "Choose a brand.")}
@@ -103,11 +91,9 @@ export function ProductCategoryField({
     .map((category) => ({ value: category.id, label: category.name }))
   return (
     <InlineField
-      icon={Folder01Icon}
       label="Category"
       value={categoryId}
       display={product.category_name ?? undefined}
-      addLabel="Add category"
       editor={{ kind: "select", options }}
       canEdit={canEdit}
       onSave={(value) => save({ category_id: value || null })}
@@ -138,10 +124,8 @@ export function ProductSpecificationFields({
       {attributes.map((attribute, index) => (
         <InlineField
           key={attribute.name}
-          icon={InformationCircleIcon}
           label={attribute.name}
           value={attribute.value}
-          addLabel="Add value"
           editor={{ kind: "text", maxLength: 200 }}
           canEdit={canEdit}
           validate={(value) =>
@@ -168,7 +152,7 @@ export function ProductSpecificationFields({
           onDone={() => setAdding(false)}
         />
       ) : canEdit && attributes.length < MAX_SPECIFICATIONS ? (
-        <RecordRow icon={Add01Icon} label="Specification">
+        <RecordRow label="Specification">
           <Button
             type="button"
             variant="inline-edit-start"
@@ -181,15 +165,13 @@ export function ProductSpecificationFields({
           </Button>
         </RecordRow>
       ) : attributes.length ? null : (
-        <RecordRow icon={InformationCircleIcon} label="Details">
+        <RecordRow label="Details">
           <NotAdded>No specifications recorded.</NotAdded>
         </RecordRow>
       )}
       <InlineField
-        icon={Note01Icon}
         label="Notes"
         value={product.notes}
-        addLabel="Add notes"
         editor={{ kind: "multiline", maxLength: 2000 }}
         canEdit={canEdit}
         onSave={(value) => save({ notes: value.trim() })}
@@ -212,6 +194,7 @@ function SpecificationAddRow({
   const [name, setName] = useState("")
   const [value, setValue] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
+  const nameId = useId()
   const save = useMutation({
     mutationFn: (added: CatalogAttribute) => onSave(added),
     onSuccess: () => {
@@ -221,8 +204,7 @@ function SpecificationAddRow({
   })
   const failure = problem ?? (save.error ? errorMessage(save.error) : null)
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submit() {
     if (save.isPending) return
     const added = { name: name.trim(), value: value.trim() }
     const issue = attributeError([...attributes, added])
@@ -238,80 +220,76 @@ function SpecificationAddRow({
     save.mutate(added)
   }
 
-  // Escape leaves the new row without closing the sheet around it.
-  function onKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+  // Like every record field: Enter or leaving the row keeps it, Escape (or
+  // leaving it blank) drops it without closing the sheet around it.
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === "Enter") {
+      event.preventDefault()
+      submit()
+      return
+    }
     if (event.key !== "Escape") return
     event.preventDefault()
     event.stopPropagation()
     if (!save.isPending) onDone()
   }
 
+  function onBlur(event: FocusEvent<HTMLElement>) {
+    const next = event.relatedTarget
+    if (next instanceof Node && event.currentTarget.contains(next)) return
+    if (save.isPending) return
+    if (!name.trim() && !value.trim()) onDone()
+    else submit()
+  }
+
   return (
-    <div className={STACKED_ROW_GRID}>
-      <dt className="flex min-w-0 items-center gap-2 text-foreground/70 @sm:h-9">
-        <HugeiconsIcon
-          icon={Add01Icon}
-          aria-hidden="true"
-          className="shrink-0"
-        />
-        <span className="truncate">New specification</span>
+    <div data-invalid={failure ? true : undefined} className={RECORD_ROW_STACK}>
+      <dt className="flex min-w-0">
+        <FieldLabel htmlFor={nameId}>New specification</FieldLabel>
       </dt>
-      <dd className="min-w-0">
-        <form
-          className="flex min-w-0 items-start gap-1"
-          onSubmit={submit}
-          onKeyDown={onKeyDown}
-        >
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <div className="grid min-w-0 grid-cols-2 gap-1">
-              <Input
-                aria-label="Specification name"
-                placeholder="Material"
-                dir="auto"
-                maxLength={200}
-                value={name}
-                disabled={save.isPending}
-                autoFocus
-                aria-invalid={failure ? true : undefined}
-                onChange={(event) => setName(event.target.value)}
-              />
-              <Input
-                aria-label="Specification value"
-                placeholder="Aluminium"
-                dir="auto"
-                maxLength={200}
-                value={value}
-                disabled={save.isPending}
-                aria-invalid={failure ? true : undefined}
-                onChange={(event) => setValue(event.target.value)}
-              />
-            </div>
-            {failure ? <FieldError>{failure}</FieldError> : null}
-          </div>
-          <Button
-            type="submit"
-            variant="ghost"
-            size="icon"
-            aria-label={save.isPending ? "Saving" : "Save specification"}
-            disabled={save.isPending}
-          >
-            {save.isPending ? (
-              <Spinner aria-hidden="true" />
-            ) : (
-              <HugeiconsIcon icon={Tick02Icon} aria-hidden="true" />
-            )}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Cancel"
-            disabled={save.isPending}
-            onClick={onDone}
-          >
-            <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
-          </Button>
-        </form>
+      <dd
+        className="flex min-w-0 flex-col gap-1"
+        onKeyDown={onKeyDown}
+        onBlur={onBlur}
+      >
+        <div className="grid min-w-0 grid-cols-2 gap-2">
+          <Input
+            id={nameId}
+            aria-label="Specification name"
+            placeholder="Material"
+            dir="auto"
+            maxLength={200}
+            value={name}
+            readOnly={save.isPending}
+            autoFocus
+            aria-invalid={failure ? true : undefined}
+            onChange={(event) => {
+              setName(event.target.value)
+              setProblem(null)
+            }}
+          />
+          <Input
+            aria-label="Specification value"
+            placeholder="Aluminium"
+            dir="auto"
+            maxLength={200}
+            value={value}
+            readOnly={save.isPending}
+            aria-invalid={failure ? true : undefined}
+            onChange={(event) => {
+              setValue(event.target.value)
+              setProblem(null)
+            }}
+          />
+        </div>
+        {failure ? (
+          <FieldError>{failure}</FieldError>
+        ) : save.isPending ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            Saving…
+          </p>
+        ) : null}
       </dd>
     </div>
   )

@@ -9,11 +9,16 @@ const toggleVariants = cva(
       variant: {
         default: "bg-transparent",
         outline: "border border-input bg-transparent hover:bg-muted",
+        // An icon choice inside a menu (the account menu's theme): quiet
+        // until chosen, then a soft fill with a hairline.
+        "menu-choice":
+          "rounded-lg border border-transparent bg-transparent text-muted-foreground hover:bg-muted/60 aria-pressed:border-border aria-pressed:bg-muted aria-pressed:text-foreground",
       },
       size: {
         default:
           "h-9 min-w-9 px-3 has-data-[icon=inline-end]:pe-2.5 has-data-[icon=inline-start]:ps-2.5 max-md:h-11 max-md:min-w-11",
         sm: "h-8 min-w-8 px-3 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2",
+        "menu-choice": "h-11 min-w-11 px-0 md:h-8 md:min-w-8",
         lg: "h-10 min-w-10 px-4 has-data-[icon=inline-end]:pe-3 has-data-[icon=inline-start]:ps-3 max-md:h-11 max-md:min-w-11",
       },
     },

@@ -4,18 +4,11 @@ import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
-  Calendar03Icon,
-  DeliveryTruck01Icon,
   InformationCircleIcon,
   LeftToRightListBulletIcon,
-  Money03Icon,
-  Note01Icon,
   PackageReceive01Icon,
   PencilEdit02Icon,
-  ShoppingBag01Icon,
-  Tag01Icon,
   Task01Icon,
-  UserCircleIcon,
 } from "@hugeicons/core-free-icons"
 
 import { FormSheet } from "@/components/form-sheet"
@@ -59,7 +52,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -480,50 +473,54 @@ function OrderDetails({ order }: { order: PurchaseOrder }) {
   return (
     <RecordSections>
       <RecordSection title="Order">
-        <RecordRow icon={DeliveryTruck01Icon} label="Supplier">
+        <RecordRow label="Supplier">
           <Link
             to="/suppliers"
             search={{ supplier: order.supplier_id }}
-            className="truncate underline-offset-4 hover:underline"
+            className={buttonVariants({
+              variant: "link",
+              size: "text-link",
+              className: "min-w-0",
+            })}
           >
-            {order.supplier_name}
+            <span className="truncate">{order.supplier_name}</span>
           </Link>
         </RecordRow>
-        <RecordRow icon={UserCircleIcon} label="Status">
+        <RecordRow label="Status">
           <StatusDot tone={statusTone("order", order.status)}>
             {orderStatusLabel(order.status)}
           </StatusDot>
         </RecordRow>
         {order.status === "confirmed" || order.receipts.length > 0 ? (
-          <RecordRow icon={PackageReceive01Icon} label="Receiving">
+          <RecordRow label="Receiving">
             <StatusDot tone={statusTone("receiving", order.receipt_status)}>
               {receivingLabel(order.receipt_status)}
             </StatusDot>
           </RecordRow>
         ) : null}
-        <RecordRow icon={Tag01Icon} label="Reference">
+        <RecordRow label="Reference">
           {order.supplier_reference.trim() ? (
             order.supplier_reference
           ) : (
             <NotAdded />
           )}
         </RecordRow>
-        <RecordRow icon={Money03Icon} label="Total">
+        <RecordRow label="Total">
           <MoneyText value={order.total} />
         </RecordRow>
-        <RecordRow icon={Note01Icon} label="Notes">
+        <RecordRow label="Notes">
           {order.memo.trim() ? order.memo : <NotAdded />}
         </RecordRow>
-        <RecordRow icon={Calendar03Icon} label="Created on">
+        <RecordRow label="Created on">
           {formatPostedOn(order.created_at)}
         </RecordRow>
         {order.confirmed_at ? (
-          <RecordRow icon={Calendar03Icon} label="Confirmed on">
+          <RecordRow label="Confirmed on">
             {formatPostedOn(order.confirmed_at)}
           </RecordRow>
         ) : null}
         {order.cancelled_at ? (
-          <RecordRow icon={Calendar03Icon} label="Cancelled on">
+          <RecordRow label="Cancelled on">
             {formatPostedOn(order.cancelled_at)}
           </RecordRow>
         ) : null}
@@ -533,23 +530,26 @@ function OrderDetails({ order }: { order: PurchaseOrder }) {
           order.receipts.map((receipt) => (
             <RecordRow
               key={receipt.id}
-              icon={ShoppingBag01Icon}
               label={formatPostedOn(receipt.posted_at)}
             >
               <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
                 <Link
                   to="/documents/$documentId"
                   params={{ documentId: receipt.document_id }}
-                  className="truncate underline underline-offset-4"
+                  className={buttonVariants({
+                    variant: "link",
+                    size: "text-link",
+                    className: "min-w-0",
+                  })}
                 >
-                  {receipt.document_number}
+                  <span className="truncate">{receipt.document_number}</span>
                 </Link>
                 <MoneyText value={receipt.total} />
               </span>
             </RecordRow>
           ))
         ) : (
-          <RecordRow icon={ShoppingBag01Icon} label="Received">
+          <RecordRow label="Received">
             <NotAdded>Nothing received yet</NotAdded>
           </RecordRow>
         )}
@@ -686,7 +686,7 @@ function OrderHistory({ order }: { order: PurchaseOrder }) {
               to="/documents/$documentId"
               params={{ documentId: event.documentId }}
               aria-label={`View purchase ${event.documentNumber}`}
-              className="text-xs text-primary underline underline-offset-4"
+              className={buttonVariants({ variant: "link", size: "text-link" })}
             >
               View purchase
             </Link>

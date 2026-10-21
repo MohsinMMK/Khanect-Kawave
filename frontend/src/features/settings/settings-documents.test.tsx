@@ -397,14 +397,10 @@ describe("DocumentSettingsSection", () => {
     const { router, user } = await setup(true, { ...settings, logo })
     // No logo card here: logo, name and contact details live in Shop profile.
     expect(
-      await screen.findByText(/Logo, name and contact details come from/)
-    ).toBeInTheDocument()
+      await screen.findByRole("link", { name: "Logo and shop details" })
+    ).toHaveAttribute("href", "/settings/shop")
     expect(screen.queryByLabelText("Choose an image")).toBeNull()
     expect(screen.queryByRole("button", { name: "Remove logo" })).toBeNull()
-    expect(screen.getByRole("link", { name: "Shop profile" })).toHaveAttribute(
-      "href",
-      "/settings/shop"
-    )
 
     const tabs = screen.getByRole("tablist", { name: "Settings or preview" })
     const settingsTab = within(tabs).getByRole("tab", { name: "Settings" })
@@ -438,11 +434,7 @@ describe("DocumentSettingsSection", () => {
     })
     expect(within(quote).getAllByText(/QUO-000042/).length).toBeGreaterThan(0)
     expect(screen.queryByRole("region", { name: "Example invoice" })).toBeNull()
-    expect(
-      screen.getByText(
-        "Quotes have one style; Simple and Detailed apply to invoices."
-      )
-    ).toBeInTheDocument()
+    expect(screen.getByText("Quotes have one style.")).toBeInTheDocument()
     for (const button of within(style).getAllByRole("button"))
       expect(button).toBeDisabled()
     await user.click(screen.getByRole("button", { name: "Invoice" }))

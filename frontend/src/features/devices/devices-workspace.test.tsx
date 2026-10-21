@@ -815,11 +815,16 @@ describe("DevicesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderPage(<DevicePage deviceId="dev-1" />)
-    await user.click(await screen.findByRole("button", { name: "Add a note" }))
-    await user.type(screen.getByRole("textbox", { name: "Notes" }), "Box kept")
-    await user.click(screen.getByRole("button", { name: "Save notes" }))
+    await user.type(
+      await screen.findByRole("textbox", { name: "Notes" }),
+      "Box kept"
+    )
+    // Leaving the field keeps the note.
+    await user.tab()
     await waitFor(() => expect(patched).toEqual([{ notes: "Box kept" }]))
-    expect(await screen.findByText("Box kept")).toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Notes" })).toHaveValue(
+      "Box kept"
+    )
   })
 
   it("keeps the write-off idempotency key after a failed post", async () => {

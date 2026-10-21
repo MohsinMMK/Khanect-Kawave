@@ -5,10 +5,8 @@ import {
   CheckmarkCircle02Icon,
   Image01Icon,
   InformationCircleIcon,
-  Layers01Icon,
   Package01Icon,
   Tag01Icon,
-  TextIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
@@ -281,10 +279,8 @@ export function CatalogBrandSheet({
     <RecordSections>
       <RecordSection title="Brand">
         <InlineField
-          icon={TextIcon}
           label="Name"
           value={brand.name}
-          addLabel="Add name"
           editor={{ kind: "text", maxLength: 200 }}
           canEdit={canWrite}
           validate={(value) =>
@@ -293,7 +289,6 @@ export function CatalogBrandSheet({
           onSave={(value) => save(brand, { name: value.trim() })}
         />
         <RecordRow
-          icon={Image01Icon}
           label="Logo"
           actions={
             canWrite ? (
@@ -311,19 +306,17 @@ export function CatalogBrandSheet({
         >
           {brand.has_logo ? "Uploaded" : <NotAdded />}
         </RecordRow>
-        <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+        <RecordRow label="Status">
           <StatusDot tone={brand.is_active ? "success" : "muted"}>
             {brand.is_active ? "Active" : "Inactive"}
           </StatusDot>
         </RecordRow>
       </RecordSection>
       <RecordSection title="In the catalog">
-        <RecordRow icon={Package01Icon} label="Products">
+        <RecordRow label="Products">
           {owned.length.toLocaleString("en")}
         </RecordRow>
-        <RecordRow icon={Layers01Icon} label="Items">
-          {itemCount.toLocaleString("en")}
-        </RecordRow>
+        <RecordRow label="Items">{itemCount.toLocaleString("en")}</RecordRow>
       </RecordSection>
     </RecordSections>
   ) : null
@@ -697,7 +690,7 @@ function BrandAddSheet({
     >
       <RecordSections>
         <RecordFieldSection title="Brand">
-          <RecordFieldRow icon={TextIcon} label="Name" htmlFor={nameId}>
+          <RecordFieldRow label="Name" htmlFor={nameId}>
             <Input
               id={nameId}
               value={name}
@@ -712,7 +705,7 @@ function BrandAddSheet({
               <FieldError id={nameErrorId}>{nameError}</FieldError>
             ) : null}
           </RecordFieldRow>
-          <RecordFieldRow icon={Image01Icon} label="Logo" htmlFor={logoId}>
+          <RecordFieldRow label="Logo" htmlFor={logoId}>
             <Input
               id={logoId}
               type="file"

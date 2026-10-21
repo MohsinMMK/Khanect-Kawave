@@ -29,15 +29,14 @@ function accessoryValuation(
   t: Translate
 ): {
   label: string
-  description: string
+  description?: string
 } {
   if (settings.accessory_cost_method === "moving_weighted_average")
     return {
       label: t("settings.system.averageCost"),
       description: t("settings.system.averageCostHelp"),
     }
-  const method = formatStatusLabel(settings.accessory_cost_method)
-  return { label: method, description: t("settings.system.otherCostHelp") }
+  return { label: formatStatusLabel(settings.accessory_cost_method) }
 }
 
 export function SystemSection({ settings }: { settings: ShopSettings }) {
@@ -63,7 +62,6 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
         section="system"
         id="system-heading"
         title={t("settings.section.system")}
-        description={t("settings.system.description")}
       />
       <SettingsGroup title={t("settings.system.aboutGroup")}>
         <SettingsRow label={t("settings.system.tax")} note={taxDescription}>
@@ -100,10 +98,7 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
             </Badge>
           </div>
         </SettingsRow>
-        <SettingsRow
-          label={t("settings.system.checks")}
-          description={t("settings.system.checksHelp")}
-        >
+        <SettingsRow label={t("settings.system.checks")}>
           <div>
             <Button
               variant="outline"

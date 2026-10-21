@@ -1,15 +1,33 @@
+import { useState } from "react"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
-/** The task sheet's header icon, where a record sheet shows its picture. */
+/**
+ * The task sheet's header icon, where a record sheet shows its picture. A
+ * new icon (the tick when a sale completes) scales in gently (DESIGN.md
+ * Motion); the one the sheet opens with arrives with the sheet.
+ */
 export function SaleSheetIcon({ icon }: { icon: IconSvgElement }) {
+  const [shownIcon, setShownIcon] = useState(icon)
+  const [arrivals, setArrivals] = useState(0)
+  if (icon !== shownIcon) {
+    setShownIcon(icon)
+    setArrivals((count) => count + 1)
+  }
   return (
     <Avatar>
       <AvatarFallback>
-        <HugeiconsIcon icon={icon} aria-hidden="true" />
+        <HugeiconsIcon
+          // A fresh element restarts the arrival for each new icon.
+          key={arrivals}
+          icon={icon}
+          aria-hidden="true"
+          data-arriving={arrivals > 0 || undefined}
+          className="data-arriving:animate-in data-arriving:duration-(--duration-moderate) data-arriving:ease-(--ease-enter) data-arriving:fade-in-0 data-arriving:zoom-in-75"
+        />
       </AvatarFallback>
     </Avatar>
   )

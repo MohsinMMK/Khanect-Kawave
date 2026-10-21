@@ -1,6 +1,6 @@
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ComponentProps } from "react"
 import {
   fireEvent,
   act,
@@ -18,6 +18,12 @@ import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
 import { SessionWorkspaceBoundary } from "@/lib/session-workspace"
 import { keys } from "@/lib/query-keys"
 import type { AccountingSearch } from "./accounting-views"
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ to, ...props }: ComponentProps<"a"> & { to: string }) => (
+    <a href={to} {...props} />
+  ),
+}))
 
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({

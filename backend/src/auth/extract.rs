@@ -126,7 +126,8 @@ impl AuthUser {
     }
 }
 
-/// (session, csrf, user, username, role, touch_due, override keys, allowed).
+/// (session, csrf, user, username, role, touch_due, device_unknown, override
+/// keys, allowed).
 type LegacySessionRow = (
     String,
     String,
@@ -134,9 +135,31 @@ type LegacySessionRow = (
     String,
     String,
     bool,
+    bool,
     Vec<String>,
     Vec<bool>,
 );
+
+/// The request's browser for naming a sign-in in Settings › Security: the
+/// User-Agent header, trimmed and cut to 512 characters, or none when it is
+/// absent or carries control characters. Never used for authorization.
+pub fn session_device(headers: &axum::http::HeaderMap) -> Option<String> {
+    let raw = headers
+        .get(axum::http::header::USER_AGENT)?
+        .to_str()
+        .ok()?
+        .trim();
+    if raw.is_empty() || raw.chars().any(char::is_control) {
+        return None;
+    }
+    Some(
+        raw.chars()
+            .take(512)
+            .collect::<String>()
+            .trim_end()
+            .to_string(),
+    )
+}
 
 struct SessionRow {
     session_id: String,
@@ -146,7 +169,11 @@ struct SessionRow {
     role: String,
 }
 
-pub async fn load_user_from_cookie(pool: &PgPool, jar: &CookieJar) -> Result<AuthUser, AppError> {
+pub async fn load_user_from_cookie(
+    pool: &PgPool,
+    jar: &CookieJar,
+    device: Option<&str>,
+) -> Result<AuthUser, AppError> {
     let token = jar
         .get(SESSION_COOKIE)
         .map(|cookie| cookie.value().to_string())
@@ -156,6 +183,7 @@ pub async fn load_user_from_cookie(pool: &PgPool, jar: &CookieJar) -> Result<Aut
     let row = sqlx::query_as::<_, LegacySessionRow>(
         "SELECT s.id, s.csrf_token, u.id, u.username, u.role,
                 (s.last_seen_at <= now() - interval '1 minute') AS touch_due,
+                (s.user_agent IS NULL) AS device_unknown,
                 ARRAY(SELECT o.permission FROM staff_permission_overrides o
                       WHERE o.user_id = u.id ORDER BY o.permission) AS override_keys,
                 ARRAY(SELECT o.allowed FROM staff_permission_overrides o
@@ -172,7 +200,8 @@ pub async fn load_user_from_cookie(pool: &PgPool, jar: &CookieJar) -> Result<Aut
     .await?
     .ok_or_else(AppError::unauthenticated)?;
     let touch_due = row.5;
-    let permission_overrides = crate::auth::capabilities::parse_overrides(row.6, row.7);
+    let record_device = row.6 && device.is_some();
+    let permission_overrides = crate::auth::capabilities::parse_overrides(row.7, row.8);
     let session = SessionRow {
         session_id: row.0,
         csrf_token: row.1,
@@ -180,14 +209,18 @@ pub async fn load_user_from_cookie(pool: &PgPool, jar: &CookieJar) -> Result<Aut
         username: row.3,
         role: row.4,
     };
-    // One write a minute. The lookup above already decided, on the database clock.
-    if touch_due {
+    // One write a minute, plus the first request that names the browser.
+    // The lookup above already decided, on the database clock.
+    if touch_due || record_device {
         sqlx::query(
-            "UPDATE sessions SET last_seen_at = now()
-             WHERE id = $1
-               AND last_seen_at <= now() - interval '1 minute'",
+            "UPDATE sessions
+             SET last_seen_at = CASE WHEN last_seen_at <= now() - interval '1 minute'
+                                     THEN now() ELSE last_seen_at END,
+                 user_agent = COALESCE(user_agent, $2)
+             WHERE id = $1",
         )
         .bind(&session.session_id)
+        .bind(device)
         .execute(pool)
         .await?;
     }
@@ -349,14 +382,17 @@ impl FromRequestParts<AppState> for AllowPasswordPending {
 async fn authenticate(parts: &Parts, state: &AppState) -> Result<AuthUser, AppError> {
     let pool = require_pool(&state.database)?;
     let jar = CookieJar::from_headers(&parts.headers);
+    let device = session_device(&parts.headers);
     // Legacy policy stays separately authorized: pre-tenancy sessions
     // resolve against the legacy pool first and keep legacy semantics.
     // Only an authentication miss (unknown token) falls through to the
     // managed directory; legacy infra errors (DB outage, saturation)
     // propagate with their own status instead of masking as 401.
-    let user = match load_user_from_cookie(pool, &jar).await {
+    let user = match load_user_from_cookie(pool, &jar, device.as_deref()).await {
         Ok(user) => user,
-        Err(error) if error.is_auth_failure() => load_managed_user(state, &jar).await?,
+        Err(error) if error.is_auth_failure() => {
+            load_managed_user(state, &jar, device.as_deref()).await?
+        }
         Err(error) => return Err(error),
     };
     crate::auth::business_context::BusinessContext::from_user(&user)?
@@ -375,7 +411,11 @@ async fn authenticate(parts: &Parts, state: &AppState) -> Result<AuthUser, AppEr
 /// unconfigured, the token is unknown, or any authority check fails.
 /// Control infra errors (DB outage, saturation) propagate as 503/500;
 /// unknown/invalid tokens stay 401 and never select a business.
-async fn load_managed_user(state: &AppState, jar: &CookieJar) -> Result<AuthUser, AppError> {
+async fn load_managed_user(
+    state: &AppState,
+    jar: &CookieJar,
+    device: Option<&str>,
+) -> Result<AuthUser, AppError> {
     let token = jar
         .get(SESSION_COOKIE)
         .map(|cookie| cookie.value().to_string())
@@ -383,67 +423,37 @@ async fn load_managed_user(state: &AppState, jar: &CookieJar) -> Result<AuthUser
         .ok_or_else(AppError::unauthenticated)?;
     let token_hash = hash_token(&token);
     let control = require_pool(&state.control)?;
-    // Business + schema come from the directory row, never from the client.
-    // A lightweight probe finds the owning business before opening the
-    // pinned pool, so pool construction never trusts client input.
-    let dir: Option<(String, String)> = sqlx::query_as(
-        "SELECT s.business_id, b.schema_name
-         FROM kawave_control.sessions s
-         JOIN kawave_control.businesses b ON b.business_id = s.business_id
-         WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()",
-    )
-    .bind(&token_hash)
-    .fetch_optional(control)
-    .await?;
-    let Some((business_id, schema)) = dir else {
-        return Err(AppError::unauthenticated());
-    };
-    crate::tenancy::validate_tenant_schema(&schema)?;
-    let base: sqlx::postgres::PgConnectOptions = state
-        .database_url
-        .as_deref()
-        .and_then(|url| url.parse().ok())
+    // Business + schema come from the directory row, never from the client,
+    // so pool construction never trusts client input. The same read carries
+    // everything the authority checks need: one control round trip.
+    let dir = crate::tenancy::load_managed_directory(control, &token_hash, device)
+        .await?
         .ok_or_else(AppError::unauthenticated)?;
+    crate::tenancy::validate_tenant_schema(&dir.schema_name)?;
+    let base = state
+        .connect_options
+        .as_ref()
+        .ok_or_else(AppError::unauthenticated)?;
+    // A business that is not ready yet is unavailable, not unauthenticated.
+    if dir.business_status != "ready" {
+        return Err(AppError::unavailable());
+    }
     // Lease-pinned pool for the directory-owned business. The lease lives
     // in the returned context, so eviction cannot close it mid-request.
-    let lease = state.tenants.acquire(control, &base, &business_id).await?;
-    let (meta, _role) = crate::tenancy::load_managed_session(control, &lease, &token_hash).await?;
-    let domain_role = crate::tenancy::CanonicalRole::parse(meta.canonical_role.as_str())?;
-    // Actor display identity and per-person permission adjustments come
-    // from the local projection row.
-    let actor: Option<(String, String, Vec<String>, Vec<bool>)> = sqlx::query_as(
-        "SELECT u.id, u.username,
-                ARRAY(SELECT o.permission FROM staff_permission_overrides o
-                      WHERE o.user_id = u.id ORDER BY o.permission),
-                ARRAY(SELECT o.allowed FROM staff_permission_overrides o
-                      WHERE o.user_id = u.id ORDER BY o.permission)
-         FROM users u WHERE u.id = $1",
-    )
-    .bind(&meta.actor_user_id)
-    .fetch_optional(lease.pool())
-    .await?;
-    let Some((actor_id, username, override_keys, override_allowed)) = actor else {
-        return Err(AppError::unauthenticated());
-    };
+    let lease = state
+        .tenants
+        .acquire_ready(base, &dir.business_id, &dir.schema_name)
+        .await?;
+    let (meta, domain_role, actor) =
+        crate::tenancy::verify_managed_session(control, &lease, &dir, device).await?;
     let permission_overrides =
-        crate::auth::capabilities::parse_overrides(override_keys, override_allowed);
-    // CSRF token authority is the directory row (already rechecked inside
-    // load_managed_session); reload it for the response binding, with
-    // whether the identity still owes its first password and whether the
-    // business is still waiting for access.
-    let binding: Option<(String, bool, bool)> = sqlx::query_as(concat!(
-        "SELECT s.csrf_token, NOT ",
-        crate::password_ready_sql!("i."),
-        ", b.access_status = 'pending'
-         FROM kawave_control.sessions s
-         JOIN kawave_control.identities i ON i.identity_id = s.identity_id
-         JOIN kawave_control.businesses b ON b.business_id = s.business_id
-         WHERE s.token_hash = $1"
-    ))
-    .bind(&token_hash)
-    .fetch_optional(control)
-    .await?;
-    let (csrf, password_pending, access_pending) = binding.ok_or_else(AppError::unauthenticated)?;
+        crate::auth::capabilities::parse_overrides(actor.override_keys, actor.override_allowed);
+    // CSRF token authority is the directory row read above, with whether the
+    // identity still owes its first password and whether the business is
+    // still waiting for access.
+    let password_pending = dir.password_pending.ok_or_else(AppError::unauthenticated)?;
+    let (actor_id, username) = (actor.user_id, actor.username);
+    let (csrf, access_pending) = (dir.csrf_token, dir.access_pending);
     let session_id = meta.session_id.clone();
     let managed_identity = meta.identity_id.clone();
     let managed_business = meta.business_id.clone();

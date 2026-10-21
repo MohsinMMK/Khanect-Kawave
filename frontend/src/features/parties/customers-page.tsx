@@ -1,7 +1,9 @@
 import {
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react"
@@ -166,6 +168,26 @@ export function CustomersPage({
   const [adding, setAdding] = useState(false)
   const [addedId, setAddedId] = useState<string | null>(null)
   if (addedId && search.customer === addedId) setAddedId(null)
+  // The section menu's Add customer arrives as `create`: open the add form
+  // and drop it from the URL. The URL writer changes identity each render.
+  const searchChangeRef = useRef(onSearchChange)
+  useEffect(() => {
+    searchChangeRef.current = onSearchChange
+  })
+  const createRequested = canAdd && search.create === true
+  useEffect(() => {
+    if (!createRequested) return
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      setAddedId(null)
+      setAdding(true)
+      searchChangeRef.current({ create: undefined, customer: undefined })
+    })
+    return () => {
+      active = false
+    }
+  }, [createRequested])
   const groups = useQuery({
     queryKey: keys.customerGroups,
     queryFn: fetchCustomerGroups,

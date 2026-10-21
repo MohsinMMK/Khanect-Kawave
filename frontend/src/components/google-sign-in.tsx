@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react"
 
 import { Button } from "@/components/ui/button"
-import { Separator } from "@/components/ui/separator"
+import { FieldSeparator } from "@/components/ui/field"
 
 /**
  * Google's multicolour "G". Google's branding rules require this exact mark
@@ -55,11 +55,5 @@ export function GoogleButton({
 
 /** Quiet “or” rule between the password form and the Google button. */
 export function SignInDivider() {
-  return (
-    <div className="flex items-center gap-3 text-sm text-muted-foreground">
-      <Separator className="flex-1" />
-      <span>or</span>
-      <Separator className="flex-1" />
-    </div>
-  )
+  return <FieldSeparator>or</FieldSeparator>
 }

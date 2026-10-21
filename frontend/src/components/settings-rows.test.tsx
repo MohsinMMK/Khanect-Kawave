@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 
@@ -34,15 +34,13 @@ describe("SettingsRow", () => {
     })
     expect(input).toHaveAccessibleDescription("Days a quote stays open.")
     expect(input).not.toHaveAttribute("aria-invalid")
-    // The explanation is not printed under the label any more; it sits in
-    // the info button's tooltip and in hidden text for assistive technology.
-    expect(screen.getByText("Days a quote stays open.")).toHaveClass("sr-only")
-    expect(
-      within(group).getByRole("button", { name: "About Quote validity" })
-    ).toBeInTheDocument()
-    expect(
-      within(group).getByRole("button", { name: "About Defaults" })
-    ).toBeInTheDocument()
+    // The explanation is printed under the label, not hidden behind a button.
+    expect(screen.getByText("Days a quote stays open.")).toBeVisible()
+    expect(screen.getByText("Days a quote stays open.")).not.toHaveClass(
+      "sr-only"
+    )
+    expect(screen.getByText("Used on new documents.")).toBeVisible()
+    expect(within(group).queryByRole("button", { name: /^About / })).toBeNull()
 
     // A grouped control is named through aria-labelledby and marks its region.
     const radios = screen.getByRole("radiogroup", { name: "Paper" })
@@ -53,34 +51,6 @@ describe("SettingsRow", () => {
     expect(radios.closest("[data-settings-region]")).toHaveAttribute(
       "data-settings-region",
       "paper"
-    )
-  })
-
-  it("shows the description in a tooltip on focus and on click", async () => {
-    const user = userEvent.setup()
-    render(
-      <SettingsRow
-        label="Default paper"
-        description="A4 or A5 sheets, or an 80 mm receipt roll."
-      >
-        {(control) => <div role="radiogroup" {...control} />}
-      </SettingsRow>
-    )
-    const info = screen.getByRole("button", { name: "About Default paper" })
-    expect(screen.queryByRole("tooltip")).toBeNull()
-    await user.tab()
-    expect(info).toHaveFocus()
-    const tooltip = await screen.findByRole("tooltip")
-    expect(tooltip).toHaveTextContent(
-      "A4 or A5 sheets, or an 80 mm receipt roll."
-    )
-    await user.keyboard("{Escape}")
-    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull())
-
-    // A tap on a touch screen arrives as a click, which opens it too.
-    await user.click(info)
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "A4 or A5 sheets, or an 80 mm receipt roll."
     )
   })
 
@@ -102,9 +72,7 @@ describe("SettingsRow", () => {
     ).toHaveAccessibleDescription(
       "Used to sign in. Changing it signs you out on every device."
     )
-    expect(
-      screen.getByRole("button", { name: "About Password" })
-    ).toBeInTheDocument()
+    expect(screen.getByText("Used to sign in.")).toBeVisible()
   })
 
   it("announces an error at the row and marks the control invalid", () => {

@@ -13,7 +13,13 @@ import {
   RouterProvider,
   useNavigate,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -34,11 +40,18 @@ import {
 import { PartyAccount } from "./party-statement"
 import { keys } from "@/lib/query-keys"
 
-const authState = { role: "accountant" as Role }
+const authState: { role: Role; capabilities?: string[] } = {
+  role: "accountant",
+}
 
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
-    user: { id: "u1", username: "staff", role: authState.role },
+    user: {
+      id: "u1",
+      username: "staff",
+      role: authState.role,
+      capabilities: authState.capabilities,
+    },
     isLoading: false,
     isError: false,
     login: vi.fn(),
@@ -48,6 +61,7 @@ vi.mock("@/lib/auth", () => ({
 
 beforeEach(() => {
   authState.role = "accountant"
+  authState.capabilities = undefined
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
     value: 1280,
@@ -497,11 +511,11 @@ describe("Customers and Suppliers registers", () => {
       within(customer).getByRole("heading", { name: "Contact" })
     ).toBeInTheDocument()
     expect(
-      within(customer).getByRole("button", { name: "Add mobile" })
-    ).toBeInTheDocument()
+      within(customer).getByRole("textbox", { name: "Mobile" })
+    ).toHaveValue("")
     expect(
-      within(customer).getByRole("button", { name: "Add email" })
-    ).toBeInTheDocument()
+      within(customer).getByRole("textbox", { name: "Email" })
+    ).toHaveValue("")
     // The customer sheet mirrors the supplier sheet's Also row.
     expect(within(customer).getByText("Customer only")).toBeInTheDocument()
     expect(seen.map((request) => request.url)).toContain("/api/parties/fatima")
@@ -608,18 +622,14 @@ describe("Customers and Suppliers registers", () => {
       name: "Gulf Devices W.L.L.",
     })
 
-    const chooseCustomerOnly = async () => {
-      await user.click(
-        within(sheet).getByRole("button", { name: /^Edit also/ })
-      )
-      await user.selectOptions(
+    // Choosing an option saves it, after the question.
+    const chooseCustomerOnly = () =>
+      user.selectOptions(
         within(sheet).getByRole("combobox", { name: "Also" }),
         "only"
       )
-      await user.click(within(sheet).getByRole("button", { name: "Save also" }))
-    }
 
-    // Keeping the role sends nothing and leaves the choice open.
+    // Keeping the role sends nothing and shows the saved choice again.
     await chooseCustomerOnly()
     const question = await screen.findByRole("alertdialog", {
       name: "Stop treating Gulf Devices W.L.L. as a supplier?",
@@ -634,9 +644,12 @@ describe("Customers and Suppliers registers", () => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     )
     expect(writes).toEqual([])
+    expect(within(sheet).getByRole("combobox", { name: "Also" })).toHaveValue(
+      "also"
+    )
 
     // Someone else saved first: the record reloads with a plain message.
-    await user.click(within(sheet).getByRole("button", { name: "Save also" }))
+    await chooseCustomerOnly()
     await user.click(
       await screen.findByRole("button", { name: "Make customer only" })
     )
@@ -652,8 +665,8 @@ describe("Customers and Suppliers registers", () => {
       expected_updated_at: version,
     })
 
-    // Trying again carries the reloaded version, unchanged.
-    await user.click(within(sheet).getByRole("button", { name: "Save also" }))
+    // Choosing again carries the reloaded version, unchanged.
+    await chooseCustomerOnly()
     await user.click(
       await screen.findByRole("button", { name: "Make customer only" })
     )
@@ -684,7 +697,7 @@ describe("Customers and Suppliers registers", () => {
     })
     // No supplier terms are set, so a cashier may change the supplier role.
     expect(
-      within(customer).getByRole("button", { name: /^Edit also/ })
+      within(customer).getByRole("combobox", { name: "Also" })
     ).toBeInTheDocument()
     customers.unmount()
 
@@ -695,7 +708,26 @@ describe("Customers and Suppliers registers", () => {
     })
     expect(within(supplier).getByText("Also a customer")).toBeInTheDocument()
     expect(
-      within(supplier).queryByRole("button", { name: /^Edit also/ })
+      within(supplier).queryByRole("combobox", { name: "Also" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows a customer's details as plain text to a person who may not edit contacts", async () => {
+    authState.role = "cashier"
+    authState.capabilities = []
+    stubParties()
+    renderPartiesList("customers", "?customer=gulf")
+    const sheet = await screen.findByRole("dialog", {
+      name: "Gulf Devices W.L.L.",
+    })
+    expect(within(sheet).getByText("Name")).toBeInTheDocument()
+    expect(
+      within(sheet).queryByRole("button", { name: /^Edit / })
+    ).not.toBeInTheDocument()
+    expect(
+      within(sheet).queryByRole("button", {
+        name: /^Add (mobile|email|a short description)/,
+      })
     ).not.toBeInTheDocument()
   })
 
@@ -759,11 +791,16 @@ describe("Customers and Suppliers registers", () => {
       },
     ]
     const posted: unknown[] = []
+    const edited: unknown[] = []
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
         if (input.includes("/activity"))
           return json({ rows: [], has_more: false })
+        if (input.endsWith("/api/parties/trading/notes/n1/edit")) {
+          edited.push(JSON.parse(init!.body as string))
+          return json({ ...notes[0], body: "Call about the new quote." })
+        }
         if (input.endsWith("/api/parties/trading/notes")) {
           if (init?.method === "POST") {
             posted.push(JSON.parse(init.body as string))
@@ -813,19 +850,24 @@ describe("Customers and Suppliers registers", () => {
     const contact = within(sheet).getByRole("region", {
       name: "Contact person",
     })
-    expect(within(contact).getByText("Khalid Rahman")).toBeInTheDocument()
+    expect(within(contact).getByRole("textbox", { name: "Name" })).toHaveValue(
+      "Khalid Rahman"
+    )
     expect(
       within(contact).getByRole("link", { name: "WhatsApp +974 5566 7788" })
     ).toHaveAttribute("href", "https://wa.me/97455667788")
-    // + opens one more contact mobile, Qatar's code first; Cancel drops it.
+    // + opens one more contact mobile, Qatar's code first; Escape drops it.
     await user.click(
       within(contact).getByRole("button", { name: "Add another mobile" })
     )
-    expect(within(contact).getByText("Mobile 2")).toBeInTheDocument()
+    const added = within(contact).getByRole("textbox", { name: "Mobile 2" })
+    expect(added).toHaveFocus()
     expect(
-      within(contact).getByRole("combobox", { name: "Country code" })
+      within(added.closest("dd")!).getByRole("combobox", {
+        name: "Country code",
+      })
     ).toHaveValue("974")
-    await user.click(within(contact).getByRole("button", { name: "Cancel" }))
+    await user.keyboard("{Escape}")
     expect(within(contact).queryByText("Mobile 2")).not.toBeInTheDocument()
 
     // An overdue follow-up puts a dot on Notes until it is done.
@@ -839,6 +881,23 @@ describe("Customers and Suppliers registers", () => {
     expect(
       within(sheet).getByRole("region", { name: "Follow-ups" })
     ).toHaveTextContent("Overdue")
+
+    // A saved note is an open field: click in, change it, leave to save.
+    const saved = within(sheet).getByRole("group", {
+      name: "Call about the revised quote.",
+    })
+    const body = within(saved).getByRole("textbox", { name: "Note" })
+    await user.clear(body)
+    await user.type(body, "Call about the new quote.")
+    await user.tab()
+    await waitFor(() =>
+      expect(edited).toEqual([
+        { body: "Call about the new quote.", follow_up_on: "2020-01-05" },
+      ])
+    )
+    expect(
+      within(saved).getByRole("button", { name: "Follow up on" })
+    ).toBeInTheDocument()
 
     // The + beside the Follow-ups heading opens the composer; an empty note
     // is refused.
@@ -1176,6 +1235,18 @@ describe("Customers and Suppliers registers", () => {
     )
     expect(
       await screen.findByRole("dialog", { name: "Doha Mobile Wholesale" })
+    ).toBeInTheDocument()
+  })
+
+  it("opens the add form from the section menu's create link", async () => {
+    renderPartiesList("customers", "?create=true")
+    expect(
+      await screen.findByRole("dialog", { name: "Add customer" })
+    ).toBeInTheDocument()
+    cleanup()
+    renderPartiesList("suppliers", "?create=true")
+    expect(
+      await screen.findByRole("dialog", { name: "Add supplier" })
     ).toBeInTheDocument()
   })
 

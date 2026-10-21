@@ -518,7 +518,7 @@ function ShopsEmpty({
         ? t("console.home.noShops")
         : t("console.register.emptyView")
   return (
-    <Empty className="min-h-64" kind={filtered ? "no-results" : "nothing-yet"}>
+    <Empty variant="page" kind={filtered ? "no-results" : "nothing-yet"}>
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <HugeiconsIcon icon={VIEW_ICONS[view]} aria-hidden="true" />

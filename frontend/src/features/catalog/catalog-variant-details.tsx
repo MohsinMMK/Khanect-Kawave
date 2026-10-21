@@ -3,13 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import {
   Add01Icon,
-  Award01Icon,
-  BarCode01Icon,
-  BarCode02Icon,
-  CheckmarkCircle02Icon,
   Copy01Icon,
-  DeliveryBox01Icon,
-  FingerPrintIcon,
   Image01Icon,
   InformationCircleIcon,
   Layers01Icon,
@@ -17,11 +11,8 @@ import {
   Package01Icon,
   PackageReceiveIcon,
   PrinterIcon,
-  RulerIcon,
   SmartPhone01Icon,
   Store01Icon,
-  Tag01Icon,
-  TextIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -56,7 +47,7 @@ import {
 } from "@/components/record-sheet-model"
 import { StatusDot } from "@/components/register-cells"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -786,10 +777,8 @@ function ItemDetails({
     <RecordSections>
       <RecordSection title="Item">
         <InlineField
-          icon={TextIcon}
           label="Name"
           value={variant.name}
-          addLabel="Add name"
           editor={{ kind: "text", maxLength: 200 }}
           canEdit={canWrite}
           validate={(value) =>
@@ -797,7 +786,7 @@ function ItemDetails({
           }
           onSave={(value) => save({ name: value.trim() })}
         />
-        <RecordRow icon={Package01Icon} label="Product">
+        <RecordRow label="Product">
           {product ? (
             <bdi>{[brand, product.name].filter(Boolean).join(" · ")}</bdi>
           ) : (
@@ -808,21 +797,19 @@ function ItemDetails({
           <ProductCategoryField product={product} canEdit={canWrite} />
         ) : null}
         {variant.trim_name ? (
-          <RecordRow icon={Award01Icon} label="Edition">
-            {variant.trim_name}
-          </RecordRow>
+          <RecordRow label="Edition">{variant.trim_name}</RecordRow>
         ) : null}
-        <RecordRow icon={Money03Icon} label="Selling price">
+        <RecordRow label="Selling price">
           {variant.base_selling_price ? (
             <MoneyText value={variant.base_selling_price} />
           ) : (
             <NotAdded>Manual at sale</NotAdded>
           )}
         </RecordRow>
-        <RecordRow icon={Tag01Icon} label="Condition">
+        <RecordRow label="Condition">
           {staffLabel(variant.condition_default)}
         </RecordRow>
-        <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+        <RecordRow label="Status">
           <StatusDot tone={variant.is_active ? "success" : "muted"}>
             {variant.is_active ? "Active" : "Archived"}
           </StatusDot>
@@ -830,10 +817,8 @@ function ItemDetails({
       </RecordSection>
       <RecordSection title="Codes and tracking">
         <InlineField
-          icon={BarCode02Icon}
           label="Item code"
           value={variant.sku}
-          addLabel="Add item code"
           editor={{ kind: "text", maxLength: 200, code: true }}
           canEdit={canWrite}
           validate={(value) =>
@@ -842,19 +827,17 @@ function ItemDetails({
           onSave={(value) => save({ sku: value.trim() })}
         />
         <InlineField
-          icon={BarCode01Icon}
           label="Barcode"
           value={variant.barcode ?? ""}
-          addLabel="Add barcode"
           editor={{ kind: "text", maxLength: 80, code: true }}
           canEdit={canWrite}
           validate={(value) => barcodeProblem(value.trim())}
           onSave={(value) => save({ barcode: value.trim() || null })}
         />
-        <RecordRow icon={DeliveryBox01Icon} label="Tracking">
+        <RecordRow label="Tracking">
           {staffLabel(variant.tracking_mode)}
         </RecordRow>
-        <RecordRow icon={FingerPrintIcon} label="IMEI or serial">
+        <RecordRow label="IMEI or serial">
           {variant.required_identifier_kind ? (
             staffLabel(variant.required_identifier_kind)
           ) : (
@@ -898,11 +881,9 @@ function ItemUnitField({
     .map((unit) => ({ value: unit.id, label: unit.name }))
   return (
     <InlineField
-      icon={RulerIcon}
       label="Unit"
       value={variant.base_unit_id ?? ""}
       display={variant.base_unit_name || undefined}
-      addLabel="Add unit"
       editor={{ kind: "select", options }}
       canEdit={canEdit}
       validate={(value) =>
@@ -1052,7 +1033,6 @@ function ItemSuppliers({
       {suppliers.data.map((supplier) => (
         <RecordRow
           key={supplier.supplier_id}
-          icon={Store01Icon}
           label={`${supplier.receipt_count} ${
             supplier.receipt_count === 1 ? "purchase" : "purchases"
           }`}
@@ -1061,7 +1041,11 @@ function ItemSuppliers({
             <Link
               to="/suppliers"
               search={{ supplier: supplier.supplier_id }}
-              className="underline underline-offset-4"
+              className={buttonVariants({
+                variant: "link",
+                size: "text-link",
+                className: "justify-start",
+              })}
             >
               <bdi>{supplier.supplier_name}</bdi>
             </Link>

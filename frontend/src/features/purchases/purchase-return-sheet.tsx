@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent } from "react"
-import { DeliveryReturn01Icon, Invoice01Icon } from "@hugeicons/core-free-icons"
+import { DeliveryReturn01Icon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -378,10 +378,8 @@ export function SupplierReturnSheet({
             }}
           />
           <RecordFieldRow
-            icon={Invoice01Icon}
             label="Original purchase"
             htmlFor="pr-origin"
-            labelWidth="wide"
             invalid={Boolean(problems.origin)}
           >
             <AppSelect

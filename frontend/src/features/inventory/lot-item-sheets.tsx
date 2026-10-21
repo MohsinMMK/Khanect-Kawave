@@ -1,14 +1,5 @@
 import { useId, useState } from "react"
-import {
-  Calendar03Icon,
-  Clock01Icon,
-  Location01Icon,
-  Note01Icon,
-  Package01Icon,
-  Settings02Icon,
-  Tag01Icon,
-  UserIcon,
-} from "@hugeicons/core-free-icons"
+import { Settings02Icon, Tag01Icon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -199,10 +190,8 @@ export function LotSettingsSheet({
       <RecordSections>
         <RecordFieldSection title="Item">
           <RecordFieldRow
-            icon={Package01Icon}
             label="Item"
             htmlFor={itemId}
-            labelWidth="wide"
             invalid={Boolean(itemError)}
           >
             <AppSelect
@@ -234,12 +223,7 @@ export function LotSettingsSheet({
             {settings.isError ? (
               <FieldError>{errorMessage(settings.error)}</FieldError>
             ) : null}
-            <RecordFieldRow
-              icon={Tag01Icon}
-              label="Track batches"
-              htmlFor={trackingId}
-              labelWidth="wide"
-            >
+            <RecordFieldRow label="Track batches" htmlFor={trackingId}>
               <Switch
                 id={trackingId}
                 checked={draft.lotTracking}
@@ -249,12 +233,7 @@ export function LotSettingsSheet({
                 }
               />
             </RecordFieldRow>
-            <RecordFieldRow
-              icon={Calendar03Icon}
-              label="Expiry tracking"
-              htmlFor={expiryId}
-              labelWidth="wide"
-            >
+            <RecordFieldRow label="Expiry tracking" htmlFor={expiryId}>
               <Switch
                 id={expiryId}
                 checked={draft.expiryTracking}
@@ -265,10 +244,8 @@ export function LotSettingsSheet({
               />
             </RecordFieldRow>
             <RecordFieldRow
-              icon={Clock01Icon}
               label="Alert window (days)"
               htmlFor={windowId}
-              labelWidth="wide"
               invalid={Boolean(windowError)}
             >
               <Input
@@ -459,10 +436,8 @@ export function LotAssignSheet({
       <RecordSections>
         <RecordFieldSection title="Stock">
           <RecordFieldRow
-            icon={Package01Icon}
             label="Item"
             htmlFor={ids.variantId}
-            labelWidth="wide"
             invalid={Boolean(problems.variantId)}
           >
             <AppSelect
@@ -485,10 +460,8 @@ export function LotAssignSheet({
             {fieldError("variantId")}
           </RecordFieldRow>
           <RecordFieldRow
-            icon={Location01Icon}
             label="Location"
             htmlFor={ids.locationId}
-            labelWidth="wide"
             invalid={Boolean(problems.locationId)}
           >
             <AppSelect
@@ -507,10 +480,8 @@ export function LotAssignSheet({
             {fieldError("locationId")}
           </RecordFieldRow>
           <RecordFieldRow
-            icon={Package01Icon}
             label="Quantity"
             htmlFor={ids.quantity}
-            labelWidth="wide"
             invalid={Boolean(problems.quantity)}
           >
             <Input
@@ -529,10 +500,8 @@ export function LotAssignSheet({
         ) : null}
         <RecordFieldSection title="Batch">
           <RecordFieldRow
-            icon={UserIcon}
             label="Supplier"
             htmlFor={ids.supplierId}
-            labelWidth="wide"
             invalid={Boolean(problems.supplierId)}
           >
             <AppSelect
@@ -551,10 +520,8 @@ export function LotAssignSheet({
             {fieldError("supplierId")}
           </RecordFieldRow>
           <RecordFieldRow
-            icon={Tag01Icon}
             label="Batch number"
             htmlFor={ids.batchNumber}
-            labelWidth="wide"
             invalid={Boolean(problems.batchNumber)}
           >
             <Input
@@ -566,12 +533,7 @@ export function LotAssignSheet({
             />
             {fieldError("batchNumber")}
           </RecordFieldRow>
-          <RecordFieldRow
-            icon={Calendar03Icon}
-            label="Expiry date"
-            htmlFor={ids.expiryDate}
-            labelWidth="wide"
-          >
+          <RecordFieldRow label="Expiry date" htmlFor={ids.expiryDate}>
             <Input
               id={ids.expiryDate}
               type="date"
@@ -580,10 +542,8 @@ export function LotAssignSheet({
             />
           </RecordFieldRow>
           <RecordFieldRow
-            icon={Note01Icon}
             label="Reason"
             htmlFor={ids.reason}
-            labelWidth="wide"
             invalid={Boolean(problems.reason)}
           >
             <Input

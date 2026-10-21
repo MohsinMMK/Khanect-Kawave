@@ -9,9 +9,12 @@ import {
   directionForLanguage,
   isAppearancePreferences,
   readAppearancePreferences,
+  upgradeStoredPreferences,
+  weekStartsOnFor,
   writeAppearancePreferences,
   type AppearancePreferences,
 } from "@/lib/appearance"
+import { setDateDisplay } from "@/lib/qatar"
 
 const COLOR_SCHEME_QUERY = "(prefers-color-scheme: dark)"
 
@@ -96,6 +99,13 @@ export function AppearanceProvider({
   const resolvedTheme =
     preferences.theme === "system" ? systemTheme : preferences.theme
 
+  // Formatters read this module setting, so it is set during render: the
+  // children rendered below already use the chosen date and clock format.
+  setDateDisplay({
+    dateFormat: preferences.dateFormat,
+    clock: preferences.clock,
+  })
+
   React.useEffect(() => {
     const root = document.documentElement
     root.lang = preferences.language
@@ -113,7 +123,7 @@ export function AppearanceProvider({
         return
       }
       try {
-        const parsed: unknown = JSON.parse(event.newValue)
+        const parsed = upgradeStoredPreferences(JSON.parse(event.newValue))
         if (!isAppearancePreferences(parsed)) {
           return
         }
@@ -192,6 +202,14 @@ export function AppearanceProvider({
 /** The appearance context, or undefined outside `AppearanceProvider`. */
 export function useOptionalAppearance() {
   return React.useContext(AppearanceContext)
+}
+
+/** The date picker's first weekday from Settings › Profile › Preferences. */
+export function useWeekStartsOn(): 0 | 1 | 6 {
+  const context = React.useContext(AppearanceContext)
+  return weekStartsOnFor(
+    context?.preferences.weekStart ?? DEFAULT_APPEARANCE_PREFERENCES.weekStart
+  )
 }
 
 export function useAppearance() {

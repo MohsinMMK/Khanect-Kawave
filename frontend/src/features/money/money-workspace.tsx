@@ -7,18 +7,9 @@ import {
   type ReactNode,
 } from "react"
 import {
-  ArrowUpDownIcon,
-  BankIcon,
   Cancel01Icon,
-  CashierIcon,
   CheckmarkCircle02Icon,
-  Coins01Icon,
-  CreditCardIcon,
-  Money01Icon,
   MoreHorizontalIcon,
-  Note01Icon,
-  PencilEdit02Icon,
-  Tag01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
@@ -41,7 +32,8 @@ import {
   RecordSections,
 } from "@/components/record-profile"
 import { RecordsTable } from "@/components/records-table"
-import { StatusDot, TextCell } from "@/components/register-cells"
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { StatusDot } from "@/components/register-cells"
 import type { StatusTone } from "@/lib/status-tones"
 import { SettlementFields } from "@/components/settlement-fields"
 import { SectionTitle } from "@/components/workspace-heading"
@@ -120,6 +112,7 @@ import {
 } from "@/lib/settlement"
 import { fetchTransactionDateReadiness } from "@/lib/transaction-date-api"
 import type {
+  Account,
   DailyReconciliation,
   ExpenseCategory,
   OpenPeriod,
@@ -130,6 +123,7 @@ import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
 
+import { ExpenseCategoryFields } from "./expense-category-fields"
 import {
   closedTillSummary,
   differenceKind,
@@ -156,6 +150,16 @@ import {
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 
 const EXPENSE_ACCOUNT_GROUPS = ["operating_expense", "operating_expenses"]
+
+/** An account an expense category may post to. */
+function isCategoryAccount(account: Account) {
+  return (
+    account.is_active &&
+    account.nature === "expense" &&
+    EXPENSE_ACCOUNT_GROUPS.includes(account.report_group) &&
+    !account.is_control
+  )
+}
 
 /** The due queue's status as a dot and a word. */
 const DUE_STATUS: Record<
@@ -290,13 +294,6 @@ export function MoneyWorkspace({
   const [expenseAccount, setExpenseAccount] = useState("")
   const [expenseCategory, setExpenseCategory] = useState("")
   const [expenseMemo, setExpenseMemo] = useState("")
-  const [categoryEditId, setCategoryEditId] = useState<string | null>(null)
-  // The edited category as it was when the edit began, so a refetch or a
-  // failed list load never turns an untouched edit into a change.
-  const [categoryEditFrom, setCategoryEditFrom] = useState<{
-    name: string
-    accountId: string
-  } | null>(null)
   const [categoryName, setCategoryName] = useState("")
   const [categoryAccount, setCategoryAccount] = useState("")
   const [categoryPending, setCategoryPending] = useState(false)
@@ -689,12 +686,8 @@ export function MoneyWorkspace({
   const selectedAction = availableActions.find(
     (action) => action.id === selectedActionId
   )
-  // A category typed or edited and not yet saved.
-  const categoryDirty =
-    categoryEditId && categoryEditFrom
-      ? categoryName.trim() !== categoryEditFrom.name ||
-        categoryAccount !== categoryEditFrom.accountId
-      : Boolean(categoryName.trim() || categoryAccount)
+  // A new category typed and not yet created.
+  const categoryDirty = Boolean(categoryName.trim() || categoryAccount)
   const actionDirty =
     !completion &&
     ((selectedActionId === "expense-categories" && categoryDirty) ||
@@ -795,7 +788,6 @@ export function MoneyWorkspace({
         break
       case "expense-categories":
         setCategoryError(null)
-        setCategoryEditId(null)
         setCategoryName("")
         setCategoryAccount("")
         break
@@ -1173,12 +1165,7 @@ export function MoneyWorkspace({
   const whichTill =
     !sharedOpenSession && (openSessions.length > 0 || selectedSessionId) ? (
       <RecordFieldSection title="Till">
-        <RecordFieldRow
-          icon={CashierIcon}
-          label="Which till"
-          htmlFor="lifecycle-session"
-          labelWidth="wide"
-        >
+        <RecordFieldRow label="Which till" htmlFor="lifecycle-session">
           <NativeSelect
             id="lifecycle-session"
             className="w-full min-w-0"
@@ -1358,10 +1345,8 @@ export function MoneyWorkspace({
           <>
             <RecordFieldSection title="Open till">
               <RecordFieldRow
-                icon={Coins01Icon}
                 label="Starting cash"
                 htmlFor="till-open"
-                labelWidth="wide"
                 invalid={openingInvalid}
               >
                 <Input
@@ -1427,11 +1412,9 @@ export function MoneyWorkspace({
           <fieldset disabled={lifecycleLocked} className="contents">
             <RecordFieldSection title="Cash in or out">
               <RecordFieldRow
-                icon={ArrowUpDownIcon}
                 label="Cash in or out"
                 htmlFor="move-kind"
                 labelId="move-kind-label"
-                labelWidth="wide"
               >
                 <ToggleGroup
                   id="move-kind"
@@ -1449,12 +1432,7 @@ export function MoneyWorkspace({
                   <ToggleGroupItem value="out">Cash out</ToggleGroupItem>
                 </ToggleGroup>
               </RecordFieldRow>
-              <RecordFieldRow
-                icon={Money01Icon}
-                label="Amount"
-                htmlFor="move-amt"
-                labelWidth="wide"
-              >
+              <RecordFieldRow label="Amount" htmlFor="move-amt">
                 <Input
                   id="move-amt"
                   value={moveAmount}
@@ -1466,12 +1444,7 @@ export function MoneyWorkspace({
                   placeholder="0.00"
                 />
               </RecordFieldRow>
-              <RecordFieldRow
-                icon={Note01Icon}
-                label="Reason"
-                htmlFor="move-reason"
-                labelWidth="wide"
-              >
+              <RecordFieldRow label="Reason" htmlFor="move-reason">
                 <Input
                   id="move-reason"
                   value={moveReason}
@@ -1698,7 +1671,6 @@ export function MoneyWorkspace({
   } else if (books && selectedAction.tab === "categories") {
     const clearCategoryDraft = () => {
       setCategoryError(null)
-      setCategoryEditId(null)
       setCategoryName("")
       setCategoryAccount("")
     }
@@ -1706,21 +1678,12 @@ export function MoneyWorkspace({
       setCategoryError(null)
       setCategoryPending(true)
       try {
-        if (categoryEditId) {
-          await businessAction(() =>
-            updateExpenseCategory(categoryEditId, {
-              name: categoryName.trim(),
-              account_id: categoryAccount,
-            })
-          )
-        } else {
-          await businessAction(() =>
-            createExpenseCategory({
-              name: categoryName.trim(),
-              account_id: categoryAccount,
-            })
-          )
-        }
+        await businessAction(() =>
+          createExpenseCategory({
+            name: categoryName.trim(),
+            account_id: categoryAccount,
+          })
+        )
         toast.success("Expense category saved.")
         clearCategoryDraft()
         await queryClient.invalidateQueries({
@@ -1769,15 +1732,8 @@ export function MoneyWorkspace({
             <AlertDescription>{categoryError}</AlertDescription>
           </Alert>
         ) : null}
-        <RecordFieldSection
-          title={categoryEditId ? "Edit category" : "New category"}
-        >
-          <RecordFieldRow
-            icon={Tag01Icon}
-            label="Name"
-            htmlFor="category-name"
-            labelWidth="wide"
-          >
+        <RecordFieldSection title="New category">
+          <RecordFieldRow label="Name" htmlFor="category-name">
             <Input
               id="category-name"
               value={categoryName}
@@ -1791,26 +1747,8 @@ export function MoneyWorkspace({
             value={categoryAccount}
             onChange={setCategoryAccount}
             manualOnly
-            filter={(account) =>
-              account.is_active &&
-              account.nature === "expense" &&
-              EXPENSE_ACCOUNT_GROUPS.includes(account.report_group) &&
-              !account.is_control
-            }
+            filter={isCategoryAccount}
           />
-          {categoryEditId ? (
-            <div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={categoryPending}
-                onClick={clearCategoryDraft}
-              >
-                Cancel edit
-              </Button>
-            </div>
-          ) : null}
         </RecordFieldSection>
         <RecordFieldSection title="Categories">
           <QueryGate
@@ -1819,109 +1757,77 @@ export function MoneyWorkspace({
             onRetry={() => void categories.refetch()}
             isRetrying={categories.isFetching}
           >
-            <RecordsTable
-              density="register"
-              dividers={false}
-              columnFit
-              rows={categories.data ?? []}
-              caption="Expense categories"
-              emptyTitle="No expense categories"
-              columns={[
-                {
-                  id: "name",
-                  header: "Category",
-                  width: "identity",
-                  cell: (row) => <TextCell value={row.name} />,
-                },
-                {
-                  id: "account",
-                  header: "Account",
-                  hideOnMobile: true,
-                  cell: (row) => (
-                    <TextCell
-                      value={`${row.account_code} ${row.account_name}`}
-                    />
-                  ),
-                },
-                {
-                  id: "status",
-                  header: "Status",
-                  kind: "status",
-                  cell: (row) => (
-                    <StatusDot tone={row.is_active ? "success" : "muted"}>
-                      {row.is_active ? "Active" : "Inactive"}
-                    </StatusDot>
-                  ),
-                },
-              ]}
-              rowActions={(row) => (
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={categoryPending}
-                        aria-label={`Actions for ${row.name}`}
-                      />
+            {categories.data?.length ? (
+              <ul
+                aria-label="Expense categories"
+                className="@container/record flex min-w-0 flex-col divide-y divide-border"
+              >
+                {categories.data.map((row) => (
+                  <ExpenseCategoryFields
+                    key={row.id}
+                    category={row}
+                    canEdit
+                    isExpenseAccount={isCategoryAccount}
+                    menu={
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              disabled={categoryPending}
+                              aria-label={`Actions for ${row.name}`}
+                            />
+                          }
+                        >
+                          <HugeiconsIcon
+                            icon={MoreHorizontalIcon}
+                            aria-hidden="true"
+                          />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuGroup>
+                            {row.is_active ? (
+                              <DropdownMenuItem
+                                variant="destructive"
+                                aria-label={`Deactivate ${row.name}`}
+                                onClick={() => setCategoryToDeactivate(row)}
+                              >
+                                <HugeiconsIcon
+                                  icon={Cancel01Icon}
+                                  aria-hidden="true"
+                                />
+                                Deactivate
+                              </DropdownMenuItem>
+                            ) : (
+                              <DropdownMenuItem
+                                aria-label={`Activate ${row.name}`}
+                                onClick={() => void toggleCategory(row)}
+                              >
+                                <HugeiconsIcon
+                                  icon={CheckmarkCircle02Icon}
+                                  aria-hidden="true"
+                                />
+                                Activate
+                              </DropdownMenuItem>
+                            )}
+                          </DropdownMenuGroup>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     }
-                  >
-                    <HugeiconsIcon
-                      icon={MoreHorizontalIcon}
-                      aria-hidden="true"
-                    />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuGroup>
-                      <DropdownMenuItem
-                        aria-label={`Edit ${row.name}`}
-                        onClick={() => {
-                          setCategoryError(null)
-                          setCategoryEditId(row.id)
-                          setCategoryEditFrom({
-                            name: row.name,
-                            accountId: row.account_id,
-                          })
-                          setCategoryName(row.name)
-                          setCategoryAccount(row.account_id)
-                        }}
-                      >
-                        <HugeiconsIcon
-                          icon={PencilEdit02Icon}
-                          aria-hidden="true"
-                        />
-                        Edit
-                      </DropdownMenuItem>
-                      {row.is_active ? (
-                        <DropdownMenuItem
-                          variant="destructive"
-                          aria-label={`Deactivate ${row.name}`}
-                          onClick={() => setCategoryToDeactivate(row)}
-                        >
-                          <HugeiconsIcon
-                            icon={Cancel01Icon}
-                            aria-hidden="true"
-                          />
-                          Deactivate
-                        </DropdownMenuItem>
-                      ) : (
-                        <DropdownMenuItem
-                          aria-label={`Activate ${row.name}`}
-                          onClick={() => void toggleCategory(row)}
-                        >
-                          <HugeiconsIcon
-                            icon={CheckmarkCircle02Icon}
-                            aria-hidden="true"
-                          />
-                          Activate
-                        </DropdownMenuItem>
-                      )}
-                    </DropdownMenuGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            />
+                  />
+                ))}
+              </ul>
+            ) : (
+              <Empty variant="compact" kind="nothing-yet">
+                <EmptyHeader>
+                  <EmptyDescription>
+                    No expense categories yet.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )}
             <AlertDialog
               open={categoryToDeactivate !== null}
               onOpenChange={(next) => {
@@ -1972,8 +1878,6 @@ export function MoneyWorkspace({
               <Spinner data-icon="inline-start" />
               Saving…
             </>
-          ) : categoryEditId ? (
-            "Save category"
           ) : (
             "Create category"
           )}
@@ -2013,12 +1917,7 @@ export function MoneyWorkspace({
         ) : null}
         <fieldset disabled={expenseLocked} className="contents">
           <RecordFieldSection title="Expense">
-            <RecordFieldRow
-              icon={Tag01Icon}
-              label="Expense category"
-              htmlFor="ex-category"
-              labelWidth="wide"
-            >
+            <RecordFieldRow label="Expense category" htmlFor="ex-category">
               <NativeSelect
                 id="ex-category"
                 className="w-full"
@@ -2067,10 +1966,8 @@ export function MoneyWorkspace({
               error={accountError}
             />
             <RecordFieldRow
-              icon={Money01Icon}
               label="Amount"
               htmlFor="ex-amt"
-              labelWidth="wide"
               invalid={Boolean(amountError)}
             >
               <Input
@@ -2087,12 +1984,7 @@ export function MoneyWorkspace({
                 <FieldError id="ex-amt-error">{amountError}</FieldError>
               ) : null}
             </RecordFieldRow>
-            <RecordFieldRow
-              icon={Note01Icon}
-              label="Note"
-              htmlFor="ex-memo"
-              labelWidth="wide"
-            >
+            <RecordFieldRow label="Note" htmlFor="ex-memo">
               <Input
                 id="ex-memo"
                 value={expenseMemo}
@@ -2186,7 +2078,6 @@ export function MoneyWorkspace({
           <RecordFieldSection title="Card payout">
             <CardAmountRow
               id="cd-clear"
-              icon={CreditCardIcon}
               label="Card total"
               value={cardClear}
               onChange={setCardClear}
@@ -2194,7 +2085,6 @@ export function MoneyWorkspace({
             />
             <CardAmountRow
               id="cd-fee"
-              icon={Coins01Icon}
               label="Fees"
               value={cardFee}
               onChange={setCardFee}
@@ -2202,18 +2092,12 @@ export function MoneyWorkspace({
             />
             <CardAmountRow
               id="cd-bank"
-              icon={BankIcon}
               label="Amount in bank"
               value={cardBank}
               onChange={setCardBank}
               error={bankError}
             />
-            <RecordFieldRow
-              icon={Note01Icon}
-              label="Terminal reference"
-              htmlFor="cd-ref"
-              labelWidth="wide"
-            >
+            <RecordFieldRow label="Terminal reference" htmlFor="cd-ref">
               <Input
                 id="cd-ref"
                 value={cardRef}
@@ -2328,27 +2212,19 @@ function TaskDateRows({
 
 function CardAmountRow({
   id,
-  icon,
   label,
   value,
   onChange,
   error,
 }: {
   id: string
-  icon: typeof Money01Icon
   label: string
   value: string
   onChange: (value: string) => void
   error: string | null
 }) {
   return (
-    <RecordFieldRow
-      icon={icon}
-      label={label}
-      htmlFor={id}
-      labelWidth="wide"
-      invalid={Boolean(error)}
-    >
+    <RecordFieldRow label={label} htmlFor={id} invalid={Boolean(error)}>
       <Input
         id={id}
         value={value}

@@ -7,13 +7,13 @@ import {
 import {
   hasConsole as sessionHasConsole,
   useConsoleSummaryPolling,
-  useConsoleWaiting,
-  useHasConsole,
 } from "@/features/console/console-api"
-import { ConsoleMenuRow } from "@/features/console/console-menu-row"
-import { BusinessSwitcher } from "@/components/business-switcher"
+import { SidebarAccountMenu } from "@/components/sidebar-account-menu"
+import { SidebarShopMenu } from "@/components/sidebar-shop-menu"
+import { subscribeGettingStarted } from "@/components/getting-started-bus"
 import { CommandPaletteMount } from "@/components/command-palette/command-palette-mount"
 import { SessionAccessGate } from "@/components/session-access"
+import { usePageArrival } from "@/lib/page-arrival"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { SaleWorkspaceProvider } from "@/features/sell/sale-workspace-provider"
 import type { GettingStartedGuide as LoadedGuide } from "@/components/getting-started-guide"
@@ -21,6 +21,8 @@ import "@/components/mobile-section-dock.css"
 import {
   lazy,
   Suspense,
+  useEffect,
+  useRef,
   useState,
   type ComponentProps,
   type ComponentType,
@@ -34,42 +36,34 @@ import {
   Analytics01Icon,
   Add01Icon,
   ArrowDown01Icon,
-  CircleQuestionMarkIcon,
   CardExchange01Icon,
   DeliveryReturn01Icon,
   GridViewIcon,
   Home01Icon,
   FileDollarIcon,
   Invoice01Icon,
-  Logout01Icon,
   Money01Icon,
   MoreHorizontalIcon,
-  Moon02Icon,
   Package01Icon,
   PackageReceive01Icon,
-  PencilEdit02Icon,
   PinIcon,
   PinOffIcon,
   SearchIcon,
   Settings01Icon,
   Settings02Icon,
   Shield01Icon,
-  SidebarLeftIcon,
   ShoppingBag01Icon,
   ShoppingCart01Icon,
   SmartPhone01Icon,
-  Sun01Icon,
   Tag01Icon,
   Task01Icon,
   UserGroupIcon,
   UserIcon,
   DeliveryTruck01Icon,
-  BookOpen01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { useTheme } from "@/components/theme-provider"
-import { Avatar, AvatarBadge, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import {
   Collapsible,
@@ -86,16 +80,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { requestPaletteOpen } from "@/components/command-palette/palette-bus"
-import { Kbd } from "@/components/ui/kbd"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@/components/ui/popover"
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -110,9 +98,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { errorMessage } from "@/components/form-utils"
 import { needsFirstPassword } from "@/features/auth/first-password"
 import { waitingForAccess } from "@/features/auth/shop-access"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
@@ -122,6 +108,7 @@ import {
   SECTION_GROUP_LABELS,
   useSettingsSections,
 } from "@/features/settings/settings-sections"
+import { savedLogoSrc } from "@/features/settings/shop-logo-model"
 import {
   LANGUAGE_OPTIONS,
   useT,
@@ -265,7 +252,6 @@ const NAV_PANELS: NavPanel[] = [
         label: "nav.customers",
         icon: UserGroupIcon,
         roles: ALL_ROLES,
-        dock: false,
       },
     ],
   },
@@ -298,7 +284,6 @@ const NAV_PANELS: NavPanel[] = [
         label: "nav.suppliers",
         icon: DeliveryTruck01Icon,
         roles: ALL_ROLES,
-        dock: false,
       },
     ],
   },
@@ -381,7 +366,6 @@ const NAV_PANELS: NavPanel[] = [
         label: "nav.reports",
         icon: Analytics01Icon,
         roles: ALL_ROLES,
-        dock: false,
       },
     ],
   },
@@ -621,244 +605,6 @@ const ROLE_LABELS: Record<Role, MessageKey> = {
   cashier: "shell.role.cashier",
 }
 
-type HelpItem = {
-  icon: typeof Home01Icon
-  label: string
-  shortcut?: ReactNode
-  onSelect: () => void
-}
-
-function AccountMenu({
-  username,
-  role,
-  shopName,
-  rtl,
-  dark,
-  onTheme,
-  helpItems,
-  onSignOut,
-}: {
-  username: string
-  role: Role
-  shopName?: string
-  rtl: boolean
-  dark: boolean
-  onTheme: (theme: "light" | "dark") => void
-  helpItems: HelpItem[]
-  onSignOut: () => Promise<void>
-}) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
-  const [helpOpen, setHelpOpen] = useState(false)
-  const [signingOut, setSigningOut] = useState(false)
-  const [signOutError, setSignOutError] = useState<string | null>(null)
-  const hasConsole = useHasConsole()
-  // Shops waiting for the product owner; AppShell keeps the count fresh.
-  const consoleWaiting = useConsoleWaiting(hasConsole)
-  const initials = username.trim().slice(0, 2).toUpperCase() || "?"
-
-  function closeMenu() {
-    setOpen(false)
-    setHelpOpen(false)
-  }
-
-  async function handleSignOut() {
-    setSigningOut(true)
-    setSignOutError(null)
-    try {
-      await onSignOut()
-      closeMenu()
-    } catch (error: unknown) {
-      setSignOutError(errorMessage(error, t("shell.signOutFailed")))
-    } finally {
-      setSigningOut(false)
-    }
-  }
-
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(nextOpen) => {
-        setOpen(nextOpen)
-        if (!nextOpen) setHelpOpen(false)
-      }}
-    >
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            aria-label={
-              consoleWaiting > 0
-                ? t("shell.accountMenuConsoleWaiting", {
-                    username,
-                    count: consoleWaiting,
-                  })
-                : t("shell.accountMenu", { username })
-            }
-            // oxlint-disable-next-line shadcn/no-restyle -- Sidebar avatar button: a one-off icon-button treatment that no shared trigger variant provides.
-            className="flex size-10 shrink-0 items-center justify-center rounded-xl outline-hidden transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring max-md:size-11"
-          />
-        }
-      >
-        <Avatar size="sm" aria-hidden="true" className="shrink-0">
-          <AvatarFallback variant="brand">{initials}</AvatarFallback>
-          {/* A calm dot when shops wait for the product owner; the trigger's
-              name says how many, and the Console row shows the number. */}
-          {consoleWaiting > 0 ? <AvatarBadge /> : null}
-        </Avatar>
-      </PopoverTrigger>
-      <PopoverContent
-        variant="compact-menu"
-        side={rtl ? "left" : "right"}
-        align="end"
-        sideOffset={10}
-        className="w-64 max-w-[calc(100vw-1rem)]"
-      >
-        <div className="flex min-w-0 items-center gap-2.5 px-2.5 py-2.5">
-          <Avatar
-            size="default"
-            aria-hidden="true"
-            className="size-10 shrink-0"
-          >
-            <AvatarFallback variant="brand">{initials}</AvatarFallback>
-          </Avatar>
-          <div className="min-w-0">
-            <PopoverTitle dir="auto" variant="compact">
-              {username}
-            </PopoverTitle>
-            <p className="truncate text-xs text-muted-foreground">
-              {t(ROLE_LABELS[role])}
-              {shopName ? ` · ${shopName}` : ""}
-            </p>
-          </div>
-        </div>
-        <div className="mx-2 my-1 border-t border-border" />
-        {hasConsole ? (
-          <>
-            <ConsoleMenuRow onNavigate={closeMenu} />
-            <div className="mx-2 my-1 border-t border-border" />
-          </>
-        ) : null}
-        <div>
-          <Button
-            type="button"
-            variant="menu-row"
-            size="menu-row"
-            aria-expanded={helpOpen}
-            aria-controls="account-help-options"
-            onClick={() => setHelpOpen((current) => !current)}
-            className="text-start"
-          >
-            <HugeiconsIcon
-              icon={CircleQuestionMarkIcon}
-              strokeWidth={2}
-              className="size-4 shrink-0"
-              aria-hidden="true"
-            />
-            <span className="min-w-0 flex-1">{t("shell.help")}</span>
-            <HugeiconsIcon
-              icon={ArrowDown01Icon}
-              strokeWidth={2}
-              className={`size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${helpOpen ? "rotate-180" : ""}`}
-              aria-hidden="true"
-            />
-          </Button>
-          <div
-            id="account-help-options"
-            hidden={!helpOpen}
-            className="flex flex-col ps-6"
-          >
-            {helpItems.map((item) => (
-              <Button
-                key={item.label}
-                type="button"
-                variant="menu-row"
-                size="menu-row"
-                onClick={() => {
-                  closeMenu()
-                  item.onSelect()
-                }}
-                className="text-start"
-              >
-                <HugeiconsIcon
-                  icon={item.icon}
-                  strokeWidth={2}
-                  className="size-4 shrink-0"
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                {item.shortcut ? <Kbd>{item.shortcut}</Kbd> : null}
-              </Button>
-            ))}
-          </div>
-        </div>
-        <div className="mx-2 my-1 border-t border-border" />
-        <div className="flex flex-col gap-1 px-2.5 py-1.5">
-          <ToggleGroup
-            aria-label={t("shell.colorTheme")}
-            variant="outline"
-            className="w-full"
-            value={[dark ? "dark" : "light"]}
-            onValueChange={(values) => {
-              const theme = values[0]
-              // Choosing the active theme again keeps it.
-              if (theme === "light" || theme === "dark") onTheme(theme)
-            }}
-          >
-            {[
-              {
-                label: t("shell.theme.light"),
-                value: "light" as const,
-                icon: Sun01Icon,
-              },
-              {
-                label: t("shell.theme.dark"),
-                value: "dark" as const,
-                icon: Moon02Icon,
-              },
-            ].map((option) => (
-              <ToggleGroupItem
-                key={option.value}
-                value={option.value}
-                className="flex-1"
-              >
-                <HugeiconsIcon
-                  icon={option.icon}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-                {option.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
-        <div className="mx-2 my-1 border-t border-border" />
-        <Button
-          type="button"
-          variant="menu-row"
-          size="menu-row"
-          disabled={signingOut}
-          onClick={() => void handleSignOut()}
-          className="text-start"
-        >
-          <HugeiconsIcon
-            icon={Logout01Icon}
-            strokeWidth={2}
-            className="size-4 shrink-0"
-            aria-hidden="true"
-          />
-          {signingOut ? t("shell.signingOut") : t("shell.signOut")}
-        </Button>
-        {signOutError ? (
-          <p role="alert" className="px-2 pb-1 text-xs text-destructive">
-            {signOutError}
-          </p>
-        ) : null}
-      </PopoverContent>
-    </Popover>
-  )
-}
-
 /** A pinned or recent record; opens through the router on a plain click. */
 function NavMemoryRow({
   entry,
@@ -952,36 +698,35 @@ function FoldingGroup({
 function AppSidebar({
   role,
   rtl,
-  dark,
+  userId,
   username,
+  email,
   shopName,
+  shopLogo,
   capabilities,
-  onTheme,
   onSignOut,
 }: {
   role: Role
   rtl: boolean
-  dark: boolean
+  userId: string
   username: string
+  /** The sign-in email under the name in the account row. */
+  email?: string | null
   shopName?: string
+  shopLogo?: string | null
   capabilities?: RetailCapabilities
-  onTheme: (theme: "light" | "dark") => void
   onSignOut: () => Promise<void>
 }) {
-  const { isMobile, setOpenMobile, setOpen, state, toggleSidebar } =
-    useSidebar()
+  const { isMobile, setOpenMobile, setOpen, state } = useSidebar()
   const { openSale, warmSale } = useNewSale()
   const t = useT()
   const navigate = useNavigate()
   const memory = useNavMemory()
   const [guideOpen, setGuideOpen] = useState(false)
+  // The command palette's Getting started row opens the guide.
+  useEffect(() => subscribeGettingStarted(() => setGuideOpen(true)), [])
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
-  })
-  const draftsActive = useRouterState({
-    select: (state) =>
-      state.location.pathname === "/invoices" &&
-      (state.location.search as { view?: unknown }).view === "drafts",
   })
   const routePanelId = panelForPath(pathname)
   const routeInGroup = pathIsInPanelGroup(pathname)
@@ -1059,52 +804,6 @@ function AppSidebar({
     if (!isMobile && state === "collapsed") setOpen(true)
   }
 
-  const helpItems: HelpItem[] = [
-    {
-      icon: SearchIcon,
-      label: t("shell.searchActions"),
-      shortcut: <span dir="ltr">{commandKey}</span>,
-      onSelect: () => {
-        requestPaletteOpen()
-        closeMobile()
-      },
-    },
-    {
-      icon: ShoppingCart01Icon,
-      label: t("shell.newSale"),
-      shortcut: <span dir="ltr">Alt N</span>,
-      onSelect: () => {
-        openSale()
-        closeMobile()
-      },
-    },
-    {
-      icon: BookOpen01Icon,
-      label: t("shell.gettingStarted"),
-      onSelect: () => {
-        closeMobile()
-        setGuideOpen(true)
-      },
-    },
-    {
-      icon: SidebarLeftIcon,
-      label: isMobile ? t("shell.closeSidebar") : t("shell.toggleSidebar"),
-      shortcut: isMobile ? undefined : <span dir="ltr">Ctrl B</span>,
-      onSelect: toggleSidebar,
-    },
-    {
-      icon: Settings01Icon,
-      label: t("shell.appearanceSettings"),
-      onSelect: () => {
-        closeMobile()
-        void navigate({
-          to: "/settings/$section",
-          params: { section: "appearance" },
-        })
-      },
-    },
-  ]
-
   function openSearch() {
     // Commit dismissal before opening another focus-trapping overlay.
     const returnFocus = isMobile
@@ -1160,20 +859,13 @@ function AppSidebar({
             : null
 
   function renderPageRow(item: NavDestination, pinnable: boolean) {
-    // The Drafts row owns the Invoices drafts view.
-    const draftsTab = item.to === "/invoices" && draftsActive
-    const active = pathIsActive(pathname, item.to) && !draftsTab
+    const active = pathIsActive(pathname, item.to)
     const pinned = memory.isPinned(item.to)
     const label = t(item.label)
     return (
       <SidebarMenuItem key={item.to}>
         <SidebarMenuButton
-          render={
-            <Link
-              to={item.to}
-              activeOptions={draftsTab ? { exact: true } : undefined}
-            />
-          }
+          render={<Link to={item.to} />}
           isActive={active}
           aria-current={active ? "page" : undefined}
           onClick={closeMobile}
@@ -1281,25 +973,23 @@ function AppSidebar({
                 </SidebarMenu>
               ) : null}
             </nav>
-            <AccountMenu
-              username={username}
-              role={role}
-              shopName={shopName}
-              rtl={rtl}
-              dark={dark}
-              onTheme={onTheme}
-              helpItems={helpItems}
-              onSignOut={onSignOut}
-            />
           </div>
           <div
             id="sidebar-panel"
             className="flex min-w-0 flex-1 flex-col group-data-[collapsible=icon]:hidden"
           >
-            {/* The title row lines up with the rail's toggle and each row
+            {/* The shop row lines up with the rail's toggle and each row
                 below with a rail icon: 44px rows on a 48px step. */}
             <SidebarHeader size="compact">
-              <div className="mb-1 flex h-11 min-w-0 items-center gap-2 ps-3">
+              <div className="mb-1">
+                <SidebarShopMenu
+                  role={role}
+                  shopName={shopName}
+                  logoSrc={shopLogo}
+                  onNavigate={closeMobile}
+                />
+              </div>
+              <div className="flex h-11 min-w-0 items-center gap-2 ps-3">
                 <p
                   id="sidebar-panel-title"
                   className="min-w-0 flex-1 truncate font-heading text-base font-medium"
@@ -1318,7 +1008,6 @@ function AppSidebar({
                   <HugeiconsIcon icon={SearchIcon} strokeWidth={2} />
                 </Button>
               </div>
-              {shownPanel.id === "home" ? <BusinessSwitcher /> : null}
               {panelAction ? (
                 <SidebarMenu>
                   <SidebarMenuItem>
@@ -1410,8 +1099,7 @@ function AppSidebar({
                       </SidebarGroup>
                     ) : null}
                     <SidebarGroup size="compact">
-                      {hasPinnedPages &&
-                      (listItems.length > 0 || shownPanel.id === "sales") ? (
+                      {hasPinnedPages && listItems.length > 0 ? (
                         <SidebarGroupLabel>
                           {t("shell.pages")}
                         </SidebarGroupLabel>
@@ -1421,28 +1109,6 @@ function AppSidebar({
                           {listItems.map((item) =>
                             renderPageRow(item, pinnable)
                           )}
-                          {shownPanel.id === "sales" ? (
-                            <SidebarMenuItem>
-                              <SidebarMenuButton
-                                render={
-                                  <Link
-                                    to="/invoices"
-                                    search={{ view: "drafts" }}
-                                    activeOptions={{ includeSearch: true }}
-                                  />
-                                }
-                                isActive={draftsActive}
-                                onClick={closeMobile}
-                              >
-                                <HugeiconsIcon
-                                  icon={PencilEdit02Icon}
-                                  strokeWidth={1.8}
-                                  aria-hidden="true"
-                                />
-                                <span>{t("nav.drafts")}</span>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                          ) : null}
                         </SidebarMenu>
                       </SidebarGroupContent>
                     </SidebarGroup>
@@ -1522,6 +1188,15 @@ function AppSidebar({
                 )}
               </nav>
             </SidebarContent>
+            <SidebarFooter>
+              <SidebarAccountMenu
+                userId={userId}
+                name={username}
+                detail={email || t(ROLE_LABELS[role])}
+                onNavigate={closeMobile}
+                onSignOut={onSignOut}
+              />
+            </SidebarFooter>
           </div>
         </div>
         {isMobile ? null : <SidebarRail />}
@@ -1601,8 +1276,15 @@ function MobileSectionDock({
   const inventoryCreate =
     canRole(role, BOOKS_ROLES) &&
     (canAddCatalogItem || canManageStock || role === "owner")
-  // Purchases, purchase orders and trade-ins all record a purchase.
-  const purchasingCreateItems = can(user, "purchase_record") ? items : []
+  // Purchases, purchase orders and trade-ins all record a purchase; Suppliers
+  // adds through Add supplier instead.
+  const purchasingCreateItems = can(user, "purchase_record")
+    ? items.filter((item) => item.to !== "/suppliers")
+    : []
+  // Adding a contact follows the per-person contacts permission.
+  const canAddParty = can(user, "party_write")
+  const canAddSupplier =
+    canAddParty && items.some((item) => item.to === "/suppliers")
 
   if (!isMobile || !dockVisible(section, items, pathname)) {
     return null
@@ -1756,6 +1438,23 @@ function MobileSectionDock({
                 />
                 {t("shell.newQuote")}
               </DropdownMenuItem>
+              {canAddParty ? (
+                <DropdownMenuItem
+                  onClick={() =>
+                    void navigate({
+                      to: "/customers",
+                      search: { create: true },
+                    })
+                  }
+                >
+                  <HugeiconsIcon
+                    icon={UserGroupIcon}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                  {t("shell.addCustomer")}
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -1915,7 +1614,7 @@ function MobileSectionDock({
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null
-      ) : purchasingCreateItems.length === 0 ? null : (
+      ) : purchasingCreateItems.length === 0 && !canAddSupplier ? null : (
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
@@ -1978,6 +1677,23 @@ function MobileSectionDock({
                   )}
                 </DropdownMenuItem>
               ))}
+              {canAddSupplier ? (
+                <DropdownMenuItem
+                  onClick={() =>
+                    void navigate({
+                      to: "/suppliers",
+                      search: { create: true },
+                    })
+                  }
+                >
+                  <HugeiconsIcon
+                    icon={DeliveryTruck01Icon}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                  {t("shell.addSupplier")}
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -2065,6 +1781,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     dockVisible("purchasing", purchasingItems, pathname) ||
     dockVisible("inventory", inventoryItems, pathname) ||
     dockVisible("finance", financeItems, pathname)
+  const pageRef = useRef<HTMLElement>(null)
+  usePageArrival(pageRef, pathname)
 
   if (sidebarState.preference !== preferences.sidebar) {
     setSidebarState({
@@ -2132,11 +1850,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               <AppSidebar
                 role={user.role}
                 rtl={rtl}
-                dark={dark}
-                username={user.username}
+                userId={user.id}
+                username={user.identity?.display_name?.trim() || user.username}
+                email={user.identity?.email}
                 shopName={settings.data?.shop_name}
+                shopLogo={settings.data ? savedLogoSrc(settings.data) : null}
                 capabilities={settings.data?.capabilities}
-                onTheme={setTheme}
                 onSignOut={async () => {
                   await logout()
                   await navigate({ to: "/login" })
@@ -2147,6 +1866,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 className={`min-w-0 ${hasMobilePageHeader ? "overflow-x-clip" : "overflow-x-hidden"}`}
               >
                 <main
+                  ref={pageRef}
                   id="main"
                   tabIndex={-1}
                   className={`page-frame min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10 ${hasMobileDock ? "max-md:pb-32" : ""}`}

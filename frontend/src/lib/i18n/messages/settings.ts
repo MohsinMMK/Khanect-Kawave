@@ -7,6 +7,8 @@ export const settingsEn = {
   "settings.group.shop": "Shop",
   "settings.group.help": "Help",
   "settings.section.profile": "Profile",
+  "settings.section.security": "Security",
+  "settings.section.communication": "Communication",
   "settings.section.appearance": "Appearance",
   "settings.section.devices": "Printer and scanner",
   "settings.section.shop": "Shop profile",
@@ -29,7 +31,7 @@ export const settingsEn = {
     "Finish this team change, or try it again, before you leave Settings.",
   "settings.appearance.language": "Language",
   "settings.appearance.languageHelp":
-    "Arabic also turns the layout right-to-left. Printed documents stay in English for now.",
+    "Printed documents stay in English for now.",
 
   // SettingsSaveBar: one bar per page, shown while something is unsaved.
   "settings.saveBar.label": "Unsaved changes",
@@ -38,11 +40,7 @@ export const settingsEn = {
   "settings.saveBar.save": "Save",
   "settings.saveBar.saving": "Saving…",
   "settings.saveBar.discard": "Discard",
-
-  // SettingsRow and SettingsGroup: the info button beside a label is named
-  // "About <label>" and opens the explanation in a tooltip.
-  "settings.row.about": "About {label}",
-  "settings.row.aboutSetting": "About this setting",
+  "settings.characterCount": "{count} of {limit} characters",
 } satisfies Record<string, string>
 
 export const settingsAr: Record<keyof typeof settingsEn, string> = {
@@ -53,6 +51,8 @@ export const settingsAr: Record<keyof typeof settingsEn, string> = {
   "settings.group.shop": "المتجر",
   "settings.group.help": "المساعدة",
   "settings.section.profile": "الملف الشخصي",
+  "settings.section.security": "الأمان",
+  "settings.section.communication": "التواصل",
   "settings.section.appearance": "المظهر",
   "settings.section.devices": "الطابعة والماسح",
   "settings.section.shop": "ملف المتجر",
@@ -74,7 +74,7 @@ export const settingsAr: Record<keyof typeof settingsEn, string> = {
     "أكمل تغيير الفريق هذا، أو أعد المحاولة، قبل مغادرة الإعدادات.",
   "settings.appearance.language": "اللغة",
   "settings.appearance.languageHelp":
-    "العربية تجعل اتجاه الواجهة من اليمين إلى اليسار. تبقى المستندات المطبوعة بالإنجليزية حاليًا.",
+    "تبقى المستندات المطبوعة بالإنجليزية حاليًا.",
 
   "settings.saveBar.label": "تغييرات غير محفوظة",
   "settings.saveBar.unsavedOne": "{count} تغيير غير محفوظ",
@@ -82,6 +82,5 @@ export const settingsAr: Record<keyof typeof settingsEn, string> = {
   "settings.saveBar.save": "حفظ",
   "settings.saveBar.saving": "جارٍ الحفظ…",
   "settings.saveBar.discard": "تجاهل",
-  "settings.row.about": "حول {label}",
-  "settings.row.aboutSetting": "حول هذا الإعداد",
+  "settings.characterCount": "{count} من {limit} حرف",
 }

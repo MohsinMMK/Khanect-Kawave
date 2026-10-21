@@ -22,7 +22,6 @@ export function ConsoleMenuRow({ onNavigate }: { onNavigate: () => void }) {
       nativeButton={false}
       variant="menu-row"
       size="menu-row"
-      className="text-start"
       aria-label={
         waiting > 0
           ? t("shell.consoleWaiting", { count: waiting })
@@ -33,7 +32,7 @@ export function ConsoleMenuRow({ onNavigate }: { onNavigate: () => void }) {
       <HugeiconsIcon
         icon={DashboardSquare01Icon}
         strokeWidth={2}
-        className="size-4 shrink-0"
+        data-icon="inline-start"
         aria-hidden="true"
       />
       <span className="min-w-0 flex-1">{t("shell.console")}</span>

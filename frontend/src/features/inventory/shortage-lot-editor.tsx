@@ -70,13 +70,14 @@ export function ShortageLotEditor({
       {balances.isError ? (
         <p className="text-xs text-destructive">
           Could not load batches.{" "}
-          <button
+          <Button
             type="button"
-            className="underline"
+            variant="link"
+            size="inline-link"
             onClick={() => balances.refetch()}
           >
             Retry
-          </button>
+          </Button>
         </p>
       ) : null}
       {value.map((row, rowIndex) => (

@@ -43,28 +43,16 @@ export type SampleDocumentSource = {
   quoteTerms: string
 }
 
-/** Unsaved Shop profile values that replace the saved ones in the example. */
-export type SampleProfileOverrides = {
-  shop_name?: string
-  business_address?: string
-  business_phone?: string
-  business_email?: string
-}
-
 /**
- * The example's source: saved settings, then unsaved document settings and
- * unsaved profile values on top. Invalid unsaved values fall back to what a
+ * The example's source: saved settings with unsaved document settings on
+ * top. Invalid unsaved values fall back to what a
  * new document would actually get (the standard prefix, the 7-day validity).
  */
 export function sampleDocumentSource(
   settings: ShopSettings,
-  edits: {
-    documents?: DocumentSettingsDraft
-    profile?: SampleProfileOverrides
-  } = {}
+  edits: { documents?: DocumentSettingsDraft } = {}
 ): SampleDocumentSource {
   const documents = edits.documents
-  const profile = edits.profile ?? {}
   const prefix = (value: string | undefined, saved: string | null) => {
     if (value === undefined) return saved ?? ""
     return numberPrefixError(value) ? "" : value.trim().toUpperCase()
@@ -77,12 +65,10 @@ export function sampleDocumentSource(
         ? Number(days)
         : null
   return {
-    shopName: (profile.shop_name ?? settings.shop_name).trim(),
-    address: (profile.business_address ?? settings.business_address ?? "")
-      .trim()
-      .replace(/\r\n/g, "\n"),
-    phone: (profile.business_phone ?? settings.business_phone ?? "").trim(),
-    email: (profile.business_email ?? settings.business_email ?? "").trim(),
+    shopName: settings.shop_name.trim(),
+    address: (settings.business_address ?? "").trim().replace(/\r\n/g, "\n"),
+    phone: (settings.business_phone ?? "").trim(),
+    email: (settings.business_email ?? "").trim(),
     logo: settings.logo ?? null,
     taxApplied: settings.tax_applied,
     taxStatus: settings.tax_status,

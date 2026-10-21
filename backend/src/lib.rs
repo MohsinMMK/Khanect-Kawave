@@ -135,6 +135,9 @@ pub struct AppState {
     pub control: DatabaseState,
     pub tenants: std::sync::Arc<tenancy::TenantRegistry>,
     pub database_url: Option<String>,
+    /// `database_url` parsed once. Parsing reads the environment and may
+    /// read `~/.pgpass`, so request paths clone these instead.
+    pub connect_options: Option<sqlx::postgres::PgConnectOptions>,
     pub allowed_origins: Vec<String>,
     pub cookie_secure: bool,
     pub session_ttl: Duration,
@@ -172,6 +175,7 @@ impl AppState {
             control: database.clone(),
             tenants: tenancy::TenantRegistry::new(),
             database_url: None,
+            connect_options: None,
             database,
             allowed_origins: config::default_allowed_origins(),
             cookie_secure: false,
@@ -193,6 +197,7 @@ impl AppState {
             control,
             tenants: tenancy::TenantRegistry::new(),
             database_url: Some(url.to_string()),
+            connect_options: url.parse().ok(),
             database,
             allowed_origins: config::default_allowed_origins(),
             cookie_secure: false,
@@ -213,10 +218,12 @@ impl AppState {
                 DatabaseState::Configured(_) => DatabaseState::Unreachable,
                 other => other.clone(),
             });
+        let database_url = std::env::var("DATABASE_URL").ok();
         Self {
             control,
             tenants: tenancy::TenantRegistry::new(),
-            database_url: std::env::var("DATABASE_URL").ok(),
+            connect_options: database_url.as_deref().and_then(|url| url.parse().ok()),
+            database_url,
             database,
             allowed_origins: config::parse_allowed_origins(
                 std::env::var("ALLOWED_ORIGINS").ok().as_deref(),

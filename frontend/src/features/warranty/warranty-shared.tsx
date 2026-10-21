@@ -1,12 +1,5 @@
 import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  Calendar03Icon,
-  CalendarCheckOut01Icon,
-  CheckmarkBadge01Icon,
-  Note01Icon,
-  Shield01Icon,
-  SmartPhone01Icon,
-} from "@hugeicons/core-free-icons"
+import { Shield01Icon } from "@hugeicons/core-free-icons"
 
 import { IconTile } from "@/components/icon-tile"
 import { NotAdded, RecordRow, RecordSection } from "@/components/record-profile"
@@ -67,7 +60,6 @@ export function DeviceSection({ device }: { device: DeviceIdentity | null }) {
           return (
             <RecordRow
               key={identifier.id}
-              icon={SmartPhone01Icon}
               label={staffLabel(identifier.identifier_type)}
             >
               <span className="min-w-0 break-all">
@@ -80,7 +72,7 @@ export function DeviceSection({ device }: { device: DeviceIdentity | null }) {
           )
         })
       ) : (
-        <RecordRow icon={SmartPhone01Icon} label="IMEI or serial">
+        <RecordRow label="IMEI or serial">
           <NotAdded>
             {device ? "No IMEI or serial number" : "Open the device to see it"}
           </NotAdded>
@@ -107,24 +99,20 @@ export function CoverageSection({
       {snapshot ? (
         <>
           {snapshot.status ? (
-            <RecordRow icon={CheckmarkBadge01Icon} label="Warranty">
+            <RecordRow label="Warranty">
               <WarrantyStatusDot value={snapshot.status} />
             </RecordRow>
           ) : null}
-          <RecordRow icon={Calendar03Icon} label="Starts">
-            {formatDate(snapshot.starts_on)}
-          </RecordRow>
-          <RecordRow icon={CalendarCheckOut01Icon} label="Ends">
-            {formatDate(snapshot.ends_on)}
-          </RecordRow>
-          <RecordRow icon={Note01Icon} label="Coverage">
+          <RecordRow label="Starts">{formatDate(snapshot.starts_on)}</RecordRow>
+          <RecordRow label="Ends">{formatDate(snapshot.ends_on)}</RecordRow>
+          <RecordRow label="Coverage">
             {snapshot.coverage_text.trim() || (
               <NotAdded>No saved coverage text</NotAdded>
             )}
           </RecordRow>
         </>
       ) : (
-        <RecordRow icon={CheckmarkBadge01Icon} label="Warranty">
+        <RecordRow label="Warranty">
           <NotAdded>Unavailable</NotAdded>
         </RecordRow>
       )}

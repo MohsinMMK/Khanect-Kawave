@@ -58,6 +58,13 @@ const RULES: readonly { name: string; test: (utility: string) => boolean }[] = [
     },
   },
   {
+    name: "motion timing (use the DESIGN.md motion tokens)",
+    test: (u) =>
+      /^(duration|ease)-/.test(u) &&
+      !/^(duration|ease)-\(--(duration|ease)-/.test(u) &&
+      !["duration-0", "ease-none"].includes(u),
+  },
+  {
     name: "raw color (use semantic variables)",
     test: (u) =>
       /^(bg|text|border|ring|outline|fill|stroke|divide|from|via|to)-(white|black|(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)-\d+)(\/\d+)?$/.test(
@@ -85,6 +92,18 @@ const EXCEPTIONS: readonly { file: string; utility: string; reason: string }[] =
       utility: "rounded-lg",
       reason:
         "Video frame and aiming frame match the receipt-code chip radius.",
+    },
+    {
+      file: "features/settings/profile-two-factor.tsx",
+      utility: "bg-white",
+      reason:
+        "The QR code stays black on white in every theme so phones read it.",
+    },
+    {
+      file: "features/settings/profile-two-factor.tsx",
+      utility: "rounded-lg",
+      reason:
+        "QR frame, setup key and recovery codes match the receipt-code chip radius.",
     },
   ]
 

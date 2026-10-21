@@ -9,7 +9,7 @@ import {
 } from "@/lib/appearance"
 
 describe("appearance preference storage", () => {
-  it("reads a complete persisted record and starts one from before the language choice in English", () => {
+  it("reads a complete persisted record and upgrades older records with defaults", () => {
     const stored = {
       theme: "dark",
       language: "ar",
@@ -17,6 +17,9 @@ describe("appearance preference storage", () => {
       textSize: "larger",
       motion: "reduce",
       sidebar: "collapsed",
+      weekStart: "saturday",
+      dateFormat: "iso",
+      clock: "12h",
     } as const
     const storage = {
       getItem: vi.fn((key: string) =>
@@ -50,9 +53,21 @@ describe("appearance preference storage", () => {
         textSize: "larger",
         motion: "reduce",
         sidebar: "collapsed",
+        weekStart: "sunday",
+        dateFormat: "medium",
+        clock: "24h",
       },
       storageAvailable: true,
     })
+
+    // A record from before the date and clock choices keeps its other values.
+    const beforeDates = { ...stored, weekStart: undefined, clock: undefined }
+    expect(
+      readAppearancePreferences({
+        getItem: (key: string) =>
+          key === APPEARANCE_STORAGE_KEY ? JSON.stringify(beforeDates) : null,
+      }).preferences
+    ).toEqual({ ...stored, weekStart: "sunday", clock: "24h" })
   })
 
   it("maps each language to its direction, fails safely for corrupt or unavailable storage and reports persistence failure without throwing", () => {

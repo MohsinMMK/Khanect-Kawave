@@ -12,7 +12,7 @@ import {
   type DraftSaveState,
   type DraftSaveStatus,
 } from "@/lib/draft-save"
-import { sessionRuntime } from "@/lib/session-runtime"
+import { sessionEpoch, sessionRuntime } from "@/lib/session-runtime"
 
 /** Coordinator status plus `incomplete` while the draft cannot be saved yet. */
 export type AutosaveStatus = DraftSaveStatus | "incomplete"
@@ -141,10 +141,10 @@ export function useAutosave<T>({
     session.getSnapshot,
     session.getSnapshot
   )
-  const { epoch } = useSyncExternalStore(
+  const epoch = useSyncExternalStore(
     sessionRuntime.subscribe,
-    sessionRuntime.getSnapshot,
-    sessionRuntime.getSnapshot
+    sessionEpoch,
+    sessionEpoch
   )
   const [mountEpoch] = useState(epoch)
   const retired = epoch !== mountEpoch

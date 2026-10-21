@@ -1,9 +1,5 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react"
-import {
-  Invoice01Icon,
-  Package01Icon,
-  SmartPhone01Icon,
-} from "@hugeicons/core-free-icons"
+import { Invoice01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -251,12 +247,8 @@ export function ConvertToInvoiceSheet({
               return (
                 <RecordFieldRow
                   key={line.id}
-                  icon={
-                    line.kind === "device" ? SmartPhone01Icon : Package01Icon
-                  }
                   label={line.item_name}
                   htmlFor={id}
-                  labelWidth="wide"
                   invalid={Boolean(error)}
                 >
                   <Input

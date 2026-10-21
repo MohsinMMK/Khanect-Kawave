@@ -15,11 +15,7 @@
   pointer-events: auto;
 }
 
-.mobile-section-dock[data-section="finance"] {
-  width: min(300px, calc(100vw - 24px));
-}
-
-.mobile-section-dock[data-section="inventory"][data-count="2"] {
+.mobile-section-dock[data-count="2"] {
   width: min(300px, calc(100vw - 24px));
 }
 
@@ -56,8 +52,8 @@
   text-align: center;
   text-decoration: none;
   transition:
-    background-color 160ms ease-out,
-    transform 160ms ease-out;
+    background-color var(--duration-quick) var(--ease-standard),
+    transform var(--duration-quick) var(--ease-standard);
 }
 
 .mobile-section-dock__tab svg {
@@ -75,6 +71,15 @@
 
 .mobile-section-dock__label-short {
   display: none;
+}
+
+/* Four tabs leave each about 80px: Purchase orders reads Orders. */
+.mobile-section-dock[data-count="4"] .mobile-section-dock__label-full {
+  display: none;
+}
+
+.mobile-section-dock[data-count="4"] .mobile-section-dock__label-short {
+  display: inline;
 }
 
 .mobile-section-dock__tab[data-active] {
@@ -102,7 +107,7 @@
   place-items: center;
   border-radius: 50%;
   color: var(--foreground);
-  transition: transform 160ms ease-out;
+  transition: transform var(--duration-quick) var(--ease-standard);
 }
 
 .mobile-section-dock__create svg {
@@ -159,10 +164,7 @@
     padding-bottom: calc(10rem + env(safe-area-inset-bottom));
   }
 
-  .mobile-dock-content:has(~ .mobile-section-dock[data-section="finance"]),
-  .mobile-dock-content:has(
-    ~ .mobile-section-dock[data-section="inventory"][data-count="2"]
-  ) {
+  .mobile-dock-content:has(~ .mobile-section-dock[data-count="2"]) {
     --mobile-task-action-width: 300px;
   }
 

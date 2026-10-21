@@ -24,6 +24,29 @@ describe("observed server session", () => {
     runtime.adopt({ ...user, capabilities: ["sales.write"] })
     expect(first.assertCurrent).toThrow(BusinessScopeChangedError)
   })
+  it("wakes subscribers only when the observed session changes", () => {
+    const runtime = new SessionRuntime()
+    let wakes = 0
+    runtime.subscribe(() => {
+      wakes += 1
+    })
+    runtime.adopt(user)
+    const snapshot = runtime.getSnapshot()
+    runtime.adopt({ ...user, capabilities: [...user.capabilities!] })
+    expect(wakes).toBe(1)
+    expect(runtime.getSnapshot()).toBe(snapshot)
+    runtime.adopt({
+      ...user,
+      current_business: { ...user.current_business!, display_name: "Renamed" },
+    })
+    expect(wakes).toBe(2)
+    expect(runtime.getSnapshot().epoch).toBe(snapshot.epoch)
+    runtime.adopt({ ...user, capabilities: ["sales.write"] })
+    expect(wakes).toBe(3)
+    expect(runtime.getSnapshot().epoch).toBe(snapshot.epoch + 1)
+    runtime.adopt({ ...user, capabilities: ["sales.write"] }, true)
+    expect(wakes).toBe(4)
+  })
   it("closes business access before checking another tab's session and rejects old responses even for the same business", () => {
     const runtime = new SessionRuntime()
     runtime.adopt(user)

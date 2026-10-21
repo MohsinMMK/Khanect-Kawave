@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 309.716,
+      "estimated_seconds": 313.716,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -114,6 +114,10 @@
         {
           "name": "live_tests_credentials::live::legacy_password_change_serializes_against_login",
           "estimated_seconds": 3.93
+        },
+        {
+          "name": "live_tests_credentials::live::legacy_password_change_race_has_one_winner",
+          "estimated_seconds": 4.0
         },
         {
           "name": "live_tests_credentials::live::switch_presenter_expiring_during_advisory_wait_mints_nothing",
@@ -323,7 +327,7 @@
     },
     {
       "index": 1,
-      "estimated_seconds": 309.665,
+      "estimated_seconds": 312.665,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -466,6 +470,10 @@
           "estimated_seconds": 2.382
         },
         {
+          "name": "live_tests_lifecycle::live::signed_in_owner_creates_another_shop_and_switches_to_it",
+          "estimated_seconds": 5.0
+        },
+        {
           "name": "live_tests_lots_expiry::attribution_retry_replays_without_doubling",
           "estimated_seconds": 2.94
         },
@@ -598,10 +606,6 @@
           "estimated_seconds": 5.0
         },
         {
-          "name": "live_tests_ledger_money::period_changes_are_audited_and_creation_cannot_overlap",
-          "estimated_seconds": 2.0
-        },
-        {
           "name": "live_tests_daily_money::money_postings_lock_the_period_before_till_and_card_clearing",
           "estimated_seconds": 3.6
         },
@@ -645,7 +649,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 309.467,
+      "estimated_seconds": 311.568,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -700,12 +704,12 @@
           "estimated_seconds": 3.222
         },
         {
-          "name": "live_tests_catalog_units::populated_migration_29_keeps_legacy_units_and_history_unchanged",
-          "estimated_seconds": 1.899
-        },
-        {
           "name": "live_tests_credentials::live::managed_login_me_and_legacy_compat",
           "estimated_seconds": 3.844
+        },
+        {
+          "name": "live_tests_credentials::live::two_factor_gates_managed_sign_in",
+          "estimated_seconds": 4.0
         },
         {
           "name": "live_tests_credentials::live::switch_after_explicit_revoke_mints_nothing",
@@ -979,7 +983,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 309.474,
+      "estimated_seconds": 313.373,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1250,6 +1254,10 @@
           "estimated_seconds": 3.0
         },
         {
+          "name": "live_tests_ledger_money::period_changes_are_audited_and_creation_cannot_overlap",
+          "estimated_seconds": 2.0
+        },
+        {
           "name": "domain::transaction_date::tests::foundation_concurrent_first_posts_serialize_before_economic_reads",
           "estimated_seconds": 2.612
         },
@@ -1296,6 +1304,10 @@
         {
           "name": "live_tests_catalog_units::category_and_unit_patches_need_catalog_write_over_http",
           "estimated_seconds": 8.0
+        },
+        {
+          "name": "live_tests_catalog_units::populated_migration_29_keeps_legacy_units_and_history_unchanged",
+          "estimated_seconds": 1.899
         }
       ]
     }

@@ -1,17 +1,12 @@
-import {
-  CancelCircleIcon,
-  CheckmarkCircle02Icon,
-} from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
-import { Link, useNavigate } from "@tanstack/react-router"
+import { useNavigate } from "@tanstack/react-router"
 import { useId, useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
 import { AccountPasswordInput } from "@/components/account-fields"
-import { FormSheet } from "@/components/form-sheet"
 import { ErrorAlert } from "@/components/query-state"
 import {
+  SettingsFieldPair,
   SettingsGroup,
   SettingsList,
   SettingsListItem,
@@ -29,27 +24,26 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import { SectionTitle } from "@/components/workspace-heading"
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { useT, type Translate } from "@/lib/i18n/i18n"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import {
-  PERMISSION_GROUP_LABELS,
-  PERMISSION_GROUPS,
-  PERMISSIONS,
-  can,
-} from "@/lib/permissions"
-import {
   DISPLAY_NAME_MAX_CHARS,
   displayNameProblem,
+  joinDisplayName,
+  splitDisplayName,
   fetchActiveAdminCount,
   fetchMyBusinesses,
   leaveCurrentShop,
@@ -61,15 +55,14 @@ import {
 } from "@/lib/profile-api"
 import type { AuthUser } from "@/lib/types"
 
-import { ProfileGoogleRow } from "./profile-google"
-import { ProfilePasswordDialog } from "./profile-password-dialog"
-import { ProfileSessions } from "./profile-sessions"
 import { SectionHeader } from "./settings-chrome"
 import { confirmsWithGoogle, stepUpFailure, stepUpProof } from "./step-up"
 import { GoogleStepUpNote } from "./google-step-up-note"
 import { useReportSettingsDirty } from "./settings-dirty"
 import { errorMessage } from "./settings-model"
-import { ROLE_LABELS, businessRoleToRole, personInitials } from "./team-access"
+import { ProfilePhotoRow } from "./profile-photo"
+import { ProfilePreferences } from "./profile-preferences"
+import { ROLE_LABELS, businessRoleToRole } from "./team-access"
 
 function nameProblemText(value: string, t: Translate): string | undefined {
   switch (displayNameProblem(value)) {
@@ -98,122 +91,69 @@ export function ProfileSection() {
     retry: false,
   })
   const nameDraft = useDisplayNameDraft(user)
-  const [permissionsOpen, setPermissionsOpen] = useState(false)
-  const [passwordOpen, setPasswordOpen] = useState(false)
   if (!user) return null
-  const googleOnly = confirmsWithGoogle(user)
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <SectionHeader
-        section="profile"
-        title={t("settings.section.profile")}
-        description={t("settings.profile.description")}
-      />
+      <SectionHeader section="profile" title={t("settings.section.profile")} />
 
-      <SettingsGroup title={t("settings.profile.you")}>
+      <SettingsGroup title={t("settings.profile.you")} hideTitle>
+        <ProfilePhotoRow
+          userId={user.id}
+          name={
+            (managed ? nameDraft.name : "") ||
+            user.identity?.email ||
+            user.username
+          }
+        />
         {managed ? (
-          <ProfileNameRow user={user} draft={nameDraft} />
+          <ProfileNameRows draft={nameDraft} />
         ) : (
           <SettingsRow
             label={t("settings.profile.username")}
-            description={t("settings.profile.usernameHelp")}
+            htmlFor="profile-username"
           >
-            <div className="flex min-w-0 items-center gap-3">
-              <Avatar>
-                <AvatarFallback>{personInitials(user.username)}</AvatarFallback>
-              </Avatar>
-              <span className="min-w-0 truncate text-sm" dir="auto">
-                {user.username}
-              </span>
-            </div>
+            {(control) => (
+              <Input {...control} readOnly dir="ltr" value={user.username} />
+            )}
           </SettingsRow>
         )}
         {managed && user.identity?.email ? (
           <SettingsRow
             label={t("settings.profile.email")}
-            description={t("settings.profile.emailHelp")}
+            htmlFor="profile-email"
           >
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="min-w-0 truncate text-sm" dir="ltr">
-                {user.identity.email}
-              </span>
-              <Badge
-                variant={user.identity.email_verified ? "secondary" : "outline"}
-              >
-                {user.identity.email_verified
-                  ? t("settings.profile.verified")
-                  : t("settings.profile.notVerified")}
-              </Badge>
-            </div>
+            {(control) => (
+              <InputGroup>
+                <InputGroupInput
+                  {...control}
+                  readOnly
+                  dir="ltr"
+                  value={user.identity?.email ?? ""}
+                />
+                <InputGroupAddon align="inline-end">
+                  <Badge
+                    variant={
+                      user.identity?.email_verified ? "secondary" : "outline"
+                    }
+                  >
+                    {user.identity?.email_verified
+                      ? t("settings.profile.verified")
+                      : t("settings.profile.notVerified")}
+                  </Badge>
+                </InputGroupAddon>
+              </InputGroup>
+            )}
           </SettingsRow>
         ) : null}
-        <SettingsRow
-          label={t("settings.profile.role")}
-          description={
-            managed
-              ? t("settings.profile.roleHelp", { shop: shopName })
-              : t("settings.profile.roleHelpLegacy")
-          }
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">{t(ROLE_LABELS[user.role])}</Badge>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setPermissionsOpen(true)}
-            >
-              {t("settings.profile.whatYouCanDo")}
-            </Button>
-          </div>
-        </SettingsRow>
       </SettingsGroup>
 
-      <SettingsGroup title={t("settings.profile.signIn")}>
-        <SettingsRow
-          label={t("settings.profile.password")}
-          note={
-            googleOnly
-              ? t("settings.profile.passwordNoneHelp")
-              : t("settings.profile.passwordHelp")
-          }
-        >
-          <div>
-            {googleOnly ? (
-              <Button variant="outline" render={<Link to="/create-password" />}>
-                {t("settings.profile.setPassword")}
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setPasswordOpen(true)}
-              >
-                {t("settings.profile.changePassword")}
-              </Button>
-            )}
-          </div>
-        </SettingsRow>
-        {managed ? <ProfileGoogleRow user={user} /> : null}
-      </SettingsGroup>
-
-      <ProfileSessions businesses={businesses.data?.businesses} />
+      <ProfilePreferences />
 
       {managed ? (
         <ProfileShops user={user} shopName={shopName} businesses={businesses} />
       ) : null}
 
-      <PermissionsSheet
-        open={permissionsOpen}
-        onOpenChange={setPermissionsOpen}
-        user={user}
-        shopName={managed ? shopName : null}
-      />
-      <ProfilePasswordDialog
-        open={passwordOpen}
-        onOpenChange={setPasswordOpen}
-      />
       {managed ? (
         <SettingsSaveBar
           count={nameDraft.dirty ? 1 : 0}
@@ -238,15 +178,16 @@ function useDisplayNameDraft(user: AuthUser | null) {
   const sessionName = user?.identity?.display_name ?? ""
   const [seenName, setSeenName] = useState(sessionName)
   const [baseline, setBaseline] = useState(sessionName)
-  const [name, setName] = useState(sessionName)
+  const [parts, setParts] = useState(() => splitDisplayName(sessionName))
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState<unknown>(null)
+  const name = joinDisplayName(parts.first, parts.last)
   // A newer session name (another tab, a refresh) replaces an untouched draft.
   if (sessionName !== seenName) {
     setSeenName(sessionName)
     if (name === baseline) {
       setBaseline(sessionName)
-      setName(sessionName)
+      setParts(splitDisplayName(sessionName))
     }
   }
   const dirty = name !== baseline
@@ -267,7 +208,7 @@ function useDisplayNameDraft(user: AuthUser | null) {
       // seenName stays on the session's name, so the old name still in the
       // session until the refresh below cannot replace the saved draft.
       setBaseline(canonical)
-      setName(canonical)
+      setParts(splitDisplayName(canonical))
       toast.success(t("settings.profile.nameSaved"))
       await auth.refreshSession().catch(() => null)
     } catch (error) {
@@ -279,12 +220,14 @@ function useDisplayNameDraft(user: AuthUser | null) {
 
   return {
     name,
-    change: (value: string) => {
-      setName(value)
+    first: parts.first,
+    last: parts.last,
+    change: (part: "first" | "last", value: string) => {
+      setParts((current) => ({ ...current, [part]: value }))
       setFailure(null)
     },
     discard: () => {
-      setName(baseline)
+      setParts(splitDisplayName(baseline))
       setFailure(null)
     },
     save,
@@ -301,149 +244,52 @@ function useDisplayNameDraft(user: AuthUser | null) {
 
 type DisplayNameDraft = ReturnType<typeof useDisplayNameDraft>
 
-function ProfileNameRow({
-  user,
-  draft,
-}: {
-  user: AuthUser
-  draft: DisplayNameDraft
-}) {
+/** First and last name side by side; saved together as one display name. */
+function ProfileNameRows({ draft }: { draft: DisplayNameDraft }) {
   const t = useT()
+  const fields = [
+    {
+      part: "first",
+      id: "profile-first-name",
+      label: t("settings.profile.firstName"),
+      autoComplete: "given-name",
+      error: draft.rowError,
+    },
+    {
+      part: "last",
+      id: "profile-last-name",
+      label: t("settings.profile.lastName"),
+      autoComplete: "family-name",
+      error: undefined,
+    },
+  ] as const
   return (
-    <SettingsRow
-      label={t("settings.profile.name")}
-      description={t("settings.profile.nameHelp")}
-      htmlFor="profile-name"
-      error={draft.rowError}
-    >
-      {(control) => (
-        <div className="flex min-w-0 items-center gap-3">
-          <Avatar>
-            <AvatarFallback>
-              {personInitials(
-                draft.name || user.identity?.email || user.username
-              )}
-            </AvatarFallback>
-          </Avatar>
-          <Input
-            {...control}
-            value={draft.name}
-            autoComplete="name"
-            disabled={draft.pending}
-            onChange={(event) => draft.change(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault()
-                void draft.save()
-              }
-            }}
-          />
-        </div>
-      )}
-    </SettingsRow>
-  )
-}
-
-/** Read-only list of what this person may do, from the session's effective set. */
-function PermissionsSheet({
-  open,
-  onOpenChange,
-  user,
-  shopName,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  user: AuthUser
-  shopName: string | null
-}) {
-  const t = useT()
-  const role = t(ROLE_LABELS[user.role])
-  const headingId = useId()
-  return (
-    <FormSheet
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t("settings.profile.whatYouCanDo")}
-      description={
-        shopName
-          ? t("settings.profile.permissions.description", {
-              role,
-              shop: shopName,
-            })
-          : t("settings.profile.permissions.descriptionLegacy", { role })
-      }
-      footer={
-        <Button type="button" onClick={() => onOpenChange(false)}>
-          {t("settings.profile.permissions.close")}
-        </Button>
-      }
-    >
-      <div className="flex flex-col gap-6">
-        <p className="text-sm text-muted-foreground">
-          {user.role === "owner"
-            ? t("settings.profile.permissions.owner")
-            : t("settings.profile.permissions.setByOwner")}
-        </p>
-        {PERMISSION_GROUPS.map((group) => {
-          const items = PERMISSIONS.filter(
-            (permission) => permission.group === group
-          )
-          const id = `${headingId}-${group}`
-          return (
-            <section key={group} aria-labelledby={id}>
-              <SectionTitle id={id} level={3} size="sm">
-                {t(PERMISSION_GROUP_LABELS[group])}
-              </SectionTitle>
-              <ul aria-labelledby={id} className="flex flex-col divide-y">
-                {items.map((permission) => {
-                  const allowed = can(user, permission.key)
-                  return (
-                    <li
-                      key={permission.key}
-                      data-permission={permission.key}
-                      data-allowed={allowed}
-                      className="flex items-start gap-3 py-3"
-                    >
-                      <HugeiconsIcon
-                        icon={
-                          allowed ? CheckmarkCircle02Icon : CancelCircleIcon
-                        }
-                        aria-hidden="true"
-                        className={
-                          allowed
-                            ? "mt-0.5 size-4 shrink-0 text-primary"
-                            : "mt-0.5 size-4 shrink-0 text-muted-foreground"
-                        }
-                      />
-                      <div className="flex min-w-0 flex-col gap-1">
-                        <p
-                          className={
-                            allowed
-                              ? "text-sm font-medium"
-                              : "text-sm font-medium text-muted-foreground"
-                          }
-                        >
-                          {t(permission.label)}
-                          <span className="sr-only">
-                            {" · "}
-                            {allowed
-                              ? t("settings.profile.permissions.allowed")
-                              : t("settings.profile.permissions.notAllowed")}
-                          </span>
-                        </p>
-                        <p className="text-sm text-muted-foreground">
-                          {t(permission.description)}
-                        </p>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          )
-        })}
-      </div>
-    </FormSheet>
+    <SettingsFieldPair>
+      {fields.map((field) => (
+        <SettingsRow
+          key={field.part}
+          label={field.label}
+          htmlFor={field.id}
+          error={field.error}
+        >
+          {(control) => (
+            <Input
+              {...control}
+              value={draft[field.part]}
+              autoComplete={field.autoComplete}
+              disabled={draft.pending}
+              onChange={(event) => draft.change(field.part, event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault()
+                  void draft.save()
+                }
+              }}
+            />
+          )}
+        </SettingsRow>
+      ))}
+    </SettingsFieldPair>
   )
 }
 
@@ -486,20 +332,17 @@ function ProfileShops({
   }
 
   return (
-    <SettingsGroup
-      title={t("settings.profile.shops")}
-      description={t("settings.profile.shopsHelp")}
-    >
+    <SettingsGroup title={t("settings.profile.shops")}>
       {businesses.isPending ? (
         <div
           role="status"
           aria-label={t("settings.profile.shopsLoading")}
-          className="flex flex-col gap-2 py-4"
+          className="flex flex-col gap-2"
         >
           <Skeleton className="h-5 w-1/2" />
         </div>
       ) : businesses.isError ? (
-        <div className="py-4">
+        <div>
           <ErrorAlert
             error={businesses.error}
             title={t("settings.profile.shopsUnavailable")}
@@ -509,10 +352,7 @@ function ProfileShops({
           />
         </div>
       ) : (
-        <SettingsList
-          aria-label={t("settings.profile.shops")}
-          className="border-y-0"
-        >
+        <SettingsList aria-label={t("settings.profile.shops")}>
           {businesses.data.businesses.map((business) => (
             <SettingsListItem
               key={business.business_id}
@@ -543,7 +383,7 @@ function ProfileShops({
         </SettingsList>
       )}
       {auth.switchError ? (
-        <div className="py-4">
+        <div>
           <ErrorAlert
             error={auth.switchError}
             title={t("settings.profile.switchFailed")}

@@ -1,16 +1,6 @@
 import { useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  BarCode01Icon,
-  Building03Icon,
-  Calendar03Icon,
-  Note01Icon,
-  PackageReceiveIcon,
-  SmartPhone01Icon,
-  Store01Icon,
-  Tag01Icon,
-  Task01Icon,
-} from "@hugeicons/core-free-icons"
+import { PackageReceiveIcon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
@@ -27,7 +17,7 @@ import {
 } from "@/components/record-profile"
 import { SettlementFields } from "@/components/settlement-fields"
 import { Button } from "@/components/ui/button"
-import { FieldDescription, FieldError } from "@/components/ui/field"
+import { FieldDescription, FieldError, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
@@ -398,22 +388,12 @@ export function PurchaseOrderReceiptSheet({
     >
       <RecordSections>
         <RecordFieldSection title="Receipt">
-          <RecordFieldRow
-            icon={Store01Icon}
-            label="Supplier"
-            htmlFor="receipt-supplier"
-            labelWidth="wide"
-          >
+          <RecordFieldRow label="Supplier" htmlFor="receipt-supplier">
             <output id="receipt-supplier" className="flex min-h-9 items-center">
               {order.supplier_name}
             </output>
           </RecordFieldRow>
-          <RecordFieldRow
-            icon={Task01Icon}
-            label="Order"
-            htmlFor="receipt-order"
-            labelWidth="wide"
-          >
+          <RecordFieldRow label="Order" htmlFor="receipt-order">
             <output id="receipt-order" className="flex min-h-9 items-center">
               {order.supplier_reference
                 ? `${order.order_number} · ${order.supplier_reference}`
@@ -444,12 +424,7 @@ export function PurchaseOrderReceiptSheet({
               error: problems.period,
             }}
           />
-          <RecordFieldRow
-            icon={Note01Icon}
-            label="Notes"
-            htmlFor="purchase-order-receipt-memo"
-            labelWidth="wide"
-          >
+          <RecordFieldRow label="Notes" htmlFor="purchase-order-receipt-memo">
             <Textarea
               id="purchase-order-receipt-memo"
               value={memo}
@@ -586,12 +561,10 @@ export function PurchaseOrderReceiptSheet({
                     {line.product_name} · {line.variant_name}
                   </p>
                   {line.tracking_mode !== "serialized" ? (
-                    <div>
+                    <FieldGroup layout="rows" className="min-w-0">
                       <RecordFieldRow
-                        icon={Tag01Icon}
                         label="Batch number"
                         htmlFor={`receipt-lot-${line.id}`}
-                        labelWidth="wide"
                       >
                         <Input
                           id={`receipt-lot-${line.id}`}
@@ -609,10 +582,8 @@ export function PurchaseOrderReceiptSheet({
                         </FieldDescription>
                       </RecordFieldRow>
                       <RecordFieldRow
-                        icon={Calendar03Icon}
                         label="Expiry"
                         htmlFor={`receipt-expiry-${line.id}`}
-                        labelWidth="wide"
                       >
                         <Input
                           id={`receipt-expiry-${line.id}`}
@@ -630,7 +601,7 @@ export function PurchaseOrderReceiptSheet({
                           Needed when the item tracks expiry.
                         </FieldDescription>
                       </RecordFieldRow>
-                    </div>
+                    </FieldGroup>
                   ) : (
                     activeDevices[line.id].map((device, index) => {
                       const kind = line.required_identifier_kind ?? "imei"
@@ -643,115 +614,112 @@ export function PurchaseOrderReceiptSheet({
                       const identifierErrorId = `receipt-identifier-error-${device.local_id}`
                       const scopeErrorId = `receipt-scope-error-${device.local_id}`
                       return (
-                        <div key={device.local_id} className="border-t pt-3">
-                          <RecordFieldRow
-                            icon={SmartPhone01Icon}
-                            label={`Unit ${index + 1} condition`}
-                            htmlFor={`receipt-condition-${device.local_id}`}
-                            labelWidth="wide"
-                          >
-                            <AppSelect
-                              id={`receipt-condition-${device.local_id}`}
-                              value={device.condition}
-                              onChange={(condition) =>
-                                updateDevice(line.id, device.local_id, {
-                                  condition:
-                                    condition as ReceiptDeviceDraft["condition"],
-                                })
-                              }
-                              placeholder="Select condition"
-                              options={[
-                                { value: "new", label: "New" },
-                                { value: "used", label: "Used" },
-                                {
-                                  value: "refurbished",
-                                  label: "Refurbished",
-                                },
-                              ]}
-                            />
-                          </RecordFieldRow>
-                          <RecordFieldRow
-                            icon={BarCode01Icon}
-                            label={kind === "serial" ? "Serial" : "IMEI"}
-                            htmlFor={`receipt-identifier-${device.local_id}`}
-                            labelWidth="wide"
-                            invalid={identifierMissing}
-                          >
-                            <DeviceIdentifierInput
-                              id={`receipt-identifier-${device.local_id}`}
-                              label={kind === "serial" ? "Serial" : "IMEI"}
-                              kind={kind === "serial" ? "serial" : "imei"}
-                              value={device.identifier}
-                              invalid={identifierMissing}
-                              describedBy={
-                                identifierMissing
-                                  ? identifierErrorId
-                                  : undefined
-                              }
-                              onChange={(identifier) =>
-                                updateDevice(line.id, device.local_id, {
-                                  identifier,
-                                })
-                              }
-                            />
-                            {identifierMissing ? (
-                              <FieldError id={identifierErrorId}>
-                                {kind === "serial"
-                                  ? "Enter the serial number."
-                                  : "Enter the IMEI."}
-                              </FieldError>
-                            ) : null}
-                          </RecordFieldRow>
-                          {kind === "imei" ? (
+                        <div
+                          key={device.local_id}
+                          className="min-w-0 border-t pt-3"
+                        >
+                          <FieldGroup layout="rows">
                             <RecordFieldRow
-                              icon={BarCode01Icon}
-                              label="IMEI 2"
-                              htmlFor={`receipt-imei2-${device.local_id}`}
-                              labelWidth="wide"
+                              label={`Unit ${index + 1} condition`}
+                              htmlFor={`receipt-condition-${device.local_id}`}
+                            >
+                              <AppSelect
+                                id={`receipt-condition-${device.local_id}`}
+                                value={device.condition}
+                                onChange={(condition) =>
+                                  updateDevice(line.id, device.local_id, {
+                                    condition:
+                                      condition as ReceiptDeviceDraft["condition"],
+                                  })
+                                }
+                                placeholder="Select condition"
+                                options={[
+                                  { value: "new", label: "New" },
+                                  { value: "used", label: "Used" },
+                                  {
+                                    value: "refurbished",
+                                    label: "Refurbished",
+                                  },
+                                ]}
+                              />
+                            </RecordFieldRow>
+                            <RecordFieldRow
+                              label={kind === "serial" ? "Serial" : "IMEI"}
+                              htmlFor={`receipt-identifier-${device.local_id}`}
+                              invalid={identifierMissing}
                             >
                               <DeviceIdentifierInput
-                                id={`receipt-imei2-${device.local_id}`}
-                                label="IMEI 2"
-                                kind="imei"
-                                value={device.second_imei}
-                                onChange={(second_imei) =>
+                                id={`receipt-identifier-${device.local_id}`}
+                                label={kind === "serial" ? "Serial" : "IMEI"}
+                                kind={kind === "serial" ? "serial" : "imei"}
+                                value={device.identifier}
+                                invalid={identifierMissing}
+                                describedBy={
+                                  identifierMissing
+                                    ? identifierErrorId
+                                    : undefined
+                                }
+                                onChange={(identifier) =>
                                   updateDevice(line.id, device.local_id, {
-                                    second_imei,
+                                    identifier,
                                   })
                                 }
                               />
-                              <FieldDescription>
-                                Optional second IMEI on the same device.
-                              </FieldDescription>
-                            </RecordFieldRow>
-                          ) : (
-                            <RecordFieldRow
-                              icon={Building03Icon}
-                              label="Manufacturer"
-                              htmlFor={`receipt-scope-${device.local_id}`}
-                              labelWidth="wide"
-                              invalid={scopeMissing}
-                            >
-                              <Input
-                                id={`receipt-scope-${device.local_id}`}
-                                value={device.manufacturer_scope}
-                                aria-invalid={scopeMissing}
-                                aria-describedby={
-                                  scopeMissing ? scopeErrorId : undefined
-                                }
-                                onChange={(event) =>
-                                  updateDevice(line.id, device.local_id, {
-                                    manufacturer_scope: event.target.value,
-                                  })
-                                }
-                              />
-                              {scopeMissing ? (
-                                <FieldError id={scopeErrorId}>
-                                  Enter the manufacturer.
+                              {identifierMissing ? (
+                                <FieldError id={identifierErrorId}>
+                                  {kind === "serial"
+                                    ? "Enter the serial number."
+                                    : "Enter the IMEI."}
                                 </FieldError>
                               ) : null}
                             </RecordFieldRow>
-                          )}
+                            {kind === "imei" ? (
+                              <RecordFieldRow
+                                label="IMEI 2"
+                                htmlFor={`receipt-imei2-${device.local_id}`}
+                              >
+                                <DeviceIdentifierInput
+                                  id={`receipt-imei2-${device.local_id}`}
+                                  label="IMEI 2"
+                                  kind="imei"
+                                  value={device.second_imei}
+                                  onChange={(second_imei) =>
+                                    updateDevice(line.id, device.local_id, {
+                                      second_imei,
+                                    })
+                                  }
+                                />
+                                <FieldDescription>
+                                  Optional second IMEI on the same device.
+                                </FieldDescription>
+                              </RecordFieldRow>
+                            ) : (
+                              <RecordFieldRow
+                                label="Manufacturer"
+                                htmlFor={`receipt-scope-${device.local_id}`}
+                                invalid={scopeMissing}
+                              >
+                                <Input
+                                  id={`receipt-scope-${device.local_id}`}
+                                  value={device.manufacturer_scope}
+                                  aria-invalid={scopeMissing}
+                                  aria-describedby={
+                                    scopeMissing ? scopeErrorId : undefined
+                                  }
+                                  onChange={(event) =>
+                                    updateDevice(line.id, device.local_id, {
+                                      manufacturer_scope: event.target.value,
+                                    })
+                                  }
+                                />
+                                {scopeMissing ? (
+                                  <FieldError id={scopeErrorId}>
+                                    Enter the manufacturer.
+                                  </FieldError>
+                                ) : null}
+                              </RecordFieldRow>
+                            )}
+                          </FieldGroup>
                         </div>
                       )
                     })

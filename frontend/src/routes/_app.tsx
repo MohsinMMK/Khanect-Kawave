@@ -11,13 +11,15 @@ import { STALE } from "@/lib/query-policy"
 export const Route = createFileRoute("/_app")({
   staleTime: STALE.session,
   pendingComponent: RoutePending,
-  beforeLoad: async ({ context }) => {
+  beforeLoad: async ({ context, preload }) => {
     const user = await (
       context.authQueryClient ?? context.queryClient
     ).fetchQuery({
       queryKey: keys.me,
       queryFn: readCurrentSession,
-      staleTime: 0,
+      // A hover preload may reuse a recent session read; the navigation that
+      // commits always reads the session again.
+      staleTime: preload ? STALE.route : 0,
     })
     if (!user) {
       throw redirect({ to: "/login" })

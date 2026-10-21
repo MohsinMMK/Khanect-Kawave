@@ -1,0 +1,506 @@
+import { useId, useState, type FormEvent } from "react"
+import { Copy01Icon, Download01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import QRCode from "react-qr-code"
+import { toast } from "sonner"
+
+import { ErrorAlert } from "@/components/query-state"
+import { SettingsGroup, SettingsRow } from "@/components/settings-rows"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
+import {
+  accountQueryKeys,
+  beginTwoFactorSetup,
+  disableTwoFactor,
+  enableTwoFactor,
+  fetchTwoFactorStatus,
+  regenerateRecoveryCodes,
+  TWO_FACTOR_CODE_MAX_CHARS,
+  type TwoFactorSetup,
+} from "@/lib/account-api"
+import { ApiRequestError } from "@/lib/http"
+import { useT, type Translate } from "@/lib/i18n/i18n"
+
+/** A wrong code reads the same in both languages; other errors keep theirs. */
+function codeProblem(error: unknown, t: Translate): string {
+  if (error instanceof ApiRequestError) {
+    if (error.code === "two_factor_invalid")
+      return t("settings.twoFactor.codeInvalid")
+    if (error.code === "two_factor_setup_missing")
+      return t("settings.twoFactor.setupMissing")
+    return error.message
+  }
+  return t("settings.twoFactor.failed")
+}
+
+type CodeDialog = "setup" | "disable" | "regenerate" | null
+
+/**
+ * Settings › Security › Two-factor sign-in. Turning the switch on opens
+ * setup (scan the QR code or type the key, confirm one code, keep the
+ * recovery codes); turning it off, and replacing recovery codes, each ask
+ * for a current code first. Signing in with Google does not ask for a code.
+ */
+export function ProfileTwoFactor() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const status = useQuery({
+    queryKey: accountQueryKeys.twoFactor(),
+    queryFn: ({ signal }) => fetchTwoFactorStatus(signal),
+    retry: false,
+  })
+  const [dialog, setDialog] = useState<CodeDialog>(null)
+  const enabled = status.data?.enabled ?? false
+
+  function refresh() {
+    return queryClient.invalidateQueries({
+      queryKey: accountQueryKeys.twoFactor(),
+    })
+  }
+
+  return (
+    <SettingsGroup
+      title={t("settings.twoFactor.title")}
+      description={t("settings.twoFactor.help")}
+    >
+      {status.isPending ? (
+        <Skeleton
+          className="h-10 w-full"
+          aria-label={t("settings.twoFactor.loading")}
+        />
+      ) : status.isError ? (
+        <ErrorAlert
+          title={t("settings.twoFactor.unavailable")}
+          error={status.error}
+          onRetry={() => void status.refetch()}
+          retryLabel={t("settings.profile.retry")}
+        />
+      ) : (
+        <>
+          <SettingsRow
+            inline
+            label={t("settings.twoFactor.switch")}
+            description={
+              enabled
+                ? t("settings.twoFactor.onHelp", {
+                    count: status.data.recovery_codes_left,
+                  })
+                : t("settings.twoFactor.offHelp")
+            }
+          >
+            {(control) => (
+              <Switch
+                {...control}
+                checked={enabled}
+                onCheckedChange={(next) =>
+                  setDialog(next ? "setup" : "disable")
+                }
+              />
+            )}
+          </SettingsRow>
+          {enabled ? (
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDialog("regenerate")}
+              >
+                {t("settings.twoFactor.newCodes")}
+              </Button>
+            </div>
+          ) : null}
+        </>
+      )}
+
+      <TwoFactorSetupDialog
+        open={dialog === "setup"}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDialog(null)
+            void refresh()
+          }
+        }}
+      />
+      <TwoFactorCodeDialog
+        mode={dialog === "regenerate" ? "regenerate" : "disable"}
+        open={dialog === "disable" || dialog === "regenerate"}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDialog(null)
+            void refresh()
+          }
+        }}
+      />
+    </SettingsGroup>
+  )
+}
+
+/** The six-digit (or recovery) code field shared by every step. */
+function CodeField({
+  id,
+  value,
+  onChange,
+  problem,
+  allowRecovery,
+  disabled,
+}: {
+  id: string
+  value: string
+  onChange: (value: string) => void
+  problem: string | null
+  allowRecovery: boolean
+  disabled: boolean
+}) {
+  const t = useT()
+  return (
+    <Field data-invalid={problem ? true : undefined}>
+      <FieldLabel htmlFor={id}>
+        {allowRecovery
+          ? t("settings.twoFactor.codeOrRecovery")
+          : t("settings.twoFactor.code")}
+      </FieldLabel>
+      <Input
+        id={id}
+        value={value}
+        dir="ltr"
+        autoComplete="one-time-code"
+        inputMode={allowRecovery ? "text" : "numeric"}
+        maxLength={TWO_FACTOR_CODE_MAX_CHARS}
+        placeholder="123456"
+        disabled={disabled}
+        autoFocus
+        aria-invalid={problem ? true : undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {problem ? <FieldError>{problem}</FieldError> : null}
+    </Field>
+  )
+}
+
+/** Recovery codes with Copy and Download, shown once after they are made. */
+function RecoveryCodeList({ codes }: { codes: readonly string[] }) {
+  const t = useT()
+  const text = codes.join("\n")
+  return (
+    <div className="flex flex-col gap-3">
+      <ul
+        aria-label={t("settings.twoFactor.recoveryCodes")}
+        className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-muted p-4 font-mono text-sm"
+        dir="ltr"
+      >
+        {codes.map((code) => (
+          <li key={code}>{code}</li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(text)
+              toast.success(t("settings.twoFactor.copied"))
+            } catch {
+              toast.error(t("settings.twoFactor.copyFailed"))
+            }
+          }}
+        >
+          <HugeiconsIcon icon={Copy01Icon} data-icon="inline-start" />
+          {t("settings.twoFactor.copy")}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            const url = URL.createObjectURL(
+              new Blob([`${text}\n`], { type: "text/plain" })
+            )
+            const link = document.createElement("a")
+            link.href = url
+            link.download = "khanect-recovery-codes.txt"
+            link.click()
+            URL.revokeObjectURL(url)
+          }}
+        >
+          <HugeiconsIcon icon={Download01Icon} data-icon="inline-start" />
+          {t("settings.twoFactor.download")}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function TwoFactorSetupDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        {/* Mounted only while open, so each opening starts a fresh setup. */}
+        {open ? <SetupSteps onDone={() => onOpenChange(false)} /> : null}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function SetupSteps({ onDone }: { onDone: () => void }) {
+  const t = useT()
+  const codeId = useId()
+  const setup = useQuery<TwoFactorSetup>({
+    // A new secret each opening; never cached or retried.
+    queryKey: ["two-factor-setup", codeId],
+    queryFn: () => beginTwoFactorSetup(),
+    retry: false,
+    gcTime: 0,
+    staleTime: Infinity,
+  })
+  const [code, setCode] = useState("")
+  const [problem, setProblem] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+  const [codes, setCodes] = useState<string[] | null>(null)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!code.trim()) {
+      setProblem(t("settings.twoFactor.codeRequired"))
+      return
+    }
+    setPending(true)
+    try {
+      const result = await enableTwoFactor(code)
+      setCodes(result.recovery_codes)
+      setProblem(null)
+      toast.success(t("settings.twoFactor.enabled"))
+    } catch (error) {
+      setProblem(codeProblem(error, t))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  if (codes) {
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>{t("settings.twoFactor.saveCodesTitle")}</DialogTitle>
+          <DialogDescription>
+            {t("settings.twoFactor.saveCodesHelp")}
+          </DialogDescription>
+        </DialogHeader>
+        <RecoveryCodeList codes={codes} />
+        <DialogFooter>
+          <Button type="button" onClick={onDone}>
+            {t("settings.twoFactor.done")}
+          </Button>
+        </DialogFooter>
+      </>
+    )
+  }
+
+  return (
+    <form className="contents" onSubmit={submit}>
+      <DialogHeader>
+        <DialogTitle>{t("settings.twoFactor.setupTitle")}</DialogTitle>
+        <DialogDescription>
+          {t("settings.twoFactor.setupHelp")}
+        </DialogDescription>
+      </DialogHeader>
+      {setup.isPending ? (
+        <div className="flex justify-center py-6">
+          <Spinner aria-label={t("settings.twoFactor.loading")} />
+        </div>
+      ) : setup.isError ? (
+        <ErrorAlert
+          title={t("settings.twoFactor.failed")}
+          error={setup.error}
+          onRetry={() => void setup.refetch()}
+          retryLabel={t("settings.profile.retry")}
+        />
+      ) : (
+        <div className="flex flex-col gap-4">
+          {/* QR codes stay black on white in every theme so phones read them. */}
+          <div className="mx-auto flex rounded-lg bg-white p-3">
+            <QRCode
+              value={setup.data.otpauth_uri}
+              size={160}
+              aria-label={t("settings.twoFactor.qrLabel")}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <p className="text-xs text-muted-foreground">
+              {t("settings.twoFactor.manualKey")}
+            </p>
+            <code
+              dir="ltr"
+              className="rounded-lg bg-muted px-3 py-2 font-mono text-sm break-all"
+            >
+              {setup.data.secret}
+            </code>
+          </div>
+          <CodeField
+            id={codeId}
+            value={code}
+            onChange={setCode}
+            problem={problem}
+            allowRecovery={false}
+            disabled={pending}
+          />
+        </div>
+      )}
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={pending}
+          onClick={onDone}
+        >
+          {t("settings.twoFactor.cancel")}
+        </Button>
+        <Button type="submit" disabled={pending || !setup.isSuccess}>
+          {pending ? <Spinner data-icon="inline-start" /> : null}
+          {t("settings.twoFactor.turnOn")}
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
+function TwoFactorCodeDialog({
+  mode,
+  open,
+  onOpenChange,
+}: {
+  mode: "disable" | "regenerate"
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        {open ? (
+          <CodeSteps mode={mode} onDone={() => onOpenChange(false)} />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function CodeSteps({
+  mode,
+  onDone,
+}: {
+  mode: "disable" | "regenerate"
+  onDone: () => void
+}) {
+  const t = useT()
+  const codeId = useId()
+  const [code, setCode] = useState("")
+  const [problem, setProblem] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+  const [codes, setCodes] = useState<string[] | null>(null)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!code.trim()) {
+      setProblem(t("settings.twoFactor.codeRequired"))
+      return
+    }
+    setPending(true)
+    try {
+      if (mode === "disable") {
+        await disableTwoFactor(code)
+        toast.success(t("settings.twoFactor.disabled"))
+        onDone()
+      } else {
+        const result = await regenerateRecoveryCodes(code)
+        setCodes(result.recovery_codes)
+        setProblem(null)
+      }
+    } catch (error) {
+      setProblem(codeProblem(error, t))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  if (codes) {
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>{t("settings.twoFactor.saveCodesTitle")}</DialogTitle>
+          <DialogDescription>
+            {t("settings.twoFactor.newCodesSaved")}
+          </DialogDescription>
+        </DialogHeader>
+        <RecoveryCodeList codes={codes} />
+        <DialogFooter>
+          <Button type="button" onClick={onDone}>
+            {t("settings.twoFactor.done")}
+          </Button>
+        </DialogFooter>
+      </>
+    )
+  }
+
+  return (
+    <form className="contents" onSubmit={submit}>
+      <DialogHeader>
+        <DialogTitle>
+          {mode === "disable"
+            ? t("settings.twoFactor.disableTitle")
+            : t("settings.twoFactor.newCodesTitle")}
+        </DialogTitle>
+        <DialogDescription>
+          {mode === "disable"
+            ? t("settings.twoFactor.disableHelp")
+            : t("settings.twoFactor.newCodesHelp")}
+        </DialogDescription>
+      </DialogHeader>
+      <CodeField
+        id={codeId}
+        value={code}
+        onChange={setCode}
+        problem={problem}
+        allowRecovery
+        disabled={pending}
+      />
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={pending}
+          onClick={onDone}
+        >
+          {t("settings.twoFactor.cancel")}
+        </Button>
+        <Button
+          type="submit"
+          variant={mode === "disable" ? "destructive" : "default"}
+          disabled={pending}
+        >
+          {pending ? <Spinner data-icon="inline-start" /> : null}
+          {mode === "disable"
+            ? t("settings.twoFactor.turnOff")
+            : t("settings.twoFactor.makeCodes")}
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}

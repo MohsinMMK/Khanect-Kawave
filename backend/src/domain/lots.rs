@@ -439,7 +439,6 @@ async fn identified_lots(
 /// unattributed residual (on-hand plus the already-posted shortage, less
 /// identified, less explicit quarantine) and records a legacy-issue
 /// allocation row so return inference stays exact.
-#[allow(clippy::too_many_arguments)]
 pub async fn consume_shortage_lots(
     tx: &mut Transaction<'_, Postgres>,
     variant_id: &str,
@@ -585,7 +584,6 @@ pub async fn consume_shortage_lots(
 /// supplier returns). Sale/dispatch paths must use sellable-only consume_fefo.
 /// Stocktake and standalone-adjustment shortages must use
 /// `consume_shortage_lots` with explicit allocations instead.
-#[allow(clippy::too_many_arguments)]
 pub async fn consume_identified(
     tx: &mut Transaction<'_, Postgres>,
     variant_id: &str,
@@ -736,7 +734,6 @@ pub async fn sellable_quantity(
 
 /// Consume quantity FEFO, writing negative lot events. Returns
 /// (lot_id, quantity) allocations for return identity inheritance.
-#[allow(clippy::too_many_arguments)]
 pub async fn consume_fefo(
     tx: &mut Transaction<'_, Postgres>,
     variant_id: &str,
@@ -823,7 +820,6 @@ pub async fn consume_fefo(
 
 /// Move lots identity-preserving from one location pool to another
 /// (transfer legs, same lot ids, FEFO order, never merged).
-#[allow(clippy::too_many_arguments)]
 pub async fn move_lots_fefo(
     tx: &mut Transaction<'_, Postgres>,
     variant_id: &str,
@@ -961,7 +957,6 @@ pub async fn lot_balance_at(
 /// `include_expired = true` and stay quarantined by expiry at destination.
 /// A zero scoped balance means legacy (pre-tracking) transit stock: nothing
 /// identified to move, so this is a no-op.
-#[allow(clippy::too_many_arguments)]
 pub async fn move_transfer_lots(
     tx: &mut Transaction<'_, Postgres>,
     variant_id: &str,
@@ -1156,7 +1151,6 @@ pub async fn original_remaining_lots(
 /// legacy entitlement; writing only the allocation row (never a NULL lot
 /// event) keeps quarantine balances exact — no negative quarantine stock.
 /// Callers pass the positive remainder; it is stored as a negative issue.
-#[allow(clippy::too_many_arguments)]
 pub async fn record_legacy_issue(
     tx: &mut Transaction<'_, Postgres>,
     document_id: &str,
@@ -1217,7 +1211,6 @@ pub async fn receive_to_lot(
 /// NOT decrement it, preserving uncertainty until audited identification.
 /// Proven-legacy quarantine (no identified lots outstanding, or a full
 /// return) records normally.
-#[allow(clippy::too_many_arguments)]
 pub async fn receive_quarantine(
     tx: &mut Transaction<'_, Postgres>,
     variant_id: &str,
@@ -1303,7 +1296,6 @@ pub async fn find_attribution_replay(
 /// value are unchanged: this only reclassifies physical identity.
 /// `idempotency` carries the caller-verified (key, payload hash) pair, which
 /// is stored on the attribution row so retries replay instead of doubling.
-#[allow(clippy::too_many_arguments)]
 pub async fn attribute_legacy(
     tx: &mut Transaction<'_, Postgres>,
     actor_id: &str,

@@ -15,8 +15,12 @@
 //!   explicitly incomplete (lane D owns it).
 //! * `GET /api/auth/sessions` + `DELETE /api/auth/sessions/{id}` —
 //!   sanitized own-session listing/revocation (no hashes, tokens, CSRF).
+//!   `POST /api/auth/sessions/sign-out-others` ends every other sign-in.
 //! * `GET /api/auth/businesses` + `POST /api/auth/switch` — authorized
 //!   business list and rotation to a tenant-bound session + CSRF.
+//!   `POST /api/auth/businesses` starts another shop owned by the caller.
+//! * `GET /api/auth/businesses/{id}/logo` — the logo of one of those shops,
+//!   so the shop menu shows each shop as itself.
 //! * `POST /api/auth/password-change` — `{current_password,new_password}`,
 //!   Origin + CSRF enforced, revokes every own session and clears cookies
 //!   so the caller signs in again.
@@ -34,8 +38,8 @@ use crate::auth::credentials::{
 };
 use crate::auth::extract::{AllowAccessPending, AllowPasswordPending, AuthUser, ClientIp, Role};
 use crate::auth::managed::{
-    list_authorized_businesses, list_own_sessions, managed_login, managed_session_cookies,
-    managed_throttle_key, revoke_own_session,
+    is_authorized_business, list_authorized_businesses, list_own_sessions, managed_login,
+    managed_session_cookies, managed_throttle_key, revoke_other_own_sessions, revoke_own_session,
 };
 use crate::auth::rate_limit::{clear_login_failures, reserve_login_attempt, throttle_key};
 use crate::auth::session::{
@@ -51,6 +55,10 @@ pub struct LoginRequest {
     pub password: String,
     #[serde(default)]
     pub business_id: Option<String>,
+    /// Authenticator or recovery code, sent again with the password once
+    /// the first attempt answered `two_factor_required`.
+    #[serde(default)]
+    pub code: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -162,6 +170,12 @@ async fn legacy_login_response(
     }
     let user = user.ok_or_else(AppError::unauthenticated)?;
     let stored_hash = hash.ok_or_else(AppError::unauthenticated)?;
+    crate::auth::two_factor::check_sign_in(
+        pool,
+        crate::auth::two_factor::FactorOwner::Legacy(&user.id),
+        body.code.as_deref(),
+    )
+    .await?;
     clear_login_failures(pool, &key).await?;
     let session = create_session(pool, &user.id, state.session_ttl, stored_hash).await?;
     let max_age = state.session_ttl.as_secs() as i64;
@@ -220,10 +234,9 @@ async fn managed_login_response(
     body: LoginRequest,
 ) -> Result<Response, AppError> {
     let control = require_pool(&state.control)?.clone();
-    let base: sqlx::postgres::PgConnectOptions = state
-        .database_url
-        .as_deref()
-        .and_then(|url| url.parse().ok())
+    let base = state
+        .connect_options
+        .clone()
         .ok_or_else(AppError::unauthenticated)?;
     let email = normalize_email(body.username.trim());
     let key = managed_throttle_key(ip, &email);
@@ -235,6 +248,7 @@ async fn managed_login_response(
         &key,
         body.username.trim(),
         &body.password,
+        body.code.as_deref(),
         business_id,
         state.session_ttl,
     )
@@ -502,12 +516,13 @@ pub struct SessionListResponse {
     pub sessions: Vec<crate::auth::managed::OwnSessionView>,
 }
 
-/// Legacy own-session row: (session, created, expires, seen).
+/// Legacy own-session row: (session, created, expires, seen, browser).
 type LegacySessionRow = (
     String,
     chrono::DateTime<chrono::Utc>,
     chrono::DateTime<chrono::Utc>,
     chrono::DateTime<chrono::Utc>,
+    Option<String>,
 );
 
 /// Sanitized own-session listing. Legacy sessions carry
@@ -520,7 +535,7 @@ pub async fn list_sessions(
         crate::tenancy::TenantSelection::Legacy => {
             let pool = require_pool(&state.database)?;
             let rows: Vec<LegacySessionRow> = sqlx::query_as(
-                "SELECT id, created_at, expires_at, last_seen_at FROM sessions
+                "SELECT id, created_at, expires_at, last_seen_at, user_agent FROM sessions
                  WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
                  ORDER BY created_at DESC",
             )
@@ -530,17 +545,20 @@ pub async fn list_sessions(
             Ok(Json(SessionListResponse {
                 sessions: rows
                     .into_iter()
-                    .map(|(session_id, created_at, expires_at, last_seen_at)| {
-                        let current = session_id == user.session_id;
-                        crate::auth::managed::OwnSessionView {
-                            session_id,
-                            business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
-                            created_at,
-                            expires_at,
-                            last_seen_at,
-                            current,
-                        }
-                    })
+                    .map(
+                        |(session_id, created_at, expires_at, last_seen_at, user_agent)| {
+                            let current = session_id == user.session_id;
+                            crate::auth::managed::OwnSessionView {
+                                session_id,
+                                business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
+                                created_at,
+                                expires_at,
+                                last_seen_at,
+                                user_agent,
+                                current,
+                            }
+                        },
+                    )
                     .collect(),
             }))
         }
@@ -610,6 +628,43 @@ pub async fn revoke_session_route(
 }
 
 #[derive(Debug, Serialize)]
+pub struct SignOutOthersResponse {
+    /// How many other sign-ins were ended.
+    pub signed_out: u64,
+}
+
+/// Revoke every own session except the caller's. The current sign-in and
+/// its cookies stay; repeating the call is harmless and returns 0.
+pub async fn sign_out_other_sessions(
+    State(state): State<AppState>,
+    AllowAccessPending(user): AllowAccessPending,
+) -> Result<Json<SignOutOthersResponse>, AppError> {
+    let signed_out = match &user.tenant {
+        crate::tenancy::TenantSelection::Legacy => {
+            let pool = require_pool(&state.database)?;
+            sqlx::query(
+                "UPDATE sessions SET revoked_at = now()
+                 WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL",
+            )
+            .bind(&user.id)
+            .bind(&user.session_id)
+            .execute(pool)
+            .await?
+            .rows_affected()
+        }
+        crate::tenancy::TenantSelection::Managed(_) => {
+            let control = require_pool(&state.control)?;
+            let identity_id = user
+                .identity_id
+                .clone()
+                .ok_or_else(AppError::unauthenticated)?;
+            revoke_other_own_sessions(control, &identity_id, &user.session_id).await?
+        }
+    };
+    Ok(Json(SignOutOthersResponse { signed_out }))
+}
+
+#[derive(Debug, Serialize)]
 pub struct BusinessListResponse {
     pub businesses: Vec<BusinessView>,
 }
@@ -659,6 +714,83 @@ pub async fn list_businesses(
     }
 }
 
+/// One of the caller's shops' current logo, so the shop menu shows each
+/// shop by its own mark. Only shops the caller may open; 204 when the shop
+/// has no logo, so the menu shows its initial without a failed request.
+pub async fn business_logo(
+    State(state): State<AppState>,
+    AllowAccessPending(user): AllowAccessPending,
+    Path(business_id): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> Result<Response, AppError> {
+    if matches!(&user.tenant, crate::tenancy::TenantSelection::Legacy) {
+        return Err(AppError::not_found("Not found."));
+    }
+    let control = require_pool(&state.control)?;
+    let identity_id = user
+        .identity_id
+        .clone()
+        .ok_or_else(AppError::unauthenticated)?;
+    if !is_authorized_business(control, &identity_id, &business_id).await? {
+        return Err(AppError::not_found("Not found."));
+    }
+    let lease = crate::tenancy::resolve_registered_business(&state, &business_id).await?;
+    match crate::domain::document_settings::find_current_logo(lease.pool()).await? {
+        // A changed logo in another shop shows within five minutes.
+        Some(logo) => crate::http::settings::logo_response(logo, &headers, "private, max-age=300"),
+        None => Ok((
+            StatusCode::NO_CONTENT,
+            [(
+                axum::http::header::CACHE_CONTROL,
+                axum::http::HeaderValue::from_static("private, max-age=300"),
+            )],
+        )
+            .into_response()),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateBusinessRequest {
+    pub business_name: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CreateBusinessResponse {
+    pub business_id: String,
+}
+
+/// A signed-in person starts another shop as its owner (owner decision,
+/// 21 Oct 2026). The session stays on the current shop; the caller then
+/// switches to the new one, sets it up and waits for approval there.
+pub async fn create_business_route(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<CreateBusinessRequest>,
+) -> Result<(StatusCode, Json<CreateBusinessResponse>), AppError> {
+    let identity_id = user.identity_id.clone().ok_or_else(AppError::forbidden)?;
+    // Legacy sessions have no account to own a second shop.
+    if matches!(&user.tenant, crate::tenancy::TenantSelection::Legacy) {
+        return Err(AppError::forbidden());
+    }
+    let control = require_pool(&state.control)?.clone();
+    let base = state
+        .connect_options
+        .clone()
+        .ok_or_else(AppError::forbidden)?;
+    let business_id = crate::auth::lifecycle::create_shop_for_identity(
+        &control,
+        &state.tenants,
+        &base,
+        &identity_id,
+        &body.business_name,
+    )
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(CreateBusinessResponse { business_id }),
+    ))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct SwitchRequest {
     pub business_id: String,
@@ -683,10 +815,9 @@ pub async fn switch_business_route(
         return Err(AppError::forbidden());
     }
     let control = require_pool(&state.control)?.clone();
-    let base: sqlx::postgres::PgConnectOptions = state
-        .database_url
-        .as_deref()
-        .and_then(|url| url.parse().ok())
+    let base = state
+        .connect_options
+        .clone()
         .ok_or_else(AppError::forbidden)?;
     let switched = crate::auth::managed::switch_business(
         &control,
@@ -914,10 +1045,9 @@ pub async fn setup_approve(
 ) -> Result<Response, AppError> {
     crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
     let control = require_pool(&state.control)?.clone();
-    let base: sqlx::postgres::PgConnectOptions = state
-        .database_url
-        .as_deref()
-        .and_then(|url| url.parse().ok())
+    let base = state
+        .connect_options
+        .clone()
         .ok_or_else(AppError::unavailable)?;
     let out = crate::auth::lifecycle::approve_setup(
         &control,
@@ -1049,25 +1179,39 @@ async fn change_legacy_password(
     current_password: &str,
     new_password: &str,
 ) -> Result<(), AppError> {
-    use crate::auth::password::{hash_password, verify_password};
+    use crate::auth::credentials::{hash_managed_password_async, verify_managed_bounded};
     let pool = require_pool(&state.database)?;
+    // Both Argon2id runs happen on the bounded blocking pool before any lock
+    // is taken, so waiting for a KDF slot never holds the user row.
+    let row: Option<(String, bool)> =
+        sqlx::query_as("SELECT password_hash, is_active FROM users WHERE id = $1")
+            .bind(&user.id)
+            .fetch_optional(pool)
+            .await?;
+    let Some((verified_hash, true)) = row else {
+        return Err(AppError::unauthenticated());
+    };
+    if !verify_managed_bounded(current_password.to_owned(), Some(verified_hash.clone())).await? {
+        return Err(AppError::unauthenticated());
+    }
+    let new_hash = hash_managed_password_async(new_password.to_owned()).await?;
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
         .bind(format!("user-auth:{}", user.id))
         .execute(&mut *tx)
         .await?;
-    let row: Option<(String, bool)> =
-        sqlx::query_as("SELECT password_hash, is_active FROM users WHERE id = $1 FOR UPDATE")
-            .bind(&user.id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let Some((stored_hash, active)) = row else {
-        return Err(AppError::unauthenticated());
-    };
-    if !active || !verify_password(current_password, &stored_hash) {
+    // The checked password must still be the stored one: a change that won
+    // the lock first makes this one fail as a wrong current password.
+    let unchanged: Option<bool> = sqlx::query_scalar(
+        "SELECT is_active AND password_hash = $2 FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(&user.id)
+    .bind(&verified_hash)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if unchanged != Some(true) {
         return Err(AppError::unauthenticated());
     }
-    let new_hash = hash_password(new_password)?;
     sqlx::query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1")
         .bind(&user.id)
         .bind(&new_hash)

@@ -3,15 +3,8 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  BookOpen01Icon,
-  Calendar03Icon,
-  CheckmarkCircle02Icon,
   File01Icon,
-  Money03Icon,
-  Note01Icon,
   ReceiptDollarIcon,
-  Tag01Icon,
-  UserCircleIcon,
   Wallet01Icon,
 } from "@hugeicons/core-free-icons"
 
@@ -21,6 +14,7 @@ import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import {
   NotAdded,
+  RECORD_ROWS,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -245,24 +239,24 @@ export function ExpenseSheet({
 function ExpenseSummary({ row }: { row: ExpenseRegisterRow }) {
   return (
     <RecordSection title="Details">
-      <RecordRow icon={Calendar03Icon} label="Date">
+      <RecordRow label="Date">
         {formatBusinessDate(row.transaction_date)}
       </RecordRow>
-      <RecordRow icon={Tag01Icon} label="Category">
+      <RecordRow label="Category">
         {row.category_name ? <bdi>{row.category_name}</bdi> : <NotAdded />}
       </RecordRow>
-      <RecordRow icon={Money03Icon} label="Amount">
+      <RecordRow label="Amount">
         <MoneyText value={row.amount} />
       </RecordRow>
-      <RecordRow icon={Note01Icon} label="Note">
+      <RecordRow label="Note">
         {row.memo.trim() ? row.memo : <NotAdded />}
       </RecordRow>
-      <RecordRow icon={UserCircleIcon} label="Saved by">
+      <RecordRow label="Saved by">
         {[row.staff_name, formatPostedOn(row.posted_at)]
           .filter((part) => part && part !== "—")
           .join(" · ") || <NotAdded>Unavailable</NotAdded>}
       </RecordRow>
-      <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+      <RecordRow label="Status">
         <RecordStatusDot status={row.status} />
       </RecordRow>
     </RecordSection>
@@ -283,10 +277,10 @@ function ExpensePayment({
 }) {
   const rows = (
     <>
-      <RecordRow icon={BookOpen01Icon} label="Account">
+      <RecordRow label="Account">
         {accountText(row) || <NotAdded>Unavailable</NotAdded>}
       </RecordRow>
-      <RecordRow icon={Wallet01Icon} label="Paid by">
+      <RecordRow label="Paid by">
         {row.settlements.length ? (
           row.settlements.map(settlementText).join("\n")
         ) : (
@@ -298,6 +292,6 @@ function ExpensePayment({
   return headed ? (
     <RecordSection title="Payment">{rows}</RecordSection>
   ) : (
-    <dl className="@container text-sm">{rows}</dl>
+    <dl className={RECORD_ROWS}>{rows}</dl>
   )
 }

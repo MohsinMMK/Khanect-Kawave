@@ -5,4 +5,6 @@ import { loadMessages } from "./i18n"
 await Promise.all([
   loadMessages("settings", "en"),
   loadMessages("settings", "ar"),
+  loadMessages("console", "en"),
+  loadMessages("console", "ar"),
 ])

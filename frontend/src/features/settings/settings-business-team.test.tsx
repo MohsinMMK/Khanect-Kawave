@@ -96,6 +96,37 @@ describe("managed business team", () => {
     ).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
+  it("opens the reviewed role change with the role picked from the row's role menu", async () => {
+    const writes: Record<string, unknown>[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, options: RequestInit) => {
+        if (url.includes("/api/staff/avatars"))
+          return Promise.resolve(json({ avatars: [] }))
+        if (options.method === "GET") return Promise.resolve(json(team))
+        writes.push(JSON.parse(options.body as string))
+        return Promise.resolve(json(team.members[0]))
+      })
+    )
+    const user = userEvent.setup()
+    setup()
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Change the role of Member (Cashier)",
+      })
+    )
+    expect(
+      await screen.findByRole("menuitemradio", { name: "Cashier" })
+    ).toHaveAttribute("aria-checked", "true")
+    await user.click(screen.getByRole("menuitemradio", { name: "Accountant" }))
+    const form = await screen.findByRole("form", {
+      name: "Change role for member@example.test",
+    })
+    expect(
+      within(form).getByRole("radio", { name: "Accountant" })
+    ).toBeChecked()
+    expect(writes).toHaveLength(0)
+  })
   it("pins business requests and retains proposed fields on a version conflict", async () => {
     const bodies: Record<string, unknown>[] = []
     vi.stubGlobal(
@@ -144,7 +175,7 @@ describe("managed business team", () => {
       screen.getByRole("button", { name: "Review required" })
     ).toBeDisabled()
     expect(screen.getByLabelText("Your current password")).toHaveValue("")
-    await user.click(screen.getByRole("button", { name: "Close review" }))
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
     const discard = await screen.findByRole("alertdialog", {
       name: "Discard team changes?",
     })
@@ -154,7 +185,7 @@ describe("managed business team", () => {
     expect(
       screen.getByRole("form", { name: "Suspend member@example.test" })
     ).toBeVisible()
-    await user.click(screen.getByRole("button", { name: "Close review" }))
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
     await user.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
         name: "Discard changes",
@@ -297,7 +328,7 @@ describe("managed team command recovery", () => {
     expect(screen.getByRole("radio", { name: "Accountant" })).toBeChecked()
     expect(screen.getByLabelText("Your current password")).toHaveValue("")
     expect(screen.getByLabelText("Your current password")).toBeEnabled()
-    expect(screen.getByRole("button", { name: "Close review" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled()
     // Reload team sits in the header's More menu, under the sheet.
     fireEvent.click(screen.getByRole("button", { name: "More", hidden: true }))
     expect(
@@ -345,9 +376,7 @@ describe("managed team command recovery", () => {
     const expires = formatQatar(invitation.expires_at)
     expect(expires).toContain("31 Dec 2026")
     expect(expires).toContain("13:00")
-    expect(
-      within(invitations).getByText(`Invited · expires ${expires}`)
-    ).toBeVisible()
+    expect(within(invitations).getByText(`Expires ${expires}`)).toBeVisible()
     await editMember(user)
     const form = screen.getByRole("form", {
       name: "Change role for member@example.test",
@@ -363,7 +392,7 @@ describe("managed team command recovery", () => {
     expect(
       screen.getByRole("radio", { name: "Accountant" })
     ).not.toHaveAttribute("aria-disabled")
-    expect(screen.getByRole("button", { name: "Close review" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled()
     expect(
       screen.queryByText(/Trying again sends the same change once/)
     ).not.toBeInTheDocument()
@@ -542,7 +571,7 @@ describe("managed team command recovery", () => {
       expect(
         screen.queryByRole("button", { name: "Review required" })
       ).not.toBeInTheDocument()
-      await user.click(screen.getByRole("button", { name: "Close review" }))
+      await user.click(screen.getByRole("button", { name: "Cancel" }))
       expect(
         screen.getByRole("form", {
           name: "Change role for member@example.test",
@@ -582,7 +611,7 @@ describe("managed team command recovery", () => {
     setup()
     await editMember(user)
     const confirmButton = screen.getByRole("button", { name: "Change role" })
-    const close = screen.getByRole("button", { name: "Close review" })
+    const close = screen.getByRole("button", { name: "Cancel" })
     act(() => {
       fireEvent.click(confirmButton)
       fireEvent.click(confirmButton)
@@ -633,7 +662,7 @@ describe("managed team command recovery", () => {
     ).toBeVisible()
     expect(screen.getByLabelText("Email address")).toBeDisabled()
     expect(screen.getByLabelText("Your current password")).toHaveValue("")
-    expect(screen.getByRole("button", { name: "Close review" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled()
     await user.type(
       screen.getByLabelText("Your current password"),
       "new-step-up"
@@ -722,6 +751,33 @@ describe("managed team menus, roles and permissions", () => {
       permissions_version: version,
     }
   }
+
+  it("puts Invite teammate in the header and the role comparison under More", async () => {
+    server(() => json({}))
+    const user = userEvent.setup()
+    setup()
+    await screen.findByRole("button", {
+      name: "Actions for member@example.test",
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Invite teammate" })
+      ).toBeEnabled()
+    )
+    expect(screen.queryByRole("table")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("list", { name: "Waiting to join" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "More" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Compare roles" })
+    )
+    const sheet = await screen.findByRole("dialog", {
+      name: "What each role can do",
+    })
+    expect(within(sheet).getByRole("list", { name: "Roles" })).toBeVisible()
+    expect(within(sheet).getByRole("table")).toBeInTheDocument()
+  })
 
   it("lists the actions each row allows and refuses an unchanged role", async () => {
     const state = server(() => json({}))

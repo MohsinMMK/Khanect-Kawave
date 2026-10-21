@@ -1,15 +1,6 @@
 import { useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  BarCode01Icon,
-  Calendar03Icon,
-  CheckmarkCircle02Icon,
-  Clock01Icon,
-  Location01Icon,
-  Package01Icon,
-  Tag01Icon,
-  UserIcon,
-} from "@hugeicons/core-free-icons"
+import { Location01Icon, Tag01Icon } from "@hugeicons/core-free-icons"
 
 import { FormSheet } from "@/components/form-sheet"
 import { QueryGate } from "@/components/query-state"
@@ -92,50 +83,42 @@ export function LotSheet({
   const details =
     view && status ? (
       <RecordSection title="Details">
-        <RecordRow icon={Tag01Icon} label="Batch number">
+        <RecordRow label="Batch number">
           <bdi>{view.supplier_lot_code}</bdi>
         </RecordRow>
-        <RecordRow icon={Package01Icon} label="Item">
-          {lotItemName(view)}
-        </RecordRow>
-        <RecordRow icon={BarCode01Icon} label="Item code">
+        <RecordRow label="Item">{lotItemName(view)}</RecordRow>
+        <RecordRow label="Item code">
           {view.sku ? <bdi dir="ltr">{view.sku}</bdi> : <NotAdded />}
         </RecordRow>
-        <RecordRow icon={Calendar03Icon} label="Expiry">
+        <RecordRow label="Expiry">
           {view.expiry_date ? (
             formatBusinessDate(view.expiry_date)
           ) : (
             <NotAdded>No expiry date</NotAdded>
           )}
         </RecordRow>
-        <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+        <RecordRow label="Status">
           <StatusDot tone={status.tone}>{status.label}</StatusDot>
         </RecordRow>
-        <RecordRow icon={UserIcon} label="Supplier">
+        <RecordRow label="Supplier">
           {view.supplier_name || <NotAdded />}
         </RecordRow>
-        <RecordRow icon={Package01Icon} label="Quantity">
+        <RecordRow label="Quantity">
           <bdi dir="ltr">{displayQuantity(total)}</bdi>
         </RecordRow>
-        <RecordRow icon={Clock01Icon} label="Received">
-          {formatQatar(view.created_at)}
-        </RecordRow>
+        <RecordRow label="Received">{formatQatar(view.created_at)}</RecordRow>
       </RecordSection>
     ) : null
   const stock = view ? (
     <>
       <RecordSection title="Stock by location">
         {view.locations.length === 0 ? (
-          <RecordRow icon={Location01Icon} label="Locations">
+          <RecordRow label="Locations">
             <NotAdded>No stock left</NotAdded>
           </RecordRow>
         ) : (
           view.locations.map((place) => (
-            <RecordRow
-              key={place.location_id}
-              icon={Location01Icon}
-              label={lotPlaceName(place)}
-            >
+            <RecordRow key={place.location_id} label={lotPlaceName(place)}>
               <span className="flex min-w-0 flex-wrap items-center gap-3">
                 <bdi dir="ltr">{displayQuantity(place.quantity)}</bdi>
                 {place.in_transit ? (

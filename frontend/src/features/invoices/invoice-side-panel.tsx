@@ -5,23 +5,13 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
   ArrowTurnBackwardIcon,
-  Building03Icon,
-  Calendar03Icon,
-  Call02Icon,
-  CheckmarkCircle02Icon,
-  Clock01Icon,
-  Contact01Icon,
   Invoice01Icon,
   Link01Icon,
-  Location01Icon,
   Mail01Icon,
-  Money01Icon,
   MoneyReceive01Icon,
   Note01Icon,
   Notification01Icon,
   PackageIcon,
-  Tag01Icon,
-  UserIcon,
   ViewIcon,
 } from "@hugeicons/core-free-icons"
 
@@ -36,6 +26,7 @@ import { RecordPageTabs } from "@/components/record-page"
 import { useOpenRecordPage } from "@/components/record-page-model"
 import {
   NotAdded,
+  RecordOpenRow,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -53,6 +44,7 @@ import {
 } from "@/components/record-sheet-model"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -75,10 +67,7 @@ import { initialPrintChoice } from "@/features/documents/print-choice"
 import { ReverseDocumentSheet } from "@/features/documents/reverse-document-sheet"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { ActivityTimeline } from "@/features/sales-documents/activity-timeline"
-import {
-  customerContactFacts,
-  type CustomerContactFactKey,
-} from "@/features/sales-documents/customer-contact"
+import { customerContactFacts } from "@/features/sales-documents/customer-contact"
 import {
   DocumentStatusDot,
   PaymentStatusDot,
@@ -113,12 +102,11 @@ import {
   shareLinkReason,
   type InvoiceFulfillmentState,
 } from "./invoice-actions"
-import { ConfirmCorrectionDialog, EditableValue } from "./invoice-correction"
+import { ConfirmCorrectionDialog } from "./invoice-correction"
 import {
   correctionAccess,
   draftChanged,
-  type CorrectionAccess,
-  type CorrectionDraft,
+  draftFromDocument,
   type CorrectionField,
   moveInvoiceDate,
 } from "./invoice-correction-model"
@@ -368,53 +356,60 @@ export function InvoiceSidePanel({
 
 /**
  * The invoice date picker, bounded by the records around the sale. When the
- * date cannot move, the read value stays with the server's reason beside it.
+ * date cannot move, the read value stays with the server's reason under it.
  */
 function InvoiceDateEdit({
   documentId,
   value,
+  moved,
   onChange,
 }: {
   documentId: string
   value: string | null
+  /** The owner changed the date, so the due date's move is worth saying. */
+  moved: boolean
   onChange: (value: string) => void
 }) {
   const bounds = useQuery({
     queryKey: [...keys.document(documentId), "date-window"],
     queryFn: ({ signal }) => fetchInvoiceDateWindow(documentId, signal),
   })
-  if (bounds.isPending)
-    return <span className="text-muted-foreground">Checking dates…</span>
-  if (bounds.isError || bounds.data.refusal || !bounds.data.earliest)
+  if (bounds.isError || bounds.data?.refusal || bounds.data?.earliest === null)
     return (
-      <span className="flex flex-col gap-1">
-        {formatBusinessDate(value)}
+      <>
+        <span className="flex min-h-9 items-center">
+          {formatBusinessDate(value)}
+        </span>
         <span className="text-xs text-muted-foreground">
           {bounds.data?.refusal ??
             "The allowed dates could not be loaded. Try again in a moment."}
         </span>
-      </span>
+      </>
     )
   return (
-    <span className="flex flex-col gap-1">
+    <>
       <DatePickerField
         id={`${documentId}-date`}
         label="Invoice date"
         labelHidden
         value={value ?? ""}
         clearable={false}
-        minDate={bounds.data.earliest}
-        maxDate={bounds.data.latest ?? undefined}
+        // The window loads with the invoice; the field waits for it.
+        disabled={bounds.isPending}
+        minDate={bounds.data?.earliest ?? undefined}
+        maxDate={bounds.data?.latest ?? undefined}
         onChange={(next) => {
           if (next) onChange(next)
         }}
       />
-      <span className="text-xs text-muted-foreground">
-        {bounds.data.earliest === bounds.data.latest
-          ? `Records on either side keep this invoice on ${formatBusinessDate(bounds.data.earliest)}.`
-          : `From ${formatBusinessDate(bounds.data.earliest)} to ${formatBusinessDate(bounds.data.latest)}. The due date moves with it.`}
-      </span>
-    </span>
+      {moved && bounds.data?.earliest ? (
+        <span className="text-xs text-muted-foreground">
+          {bounds.data.earliest === bounds.data.latest
+            ? `Records on either side keep this invoice on ${formatBusinessDate(bounds.data.earliest)}.`
+            : `From ${formatBusinessDate(bounds.data.earliest)} to ${formatBusinessDate(bounds.data.latest)}. The due date moves with it.`}
+        </span>
+      ) : null}
+    </>
   )
 }
 
@@ -901,7 +896,8 @@ function PanelActivity({
 /**
  * The invoice's details: its total, state, dates, reference and notes, then
  * the customer. In the sheet they are the Details tab; on the full page they
- * fill the left column. The owner edits a field by clicking it.
+ * fill the left column. The owner's fields are open: a change brings Save
+ * changes, which records the whole edit as one correction.
  */
 export function InvoiceDetails({
   documentId,
@@ -931,32 +927,39 @@ export function InvoiceDetails({
     outstanding: payment.outstanding,
     reversed: Boolean(reversed),
   })
-  const { draft, editing } = correction
+  const { draft, touched } = correction
+  // The owner's fields read the draft once a change starts, the invoice
+  // before it; null when nothing here is the owner's to change.
+  const fields = access.any && view ? (draft ?? draftFromDocument(view)) : null
   const parties = useQuery({
     queryKey: keys.parties,
     queryFn: fetchParties,
-    enabled: editing.has("customer"),
+    enabled: access.customer,
   })
   const reference = render?.presentation?.customer_reference ?? null
   const notes = render?.presentation?.customer_notes ?? null
-  function edit(field: CorrectionField) {
-    if (view) correction.start(field, view)
+  const customerMoved = Boolean(draft && draft.party_id !== render?.party_id)
+  function change(
+    field: CorrectionField,
+    patch: Parameters<Correction["change"]>[2]
+  ) {
+    if (view) correction.change(view, field, patch)
   }
 
   return (
     <RecordSections>
-      <RecordSection title={sale ? "Invoice" : "Return"} oneLine>
-        <RecordRow icon={Money01Icon} label="Total">
+      <RecordSection title={sale ? "Invoice" : "Return"}>
+        <RecordRow label="Total">
           {total ? <MoneyText value={total} /> : <NotAdded>—</NotAdded>}
         </RecordRow>
-        <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+        <RecordRow label="Status">
           <span className="flex flex-wrap items-center gap-3">
             <DocumentStatusDot state={reversed ? "reversed" : "posted"} />
             {sale ? <PaymentStatusDot state={payment.state} /> : null}
           </span>
         </RecordRow>
         {sale ? (
-          <RecordRow icon={Money01Icon} label="Still owed">
+          <RecordRow label="Still owed">
             {payment.outstanding === null ? (
               "—"
             ) : (
@@ -964,136 +967,111 @@ export function InvoiceDetails({
             )}
           </RecordRow>
         ) : null}
-        <RecordRow icon={Calendar03Icon} label="Date">
-          {draft && editing.has("date") ? (
+        {fields && access.date ? (
+          <RecordOpenRow label="Date" half={sale && access.due}>
             <InvoiceDateEdit
               documentId={documentId}
-              value={draft.invoice_date}
+              value={fields.invoice_date}
+              moved={touched.has("date")}
               onChange={(value) =>
-                correction.patch(
-                  moveInvoiceDate(draft, value, editing.has("due"))
+                change("date", (current, edited) =>
+                  moveInvoiceDate(current, value, edited.has("due"))
                 )
               }
             />
-          ) : access.date ? (
-            <EditableValue
-              label="Edit invoice date"
-              onEdit={() => edit("date")}
-            >
-              {formatBusinessDate(draft?.invoice_date ?? date ?? null)}
-            </EditableValue>
-          ) : (
-            formatBusinessDate(date ?? null)
-          )}
-        </RecordRow>
-        {sale ? (
-          <RecordRow icon={Clock01Icon} label="Due">
-            {draft && editing.has("due") ? (
-              <DatePickerField
-                id={`${documentId}-due`}
-                label="Due date"
-                labelHidden
-                value={draft.due_on ?? ""}
-                clearable={false}
-                minDate={draft.invoice_date ?? date ?? undefined}
-                onChange={(value) => {
-                  if (value) correction.patch({ due_on: value })
-                }}
-              />
-            ) : access.due ? (
-              <EditableValue label="Edit due date" onEdit={() => edit("due")}>
-                {formatBusinessDate(draft?.due_on ?? payment.dueOn)}
-              </EditableValue>
-            ) : (
-              formatBusinessDate(payment.dueOn)
-            )}
+          </RecordOpenRow>
+        ) : (
+          <RecordRow label="Date">{formatBusinessDate(date ?? null)}</RecordRow>
+        )}
+        {sale && fields && access.due ? (
+          <RecordOpenRow label="Due" half>
+            <DatePickerField
+              id={`${documentId}-due`}
+              label="Due date"
+              labelHidden
+              value={fields.due_on ?? ""}
+              clearable={false}
+              minDate={fields.invoice_date ?? date ?? undefined}
+              onChange={(value) => {
+                if (value) change("due", () => ({ due_on: value }))
+              }}
+            />
+          </RecordOpenRow>
+        ) : sale ? (
+          <RecordRow label="Due">{formatBusinessDate(payment.dueOn)}</RecordRow>
+        ) : null}
+        {fields ? (
+          <RecordOpenRow label="Reference" htmlFor={`${documentId}-reference`}>
+            <Input
+              id={`${documentId}-reference`}
+              value={fields.customer_reference}
+              maxLength={CUSTOMER_REFERENCE_MAX_LENGTH}
+              autoComplete="off"
+              dir="auto"
+              onChange={(event) =>
+                change("reference", () => ({
+                  customer_reference: singleLine(event.target.value),
+                }))
+              }
+            />
+          </RecordOpenRow>
+        ) : reference ? (
+          <RecordRow label="Reference">
+            <bdi dir="auto">{reference}</bdi>
           </RecordRow>
         ) : null}
-        {reference || access.any ? (
-          <RecordRow icon={Tag01Icon} label="Reference">
-            {draft && editing.has("reference") ? (
-              <Input
-                aria-label="Customer reference"
-                value={draft.customer_reference}
-                maxLength={CUSTOMER_REFERENCE_MAX_LENGTH}
-                autoComplete="off"
-                dir="auto"
-                autoFocus
-                onChange={(event) =>
-                  correction.patch({
-                    customer_reference: singleLine(event.target.value),
-                  })
-                }
-              />
-            ) : access.any ? (
-              <EditableValue
-                label="Edit customer reference"
-                onEdit={() => edit("reference")}
-              >
-                {reference ? (
-                  <bdi dir="auto">{reference}</bdi>
-                ) : (
-                  <span className="text-muted-foreground">Add</span>
-                )}
-              </EditableValue>
-            ) : (
-              <bdi dir="auto">{reference}</bdi>
-            )}
-          </RecordRow>
-        ) : null}
-        {view ? (
-          <PanelNotes
-            notes={notes}
-            access={access}
-            draft={draft}
-            editing={editing.has("notes")}
-            onEdit={() => edit("notes")}
-            onChange={(customer_notes) => correction.patch({ customer_notes })}
-          />
+        {fields ? (
+          <RecordOpenRow label="Notes" htmlFor={`${documentId}-notes`}>
+            <Textarea
+              id={`${documentId}-notes`}
+              value={fields.customer_notes}
+              maxLength={CUSTOMER_NOTES_MAX_LENGTH}
+              dir="auto"
+              onChange={(event) =>
+                change("notes", () => ({ customer_notes: event.target.value }))
+              }
+            />
+          </RecordOpenRow>
+        ) : notes ? (
+          <RecordRow label="Notes">{notes}</RecordRow>
         ) : null}
       </RecordSection>
 
-      <RecordSection title="Customer" oneLine>
-        <RecordRow icon={UserIcon} label="Customer">
-          {draft && editing.has("customer") ? (
+      <RecordSection title="Customer">
+        {fields && access.customer ? (
+          <RecordOpenRow label="Customer">
             <CustomerCombobox
               labelHidden
               clearable={false}
-              value={draft.party_id}
+              value={fields.party_id}
               onChange={(partyId) => {
                 // An invoice with a customer keeps one; walk-in is not offered.
-                if (partyId) correction.patch({ party_id: partyId })
+                if (partyId) change("customer", () => ({ party_id: partyId }))
               }}
               parties={parties.data ?? []}
               disabled={parties.isPending}
               canAdd={can(user, "party_write")}
             />
-          ) : access.customer ? (
-            <EditableValue
-              label="Edit customer"
-              onEdit={() => edit("customer")}
-            >
-              <bdi dir="auto">{customer}</bdi>
-            </EditableValue>
-          ) : access.customerLocked ? (
-            <span className="flex flex-col gap-1">
-              <bdi dir="auto">{customer}</bdi>
-              <span className="text-xs text-muted-foreground">
-                {access.customerLocked}
+          </RecordOpenRow>
+        ) : (
+          <RecordRow label="Customer">
+            {access.customerLocked ? (
+              <span className="flex flex-col gap-1">
+                <bdi dir="auto">{customer}</bdi>
+                <span className="text-xs text-muted-foreground">
+                  {access.customerLocked}
+                </span>
               </span>
-            </span>
-          ) : (
-            <bdi dir="auto">{customer}</bdi>
-          )}
-        </RecordRow>
-        {editing.has("customer")
+            ) : (
+              <bdi dir="auto">{customer}</bdi>
+            )}
+          </RecordRow>
+        )}
+        {/* The printed contact belongs to the saved customer, not a new pick. */}
+        {customerMoved
           ? null
           : customerContactFacts(render?.customer).map((fact) => (
-              <RecordRow
-                key={fact.key}
-                icon={contactIcons[fact.key]}
-                label={fact.label}
-              >
+              <RecordRow key={fact.key} label={fact.label}>
                 <span dir={fact.ltr ? "ltr" : "auto"}>{fact.value}</span>
               </RecordRow>
             ))}
@@ -1290,60 +1268,6 @@ function InlinePaper({
   )
 }
 
-/** The customer notes row: read, or edited in place by the owner. */
-function PanelNotes({
-  notes,
-  access,
-  draft,
-  editing,
-  onEdit,
-  onChange,
-}: {
-  notes: string | null
-  access: CorrectionAccess
-  draft: CorrectionDraft | null
-  editing: boolean
-  onEdit: () => void
-  onChange: (notes: string) => void
-}) {
-  if (!notes && !access.any) return null
-  return (
-    <RecordRow icon={Note01Icon} label="Notes" labelId="invoice-panel-notes">
-      {draft && editing ? (
-        <Textarea
-          aria-labelledby="invoice-panel-notes"
-          value={draft.customer_notes}
-          maxLength={CUSTOMER_NOTES_MAX_LENGTH}
-          dir="auto"
-          autoFocus
-          onChange={(event) => onChange(event.target.value)}
-        />
-      ) : access.any ? (
-        <EditableValue label="Edit notes" onEdit={onEdit}>
-          {notes ? (
-            <span className="whitespace-pre-line">{notes}</span>
-          ) : (
-            <span className="text-muted-foreground">
-              Add notes shown to the customer
-            </span>
-          )}
-        </EditableValue>
-      ) : (
-        notes
-      )}
-    </RecordRow>
-  )
-}
-
-/** The frozen customer contact printed on the invoice, under Customer. */
-const contactIcons: Record<CustomerContactFactKey, typeof UserIcon> = {
-  legal_name: Building03Icon,
-  contact: Contact01Icon,
-  address: Location01Icon,
-  phone: Call02Icon,
-  email: Mail01Icon,
-}
-
 function PanelLines({ document }: { document: DocumentView }) {
   return document.lines.length ? (
     <ul className="flex min-w-0 flex-col divide-y divide-border">
@@ -1376,14 +1300,18 @@ function PanelLines({ document }: { document: DocumentView }) {
       })}
     </ul>
   ) : (
-    <p className="py-3 text-sm text-muted-foreground">No item lines.</p>
+    <Empty variant="compact" kind="nothing-yet">
+      <EmptyHeader>
+        <EmptyDescription>No item lines.</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   )
 }
 
 /**
- * The footer band: Save changes and Cancel while the owner edits, otherwise
- * Print / PDF for a sale (a return prints from its own page, titled as a
- * return).
+ * The footer band: Save changes and Cancel once the owner changed a field,
+ * otherwise Print / PDF for a sale (a return prints from its own page, titled
+ * as a return).
  */
 export function InvoiceFooter({
   documentId,
@@ -1398,18 +1326,19 @@ export function InvoiceFooter({
   const document = usePanelDocument(documentId)
   const print = usePrintSetup()
   const [confirmOpen, setConfirmOpen] = useState(false)
-  if (correction.draft && document.data) {
-    const changed = draftChanged(document.data, correction.draft)
+  // The owner's open fields bring Save changes only once they differ from
+  // the invoice; the dialog stays mounted while it saves.
+  if (
+    correction.draft &&
+    document.data &&
+    (confirmOpen || draftChanged(document.data, correction.draft))
+  ) {
     return (
       <div className="flex w-full flex-wrap items-center justify-end gap-2">
         <Button type="button" variant="outline" onClick={correction.cancel}>
           Cancel
         </Button>
-        <Button
-          type="button"
-          disabled={!changed}
-          onClick={() => setConfirmOpen(true)}
-        >
+        <Button type="button" onClick={() => setConfirmOpen(true)}>
           Save changes
         </Button>
         <ConfirmCorrectionDialog

@@ -285,7 +285,6 @@ fn count_phrase(count: i64, one: &str, many: &str) -> String {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn push_step(
     steps: &mut Vec<ReadinessStep>,
     id: &'static str,
@@ -305,7 +304,6 @@ fn push_step(
     });
 }
 
-#[allow(clippy::too_many_arguments)]
 fn push_optional_step(
     steps: &mut Vec<ReadinessStep>,
     id: &'static str,

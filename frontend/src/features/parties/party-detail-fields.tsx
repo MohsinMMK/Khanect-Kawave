@@ -1,16 +1,4 @@
 import { useState, type ReactNode } from "react"
-import type { IconSvgElement } from "@hugeicons/react"
-import {
-  Briefcase01Icon,
-  Building03Icon,
-  InformationCircleIcon,
-  Location01Icon,
-  Mail01Icon,
-  MapsLocation01Icon,
-  SmartPhone01Icon,
-  UserCircleIcon,
-  UserIcon,
-} from "@hugeicons/core-free-icons"
 
 import { InlineField, type InlineEditor } from "@/components/inline-field"
 import {
@@ -155,12 +143,12 @@ export function usePartyDetailFields(
   const profileField = (
     field: keyof PartyCommercialProfile,
     props: {
-      icon: IconSvgElement
       label: string
-      addLabel: string
+      placeholder?: string
       editor?: InlineEditor
       display?: ReactNode
       actions?: ReactNode
+      half?: boolean
     }
   ) => (
     <InlineField
@@ -184,7 +172,6 @@ export function usePartyDetailFields(
   // On the supplier sheet: whether they also buy from the shop.
   const alsoCustomer = (
     <InlineField
-      icon={UserCircleIcon}
       label="Also"
       value={party.is_customer ? "also" : "only"}
       display={
@@ -194,7 +181,6 @@ export function usePartyDetailFields(
           "Supplier only"
         )
       }
-      addLabel="Supplier only"
       canEdit={canEdit && (!party.is_customer || canRemoveCustomerRole)}
       editor={{ kind: "select", options: SUPPLIER_ROLE_OPTIONS }}
       confirm={party.is_customer ? askToRemove("customer") : undefined}
@@ -206,7 +192,6 @@ export function usePartyDetailFields(
   // On the customer sheet: whether they also sell to the shop.
   const alsoSupplier = (
     <InlineField
-      icon={UserCircleIcon}
       label="Also"
       value={party.is_supplier ? "also" : "only"}
       display={
@@ -216,7 +201,6 @@ export function usePartyDetailFields(
           "Customer only"
         )
       }
-      addLabel="Customer only"
       canEdit={canEdit && (!party.is_supplier || canRemoveSupplierRole)}
       editor={{ kind: "select", options: CUSTOMER_ROLE_OPTIONS }}
       confirm={party.is_supplier ? askToRemove("supplier") : undefined}
@@ -251,10 +235,9 @@ export function usePartyDetailFields(
     ),
     name: (
       <InlineField
-        icon={UserIcon}
         label="Name"
         value={party.display_name}
-        addLabel="Add name"
+        half
         canEdit={canEdit}
         editor={{ kind: "text", maxLength: 200 }}
         validate={(value) => (value.trim() ? undefined : "Enter a name.")}
@@ -263,12 +246,12 @@ export function usePartyDetailFields(
     ),
     type: (
       <InlineField
-        icon={company ? Building03Icon : UserIcon}
         label="Type"
+        half
         // Not yet classified stays blank, so choosing Person saves it too.
         value={entityTypeValue(partyEntityType(party))}
         display={entityTypeLabel(partyEntityType(party))}
-        addLabel={entityTypeLabel("unknown")}
+        placeholder={entityTypeLabel("unknown")}
         canEdit={canEdit}
         editor={{ kind: "select", options: ENTITY_OPTIONS }}
         onSave={(value) =>
@@ -279,9 +262,7 @@ export function usePartyDetailFields(
     legalName:
       company || party.legal_name
         ? profileField("legal_name", {
-            icon: Building03Icon,
             label: "Legal name",
-            addLabel: "Add legal name",
             editor: { kind: "text", maxLength: 200 },
           })
         : null,
@@ -289,11 +270,9 @@ export function usePartyDetailFields(
     mobiles: (
       <>
         <InlineField
-          icon={SmartPhone01Icon}
           label="Mobile"
           value={party.phone ?? ""}
           display={<bdi>{formatPhone(party.phone ?? "")}</bdi>}
-          addLabel="Add mobile"
           canEdit={canEdit}
           editor={{ kind: "phone" }}
           validate={phoneProblem}
@@ -311,10 +290,8 @@ export function usePartyDetailFields(
     emails: (
       <>
         <InlineField
-          icon={Mail01Icon}
           label="Email"
           value={party.email ?? ""}
-          addLabel="Add email"
           canEdit={canEdit}
           editor={{ kind: "text", type: "email", maxLength: 254 }}
           validate={emailProblem}
@@ -331,9 +308,8 @@ export function usePartyDetailFields(
     location:
       company || party.map_url
         ? profileField("map_url", {
-            icon: Location01Icon,
             label: "Location",
-            addLabel: "Paste a map link",
+            placeholder: "Paste a map link",
             editor: { kind: "text", type: "url", maxLength: 2000 },
             display: map ? <MapLinkText map={map} /> : undefined,
             actions:
@@ -349,18 +325,14 @@ export function usePartyDetailFields(
     address:
       company || party.address
         ? profileField("address", {
-            icon: MapsLocation01Icon,
             label: "Address",
-            addLabel: "Add address",
             editor: { kind: "multiline", maxLength: 2000 },
           })
         : null,
     about: (
       <InlineField
-        icon={InformationCircleIcon}
         label="About"
         value={party.notes}
-        addLabel="Add a short description"
         canEdit={canEdit}
         editor={{ kind: "multiline", maxLength: 2000 }}
         onSave={(value) => saveField({ field: "notes", value })}
@@ -370,21 +342,17 @@ export function usePartyDetailFields(
     contactPerson: (
       <>
         {profileField("contact_name", {
-          icon: UserIcon,
           label: "Name",
-          addLabel: "Add contact name",
           editor: { kind: "text", maxLength: 200 },
+          half: true,
         })}
         {profileField("contact_role", {
-          icon: Briefcase01Icon,
           label: "Job title",
-          addLabel: "Add job title",
           editor: { kind: "text", maxLength: 200 },
+          half: true,
         })}
         {profileField("contact_phone", {
-          icon: SmartPhone01Icon,
           label: "Mobile",
-          addLabel: "Add contact mobile",
           editor: { kind: "phone" },
           display: <bdi>{formatPhone(party.contact_phone ?? "")}</bdi>,
           actions: party.contact_phone ? (
@@ -396,9 +364,7 @@ export function usePartyDetailFields(
         })}
         {extras("contact_extra_phones")}
         {profileField("contact_email", {
-          icon: Mail01Icon,
           label: "Email",
-          addLabel: "Add contact email",
           editor: { kind: "text", type: "email", maxLength: 254 },
           actions: party.contact_email ? (
             <EmailActions

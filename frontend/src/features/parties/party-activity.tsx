@@ -9,6 +9,7 @@ import { QueryGate } from "@/components/query-state"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { Item } from "@/components/ui/item"
 import { fetchPartyActivity } from "@/lib/api"
 import type { DocumentSummary } from "@/lib/types"
 import { formatPostedOn } from "@/lib/posted-on"
@@ -28,9 +29,6 @@ export type PartyActivityDocument = DocumentSummary
 
 /** Sales and sale returns open in the invoice panel; others open their page. */
 const PANEL_DOCUMENTS = new Set(["sale", "sale_return"])
-
-const ROW_CLASS =
-  "flex w-full min-w-0 items-center justify-between gap-3 px-4 py-3 text-start text-sm hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
 
 export function PartyActivity({
   partyId,
@@ -71,21 +69,31 @@ export function PartyActivity({
             {activity.data.rows.map((document) => (
               <li key={document.id}>
                 {onOpenDocument && PANEL_DOCUMENTS.has(document.doc_type) ? (
-                  <button
-                    type="button"
-                    className={ROW_CLASS}
+                  <Item
+                    render={<button type="button" />}
+                    variant="list-row"
+                    size="row"
+                    interactive="button"
+                    className="justify-between"
                     onClick={() => onOpenDocument(document)}
                   >
                     <ActivityRowContent document={document} />
-                  </button>
+                  </Item>
                 ) : (
-                  <Link
-                    to="/documents/$documentId"
-                    params={{ documentId: document.id }}
-                    className={ROW_CLASS}
+                  <Item
+                    render={
+                      <Link
+                        to="/documents/$documentId"
+                        params={{ documentId: document.id }}
+                      />
+                    }
+                    variant="list-row"
+                    size="row"
+                    interactive="button"
+                    className="justify-between"
                   >
                     <ActivityRowContent document={document} />
-                  </Link>
+                  </Item>
                 )}
               </li>
             ))}

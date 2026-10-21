@@ -44,10 +44,6 @@ export function matchesStatus(isActive: boolean, filter: CatalogStatusFilter) {
   return !filter || (filter === "active") === isActive
 }
 
-export function countLabel(count: number, one: string, many: string) {
-  return `${count.toLocaleString("en")} ${count === 1 ? one : many}`
-}
-
 // ---------------------------------------------------------------------------
 // Catalog index: counts and price ranges worked out from the full lists the
 // catalog already loads (none of these lists is paged).

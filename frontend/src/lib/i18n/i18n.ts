@@ -8,6 +8,7 @@ import {
 import { useOptionalAppearance } from "@/lib/appearance-context"
 
 import { consoleAr, consoleEn } from "./messages/console"
+import type { consolePagesEn } from "./messages/console-pages-en"
 import { homeAr, homeEn } from "./messages/home"
 import { permissionsAr, permissionsEn } from "./messages/permissions"
 import { settingsAr, settingsEn } from "./messages/settings"
@@ -43,7 +44,13 @@ const CORE_MESSAGES = {
   },
 } satisfies Record<AppearanceLanguage, Record<string, string>>
 
-type LazyMessages = Record<keyof typeof settingsPagesEn, string>
+type LazyKey = keyof typeof settingsPagesEn | keyof typeof consolePagesEn
+
+/** Both languages of one screen catalog carry every English key. */
+type LazyCatalog<English> = Record<
+  AppearanceLanguage,
+  () => Promise<Record<keyof English, string>>
+>
 
 /** Screen catalogs that load on demand, one file per language. */
 const LAZY_MESSAGES = {
@@ -57,14 +64,22 @@ const LAZY_MESSAGES = {
         (module) => module.settingsPagesAr
       ),
   },
-} satisfies Record<
-  string,
-  Record<AppearanceLanguage, () => Promise<LazyMessages>>
->
+  console: {
+    en: () =>
+      import("./messages/console-pages-en").then(
+        (module) => module.consolePagesEn
+      ),
+    ar: () =>
+      import("./messages/console-pages-ar").then(
+        (module) => module.consolePagesAr
+      ),
+  },
+} satisfies {
+  settings: LazyCatalog<typeof settingsPagesEn>
+  console: LazyCatalog<typeof consolePagesEn>
+}
 
-export type MessageKey =
-  | keyof (typeof CORE_MESSAGES)["en"]
-  | keyof typeof settingsPagesEn
+export type MessageKey = keyof (typeof CORE_MESSAGES)["en"] | LazyKey
 export type MessageValues = Record<string, string | number>
 export type Translate = (key: MessageKey, values?: MessageValues) => string
 export type MessageCatalog = keyof typeof LAZY_MESSAGES

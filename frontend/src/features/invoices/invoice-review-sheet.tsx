@@ -1,10 +1,5 @@
 import { useState, type FormEvent } from "react"
-import {
-  Calendar01Icon,
-  Invoice01Icon,
-  Note01Icon,
-  UserIcon,
-} from "@hugeicons/core-free-icons"
+import { Invoice01Icon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
@@ -311,12 +306,7 @@ export function InvoiceReviewSheet({
       <fieldset disabled={locked} className="m-0 min-w-0 border-0 p-0">
         <RecordSections>
           <RecordFieldSection title="Invoice">
-            <RecordFieldRow
-              icon={UserIcon}
-              label="Customer"
-              htmlFor="invoice-customer"
-              labelWidth="wide"
-            >
+            <RecordFieldRow label="Customer" htmlFor="invoice-customer">
               <span
                 id="invoice-customer"
                 className="flex min-h-9 flex-col justify-center"
@@ -347,10 +337,8 @@ export function InvoiceReviewSheet({
             />
             {termsText ? (
               <RecordFieldRow
-                icon={Calendar01Icon}
                 label="Payment terms"
                 htmlFor="invoice-terms"
-                labelWidth="wide"
                 invalid={Boolean(termsError)}
               >
                 <span id="invoice-terms" className="flex min-h-9 items-center">
@@ -378,10 +366,8 @@ export function InvoiceReviewSheet({
             )}
             {hasOnAccount && user?.role === "owner" ? (
               <RecordFieldRow
-                icon={Note01Icon}
                 label="Reason for extra credit"
                 htmlFor="invoice-credit-override"
-                labelWidth="wide"
               >
                 <Input
                   id="invoice-credit-override"

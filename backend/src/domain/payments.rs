@@ -74,22 +74,6 @@ pub async fn post_customer_receipt_dated(
     .await
 }
 
-/// Omitted-date compatibility entry point retained for existing domain tests/callers.
-#[allow(dead_code)]
-pub async fn post_supplier_payment(
-    pool: &PgPool,
-    actor_id: &str,
-    request: MoneyRequest,
-) -> Result<DocumentView, AppError> {
-    post_supplier_payment_dated(
-        pool,
-        actor_id,
-        request,
-        super::transaction_date::DateInput::default(),
-    )
-    .await
-}
-
 pub async fn post_supplier_payment_dated(
     pool: &PgPool,
     actor_id: &str,
@@ -720,10 +704,4 @@ pub struct ExpenseRequest {
     pub account_id: Option<String>,
     pub memo: Option<String>,
     pub settlements: Vec<SettlementInput>,
-}
-
-/// Deposit apply currently posts extra GL plus allocation. Skip extra GL when allocating
-/// receipts (AR already credited by the receipt). The extra apply is only for deposit/advance.
-pub fn _keep_money_positive(value: &str) -> Result<Decimal, AppError> {
-    money_positive(value, "amount")
 }

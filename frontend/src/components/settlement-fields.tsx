@@ -144,7 +144,7 @@ export function SettlementFields({
   }
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid gap-x-3 gap-y-5 sm:grid-cols-2">
       <Field data-invalid={Boolean(cashError) || undefined}>
         <FieldLabel htmlFor={cashId}>Cash QAR</FieldLabel>
         <Input

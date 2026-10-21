@@ -24,7 +24,7 @@ function Tabs({
 }
 
 const tabsListVariants = cva(
-  "group/tabs-list inline-flex w-max max-w-full items-center justify-start overflow-x-auto rounded-full p-1 text-muted-foreground group-data-horizontal/tabs:h-9 group-data-vertical/tabs:h-fit group-data-vertical/tabs:w-fit group-data-vertical/tabs:flex-col group-data-vertical/tabs:overflow-visible group-data-vertical/tabs:rounded-2xl data-[variant=line]:rounded-none max-md:group-data-horizontal/tabs:h-11",
+  "group/tabs-list inline-flex w-fit max-w-full items-center justify-center-safe overflow-x-auto rounded-full p-1 text-muted-foreground group-data-horizontal/tabs:h-9 group-data-vertical/tabs:h-fit group-data-vertical/tabs:w-fit group-data-vertical/tabs:flex-col group-data-vertical/tabs:overflow-visible group-data-vertical/tabs:rounded-2xl data-[variant=line]:rounded-none max-md:group-data-horizontal/tabs:h-11",
   {
     variants: {
       variant: {
@@ -77,7 +77,7 @@ function TabsIndicator({ className, ...props }: TabsPrimitive.Indicator.Props) {
     <TabsPrimitive.Indicator
       data-slot="tabs-indicator"
       className={cn(
-        "absolute top-(--active-tab-top) left-(--active-tab-left) -z-10 h-(--active-tab-height) w-(--active-tab-width) rounded-full bg-background transition-[left,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] dark:border dark:border-input dark:bg-input/30",
+        "absolute top-(--active-tab-top) left-(--active-tab-left) -z-10 h-(--active-tab-height) w-(--active-tab-width) rounded-full bg-background transition-[left,width] duration-(--duration-moderate) ease-(--ease-standard) dark:border dark:border-input dark:bg-input/30",
         "group-data-[variant=views]/tabs-list:bg-muted dark:group-data-[variant=views]/tabs-list:border-transparent dark:group-data-[variant=views]/tabs-list:bg-muted",
         className
       )}
@@ -145,7 +145,7 @@ function TabsTriggerRemove({
         onRemove()
       }}
       className={cn(
-        "-ms-2 inline-flex size-4 w-0 items-center justify-center overflow-hidden rounded-full opacity-0 transition-[width,margin,opacity] duration-150 group-hover/tabs-trigger:-ms-1 group-hover/tabs-trigger:w-4 group-hover/tabs-trigger:opacity-100 hover:bg-foreground/10",
+        "-ms-2 inline-flex size-4 w-0 items-center justify-center overflow-hidden rounded-full opacity-0 transition-[width,margin,opacity] duration-(--duration-quick) group-hover/tabs-trigger:-ms-1 group-hover/tabs-trigger:w-4 group-hover/tabs-trigger:opacity-100 hover:bg-foreground/10",
         className
       )}
       {...props}
@@ -172,7 +172,8 @@ function TabsContent({
       className={cn(
         "flex-1 text-sm outline-none",
         variant === "form" && "flex flex-col gap-4 md:gap-6",
-        motion === "fade" && "animate-in duration-200 fade-in-0",
+        motion === "fade" &&
+          "animate-in duration-(--duration-moderate) ease-(--ease-enter) fade-in-0",
         className
       )}
       {...props}

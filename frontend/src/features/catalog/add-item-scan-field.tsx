@@ -61,11 +61,7 @@ export function AddItemScanField({
   }
 
   return (
-    <RecordFieldRow
-      icon={BarcodeScanIcon}
-      label="Scan to fill"
-      htmlFor="new-item-scan"
-    >
+    <RecordFieldRow label="Scan to fill" htmlFor="new-item-scan">
       <InputGroup>
         <InputGroupInput
           id="new-item-scan"

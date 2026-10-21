@@ -136,7 +136,7 @@ export function PurchasesWorkspace({
     return (
       <div className="flex flex-col gap-6">
         <WorkspaceToolbar title="Purchases" titleIcon={ShoppingBag01Icon} />
-        <Empty kind="read-only">
+        <Empty variant="page" kind="read-only">
           <EmptyHeader>
             <EmptyTitle>Purchases are restricted</EmptyTitle>
             <EmptyDescription>

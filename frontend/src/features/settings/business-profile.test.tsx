@@ -301,14 +301,12 @@ describe("managed Shop profile save bar", () => {
     const name = await screen.findByLabelText("Shop name")
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
     expect(
-      screen.getByRole("group", { name: "Contact details" })
+      screen.getByRole("group", { name: "Shop details" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("group", { name: "How it looks on documents" })
+      screen.getByRole("group", { name: "Website and registration" })
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole("region", { name: "Example invoice" })
-    ).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Example invoice" })).toBeNull()
     // Document style and paper live in Invoices & quotes.
     expect(screen.queryByLabelText("Default style")).toBeNull()
     expect(screen.queryByLabelText("Default paper")).toBeNull()

@@ -1,26 +1,24 @@
-import {
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type FocusEvent,
-  type FormEvent,
-  type ReactNode,
-} from "react"
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 
-import { settingsRegionOf } from "@/components/settings-region"
 import {
+  SettingsFieldPair,
   SettingsGroup,
   SettingsRow,
   SettingsSaveBar,
 } from "@/components/settings-rows"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field"
+import { FieldDescription } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  InputGroupText,
+} from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { fetchSettings, patchSettings } from "@/lib/api"
@@ -30,8 +28,6 @@ import { keys } from "@/lib/query-keys"
 import type { ShopSettings } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
-import { DocumentSettingsPreview } from "./document-settings-preview"
-import { sampleDocumentSource } from "./sample-documents"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
 import { useReportSettingsDirty } from "./settings-dirty"
 import { shopNameError } from "./settings-model"
@@ -42,6 +38,9 @@ export type ProfileFieldKey =
   | "business_address"
   | "business_phone"
   | "business_email"
+  | "business_website"
+  | "commercial_registration"
+  | "tax_number"
 export type ProfileFieldsPatch = Partial<Record<ProfileFieldKey, string>>
 
 /**
@@ -64,6 +63,9 @@ const PROFILE_FIELDS: readonly ProfileFieldKey[] = [
   "business_address",
   "business_phone",
   "business_email",
+  "business_website",
+  "commercial_registration",
+  "tax_number",
 ]
 
 function profileValues(
@@ -74,7 +76,18 @@ function profileValues(
     business_address: settings.business_address ?? "",
     business_phone: settings.business_phone ?? "",
     business_email: settings.business_email ?? "",
+    business_website: settings.business_website ?? "",
+    commercial_registration: settings.commercial_registration ?? "",
+    tax_number: settings.tax_number ?? "",
   }
+}
+
+/** The website as the server keeps it: no scheme, no trailing slash. */
+function bareWebsite(value: string): string {
+  return value
+    .trim()
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/+$/, "")
 }
 
 function isUncertain(error: unknown): boolean {
@@ -97,7 +110,6 @@ export function ShopProfileFrame({ children }: { children?: ReactNode }) {
         section="shop"
         id="shop-heading"
         title={t("settings.section.shop")}
-        description={t("settings.shop.description")}
       />
       {children}
     </section>
@@ -106,10 +118,10 @@ export function ShopProfileFrame({ children }: { children?: ReactNode }) {
 
 /**
  * Settings › Shop profile: the one home for what prints on every invoice,
- * quote and receipt. The logo acts at once; name and contact details save
- * together through the page's save bar, which sends only the changed
- * fields. Below them, the top of a real example invoice shows the result,
- * unsaved edits included.
+ * quote and receipt, laid out after the Settings reference's Workspace page:
+ * the logo row, then label-only fields. The logo acts at once; the other
+ * fields save together through the page's save bar, which sends only the
+ * changed fields. The document preview lives in Invoices & quotes.
  */
 export function ShopProfile({
   saved,
@@ -153,7 +165,6 @@ export function ShopProfile({
   const [notice, setNotice] = useState<"" | "saved" | "reloaded">("")
   const [pending, setPending] = useState(false)
   const [reloading, setReloading] = useState(false)
-  const [region, setRegion] = useState<string | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const noticeRef = useRef<HTMLParagraphElement>(null)
 
@@ -176,11 +187,6 @@ export function ShopProfile({
     ...submitErrors,
     ...(nameError ? { shop_name: nameError } : {}),
   }
-
-  const source = useMemo(
-    () => sampleDocumentSource(saved, { profile: draft }),
-    [saved, draft]
-  )
 
   function change(key: ProfileFieldKey, value: string) {
     setDraft((current) => ({ ...current, [key]: value }))
@@ -211,6 +217,8 @@ export function ShopProfile({
     const email = draft.business_email.trim()
     if (email && !EMAIL_PATTERN.test(email))
       next.business_email = t("settings.shop.contact.emailInvalid")
+    if (/\s/.test(bareWebsite(draft.business_website)))
+      next.business_website = t("settings.shop.registration.websiteInvalid")
     setSubmitErrors(next)
     const first = nameError ? "shop_name" : Object.keys(next)[0]
     if (first) {
@@ -220,9 +228,11 @@ export function ShopProfile({
     const patch: ProfileFieldsPatch = {}
     for (const key of changed)
       patch[key] =
-        key === "shop_name" || key === "business_email"
-          ? draft[key].trim()
-          : draft[key]
+        key === "business_website"
+          ? bareWebsite(draft[key])
+          : key === "business_address" || key === "business_phone"
+            ? draft[key]
+            : draft[key].trim()
     if (changed.length === 0) return null
     return { attempt: saver.prepare(patch), count: changed.length }
   }
@@ -273,15 +283,6 @@ export function ShopProfile({
     }
   }
 
-  function followFocus(event: FocusEvent) {
-    setRegion(settingsRegionOf(event.target))
-  }
-
-  function leaveFocus(event: FocusEvent<HTMLElement>) {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-      setRegion(null)
-  }
-
   const frozen = !canEdit || pending || reloading || retained !== null
 
   function savedHint(key: ProfileFieldKey) {
@@ -305,8 +306,6 @@ export function ShopProfile({
       <SettingsRow
         label={t(label)}
         htmlFor={`${baseId}-${key}`}
-        control={type === "textarea" ? "wide" : "compact"}
-        highlight="shop-contact"
         error={errors[key]}
       >
         {(control) => (
@@ -335,6 +334,35 @@ export function ShopProfile({
                 onChange={(event) => change(key, event.target.value)}
               />
             )}
+            {savedHint(key)}
+          </>
+        )}
+      </SettingsRow>
+    )
+  }
+
+  function registrationRow(
+    key: "commercial_registration" | "tax_number",
+    label: MessageKey
+  ) {
+    return (
+      <SettingsRow
+        label={t(label)}
+        htmlFor={`${baseId}-${key}`}
+        error={errors[key]}
+      >
+        {(control) => (
+          <>
+            <Input
+              {...control}
+              name={key}
+              value={draft[key]}
+              disabled={frozen}
+              maxLength={40}
+              autoComplete="off"
+              dir="ltr"
+              onChange={(event) => change(key, event.target.value)}
+            />
             {savedHint(key)}
           </>
         )}
@@ -381,11 +409,9 @@ export function ShopProfile({
         noValidate
         aria-label={t("settings.shop.formLabel")}
         onSubmit={(event) => void submit(event)}
-        onFocusCapture={followFocus}
-        onBlurCapture={leaveFocus}
         className="flex min-w-0 flex-col gap-6"
       >
-        <SettingsGroup title={t("settings.shop.identity.legend")}>
+        <SettingsGroup title={t("settings.shop.identity.legend")} hideTitle>
           <ShopLogoRow
             settings={saved}
             canEdit={canEdit}
@@ -395,10 +421,6 @@ export function ShopProfile({
           <SettingsRow
             label={t("settings.shop.name.title")}
             htmlFor={`${baseId}-shop_name`}
-            description={`${t("settings.shop.name.description")} ${t(
-              "settings.shop.name.hint"
-            )}`}
-            highlight="header"
             error={errors.shop_name}
           >
             {(control) => (
@@ -416,31 +438,72 @@ export function ShopProfile({
               </>
             )}
           </SettingsRow>
-        </SettingsGroup>
-        <SettingsGroup
-          title={t("settings.shop.contact.title")}
-          description={`${t("settings.shop.contact.description")} ${t(
-            "settings.shop.contact.hint"
-          )}`}
-        >
+          <SettingsFieldPair>
+            {contactRow(
+              "business_email",
+              "settings.shop.contact.email",
+              "email",
+              254
+            )}
+            {contactRow(
+              "business_phone",
+              "settings.shop.contact.phone",
+              "tel",
+              80
+            )}
+          </SettingsFieldPair>
           {contactRow(
             "business_address",
             "settings.shop.contact.address",
             "textarea",
             2000
           )}
-          {contactRow(
-            "business_phone",
-            "settings.shop.contact.phone",
-            "tel",
-            80
-          )}
-          {contactRow(
-            "business_email",
-            "settings.shop.contact.email",
-            "email",
-            254
-          )}
+        </SettingsGroup>
+        <SettingsGroup
+          title={t("settings.shop.registration.title")}
+          note={t("settings.shop.registration.note")}
+        >
+          <SettingsRow
+            label={t("settings.shop.registration.website")}
+            htmlFor={`${baseId}-business_website`}
+            error={errors.business_website}
+          >
+            {(control) => (
+              <>
+                <InputGroup>
+                  <InputGroupAddon>
+                    <InputGroupText>https://</InputGroupText>
+                  </InputGroupAddon>
+                  <InputGroupInput
+                    {...control}
+                    name="business_website"
+                    value={draft.business_website}
+                    disabled={frozen}
+                    maxLength={260}
+                    inputMode="url"
+                    autoComplete="off"
+                    placeholder="shop.qa"
+                    dir="ltr"
+                    // The addon already shows the scheme, so a pasted one goes.
+                    onChange={(event) =>
+                      change(
+                        "business_website",
+                        event.target.value.replace(/^\s*https?:\/\//i, "")
+                      )
+                    }
+                  />
+                </InputGroup>
+                {savedHint("business_website")}
+              </>
+            )}
+          </SettingsRow>
+          <SettingsFieldPair>
+            {registrationRow(
+              "commercial_registration",
+              "settings.shop.registration.cr"
+            )}
+            {registrationRow("tax_number", "settings.shop.registration.tax")}
+          </SettingsFieldPair>
         </SettingsGroup>
       </form>
       <p
@@ -455,29 +518,17 @@ export function ShopProfile({
             ? t("settings.shop.reloadedNotice")
             : ""}
       </p>
-      <FieldSet density="compact" className="min-w-0">
-        <FieldLegend>{t("settings.shop.preview.title")}</FieldLegend>
-        <FieldDescription>
-          {t("settings.shop.preview.description")}
-        </FieldDescription>
-        <DocumentSettingsPreview
-          variant="compact"
-          source={source}
-          defaults={{ template: "detailed", paper: "a4" }}
-          highlight={region}
-        />
-        <Link
-          to="/settings/$section"
-          params={{ section: "documents" }}
-          className={buttonVariants({
-            variant: "link",
-            size: "text-link",
-            className: "self-start",
-          })}
-        >
-          {t("settings.shop.preview.fullLink")}
-        </Link>
-      </FieldSet>
+      <Link
+        to="/settings/$section"
+        params={{ section: "documents" }}
+        className={buttonVariants({
+          variant: "link",
+          size: "text-link",
+          className: "self-start",
+        })}
+      >
+        {t("settings.shop.preview.fullLink")}
+      </Link>
       {canEdit ? (
         <SettingsSaveBar
           count={count}

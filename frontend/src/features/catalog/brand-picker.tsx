@@ -1,7 +1,6 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { Tag01Icon } from "@hugeicons/core-free-icons"
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -165,7 +164,7 @@ export function BrandPicker({
     </Select>
   )
   return (
-    <RecordFieldRow icon={Tag01Icon} label="Brand" htmlFor={id}>
+    <RecordFieldRow label="Brand" htmlFor={id}>
       {select}
       {brands.isError ? (
         <div

@@ -35,30 +35,44 @@ function ItemSeparator({
 }
 
 const itemVariants = cva(
-  "group/item flex w-full flex-wrap items-center rounded-2xl border text-sm transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [a]:transition-colors [a]:hover:bg-muted",
+  "group/item flex w-full flex-wrap items-center rounded-2xl border text-sm transition-colors duration-(--duration-instant) outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [a]:transition-colors [a]:hover:bg-muted",
   {
     variants: {
       variant: {
         default: "border-transparent",
         outline: "border-border",
         muted: "border-transparent bg-muted/50",
+        // A row of a divided list in a panel: the list draws the edges, so
+        // the row has no corners or border.
+        "list-row": "flex-nowrap rounded-none border-0 text-start",
       },
       size: {
         default: "gap-3.5 px-4 py-3.5",
         sm: "gap-3.5 px-3.5 py-3",
         xs: "gap-2.5 px-3 py-2.5 in-data-[slot=dropdown-menu-content]:p-0",
         list: "gap-4 px-3.5 py-3",
+        // List rows: inset in a bordered panel, or flush under a panel title.
+        row: "gap-3 px-4 py-3",
+        "row-flush": "gap-3 py-3",
       },
       // Item rendered as a button: links already wash through [a]:hover:bg-muted.
       interactive: {
         none: "",
         button: "hover:bg-muted focus-visible:bg-muted",
+        // A flush row under a panel title: the text turns primary on hover
+        // and while it is the chosen row.
+        text: "hover:text-primary disabled:pointer-events-none aria-pressed:text-primary",
       },
       reducedMotion: {
         false: "",
         true: "motion-reduce:transition-none",
       },
     },
+    compoundVariants: [
+      // An inset row's focus ring sits inside it, clear of the panel edge; a
+      // flush row has no side padding, so its ring stays outside the text.
+      { variant: "list-row", size: "row", class: "focus-visible:ring-inset" },
+    ],
     defaultVariants: {
       variant: "default",
       size: "default",
@@ -104,7 +118,7 @@ const itemMediaVariants = cva(
         default: "bg-transparent",
         icon: "[&_svg:not([class*='size-'])]:size-4",
         "action-icon":
-          "rounded-lg bg-muted p-2.5 [&_svg:not([class*='size-'])]:size-4",
+          "rounded-xl bg-muted p-2.5 [&_svg:not([class*='size-'])]:size-4",
         image:
           "size-10 overflow-hidden rounded-xl group-data-[size=sm]/item:size-8 group-data-[size=xs]/item:size-6 group-data-[size=xs]/item:rounded-lg [&_img]:size-full [&_img]:object-cover",
       },

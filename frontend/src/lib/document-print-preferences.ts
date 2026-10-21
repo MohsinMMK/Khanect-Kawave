@@ -1,4 +1,5 @@
 import type { DocumentTemplate } from "./render-document"
+import type { AuthUser } from "./types"
 
 export type DocumentPrintPreference = {
   template: DocumentTemplate
@@ -6,6 +7,15 @@ export type DocumentPrintPreference = {
 }
 type PreferenceStorage = Pick<Storage, "getItem" | "setItem">
 const prefix = "kawave:document-print:v1:"
+
+/** One preference per shop and staff member in this browser. */
+export function documentPrintPreferenceScope(
+  user: Pick<AuthUser, "id" | "current_business"> | null | undefined
+): string | undefined {
+  return user
+    ? `${user.current_business?.business_id ?? "legacy-public"}:${user.id}`
+    : undefined
+}
 
 /** Device-local choices only; never a persisted business policy or financial fact. */
 export function readDocumentPrintPreference(

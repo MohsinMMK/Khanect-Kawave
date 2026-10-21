@@ -6,12 +6,7 @@ import {
   type KeyboardEvent,
 } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  CreditCardIcon,
-  Money01Icon,
-  MoneyReceive01Icon,
-  Tag01Icon,
-} from "@hugeicons/core-free-icons"
+import { MoneyReceive01Icon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { MoneyText } from "@/components/money-text"
@@ -266,10 +261,8 @@ export function InvoicePaymentSheet({
         <RecordSections>
           <RecordFieldSection title="Payment">
             <RecordFieldRow
-              icon={Money01Icon}
               label="Amount"
               htmlFor={`${fieldId}-amount`}
-              labelWidth="wide"
               invalid={showErrors && Boolean(amountError)}
             >
               <Input
@@ -296,11 +289,9 @@ export function InvoicePaymentSheet({
               ) : null}
             </RecordFieldRow>
             <RecordFieldRow
-              icon={CreditCardIcon}
               label="Paid by"
               htmlFor={`${fieldId}-method`}
               labelId={`${fieldId}-method-label`}
-              labelWidth="wide"
             >
               <ToggleGroup
                 id={`${fieldId}-method`}
@@ -323,10 +314,8 @@ export function InvoicePaymentSheet({
             </RecordFieldRow>
             {method === "card_terminal" ? (
               <RecordFieldRow
-                icon={Tag01Icon}
                 label="Terminal reference"
                 htmlFor={`${fieldId}-reference`}
-                labelWidth="wide"
                 invalid={showErrors && Boolean(referenceError)}
               >
                 <Input

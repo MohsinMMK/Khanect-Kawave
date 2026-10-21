@@ -27,6 +27,7 @@ import { ApiRequestError } from "@/lib/http"
 type LoginErrors = {
   username?: string
   password?: string
+  code?: string
 }
 
 type ServerError = {
@@ -66,9 +67,32 @@ export function LoginForm({
   const [password, setPassword] = useState("")
   const [errors, setErrors] = useState<LoginErrors>({})
   const [pending, setPending] = useState(false)
+  // Two-factor sign-in: after `two_factor_required` the form asks for the
+  // code and sends the same email and password again with it.
+  const [codeStep, setCodeStep] = useState(false)
+  const [code, setCode] = useState("")
+
+  function leaveCodeStep() {
+    setCodeStep(false)
+    setCode("")
+    setErrors({})
+    setServerError(null)
+  }
 
   async function submit() {
     if (pending) return
+    if (codeStep) {
+      const codeError = requiredTrimmed(code, "Code")
+      setErrors({ code: codeError })
+      if (codeError) return
+      setPending(true)
+      try {
+        await signIn(username, password, code.trim())
+      } finally {
+        setPending(false)
+      }
+      return
+    }
     const nextErrors: LoginErrors = {
       username: requiredTrimmed(username, "Email or username"),
       password: requiredTrimmed(password, "Password"),
@@ -83,10 +107,14 @@ export function LoginForm({
     }
   }
 
-  async function signIn(usernameValue: string, passwordValue: string) {
+  async function signIn(
+    usernameValue: string,
+    passwordValue: string,
+    codeValue?: string
+  ) {
     setServerError(null)
     try {
-      const user = await login(usernameValue.trim(), passwordValue)
+      const user = await login(usernameValue.trim(), passwordValue, codeValue)
       const setup =
         user.role === "owner" &&
         user.onboarding?.managed &&
@@ -99,7 +127,24 @@ export function LoginForm({
         replace: setup,
       })
     } catch (error) {
+      if (
+        error instanceof ApiRequestError &&
+        error.code === "two_factor_required"
+      ) {
+        setCodeStep(true)
+        return
+      }
+      if (
+        error instanceof ApiRequestError &&
+        error.code === "two_factor_invalid"
+      ) {
+        setErrors({
+          code: "That code did not work. Check your authenticator app and try the newest code.",
+        })
+        return
+      }
       if (error instanceof ApiRequestError && error.status === 401) {
+        if (codeStep) leaveCodeStep()
         setServerError({
           title: "Sign-in failed",
           message: "Invalid username or password.",
@@ -152,78 +197,122 @@ export function LoginForm({
           </AlertDescription>
         </Alert>
       ) : null}
-      <FieldGroup density="form-compact">
-        <Field data-invalid={errors.username ? true : undefined}>
-          <div className="flex min-h-6 items-center gap-2">
-            <FieldLabel htmlFor="username">Email or username</FieldLabel>
-            <AccountHelp label="About email or username">
-              Use your verified account email or the username supplied by your
-              shop owner. For access or a password reset, contact your owner.
-            </AccountHelp>
-            <span id="username-hint" className="sr-only">
-              Use your verified account email or the username supplied by your
-              shop owner. For access or a password reset, contact your owner.
-            </span>
-          </div>
-          <Input
-            fieldSize="lg"
-            id="username"
-            name="username"
-            autoComplete="username"
-            value={username}
-            aria-invalid={Boolean(errors.username)}
-            aria-describedby={
-              errors.username ? "username-hint username-error" : "username-hint"
-            }
-            onChange={(event) => {
-              setUsername(event.target.value)
-              setErrors((current) => ({ ...current, username: undefined }))
-            }}
-          />
-          <FieldError
-            id="username-error"
-            errors={toFieldErrors(errors.username ? [errors.username] : [])}
-          />
-        </Field>
-        <Field data-invalid={errors.password ? true : undefined}>
-          <div className="flex min-h-6 items-center gap-2">
-            <FieldLabel htmlFor="password">Password</FieldLabel>
-          </div>
-          <AccountPasswordInput
-            fieldSize="lg"
-            id="password"
-            name="password"
-            visible={showPassword}
-            onVisibilityChange={setShowPassword}
-            autoComplete="current-password"
-            value={password}
-            aria-invalid={Boolean(errors.password)}
-            aria-describedby={errors.password ? "password-error" : undefined}
-            onChange={(event) => {
-              setPassword(event.target.value)
-              setErrors((current) => ({ ...current, password: undefined }))
-            }}
-          />
-          <FieldError
-            id="password-error"
-            errors={toFieldErrors(errors.password ? [errors.password] : [])}
-          />
-        </Field>
-        <Button type="submit" size="account-submit" disabled={pending}>
-          {pending ? "Signing in…" : "Sign in"}
-        </Button>
-        {status.data?.google_sign_in ? (
-          <>
-            <SignInDivider />
-            <GoogleButton
-              disabled={googlePending}
-              onClick={() => void signInWithGoogle()}
-            >
-              {googlePending ? "Opening Google…" : "Continue with Google"}
-            </GoogleButton>
-          </>
-        ) : null}
-      </FieldGroup>
+      {codeStep ? (
+        <FieldGroup density="form-compact">
+          <Field data-invalid={errors.code ? true : undefined}>
+            <FieldLabel htmlFor="sign-in-code">Authenticator code</FieldLabel>
+            <p id="sign-in-code-hint" className="text-sm text-muted-foreground">
+              Two-factor sign-in is on. Enter the 6-digit code from your
+              authenticator app, or one of your recovery codes.
+            </p>
+            <Input
+              fieldSize="lg"
+              id="sign-in-code"
+              name="code"
+              dir="ltr"
+              autoComplete="one-time-code"
+              autoFocus
+              maxLength={32}
+              value={code}
+              aria-invalid={Boolean(errors.code)}
+              aria-describedby={
+                errors.code
+                  ? "sign-in-code-hint sign-in-code-error"
+                  : "sign-in-code-hint"
+              }
+              onChange={(event) => {
+                setCode(event.target.value)
+                setErrors({})
+              }}
+            />
+            <FieldError
+              id="sign-in-code-error"
+              errors={toFieldErrors(errors.code ? [errors.code] : [])}
+            />
+          </Field>
+          <Button type="submit" size="account-submit" disabled={pending}>
+            {pending ? "Checking…" : "Verify and sign in"}
+          </Button>
+          <Button type="button" variant="ghost" onClick={leaveCodeStep}>
+            Use a different account
+          </Button>
+        </FieldGroup>
+      ) : (
+        <FieldGroup density="form-compact">
+          <Field data-invalid={errors.username ? true : undefined}>
+            <div className="flex min-h-6 items-center gap-2">
+              <FieldLabel htmlFor="username">Email or username</FieldLabel>
+              <AccountHelp label="About email or username">
+                Use your verified account email or the username supplied by your
+                shop owner. For access or a password reset, contact your owner.
+              </AccountHelp>
+              <span id="username-hint" className="sr-only">
+                Use your verified account email or the username supplied by your
+                shop owner. For access or a password reset, contact your owner.
+              </span>
+            </div>
+            <Input
+              fieldSize="lg"
+              id="username"
+              name="username"
+              autoComplete="username"
+              value={username}
+              aria-invalid={Boolean(errors.username)}
+              aria-describedby={
+                errors.username
+                  ? "username-hint username-error"
+                  : "username-hint"
+              }
+              onChange={(event) => {
+                setUsername(event.target.value)
+                setErrors((current) => ({ ...current, username: undefined }))
+              }}
+            />
+            <FieldError
+              id="username-error"
+              errors={toFieldErrors(errors.username ? [errors.username] : [])}
+            />
+          </Field>
+          <Field data-invalid={errors.password ? true : undefined}>
+            <div className="flex min-h-6 items-center gap-2">
+              <FieldLabel htmlFor="password">Password</FieldLabel>
+            </div>
+            <AccountPasswordInput
+              fieldSize="lg"
+              id="password"
+              name="password"
+              visible={showPassword}
+              onVisibilityChange={setShowPassword}
+              autoComplete="current-password"
+              value={password}
+              aria-invalid={Boolean(errors.password)}
+              aria-describedby={errors.password ? "password-error" : undefined}
+              onChange={(event) => {
+                setPassword(event.target.value)
+                setErrors((current) => ({ ...current, password: undefined }))
+              }}
+            />
+            <FieldError
+              id="password-error"
+              errors={toFieldErrors(errors.password ? [errors.password] : [])}
+            />
+          </Field>
+          <Button type="submit" size="account-submit" disabled={pending}>
+            {pending ? "Signing in…" : "Sign in"}
+          </Button>
+          {status.data?.google_sign_in ? (
+            <>
+              <SignInDivider />
+              <GoogleButton
+                disabled={googlePending}
+                onClick={() => void signInWithGoogle()}
+              >
+                {googlePending ? "Opening Google…" : "Continue with Google"}
+              </GoogleButton>
+            </>
+          ) : null}
+        </FieldGroup>
+      )}
       <Button
         role="link"
         nativeButton={false}

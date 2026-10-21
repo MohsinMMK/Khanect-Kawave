@@ -122,15 +122,15 @@ export type { HealthResponse, ReadyResponse } from "./api-probes"
 export { fetchHealth, fetchReady } from "./api-probes"
 export { ApiRequestError }
 
-export function login(username: string, password: string) {
+/**
+ * Signs in. With two-factor sign-in on, the first attempt answers
+ * `two_factor_required`; the same request is sent again with `code`.
+ */
+export function login(username: string, password: string, code?: string) {
   return apiRequest<AuthUser>("POST", "/api/auth/login", {
     skipCsrf: true,
-    body: { username, password },
+    body: code ? { username, password, code } : { username, password },
   })
-}
-
-export function logout() {
-  return apiRequest<void>("POST", "/api/auth/logout")
 }
 
 function fetchMe() {
@@ -193,6 +193,10 @@ export function patchSettings(body: {
   business_address?: string
   business_phone?: string
   business_email?: string
+  /** Kept with the shop's details; a blank string clears one. */
+  business_website?: string
+  commercial_registration?: string
+  tax_number?: string
   tax_treatment?: string
   tax_configured?: boolean
   warranty_terms_text?: string

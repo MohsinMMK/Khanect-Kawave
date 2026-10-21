@@ -5,18 +5,11 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
   BarCode01Icon,
-  Calendar03Icon,
   DeliveryReturn01Icon,
-  DeliveryTruck01Icon,
   InformationCircleIcon,
   LeftToRightListBulletIcon,
-  Money03Icon,
-  Note01Icon,
   PrinterIcon,
   ShoppingBag01Icon,
-  Tag01Icon,
-  UserCircleIcon,
-  Wallet01Icon,
 } from "@hugeicons/core-free-icons"
 
 import { DocumentDetail } from "@/components/document-detail"
@@ -633,55 +626,47 @@ export function PurchaseDetails({
   const credit = bill.original_on_account
   return (
     <RecordSections>
-      <RecordSection title={isReturn ? "Return" : "Purchase"} oneLine>
+      <RecordSection title={isReturn ? "Return" : "Purchase"}>
         <RecordRow
-          icon={
-            bill.doc_type === "customer_purchase"
-              ? UserCircleIcon
-              : DeliveryTruck01Icon
-          }
           label={
             bill.doc_type === "customer_purchase" ? "Customer" : "Supplier"
           }
         >
           {bill.party_id ? party : <NotAdded />}
         </RecordRow>
-        <RecordRow icon={Tag01Icon} label="Type">
-          {billTypeLabel(bill.doc_type)}
-        </RecordRow>
-        <RecordRow icon={InformationCircleIcon} label="Status">
+        <RecordRow label="Type">{billTypeLabel(bill.doc_type)}</RecordRow>
+        <RecordRow label="Status">
           <StatusDot tone={statusTone("bill", bill.status)}>
             {staffLabel(bill.status)}
           </StatusDot>
         </RecordRow>
-        <RecordRow icon={Calendar03Icon} label="Date">
+        <RecordRow label="Date">
           <span dir="auto">{formatQatarPostedOn(bill.posted_at)}</span>
         </RecordRow>
-        <RecordRow icon={Money03Icon} label="Net total">
+        <RecordRow label="Net total">
           <MoneyText value={documentTotal(bill)} />
         </RecordRow>
-        <RecordRow icon={Note01Icon} label="Notes">
+        <RecordRow label="Notes">
           {bill.memo.trim() ? bill.memo : <NotAdded />}
         </RecordRow>
       </RecordSection>
-      <RecordSection title={isReturn ? "Refund" : "Payment"} oneLine>
+      <RecordSection title={isReturn ? "Refund" : "Payment"}>
         {bill.settlements.length ? (
           bill.settlements.map((settlement) => (
             <RecordRow
               key={settlement.id}
-              icon={Wallet01Icon}
               label={settlementLabel(settlement.method)}
             >
               <MoneyText value={settlement.amount} />
             </RecordRow>
           ))
         ) : (
-          <RecordRow icon={Wallet01Icon} label="Paid">
+          <RecordRow label="Paid">
             <NotAdded>No payments recorded</NotAdded>
           </RecordRow>
         )}
         {credit !== "0.00" ? (
-          <RecordRow icon={Money03Icon} label="Credit when saved">
+          <RecordRow label="Credit when saved">
             <MoneyText value={credit} />
           </RecordRow>
         ) : null}
@@ -844,7 +829,7 @@ function BillReturns({
     <RecordSections>
       {!isPurchase ? (
         <RecordSection title="Original purchase">
-          <RecordRow icon={ShoppingBag01Icon} label="Purchase">
+          <RecordRow label="Purchase">
             {originId ? (
               <Button
                 type="button"
@@ -874,7 +859,6 @@ function BillReturns({
             returns.map((returned) => (
               <RecordRow
                 key={returned.id}
-                icon={DeliveryReturn01Icon}
                 label={formatQatarDay(returned.posted_at)}
               >
                 <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
@@ -896,7 +880,7 @@ function BillReturns({
               </RecordRow>
             ))
           ) : (
-            <RecordRow icon={DeliveryReturn01Icon} label="Returns">
+            <RecordRow label="Returns">
               <NotAdded>No returns linked to this purchase</NotAdded>
             </RecordRow>
           )}

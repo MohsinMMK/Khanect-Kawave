@@ -3,6 +3,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{get, patch, post, put};
 use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 use tower_http::trace::TraceLayer;
 
 use crate::AppState;
@@ -11,6 +12,7 @@ use crate::config::{
     MAX_BODY_BYTES, MAX_BRAND_JSON_BYTES, MAX_LOGO_JSON_BYTES, MAX_VARIANT_IMAGE_JSON_BYTES,
 };
 
+mod account;
 mod accounts;
 mod auth;
 pub(crate) mod business;
@@ -116,13 +118,50 @@ pub(crate) fn router_with_document_dependencies(
         )
         .route("/api/auth/sessions", get(auth::list_sessions))
         .route(
+            "/api/auth/sessions/sign-out-others",
+            post(auth::sign_out_other_sessions),
+        )
+        .route(
             "/api/auth/sessions/{id}",
             axum::routing::delete(auth::revoke_session_route),
         )
-        .route("/api/auth/businesses", get(auth::list_businesses))
+        .route(
+            "/api/auth/businesses",
+            get(auth::list_businesses).post(auth::create_business_route),
+        )
+        .route("/api/auth/businesses/{id}/logo", get(auth::business_logo))
         .route("/api/auth/switch", post(auth::switch_business_route))
         .route("/api/auth/password-change", post(auth::password_change))
         .route("/api/auth/profile", patch(auth::profile_update))
+        .route(
+            "/api/account/avatar",
+            get(account::own_avatar)
+                .post(account::set_own_avatar)
+                .delete(account::remove_own_avatar),
+        )
+        .route(
+            "/api/account/notifications",
+            get(account::notifications).put(account::set_notifications),
+        )
+        .route("/api/staff/avatars", get(account::staff_avatar_directory))
+        .route("/api/staff/{id}/avatar", get(account::staff_avatar))
+        .route("/api/auth/two-factor", get(account::two_factor_status))
+        .route(
+            "/api/auth/two-factor/setup",
+            post(account::two_factor_setup),
+        )
+        .route(
+            "/api/auth/two-factor/enable",
+            post(account::two_factor_enable),
+        )
+        .route(
+            "/api/auth/two-factor/disable",
+            post(account::two_factor_disable),
+        )
+        .route(
+            "/api/auth/two-factor/recovery-codes",
+            post(account::two_factor_recovery_codes),
+        )
         .route("/api/auth/signup", post(auth::signup))
         .route("/api/auth/signup/resend", post(auth::resend_setup))
         .route("/api/auth/setup/approve", post(auth::setup_approve))
@@ -666,7 +705,10 @@ pub(crate) fn router_with_document_dependencies(
         .merge(invoice_followup::public_routes())
         .layer(axum::Extension(dependencies))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
-        .layer(CompressionLayer::new().gzip(true))
+        // PDF streams are already deflated, so gzip spends CPU for no gain.
+        .layer(CompressionLayer::new().gzip(true).compress_when(
+            DefaultPredicate::new().and(NotForContentType::const_new("application/pdf")),
+        ))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
@@ -724,9 +766,7 @@ async fn reject_unmounted_transaction_dates(
             "This is too large to send. Reduce its size and try again.",
         )
     })?;
-    if let Ok(serde_json::Value::Object(fields)) = serde_json::from_slice(&bytes)
-        && (fields.contains_key("transaction_date") || fields.contains_key("backdate_reason"))
-    {
+    if names_transaction_date(&bytes) {
         return Err(crate::error::AppError::validation(
             "A back-dated entry is not available here.",
         ));
@@ -737,4 +777,52 @@ async fn reject_unmounted_transaction_dates(
             axum::body::Body::from(bytes),
         ))
         .await)
+}
+
+/// True when the body is one JSON object with a top-level `transaction_date`
+/// or `backdate_reason` key, whatever its value. Values are skipped without
+/// building a JSON tree, so large image uploads cost one validating scan.
+fn names_transaction_date(bytes: &[u8]) -> bool {
+    struct DateKeyProbe;
+    impl<'de> serde::de::Visitor<'de> for DateKeyProbe {
+        type Value = bool;
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a JSON object")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<bool, A::Error> {
+            let mut found = false;
+            while let Some(key) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                found |= matches!(key.as_ref(), "transaction_date" | "backdate_reason");
+                map.next_value::<serde::de::IgnoredAny>()?;
+            }
+            Ok(found)
+        }
+    }
+    let mut deserializer = serde_json::Deserializer::from_slice(bytes);
+    serde::Deserializer::deserialize_map(&mut deserializer, DateKeyProbe)
+        .and_then(|found| deserializer.end().map(|()| found))
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_transaction_date;
+
+    #[test]
+    fn date_probe_matches_top_level_keys_only() {
+        assert!(names_transaction_date(
+            br#"{"a":1,"transaction_date":"2026-01-01"}"#
+        ));
+        assert!(names_transaction_date(br#"{"backdate_reason":null}"#));
+        assert!(names_transaction_date(br#"{"transaction\u005fdate":1}"#));
+        assert!(!names_transaction_date(
+            br#"{"nested":{"transaction_date":1}}"#
+        ));
+        assert!(!names_transaction_date(br#"[{"transaction_date":1}]"#));
+        assert!(!names_transaction_date(
+            br#"{"transaction_date":1} trailing"#
+        ));
+        assert!(!names_transaction_date(br#"{"transaction_date":"#));
+        assert!(!names_transaction_date(b""));
+    }
 }

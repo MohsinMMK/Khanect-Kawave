@@ -346,20 +346,22 @@ describe("Settings pages", () => {
     expect(
       within(list).getByRole("heading", { name: "Help" })
     ).toBeInTheDocument()
-    // Setup is unfinished, so Help comes right after You.
+    // You, then Shop, then Help, even while setup is unfinished.
     await waitFor(() => {
       expect(sectionLinkNames(list)).toEqual([
         "Profile",
+        "Security",
+        "Communication",
         "Appearance",
         "Printer and scanner",
-        "Setup checklist",
-        "About & checks",
         "Shop profile",
         "Locations",
         "Invoices & quotes",
         "Warranty",
         "Team",
         "Features",
+        "Setup checklist",
+        "About & checks",
       ])
     })
     const you = within(list)
@@ -370,7 +372,13 @@ describe("Settings pages", () => {
       within(you)
         .getAllByRole("link")
         .map((link) => link.textContent)
-    ).toEqual(["Profile", "Appearance", "Printer and scanner"])
+    ).toEqual([
+      "Profile",
+      "Security",
+      "Communication",
+      "Appearance",
+      "Printer and scanner",
+    ])
     expect(within(list).getByRole("link", { name: "Team" })).toHaveAttribute(
       "href",
       "/settings/team"
@@ -578,7 +586,7 @@ describe("Settings page sections", () => {
     expect(screen.queryByRole("button", { name: "Save features" })).toBeNull()
   })
 
-  it("applies, persists, previews, resets, and fully undoes appearance choices", async () => {
+  it("applies, persists and resets appearance choices", async () => {
     mockSettingsApi()
     const user = userEvent.setup()
     renderSettings({ path: "/settings/appearance" })
@@ -586,9 +594,15 @@ describe("Settings page sections", () => {
     expect(
       await screen.findByRole("heading", { name: "Appearance" })
     ).toBeInTheDocument()
+    // The shared workspace header, title only (owner decision, 21 Oct 2026).
     expect(
-      screen.getByText(/These choices stay on this device\./)
-    ).toBeVisible()
+      screen
+        .getByRole("heading", { name: "Appearance" })
+        .closest("[data-slot=workspace-header]")
+    ).toHaveAttribute("data-layout", "title-band")
+    expect(
+      screen.getByRole("button", { name: "Reset defaults" })
+    ).toBeDisabled()
 
     await user.click(screen.getByRole("radio", { name: /Dark/i }))
     await waitFor(() => expect(document.documentElement).toHaveClass("dark"))
@@ -596,31 +610,24 @@ describe("Settings page sections", () => {
       JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}")
     ).toMatchObject({ theme: "dark", language: "en" })
 
-    await user.type(screen.getByLabelText("Find an item"), "pixel")
-    expect(screen.getByText("No sample items match.")).toBeVisible()
-    await user.click(screen.getByRole("button", { name: "Add sample" }))
-    expect(screen.getByText("Pixel 9")).toBeVisible()
-
-    await user.click(screen.getByRole("button", { name: "Undo" }))
-    expect(screen.getByRole("radio", { name: /System/i })).toHaveAttribute(
-      "aria-checked",
-      "true"
-    )
+    const compact = screen.getByRole("switch", { name: /compact/i })
+    expect(compact).not.toBeChecked()
+    await user.click(compact)
+    expect(compact).toBeChecked()
     expect(
       JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}")
-    ).toMatchObject({ theme: "system", language: "en" })
+    ).toMatchObject({ density: "compact" })
 
-    await user.click(screen.getByRole("radio", { name: /Dark/i }))
+    // Reset puts the page choices back but keeps the language.
     await user.click(screen.getByRole("button", { name: "Reset defaults" }))
     expect(screen.getByRole("radio", { name: /System/i })).toHaveAttribute(
       "aria-checked",
       "true"
     )
-    await user.click(screen.getByRole("button", { name: "Undo" }))
-    expect(screen.getByRole("radio", { name: /Dark/i })).toHaveAttribute(
-      "aria-checked",
-      "true"
-    )
+    expect(compact).not.toBeChecked()
+    expect(
+      JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}")
+    ).toMatchObject({ theme: "system", density: "comfortable", language: "en" })
 
     // Arrow keys move between theme choices.
     await user.click(screen.getByRole("radio", { name: /^Light/i }))
@@ -657,9 +664,6 @@ describe("Settings page sections", () => {
     expect(
       await screen.findByRole("heading", { name: "Profile" })
     ).toBeVisible()
-    expect(
-      screen.getByText("Your name, sign-in and the shops you work in.")
-    ).toBeInTheDocument()
     expect(screen.queryByText("Settings data is unavailable")).toBeNull()
     await openSection(user, "Appearance")
     expect(
@@ -695,20 +699,15 @@ describe("Settings page sections", () => {
       )
     ).not.toBeInTheDocument()
 
-    await user.type(
-      screen.getByRole("searchbox", { name: "Search staff" }),
-      "sa"
-    )
-    expect(screen.getByText("1 of 4 staff shown")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Reset filters" }))
-    expect(screen.getByText("4 of 4 staff shown")).toBeInTheDocument()
+    // Four staff fit at a glance, so search and filters stay out of the way.
+    expect(screen.queryByRole("searchbox", { name: "Search staff" })).toBeNull()
 
     await openSection(user, "About & checks")
     expect(
       await screen.findByRole("heading", { name: "About & checks" })
     ).toBeVisible()
     expect(await screen.findByText("Tax")).toBeInTheDocument()
-    expect(screen.queryByText("4 of 4 staff shown")).not.toBeInTheDocument()
+    expect(screen.queryByText("sara")).not.toBeInTheDocument()
   })
 
   it("uses canonical managed team APIs and never requests legacy users", async () => {
@@ -785,41 +784,35 @@ describe("Settings page sections", () => {
     const user = userEvent.setup()
     renderSettings({ path: "/settings/locations" })
 
-    const edit = await screen.findByRole("button", { name: /^Edit / })
-    expect(edit).toHaveAttribute("aria-expanded", "false")
-    await user.click(edit)
+    await user.click(
+      await screen.findByRole("button", { name: "Actions for Main shop" })
+    )
+    // The main location can't be deactivated; the menu item says why.
+    expect(
+      await screen.findByRole("menuitem", { name: /^Deactivate/ })
+    ).toHaveAccessibleDescription("Make another location main first.")
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }))
     expect(screen.getByRole("button", { name: "Done" })).toHaveAttribute(
       "aria-expanded",
       "true"
     )
-
-    await user.click(
-      screen.getByRole("button", { name: /^Edit location name,\s?Main shop$/ })
-    )
     const name = screen.getByRole("textbox", { name: "Location name" })
+    await waitFor(() => expect(name).toHaveFocus())
+    expect(name).toHaveValue("Main shop")
+
     await user.clear(name)
-    await user.click(screen.getByRole("button", { name: "Save location name" }))
+    await user.keyboard("{Enter}")
     expect(screen.getByText("Location name is required.")).toBeVisible()
     await user.type(name, "  West Bay  {Enter}")
     await waitFor(() => expect(patches).toEqual([{ name: "West Bay" }]))
-    expect(
-      await screen.findByRole("button", {
-        name: /^Edit location name,\s?West Bay$/,
-      })
-    ).toBeVisible()
+    await waitFor(() => expect(name).toHaveValue("West Bay"))
 
-    await user.click(
-      screen.getByRole("button", { name: /^Edit location code,\s?MAIN$/ })
-    )
     let code = screen.getByRole("textbox", { name: "Location code" })
+    expect(code).toHaveValue("MAIN")
     await user.clear(code)
     // The same code in small letters is no change: no request is sent.
     await user.type(code, "main{Enter}")
-    await user.click(
-      await screen.findByRole("button", {
-        name: /^Edit location code,\s?MAIN$/,
-      })
-    )
+    await waitFor(() => expect(code).toHaveValue("MAIN"))
     expect(patches).toEqual([{ name: "West Bay" }])
     code = screen.getByRole("textbox", { name: "Location code" })
     await user.clear(code)
@@ -881,7 +874,10 @@ describe("Settings page sections", () => {
     })
 
     await user.click(
-      await screen.findByRole("button", { name: "Make main location" })
+      await screen.findByRole("button", { name: "Actions for Doha counter" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Make main location" })
     )
 
     await waitFor(() =>
@@ -944,7 +940,7 @@ describe("Settings page sections", () => {
     const user = userEvent.setup()
     renderSettings({ path: "/settings/warranty" })
 
-    const days = await screen.findByLabelText("Default duration in days")
+    const days = await screen.findByLabelText("Default duration (days)")
     expect(screen.queryByRole("button", { name: "Edit policy" })).toBeNull()
     await user.clear(days)
     await user.type(days, "-1")
@@ -963,7 +959,7 @@ describe("Settings page sections", () => {
       await screen.findByText(/Warranty terms saved. New sales will use/)
     ).toBeInTheDocument()
     // The draft adopts the canonical numeric value ("60", not "060").
-    expect(screen.getByLabelText("Default duration in days")).toHaveValue("60")
+    expect(screen.getByLabelText("Default duration (days)")).toHaveValue("60")
     // A clean page hides the save bar.
     expect(screen.queryByRole("button", { name: "Save terms" })).toBeNull()
   })
@@ -1001,7 +997,7 @@ describe("Settings page sections", () => {
     )
     expect(
       screen.getAllByText(
-        "Sales, purchases, supplier payments, corrections and reports. Can’t change settings or the team."
+        "Sales, purchases, payments and reports. No settings or team."
       ).length
     ).toBeGreaterThan(0)
     expect(screen.queryByDisplayValue("safe-password-2026")).toBeNull()
@@ -1062,7 +1058,7 @@ describe("Settings page sections", () => {
     )
     expect(
       screen.getAllByText(
-        "Sells, takes payments, makes quotes and sends documents. Can’t see costs, purchases or the books."
+        "Sells, takes payments and sends quotes. No costs or books."
       ).length
     ).toBeGreaterThan(0)
     await user.click(
@@ -1168,6 +1164,8 @@ describe("Settings page sections", () => {
     await waitFor(() =>
       expect(sectionLinkNames(list)).toEqual([
         "Profile",
+        "Security",
+        "Communication",
         "Appearance",
         "Printer and scanner",
         "About & checks",
@@ -1197,6 +1195,8 @@ describe("Settings visibility and guards", () => {
     await waitFor(() => {
       expect(sectionLinkNames(list)).toEqual([
         "Profile",
+        "Security",
+        "Communication",
         "Appearance",
         "Printer and scanner",
         "Locations",
@@ -1211,7 +1211,7 @@ describe("Settings visibility and guards", () => {
     ).toBeVisible()
     expect(history.location.pathname).toBe("/settings/warranty")
     expect(
-      await screen.findByLabelText("Default duration in days")
+      await screen.findByLabelText("Default duration (days)")
     ).toBeDisabled()
     expect(screen.getByLabelText("Default terms")).toBeDisabled()
     expect(screen.queryByRole("button", { name: "Save terms" })).toBeNull()
@@ -1659,9 +1659,7 @@ describe("Settings managed Team task ownership", () => {
         "aria-disabled",
         "true"
       )
-      expect(
-        screen.getByRole("button", { name: "Close review" })
-      ).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled()
       expect(state.writes).toHaveLength(1)
     }
     expect(state.writes[0]).toMatchObject({
@@ -1712,8 +1710,8 @@ describe("Settings managed Team task ownership", () => {
     })
     await user.click(screen.getByRole("button", { name: "Change role" }))
     await waitFor(() => expect(state.writes).toHaveLength(1))
-    expect(screen.getByRole("button", { name: "Close review" })).toBeDisabled()
-    await user.click(screen.getByRole("button", { name: "Close review" }))
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
     await attemptLeavingTeam(user, history)
     expect(history.location.pathname).toBe("/settings/team")
     expect(
@@ -1768,7 +1766,7 @@ describe("Settings managed Team task ownership", () => {
     const confirmButton = screen.getByRole("button", {
       name: "Change role",
     })
-    const localClose = screen.getByRole("button", { name: "Close review" })
+    const localClose = screen.getByRole("button", { name: "Cancel" })
     const backLink = allSettingsLink()
     act(() => {
       fireEvent.click(confirmButton)
@@ -1886,7 +1884,7 @@ describe("Settings managed Team task ownership", () => {
     )
     expect(history.location.pathname).toBe("/settings/team")
     expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Close review" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled()
     expect(
       screen.getByRole("radio", { name: "Accountant", hidden: true })
     ).toBeChecked()

@@ -220,7 +220,10 @@ describe("InvoiceSidePanel owner edit", () => {
     const asAccountant = await panel()
     await within(asAccountant).findByText("Thank you")
     expect(
-      within(asAccountant).queryByRole("button", { name: /^Edit/ })
+      within(asAccountant).queryByRole("textbox", { name: "Reference" })
+    ).not.toBeInTheDocument()
+    expect(
+      within(asAccountant).queryByRole("button", { name: "Invoice date" })
     ).not.toBeInTheDocument()
     cleanup()
 
@@ -232,7 +235,7 @@ describe("InvoiceSidePanel owner edit", () => {
     const partlyPaid = await panel()
     await within(partlyPaid).findByText("Thank you")
     expect(
-      within(partlyPaid).queryByRole("button", { name: /^Edit/ })
+      within(partlyPaid).queryByRole("textbox", { name: "Reference" })
     ).not.toBeInTheDocument()
     cleanup()
 
@@ -258,14 +261,14 @@ describe("InvoiceSidePanel owner edit", () => {
       )
     ).toBeInTheDocument()
     expect(
-      within(shown).queryByRole("button", { name: "Edit customer" })
+      within(shown).queryByRole("combobox", { name: "Customer" })
     ).not.toBeInTheDocument()
     expect(
-      within(shown).getByRole("button", { name: "Edit invoice date" })
+      within(shown).getByRole("button", { name: "Invoice date" })
     ).toBeInTheDocument()
   })
 
-  it("edits the reference and notes in place and saves them with a reason and password", async () => {
+  it("opens the owner's fields and saves the edit with a reason and password", async () => {
     // The saved copy names another customer; the register row is older.
     const moved: DocumentView = {
       ...invoice,
@@ -296,32 +299,23 @@ describe("InvoiceSidePanel owner edit", () => {
     showPanel(owner)
     const shown = await panel()
     expect(shown).toHaveAccessibleDescription("Maya Stores")
-    for (const name of [
-      "Edit customer",
-      "Edit invoice date",
-      "Edit due date",
-      "Edit customer reference",
-      "Edit notes",
-    ])
-      expect(
-        await within(shown).findByRole("button", { name })
-      ).toBeInTheDocument()
-
-    await user.click(
-      within(shown).getByRole("button", { name: "Edit customer reference" })
-    )
-    const save = within(shown).getByRole("button", { name: "Save changes" })
-    expect(save).toBeDisabled()
-    await user.type(
-      within(shown).getByRole("textbox", { name: "Customer reference" }),
-      "PO-7781"
-    )
-    await user.click(within(shown).getByRole("button", { name: "Edit notes" }))
+    expect(
+      await within(shown).findByRole("combobox", { name: "Customer" })
+    ).toBeInTheDocument()
+    for (const name of ["Invoice date", "Due date"])
+      expect(within(shown).getByRole("button", { name })).toBeInTheDocument()
+    const reference = within(shown).getByRole("textbox", { name: "Reference" })
+    // Open fields alone bring no Save changes; a change does.
+    expect(
+      within(shown).queryByRole("button", { name: "Save changes" })
+    ).not.toBeInTheDocument()
+    await user.type(reference, "PO-7781")
     const notes = within(shown).getByRole("textbox", { name: "Notes" })
     await user.clear(notes)
     await user.type(notes, "Paid by transfer")
-    expect(save).toBeEnabled()
-    await user.click(save)
+    await user.click(
+      within(shown).getByRole("button", { name: "Save changes" })
+    )
 
     const dialog = await screen.findByRole("dialog", {
       name: "Save changes to SI-1?",
@@ -378,17 +372,11 @@ describe("InvoiceSidePanel owner edit", () => {
     const user = userEvent.setup()
     showPanel(owner)
     const shown = await panel()
-    await user.click(
-      await within(shown).findByRole("button", { name: "Edit invoice date" })
-    )
-    expect(
-      await within(shown).findByText(
-        "From 5 Oct 2026 to 12 Oct 2026. The due date moves with it."
-      )
-    ).toBeInTheDocument()
-    await user.click(
-      within(shown).getByRole("button", { name: "Invoice date" })
-    )
+    const invoiceDate = await within(shown).findByRole("button", {
+      name: "Invoice date",
+    })
+    await waitFor(() => expect(invoiceDate).toBeEnabled())
+    await user.click(invoiceDate)
     const calendar = await screen.findByRole("grid", {}, { timeout: 5000 })
     expect(
       within(calendar).getByRole("button", { name: /October 4(th)?, 2026/ })
@@ -399,10 +387,15 @@ describe("InvoiceSidePanel owner edit", () => {
     await user.click(
       within(calendar).getByRole("button", { name: /October 6(th)?, 2026/ })
     )
+    expect(
+      await within(shown).findByText(
+        "From 5 Oct 2026 to 12 Oct 2026. The due date moves with it."
+      )
+    ).toBeInTheDocument()
     // The 30-day terms hold: the due date moves back two days too.
     expect(
-      await within(shown).findByRole("button", { name: "Edit due date" })
-    ).toHaveTextContent("5 Nov 2026")
+      within(shown).getByRole("button", { name: "Due date" })
+    ).toHaveTextContent("Nov 05, 2026")
 
     await user.click(
       within(shown).getByRole("button", { name: "Save changes" })
@@ -439,9 +432,6 @@ describe("InvoiceSidePanel owner edit", () => {
     })
     showPanel(owner)
     const refused = await panel()
-    await user.click(
-      await within(refused).findByRole("button", { name: "Edit invoice date" })
-    )
     expect(
       await within(refused).findByText(
         "This invoice has a card payment, so its date cannot change."
@@ -461,13 +451,8 @@ describe("InvoiceSidePanel owner edit", () => {
     const user = userEvent.setup()
     showPanel(owner)
     const shown = await panel()
-    await user.click(
-      await within(shown).findByRole("button", {
-        name: "Edit customer reference",
-      })
-    )
     await user.type(
-      within(shown).getByRole("textbox", { name: "Customer reference" }),
+      await within(shown).findByRole("textbox", { name: "Reference" }),
       "PO-1"
     )
     await user.click(

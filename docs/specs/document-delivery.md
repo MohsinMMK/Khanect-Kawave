@@ -99,6 +99,16 @@ Related: [documents](documents.md), [quotes](quotes.md), [API](../api.md), [deve
 - At dispatch, after the canonical guard, the live receivable is reread. Suppression codes: `invoice_paid`, `reminder_outdated` (outstanding changed), `document_no_longer_eligible`, `reminder_unavailable`, `reminder_binding_mismatch`. Otherwise the frozen text is sent unchanged.
 - `GET /api/documents/{id}/reminders` lists reminders with their current delivery status.
 
+## Staff notifications
+
+Settings › Communication emails for staff, separate from document delivery (no PDF, no `document_deliveries` row).
+
+- Four switches per person in `user_notification_preferences` (0091): payment received, invoice overdue and quote accepted or declined default on; the weekly summary defaults off. A person with no saved row gets the defaults.
+- A background sweep every 5 minutes reads each ready managed business. It looks back 24 hours for posted customer receipts and deposits and for quotes a customer accepted or declined through their link; invoices whose due date passed within the last 3 Qatar days and still have an open balance; and, on Sunday from 07:00 Qatar time, last week's posted sales count, payments received and the overdue total.
+- Recipients are active members with a verified email whose role and per-person permissions give `sales_document_read`, and who left that email on. Legacy username accounts have no email and get none.
+- Each email is queued in the lifecycle outbox with a stable dedupe key per business, event and person, so it is sent at most once however often the sweep runs. It uses the shared mail quota and the lifecycle transport, and is skipped when mail is not configured. The sweep only reads posted records and changes nothing financial.
+- Settings shows the address the emails go to, or why none will arrive (`email_available: false`).
+
 ## Routes
 
 | Method and path | Capability | Notes |

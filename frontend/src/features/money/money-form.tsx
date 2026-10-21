@@ -1,12 +1,5 @@
 import { useRef, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  Invoice01Icon,
-  Money01Icon,
-  Note01Icon,
-  Store01Icon,
-  UserCircleIcon,
-} from "@hugeicons/core-free-icons"
 import type { IconSvgElement } from "@hugeicons/react"
 import { toast } from "sonner"
 
@@ -493,10 +486,8 @@ export function MoneyForm({
           ) : null}
           <RecordFieldSection title={partyLabel}>
             <RecordFieldRow
-              icon={partyMode === "customer" ? UserCircleIcon : Store01Icon}
               label={partyLabel}
               htmlFor={`${fieldId}-party`}
-              labelWidth="wide"
               invalid={partyMissing}
             >
               <AppSelect
@@ -553,12 +544,7 @@ export function MoneyForm({
             {paymentMissing ? (
               <FieldError>Enter a payment above zero.</FieldError>
             ) : null}
-            <RecordFieldRow
-              icon={Note01Icon}
-              label="Note"
-              htmlFor={`${fieldId}-memo`}
-              labelWidth="wide"
-            >
+            <RecordFieldRow label="Note" htmlFor={`${fieldId}-memo`}>
               <Input
                 id={`${fieldId}-memo`}
                 value={memo}
@@ -575,10 +561,8 @@ export function MoneyForm({
           {allowAllocations ? (
             <RecordFieldSection title="Applied to">
               <RecordFieldRow
-                icon={Invoice01Icon}
                 label="Unpaid invoice or purchase"
                 htmlFor={`${fieldId}-adoc`}
-                labelWidth="wide"
               >
                 <AppSelect
                   id={`${fieldId}-adoc`}
@@ -623,10 +607,8 @@ export function MoneyForm({
                 </div>
               </RecordFieldRow>
               <RecordFieldRow
-                icon={Money01Icon}
                 label="Amount to apply"
                 htmlFor={`${fieldId}-aamt`}
-                labelWidth="wide"
                 invalid={allocationError != null}
               >
                 <Input

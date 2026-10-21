@@ -133,9 +133,8 @@ fn binding_for(jar: CookieJar, secure: bool) -> (CookieJar, String) {
 
 fn base_connect_options(state: &AppState) -> Result<sqlx::postgres::PgConnectOptions, AppError> {
     state
-        .database_url
-        .as_deref()
-        .and_then(|url| url.parse().ok())
+        .connect_options
+        .clone()
         .ok_or_else(AppError::unavailable)
 }
 

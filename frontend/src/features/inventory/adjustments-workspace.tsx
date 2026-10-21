@@ -5,20 +5,15 @@ import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Add01Icon,
-  Calendar03Icon,
   Delete02Icon,
-  DeliveryTruck01Icon,
-  HelpCircleIcon,
-  Location01Icon,
   MinusSignIcon,
-  Note01Icon,
   Settings02Icon,
-  Tag01Icon,
 } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { FormSheet } from "@/components/form-sheet"
+import { errorMessage } from "@/components/form-utils"
 import { IconTile } from "@/components/icon-tile"
 import { PostingDateRows } from "@/components/posting-date-row"
 import { PermissionAlert, QueryGate } from "@/components/query-state"
@@ -151,12 +146,6 @@ const withQuantity = (line: DraftLine, quantity_change: string): DraftLine => ({
   supplier_id: "",
   expiry_date: "",
 })
-
-function requestErrorMessage(error: unknown, fallback: string) {
-  if (error instanceof ApiRequestError) return error.message
-  if (error instanceof Error) return error.message
-  return fallback
-}
 
 function CorrectionTile() {
   return (
@@ -322,7 +311,7 @@ export function AdjustmentsWorkspace({
   try {
     buildPayload()
   } catch (error) {
-    draftError = requestErrorMessage(error, "Check the stock correction.")
+    draftError = errorMessage(error, "Check the stock correction.")
   }
 
   // Set while a save is in flight and cleared once it is answered, so opening
@@ -374,9 +363,7 @@ export function AdjustmentsWorkspace({
         setSentBody(null)
       }
       setUncertain((current) => current || !definite)
-      setFormError(
-        requestErrorMessage(error, "Could not save the stock correction.")
-      )
+      setFormError(errorMessage(error, "Could not save the stock correction."))
     },
   })
   const busy = create.isPending || uncertain
@@ -400,6 +387,7 @@ export function AdjustmentsWorkspace({
       <div className="flex min-w-0 flex-col gap-6">
         <WorkspaceToolbar
           title="Stock corrections"
+          phoneTitle="Corrections"
           titleIcon={Settings02Icon}
         />
         <PermissionAlert ownerOnly action="make stock corrections" />
@@ -578,6 +566,7 @@ export function AdjustmentsWorkspace({
       >
         <WorkspaceToolbar
           title="Stock corrections"
+          phoneTitle="Corrections"
           titleIcon={Settings02Icon}
           viewRow
           view={
@@ -783,12 +772,7 @@ export function AdjustmentsWorkspace({
               </Alert>
             ) : null}
             <RecordFieldSection title="Correction">
-              <RecordFieldRow
-                icon={HelpCircleIcon}
-                label="Reason"
-                htmlFor="adjust-reason"
-                labelWidth="wide"
-              >
+              <RecordFieldRow label="Reason" htmlFor="adjust-reason">
                 <AppSelect
                   id="adjust-reason"
                   value={reason}
@@ -798,12 +782,7 @@ export function AdjustmentsWorkspace({
                   options={REASONS}
                 />
               </RecordFieldRow>
-              <RecordFieldRow
-                icon={Location01Icon}
-                label="Location"
-                htmlFor="adjust-location"
-                labelWidth="wide"
-              >
+              <RecordFieldRow label="Location" htmlFor="adjust-location">
                 <AppSelect
                   id="adjust-location"
                   value={locationId}
@@ -825,13 +804,14 @@ export function AdjustmentsWorkspace({
                 {locations.isError ? (
                   <p className="text-xs text-destructive">
                     Locations unavailable.{" "}
-                    <button
+                    <Button
                       type="button"
-                      className="underline"
+                      variant="link"
+                      size="inline-link"
                       onClick={() => void locations.refetch()}
                     >
                       Retry
-                    </button>
+                    </Button>
                   </p>
                 ) : null}
               </RecordFieldRow>
@@ -857,10 +837,8 @@ export function AdjustmentsWorkspace({
                 </p>
               ) : null}
               <RecordFieldRow
-                icon={Note01Icon}
                 label={reason === "other" ? "Note (required)" : "Note"}
                 htmlFor="adjust-note"
-                labelWidth="wide"
                 invalid={submitted && noteMissing}
               >
                 <Textarea
@@ -880,13 +858,14 @@ export function AdjustmentsWorkspace({
               {variants.isError ? (
                 <p className="text-xs text-destructive">
                   Items unavailable.{" "}
-                  <button
+                  <Button
                     type="button"
-                    className="underline"
+                    variant="link"
+                    size="inline-link"
                     onClick={() => void variants.refetch()}
                   >
                     Retry
-                  </button>
+                  </Button>
                 </p>
               ) : null}
               <RecordsTable
@@ -1069,7 +1048,11 @@ export function AdjustmentsWorkspace({
                     setLines((current) => [...current, emptyLine()])
                   }
                 >
-                  <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
+                  <HugeiconsIcon
+                    icon={Add01Icon}
+                    data-icon="inline-start"
+                    aria-hidden="true"
+                  />
                   Add another line
                 </Button>
               </div>
@@ -1081,10 +1064,8 @@ export function AdjustmentsWorkspace({
                   title={`Row ${index + 1} new batch (optional)`}
                 >
                   <RecordFieldRow
-                    icon={Tag01Icon}
                     label="Supplier batch"
                     htmlFor={`adjust-batch-${index}`}
-                    labelWidth="wide"
                   >
                     <Input
                       id={`adjust-batch-${index}`}
@@ -1100,10 +1081,8 @@ export function AdjustmentsWorkspace({
                     />
                   </RecordFieldRow>
                   <RecordFieldRow
-                    icon={Calendar03Icon}
                     label="Expiry"
                     htmlFor={`adjust-expiry-${index}`}
-                    labelWidth="wide"
                   >
                     <Input
                       id={`adjust-expiry-${index}`}
@@ -1120,10 +1099,8 @@ export function AdjustmentsWorkspace({
                     />
                   </RecordFieldRow>
                   <RecordFieldRow
-                    icon={DeliveryTruck01Icon}
                     label="Batch supplier"
                     htmlFor={`adjust-supplier-${index}`}
-                    labelWidth="wide"
                   >
                     <Input
                       id={`adjust-supplier-${index}`}

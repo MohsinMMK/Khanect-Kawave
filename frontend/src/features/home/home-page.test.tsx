@@ -8,6 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { HomePage } from "./home-page"
@@ -38,7 +39,7 @@ vi.mock("@/components/ui/sidebar", () => ({
 /** The mocked link's href: the route plus its defined search values. */
 function linkHref(
   to: string,
-  search?: Record<string, string | number | undefined>
+  search?: Record<string, string | number | boolean | undefined>
 ): string {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(search ?? {})) {
@@ -58,7 +59,7 @@ vi.mock("@tanstack/react-router", () => ({
   }: {
     children: ReactNode
     to: string
-    search?: Record<string, string | number | undefined>
+    search?: Record<string, string | number | boolean | undefined>
     "aria-label"?: string
     className?: string
   }) => (
@@ -66,6 +67,7 @@ vi.mock("@tanstack/react-router", () => ({
       {children}
     </a>
   ),
+  linkOptions: <T,>(options: T) => options,
 }))
 
 afterEach(() => {
@@ -100,6 +102,18 @@ function renderHome() {
   )
   return within(screen.getByRole("region", { name: "Next action" }))
 }
+
+/** Opens Shop details from the header's More menu. */
+async function openShopDetails(header: ReturnType<typeof within>) {
+  const user = userEvent.setup()
+  await user.click(header.getByRole("button", { name: "More" }))
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Shop details" })
+  )
+  return within(await screen.findByRole("dialog", { name: "Shop details" }))
+}
+
+const BOOKS_WARNING = /can't be saved until the books are open/
 
 /** Clears one rendered case so the next case in the same test starts fresh. */
 function resetCase() {
@@ -241,47 +255,40 @@ describe("HomePage", () => {
         })
       )
       const nextAction = renderHome()
-      const status = await nextAction.findByRole("button", {
-        name: "Shop status: Books not open; Till is closed",
-      })
+      expect(
+        await nextAction.findByRole("link", {
+          name: /^Open the books for \d{4}$/,
+        })
+      ).toHaveAttribute("href", "/accounting?task=new-period")
+      // The header holds only More and the next action: no date, no status.
       expect(nextAction.getAllByRole("button")).toHaveLength(1)
       expect(nextAction.getAllByRole("link")).toHaveLength(1)
-      expect(
-        nextAction.getByRole("link", { name: /^Open the books for \d{4}$/ })
-      ).toHaveAttribute("href", "/accounting?task=new-period")
-      expect(
-        screen.queryByRole("button", { name: "Shop details" })
-      ).not.toBeInTheDocument()
-      fireEvent.click(status)
-      const readiness = within(
-        await screen.findByRole("dialog", { name: "Shop status" })
-      )
-      expect(readiness.getByText("Books")).toBeInTheDocument()
-      expect(readiness.getByText("Not open for today")).toBeInTheDocument()
-      expect(
-        readiness.getByText(/can't be saved until the books are open/)
-      ).toBeInTheDocument()
-      expect(readiness.getByText("Till")).toBeInTheDocument()
-      expect(readiness.getByText("Till is closed")).toBeInTheDocument()
-      fireEvent.click(readiness.getByRole("button", { name: "Shop details" }))
-      expect(
-        within(screen.getByRole("dialog", { name: "Shop details" })).getByText(
-          "Not open for today"
-        )
-      ).toBeInTheDocument()
+      expect(nextAction.queryByRole("time")).toBeNull()
+      expect(screen.getByText(BOOKS_WARNING)).toBeInTheDocument()
+      expect(screen.queryByText(/Ask an owner/)).not.toBeInTheDocument()
+      const details = await openShopDetails(nextAction)
+      expect(details.getByText("Not open for today")).toBeInTheDocument()
+      expect(details.getByText("Till is closed")).toBeInTheDocument()
       fireEvent.click(
         within(screen.getByRole("dialog", { name: "Shop details" })).getByRole(
           "button",
           { name: "Close" }
         )
       )
-      expect(screen.getByRole("link", { name: /Add items/ })).toHaveAttribute(
-        "href",
-        "/catalog"
-      )
+      // Home's shortcuts open the same create forms as the + menus.
+      for (const [name, href] of [
+        [/^New invoice/, "/invoices/new"],
+        [/^New quote/, "/quotes/new"],
+        [/^Add customer/, "/customers?create=true"],
+        [/^New purchase/, "/purchases?create=true"],
+        [/^Add item/, "/catalog?create=true"],
+        [/^Add supplier/, "/suppliers?create=true"],
+      ] as const) {
+        expect(screen.getByRole("link", { name })).toHaveAttribute("href", href)
+      }
       expect(
-        screen.getByRole("link", { name: /Add customers/ })
-      ).toHaveAttribute("href", "/customers")
+        screen.getByRole("button", { name: /^New sale/ })
+      ).toBeInTheDocument()
       expect(
         screen.queryByText("Accessory moving average remains provisional.")
       ).not.toBeInTheDocument()
@@ -307,32 +314,27 @@ describe("HomePage", () => {
       })
     )
     const cashierAction = renderHome()
-    const cashierStatus = await cashierAction.findByRole("button", {
-      name: "Shop status: Books not open; Till is closed",
-    })
-    expect(screen.getByText("Ask an owner or accountant")).toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        /Ask an owner or accountant to open the books for today/
+      )
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole("link", { name: /Open the books/ })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("link", { name: /Record a purchase/ })
+      screen.queryByRole("link", { name: /New purchase/ })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("link", { name: /Customer balances/ })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("link", { name: "Add items" })
+      screen.queryByRole("link", { name: /Add item/ })
     ).not.toBeInTheDocument()
     expect(
       screen.getByRole("link", { name: /Browse catalog/ })
     ).toHaveAttribute("href", "/catalog")
     expect(cashierAction.queryByRole("link")).not.toBeInTheDocument()
     expect(cashierAction.getAllByRole("button")).toHaveLength(1)
-    fireEvent.click(cashierStatus)
     expect(
-      within(screen.getByRole("dialog", { name: "Shop status" })).getByText(
-        "Till is closed"
-      )
+      (await openShopDetails(cashierAction)).getByText("Till is closed")
     ).toBeInTheDocument()
   })
 
@@ -350,22 +352,16 @@ describe("HomePage", () => {
       })
     )
     const loadingAction = renderHome()
-    const loadingStatus = await loadingAction.findByRole("button", {
-      name: "Shop status: Till is closed",
-    })
-    expect(loadingAction.getAllByRole("button")).toHaveLength(2)
     expect(
-      loadingAction.getByRole("button", { name: "Checking the books" })
+      await loadingAction.findByRole("button", { name: "Checking the books" })
     ).toBeDisabled()
+    expect(loadingAction.getAllByRole("button")).toHaveLength(2)
     expect(loadingAction.queryByRole("link")).not.toBeInTheDocument()
-    fireEvent.click(loadingStatus)
-    const loadingReadiness = within(
-      screen.getByRole("dialog", { name: "Shop status" })
-    )
     // No false "not open" while the books are still loading.
-    expect(loadingReadiness.queryByText("Books")).not.toBeInTheDocument()
+    expect(screen.queryByText(BOOKS_WARNING)).not.toBeInTheDocument()
+    const loadingDetails = await openShopDetails(loadingAction)
     expect(
-      loadingReadiness.queryByText("Not open for today")
+      loadingDetails.queryByText("Not open for today")
     ).not.toBeInTheDocument()
 
     resetCase()
@@ -386,17 +382,14 @@ describe("HomePage", () => {
       })
     )
     const failedAction = renderHome()
-    const failedStatus = await failedAction.findByRole("button", {
-      name: "Shop status: Books unavailable; Till is closed",
-    })
+    expect(
+      await failedAction.findByRole("button", { name: "Retry books" })
+    ).toBeEnabled()
     expect(failedAction.getAllByRole("button")).toHaveLength(2)
     expect(screen.queryByText(/Open period: None/)).not.toBeInTheDocument()
+    expect(screen.queryByText(BOOKS_WARNING)).not.toBeInTheDocument()
     expect(
-      failedAction.getByRole("button", { name: "Retry books" })
-    ).toBeEnabled()
-    fireEvent.click(failedStatus)
-    expect(
-      within(screen.getByRole("dialog", { name: "Shop status" })).getByText(
+      (await openShopDetails(failedAction)).getByText(
         "Books status unavailable"
       )
     ).toBeInTheDocument()
@@ -461,8 +454,8 @@ describe("HomePage", () => {
         })
       )
       const nextAction = renderHome()
-      const status = await nextAction.findByRole("button", {
-        name: `Shop status: ${tillStatus}`,
+      await nextAction.findByRole(state === "closed" ? "link" : "button", {
+        name: action,
       })
       await waitFor(() =>
         expect(
@@ -486,13 +479,10 @@ describe("HomePage", () => {
         expect(nextAction.getAllByRole("link")).toHaveLength(1)
         expect(nextAction.getAllByRole("button")).toHaveLength(1)
       }
-      fireEvent.click(status)
-      const readiness = within(
-        screen.getByRole("dialog", { name: "Shop status" })
-      )
       // Books open for today stay out of the way.
-      expect(readiness.queryByText("Books")).not.toBeInTheDocument()
-      expect(readiness.getByText(tillStatus)).toBeInTheDocument()
+      expect(screen.queryByText(BOOKS_WARNING)).not.toBeInTheDocument()
+      const details = await openShopDetails(nextAction)
+      expect(details.getByText(tillStatus)).toBeInTheDocument()
       resetCase()
     }
   })
@@ -518,19 +508,13 @@ describe("HomePage", () => {
       })
     )
     const openAction = renderHome()
-    const status = await openAction.findByRole("button", {
-      name: "Shop status: Books not open; Till is closed",
-    })
     expect(
-      openAction.getByRole("link", { name: /^Open the books for \d{4}$/ })
+      await openAction.findByRole("link", {
+        name: /^Open the books for \d{4}$/,
+      })
     ).toBeInTheDocument()
     expect(openAction.queryByRole("link", { name: "Open till" })).toBeNull()
-    fireEvent.click(status)
-    expect(
-      within(screen.getByRole("dialog", { name: "Shop status" })).getByText(
-        "Not open for today"
-      )
-    ).toBeInTheDocument()
+    expect(screen.getByText(BOOKS_WARNING)).toBeInTheDocument()
 
     resetCase()
     const year = new Date().getUTCFullYear()

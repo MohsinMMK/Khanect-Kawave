@@ -364,7 +364,18 @@ Calibration:
 - In Sell, a quantity barcode selects the existing item form; staff still review, add and post. A serialized-variant barcode does not identify a physical device; use device identifiers (IMEI/serial).
 - Test unknown scans and recovery, narrow-label rejection, keyboard navigation, desktop and 390×844, light/dark and RTL. Browser PDF checks do not prove physical printer or scanner behaviour.
 
-No printer, scanner, drawer, terminal, scale, carrier, SMS or email integration is certified.
+### Connecting devices
+
+Settings → Printer and scanner holds the setup steps for this device. The app never pairs a device itself; it uses only what the browser offers on every platform:
+
+- **Scanners:** any scanner in keyboard (HID) mode, over USB, a USB receiver or Bluetooth paired in the phone's or computer's own settings. Phones usually need the scanner's "Bluetooth HID" setup barcode from its manual first.
+- **Camera:** the browser camera (https only), the same scanner Sell uses; Test camera checks permission and reading.
+- **Receipt and document printers:** the system print dialog. iPhone and iPad print to AirPrint printers only; a Bluetooth-only receipt printer cannot print from them. Android uses the printer maker's print service app or Mopria. Windows and macOS need the printer driver; for 80 mm receipts choose 80 mm paper, no margins, and turn off browser headers and footers. Print test page checks both edges, Arabic and Latin text.
+- The paper chosen there is a per-browser Print / PDF preference for that shop and person; it does not change the shop default.
+
+Not supported: direct ESC/POS, Web Bluetooth, WebUSB or Web Serial printing (Safari on iPhone and iPad has none of them), cash drawer kick, card terminals and scales.
+
+No printer, scanner, drawer, terminal, scale, carrier, SMS or email integration is certified, and no device model has been tested by the project.
 
 ## Readiness and clean-business rehearsal
 

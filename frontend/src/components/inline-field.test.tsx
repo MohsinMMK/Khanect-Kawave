@@ -1,5 +1,4 @@
 import type { ReactNode } from "react"
-import { BarCode02Icon, Note01Icon, UserIcon } from "@hugeicons/core-free-icons"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -14,29 +13,73 @@ function renderField(field: ReactNode) {
   return render(
     <QueryClientProvider client={client}>
       <dl>{field}</dl>
+      <button type="button">Elsewhere</button>
     </QueryClientProvider>
   )
 }
 
 describe("InlineField", () => {
-  it("reads and types a code left to right without automatic changes", async () => {
+  it("shows the saved value in an open field, with no edit button", () => {
     renderField(
       <InlineField
-        icon={BarCode02Icon}
-        label="Item code"
-        value="IPH-15-BLK"
-        addLabel="Add item code"
-        editor={{ kind: "text", maxLength: 200, code: true }}
+        label="Name"
+        value="Ahmed"
         canEdit
         onSave={vi.fn().mockResolvedValue(undefined)}
+      />
+    )
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Ahmed")
+    expect(screen.queryByRole("button", { name: /Edit/ })).toBeNull()
+  })
+
+  it("shows a tick beside the label for a moment after a save", async () => {
+    const user = userEvent.setup()
+    const { container } = renderField(
+      <InlineField
+        label="Name"
+        value="Ahmed"
+        canEdit
+        onSave={vi.fn().mockResolvedValue(undefined)}
+      />
+    )
+    const tick = container.querySelector('[data-slot="record-field-saved"]')
+    expect(tick).toHaveAttribute("aria-hidden", "true")
+    expect(tick).not.toHaveAttribute("data-visible")
+
+    const field = screen.getByRole("textbox", { name: "Name" })
+    await user.type(field, " Ali{Enter}")
+    await waitFor(() => expect(tick).toHaveAttribute("data-visible"))
+
+    // Typing again takes the tick away until the next save.
+    await user.type(field, "x")
+    expect(tick).not.toHaveAttribute("data-visible")
+  })
+
+  it("shows plain text to someone who cannot edit", () => {
+    renderField(
+      <InlineField
+        label="Item code"
+        value="IPH-15-BLK"
+        editor={{ kind: "text", code: true }}
+        canEdit={false}
+        onSave={vi.fn()}
       />
     )
     const read = screen.getByText("IPH-15-BLK")
     expect(read.tagName).toBe("BDI")
     expect(read).toHaveAttribute("dir", "ltr")
+    expect(screen.queryByRole("textbox")).toBeNull()
+  })
 
-    await userEvent.click(
-      screen.getByRole("button", { name: /^Edit item code/ })
+  it("types a code left to right without automatic changes", () => {
+    renderField(
+      <InlineField
+        label="Item code"
+        value="IPH-15-BLK"
+        editor={{ kind: "text", maxLength: 200, code: true }}
+        canEdit
+        onSave={vi.fn().mockResolvedValue(undefined)}
+      />
     )
     const field = screen.getByRole("textbox", { name: "Item code" })
     expect(field).toHaveValue("IPH-15-BLK")
@@ -47,7 +90,62 @@ describe("InlineField", () => {
     expect(field).toHaveAttribute("spellcheck", "false")
   })
 
-  it("asks before saving when a confirm step is given and keeps the field open on no", async () => {
+  it("keeps ordinary text in the page's reading direction", () => {
+    renderField(
+      <InlineField
+        label="Name"
+        value="Ahmed"
+        canEdit
+        onSave={vi.fn().mockResolvedValue(undefined)}
+      />
+    )
+    const field = screen.getByRole("textbox", { name: "Name" })
+    expect(field).toHaveAttribute("dir", "auto")
+    expect(field).not.toHaveAttribute("autocapitalize")
+  })
+
+  it("saves a change on Enter and when the person leaves the field", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField label="Name" value="Ahmed" canEdit onSave={onSave} />
+    )
+    const field = screen.getByRole("textbox", { name: "Name" })
+    await user.clear(field)
+    await user.type(field, "Aisha{Enter}")
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith("Aisha"))
+
+    onSave.mockClear()
+    await user.type(field, " Khan")
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith("Aisha Khan"))
+  })
+
+  it("does not save when the person leaves without changing anything", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField label="Name" value="Ahmed" canEdit onSave={onSave} />
+    )
+    await user.click(screen.getByRole("textbox", { name: "Name" }))
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }))
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("puts the saved value back on Escape", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField label="Name" value="Ahmed" canEdit onSave={onSave} />
+    )
+    const field = screen.getByRole("textbox", { name: "Name" })
+    await user.type(field, " typo{Escape}")
+    expect(field).toHaveValue("Ahmed")
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }))
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("asks before saving when a confirm step is given and puts the saved value back on no", async () => {
     const user = userEvent.setup()
     const onSave = vi.fn().mockResolvedValue(undefined)
     const confirm = vi
@@ -56,111 +154,23 @@ describe("InlineField", () => {
       .mockResolvedValueOnce(true)
     renderField(
       <InlineField
-        icon={UserIcon}
         label="Name"
         value="Ahmed"
-        addLabel="Add name"
         canEdit
         confirm={confirm}
         onSave={onSave}
       />
     )
-    await user.click(screen.getByRole("button", { name: /^Edit name/ }))
     const field = screen.getByRole("textbox", { name: "Name" })
     await user.clear(field)
     await user.type(field, "Aisha{Enter}")
     await waitFor(() => expect(confirm).toHaveBeenCalledWith("Aisha"))
+    await waitFor(() => expect(field).toHaveValue("Ahmed"))
     expect(onSave).not.toHaveBeenCalled()
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Aisha")
 
-    await user.type(screen.getByRole("textbox", { name: "Name" }), "{Enter}")
+    await user.clear(field)
+    await user.type(field, "Aisha{Enter}")
     await waitFor(() => expect(onSave).toHaveBeenCalledWith("Aisha"))
-  })
-
-  it("keeps ordinary text in the page's reading direction", async () => {
-    renderField(
-      <InlineField
-        icon={UserIcon}
-        label="Name"
-        value="Ahmed"
-        addLabel="Add name"
-        canEdit
-        onSave={vi.fn().mockResolvedValue(undefined)}
-      />
-    )
-    expect(screen.getByText("Ahmed").tagName).not.toBe("BDI")
-    await userEvent.click(screen.getByRole("button", { name: /^Edit name/ }))
-    const field = screen.getByRole("textbox", { name: "Name" })
-    expect(field).toHaveAttribute("dir", "auto")
-    expect(field).not.toHaveAttribute("autocapitalize")
-  })
-
-  it("adds a line on Enter, saves on Ctrl or Cmd+Enter and cancels on Escape in a multiline field", async () => {
-    const user = userEvent.setup()
-    const onSave = vi.fn().mockResolvedValue(undefined)
-    renderField(
-      <InlineField
-        icon={Note01Icon}
-        label="Notes"
-        value="First note"
-        addLabel="Add notes"
-        editor={{ kind: "multiline", maxLength: 4000 }}
-        canEdit
-        onSave={onSave}
-      />
-    )
-
-    await user.click(screen.getByRole("button", { name: /^Edit notes/ }))
-    const field = screen.getByRole("textbox", { name: "Notes" })
-    await user.type(field, "{Enter}Second line")
-    expect(field).toHaveValue("First note\nSecond line")
-    expect(onSave).not.toHaveBeenCalled()
-
-    await user.keyboard("{Control>}{Enter}{/Control}")
-    await waitFor(() =>
-      expect(onSave).toHaveBeenCalledWith("First note\nSecond line")
-    )
-    await waitFor(() =>
-      expect(screen.queryByRole("textbox", { name: "Notes" })).toBeNull()
-    )
-
-    onSave.mockClear()
-    await user.click(screen.getByRole("button", { name: /^Edit notes/ }))
-    await user.type(screen.getByRole("textbox", { name: "Notes" }), " more")
-    await user.keyboard("{Meta>}{Enter}{/Meta}")
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith("First note more"))
-
-    onSave.mockClear()
-    await user.click(screen.getByRole("button", { name: /^Edit notes/ }))
-    await user.type(screen.getByRole("textbox", { name: "Notes" }), " gone")
-    await user.keyboard("{Escape}")
-    expect(screen.queryByRole("textbox", { name: "Notes" })).toBeNull()
-    expect(onSave).not.toHaveBeenCalled()
-  })
-
-  it("says what a blank field needs instead of closing when saved blank", async () => {
-    const user = userEvent.setup()
-    const onSave = vi.fn().mockResolvedValue(undefined)
-    renderField(
-      <InlineField
-        icon={UserIcon}
-        label="Unit"
-        value=""
-        addLabel="Add unit"
-        editor={{ kind: "select", options: [] }}
-        canEdit
-        validate={(value) =>
-          value ? undefined : "Add a unit under Units first."
-        }
-        onSave={onSave}
-      />
-    )
-    await user.click(screen.getByRole("button", { name: "Add unit" }))
-    await user.click(screen.getByRole("button", { name: "Save unit" }))
-    expect(
-      await screen.findByText("Add a unit under Units first.")
-    ).toBeInTheDocument()
-    expect(onSave).not.toHaveBeenCalled()
   })
 
   it("saves once when Enter is pressed again while the confirm question is open", async () => {
@@ -172,16 +182,13 @@ describe("InlineField", () => {
     )
     renderField(
       <InlineField
-        icon={UserIcon}
         label="Name"
         value="Ahmed"
-        addLabel="Add name"
         canEdit
         confirm={confirm}
         onSave={onSave}
       />
     )
-    await user.click(screen.getByRole("button", { name: /^Edit name/ }))
     const field = screen.getByRole("textbox", { name: "Name" })
     await user.clear(field)
     await user.type(field, "Aisha{Enter}{Enter}")
@@ -190,33 +197,169 @@ describe("InlineField", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
   })
 
-  it("puts focus back in the field when a save fails, so a retry works from the keyboard", async () => {
+  it("adds a line on Enter, saves on Ctrl or Cmd+Enter and undoes on Escape in a multiline field", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    const { rerender } = renderField(
+      <InlineField
+        label="Notes"
+        value="First note"
+        editor={{ kind: "multiline", maxLength: 4000 }}
+        canEdit
+        onSave={onSave}
+      />
+    )
+    const field = screen.getByRole("textbox", { name: "Notes" })
+    await user.type(field, "{Enter}Second line")
+    expect(field).toHaveValue("First note\nSecond line")
+    expect(onSave).not.toHaveBeenCalled()
+
+    await user.keyboard("{Control>}{Enter}{/Control}")
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith("First note\nSecond line")
+    )
+
+    // The record comes back with the saved note.
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <dl>
+          <InlineField
+            label="Notes"
+            value={"First note\nSecond line"}
+            editor={{ kind: "multiline", maxLength: 4000 }}
+            canEdit
+            onSave={onSave}
+          />
+        </dl>
+      </QueryClientProvider>
+    )
+    onSave.mockClear()
+    const again = screen.getByRole("textbox", { name: "Notes" })
+    await user.type(again, " more")
+    await user.keyboard("{Meta>}{Enter}{/Meta}")
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith("First note\nSecond line more")
+    )
+  })
+
+  it("undoes a typed note on Escape", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField
+        label="Notes"
+        value="First note"
+        editor={{ kind: "multiline", maxLength: 4000 }}
+        canEdit
+        onSave={onSave}
+      />
+    )
+    const field = screen.getByRole("textbox", { name: "Notes" })
+    await user.type(field, " gone{Escape}")
+    expect(field).toHaveValue("First note")
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("saves a choice as soon as it is picked", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField
+        label="Type"
+        value="company"
+        editor={{
+          kind: "select",
+          options: [
+            { value: "company", label: "Company" },
+            { value: "individual", label: "Individual" },
+          ],
+        }}
+        canEdit
+        onSave={onSave}
+      />
+    )
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Type" }),
+      "individual"
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith("individual"))
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }))
+    expect(onSave).toHaveBeenCalledTimes(1)
+  })
+
+  it("says what a blank field needs when Enter is pressed on it", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField
+        label="Unit"
+        value=""
+        editor={{ kind: "text" }}
+        canEdit
+        validate={(value) =>
+          value ? undefined : "Add a unit under Units first."
+        }
+        onSave={onSave}
+      />
+    )
+    await user.type(screen.getByRole("textbox", { name: "Unit" }), "{Enter}")
+    expect(
+      await screen.findByText("Add a unit under Units first.")
+    ).toBeInTheDocument()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("keeps the typed value and shows the reason when a save fails", async () => {
     const user = userEvent.setup()
     const onSave = vi
       .fn()
       .mockRejectedValueOnce(new Error("Someone else changed this customer."))
       .mockResolvedValueOnce(undefined)
     renderField(
-      <InlineField
-        icon={Note01Icon}
-        label="About"
-        value="Regular"
-        addLabel="Add about"
-        editor={{ kind: "multiline", maxLength: 4000 }}
-        canEdit
-        onSave={onSave}
-      />
+      <InlineField label="About" value="Regular" canEdit onSave={onSave} />
     )
-
-    await user.click(screen.getByRole("button", { name: /^Edit about/ }))
-    await user.type(screen.getByRole("textbox", { name: "About" }), " buyer")
-    await user.keyboard("{Meta>}{Enter}{/Meta}")
-    await screen.findByText("Someone else changed this customer.")
     const field = screen.getByRole("textbox", { name: "About" })
-    await waitFor(() => expect(field).toHaveFocus())
+    await user.type(field, " buyer{Enter}")
+    await screen.findByText("Someone else changed this customer.")
+    expect(field).toHaveValue("Regular buyer")
+    expect(field).toHaveAttribute("aria-invalid", "true")
 
-    await user.keyboard("{Meta>}{Enter}{/Meta}")
+    await user.type(field, "{Enter}")
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2))
     expect(onSave).toHaveBeenLastCalledWith("Regular buyer")
+  })
+
+  it("drops a just-added extra left blank", async () => {
+    const user = userEvent.setup()
+    const onCancel = vi.fn()
+    renderField(
+      <InlineField
+        label="Mobile 2"
+        value=""
+        canEdit
+        startEditing
+        onCancel={onCancel}
+        onSave={vi.fn()}
+      />
+    )
+    expect(screen.getByRole("textbox", { name: "Mobile 2" })).toHaveFocus()
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }))
+    expect(onCancel).toHaveBeenCalledOnce()
+  })
+
+  it("shows a unit after the number", () => {
+    renderField(
+      <InlineField
+        label="Payment terms"
+        value="30"
+        editor={{ kind: "text", maxLength: 4, suffix: "days" }}
+        canEdit
+        onSave={vi.fn()}
+      />
+    )
+    expect(screen.getByRole("textbox", { name: "Payment terms" })).toHaveValue(
+      "30"
+    )
+    expect(screen.getByText("days")).toBeInTheDocument()
   })
 })

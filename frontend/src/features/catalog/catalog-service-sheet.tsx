@@ -1,12 +1,6 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import {
-  CheckmarkCircle02Icon,
-  Money03Icon,
-  Note01Icon,
-  TextIcon,
-  Wrench01Icon,
-} from "@hugeicons/core-free-icons"
+import { Money03Icon, Wrench01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
@@ -112,10 +106,8 @@ export function CatalogServiceSheet({
 
   const nameRow = service ? (
     <InlineField
-      icon={TextIcon}
       label="Name"
       value={service.name}
-      addLabel="Add name"
       editor={{ kind: "text", maxLength: 200 }}
       canEdit={canWrite}
       validate={(value) =>
@@ -126,7 +118,6 @@ export function CatalogServiceSheet({
   ) : null
   const priceRow = service ? (
     <RecordRow
-      icon={Money03Icon}
       label="Selling price"
       actions={
         canWrite ? (
@@ -151,17 +142,14 @@ export function CatalogServiceSheet({
   const otherRows = service ? (
     <>
       <InlineField
-        icon={Note01Icon}
         label="Notes"
         value={service.notes}
-        addLabel="Add notes"
         editor={{ kind: "multiline", maxLength: 2000 }}
         canEdit={canWrite}
         onSave={(value) => save({ notes: value.trim() })}
         onRemove={service.notes ? () => save({ notes: "" }) : undefined}
       />
       <RecordRow
-        icon={CheckmarkCircle02Icon}
         label="Status"
         actions={
           canWrite ? (

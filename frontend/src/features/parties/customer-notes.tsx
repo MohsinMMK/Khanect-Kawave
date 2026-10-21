@@ -5,12 +5,16 @@ import {
   Add01Icon,
   Delete02Icon,
   MoreHorizontalIcon,
-  PencilEdit02Icon,
 } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { DatePickerField } from "@/components/date-picker-field"
-import { RecordSections } from "@/components/record-profile"
+import { InlineField } from "@/components/inline-field"
+import {
+  RECORD_ROWS,
+  RecordOpenRow,
+  RecordSections,
+} from "@/components/record-profile"
 import { errorMessage } from "@/components/form-utils"
 import { QueryGate } from "@/components/query-state"
 import {
@@ -98,7 +102,9 @@ export function FollowUpBadge({
  * Staff notes about a customer or supplier: open follow-ups soonest first,
  * then every other note newest first. The + beside the first heading (or
  * Add note in the empty state) opens a short form with an optional
- * follow-up date. Each note's menu edits or removes it. Notes never change
+ * follow-up date. A saved note's text and follow-up date are open fields
+ * that save on leave or choice, as on every saved record (owner decision,
+ * 21 Oct 2026); its menu deletes it. Notes never change
  * the books. An archived record shows its notes read-only.
  */
 export function PartyNotes({ party }: { party: Party }) {
@@ -307,14 +313,12 @@ function AddNote({
   )
 }
 
-/** The note text and optional follow-up date, used to add and to edit. */
+/** The new note's text and optional follow-up date. */
 function NoteForm({
   label,
   submitLabel,
   pendingLabel,
   today,
-  initialBody = "",
-  initialFollowUpOn = "",
   pending,
   failure,
   onSubmit,
@@ -324,16 +328,14 @@ function NoteForm({
   submitLabel: string
   pendingLabel: string
   today: string
-  initialBody?: string
-  initialFollowUpOn?: string
   pending: boolean
   failure: unknown
   onSubmit: (note: { body: string; follow_up_on: string | null }) => void
   onCancel: () => void
 }) {
   const id = useId()
-  const [body, setBody] = useState(initialBody)
-  const [followUpOn, setFollowUpOn] = useState(initialFollowUpOn)
+  const [body, setBody] = useState("")
+  const [followUpOn, setFollowUpOn] = useState("")
   const [error, setError] = useState<string | null>(null)
   const shownError = error ?? (failure ? errorMessage(failure) : null)
 
@@ -388,9 +390,7 @@ function NoteForm({
           className="min-w-0"
           value={followUpOn}
           onChange={setFollowUpOn}
-          minDate={
-            initialFollowUpOn && initialFollowUpOn < today ? undefined : today
-          }
+          minDate={today}
           placeholder="No follow-up"
           aria-describedby={`${id}-follow-up-help`}
         />
@@ -429,7 +429,6 @@ function NoteRow({
   canChange: boolean
 }) {
   const queryClient = useQueryClient()
-  const [editing, setEditing] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: keys.partyNotes(partyId) })
@@ -441,14 +440,17 @@ function NoteRow({
     },
     onError: (failure) => toast.error(errorMessage(failure)),
   })
-  const edit = useMutation({
-    mutationFn: (next: { body: string; follow_up_on: string | null }) =>
-      editPartyNote(partyId, note.id, next),
-    onSuccess: async () => {
-      setEditing(false)
-      toast.success("Note updated.")
+  const moveFollowUp = useMutation({
+    mutationFn: (followUpOn: string | null) =>
+      editPartyNote(partyId, note.id, {
+        body: note.body,
+        follow_up_on: followUpOn,
+      }),
+    onSuccess: async (_saved, followUpOn) => {
+      toast.success(followUpOn ? "Follow-up date saved." : "Follow-up removed.")
       await refresh()
     },
+    onError: (failure) => toast.error(errorMessage(failure)),
   })
   const remove = useMutation({
     mutationFn: () => removePartyNote(partyId, note.id),
@@ -462,30 +464,12 @@ function NoteRow({
   const summary =
     note.body.length > 40 ? `${note.body.slice(0, 40)}…` : note.body
 
-  if (editing) {
-    return (
-      <li className="min-w-0 px-4 py-3">
-        <NoteForm
-          label="Edit note"
-          submitLabel="Save note"
-          pendingLabel="Saving…"
-          today={today}
-          initialBody={note.body}
-          initialFollowUpOn={note.follow_up_on ?? ""}
-          pending={edit.isPending}
-          failure={edit.error}
-          onSubmit={(next) => edit.mutate(next)}
-          onCancel={() => {
-            edit.reset()
-            setEditing(false)
-          }}
-        />
-      </li>
-    )
-  }
-
   return (
-    <li className="flex min-w-0 items-start gap-3 px-4 py-3 text-sm">
+    <li
+      role="group"
+      aria-label={summary}
+      className="flex min-w-0 items-start gap-3 px-4 py-3 text-sm"
+    >
       {note.follow_up_on && canWrite ? (
         <Checkbox
           className="mt-0.5"
@@ -496,16 +480,58 @@ function NoteRow({
         />
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p
-          dir="auto"
-          className={
-            done
-              ? "break-words whitespace-pre-wrap text-foreground/60"
-              : "break-words whitespace-pre-wrap"
-          }
-        >
-          {note.body}
-        </p>
+        {canChange ? (
+          <div className="@container/record min-w-0 pb-1">
+            <dl className={RECORD_ROWS}>
+              <InlineField
+                label="Note"
+                value={note.body}
+                editor={{ kind: "multiline", maxLength: MAX_NOTE_CHARS }}
+                canEdit
+                validate={(value) =>
+                  value.trim() ? undefined : "Write a note first."
+                }
+                onSave={async (body) => {
+                  await editPartyNote(partyId, note.id, {
+                    body: body.trim(),
+                    follow_up_on: note.follow_up_on,
+                  })
+                  await refresh()
+                }}
+              />
+              <RecordOpenRow label="Follow up on" half>
+                <DatePickerField
+                  id={`${note.id}-follow-up`}
+                  label="Follow up on"
+                  labelHidden
+                  value={note.follow_up_on ?? ""}
+                  disabled={moveFollowUp.isPending}
+                  minDate={
+                    note.follow_up_on && note.follow_up_on < today
+                      ? undefined
+                      : today
+                  }
+                  placeholder="No follow-up"
+                  onChange={(next) => {
+                    if (next !== (note.follow_up_on ?? ""))
+                      moveFollowUp.mutate(next || null)
+                  }}
+                />
+              </RecordOpenRow>
+            </dl>
+          </div>
+        ) : (
+          <p
+            dir="auto"
+            className={
+              done
+                ? "break-words whitespace-pre-wrap text-foreground/60"
+                : "break-words whitespace-pre-wrap"
+            }
+          >
+            {note.body}
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground/65">
           <FollowUpBadge note={note} today={today} />
           <span>
@@ -539,10 +565,6 @@ function NoteRow({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuGroup>
-                <DropdownMenuItem onClick={() => setEditing(true)}>
-                  <HugeiconsIcon icon={PencilEdit02Icon} aria-hidden="true" />
-                  Edit
-                </DropdownMenuItem>
                 <DropdownMenuItem
                   variant="destructive"
                   onClick={() => setConfirmOpen(true)}

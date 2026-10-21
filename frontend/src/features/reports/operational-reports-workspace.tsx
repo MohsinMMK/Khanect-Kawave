@@ -563,7 +563,7 @@ function ReportPeriodMenu({
         render={
           <Button
             type="button"
-            variant="quiet"
+            variant="outline"
             size="fit-label"
             aria-label={`Period: ${label}`}
           />

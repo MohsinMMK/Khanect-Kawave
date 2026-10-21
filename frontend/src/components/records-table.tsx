@@ -11,7 +11,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { Link } from "@tanstack/react-router"
 
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -271,7 +271,10 @@ export function RecordsTable<T extends { id: string }>({
                     <Link
                       to={link.to}
                       params={link.params}
-                      className="whitespace-nowrap underline underline-offset-4"
+                      className={buttonVariants({
+                        variant: "link",
+                        size: "text-link",
+                      })}
                     >
                       {rowLinkColumn?.label(row) ?? t("table.open")}
                     </Link>

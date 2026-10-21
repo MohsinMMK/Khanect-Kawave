@@ -3,17 +3,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  CheckListIcon,
-  Clock01Icon,
-  Location01Icon,
-  Note01Icon,
-  Task01Icon,
-  TaskEdit01Icon,
-} from "@hugeicons/core-free-icons"
+import { Task01Icon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"
+import { errorMessage } from "@/components/form-utils"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"
@@ -66,7 +60,7 @@ import {
   recordStocktakeCounts,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
+import { isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { locationLabel } from "@/lib/location-label"
 import { can } from "@/lib/permissions"
@@ -128,12 +122,6 @@ import {
   isStocktakeApproved,
   sessionLocation,
 } from "./stocktake-state"
-
-function requestErrorMessage(error: unknown, fallback: string) {
-  if (error instanceof ApiRequestError) return error.message
-  if (error instanceof Error) return error.message
-  return fallback
-}
 
 const REASON_OPTIONS = [
   { value: "count_correction", label: "Counted stock was wrong" },
@@ -436,9 +424,7 @@ export function StocktakesWorkspace({
       await invalidate(session.id)
     },
     onError: (error) =>
-      setFormError(
-        requestErrorMessage(error, "Could not start the stock count.")
-      ),
+      setFormError(errorMessage(error, "Could not start the stock count.")),
   })
   const saveCounts = useMutation({
     mutationFn: (session: StocktakeSession) => {
@@ -488,7 +474,7 @@ export function StocktakesWorkspace({
     },
     onError: (error, session) => {
       if (selectedIdRef.current === session.id) {
-        setFormError(requestErrorMessage(error, "Could not save counts."))
+        setFormError(errorMessage(error, "Could not save counts."))
       }
     },
   })
@@ -509,7 +495,7 @@ export function StocktakesWorkspace({
     },
     onError: (error, session) => {
       if (selectedIdRef.current === session.id) {
-        setFormError(requestErrorMessage(error, "Could not refresh the count."))
+        setFormError(errorMessage(error, "Could not refresh the count."))
       }
     },
   })
@@ -656,9 +642,7 @@ export function StocktakesWorkspace({
       // session; show its current state.
       void invalidate(session.id)
       if (selectedIdRef.current === session.id) {
-        setFormError(
-          requestErrorMessage(error, "Could not apply the stock count.")
-        )
+        setFormError(errorMessage(error, "Could not apply the stock count."))
       }
     },
   })
@@ -859,7 +843,11 @@ export function StocktakesWorkspace({
   if (user?.role === "cashier") {
     return (
       <div className="flex min-w-0 flex-col gap-6">
-        <WorkspaceToolbar title="Stock counts" titleIcon={Task01Icon} />
+        <WorkspaceToolbar
+          title="Stock counts"
+          phoneTitle="Counts"
+          titleIcon={Task01Icon}
+        />
         <PermissionAlert action="view or start stock counts" />
       </div>
     )
@@ -914,6 +902,7 @@ export function StocktakesWorkspace({
         <>
           <WorkspaceToolbar
             title="Stock counts"
+            phoneTitle="Counts"
             titleIcon={Task01Icon}
             viewRow
             view={
@@ -1074,12 +1063,7 @@ export function StocktakesWorkspace({
           >
             <RecordSections>
               <RecordFieldSection title="Stock count">
-                <RecordFieldRow
-                  icon={Location01Icon}
-                  label="Location"
-                  htmlFor="stocktake-location"
-                  labelWidth="wide"
-                >
+                <RecordFieldRow label="Location" htmlFor="stocktake-location">
                   <output
                     id="stocktake-location"
                     className="flex min-h-9 items-center"
@@ -1087,12 +1071,7 @@ export function StocktakesWorkspace({
                     {currentLocationName}
                   </output>
                 </RecordFieldRow>
-                <RecordFieldRow
-                  icon={Note01Icon}
-                  label="Note"
-                  htmlFor="stocktake-note"
-                  labelWidth="wide"
-                >
+                <RecordFieldRow label="Note" htmlFor="stocktake-note">
                   <Input
                     id="stocktake-note"
                     value={note}
@@ -1317,13 +1296,13 @@ export function StocktakesWorkspace({
                     />
                   ) : null}
                   <RecordSection title="Details">
-                    <RecordRow icon={Location01Icon} label="Location">
+                    <RecordRow label="Location">
                       {sessionLocation(session)}
                     </RecordRow>
-                    <RecordRow icon={Clock01Icon} label="Count started">
+                    <RecordRow label="Count started">
                       {formatQatar(session.snapshot_at)}
                     </RecordRow>
-                    <RecordRow icon={CheckListIcon} label="Counted">
+                    <RecordRow label="Counted">
                       {summary
                         ? `${summary.counted} of ${summary.total} lines`
                         : "—"}
@@ -1447,12 +1426,7 @@ export function StocktakesWorkspace({
                     </Alert>
                   ) : isOwner ? (
                     <RecordFieldSection title="Apply count">
-                      <RecordFieldRow
-                        icon={TaskEdit01Icon}
-                        label="Reason"
-                        htmlFor="stocktake-reason"
-                        labelWidth="wide"
-                      >
+                      <RecordFieldRow label="Reason" htmlFor="stocktake-reason">
                         <AppSelect
                           id="stocktake-reason"
                           value={approveReason}
@@ -1478,10 +1452,8 @@ export function StocktakesWorkspace({
                         }}
                       />
                       <RecordFieldRow
-                        icon={Note01Icon}
                         label="Note"
                         htmlFor="stocktake-approve-note"
-                        labelWidth="wide"
                         invalid={
                           applyAttempted &&
                           approveReason === "other" &&

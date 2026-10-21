@@ -57,6 +57,10 @@ if (!window.matchMedia) {
     }) as MediaQueryList
 }
 
+// jsdom has no layout and logs "Not implemented" for every scrollTo call; the
+// router's scroll restoration calls it on each navigation.
+window.scrollTo = (() => undefined) as typeof window.scrollTo
+
 // Node's BroadcastChannel reaches every worker thread in the process, so a
 // login/logout notice from one parallel test file would re-check the session
 // in another. Keep channel delivery inside the current test file.

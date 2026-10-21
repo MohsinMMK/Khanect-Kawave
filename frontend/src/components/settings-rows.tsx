@@ -1,14 +1,14 @@
-import { useId, useState, type ComponentProps, type ReactNode } from "react"
 import { InformationCircleIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { Children, useId, type ComponentProps, type ReactNode } from "react"
 
-import { Button } from "@/components/ui/button"
 import {
   FieldError,
   FieldGroup,
   FieldLabel,
   FieldTitle,
 } from "@/components/ui/field"
+import { Button } from "@/components/ui/button"
 import {
   ItemActions,
   ItemContent,
@@ -17,104 +17,75 @@ import {
   ItemTitle,
 } from "@/components/ui/item"
 import { Spinner } from "@/components/ui/spinner"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
-import { SectionTitle } from "@/components/workspace-heading"
 import { useT } from "@/lib/i18n/i18n"
 import { cn } from "@/lib/utils"
 
 /**
- * Settings rows (owner decisions, 12 and 13 Oct 2026): every setting is one
- * row with its label at the start and its control at the end, in a two-column
- * grid (2:3) once the group is wide enough; rows stack on narrow groups.
- * Rows are separated by spacing, groups by their heading and one hairline.
- * A row's explanation lives in a tooltip on an info button beside the label;
- * only consequences, errors, counters and status stay visible (`note`).
+ * Settings pages (owner decisions, 20 and 21 Oct 2026, after the Settings
+ * reference): one centered column under the shared workspace header (title
+ * only, owner decision 21 Oct 2026). Every setting puts its label straight above its control. A
+ * hint under the control is only for what a person could get wrong (a
+ * format, a limit, a consequence); plain fields such as names and emails
+ * have none. Two short settings can sit side by side in a
+ * `SettingsFieldPair`. A Switch or Checkbox row (`inline`) puts the control
+ * first with its label and a one-line hint beside it. Groups are separated by
+ * space and open with a heading; a group description is optional.
+ * Fields and buttons are the stock preset controls, as everywhere else.
  */
+
+/**
+ * A text field's length counter, shown only once the text nears its limit
+ * (80% of it) so an empty field carries no “0 of 4,000 characters”. Pass it
+ * as a row's `note`.
+ */
+export function SettingsCharacterCount({
+  count,
+  limit,
+}: {
+  count: number
+  limit: number
+}) {
+  const t = useT()
+  if (count < limit * 0.8) return null
+  return (
+    <span className={cn(count > limit && "text-destructive")}>
+      {t("settings.characterCount", {
+        count: count.toLocaleString(),
+        limit: limit.toLocaleString(),
+      })}
+    </span>
+  )
+}
 
 /** The description text of a Settings row or group. */
 type Description = ReactNode
 
 /**
- * The info button beside a label. Hover or keyboard focus shows the text in a
- * Tooltip; a tap (phones and touch screens, where Base UI's hover is
- * mouse-only and focus must be visible) opens it through the click handler,
- * and a tap elsewhere or Escape closes it. The text is also rendered visually
- * hidden under `id`, so the control it explains can reference it through
- * `aria-describedby` and it stays available to assistive technology.
- */
-export function SettingsInfo({
-  id,
-  label,
-  children,
-}: {
-  /** Id of the hidden description text. */
-  id: string
-  /** The label text the button names itself after ("About <label>"). */
-  label: string | undefined
-  children: Description
-}) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
-  return (
-    <>
-      <span id={id} className="sr-only">
-        {children}
-      </span>
-      <TooltipProvider delay={200}>
-        <Tooltip open={open} onOpenChange={setOpen}>
-          <TooltipTrigger
-            closeOnClick={false}
-            render={
-              <Button
-                type="button"
-                variant="field-help"
-                size="icon-xs"
-                data-slot="settings-info"
-                aria-label={
-                  label
-                    ? t("settings.row.about", { label })
-                    : t("settings.row.aboutSetting")
-                }
-                onClick={() => setOpen(true)}
-              />
-            }
-          >
-            <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipContent role="tooltip" side="top" align="start">
-            {children}
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-    </>
-  )
-}
-
-/**
- * A titled group of rows: a heading with an optional info tooltip and action,
- * an optional visible `note`, then its rows below one hairline.
+ * A titled group of rows: a heading, its visible description and an
+ * optional `note` and action, then its rows.
  */
 export function SettingsGroup({
   title,
   description,
   note,
   action,
+  hideTitle = false,
   children,
   className,
   ...props
 }: Omit<ComponentProps<"div">, "title" | "role"> & {
   title: ReactNode
-  /** Explains the group; shown in the heading's info tooltip. */
+  /** Explains the group, printed under the heading. */
   description?: Description
-  /** Stays visible under the heading: a consequence, a link or a status. */
+  /** Also visible under the heading: a consequence, a link or a status. */
   note?: ReactNode
   /** A small action at the end of the heading row, such as Add location. */
   action?: ReactNode
+  /**
+   * Keeps the heading for screen readers only, for the first group of a page
+   * whose title already says what it holds (Profile opens on its fields).
+   */
+  hideTitle?: boolean
 }) {
   const generatedId = useId()
   const baseId = `settings-group${generatedId.replace(/[^\w-]/g, "")}`
@@ -126,24 +97,32 @@ export function SettingsGroup({
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       data-slot="settings-group"
-      className={cn("flex min-w-0 flex-col gap-3", className)}
+      className={cn("flex min-w-0 flex-col gap-6 not-first:mt-6", className)}
       {...props}
     >
-      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+      <div
+        className={cn(
+          "flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between",
+          hideTitle && "sr-only"
+        )}
+      >
         <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex min-w-0 items-center gap-1">
-            <SectionTitle id={titleId} level={2} size="sm">
-              {title}
-            </SectionTitle>
-            {description ? (
-              <SettingsInfo
-                id={descriptionId}
-                label={typeof title === "string" ? title : undefined}
-              >
-                {description}
-              </SettingsInfo>
-            ) : null}
-          </div>
+          <h2
+            id={titleId}
+            data-slot="settings-group-title"
+            className="font-heading text-base leading-snug font-medium tracking-tight"
+          >
+            {title}
+          </h2>
+          {description ? (
+            <p
+              id={descriptionId}
+              data-slot="settings-group-description"
+              className="text-sm text-muted-foreground"
+            >
+              {description}
+            </p>
+          ) : null}
           {note ? (
             <p
               data-slot="settings-group-note"
@@ -162,6 +141,80 @@ export function SettingsGroup({
   )
 }
 
+/**
+ * Two short settings side by side on wide columns (First name, Last name;
+ * Time zone, Language), stacked on phones. Each half measures its own rows,
+ * so a `compact` row inside fills its half.
+ */
+export function SettingsFieldPair({
+  children,
+  className,
+  ...props
+}: Omit<ComponentProps<"div">, "role">) {
+  return (
+    <div
+      data-slot="settings-field-pair"
+      className={cn(
+        "grid min-w-0 gap-6 @md/field-group:grid-cols-2 @md/field-group:gap-x-4",
+        className
+      )}
+      {...props}
+    >
+      {Children.map(children, (child) =>
+        child == null || child === false ? null : (
+          <div className="@container/field-group flex min-w-0 flex-col">
+            {child}
+          </div>
+        )
+      )}
+    </div>
+  )
+}
+
+/**
+ * A picture with its name beside it, at the top of a page (the profile
+ * photo, the shop logo): the picture, a title and a short hint, and actions
+ * such as Upload at the end.
+ */
+export function SettingsMediaRow({
+  media,
+  title,
+  description,
+  actions,
+  className,
+  ...props
+}: Omit<ComponentProps<"div">, "title"> & {
+  media: ReactNode
+  title: ReactNode
+  description?: ReactNode
+  actions?: ReactNode
+}) {
+  return (
+    <div
+      data-slot="settings-media-row"
+      className={cn("flex min-w-0 flex-wrap items-center gap-3", className)}
+      {...props}
+    >
+      <div className="flex shrink-0">{media}</div>
+      <div className="flex min-w-40 flex-1 flex-col gap-0.5">
+        <p className="truncate text-sm font-medium" dir="auto">
+          {title}
+        </p>
+        {description ? (
+          <p className="text-xs text-muted-foreground" dir="auto">
+            {description}
+          </p>
+        ) : null}
+      </div>
+      {actions ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {actions}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 /** Props a row hands its control so label, help and error stay linked. */
 export type SettingsRowControlProps = {
   id?: string
@@ -175,14 +228,14 @@ export type SettingsRowProps = Omit<
   "children" | "role"
 > & {
   label: ReactNode
-  /** Plain text of a non-string `label`, for the info button's name. */
+  /** Plain text of a non-string `label`, kept for callers that name rows. */
   labelText?: string
-  /** Explains the setting; shown in the info tooltip, read by assistive tech. */
+  /** Explains the setting, printed under the label and linked to the control. */
   description?: Description
   /**
-   * Stays visible under the control (under the label on `inline` rows): a
+   * Visible under the control (under the description on `inline` rows): a
    * consequence (“Changing it signs you out everywhere”), a live counter or
-   * example, or a status. Never the plain explanation; that is `description`.
+   * example, or a status. The plain explanation is `description`.
    */
   note?: ReactNode
   /**
@@ -195,9 +248,12 @@ export type SettingsRowProps = Omit<
   labelId?: string
   /** Shown under the note, announced, and linked to the control. */
   error?: ReactNode
-  /** `compact` fits a select or short input; `wide` long text and textareas. */
+  /**
+   * `wide` (the default) fills the column; `compact` fits a short select or
+   * input into half of a wide column, in line with a `SettingsFieldPair`.
+   */
   control?: "compact" | "wide"
-  /** Keeps a Switch or Checkbox beside its label on phones too. */
+  /** A Switch or Checkbox placed first, with the label and help beside it. */
   inline?: boolean
   disabled?: boolean
   /**
@@ -211,19 +267,19 @@ export type SettingsRowProps = Omit<
 }
 
 /**
- * One setting: label (with its info tooltip) at the start, control at the
- * end. Wide groups lay them out as a 2:3 grid with the controls on one start
- * line; narrow groups stack them unless the row is `inline`.
+ * One setting: the label, the control, then its hint (description), note and
+ * error. An `inline` row puts its Switch or Checkbox first and the label,
+ * hint and note beside it.
  */
 export function SettingsRow({
   label,
-  labelText,
+  labelText: _labelText,
   description,
   note,
   htmlFor,
   labelId,
   error,
-  control = "compact",
+  control = "wide",
   inline = false,
   disabled = false,
   highlight,
@@ -245,13 +301,22 @@ export function SettingsRow({
     ...(error ? { "aria-invalid": true as const } : {}),
   }
   const notes =
-    note || error ? (
-      <div data-slot="settings-row-notes" className="flex flex-col gap-1">
+    description || note || error ? (
+      <div data-slot="settings-row-notes" className="flex flex-col gap-0.5">
+        {description ? (
+          <p
+            id={descriptionId}
+            data-slot="settings-row-description"
+            className="text-xs text-muted-foreground"
+          >
+            {description}
+          </p>
+        ) : null}
         {note ? (
           <p
             id={noteId}
             data-slot="settings-row-note"
-            className="text-sm text-muted-foreground"
+            className="text-xs text-muted-foreground"
           >
             {note}
           </p>
@@ -259,60 +324,68 @@ export function SettingsRow({
         {error ? <FieldError id={errorId}>{error}</FieldError> : null}
       </div>
     ) : null
+  const labelNode = htmlFor ? (
+    <FieldLabel id={titleId} htmlFor={htmlFor}>
+      {label}
+    </FieldLabel>
+  ) : (
+    <FieldTitle id={titleId}>{label}</FieldTitle>
+  )
+  const rendered =
+    typeof children === "function" ? children(controlProps) : children
   return (
     // A plain group rather than `Field`, which owns its own flex layout and
-    // spacing; the row's grid is the layout of this composition.
+    // spacing; the stack below is the layout of this composition.
     <div
       role="group"
       data-slot="settings-row"
       data-settings-row=""
       data-control={control}
+      data-inline={inline || undefined}
       data-settings-region={highlight}
       data-invalid={error ? true : undefined}
       data-disabled={disabled ? true : undefined}
       className={cn(
-        "group/field grid w-full min-w-0 gap-2 data-[invalid=true]:text-destructive @md/field-group:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @md/field-group:items-start @md/field-group:gap-x-6",
-        inline && "grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4",
+        "group/field flex w-full min-w-0 flex-col gap-1.5 data-[invalid=true]:text-destructive",
+        inline && "flex-row items-start gap-3",
         className
       )}
       {...props}
     >
-      <div
-        data-slot="settings-row-label"
-        className="flex min-w-0 flex-col gap-1 @md/field-group:min-h-11 @md/field-group:justify-center @md/field-group:md:min-h-9"
-      >
-        <div className="flex min-w-0 items-center gap-1">
-          {htmlFor ? (
-            <FieldLabel id={titleId} htmlFor={htmlFor}>
-              {label}
-            </FieldLabel>
-          ) : (
-            <FieldTitle id={titleId}>{label}</FieldTitle>
-          )}
-          {description && descriptionId ? (
-            <SettingsInfo
-              id={descriptionId}
-              label={
-                labelText ?? (typeof label === "string" ? label : undefined)
-              }
-            >
-              {description}
-            </SettingsInfo>
-          ) : null}
-        </div>
-        {inline ? notes : null}
-      </div>
-      <div
-        data-slot="settings-row-control"
-        className={cn(
-          "flex min-w-0 flex-col gap-2 @md/field-group:min-h-11 @md/field-group:justify-center @md/field-group:md:min-h-9",
-          !inline && control === "wide" && "@md/field-group:max-w-xl",
-          !inline && control === "compact" && "@md/field-group:max-w-xs"
-        )}
-      >
-        {typeof children === "function" ? children(controlProps) : children}
-        {inline ? null : notes}
-      </div>
+      {inline ? (
+        <>
+          <div
+            data-slot="settings-row-control"
+            className="flex shrink-0 items-center pt-px"
+          >
+            {rendered}
+          </div>
+          <div
+            data-slot="settings-row-label"
+            className="flex min-w-0 flex-col gap-0.5"
+          >
+            {labelNode}
+            {notes}
+          </div>
+        </>
+      ) : (
+        <>
+          <div data-slot="settings-row-label" className="flex min-w-0">
+            {labelNode}
+          </div>
+          <div
+            data-slot="settings-row-control"
+            className={cn(
+              "flex min-w-0 flex-col gap-2",
+              control === "compact" &&
+                "@md/field-group:w-1/2 @md/field-group:pe-2"
+            )}
+          >
+            {rendered}
+          </div>
+          {notes}
+        </>
+      )}
     </div>
   )
 }
@@ -335,9 +408,11 @@ export type SettingsSaveBarProps = {
 }
 
 /**
- * The one save bar of a Settings page, pinned to the bottom of the settings
- * column while something is unsaved: “N unsaved changes · Discard · Save”.
- * The count is announced politely; a save error is announced at once.
+ * The one save bar of a Settings page: a floating bar (level 2, like a
+ * menu) pinned above the bottom of the settings column while something is
+ * unsaved, as in the Settings reference: an info icon, “N unsaved changes”,
+ * then Discard and Save. The count is announced politely; a save error is
+ * announced at once.
  */
 export function SettingsSaveBar({
   count,
@@ -369,19 +444,24 @@ export function SettingsSaveBar({
       data-visible={visible}
       className={cn(
         visible &&
-          "sticky bottom-0 z-10 flex flex-col gap-2 border-t bg-background pt-3 safe-area-footer-compact",
+          "sticky bottom-4 z-10 mx-auto flex w-full flex-col gap-2 rounded-3xl bg-popover px-4 py-3 text-popover-foreground shadow-lg ring-1 ring-foreground/5 max-md:bottom-2 dark:ring-foreground/10",
         className
       )}
     >
       <div
         className={visible ? "flex flex-wrap items-center gap-3" : "contents"}
       >
+        {visible ? (
+          <HugeiconsIcon
+            icon={InformationCircleIcon}
+            className="size-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+        ) : null}
         <p
           role="status"
           aria-live="polite"
-          className={
-            visible ? "min-w-0 flex-1 text-sm text-muted-foreground" : "sr-only"
-          }
+          className={visible ? "min-w-0 flex-1 text-sm" : "sr-only"}
         >
           {summary}
         </p>
@@ -430,9 +510,9 @@ export function SettingsSaveBar({
 }
 
 /**
- * A list of records inside Settings (locations, sessions, members): records
- * divided by hairlines, each with optional media, title, description and
- * actions, with no outer lines (the group heading's hairline is enough).
+ * A list of records inside Settings (locations, sessions, members): one
+ * outlined, rounded box with records divided by hairlines, each with optional
+ * media, title, description and actions.
  * Pass `SettingsListItem` children. Built from the `Item` parts on plain list
  * rows so the rows align with `SettingsRow` and keep list roles.
  */
@@ -444,7 +524,48 @@ export function SettingsList({
     <div
       role="list"
       data-slot="settings-list"
-      className={cn("flex w-full flex-col divide-y", className)}
+      className={cn(
+        "flex w-full flex-col divide-y overflow-hidden rounded-2xl border",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+/**
+ * A framed block on a Settings page with the list's border and radius, for
+ * content that is not a list (a table, a preview).
+ */
+export function SettingsPanel({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="settings-panel"
+      className={cn(
+        "w-full min-w-0 overflow-hidden rounded-2xl border",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+/**
+ * The square icon tile at the start of a `SettingsListItem` (a device, a
+ * location): a muted 32px tile so the titles line up down the list.
+ */
+export function SettingsListIcon({
+  className,
+  ...props
+}: ComponentProps<"span">) {
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="settings-list-icon"
+      className={cn(
+        "flex size-8 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground [&>svg]:size-4",
+        className
+      )}
       {...props}
     />
   )
@@ -456,6 +577,7 @@ export function SettingsListItem({
   title,
   description,
   actions,
+  details,
   children,
   className,
   ...props
@@ -465,18 +587,20 @@ export function SettingsListItem({
   description?: ReactNode
   /** Row actions at the end, such as Sign out or a DropdownMenu. */
   actions?: ReactNode
+  /** Full-width content under the row, such as fields edited in place. */
+  details?: ReactNode
 }) {
   return (
     <div
       role="listitem"
       data-slot="settings-list-item"
       className={cn(
-        "flex min-h-11 w-full flex-wrap items-center gap-3 py-3 text-sm first:pt-0 last:pb-0",
+        "flex min-h-11 w-full flex-wrap items-center gap-3 px-3 py-2.5 text-sm",
         className
       )}
       {...props}
     >
-      {media ? <ItemMedia>{media}</ItemMedia> : null}
+      {media ? <ItemMedia variant="icon">{media}</ItemMedia> : null}
       <ItemContent className="min-w-0">
         <ItemTitle variant="multiline">{title}</ItemTitle>
         {description ? (
@@ -485,6 +609,7 @@ export function SettingsListItem({
         {children}
       </ItemContent>
       {actions ? <ItemActions>{actions}</ItemActions> : null}
+      {details ? <div className="min-w-0 basis-full">{details}</div> : null}
     </div>
   )
 }

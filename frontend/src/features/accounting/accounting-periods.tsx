@@ -3,9 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Calendar03Icon,
-  CheckmarkCircle02Icon,
   InformationCircleIcon,
-  TextIcon,
 } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
@@ -277,12 +275,7 @@ export function NewPeriodSheet({
     >
       <RecordSections>
         <RecordFieldSection title="Period">
-          <RecordFieldRow
-            icon={TextIcon}
-            label="Name"
-            htmlFor="period-name"
-            invalid={invalid}
-          >
+          <RecordFieldRow label="Name" htmlFor="period-name" invalid={invalid}>
             <Input
               id="period-name"
               value={name}
@@ -297,7 +290,6 @@ export function NewPeriodSheet({
             />
           </RecordFieldRow>
           <RecordFieldRow
-            icon={Calendar03Icon}
             label="Starts"
             htmlFor="period-start"
             invalid={invalid}
@@ -315,12 +307,7 @@ export function NewPeriodSheet({
               }}
             />
           </RecordFieldRow>
-          <RecordFieldRow
-            icon={Calendar03Icon}
-            label="Ends"
-            htmlFor="period-end"
-            invalid={invalid}
-          >
+          <RecordFieldRow label="Ends" htmlFor="period-end" invalid={invalid}>
             <Input
               id="period-end"
               type="date"
@@ -597,16 +584,12 @@ export function PeriodSheet({
 function PeriodDetails({ period }: { period: Period }) {
   return (
     <RecordSection title="Details">
-      <RecordRow icon={TextIcon} label="Name">
-        {period.name}
-      </RecordRow>
-      <RecordRow icon={Calendar03Icon} label="Starts">
+      <RecordRow label="Name">{period.name}</RecordRow>
+      <RecordRow label="Starts">
         {formatBusinessDate(period.starts_on)}
       </RecordRow>
-      <RecordRow icon={Calendar03Icon} label="Ends">
-        {formatBusinessDate(period.ends_on)}
-      </RecordRow>
-      <RecordRow icon={CheckmarkCircle02Icon} label="Books">
+      <RecordRow label="Ends">{formatBusinessDate(period.ends_on)}</RecordRow>
+      <RecordRow label="Books">
         <PeriodStatus status={period.status} />
       </RecordRow>
     </RecordSection>

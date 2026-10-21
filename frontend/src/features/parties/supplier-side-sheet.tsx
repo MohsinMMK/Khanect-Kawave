@@ -3,7 +3,6 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
   Book02Icon,
-  Calendar03Icon,
   Note01Icon,
   UserCircleIcon,
 } from "@hugeicons/core-free-icons"
@@ -163,7 +162,7 @@ export function SupplierDetails({
 
   return (
     <RecordSections>
-      <RecordSection title={fields.company ? "Company" : "Contact"} oneLine>
+      <RecordSection title={fields.company ? "Company" : "Contact"}>
         {fields.name}
         {fields.type}
         {fields.legalName}
@@ -175,7 +174,6 @@ export function SupplierDetails({
         {fields.role}
         {books ? (
           <InlineField
-            icon={Calendar03Icon}
             label="Pay within"
             value={
               ownTerms === null || ownTerms === undefined
@@ -187,13 +185,13 @@ export function SupplierDetails({
                 ? undefined
                 : termsLabel(ownTerms)
             }
-            addLabel={
+            placeholder={
               terms === null || terms === undefined
-                ? "Add payment terms"
-                : `${termsLabel(terms)} (shop default)`
+                ? undefined
+                : `${terms} (shop default)`
             }
             canEdit={canEdit}
-            editor={{ kind: "text", maxLength: 4 }}
+            editor={{ kind: "text", maxLength: 4, suffix: "days" }}
             validate={(value) =>
               parseTermsDays(value) === undefined
                 ? "Enter whole days from 0 to 3650, or leave it blank for the shop default."
@@ -207,12 +205,10 @@ export function SupplierDetails({
             }
           />
         ) : null}
-        <RecordRow icon={Calendar03Icon} label="Added">
-          {formatPostedOn(party.created_at)}
-        </RecordRow>
+        <RecordRow label="Added">{formatPostedOn(party.created_at)}</RecordRow>
       </RecordSection>
       {fields.showContactPerson ? (
-        <RecordSection title="Contact person" oneLine>
+        <RecordSection title="Contact person">
           {fields.contactPerson}
         </RecordSection>
       ) : null}

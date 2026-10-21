@@ -9,6 +9,7 @@ import { needsFirstPassword } from "@/features/auth/first-password"
 import { waitingForAccess } from "@/features/auth/shop-access"
 import { shellOnboardingRedirect } from "@/features/onboarding/onboarding-access"
 import { ConsolePageFrame } from "@/features/console/console-page-frame"
+import { loadMessages } from "@/lib/i18n/i18n"
 import { readCurrentSession } from "@/lib/session-api"
 import { keys } from "@/lib/query-keys"
 
@@ -36,6 +37,8 @@ export const Route = createFileRoute("/console")({
       throw notFound()
     }
   },
+  // Console text loads with the page, in the saved language only.
+  loader: () => loadMessages("console"),
   component: ConsoleLayout,
 })
 

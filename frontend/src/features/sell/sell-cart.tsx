@@ -360,9 +360,8 @@ export const SellCart = memo(function SellCart({
               {editingKey !== line.key ? (
                 <Button
                   type="button"
-                  size="icon"
+                  size="icon-lg"
                   variant="ghost"
-                  className="min-w-10"
                   aria-label={`Edit ${line.label}`}
                   disabled={locked}
                   ref={(element) => {
@@ -370,27 +369,18 @@ export const SellCart = memo(function SellCart({
                   }}
                   onClick={() => startEdit(line)}
                 >
-                  <HugeiconsIcon
-                    icon={PencilEdit02Icon}
-                    size={20}
-                    aria-hidden="true"
-                  />
+                  <HugeiconsIcon icon={PencilEdit02Icon} aria-hidden="true" />
                 </Button>
               ) : null}
               <Button
                 type="button"
-                size="icon"
+                size="icon-lg"
                 variant="ghost"
-                className="min-w-10"
                 aria-label={`Remove ${line.label}`}
                 disabled={locked || editSaving}
                 onClick={() => onRemove(line.key)}
               >
-                <HugeiconsIcon
-                  icon={Delete02Icon}
-                  size={20}
-                  aria-hidden="true"
-                />
+                <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
               </Button>
             </div>
             <div className="sell-cart-totals col-start-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">

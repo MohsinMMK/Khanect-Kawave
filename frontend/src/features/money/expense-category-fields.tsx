@@ -1,0 +1,92 @@
+import type { ReactNode } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+
+import { InlineField } from "@/components/inline-field"
+import { RECORD_ROWS } from "@/components/record-profile"
+import { StatusDot } from "@/components/register-cells"
+import { fetchAccounts, updateExpenseCategory } from "@/lib/api"
+import { keys } from "@/lib/query-keys"
+import type { Account, ExpenseCategory } from "@/lib/types"
+
+/**
+ * A saved expense category as open fields, as on every saved record (owner
+ * decision, 21 Oct 2026): its name and expense account save on leave or
+ * choice, with no edit button.
+ */
+export function ExpenseCategoryFields({
+  category,
+  canEdit,
+  isExpenseAccount,
+  menu,
+}: {
+  category: ExpenseCategory
+  canEdit: boolean
+  /** The accounts an expense category may post to, as the add form offers. */
+  isExpenseAccount: (account: Account) => boolean
+  /** Activate or deactivate, beside the name. */
+  menu: ReactNode
+}) {
+  const queryClient = useQueryClient()
+  const accounts = useQuery({ queryKey: keys.accounts, queryFn: fetchAccounts })
+  const offered = (accounts.data ?? []).filter(
+    (account) => account.manual_posting_allowed && isExpenseAccount(account)
+  )
+  // An account no longer offered still reads as the category's own.
+  const options = [
+    ...(offered.some((account) => account.id === category.account_id)
+      ? []
+      : [
+          {
+            id: category.account_id,
+            code: category.account_code,
+            name: category.account_name,
+          },
+        ]),
+    ...offered,
+  ].map((account) => ({
+    value: account.id,
+    label: `${account.code} ${account.name}`,
+  }))
+
+  async function save(change: { name?: string; account_id?: string }) {
+    await updateExpenseCategory(category.id, {
+      name: change.name ?? category.name,
+      account_id: change.account_id ?? category.account_id,
+    })
+    await queryClient.invalidateQueries({ queryKey: keys.expenseCategories })
+  }
+
+  return (
+    <li role="group" aria-label={category.name} className="py-4 first:pt-0">
+      <dl className={RECORD_ROWS}>
+        <InlineField
+          label="Category"
+          value={category.name}
+          canEdit={canEdit}
+          half
+          validate={(value) =>
+            value.trim() ? undefined : "Enter the category name."
+          }
+          onSave={(name) => save({ name: name.trim() })}
+          actions={
+            <>
+              {category.is_active ? null : (
+                <StatusDot tone="muted">Inactive</StatusDot>
+              )}
+              {menu}
+            </>
+          }
+        />
+        <InlineField
+          label="Expense account"
+          value={category.account_id}
+          display={`${category.account_code} ${category.account_name}`}
+          editor={{ kind: "select", options }}
+          canEdit={canEdit}
+          half
+          onSave={(account_id) => save({ account_id })}
+        />
+      </dl>
+    </li>
+  )
+}

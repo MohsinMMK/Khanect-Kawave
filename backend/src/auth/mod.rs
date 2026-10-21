@@ -12,5 +12,6 @@ pub mod password;
 pub mod rate_limit;
 pub mod session;
 pub mod shop_access;
+pub mod two_factor;
 
 pub use origin::require_write_origin;

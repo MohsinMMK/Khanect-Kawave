@@ -337,7 +337,6 @@ pub async fn change_managed_credential_tx(
 
 /// Revoke every session of an identity (all businesses) in the caller's
 /// transaction. Used by credential change; C2 reset reuses it.
-#[allow(dead_code)]
 pub async fn revoke_all_identity_sessions_tx(
     tx: &mut Transaction<'_, Postgres>,
     identity_id: &str,

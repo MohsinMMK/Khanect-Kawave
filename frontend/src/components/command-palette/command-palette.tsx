@@ -9,6 +9,7 @@ import {
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 
+import { Button } from "@/components/ui/button"
 import {
   Command,
   CommandGroup,
@@ -44,6 +45,7 @@ import type {
   Role,
   SalesWorkSummary,
 } from "@/lib/types"
+import { requestGettingStarted } from "@/components/getting-started-bus"
 import { blockRetainedPosting } from "./retained-posting-guard"
 import {
   inEditableField,
@@ -566,6 +568,9 @@ export function CommandPalette({
             void navigate({ to: "/accounting", search: { task: "new-period" } })
         )
         break
+      case "guide":
+        closeThenRun(() => requestGettingStarted())
+        break
     }
   }
 
@@ -810,13 +815,9 @@ export function CommandPalette({
               productsQuery.isError ||
               variantsQuery.isError) ? (
               <div className="flex justify-center p-1.5">
-                <button
-                  type="button"
-                  onClick={retrySearch}
-                  className="rounded-4xl px-3 py-2 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:underline"
-                >
+                <Button type="button" variant="link" onClick={retrySearch}>
                   Retry search
-                </button>
+                </Button>
               </div>
             ) : null}
             {nothingFound

@@ -12,7 +12,8 @@ import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { BusinessSwitcher } from "@/components/business-switcher"
+import { SidebarShopMenu } from "@/components/sidebar-shop-menu"
+import { SidebarProvider } from "@/components/ui/sidebar"
 import { AuthProvider } from "@/lib/auth"
 import type { BusinessConfiguration } from "@/lib/business-configuration"
 import { sessionRuntime } from "@/lib/session-runtime"
@@ -122,7 +123,9 @@ function renderProfile() {
           <SessionWorkspaceBoundary>
             {() => (
               <>
-                <BusinessSwitcher />
+                <SidebarProvider>
+                  <SidebarShopMenu role="owner" onNavigate={() => {}} />
+                </SidebarProvider>
                 <OpenDraft />
                 <BusinessProfileSection canConfigure />
               </>

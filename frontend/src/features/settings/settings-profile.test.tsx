@@ -18,10 +18,12 @@ import userEvent from "@testing-library/user-event"
 import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { AppearanceProvider } from "@/lib/appearance-context"
 import { GoogleWindowError } from "@/lib/google-sign-in"
 import type { Role } from "@/lib/types"
 
 import { ProfileSection } from "./settings-profile"
+import { SecuritySection } from "./settings-security"
 
 const refreshSession = vi.fn(async () => null)
 const authState: {
@@ -92,6 +94,8 @@ const sessions = [
     created_at: "2026-10-01T08:00:00Z",
     expires_at: "2026-11-01T08:00:00Z",
     last_seen_at: "2026-10-12T08:00:00Z",
+    user_agent:
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
     current: true,
   },
   {
@@ -100,6 +104,8 @@ const sessions = [
     created_at: "2026-10-03T11:05:00Z",
     expires_at: "2026-11-03T11:05:00Z",
     last_seen_at: "2026-10-11T08:00:00Z",
+    user_agent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
     current: false,
   },
   {
@@ -108,6 +114,8 @@ const sessions = [
     created_at: "2026-10-05T06:30:00Z",
     expires_at: "2026-11-05T06:30:00Z",
     last_seen_at: "2026-10-10T08:00:00Z",
+    user_agent:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0",
     current: false,
   },
 ]
@@ -132,11 +140,19 @@ function mockProfileApi(
       if (custom) return custom
       if (url.endsWith("/api/auth/sessions") && method === "GET")
         return json({ sessions: live })
+      if (url.endsWith("/api/auth/sessions/sign-out-others")) {
+        const others = live.filter((item) => !item.current).length
+        live = live.filter((item) => item.current)
+        return json({ signed_out: others })
+      }
       const session = /\/api\/auth\/sessions\/([^/]+)$/.exec(url)
       if (session && method === "DELETE") {
         live = live.filter((item) => item.session_id !== session[1])
         return new Response(null, { status: 204 })
       }
+      if (url.endsWith("/api/staff/avatars")) return json({ avatars: [] })
+      if (url.endsWith("/api/auth/two-factor") && method === "GET")
+        return json({ enabled: false, recovery_codes_left: 0 })
       if (url.endsWith("/api/auth/businesses"))
         return json({
           businesses: [
@@ -167,7 +183,7 @@ function mockProfileApi(
   return calls
 }
 
-function renderProfile() {
+function renderSettings(path: "/settings/profile" | "/settings/security") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -177,6 +193,11 @@ function renderProfile() {
       getParentRoute: () => rootRoute,
       path: "/settings/profile",
       component: ProfileSection,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/settings/security",
+      component: SecuritySection,
     }),
     createRoute({
       getParentRoute: () => rootRoute,
@@ -190,16 +211,21 @@ function renderProfile() {
     }),
   ])
   const history = createMemoryHistory({
-    initialEntries: ["/settings/profile"],
+    initialEntries: [path],
   })
   const router = createRouter({ routeTree, history })
   render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
+    <AppearanceProvider>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </AppearanceProvider>
   )
   return { history }
 }
+
+const renderProfile = () => renderSettings("/settings/profile")
+const renderSecurity = () => renderSettings("/settings/security")
 
 beforeEach(() => {
   authState.role = "cashier"
@@ -221,17 +247,20 @@ describe("Settings › Profile", () => {
     const user = userEvent.setup()
     renderProfile()
 
-    const name = await screen.findByLabelText("Name")
-    expect(name).toHaveValue("Sara")
-    expect(screen.getByText("sara@example.test")).toBeVisible()
+    const first = await screen.findByLabelText("First name")
+    const last = screen.getByLabelText("Last name")
+    expect(first).toHaveValue("Sara")
+    expect(last).toHaveValue("")
+    expect(screen.getByLabelText("Email")).toHaveValue("sara@example.test")
     expect(screen.getByText("Verified")).toBeVisible()
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
 
-    await user.clear(name)
+    await user.clear(first)
     // An empty name is blocked before sending.
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
     expect(calls.some((call) => call.method === "PATCH")).toBe(false)
-    await user.type(name, "  Sara Khan ")
+    await user.type(first, "  Sara")
+    await user.type(last, "Khan ")
     expect(screen.getByText("1 unsaved change")).toBeVisible()
     await user.click(screen.getByRole("button", { name: "Save" }))
 
@@ -243,7 +272,8 @@ describe("Settings › Profile", () => {
       ).toEqual({ display_name: "Sara Khan" })
     )
     await waitFor(() => expect(refreshSession).toHaveBeenCalled())
-    expect(screen.getByLabelText("Name")).toHaveValue("Sara Khan")
+    expect(screen.getByLabelText("First name")).toHaveValue("Sara")
+    expect(screen.getByLabelText("Last name")).toHaveValue("Khan")
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
     )
@@ -255,50 +285,53 @@ describe("Settings › Profile", () => {
     const calls = mockProfileApi()
     renderProfile()
 
-    expect(await screen.findByText("Username")).toBeVisible()
-    expect(screen.getByText("sara")).toBeVisible()
-    expect(screen.queryByLabelText("Name")).toBeNull()
-    expect(screen.queryByRole("textbox")).toBeNull()
-    expect(screen.queryByText("Email")).toBeNull()
+    const username = await screen.findByLabelText("Username")
+    expect(username).toHaveValue("sara")
+    expect(username).toHaveAttribute("readonly")
+    expect(screen.queryByLabelText("First name")).toBeNull()
+    expect(screen.queryByLabelText("Email")).toBeNull()
     expect(screen.queryByText("Leave this shop")).toBeNull()
     expect(
       calls.some((call) => call.url.endsWith("/api/auth/businesses"))
     ).toBe(false)
   })
 
-  it("lists signed-in devices and signs out every other one", async () => {
+  it("lists signed-in devices by name and signs out every other one", async () => {
     const calls = mockProfileApi()
     const user = userEvent.setup()
-    renderProfile()
+    renderSecurity()
 
-    const list = await screen.findByRole("list", { name: "Signed-in devices" })
+    const list = await screen.findByRole("list", { name: "Active sessions" })
     expect(within(list).getAllByRole("listitem")).toHaveLength(3)
-    expect(within(list).getByText("This device")).toBeVisible()
+    expect(within(list).getByText("Mac · Chrome")).toBeVisible()
+    expect(within(list).getByText("iPhone · Safari")).toBeVisible()
+    expect(within(list).getByText("Windows PC · Edge")).toBeVisible()
+    expect(within(list).getByText(/This device/)).toBeVisible()
     // Qatar time: 11:05 UTC is 14:05 in Doha.
     expect(within(list).getByText(/Signed in 3 Oct 2026, 14:05/)).toBeVisible()
     expect(
-      within(list).getAllByRole("button", { name: /^Sign out the device/ })
+      within(list).getAllByRole("button", { name: /^Sign out .*, signed in/ })
     ).toHaveLength(2)
 
     await user.click(
-      screen.getByRole("button", { name: "Sign out other devices" })
+      screen.getByRole("button", { name: "Sign out all other devices" })
     )
 
+    // One request signs out every other session on the server.
     await waitFor(() =>
       expect(
-        calls
-          .filter((call) => call.method === "DELETE")
-          .map((call) => call.url.split("/").pop())
-      ).toEqual(["s-phone", "s-laptop"])
+        calls.filter((call) => call.url.endsWith("/sign-out-others"))
+      ).toHaveLength(1)
     )
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false)
     expect(await screen.findByText("No other signed-in devices.")).toBeVisible()
     expect(
-      screen.queryByRole("button", { name: "Sign out other devices" })
+      screen.queryByRole("button", { name: "Sign out all other devices" })
     ).toBeNull()
     expect(calls.some((call) => call.url.endsWith("/s-here"))).toBe(false)
   })
 
-  it("checks the new password, keeps the dialog on a wrong current password and goes to sign-in after a change", async () => {
+  it("checks the new password, keeps the form on a wrong current password and goes to sign-in after a change", async () => {
     let refuseNext = true
     const calls = mockProfileApi((call) => {
       if (!call.url.endsWith("/password-change") || !refuseNext) return null
@@ -310,14 +343,9 @@ describe("Settings › Profile", () => {
     })
     const success = vi.spyOn(toast, "success")
     const user = userEvent.setup()
-    const { history } = renderProfile()
+    const { history } = renderSecurity()
 
-    await user.click(
-      await screen.findByRole("button", { name: "Change password" })
-    )
-    const dialog = await screen.findByRole("dialog", {
-      name: "Change password",
-    })
+    const dialog = await screen.findByRole("form", { name: "Change password" })
     expect(
       within(dialog).getByText(/signs you out on every device/i)
     ).toBeVisible()
@@ -328,7 +356,7 @@ describe("Settings › Profile", () => {
       "different"
     )
     await user.click(
-      within(dialog).getByRole("button", { name: "Change password" })
+      within(dialog).getByRole("button", { name: "Update password" })
     )
     expect(within(dialog).getByLabelText("New password")).toHaveAttribute(
       "aria-invalid",
@@ -348,10 +376,10 @@ describe("Settings › Profile", () => {
     await user.clear(within(dialog).getByLabelText("Confirm new password"))
     await user.type(within(dialog).getByLabelText("Confirm new password"), next)
     await user.click(
-      within(dialog).getByRole("button", { name: "Change password" })
+      within(dialog).getByRole("button", { name: "Update password" })
     )
 
-    // A wrong current password keeps the dialog open and clears that field.
+    // A wrong current password keeps the form and clears that field.
     await waitFor(() =>
       expect(within(dialog).getByLabelText("Current password")).toHaveValue("")
     )
@@ -359,10 +387,10 @@ describe("Settings › Profile", () => {
       "aria-invalid",
       "true"
     )
-    expect(history.location.pathname).toBe("/settings/profile")
+    expect(history.location.pathname).toBe("/settings/security")
     await user.type(within(dialog).getByLabelText("Current password"), "old")
     await user.click(
-      within(dialog).getByRole("button", { name: "Change password" })
+      within(dialog).getByRole("button", { name: "Update password" })
     )
 
     expect(await screen.findByText("Sign-in page")).toBeVisible()
@@ -376,26 +404,18 @@ describe("Settings › Profile", () => {
     expect(refreshSession).toHaveBeenCalled()
   })
 
-  it("lists the person's effective permissions", async () => {
-    authState.capabilities = ["sale_return", "price_override"]
+  it("shows the name and email fields with labels only and no role row", async () => {
     mockProfileApi()
-    const user = userEvent.setup()
     renderProfile()
 
-    await user.click(
-      await screen.findByRole("button", { name: "What you can do" })
-    )
-    const sheet = await screen.findByRole("dialog", { name: "What you can do" })
-    expect(within(sheet).getByText("As Cashier in Doha Phones.")).toBeVisible()
-    const allowed = sheet.querySelectorAll('[data-allowed="true"]')
+    const first = await screen.findByLabelText("First name")
+    expect(first).not.toHaveAccessibleDescription()
+    expect(screen.getByLabelText("Last name")).not.toHaveAccessibleDescription()
+    expect(screen.getByLabelText("Email")).not.toHaveAccessibleDescription()
+    expect(screen.queryByText("Role in this shop")).toBeNull()
     expect(
-      Array.from(allowed, (item) => item.getAttribute("data-permission"))
-    ).toEqual(["price_override", "sale_return"])
-    const returns = sheet.querySelector('[data-permission="sale_return"]')
-    expect(returns).toHaveTextContent(/Allowed/)
-    const stock = sheet.querySelector('[data-permission="stock_manage"]')
-    expect(stock).toHaveAttribute("data-allowed", "false")
-    expect(stock).toHaveTextContent(/Not allowed/)
+      screen.queryByRole("button", { name: "What you can do" })
+    ).not.toBeInTheDocument()
   })
 })
 
@@ -412,11 +432,11 @@ function lifecycleStatus(googleSignIn: boolean) {
       : null
 }
 
-describe("Settings › Profile › Google", () => {
+describe("Settings › Security › Google", () => {
   it("shows the Google row only when Google is connected or offered", async () => {
     const calls = mockProfileApi(lifecycleStatus(false))
-    renderProfile()
-    await screen.findByRole("button", { name: "Change password" })
+    renderSecurity()
+    await screen.findByRole("form", { name: "Change password" })
     await waitFor(() =>
       expect(
         calls.some((call) => call.url.endsWith("/api/auth/lifecycle-status"))
@@ -426,17 +446,16 @@ describe("Settings › Profile › Google", () => {
       screen.queryByRole("button", { name: "Connect Google" })
     ).not.toBeInTheDocument()
     expect(screen.queryByText("Google", { exact: true })).toBeNull()
+    expect(screen.queryByText("Sign in with Google")).toBeNull()
     cleanup()
 
     mockProfileApi(lifecycleStatus(true))
-    renderProfile()
+    renderSecurity()
     expect(
       await screen.findByRole("button", { name: "Connect Google" })
     ).toBeVisible()
     expect(
-      screen.getByText(
-        "Connect Google to sign in without typing your password."
-      )
+      screen.getByRole("heading", { name: "Sign in with Google" })
     ).toBeVisible()
     expect(screen.queryByText("Connected", { exact: true })).toBeNull()
   })
@@ -461,7 +480,7 @@ describe("Settings › Profile › Google", () => {
     })
     const success = vi.spyOn(toast, "success")
     const user = userEvent.setup()
-    const { history } = renderProfile()
+    const { history } = renderSecurity()
 
     expect(await screen.findByText("Connected", { exact: true })).toBeVisible()
     expect(
@@ -489,7 +508,7 @@ describe("Settings › Profile › Google", () => {
       await within(dialog).findByText("Google not disconnected")
     ).toBeVisible()
     expect(within(dialog).getByLabelText("Current password")).toHaveValue("")
-    expect(history.location.pathname).toBe("/settings/profile")
+    expect(history.location.pathname).toBe("/settings/security")
 
     await user.type(
       within(dialog).getByLabelText("Current password"),
@@ -513,12 +532,10 @@ describe("Settings › Profile › Google", () => {
   it("has no Disconnect for a Google-only account and offers Set a password", async () => {
     authState.signIn = { password: false, google: true }
     mockProfileApi()
-    renderProfile()
+    renderSecurity()
     expect(await screen.findByText("Connected", { exact: true })).toBeVisible()
     expect(
-      screen.getByText(
-        "You sign in with Google. Set a password before you disconnect it."
-      )
+      screen.getByText("Set a password before you disconnect it.")
     ).toBeVisible()
     expect(
       screen.queryByRole("button", { name: "Disconnect" })
@@ -527,7 +544,7 @@ describe("Settings › Profile › Google", () => {
       screen.getByRole("link", { name: "Set a password" })
     ).toHaveAttribute("href", "/create-password")
     expect(
-      screen.queryByRole("button", { name: "Change password" })
+      screen.queryByRole("form", { name: "Change password" })
     ).not.toBeInTheDocument()
   })
 })

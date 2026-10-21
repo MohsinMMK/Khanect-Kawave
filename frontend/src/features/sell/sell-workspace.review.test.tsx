@@ -399,15 +399,18 @@ describe("cashier sale review", () => {
     const user = userEvent.setup()
     await addServiceAndPay(user)
     await openMoreDetails(user)
-    const label = document.querySelector('label[for="discount"]')
-    expect(label).not.toHaveClass("text-destructive")
+    // The row's group carries the invalid state; its label turns red from it.
+    const row = document
+      .querySelector('label[for="discount"]')
+      ?.closest('[role="group"]')
+    expect(row).not.toHaveAttribute("data-invalid")
     const discount = screen.getByLabelText("Manual discount")
     await user.clear(discount)
     await user.type(discount, "1.234")
-    expect(label).toHaveClass("text-destructive")
+    expect(row).toHaveAttribute("data-invalid", "true")
     await user.clear(discount)
     await user.type(discount, "5")
-    expect(label).not.toHaveClass("text-destructive")
+    expect(row).not.toHaveAttribute("data-invalid")
   })
 
   it("shows individual split payments, till, card reference and change in live, frozen and posted review at 1280px", async () => {

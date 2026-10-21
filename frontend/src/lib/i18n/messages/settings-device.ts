@@ -7,114 +7,121 @@ export const settingsDeviceEn = {
   "settings.chrome.proposed": "Proposed",
 
   // Appearance
-  "settings.appearance.description":
-    "Tune this workspace for the device in front of you. These choices stay on this device.",
-  "settings.appearance.undo": "Undo",
   "settings.appearance.resetDefaults": "Reset defaults",
   "settings.appearance.storageUnavailable": "Device storage is unavailable",
   "settings.appearance.storageUnavailableHelp":
-    "Changes still apply for this visit, but the browser cannot keep them after you close the page.",
+    "Changes apply now but are lost when you close the page.",
   "settings.appearance.theme": "Theme",
   "settings.appearance.themeHelp":
-    "System follows this device as its light or dark preference changes.",
+    "System follows this device’s light or dark setting.",
   "settings.appearance.theme.light": "Light",
-  "settings.appearance.theme.lightHelp": "Bright workspace",
   "settings.appearance.theme.dark": "Dark",
-  "settings.appearance.theme.darkHelp": "Low-light workspace",
   "settings.appearance.theme.system": "System",
-  "settings.appearance.theme.systemHelp": "Match this device",
-  "settings.appearance.density": "List and table density",
-  "settings.appearance.densityHelp":
-    "Fit more rows on screen without shrinking the content.",
-  "settings.appearance.density.comfortable": "Comfortable",
-  "settings.appearance.density.compact": "Compact",
-  "settings.appearance.textSize": "Text size",
+  "settings.appearance.density": "Compact lists and tables",
+  "settings.appearance.densityHelp": "Fit more rows on screen.",
+  "settings.appearance.textSize": "Larger text",
   "settings.appearance.textSizeHelp":
-    "Increase interface text while keeping layouts responsive.",
-  "settings.appearance.textSize.default": "Default",
-  "settings.appearance.textSize.larger": "Larger",
-  "settings.appearance.motion": "Motion",
+    "Bigger interface text; layouts still fit the screen.",
+  "settings.appearance.motion": "Reduce motion",
   "settings.appearance.motionHelp":
-    "Follow the device setting or always reduce animations.",
-  "settings.appearance.motion.system": "Follow system",
-  "settings.appearance.motion.reduce": "Reduce animations",
-  "settings.appearance.sidebar": "Default desktop sidebar",
+    "Turns off animations. When off, your device decides.",
+  "settings.appearance.sidebar": "Start with sidebar collapsed",
   "settings.appearance.sidebarHelp":
-    "Sets the starting state on this device. You can still collapse it from the header.",
-  "settings.appearance.sidebar.expanded": "Expanded",
-  "settings.appearance.sidebar.collapsed": "Collapsed",
-  "settings.appearance.choose": "Choose {label}",
-  "settings.appearance.preview.title": "Live preview",
-  "settings.appearance.preview.description":
-    "Fields, buttons, badges and rows update with your choices.",
-  "settings.appearance.preview.addSample": "Add sample",
-  "settings.appearance.preview.removeSample": "Remove sample",
-  "settings.appearance.preview.find": "Find an item",
-  "settings.appearance.preview.searchPlaceholder": "Search sample stock",
-  "settings.appearance.preview.ready": "Ready",
-  "settings.appearance.preview.shown": "{count} shown",
-  "settings.appearance.preview.item": "Item",
-  "settings.appearance.preview.status": "Status",
-  "settings.appearance.preview.amount": "Amount",
-  "settings.appearance.preview.empty": "No sample items match.",
-  "settings.appearance.preview.inStock": "In stock",
-  "settings.appearance.preview.reserved": "Reserved",
-  "settings.appearance.preview.lowStock": "Low stock",
-  "settings.appearance.preview.justAdded": "Just added",
+    "On a computer, the sidebar opens showing icons only.",
 
   // Printer and scanner
-  "settings.devices.description":
-    "Settings for this device only. Nothing here changes products, stock or shop settings.",
-  "settings.devices.endingKey": "Scanner ending key",
+  "settings.devices.howToConnect": "How to connect",
+  "settings.devices.phoneOrTablet": "Phone or tablet",
+  "settings.devices.computer": "Computer",
+  "settings.devices.scannerPhone1":
+    "Scan the Bluetooth keyboard (HID) code in the scanner's manual.",
+  "settings.devices.scannerPhone2":
+    "Pair the scanner in this phone's Bluetooth settings.",
+  "settings.devices.scannerComputer1":
+    "Plug in the USB cable or receiver, or pair by Bluetooth.",
+  "settings.devices.scannerComputer2":
+    "Keep the scanner in keyboard (HID) mode, its usual setting.",
+  "settings.devices.scannerTry": "Scan a saved barcode into Test scan.",
+  "settings.devices.endingKey": "Ending key",
   "settings.devices.endingKeyHelp":
-    "Choose the key your scanner presses after each scan. This choice stays in this browser only; the default is {key}.",
+    "Most scanners press {key} after each scan.",
   "settings.devices.testScan": "Test scan",
-  "settings.devices.testScanHelp":
-    "Scan a barcode you know is saved. If the item is found, the scanner works. It doesn't check how clearly labels print.",
+  "settings.devices.testScanHelp": "Scan a barcode saved in Catalog.",
   "settings.devices.testScanner": "Test scanner",
   "settings.devices.checking": "Checking barcode",
-  "settings.devices.sampleRequired":
-    "Scan or enter a barcode before verification.",
+  "settings.devices.sampleRequired": "Scan or type a barcode first.",
   "settings.devices.found": "Found: {name} · Item code {code}",
   "settings.devices.notFound":
-    "Barcode not found. Check the product's barcode, the scanner's ending key and its barcode type.",
-  "settings.devices.step1":
-    "In Catalog, choose the label size loaded in your printer and print one test label at 100% size.",
+    "Barcode not found. Check the barcode and the ending key.",
+  "settings.devices.cameraGroup": "Camera",
+  "settings.devices.cameraScan": "Camera scan",
+  "settings.devices.cameraHelp": "Allow the camera when the browser asks.",
+  "settings.devices.testCamera": "Test camera",
+  "settings.devices.cameraDescription": "Hold a barcode inside the frame.",
+  "settings.devices.cameraRead": "Camera read: {code}",
+  "settings.devices.receiptGroup": "Receipt and document printer",
+  "settings.devices.paper": "Paper on this device",
+  "settings.devices.paperHelp": "Print / PDF opens with this paper.",
+  "settings.devices.paperNotKept": "This browser can't keep this choice.",
+  "settings.devices.paper.thermal": "80 mm receipt",
+  "settings.devices.paper.a4": "A4",
+  "settings.devices.paper.a5": "A5",
+  "settings.devices.testPage": "Test page",
+  "settings.devices.testPageHelp":
+    "Check that both edges print and nothing is cut off.",
+  "settings.devices.printTestPage": "Print test page",
+  "settings.devices.iphone": "iPhone or iPad",
+  "settings.devices.android": "Android phone or tablet",
+  "settings.devices.desktop": "Windows or Mac",
+  "settings.devices.printerIphone1":
+    "Use an AirPrint printer on the same Wi-Fi.",
+  "settings.devices.printerIphone2":
+    "Bluetooth-only receipt printers can't print from iPhone or iPad.",
+  "settings.devices.printerAndroid1":
+    "Install the printer maker's print app, or Mopria.",
+  "settings.devices.printerAndroid2":
+    "Turn it on under Printing in Android settings.",
+  "settings.devices.printerDesktop1":
+    "Install the printer's driver and add the printer.",
+  "settings.devices.printerDesktop2":
+    "For receipts, choose 80 mm paper and no margins.",
+  "settings.devices.printerDesktop3":
+    "Turn off headers and footers, then print the test page.",
+  "settings.devices.printerTry":
+    "Choose Print test page, then pick the printer.",
+  "settings.devices.testPage.title": "Test page",
+  "settings.devices.testPage.paper": "Paper: {paper}",
+  "settings.devices.testPage.edges": "Both ends of the box above should print.",
+  "settings.devices.testPage.ready":
+    "If this page is clear, the printer is ready.",
+  "settings.devices.step1": "In Catalog, print one label at 100% size.",
   "settings.devices.step2":
-    "Measure the printed label with a ruler. If the size is wrong, change the paper size or scale in your printer settings.",
-  "settings.devices.step3":
-    "Scan the test label here and check that it finds the right item. Test again after you change the printer or scanner.",
-  "settings.devices.note":
-    "The app can't see your printer or scanner. If a scanner doesn't work, you can still type the code.",
+    "Measure it. If the size is off, change the printer's paper size.",
+  "settings.devices.step3": "Scan the label into Test scan above.",
+  "settings.devices.openCatalog": "Open Catalog",
 
   // About & checks
-  "settings.system.description": "Tax, stock cost method and technical checks.",
   "settings.system.tax": "Tax",
   "settings.system.taxApplied": "Applied",
   "settings.system.taxNotApplied": "Not applied",
   "settings.system.taxAppliedHelp": "Sales currently use the tax setting.",
   "settings.system.taxConfiguredHelp":
-    "Tax is set up, but sales are currently saved without tax.",
+    "Tax is set up, but sales are saved without tax.",
   "settings.system.taxNotSetUpHelp":
-    "Tax is not set up. Sales are currently saved without tax.",
+    "Tax is not set up. Sales are saved without tax.",
   "settings.system.viewDetails": "View details",
   "settings.system.certified": "This tax setup is marked as certified.",
-  "settings.system.notCertificate":
-    "This only shows your tax setting. It is not a tax certificate.",
+  "settings.system.notCertificate": "This is not a tax certificate.",
   "settings.system.notLegalAdvice": "It is not legal advice.",
   "settings.system.checkAdviser": "Check the tax rules with your adviser.",
   "settings.system.costMethod": "Stock cost method",
   "settings.system.averageCost": "Average cost",
   "settings.system.averageCostHelp":
-    "Accessories are costed at the average price paid for the stock on hand at each location.",
-  "settings.system.otherCostHelp": "Accessories are costed this way.",
+    "Average price paid for accessories at each location.",
   "settings.system.checks": "Technical checks",
-  "settings.system.checksHelp": "Open the checks that help find problems.",
   "settings.system.openChecks": "Open technical checks",
 
   // Setup checklist
-  "settings.readiness.description":
-    "Finishing these steps does not confirm that tax, hardware or online services are ready.",
   "settings.readiness.loadError": "The setup checklist could not be loaded",
   "settings.readiness.needsReview": "Some setup steps need your review",
   "settings.readiness.notFinished": "Some setup steps are not finished",
@@ -136,17 +143,15 @@ export const settingsDeviceEn = {
   "settings.readiness.extrasJoin": "{first} and {second}",
 
   // Features
-  "settings.capabilities.description": "Turn on the features your shop uses.",
   "settings.capabilities.shopType": "Shop type",
   "settings.capabilities.profile.electronics": "Electronics",
   "settings.capabilities.profile.generalRetail": "General retail",
-  "settings.capabilities.electronicsOption":
-    "Electronics — phones with IMEI or serial numbers, trade-ins, warranties and services.",
-  "settings.capabilities.generalRetailOption":
-    "General retail — items counted by quantity, and services.",
+  "settings.capabilities.profile.electronicsHelp":
+    "Phones and devices with IMEI or serial numbers.",
+  "settings.capabilities.profile.generalRetailHelp":
+    "Items counted by quantity.",
   "settings.capabilities.shopTypeHelp":
-    "Choosing a shop type suggests matching features. You can change them below before saving.",
-  "settings.capabilities.shopTypeSaved": "Currently saved: {profile}.",
+    "Choosing a type turns on its suggested features.",
   "settings.capabilities.features": "Features",
   "settings.capabilities.deviceIdentity": "Track phones by IMEI",
   "settings.capabilities.deviceIdentityHelp":
@@ -161,17 +166,15 @@ export const settingsDeviceEn = {
   "settings.capabilities.delivery": "Delivery",
   "settings.capabilities.deliveryHelp": "Track deliveries your staff make.",
   "settings.capabilities.electronicsNeedsIdentity":
-    "Electronics requires device identity tracking.",
+    "Electronics shops need Track phones by IMEI.",
   "settings.capabilities.needsIdentity":
-    "Trade-ins and warranties require device identity tracking.",
+    "Trade-ins and warranties need Track phones by IMEI.",
   "settings.capabilities.savedToast": "Features saved",
   "settings.capabilities.savedReceipt":
     "Features saved. Your shop type and features are updated.",
   "settings.capabilities.save": "Save features",
-  "settings.capabilities.note":
-    "Changing these settings does not change saved documents, stock, devices, balances or accounting.",
-  "settings.capabilities.ownerOnly":
-    "Only the owner can change features. You can still see what is turned on.",
+  "settings.capabilities.note": "Changes don't alter saved documents or stock.",
+  "settings.capabilities.ownerOnly": "Only the owner can change features.",
 
   // Settings rows (12 Oct 2026): group names and save-bar errors for the
   // pages in this catalog, Warranty and Locations included.
@@ -179,7 +182,6 @@ export const settingsDeviceEn = {
   "settings.devices.scannerGroup": "Barcode scanner",
   "settings.devices.printerGroup": "Label printer",
   "settings.system.aboutGroup": "About this shop",
-  "settings.capabilities.shopTypeRow": "What your shop sells",
   "settings.capabilities.notSavedReason": "Features were not saved. {reason}",
   "settings.warranty.defaultsGroup": "Shop default",
   "settings.warranty.notSavedReason": "Warranty terms were not saved. {reason}",

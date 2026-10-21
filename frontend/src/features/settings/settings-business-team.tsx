@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -11,12 +12,13 @@ import { useQuery } from "@tanstack/react-query"
 import {
   Logout01Icon,
   MailSend01Icon,
-  MoreVerticalIcon,
+  MoreHorizontalIcon,
   Shield01Icon,
   UserBlock01Icon,
   UserCheck01Icon,
   UserEdit01Icon,
   UserRemove01Icon,
+  ArrowDown01Icon,
   Cancel01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -29,6 +31,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
@@ -62,7 +66,7 @@ import {
   PersonAvatar,
   PersonSummary,
   RoleChoice,
-  RolesOverview,
+  RolesSheet,
   StaffPermissionsSheet,
   TeamDiscardDialog,
   TeamListSection,
@@ -83,7 +87,13 @@ export type { TeamTaskState } from "./team-access"
 type MemberIntent = "role" | "suspend" | "reactivate" | "remove"
 type ChangeSelection =
   | { kind: "invite" }
-  | { kind: "member"; member: BusinessMember; intent: MemberIntent }
+  | {
+      kind: "member"
+      member: BusinessMember
+      intent: MemberIntent
+      /** The role picked from the row's role menu, if any. */
+      role?: BusinessRole
+    }
   | { kind: "leave"; member: BusinessMember }
   | { kind: "resend"; invitation: BusinessInvitation }
   | { kind: "revoke"; invitation: BusinessInvitation }
@@ -223,12 +233,17 @@ export function BusinessTeamSection({
   currentEmail,
   canManage,
   onTaskStateChange,
+  createRequested = false,
+  onCreateHandled,
 }: {
   businessId: string
   staffId: string
   currentEmail: string | null
   canManage: boolean
   onTaskStateChange?: (state: TeamTaskState) => void
+  /** Opens the invite once the team loads (the sidebar's Add team member). */
+  createRequested?: boolean
+  onCreateHandled?: () => void
 }) {
   const t = useT()
   const [mountedEpoch] = useState(() => sessionRuntime.getSnapshot().epoch)
@@ -279,8 +294,11 @@ export function BusinessTeamSection({
   const [open, setOpen] = useState(false)
   const [sheetKey, setSheetKey] = useState(0)
   const [message, setMessage] = useState("")
+  const [rolesOpen, setRolesOpen] = useState(false)
   const lastTrigger = useRef<HTMLButtonElement | null>(null)
-  const inviteTrigger = useRef<HTMLButtonElement | null>(null)
+  const inviteLabel = t("settings.team.business.invite")
+  /** The header's Invite teammate button, where focus returns after a review. */
+  const inviteButton = useRef<HTMLButtonElement | null>(null)
   function openReview(next: Selection, trigger: HTMLButtonElement | null) {
     if (!isCurrent() || task.current.locked) return
     lastTrigger.current = trigger
@@ -288,12 +306,27 @@ export function BusinessTeamSection({
     setSelection(next)
     setOpen(true)
   }
+  const openRequestedInvite = useEffectEvent(() => {
+    if (canManage) openReview({ kind: "invite" }, inviteButton.current)
+    onCreateHandled?.()
+  })
+  const teamLoaded = team.data !== undefined
+  useEffect(() => {
+    if (!createRequested || (canManage && !teamLoaded)) return
+    let active = true
+    queueMicrotask(() => {
+      if (active) openRequestedInvite()
+    })
+    return () => {
+      active = false
+    }
+  }, [canManage, createRequested, teamLoaded])
   function restoreFocus() {
     requestAnimationFrame(() => {
       if (!isCurrent()) return
       const target = lastTrigger.current?.isConnected
         ? lastTrigger.current
-        : inviteTrigger.current
+        : inviteButton.current
       target?.focus()
     })
   }
@@ -335,9 +368,8 @@ export function BusinessTeamSection({
         section="team"
         id="business-team-heading"
         title={t("settings.section.team")}
-        description={t("settings.team.business.description")}
-        moreActions={
-          canManage
+        moreActions={[
+          ...(canManage
             ? [
                 {
                   label: t("settings.team.business.reload"),
@@ -349,24 +381,21 @@ export function BusinessTeamSection({
                   disabled: team.isFetching || taskState.locked,
                 },
               ]
-            : undefined
-        }
+            : []),
+          {
+            label: t("settings.team.roles.compare"),
+            onSelect: () => setRolesOpen(true),
+          },
+        ]}
+        primaryActionRef={inviteButton}
         primaryAction={
           canManage
             ? {
-                label: t("settings.team.business.invite"),
+                label: inviteLabel,
                 shortLabel: t("settings.team.business.inviteShort"),
-                // The ref is where focus returns after the review closes.
-                render: (
-                  <Button
-                    ref={inviteTrigger}
-                    type="button"
-                    disabled={open}
-                    onClick={(event) =>
-                      openReview({ kind: "invite" }, event.currentTarget)
-                    }
-                  />
-                ),
+                disabled: open || !team.data,
+                onClick: () =>
+                  openReview({ kind: "invite" }, inviteButton.current),
               }
             : null
         }
@@ -394,6 +423,7 @@ export function BusinessTeamSection({
                 <TeamListSection
                   id="business-team-staff"
                   title={t("settings.team.list.staff")}
+                  hideTitle
                 >
                   <SettingsList
                     aria-label={t("settings.team.business.membersList")}
@@ -425,7 +455,6 @@ export function BusinessTeamSection({
                   <TeamListSection
                     id="business-team-waiting"
                     title={t("settings.team.list.waiting")}
-                    description={t("settings.team.list.waitingDescription")}
                   >
                     <SettingsList aria-label={t("settings.team.list.waiting")}>
                       {waiting.map((invitation) => (
@@ -439,7 +468,6 @@ export function BusinessTeamSection({
                     </SettingsList>
                   </TeamListSection>
                 ) : null}
-                <RolesOverview />
               </>
             ) : null}
           </QueryGate>
@@ -498,6 +526,7 @@ export function BusinessTeamSection({
           ) : null}
         </>
       )}
+      <RolesSheet open={rolesOpen} onOpenChange={setRolesOpen} />
     </section>
   )
 }
@@ -524,7 +553,7 @@ function RowMenuTrigger({
         />
       }
     >
-      <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+      <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
     </DropdownMenuTrigger>
   )
 }
@@ -548,7 +577,7 @@ function MemberRow({
   const current = member.status !== "revoked"
   return (
     <SettingsListItem
-      media={<PersonAvatar name={name} />}
+      media={<PersonAvatar name={name} userId={member.identity_id} />}
       title={
         <span className="flex flex-wrap items-center gap-2">
           <span dir="auto">{name}</span>
@@ -558,97 +587,153 @@ function MemberRow({
         </span>
       }
       description={
-        <span className="break-all">
+        // One line on a phone: an email split mid-word reads as two.
+        <span className="block truncate" title={member.email}>
           <bdi dir="ltr">{member.email}</bdi>
         </span>
       }
       actions={
-        <DropdownMenu>
-          <RowMenuTrigger
-            label={t("settings.team.actions.menuFor", {
-              username: member.email,
-            })}
-            disabled={disabled}
-            triggerRef={trigger}
-          />
-          <DropdownMenuContent align="end" className="w-56">
-            {current ? (
-              <>
-                {member.status === "active" ? (
-                  // The server only adjusts active members' permissions.
+        <>
+          {member.status === "active" ? null : (
+            <Badge variant={memberStatusVariants[member.status] ?? "outline"}>
+              {t(
+                memberStatusLabels[member.status] ??
+                  "settings.team.business.unknown"
+              )}
+            </Badge>
+          )}
+          {current ? (
+            // A role menu like a select: choosing another role opens the
+            // reviewed role change with that role already picked.
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={disabled}
+                    aria-label={t("settings.team.business.changeRoleFor", {
+                      name,
+                      role: t(ROLE_LABELS[role]),
+                    })}
+                  />
+                }
+              >
+                {t(ROLE_LABELS[role])}
+                <HugeiconsIcon
+                  icon={ArrowDown01Icon}
+                  data-icon="inline-end"
+                  aria-hidden="true"
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuRadioGroup
+                  value={member.role}
+                  onValueChange={(next) => {
+                    const chosen = roles.find((item) => item === next)
+                    if (!chosen || chosen === member.role) return
+                    choose({
+                      kind: "member",
+                      member,
+                      intent: "role",
+                      role: chosen,
+                    })
+                  }}
+                >
+                  {ROLE_OPTIONS.map((option) => (
+                    <DropdownMenuRadioItem
+                      key={option.value}
+                      value={option.value}
+                    >
+                      {t(ROLE_LABELS[option.role])}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <span className="text-sm text-muted-foreground">
+              {t(ROLE_LABELS[role])}
+            </span>
+          )}
+          <DropdownMenu>
+            <RowMenuTrigger
+              label={t("settings.team.actions.menuFor", {
+                username: member.email,
+              })}
+              disabled={disabled}
+              triggerRef={trigger}
+            />
+            <DropdownMenuContent align="end" className="w-56">
+              {current ? (
+                <>
+                  {member.status === "active" ? (
+                    // The server only adjusts active members' permissions.
+                    <DropdownMenuItem
+                      onClick={() => choose({ kind: "permissions", member })}
+                    >
+                      <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
+                      {t("settings.team.menu.permissions")}
+                    </DropdownMenuItem>
+                  ) : null}
                   <DropdownMenuItem
-                    onClick={() => choose({ kind: "permissions", member })}
+                    onClick={() =>
+                      choose({ kind: "member", member, intent: "role" })
+                    }
                   >
-                    <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
-                    {t("settings.team.menu.permissions")}
+                    <HugeiconsIcon icon={UserEdit01Icon} aria-hidden="true" />
+                    {t("settings.team.menu.changeRole")}
                   </DropdownMenuItem>
-                ) : null}
+                </>
+              ) : null}
+              {member.status === "active" ? (
                 <DropdownMenuItem
                   onClick={() =>
-                    choose({ kind: "member", member, intent: "role" })
+                    choose({ kind: "member", member, intent: "suspend" })
                   }
                 >
-                  <HugeiconsIcon icon={UserEdit01Icon} aria-hidden="true" />
-                  {t("settings.team.menu.changeRole")}
+                  <HugeiconsIcon icon={UserBlock01Icon} aria-hidden="true" />
+                  {t("settings.team.menu.suspend")}
                 </DropdownMenuItem>
-              </>
-            ) : null}
-            {member.status === "active" ? (
-              <DropdownMenuItem
-                onClick={() =>
-                  choose({ kind: "member", member, intent: "suspend" })
-                }
-              >
-                <HugeiconsIcon icon={UserBlock01Icon} aria-hidden="true" />
-                {t("settings.team.menu.suspend")}
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem
-                onClick={() =>
-                  choose({ kind: "member", member, intent: "reactivate" })
-                }
-              >
-                <HugeiconsIcon icon={UserCheck01Icon} aria-hidden="true" />
-                {t("settings.team.menu.reactivate")}
-              </DropdownMenuItem>
-            )}
-            {current ? (
-              <>
-                <DropdownMenuSeparator />
-                {isSelf && member.status === "active" ? (
+              ) : (
+                <DropdownMenuItem
+                  onClick={() =>
+                    choose({ kind: "member", member, intent: "reactivate" })
+                  }
+                >
+                  <HugeiconsIcon icon={UserCheck01Icon} aria-hidden="true" />
+                  {t("settings.team.menu.reactivate")}
+                </DropdownMenuItem>
+              )}
+              {current ? (
+                <>
+                  <DropdownMenuSeparator />
+                  {isSelf && member.status === "active" ? (
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() => choose({ kind: "leave", member })}
+                    >
+                      <HugeiconsIcon icon={Logout01Icon} aria-hidden="true" />
+                      {t("settings.team.menu.leave")}
+                    </DropdownMenuItem>
+                  ) : null}
                   <DropdownMenuItem
                     variant="destructive"
-                    onClick={() => choose({ kind: "leave", member })}
+                    onClick={() =>
+                      choose({ kind: "member", member, intent: "remove" })
+                    }
                   >
-                    <HugeiconsIcon icon={Logout01Icon} aria-hidden="true" />
-                    {t("settings.team.menu.leave")}
+                    <HugeiconsIcon icon={UserRemove01Icon} aria-hidden="true" />
+                    {t("settings.team.menu.remove")}
                   </DropdownMenuItem>
-                ) : null}
-                <DropdownMenuItem
-                  variant="destructive"
-                  onClick={() =>
-                    choose({ kind: "member", member, intent: "remove" })
-                  }
-                >
-                  <HugeiconsIcon icon={UserRemove01Icon} aria-hidden="true" />
-                  {t("settings.team.menu.remove")}
-                </DropdownMenuItem>
-              </>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
       }
-    >
-      <div className="flex flex-wrap gap-2 pt-1">
-        <Badge variant="outline">{t(ROLE_LABELS[role])}</Badge>
-        <Badge variant={memberStatusVariants[member.status] ?? "outline"}>
-          {t(
-            memberStatusLabels[member.status] ??
-              "settings.team.business.unknown"
-          )}
-        </Badge>
-      </div>
-    </SettingsListItem>
+    />
   )
 }
 
@@ -667,53 +752,50 @@ function InvitationRow({
     <SettingsListItem
       media={<PersonAvatar name={invitation.email} />}
       title={
-        <span className="break-all">
+        <span className="block truncate" title={invitation.email}>
           <bdi dir="ltr">{invitation.email}</bdi>
         </span>
       }
+      description={t("settings.team.list.invited", {
+        date: formatQatar(invitation.expires_at),
+      })}
       actions={
-        <DropdownMenu>
-          <RowMenuTrigger
-            label={t("settings.team.actions.menuFor", {
-              username: invitation.email,
-            })}
-            disabled={disabled}
-            triggerRef={trigger}
-          />
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuItem
-              onClick={() =>
-                onSelect({ kind: "resend", invitation }, trigger.current)
-              }
-            >
-              <HugeiconsIcon icon={MailSend01Icon} aria-hidden="true" />
-              {t("settings.team.menu.resend")}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() =>
-                onSelect({ kind: "revoke", invitation }, trigger.current)
-              }
-            >
-              <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
-              {t("settings.team.menu.cancelInvitation")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <>
+          <span className="text-sm text-muted-foreground">
+            {t(ROLE_LABELS[businessRoleToRole(invitation.role)])}
+          </span>
+          <DropdownMenu>
+            <RowMenuTrigger
+              label={t("settings.team.actions.menuFor", {
+                username: invitation.email,
+              })}
+              disabled={disabled}
+              triggerRef={trigger}
+            />
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem
+                onClick={() =>
+                  onSelect({ kind: "resend", invitation }, trigger.current)
+                }
+              >
+                <HugeiconsIcon icon={MailSend01Icon} aria-hidden="true" />
+                {t("settings.team.menu.resend")}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() =>
+                  onSelect({ kind: "revoke", invitation }, trigger.current)
+                }
+              >
+                <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
+                {t("settings.team.menu.cancelInvitation")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
       }
-    >
-      <div className="flex flex-wrap gap-2 pt-1">
-        <Badge variant="outline">
-          {t(ROLE_LABELS[businessRoleToRole(invitation.role)])}
-        </Badge>
-        <Badge variant="outline">
-          {t("settings.team.list.invited", {
-            date: formatQatar(invitation.expires_at),
-          })}
-        </Badge>
-      </div>
-    </SettingsListItem>
+    />
   )
 }
 
@@ -738,10 +820,10 @@ function changeTitleKey(selection: ChangeSelection): MessageKey {
   }
 }
 
-function changeHintKey(selection: ChangeSelection): MessageKey {
+function changeHintKey(selection: ChangeSelection): MessageKey | null {
   switch (selection.kind) {
     case "invite":
-      return "settings.team.change.hint.invite"
+      return null
     case "leave":
       return "settings.team.change.hint.leave"
     case "resend":
@@ -807,7 +889,9 @@ function TeamChangeSheet({
   const [currentSelection, setCurrentSelection] = useState(selection)
   const [email, setEmail] = useState("")
   const [role, setRole] = useState<BusinessRole>(
-    selection.kind === "member" ? selection.member.role : "cashier"
+    selection.kind === "member"
+      ? (selection.role ?? selection.member.role)
+      : "cashier"
   )
   const withGoogle = useConfirmsWithGoogle()
   const [password, setPassword] = useState("")
@@ -1073,6 +1157,7 @@ function TeamChangeSheet({
     currentSelection.kind === "member" || currentSelection.kind === "leave"
       ? currentSelection.member
       : null
+  const hintKey = changeHintKey(selection)
   const destructive =
     selection.kind === "revoke" ||
     selection.kind === "leave" ||
@@ -1082,7 +1167,7 @@ function TeamChangeSheet({
       <TeamTaskSheet
         open={open}
         title={t(changeTitleKey(selection))}
-        description={t(changeHintKey(selection))}
+        description={hintKey ? t(hintKey) : undefined}
         locked={!editable}
         onRequestClose={closeReview}
         returnFocusRef={returnFocusRef}

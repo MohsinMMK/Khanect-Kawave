@@ -11,7 +11,7 @@ import { CopyableId } from "@/components/copyable-id"
 import { MoneyText } from "@/components/money-text"
 import { ReceiptCode } from "@/components/receipt-code"
 import { StatusBadge } from "@/components/staff-status"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Collapsible,
   CollapsibleContent,
@@ -124,16 +124,28 @@ export function DocumentDetail({
                 </dt>
                 <dd className="font-medium break-words">
                   {document.party_id ? (
-                    <a
-                      href={
-                        document.doc_type === "supplier_purchase"
-                          ? `/suppliers?supplier=${encodeURIComponent(document.party_id)}`
-                          : `/parties/${document.party_id}`
+                    <Button
+                      variant="link"
+                      size="text-link"
+                      role="link"
+                      className="justify-start text-start break-words whitespace-normal"
+                      nativeButton={false}
+                      render={
+                        document.doc_type === "supplier_purchase" ? (
+                          <Link
+                            to="/suppliers"
+                            search={{ supplier: document.party_id }}
+                          />
+                        ) : (
+                          <Link
+                            to="/parties/$partyId"
+                            params={{ partyId: document.party_id }}
+                          />
+                        )
                       }
-                      className="underline underline-offset-4"
                     >
                       <bdi>{partyName ?? "View customer or supplier"}</bdi>
-                    </a>
+                    </Button>
                   ) : (
                     "No customer or supplier"
                   )}
@@ -232,7 +244,10 @@ export function DocumentDetail({
               <Link
                 to="/documents/$documentId"
                 params={{ documentId: document.originating_document_id }}
-                className="underline underline-offset-4"
+                className={buttonVariants({
+                  variant: "link",
+                  size: "text-link",
+                })}
               >
                 View {originalDocumentName(document.doc_type)}
               </Link>

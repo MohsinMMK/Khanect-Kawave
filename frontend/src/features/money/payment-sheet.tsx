@@ -3,18 +3,11 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  Calendar03Icon,
-  CheckmarkCircle02Icon,
   File01Icon,
   Invoice01Icon,
-  Money03Icon,
   MoneyReceive01Icon,
   MoneySend01Icon,
-  Note01Icon,
-  Tag01Icon,
   UserCircleIcon,
-  UserIcon,
-  Wallet01Icon,
 } from "@hugeicons/core-free-icons"
 
 import { FormSheet } from "@/components/form-sheet"
@@ -23,6 +16,7 @@ import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import {
   NotAdded,
+  RECORD_ROWS,
   RecordRow,
   RecordSection,
   RecordSections,
@@ -312,15 +306,15 @@ function PaymentSummary({ row }: { row: PaymentRegisterRow }) {
   const customer = isCustomerPayment(row.doc_type)
   return (
     <RecordSection title="Details">
-      <RecordRow icon={Calendar03Icon} label="Date">
+      <RecordRow label="Date">
         {formatBusinessDate(row.transaction_date)}
       </RecordRow>
-      <RecordRow icon={Tag01Icon} label="Type">
+      <RecordRow label="Type">
         {`${paymentKindLabel(row.doc_type)} · ${
           row.direction === "in" ? "Money in" : "Money out"
         }`}
       </RecordRow>
-      <RecordRow icon={UserIcon} label={customer ? "Customer" : "Supplier"}>
+      <RecordRow label={customer ? "Customer" : "Supplier"}>
         {row.party_id ? (
           <PartyLink
             row={row}
@@ -335,25 +329,25 @@ function PaymentSummary({ row }: { row: PaymentRegisterRow }) {
           <NotAdded />
         )}
       </RecordRow>
-      <RecordRow icon={Money03Icon} label="Amount">
+      <RecordRow label="Amount">
         <MoneyText value={row.amount} />
       </RecordRow>
-      <RecordRow icon={Wallet01Icon} label="Paid by">
+      <RecordRow label="Paid by">
         {row.settlements.length ? (
           row.settlements.map(settlementText).join("\n")
         ) : (
           <NotAdded>Nothing paid</NotAdded>
         )}
       </RecordRow>
-      <RecordRow icon={Note01Icon} label="Note">
+      <RecordRow label="Note">
         {row.memo.trim() ? row.memo : <NotAdded />}
       </RecordRow>
-      <RecordRow icon={UserCircleIcon} label="Saved by">
+      <RecordRow label="Saved by">
         {[row.staff_name, formatPostedOn(row.posted_at)]
           .filter((part) => part && part !== "—")
           .join(" · ") || <NotAdded>Unavailable</NotAdded>}
       </RecordRow>
-      <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+      <RecordRow label="Status">
         <RecordStatusDot status={row.status} />
       </RecordRow>
     </RecordSection>
@@ -373,11 +367,7 @@ function PaymentDocuments({
 }) {
   const rows = row.applied_to.length ? (
     row.applied_to.map((applied) => (
-      <RecordRow
-        key={applied.document_id}
-        icon={Invoice01Icon}
-        label={staffLabel(applied.doc_type)}
-      >
+      <RecordRow key={applied.document_id} label={staffLabel(applied.doc_type)}>
         <span className="flex min-w-0 flex-wrap items-center gap-2">
           <Link
             to="/documents/$documentId"
@@ -395,13 +385,13 @@ function PaymentDocuments({
       </RecordRow>
     ))
   ) : (
-    <RecordRow icon={Invoice01Icon} label="Documents">
+    <RecordRow label="Documents">
       <NotAdded>Not set against a document</NotAdded>
     </RecordRow>
   )
   return headed ? (
     <RecordSection title="Paid for">{rows}</RecordSection>
   ) : (
-    <dl className="@container text-sm">{rows}</dl>
+    <dl className={RECORD_ROWS}>{rows}</dl>
   )
 }

@@ -1,20 +1,37 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query"
-import { Location01Icon, Tag01Icon } from "@hugeicons/core-free-icons"
-import { useRef, useState } from "react"
+import {
+  ArrowReloadHorizontalIcon,
+  Home01Icon,
+  Location01Icon,
+  MoreHorizontalIcon,
+  PencilEdit02Icon,
+  TruckDeliveryIcon,
+  UnavailableIcon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { useId, useRef, useState, type RefObject } from "react"
 import { toast } from "sonner"
 
 import { FormSheet } from "@/components/form-sheet"
 import { InlineField } from "@/components/inline-field"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
+import { RECORD_ROWS } from "@/components/record-profile"
 import {
   SettingsGroup,
   SettingsList,
+  SettingsListIcon,
   SettingsListItem,
 } from "@/components/settings-rows"
 import { StatusBadge } from "@/components/staff-status"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   Empty,
   EmptyDescription,
@@ -48,72 +65,101 @@ import { errorMessage, type EditorStage } from "./settings-model"
 /** The system location for stock on the way between locations. */
 const TRANSIT_LOCATION_ID = "loc_transit"
 
-function LocationType({ location }: { location: InventoryLocation }) {
+/** One status per row: Main location, Stock on the way, Active or Inactive. */
+function LocationBadge({ location }: { location: InventoryLocation }) {
   const t = useT()
   if (location.is_current)
     return <Badge>{t("settings.locations.typeMain")}</Badge>
-  return (
-    <span className="text-sm text-muted-foreground">
-      {location.id === TRANSIT_LOCATION_ID
-        ? t("settings.locations.typeTransit")
-        : t("settings.locations.typeStock")}
-    </span>
-  )
+  if (location.id === TRANSIT_LOCATION_ID)
+    return (
+      <Badge variant="outline">{t("settings.locations.typeTransit")}</Badge>
+    )
+  return <StatusBadge value={location.is_active ? "active" : "inactive"} />
 }
 
-/** Make main and Deactivate/Activate for one location row. */
-function LocationActions({
+type LocationUpdate = (
+  location: InventoryLocation,
+  body: { is_active?: boolean; is_current?: boolean },
+  success: string
+) => Promise<void>
+
+/**
+ * The ⋯ menu of one location row: Edit (opens the name and code under the
+ * row), Make main location, and Deactivate or Reactivate. The main
+ * location's Deactivate stays listed, disabled, with its reason. The
+ * in-transit location has no Edit or Deactivate.
+ */
+function LocationMenu({
   location,
   busy,
-  editing,
   detailsId,
-  onToggleEdit,
+  triggerRef,
+  onEdit,
   onUpdate,
 }: {
   location: InventoryLocation
   busy: boolean
-  /** Whether the name and code rows are open under this location. */
-  editing: boolean
   detailsId: string
-  onToggleEdit: () => void
-  onUpdate: (
-    location: InventoryLocation,
-    body: { is_active?: boolean; is_current?: boolean },
-    success: string
-  ) => Promise<void>
+  triggerRef: RefObject<HTMLButtonElement | null>
+  onEdit: () => void
+  onUpdate: LocationUpdate
 }) {
   const t = useT()
-  const reasonId = `location-${location.id}-main-reason`
+  const reasonId = useId()
+  // Choosing Edit moves focus into the opened name and code rows.
+  const focusDetails = useRef(false)
+  const transit = location.id === TRANSIT_LOCATION_ID
+  const canMakeMain = !location.is_current && location.can_be_current
+  if (transit && !canMakeMain) return null
   return (
-    <div className="flex flex-col items-end gap-1">
-      <div className="flex flex-wrap justify-end gap-2">
-        {location.id === TRANSIT_LOCATION_ID ? null : (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
           <Button
+            ref={triggerRef}
             type="button"
-            size="sm"
             variant="ghost"
-            aria-expanded={editing}
-            aria-controls={editing ? detailsId : undefined}
-            aria-label={
-              editing
-                ? undefined
-                : t("settings.locations.editLabel", {
-                    name: locationLabel(location),
-                  })
-            }
-            onClick={onToggleEdit}
-          >
-            {editing
-              ? t("settings.locations.done")
-              : t("settings.locations.edit")}
-          </Button>
-        )}
-        {!location.is_current && location.can_be_current ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
+            size="icon"
             disabled={busy}
+            aria-busy={busy || undefined}
+            aria-label={t("settings.locations.actionsFor", {
+              name: locationLabel(location),
+            })}
+          />
+        }
+      >
+        {busy ? (
+          <Spinner aria-hidden="true" />
+        ) : (
+          <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
+        )}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-56"
+        finalFocus={() => {
+          if (!focusDetails.current) return true
+          focusDetails.current = false
+          return (
+            document
+              .getElementById(detailsId)
+              ?.querySelector<HTMLElement>("input") ?? true
+          )
+        }}
+      >
+        {transit ? null : (
+          <DropdownMenuItem
+            onClick={() => {
+              focusDetails.current = true
+              onEdit()
+            }}
+          >
+            <HugeiconsIcon icon={PencilEdit02Icon} aria-hidden="true" />
+            {t("settings.locations.edit")}
+          </DropdownMenuItem>
+        )}
+        {canMakeMain ? (
+          <DropdownMenuItem
             onClick={() =>
               void onUpdate(
                 location,
@@ -122,17 +168,22 @@ function LocationActions({
               )
             }
           >
-            {busy ? <Spinner data-icon="inline-start" /> : null}
+            <HugeiconsIcon icon={Home01Icon} aria-hidden="true" />
             {t("settings.locations.makeMain")}
-          </Button>
+          </DropdownMenuItem>
         ) : null}
-        {location.id === TRANSIT_LOCATION_ID ? null : (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={location.is_current || busy}
-            aria-describedby={location.is_current ? reasonId : undefined}
+        {transit ? null : location.is_current ? (
+          <DropdownMenuItem disabled aria-describedby={reasonId}>
+            <HugeiconsIcon icon={UnavailableIcon} aria-hidden="true" />
+            <span className="flex min-w-0 flex-col gap-1">
+              <span>{t("settings.locations.deactivate")}</span>
+              <span id={reasonId} className="text-xs font-normal text-wrap">
+                {t("settings.locations.mainReason")}
+              </span>
+            </span>
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem
             onClick={() =>
               void onUpdate(
                 location,
@@ -143,18 +194,110 @@ function LocationActions({
               )
             }
           >
+            <HugeiconsIcon
+              icon={
+                location.is_active ? UnavailableIcon : ArrowReloadHorizontalIcon
+              }
+              aria-hidden="true"
+            />
             {location.is_active
               ? t("settings.locations.deactivate")
               : t("settings.locations.activate")}
-          </Button>
+          </DropdownMenuItem>
         )}
-      </div>
-      {location.is_current ? (
-        <p id={reasonId} className="text-end text-xs text-muted-foreground">
-          {t("settings.locations.mainReason")}
-        </p>
-      ) : null}
-    </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/**
+ * One location: its icon, name and code, its status and, for people who
+ * manage locations, the ⋯ menu. While editing, the name and code rows open
+ * under it with a Done button that closes them.
+ */
+function LocationRow({
+  location,
+  canManage,
+  busy,
+  editing,
+  onToggleEdit,
+  onUpdate,
+  onSaveDetails,
+}: {
+  location: InventoryLocation
+  canManage: boolean
+  busy: boolean
+  editing: boolean
+  onToggleEdit: () => void
+  onUpdate: LocationUpdate
+  onSaveDetails: (
+    location: InventoryLocation,
+    body: { code?: string; name?: string }
+  ) => Promise<void>
+}) {
+  const t = useT()
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const detailsId = `location-${location.id}-details`
+  const open = canManage && editing
+  return (
+    <SettingsListItem
+      media={
+        <SettingsListIcon>
+          <HugeiconsIcon
+            icon={
+              location.id === TRANSIT_LOCATION_ID
+                ? TruckDeliveryIcon
+                : Location01Icon
+            }
+          />
+        </SettingsListIcon>
+      }
+      title={<span dir="auto">{locationLabel(location)}</span>}
+      description={
+        <span className="font-mono text-xs" dir="ltr">
+          {location.code}
+        </span>
+      }
+      actions={
+        <>
+          <LocationBadge location={location} />
+          {open ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              aria-expanded
+              aria-controls={detailsId}
+              onClick={() => {
+                onToggleEdit()
+                trigger.current?.focus()
+              }}
+            >
+              {t("settings.locations.done")}
+            </Button>
+          ) : null}
+          {canManage ? (
+            <LocationMenu
+              location={location}
+              busy={busy}
+              detailsId={detailsId}
+              triggerRef={trigger}
+              onEdit={onToggleEdit}
+              onUpdate={onUpdate}
+            />
+          ) : null}
+        </>
+      }
+      details={
+        open ? (
+          <LocationDetails
+            location={location}
+            id={detailsId}
+            onSave={onSaveDetails}
+          />
+        ) : undefined
+      }
+    />
   )
 }
 
@@ -182,23 +325,19 @@ function LocationDetails({
 }) {
   const t = useT()
   return (
-    <dl id={id} className="@container mt-2 text-sm">
+    <dl id={id} className={RECORD_ROWS}>
       <InlineField
-        icon={Location01Icon}
         label={t("settings.locations.nameLabel")}
         // The seeded location reads "Main shop" until it is renamed.
         value={locationLabel(location)}
-        addLabel={t("settings.locations.nameLabel")}
         editor={{ kind: "text", maxLength: NAME_INPUT_LIMIT }}
         canEdit
         validate={(value) => nameError(value, t)}
         onSave={(value) => onSave(location, { name: value.trim() })}
       />
       <InlineField
-        icon={Tag01Icon}
         label={t("settings.locations.codeLabel")}
         value={location.code}
-        addLabel={t("settings.locations.codeLabel")}
         editor={{ kind: "text", code: true, maxLength: 24 }}
         canEdit
         validate={(value) => codeError(value, t)}
@@ -260,11 +399,7 @@ export function LocationsSection({
     setCreateError(null)
   }
 
-  async function updateLocation(
-    location: InventoryLocation,
-    body: { is_active?: boolean; is_current?: boolean },
-    success: string
-  ) {
+  const updateLocation: LocationUpdate = async (location, body, success) => {
     setActionId(location.id)
     setRequestError(null)
     try {
@@ -302,7 +437,6 @@ export function LocationsSection({
         section="locations"
         id="locations-heading"
         title={t("settings.section.locations")}
-        description={t("settings.locations.description")}
         primaryAction={
           canManage
             ? {
@@ -328,10 +462,7 @@ export function LocationsSection({
           title={t("settings.locations.notChanged")}
         />
       ) : null}
-      <SettingsGroup
-        title={t("settings.locations.byLocationTitle")}
-        description={t("settings.locations.byLocationDescription")}
-      >
+      <SettingsGroup title={t("settings.locations.byLocationTitle")}>
         <QueryGate
           isPending={locations.isPending}
           error={locations.error}
@@ -341,50 +472,22 @@ export function LocationsSection({
           isRetrying={locations.isFetching}
         >
           {locations.data?.length ? (
-            <SettingsList
-              aria-label={t("settings.locations.caption")}
-              className="border-y-0"
-            >
+            <SettingsList aria-label={t("settings.locations.caption")}>
               {locations.data.map((row) => (
-                <SettingsListItem
+                <LocationRow
                   key={row.id}
-                  title={<span dir="auto">{locationLabel(row)}</span>}
-                  description={
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs" dir="ltr">
-                        {row.code}
-                      </span>
-                      <LocationType location={row} />
-                      <StatusBadge
-                        value={row.is_active ? "active" : "inactive"}
-                      />
-                    </span>
+                  location={row}
+                  canManage={canManage}
+                  busy={actionId === row.id}
+                  editing={editingId === row.id}
+                  onToggleEdit={() =>
+                    setEditingId((current) =>
+                      current === row.id ? null : row.id
+                    )
                   }
-                  actions={
-                    canManage ? (
-                      <LocationActions
-                        location={row}
-                        busy={actionId === row.id}
-                        editing={editingId === row.id}
-                        detailsId={`location-${row.id}-details`}
-                        onToggleEdit={() =>
-                          setEditingId((current) =>
-                            current === row.id ? null : row.id
-                          )
-                        }
-                        onUpdate={updateLocation}
-                      />
-                    ) : undefined
-                  }
-                >
-                  {canManage && editingId === row.id ? (
-                    <LocationDetails
-                      location={row}
-                      id={`location-${row.id}-details`}
-                      onSave={saveDetails}
-                    />
-                  ) : null}
-                </SettingsListItem>
+                  onUpdate={updateLocation}
+                  onSaveDetails={saveDetails}
+                />
               ))}
             </SettingsList>
           ) : (

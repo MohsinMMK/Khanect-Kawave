@@ -8,6 +8,8 @@ import { isRecord } from "@/lib/utils"
 
 export type SettingsSection =
   | "profile"
+  | "security"
+  | "communication"
   | "shop"
   | "locations"
   | "warranty"
@@ -51,6 +53,8 @@ export function settingsSectionVisible(
     return false
   switch (section) {
     case "profile":
+    case "security":
+    case "communication":
     case "appearance":
     case "devices":
     case "system":

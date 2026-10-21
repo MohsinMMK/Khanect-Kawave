@@ -1,12 +1,5 @@
 import { AppSelect } from "@/components/app-select"
 import { MoneyText } from "@/components/money-text"
-import {
-  Cash01Icon,
-  CashierIcon,
-  CreditCardPosIcon,
-  Money03Icon,
-  Wallet01Icon,
-} from "@hugeicons/core-free-icons"
 import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
 import { Button } from "@/components/ui/button"
 import { FieldDescription, FieldError } from "@/components/ui/field"
@@ -119,12 +112,7 @@ export function SalePaymentFields({
         </p>
       </div>
       <RecordFieldSection title="Next payment">
-        <RecordFieldRow
-          labelWidth="wide"
-          icon={Wallet01Icon}
-          label="Payment method"
-          htmlFor="sell-payment-method"
-        >
+        <RecordFieldRow label="Payment method" htmlFor="sell-payment-method">
           <AppSelect
             id="sell-payment-method"
             placeholder="Choose payment method"
@@ -140,8 +128,6 @@ export function SalePaymentFields({
           />
         </RecordFieldRow>
         <RecordFieldRow
-          labelWidth="wide"
-          icon={Money03Icon}
           label="Amount paid"
           htmlFor="sell-next-payment"
           invalid={invalidAmount}
@@ -166,8 +152,6 @@ export function SalePaymentFields({
         </RecordFieldRow>
         {method === "card" || value.card ? (
           <RecordFieldRow
-            labelWidth="wide"
-            icon={CreditCardPosIcon}
             label="Terminal reference"
             htmlFor="sell-terminal-reference"
             invalid={missingReference}
@@ -190,8 +174,6 @@ export function SalePaymentFields({
         {method === "cash" ? (
           <>
             <RecordFieldRow
-              labelWidth="wide"
-              icon={Cash01Icon}
               label="Cash handed over"
               htmlFor="sell-cash-received"
             >
@@ -240,12 +222,7 @@ export function SalePaymentFields({
         {method === "cash" ||
         moneyPositive(value.cash) ||
         requireTillSelection ? (
-          <RecordFieldRow
-            labelWidth="wide"
-            icon={CashierIcon}
-            label="Till"
-            htmlFor="sell-cash-session"
-          >
+          <RecordFieldRow label="Till" htmlFor="sell-cash-session">
             <AppSelect
               id="sell-cash-session"
               value={value.cash_session_id}

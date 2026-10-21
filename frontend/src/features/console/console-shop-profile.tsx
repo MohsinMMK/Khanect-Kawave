@@ -1,16 +1,6 @@
 import {
-  Activity01Icon,
-  Calendar03Icon,
-  CheckListIcon,
-  CheckmarkBadge01Icon,
-  Coins01Icon,
-  Location01Icon,
-  Mail01Icon,
-  Call02Icon,
-  PercentIcon,
   Store01Icon,
   UserCircleIcon,
-  UserIcon,
   UserMultipleIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -265,19 +255,19 @@ function ShopFacts({
   const { t, language } = words
   return (
     <RecordSection title={t("console.detail.shop")}>
-      <RecordRow icon={UserIcon} label={t("console.detail.owner")}>
+      <RecordRow label={t("console.detail.owner")}>
         {ownerWithEmail(shop)}
       </RecordRow>
-      <RecordRow icon={UserMultipleIcon} label={t("console.detail.users")}>
+      <RecordRow label={t("console.detail.users")}>
         {t("console.detail.usersActive", {
           active: shop.members_active,
           total: shop.members_total,
         })}
       </RecordRow>
-      <RecordRow icon={Calendar03Icon} label={t("console.detail.created")}>
+      <RecordRow label={t("console.detail.created")}>
         {formatConsoleDate(shop.created_at, language)}
       </RecordRow>
-      <RecordRow icon={CheckListIcon} label={t("console.detail.finishedSetup")}>
+      <RecordRow label={t("console.detail.finishedSetup")}>
         {shop.setup_finished ? (
           shop.requested_at ? (
             formatConsoleDateTime(shop.requested_at, language)
@@ -289,10 +279,7 @@ function ShopFacts({
         )}
       </RecordRow>
       {shop.access_status === "approved" ? (
-        <RecordRow
-          icon={CheckmarkBadge01Icon}
-          label={t("console.detail.approvedFact")}
-        >
+        <RecordRow label={t("console.detail.approvedFact")}>
           {`${
             shop.approved_at
               ? formatConsoleDateTime(shop.approved_at, language)
@@ -300,7 +287,7 @@ function ShopFacts({
           }${shop.approved_via ? ` · ${approvedViaLabel(shop.approved_via, t)}` : ""}`}
         </RecordRow>
       ) : null}
-      <RecordRow icon={Activity01Icon} label={t("console.detail.lastActive")}>
+      <RecordRow label={t("console.detail.lastActive")}>
         {lastActiveWhen(shop.last_seen_at, now, words)}
       </RecordRow>
     </RecordSection>
@@ -329,26 +316,26 @@ function SetupDetails({
   const notGiven = <NotAdded>{t("console.detail.notGiven")}</NotAdded>
   return (
     <RecordSection title={title}>
-      <RecordRow icon={Store01Icon} label={t("console.detail.businessType")}>
+      <RecordRow label={t("console.detail.businessType")}>
         {businessTypeLabel(setup.business_profile, t)}
       </RecordRow>
-      <RecordRow icon={Coins01Icon} label={t("console.detail.currency")}>
+      <RecordRow label={t("console.detail.currency")}>
         <bdi dir="ltr">{setup.base_currency}</bdi>
       </RecordRow>
-      <RecordRow icon={PercentIcon} label={t("console.detail.taxStatus")}>
+      <RecordRow label={t("console.detail.taxStatus")}>
         {taxStatusLabel(setup.tax_status, t)}
       </RecordRow>
-      <RecordRow icon={Location01Icon} label={t("console.detail.address")}>
+      <RecordRow label={t("console.detail.address")}>
         {setup.business_address || notGiven}
       </RecordRow>
-      <RecordRow icon={Call02Icon} label={t("console.detail.phone")}>
+      <RecordRow label={t("console.detail.phone")}>
         {setup.business_phone ? (
           <bdi dir="ltr">{setup.business_phone}</bdi>
         ) : (
           notGiven
         )}
       </RecordRow>
-      <RecordRow icon={Mail01Icon} label={t("console.detail.email")}>
+      <RecordRow label={t("console.detail.email")}>
         {setup.business_email ? (
           <bdi dir="ltr" className="min-w-0 break-all">
             {setup.business_email}

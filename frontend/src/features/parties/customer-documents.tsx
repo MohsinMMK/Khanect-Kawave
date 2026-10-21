@@ -16,6 +16,7 @@ import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { Item } from "@/components/ui/item"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { formatBusinessDate } from "@/lib/qatar"
 import { kindLabel } from "@/features/quotes/quote-lines"
@@ -46,9 +47,6 @@ type Entry =
       at: string
       row: SalesWorkSummary
     }
-
-const ROW_CLASS =
-  "flex min-h-11 w-full min-w-0 items-center gap-3 px-4 py-2 text-start text-sm hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
 
 function invoiceEntry(row: DocumentSummary): Entry {
   const at = row.posted_at ?? ""
@@ -163,29 +161,39 @@ export function CustomerDocuments({
             {entries.map((entry) => (
               <li key={`${entry.source}-${entry.id}`}>
                 {entry.source === "quote" ? (
-                  <button
-                    type="button"
-                    className={ROW_CLASS}
+                  <Item
+                    render={<button type="button" />}
+                    variant="list-row"
+                    size="row"
+                    interactive="button"
                     onClick={() => onOpenQuote(entry.row)}
                   >
                     <QuoteRow row={entry.row} />
-                  </button>
+                  </Item>
                 ) : entry.row.doc_type === "sale" ? (
-                  <button
-                    type="button"
-                    className={ROW_CLASS}
+                  <Item
+                    render={<button type="button" />}
+                    variant="list-row"
+                    size="row"
+                    interactive="button"
                     onClick={() => onOpenInvoice(entry.row)}
                   >
                     <InvoiceRow row={entry.row} />
-                  </button>
+                  </Item>
                 ) : (
-                  <Link
-                    to="/documents/$documentId"
-                    params={{ documentId: entry.row.id }}
-                    className={ROW_CLASS}
+                  <Item
+                    render={
+                      <Link
+                        to="/documents/$documentId"
+                        params={{ documentId: entry.row.id }}
+                      />
+                    }
+                    variant="list-row"
+                    size="row"
+                    interactive="button"
                   >
                     <InvoiceRow row={entry.row} />
-                  </Link>
+                  </Item>
                 )}
               </li>
             ))}

@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react"
-import { Coins01Icon } from "@hugeicons/core-free-icons"
 
 import { MoneyText } from "@/components/money-text"
 import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Collapsible,
@@ -66,13 +65,11 @@ export function CashShiftSuccess({
   return (
     <div className="flex flex-1 flex-col gap-4">
       <Alert role="status">
-        <h2
-          ref={headingRef}
-          tabIndex={-1}
-          className="text-sm font-medium outline-none"
-        >
-          {title}
-        </h2>
+        <AlertTitle>
+          <h2 ref={headingRef} tabIndex={-1} className="outline-none">
+            {title}
+          </h2>
+        </AlertTitle>
         <AlertDescription>{description}</AlertDescription>
       </Alert>
       {closed ? (
@@ -147,10 +144,8 @@ export function CloseTillBody({
     <>
       <RecordFieldSection title="Count">
         <RecordFieldRow
-          icon={Coins01Icon}
           label="Counted cash"
           htmlFor="counted"
-          labelWidth="wide"
           invalid={Boolean(countedError)}
         >
           <Input

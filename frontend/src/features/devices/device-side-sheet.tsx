@@ -3,19 +3,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  BarCode02Icon,
   CheckmarkCircle02Icon,
-  Coins01Icon,
   Copy01Icon,
-  InformationCircleIcon,
-  LabelIcon,
-  Location01Icon,
-  Money03Icon,
-  Note01Icon,
-  PackageOpenIcon,
   Shield01Icon,
   SmartPhone01Icon,
-  Tag01Icon,
 } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
@@ -517,22 +508,21 @@ export function DeviceSections({
                   title={
                     warranties.length > 1 ? `Warranty ${index + 1}` : "Warranty"
                   }
-                  oneLine
                 >
-                  <RecordRow icon={InformationCircleIcon} label="Status">
+                  <RecordRow label="Status">
                     <StatusDot
                       tone={warranty.status === "active" ? "success" : "muted"}
                     >
                       {staffLabel(warranty.status)}
                     </StatusDot>
                   </RecordRow>
-                  <RecordRow icon={Shield01Icon} label="Covered">
+                  <RecordRow label="Covered">
                     <span dir="ltr">
                       {formatBusinessDate(warranty.starts_on)} –{" "}
                       {formatBusinessDate(warranty.ends_on)}
                     </span>
                   </RecordRow>
-                  <RecordRow icon={Note01Icon} label="Coverage">
+                  <RecordRow label="Coverage">
                     {warranty.coverage_text.trim() ? (
                       warranty.coverage_text
                     ) : (
@@ -575,8 +565,8 @@ export function DeviceDetails({
   )
   return (
     <RecordSections>
-      <RecordSection title="Device details" oneLine>
-        <RecordRow icon={Tag01Icon} label="Item code">
+      <RecordSection title="Device details">
+        <RecordRow label="Item code">
           {sku ? (
             <bdi className="break-all">{sku}</bdi>
           ) : (
@@ -584,7 +574,7 @@ export function DeviceDetails({
           )}
         </RecordRow>
         {device.identifiers.length === 0 ? (
-          <RecordRow icon={BarCode02Icon} label="IMEI or serial">
+          <RecordRow label="IMEI or serial">
             <NotAdded>Not recorded</NotAdded>
           </RecordRow>
         ) : (
@@ -593,7 +583,6 @@ export function DeviceDetails({
             return (
               <RecordRow
                 key={identifier.id}
-                icon={BarCode02Icon}
                 label={label}
                 actions={
                   <Button
@@ -614,10 +603,10 @@ export function DeviceDetails({
             )
           })
         )}
-        <RecordRow icon={PackageOpenIcon} label="Condition">
+        <RecordRow label="Condition">
           {staffLabel(device.condition_at_acquisition)}
         </RecordRow>
-        <RecordRow icon={Location01Icon} label="Location">
+        <RecordRow label="Location">
           {hasLocation ? (
             locationLabel({
               id: device.location_id,
@@ -628,17 +617,15 @@ export function DeviceDetails({
             <NotAdded>Not recorded</NotAdded>
           )}
         </RecordRow>
-        <RecordRow icon={LabelIcon} label="Status">
+        <RecordRow label="Status">
           <StatusDot tone={statusTone("device", device.status)}>
             {deviceStatusLabel(device.status)}
           </StatusDot>
         </RecordRow>
         {canBooks || device.notes.trim() ? (
           <InlineField
-            icon={Note01Icon}
             label="Notes"
             value={device.notes}
-            addLabel="Add a note"
             canEdit={canBooks}
             editor={{ kind: "multiline", maxLength: 2000 }}
             onSave={saveNotes}
@@ -646,15 +633,15 @@ export function DeviceDetails({
         ) : null}
       </RecordSection>
       {canBooks ? (
-        <RecordSection title="Inventory value" oneLine>
-          <RecordRow icon={Money03Icon} label="Current cost">
+        <RecordSection title="Inventory value">
+          <RecordRow label="Current cost">
             {device.current_cost !== null ? (
               <MoneyText value={device.current_cost} />
             ) : (
               <NotAdded>Cost unavailable</NotAdded>
             )}
           </RecordRow>
-          <RecordRow icon={Coins01Icon} label="Acquisition">
+          <RecordRow label="Acquisition">
             {device.acquisition_cost !== null ? (
               <MoneyText value={device.acquisition_cost} />
             ) : (

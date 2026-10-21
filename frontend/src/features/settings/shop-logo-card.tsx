@@ -14,9 +14,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { SettingsRow } from "@/components/settings-rows"
+import { SettingsMediaRow } from "@/components/settings-rows"
 import { Button } from "@/components/ui/button"
-import { FieldDescription } from "@/components/ui/field"
+import { FieldError } from "@/components/ui/field"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { IconTile } from "@/components/icon-tile"
@@ -195,190 +195,188 @@ export function ShopLogoRow({
           .join(" · ")
       : t("settings.shop.logo.none")
 
+  const titleId = `${inputId}-title`
+  const describedBy = [
+    `${inputId}-facts`,
+    fileError ? `${inputId}-error` : null,
+  ]
+    .filter(Boolean)
+    .join(" ")
+
   return (
-    <SettingsRow
-      label={t("settings.shop.logo.title")}
-      description={t("settings.shop.logo.description")}
-      note={editable ? t("settings.shop.logo.hint") : undefined}
-      control="wide"
-      highlight="header"
-      error={fileError}
+    <div
+      role="group"
+      aria-labelledby={titleId}
+      data-slot="settings-row"
+      data-settings-row=""
+      className="flex min-w-0 flex-col gap-2"
     >
-      {(control) => {
-        // The row's description and file error, then the file rules.
-        const describedBy = [control["aria-describedby"], `${inputId}-help`]
-          .filter(Boolean)
-          .join(" ")
-        return (
-          <>
-            <div className="flex min-w-0 items-center gap-3">
-              <IconTile size="photo">
-                {src ? (
-                  <img
-                    src={src}
-                    alt={t(
-                      chosen
-                        ? "settings.shop.logo.newPreview"
-                        : "settings.shop.logo.current"
-                    )}
-                    className="size-full object-contain"
-                  />
-                ) : (
-                  <span
-                    className="text-lg font-medium"
-                    aria-hidden="true"
-                    dir="auto"
-                  >
-                    {shopInitial(settings.shop_name)}
-                  </span>
+      <SettingsMediaRow
+        media={
+          <IconTile size="sm">
+            {src ? (
+              <img
+                src={src}
+                alt={t(
+                  chosen
+                    ? "settings.shop.logo.newPreview"
+                    : "settings.shop.logo.current"
                 )}
-              </IconTile>
-              <p className="min-w-0 text-sm break-words text-muted-foreground">
-                {facts}
-              </p>
-            </div>
-            {editable ? (
-              <>
-                <Label htmlFor={inputId} className="sr-only">
-                  {t(
-                    logo
-                      ? "settings.shop.logo.replaceImage"
-                      : "settings.shop.logo.chooseImage"
-                  )}
-                </Label>
-                {/* The native picker stays for its label and file events; staff
+                className="size-full object-contain"
+              />
+            ) : (
+              <span className="font-medium" aria-hidden="true" dir="auto">
+                {shopInitial(settings.shop_name)}
+              </span>
+            )}
+          </IconTile>
+        }
+        title={<span id={titleId}>{t("settings.shop.logo.title")}</span>}
+        description={
+          <span id={`${inputId}-facts`}>
+            {chosen || logo
+              ? facts
+              : editable
+                ? t("settings.shop.logo.fileShort")
+                : t("settings.shop.logo.none")}
+          </span>
+        }
+        actions={
+          editable ? (
+            <>
+              <Label htmlFor={inputId} className="sr-only">
+                {t(
+                  logo
+                    ? "settings.shop.logo.replaceImage"
+                    : "settings.shop.logo.chooseImage"
+                )}
+              </Label>
+              {/* The native picker stays for its label and file events; staff
               press the Upload button instead. */}
-                <input
-                  ref={fileInput}
-                  id={inputId}
-                  type="file"
-                  className="sr-only"
-                  tabIndex={-1}
-                  accept={LOGO_TYPES.join(",")}
-                  disabled={busy}
-                  aria-invalid={Boolean(fileError) || undefined}
-                  aria-describedby={describedBy}
-                  onChange={(event) => choose(event.target.files?.[0])}
-                />
-                <div className="flex flex-wrap gap-2">
-                  {chosen && !pending ? (
-                    <>
-                      <Button
-                        type="button"
-                        disabled={busy || conflict}
-                        onClick={() => void upload(chosen)}
-                      >
-                        {t("settings.shop.tryAgain")}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={clearChoice}
-                      >
-                        {t("settings.shop.logo.cancel")}
-                      </Button>
-                    </>
-                  ) : (
+              <input
+                ref={fileInput}
+                id={inputId}
+                type="file"
+                className="sr-only"
+                tabIndex={-1}
+                accept={LOGO_TYPES.join(",")}
+                disabled={busy}
+                aria-invalid={Boolean(fileError) || undefined}
+                aria-describedby={describedBy}
+                onChange={(event) => choose(event.target.files?.[0])}
+              />
+              {chosen && !pending ? (
+                <>
+                  <Button type="button" variant="ghost" onClick={clearChoice}>
+                    {t("settings.shop.logo.cancel")}
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={busy || conflict}
+                    onClick={() => void upload(chosen)}
+                  >
+                    {t("settings.shop.tryAgain")}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {logo && !chosen ? (
                     <Button
                       type="button"
-                      variant="outline"
+                      variant="ghost"
                       disabled={busy}
-                      aria-describedby={describedBy}
-                      onClick={() => fileInput.current?.click()}
+                      onClick={() => setConfirmRemove(true)}
                     >
-                      {pending === "upload" ? (
-                        <Spinner data-icon="inline-start" />
-                      ) : (
-                        <HugeiconsIcon
-                          icon={Upload01Icon}
-                          data-icon="inline-start"
-                        />
-                      )}
-                      {pending === "upload"
-                        ? t("settings.shop.logo.uploading")
-                        : t(
-                            logo
-                              ? "settings.shop.logo.replace"
-                              : "settings.shop.logo.upload"
-                          )}
+                      {t("settings.shop.logo.remove")}
                     </Button>
-                  )}
-                  {logo && !chosen ? (
-                    <AlertDialog
-                      open={confirmRemove}
-                      onOpenChange={(open) => {
-                        if (!pending) setConfirmRemove(open)
-                      }}
-                    >
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() => setConfirmRemove(true)}
-                      >
-                        {t("settings.shop.logo.remove")}
-                      </Button>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>
-                            {t("settings.shop.logo.removeTitle")}
-                          </AlertDialogTitle>
-                          <AlertDialogDescription>
-                            {t("settings.shop.logo.removeDescription")}
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel disabled={Boolean(pending)}>
-                            {t("settings.shop.logo.keep")}
-                          </AlertDialogCancel>
-                          <AlertDialogAction
-                            variant="destructive"
-                            disabled={Boolean(pending)}
-                            onClick={() => void remove()}
-                          >
-                            {pending === "remove" ? (
-                              <Spinner data-icon="inline-start" />
-                            ) : null}
-                            {t("settings.shop.logo.remove")}
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
                   ) : null}
-                </div>
-                <FieldDescription id={`${inputId}-help`}>
-                  {t("settings.shop.logo.fileHelp")}
-                </FieldDescription>
-              </>
-            ) : null}
-            {error ? (
-              <ErrorAlert
-                error={error}
-                title={
-                  conflict
-                    ? t("settings.shop.conflictTitle")
-                    : t("settings.shop.logo.notChanged")
-                }
-                recovery={
-                  conflict ? t("settings.shop.conflictRecovery") : undefined
-                }
-              />
-            ) : null}
-            {conflict ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="self-start"
-                disabled={reloading}
-                onClick={() => void reloadLatest()}
-              >
-                {reloading ? <Spinner data-icon="inline-start" /> : null}
-                {t("settings.shop.loadLatest")}
-              </Button>
-            ) : null}
-          </>
-        )
-      }}
-    </SettingsRow>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    aria-describedby={describedBy}
+                    onClick={() => fileInput.current?.click()}
+                  >
+                    {pending === "upload" ? (
+                      <Spinner data-icon="inline-start" />
+                    ) : (
+                      <HugeiconsIcon
+                        icon={Upload01Icon}
+                        data-icon="inline-start"
+                      />
+                    )}
+                    {pending === "upload"
+                      ? t("settings.shop.logo.uploading")
+                      : t(
+                          logo
+                            ? "settings.shop.logo.replace"
+                            : "settings.shop.logo.upload"
+                        )}
+                  </Button>
+                </>
+              )}
+            </>
+          ) : null
+        }
+      />
+      {fileError ? (
+        <FieldError id={`${inputId}-error`}>{fileError}</FieldError>
+      ) : null}
+      <AlertDialog
+        open={confirmRemove}
+        onOpenChange={(open) => {
+          if (!pending) setConfirmRemove(open)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("settings.shop.logo.removeTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("settings.shop.logo.removeDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={Boolean(pending)}>
+              {t("settings.shop.logo.keep")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={Boolean(pending)}
+              onClick={() => void remove()}
+            >
+              {pending === "remove" ? (
+                <Spinner data-icon="inline-start" />
+              ) : null}
+              {t("settings.shop.logo.remove")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {error ? (
+        <ErrorAlert
+          error={error}
+          title={
+            conflict
+              ? t("settings.shop.conflictTitle")
+              : t("settings.shop.logo.notChanged")
+          }
+          recovery={conflict ? t("settings.shop.conflictRecovery") : undefined}
+        />
+      ) : null}
+      {conflict ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="self-start"
+          disabled={reloading}
+          onClick={() => void reloadLatest()}
+        >
+          {reloading ? <Spinner data-icon="inline-start" /> : null}
+          {t("settings.shop.loadLatest")}
+        </Button>
+      ) : null}
+    </div>
   )
 }

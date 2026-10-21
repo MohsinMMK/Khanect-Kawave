@@ -1,94 +1,88 @@
-import { useId, type ReactNode } from "react"
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
+import {
+  useId,
+  type FocusEventHandler,
+  type KeyboardEventHandler,
+  type ReactNode,
+} from "react"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { Tick02Icon } from "@hugeicons/core-free-icons"
 
+import { FieldGroup, FieldLabel } from "@/components/ui/field"
 import { SectionTitle } from "@/components/workspace-heading"
 
 /**
- * The record profile's building blocks, from the customer sheet: titled
- * sections of one-line rows (icon and label, then the value and its
- * actions) and the same rows for an add form. Every record sheet
- * (customer, supplier, catalog item, device, warranty claim) uses these,
- * so rows line up on the same 44px step.
+ * The record profile's building blocks, in the Settings shape (owner
+ * decisions, 21 Oct 2026): titled sections of rows, each label over its
+ * field or value, without icons. Every record sheet, full page and add form
+ * (customer, supplier, catalog item, device, purchase, warranty claim) uses
+ * these, and a saved record's details are the same open fields as its add
+ * form (`InlineField`), so a record reads alike new or saved.
  */
 
 /** The sections of a profile tab or add form, stacked with room between. */
 export function RecordSections({ children }: { children: ReactNode }) {
-  return <div className="flex min-w-0 flex-col gap-5">{children}</div>
+  return <div className="flex min-w-0 flex-col gap-8">{children}</div>
 }
 
 /** A titled group of detail rows, read as a description list. */
 export function RecordSection({
   title,
-  oneLine = false,
   children,
 }: {
   title: string
-  /**
-   * Keep every row's label and value on one line, phones included (the
-   * customer profile); otherwise narrow columns stack them.
-   */
-  oneLine?: boolean
   children: ReactNode
 }) {
   const titleId = useId()
   return (
-    <section aria-labelledby={titleId} className="flex min-w-0 flex-col gap-1">
+    <section
+      aria-labelledby={titleId}
+      className="@container/record flex min-w-0 flex-col gap-4"
+    >
       <SectionTitle id={titleId} size="sm" level={3}>
         {title}
       </SectionTitle>
-      <dl
-        data-rows={oneLine ? "line" : undefined}
-        className="@container text-sm"
-      >
-        {children}
-      </dl>
+      <dl className={RECORD_ROWS}>{children}</dl>
     </section>
   )
 }
 
 /**
- * One profile row: label over value in a narrow column, side by side from
- * `@sm`. A row being edited keeps this shape in every section, so its field
- * has the column's width to type in.
+ * The list that holds detail rows, spaced like the add forms' rows. Inside a
+ * `RecordSection` on a wide column, two `half` rows sit side by side (Name
+ * and Type), as a `SettingsFieldPair` does in an add form.
  */
-export const STACKED_ROW_GRID =
-  "grid min-h-11 grid-cols-1 gap-1 py-1 @sm:grid-cols-[minmax(0,7rem)_minmax(0,1fr)] @sm:gap-3"
+export const RECORD_ROWS =
+  "grid min-w-0 grid-cols-1 gap-x-4 gap-y-5 text-sm @md/record:grid-cols-2 [&>:not([data-half])]:col-span-full"
 
-/** A read row: side by side always inside a `oneLine` section. */
-const ROW_GRID = `${STACKED_ROW_GRID} in-data-[rows=line]:grid-cols-[minmax(0,7rem)_minmax(0,1fr)] in-data-[rows=line]:gap-3`
+/** A detail row: its label over the value or field, at every width. */
+export const RECORD_ROW_STACK =
+  "group/field flex min-w-0 flex-col gap-1.5 data-[invalid=true]:text-destructive"
 
-/**
- * An icon and label beside a start-aligned value and its actions. Narrow
- * columns (phones) stack the label over the value so it keeps room beside
- * the 44px action buttons, unless the section keeps rows on one line (its
- * actions then fold into a ⋯ menu); wider ones show label and value on one
- * line.
- */
+/** A read row's label, set like a field's label so both read alike. */
+export const RECORD_ROW_LABEL =
+  "flex min-w-0 items-center text-sm leading-snug font-medium"
+
+/** A label over a start-aligned value and its actions. */
 export function RecordRow({
-  icon,
   label,
   labelId,
+  half = false,
   children,
   actions,
 }: {
-  icon: IconSvgElement
   label: string
   labelId?: string
+  /** Takes half of a wide section, beside another half row. */
+  half?: boolean
   children: ReactNode
   actions?: ReactNode
 }) {
   return (
-    <div
-      className={`${ROW_GRID} in-data-[rows=line]:items-center @sm:items-center`}
-    >
-      <dt
-        id={labelId}
-        className="flex min-w-0 items-center gap-2 text-foreground/70"
-      >
-        <HugeiconsIcon icon={icon} aria-hidden="true" className="shrink-0" />
+    <div data-half={half || undefined} className={RECORD_ROW_STACK}>
+      <dt id={labelId} className={RECORD_ROW_LABEL}>
         <span className="truncate">{label}</span>
       </dt>
-      <dd className="flex min-w-0 items-center gap-1">
+      <dd className="flex min-h-9 min-w-0 items-center gap-1">
         <span
           dir="auto"
           className="flex min-w-0 flex-1 [overflow-wrap:anywhere] whitespace-pre-line text-foreground"
@@ -101,12 +95,80 @@ export function RecordRow({
   )
 }
 
+/**
+ * A saved record's open field: the add forms' label over the field, inside
+ * the record's detail list. `htmlFor` names the field when the label can;
+ * a control with its own hidden label (a date picker, a combobox) leaves it
+ * out. `FormSheet` starts focus outside `data-slot="record-field"`.
+ */
+export function RecordOpenRow({
+  label,
+  htmlFor,
+  half = false,
+  invalid = false,
+  saved,
+  onBlur,
+  onKeyDown,
+  children,
+}: {
+  label: string
+  htmlFor?: string
+  half?: boolean
+  invalid?: boolean
+  /**
+   * A field that saves itself: true for a moment after a save, when a small
+   * tick fades in beside the label (DESIGN.md Motion). The toast says it in
+   * words, so the tick is only a glance.
+   */
+  saved?: boolean
+  onBlur?: FocusEventHandler<HTMLElement>
+  onKeyDown?: KeyboardEventHandler<HTMLElement>
+  children: ReactNode
+}) {
+  return (
+    <div
+      data-slot="record-field"
+      data-half={half || undefined}
+      data-invalid={invalid || undefined}
+      className={RECORD_ROW_STACK}
+    >
+      <dt className="flex min-w-0 items-center gap-1">
+        {htmlFor ? (
+          <FieldLabel htmlFor={htmlFor}>{label}</FieldLabel>
+        ) : (
+          <span className={RECORD_ROW_LABEL}>{label}</span>
+        )}
+        {saved === undefined ? null : (
+          <HugeiconsIcon
+            icon={Tick02Icon}
+            aria-hidden="true"
+            data-slot="record-field-saved"
+            data-visible={saved || undefined}
+            className="size-3.5 shrink-0 text-success opacity-0 transition-opacity duration-(--duration-moderate) ease-(--ease-standard) data-visible:opacity-100"
+          />
+        )}
+      </dt>
+      <dd
+        className="flex min-w-0 flex-col gap-1"
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
+      >
+        {children}
+      </dd>
+    </div>
+  )
+}
+
 /** The muted placeholder for a detail nobody has filled in yet. */
 export function NotAdded({ children = "Not added" }: { children?: string }) {
   return <span className="text-foreground/55">{children}</span>
 }
 
-/** A titled group of add-form rows, like a profile section. */
+/**
+ * A titled group of add-form fields, like a profile section. Its fields sit
+ * in a `FieldGroup` of rows, so a `SettingsFieldPair` inside puts two short
+ * fields side by side on wide columns.
+ */
 export function RecordFieldSection({
   title,
   children,
@@ -116,53 +178,44 @@ export function RecordFieldSection({
 }) {
   const titleId = useId()
   return (
-    <section aria-labelledby={titleId} className="flex min-w-0 flex-col gap-1">
+    <section aria-labelledby={titleId} className="flex min-w-0 flex-col gap-4">
       <SectionTitle id={titleId} size="sm" level={3}>
         {title}
       </SectionTitle>
-      <div className="@container text-sm">{children}</div>
+      <FieldGroup layout="rows">{children}</FieldGroup>
     </section>
   )
 }
 
-/** Label column for task forms whose labels run longer than a profile's. */
-const WIDE_ROW_GRID =
-  "grid min-h-11 grid-cols-1 gap-1 py-1 @sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)] @sm:gap-3"
-
 /**
- * One add-form field in the profile's row shape: icon and label, then the
- * field on the same line (stacked on phones), its error under it. `wide`
- * fits longer task-form labels such as "Terminal reference"; `invalid` turns
- * the label red alongside the field's own error.
+ * One add-form field, as in Settings: its label over the field, its error
+ * under it. `invalid` turns the label red alongside the field's own error.
  */
 export function RecordFieldRow({
-  icon,
   label,
   htmlFor,
-  labelWidth = "default",
   invalid = false,
   labelId,
   children,
 }: {
-  icon: IconSvgElement
   label: string
   htmlFor: string
-  labelWidth?: "default" | "wide"
   invalid?: boolean
   /** Lets a control that a label can't name (a toggle group) point at the row label with `aria-labelledby`. */
   labelId?: string
   children: ReactNode
 }) {
   return (
-    <div className={labelWidth === "wide" ? WIDE_ROW_GRID : ROW_GRID}>
-      <label
-        id={labelId}
-        htmlFor={htmlFor}
-        className={`flex min-w-0 items-center gap-2 @sm:h-9 ${invalid ? "text-destructive" : "text-foreground/70"}`}
-      >
-        <HugeiconsIcon icon={icon} aria-hidden="true" className="shrink-0" />
-        <span className="truncate">{label}</span>
-      </label>
+    // A plain group like `SettingsRow`: `Field` owns its own spacing. The
+    // label takes the destructive colour from the group when invalid.
+    <div
+      role="group"
+      data-invalid={invalid || undefined}
+      className={RECORD_ROW_STACK}
+    >
+      <FieldLabel id={labelId} htmlFor={htmlFor}>
+        {label}
+      </FieldLabel>
       <div className="flex min-w-0 flex-col gap-1">{children}</div>
     </div>
   )

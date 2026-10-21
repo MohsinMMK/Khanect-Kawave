@@ -202,6 +202,120 @@ mod live {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[ignore = "needs Docker; cargo test live_tests_credentials -- --ignored --test-threads=1"]
+    async fn two_factor_gates_managed_sign_in() {
+        let _guard = LIVE_DB.lock().await;
+        let postgres = OwnedTestPostgres::spawn();
+        let pool = postgres.migrated_pool().await;
+        let base: sqlx::postgres::PgConnectOptions = postgres.url.parse().expect("base");
+        let registry = crate::tenancy::TenantRegistry::new();
+        let (biz, tenant_pool) = provision(&pool, &base, &registry, "Factor Shop").await;
+        make_identity(
+            &pool,
+            &tenant_pool,
+            &biz,
+            "factor.admin@example.com",
+            ADMIN_PASSWORD,
+            CanonicalRole::Admin,
+        )
+        .await;
+        let router = app(state_for(&pool, &postgres.url));
+        let cookies = login(router.clone(), "factor.admin@example.com", ADMIN_PASSWORD).await;
+        let post = |path: &'static str, body: serde_json::Value| {
+            json_request(Method::POST, path, body, Some(&cookies), true)
+        };
+
+        // A wrong code leaves two-factor off; the right one turns it on.
+        let setup = send(
+            router.clone(),
+            post("/api/auth/two-factor/setup", serde_json::json!({})),
+        )
+        .await;
+        assert_eq!(setup.status(), StatusCode::OK);
+        let secret = json_body(setup).await["secret"]
+            .as_str()
+            .expect("setup secret")
+            .to_string();
+        let wrong_code = if crate::auth::two_factor::app_code_for_tests(&secret, 0) == "000000" {
+            "111111"
+        } else {
+            "000000"
+        };
+        let wrong = send(
+            router.clone(),
+            post(
+                "/api/auth/two-factor/enable",
+                serde_json::json!({"code": wrong_code}),
+            ),
+        )
+        .await;
+        assert_eq!(wrong.status(), StatusCode::BAD_REQUEST);
+        let enabled = send(
+            router.clone(),
+            post(
+                "/api/auth/two-factor/enable",
+                serde_json::json!({"code": crate::auth::two_factor::app_code_for_tests(&secret, 0)}),
+            ),
+        )
+        .await;
+        assert_eq!(enabled.status(), StatusCode::OK);
+        let recovery = json_body(enabled).await["recovery_codes"][0]
+            .as_str()
+            .expect("recovery code")
+            .to_string();
+
+        // The password alone no longer signs in, and no session is issued.
+        let (status, response) = login_status(
+            router.clone(),
+            "factor.admin@example.com",
+            ADMIN_PASSWORD,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert!(response.headers().get("set-cookie").is_none());
+        assert_eq!(
+            json_body(response).await["error"]["code"],
+            "two_factor_required"
+        );
+
+        let with_code = |code: String| {
+            json_request(
+                Method::POST,
+                "/api/auth/login",
+                serde_json::json!({
+                    "username": "factor.admin@example.com",
+                    "password": ADMIN_PASSWORD,
+                    "code": code,
+                }),
+                None,
+                true,
+            )
+        };
+        // The next step's app code works once; the same code is then refused.
+        let next = crate::auth::two_factor::app_code_for_tests(&secret, 1);
+        let first = send(router.clone(), with_code(next.clone())).await;
+        assert_eq!(first.status(), StatusCode::OK);
+        let replay = send(router.clone(), with_code(next)).await;
+        assert_eq!(replay.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            json_body(replay).await["error"]["code"],
+            "two_factor_invalid"
+        );
+
+        // A recovery code works once, and the count goes down.
+        let by_recovery = send(router.clone(), with_code(recovery.to_lowercase())).await;
+        assert_eq!(by_recovery.status(), StatusCode::OK);
+        let reused = send(router.clone(), with_code(recovery)).await;
+        assert_eq!(reused.status(), StatusCode::UNAUTHORIZED);
+        let status =
+            crate::test_support::get_authed(router.clone(), "/api/auth/two-factor", &cookies).await;
+        let status = json_body(status).await;
+        assert_eq!(status["enabled"], true);
+        assert_eq!(status["recovery_codes_left"], 9);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "needs Docker; cargo test live_tests_credentials -- --ignored --test-threads=1"]
     async fn email_never_falls_through_to_legacy() {
         let _guard = LIVE_DB.lock().await;
         let postgres = OwnedTestPostgres::spawn();
@@ -331,6 +445,31 @@ mod live {
         let still_ok =
             crate::test_support::get_authed(router.clone(), "/api/auth/me", &cookies_b).await;
         assert_eq!(still_ok.status(), StatusCode::OK);
+
+        // Sign out all other devices ends A's second sign-in only: the
+        // caller's own sign-in and another identity's sign-in stay.
+        let cookies_a2 = login(router.clone(), "only.a@example.com", ADMIN_PASSWORD).await;
+        let others = send(
+            router.clone(),
+            json_request(
+                Method::POST,
+                "/api/auth/sessions/sign-out-others",
+                serde_json::json!({}),
+                Some(&cookies_a),
+                true,
+            ),
+        )
+        .await;
+        assert_eq!(others.status(), StatusCode::OK);
+        assert_eq!(json_body(others).await["signed_out"], 1);
+        for (cookies, expected) in [
+            (&cookies_a, StatusCode::OK),
+            (&cookies_a2, StatusCode::UNAUTHORIZED),
+            (&cookies_b, StatusCode::OK),
+        ] {
+            let me = crate::test_support::get_authed(router.clone(), "/api/auth/me", cookies).await;
+            assert_eq!(me.status(), expected);
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -648,6 +787,63 @@ mod live {
         let fresh_me =
             crate::test_support::get_authed(router.clone(), "/api/auth/me", &fresh).await;
         assert_eq!(fresh_me.status(), StatusCode::OK);
+    }
+
+    /// The KDF runs before the row lock, so the locked recheck must refuse a
+    /// change whose checked password another change already replaced.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "needs Docker; cargo test live_tests_credentials -- --ignored --test-threads=1"]
+    async fn legacy_password_change_race_has_one_winner() {
+        let _guard = LIVE_DB.lock().await;
+        let postgres = OwnedTestPostgres::spawn();
+        let pool = postgres.migrated_pool().await;
+        crate::bootstrap_owner(&pool, "tillowner", LEGACY_PASSWORD)
+            .await
+            .expect("legacy owner");
+        let router = app(state_for(&pool, &postgres.url));
+        let cookies = login(router.clone(), "tillowner", LEGACY_PASSWORD).await;
+        let change = |current: &str, new: &str| {
+            json_request(
+                Method::POST,
+                "/api/auth/password-change",
+                serde_json::json!({"current_password": current, "new_password": new}),
+                Some(&cookies),
+                true,
+            )
+        };
+
+        let wrong = send(
+            router.clone(),
+            change("not the current password", LEGACY_NEW_PASSWORD),
+        )
+        .await;
+        assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+
+        let candidates = [LEGACY_NEW_PASSWORD, "legacy replacement password 003"];
+        let handles =
+            candidates.map(|new| tokio::spawn(send(router.clone(), change(LEGACY_PASSWORD, new))));
+        let mut statuses = Vec::new();
+        for handle in handles {
+            statuses.push(handle.await.expect("task").status());
+        }
+        let winners: Vec<&str> = candidates
+            .iter()
+            .zip(&statuses)
+            .filter(|(_, status)| **status == StatusCode::OK)
+            .map(|(new, _)| *new)
+            .collect();
+        assert_eq!(winners.len(), 1, "statuses: {statuses:?}");
+        assert!(
+            statuses.contains(&StatusCode::UNAUTHORIZED),
+            "statuses: {statuses:?}"
+        );
+        let loser = candidates
+            .iter()
+            .find(|new| **new != winners[0])
+            .expect("loser");
+        let (loser_status, _) = login_status(router.clone(), "tillowner", loser, None).await;
+        assert_eq!(loser_status, StatusCode::UNAUTHORIZED);
+        login(router.clone(), "tillowner", winners[0]).await;
     }
 
     async fn live_session_id(control: &sqlx::PgPool, identity: &str) -> String {

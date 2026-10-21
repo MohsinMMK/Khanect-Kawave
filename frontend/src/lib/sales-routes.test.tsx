@@ -53,7 +53,6 @@ function renderApp(path: string, signedIn: boolean) {
       return json([])
     })
   )
-  vi.stubGlobal("scrollTo", vi.fn())
   InvoicesRoute.update({
     component: function InvoicesFixture() {
       return <h1>Invoices fixture</h1>

@@ -446,7 +446,7 @@ describe("MoneyWorkspace", () => {
     ).toHaveAttribute("aria-pressed", "true")
   })
 
-  it("lets books users rename an expense category", async () => {
+  it("lets books users rename an expense category in its open field", async () => {
     const category = {
       id: "cat-utilities",
       name: "Utilities",
@@ -480,17 +480,11 @@ describe("MoneyWorkspace", () => {
     const user = userEvent.setup()
     renderMoney("expense-categories")
 
-    expect(await screen.findByText("Utilities")).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Actions for Utilities" })
-    )
-    await user.click(
-      await screen.findByRole("menuitem", { name: "Edit Utilities" })
-    )
-    const name = screen.getByRole("textbox", { name: "Name" })
+    // A saved category is open fields: type the new name and press Enter.
+    const saved = await screen.findByRole("group", { name: "Utilities" })
+    const name = within(saved).getByRole("textbox", { name: "Category" })
     await user.clear(name)
-    await user.type(name, "Shop utilities")
-    await user.click(screen.getByRole("button", { name: "Save category" }))
+    await user.type(name, "Shop utilities{Enter}")
 
     await waitFor(() =>
       expect(updateBody).toEqual({
@@ -498,7 +492,10 @@ describe("MoneyWorkspace", () => {
         account_id: utilitiesAccount.id,
       })
     )
-    expect(toasts.success).toHaveBeenCalledWith("Expense category saved.")
+    expect(toasts.success).toHaveBeenCalledWith("Category saved.")
+    expect(
+      within(saved).getByRole("combobox", { name: "Expense account" })
+    ).toHaveValue(utilitiesAccount.id)
   })
 
   it("confirms before deactivating an expense category and shows a rejection in the sheet", async () => {
@@ -536,7 +533,7 @@ describe("MoneyWorkspace", () => {
     const user = userEvent.setup()
     renderMoney("expense-categories")
 
-    expect(await screen.findByText("Utilities")).toBeInTheDocument()
+    await screen.findByRole("group", { name: "Utilities" })
     await user.click(
       screen.getByRole("button", { name: "Actions for Utilities" })
     )

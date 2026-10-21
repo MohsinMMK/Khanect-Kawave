@@ -1,29 +1,31 @@
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
-const emptyVariants = cva(
-  "flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 px-4 py-8 text-center text-balance md:px-8",
-  {
-    variants: {
-      variant: {
-        default: "",
-        compact: "p-4",
-        // Fills a record panel's tab, so the message sits mid-panel.
-        panel: "min-h-[45svh]",
-      },
-      kind: {
-        "nothing-yet": "gap-5 py-10",
-        "no-results": "gap-3 py-6",
-        "read-only": "gap-3 py-6 text-muted-foreground",
-      },
+// Named variants on top of the preset's own classes in Empty.
+const emptyVariants = cva("", {
+  variants: {
+    variant: {
+      default: "",
+      compact: "p-4",
+      // Fills a record panel's tab, so the message sits mid-panel.
+      panel: "min-h-[45svh]",
+      // A page's whole content (an empty register, a restricted page): the
+      // page column fills the frame (index.css), so it sits mid-page.
+      page: "min-h-64",
     },
-    defaultVariants: { variant: "default" },
-  }
-)
+    kind: {
+      "nothing-yet": "",
+      "no-results": "",
+      "read-only": "text-muted-foreground",
+    },
+  },
+  defaultVariants: { variant: "default" },
+})
 
 /**
- * Presets own spacing and tone only. Compose caller-provided EmptyHeader,
- * EmptyTitle and EmptyDescription; use EmptyContent for an allowed action
+ * The preset's spacing; `kind` names the situation and only sets tone.
+ * Compose caller-provided EmptyHeader, EmptyTitle and EmptyDescription; use
+ * EmptyContent for an allowed action
  * (e.g. Clear filters for no-results, or a permitted next step for nothing-yet).
  * Read-only descriptions explain who can act; never add an unavailable action.
  */
@@ -38,7 +40,11 @@ function Empty({
       data-slot="empty"
       data-variant={variant}
       data-kind={kind}
-      className={cn(emptyVariants({ variant, kind }), className)}
+      className={cn(
+        "flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 rounded-2xl border-dashed p-12 text-center text-balance",
+        emptyVariants({ variant, kind }),
+        className
+      )}
       {...props}
     />
   )

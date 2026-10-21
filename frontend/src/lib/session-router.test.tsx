@@ -79,7 +79,6 @@ it("re-reads retired Me through real logout, auth query and login guard without 
     throw new Error(`Unexpected fixture request: ${path}`)
   })
   vi.stubGlobal("fetch", fetchMock)
-  vi.stubGlobal("scrollTo", vi.fn())
   const authClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -196,7 +195,6 @@ function renderStartRoute(path: string, me: Response) {
       )
     })
   )
-  vi.stubGlobal("scrollTo", vi.fn())
   const authClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })

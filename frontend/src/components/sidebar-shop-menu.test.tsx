@@ -1,0 +1,93 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+
+import { SidebarProvider } from "@/components/ui/sidebar"
+
+import { SidebarShopMenu } from "./sidebar-shop-menu"
+
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({
+    user: {
+      identity: { kind: "managed" },
+      current_business: { business_id: "b-1", display_name: "Doha Mobile" },
+    },
+    switchError: null,
+  }),
+}))
+vi.mock("@/components/business-choices", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./business-choices")>()),
+  useBusinessChoices: () => ({
+    data: {
+      businesses: [
+        { business_id: "b-1", display_name: "Doha Mobile", role: "admin" },
+        {
+          business_id: "b-2",
+          display_name: "Al Wakra Branch",
+          role: "cashier",
+        },
+        {
+          business_id: "b-3",
+          display_name: "Lusail Shop",
+          role: "admin",
+          access_pending: true,
+        },
+      ],
+    },
+  }),
+}))
+vi.mock("@/features/settings/settings-sections", () => ({
+  useSettingsSections: () => ({ visible: [] }),
+}))
+vi.mock("@/components/business-switcher", () => ({
+  SwitchShopDialog: () => null,
+}))
+vi.mock("@/components/create-shop-dialog", () => ({
+  CreateShopDialog: () => null,
+}))
+vi.mock("@tanstack/react-router", () => ({ Link: () => null }))
+
+afterEach(cleanup)
+
+describe("SidebarShopMenu", () => {
+  it("shows each shop with its own logo, name and role", async () => {
+    const user = userEvent.setup()
+    render(
+      <SidebarProvider>
+        <SidebarShopMenu
+          role="owner"
+          logoSrc="/api/settings/logo?v=1"
+          onNavigate={vi.fn()}
+        />
+      </SidebarProvider>
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Shop menu for Doha Mobile" })
+    )
+    const menu = screen.getByRole("dialog")
+    const current = within(menu).getByRole("button", { name: /Doha Mobile/ })
+    expect(current).toHaveAttribute("aria-current", "true")
+    expect(current).toHaveTextContent("Owner")
+    // The current shop reuses its saved logo; the others ask for theirs.
+    expect(current.querySelector("img")).toHaveAttribute(
+      "src",
+      "/api/settings/logo?v=1"
+    )
+    const branch = within(menu).getByRole("button", { name: /Al Wakra/ })
+    expect(branch).toHaveTextContent("Cashier")
+    const branchLogo = branch.querySelector("img")
+    expect(branchLogo).toHaveAttribute("src", "/api/auth/businesses/b-2/logo")
+    // The initial shows until the logo loads, and stays when there is none.
+    expect(branch).toHaveTextContent("A")
+    fireEvent.error(branchLogo!)
+    expect(branch).toHaveTextContent("A")
+    const waiting = within(menu).getByRole("button", { name: /Lusail/ })
+    expect(waiting).toHaveTextContent("Owner · Waiting")
+  })
+})

@@ -2,18 +2,8 @@ import { useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowRight01Icon,
-  BarCode01Icon,
-  Clock01Icon,
-  Coins01Icon,
-  Exchange01Icon,
   File01Icon,
-  Location01Icon,
-  Money03Icon,
-  Note01Icon,
-  Package01Icon,
   PackageReceive01Icon,
-  SmartPhone01Icon,
-  UserIcon,
 } from "@hugeicons/core-free-icons"
 import { Link } from "@tanstack/react-router"
 
@@ -174,41 +164,37 @@ function MovementDetails({
 }) {
   return (
     <RecordSection title="Details">
-      <RecordRow icon={Exchange01Icon} label="Type">
+      <RecordRow label="Type">
         <StatusDot
           tone={movementDirection(view) === "in" ? "success" : "muted"}
         >
           {movementLabel(view)}
         </StatusDot>
       </RecordRow>
-      <RecordRow icon={Clock01Icon} label="Date (Qatar time)">
+      <RecordRow label="Date (Qatar time)">
         <span className="tabular-nums" dir="ltr">
           {formatQatar(view.occurred_at)}
         </span>
       </RecordRow>
-      <RecordRow icon={Package01Icon} label="Item">
-        {movementItemName(view)}
-      </RecordRow>
-      <RecordRow icon={BarCode01Icon} label="Item code">
+      <RecordRow label="Item">{movementItemName(view)}</RecordRow>
+      <RecordRow label="Item code">
         <bdi dir="ltr">{view.sku}</bdi>
       </RecordRow>
       {view.device_id ? (
-        <RecordRow icon={SmartPhone01Icon} label="Device">
+        <RecordRow label="Device">
           <bdi dir="ltr">{deviceLabel(view.device_id)}</bdi>
         </RecordRow>
       ) : null}
-      <RecordRow icon={Location01Icon} label="Location">
-        {movementLocation(view)}
-      </RecordRow>
-      <RecordRow icon={Package01Icon} label="Quantity">
+      <RecordRow label="Location">{movementLocation(view)}</RecordRow>
+      <RecordRow label="Quantity">
         <span className="tabular-nums" dir="ltr">
           {movementQuantity(view)}
         </span>
       </RecordRow>
-      <RecordRow icon={Money03Icon} label="Value">
+      <RecordRow label="Value">
         <MoneyText value={view.value_amount} />
       </RecordRow>
-      <RecordRow icon={Coins01Icon} label="Unit cost">
+      <RecordRow label="Unit cost">
         <MoneyText value={view.unit_cost} />
       </RecordRow>
     </RecordSection>
@@ -220,7 +206,7 @@ function MovementSource({ movement: view }: { movement: StockMovement }) {
   return (
     <>
       <RecordSection title="Source">
-        <RecordRow icon={File01Icon} label="Record">
+        <RecordRow label="Record">
           {view.document_id ? (
             <Link
               to="/documents/$documentId"
@@ -242,13 +228,9 @@ function MovementSource({ movement: view }: { movement: StockMovement }) {
             movementSource(view)
           )}
         </RecordRow>
-        <RecordRow icon={UserIcon} label="By">
-          {view.actor_username || "System"}
-        </RecordRow>
+        <RecordRow label="By">{view.actor_username || "System"}</RecordRow>
         {view.reason ? (
-          <RecordRow icon={Note01Icon} label="Reason">
-            {view.reason}
-          </RecordRow>
+          <RecordRow label="Reason">{view.reason}</RecordRow>
         ) : null}
       </RecordSection>
       {view.location_provenance === "legacy_current_shop_backfill" ? (

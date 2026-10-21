@@ -12,6 +12,9 @@ export const Route = createFileRoute("/_app/settings/$section")({
     parse: (params) => ({ section: params.section as SettingsSection }),
     stringify: (params) => ({ section: params.section }),
   },
+  // `?create=true` opens Team's add or invite form (the sidebar's shop menu).
+  validateSearch: (search: Record<string, unknown>): { create?: true } =>
+    search.create === true || search.create === "true" ? { create: true } : {},
   beforeLoad: ({ params }) => {
     if (!isSettingsSection(params.section)) {
       throw redirect({ to: "/settings", replace: true })
@@ -29,5 +32,15 @@ export const Route = createFileRoute("/_app/settings/$section")({
 
 function SettingsRoute() {
   const { section } = Route.useParams()
-  return <SettingsPage section={section} />
+  const { create } = Route.useSearch()
+  const navigate = Route.useNavigate()
+  return (
+    <SettingsPage
+      section={section}
+      createRequested={create === true}
+      onCreateHandled={() =>
+        void navigate({ search: { create: undefined }, replace: true })
+      }
+    />
+  )
 }

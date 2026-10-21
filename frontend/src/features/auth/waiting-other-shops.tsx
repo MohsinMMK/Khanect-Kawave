@@ -25,11 +25,15 @@ const ROLE_LABEL: Record<MyBusiness["role"], string> = {
 }
 
 /**
- * While one shop waits for approval, the person can still open the other
- * shops they belong to that are already open. Nothing shows when there are
- * none.
+ * While one shop waits for approval or setup, the person can still open the
+ * other shops they belong to that are already open. Nothing shows when there
+ * are none.
  */
-export function WaitingOtherShops() {
+export function WaitingOtherShops({
+  message = "Your other shops are open while you wait.",
+}: {
+  message?: string
+} = {}) {
   const auth = useAuth()
   const navigate = useNavigate()
   const currentId = auth.user?.current_business?.business_id
@@ -64,9 +68,7 @@ export function WaitingOtherShops() {
   return (
     <div className="flex flex-col gap-4">
       <SignInDivider />
-      <p className="text-sm text-muted-foreground">
-        Your other shops are open while you wait.
-      </p>
+      <p className="text-sm text-muted-foreground">{message}</p>
       <ItemGroup>
         {others.map((shop) => (
           <Item key={shop.business_id} variant="outline" size="sm">

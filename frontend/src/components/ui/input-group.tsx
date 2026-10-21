@@ -77,12 +77,14 @@ const inputGroupButtonVariants = cva(
   "flex items-center gap-2 rounded-4xl text-sm shadow-none",
   {
     variants: {
+      // Button's default size grows to 44px on phones; a button inside the
+      // field keeps the preset size there (max-md), as the field grows around it.
       size: {
         default: "",
-        xs: "h-6 gap-1 rounded-xl px-1.5 [&>svg:not([class*='size-'])]:size-3.5",
+        xs: "h-6 gap-1 rounded-xl px-1.5 max-md:h-6 [&>svg:not([class*='size-'])]:size-3.5",
         sm: "",
-        "icon-xs": "size-6 rounded-xl p-0 has-[>svg]:p-0",
-        "icon-sm": "size-8 p-0 has-[>svg]:p-0",
+        "icon-xs": "size-6 rounded-xl p-0 has-[>svg]:p-0 max-md:size-6",
+        "icon-sm": "size-8 p-0 has-[>svg]:p-0 max-md:size-8",
         icon: "size-9 p-0 has-[>svg]:p-0 max-md:size-11",
       },
     },
@@ -106,7 +108,6 @@ function InputGroupButton({
     <Button
       type={type}
       data-size={size}
-      size={size ?? "xs"}
       variant={variant}
       className={cn(inputGroupButtonVariants({ size }), className)}
       {...props}

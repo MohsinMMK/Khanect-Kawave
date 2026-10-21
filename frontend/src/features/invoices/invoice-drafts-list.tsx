@@ -23,7 +23,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { RegisterEmpty } from "@/components/register-empty"
 import {
   discardInvoiceDraft,
@@ -161,7 +161,10 @@ export function InvoiceDraftsList({
                     </IconTile>
                     <Link
                       {...invoiceDraftLink(draft.id)}
-                      className="font-medium whitespace-nowrap underline-offset-4 hover:underline"
+                      className={buttonVariants({
+                        variant: "link",
+                        size: "text-link",
+                      })}
                     >
                       <bdi>{draft.party_name ?? "Walk-in customer"}</bdi>
                     </Link>

@@ -6,6 +6,8 @@
 export const QATAR_OFFSET = "+03:00"
 export const QATAR_ZONE = "Asia/Qatar"
 
+const SHORT_DAY = { day: "numeric", month: "short", year: "numeric" } as const
+
 export function qatarWallToUtc(wall: string): string {
   const value = wall.trim()
   if (value === "") {
@@ -34,6 +36,74 @@ export function qatarToday(now: Date = new Date()): string {
   return utcToQatarWall(now).slice(0, 10)
 }
 
+/**
+ * How dates and times read on this device (Settings › Profile ›
+ * Preferences). Display only: stored dates, Qatar time and every business
+ * date rule stay the same.
+ */
+export type DateFormat = "medium" | "dmy" | "iso"
+export type ClockFormat = "24h" | "12h"
+export type DateDisplay = { dateFormat: DateFormat; clock: ClockFormat }
+
+export const DEFAULT_DATE_DISPLAY: DateDisplay = {
+  dateFormat: "medium",
+  clock: "24h",
+}
+
+let dateDisplay: DateDisplay = DEFAULT_DATE_DISPLAY
+
+/** Set by the appearance provider whenever the preferences change. */
+export function setDateDisplay(next: DateDisplay): void {
+  dateDisplay = next
+}
+
+const formatters = new Map<string, Intl.DateTimeFormat>()
+
+/**
+ * One shared en-GB formatter per option set. Building an Intl.DateTimeFormat
+ * costs far more than formatting with one, and a register formats many dates
+ * per render.
+ */
+function dateTimeFormat(
+  options: Intl.DateTimeFormatOptions
+): Intl.DateTimeFormat {
+  const key = JSON.stringify(options)
+  let format = formatters.get(key)
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-GB", options)
+    formatters.set(key, format)
+  }
+  return format
+}
+
+/** A day already in `timeZone` as "14 Oct 2026", "14/10/2026" or "2026-10-14". */
+function formatDayIn(date: Date, timeZone: string): string {
+  if (dateDisplay.dateFormat === "medium") {
+    return dateTimeFormat({ timeZone, ...SHORT_DAY }).format(date)
+  }
+  const parts = dateTimeFormat({
+    timeZone,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).formatToParts(date)
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((entry) => entry.type === type)?.value ?? ""
+  return dateDisplay.dateFormat === "iso"
+    ? `${part("year")}-${part("month")}-${part("day")}`
+    : `${part("day")}/${part("month")}/${part("year")}`
+}
+
+/** A Qatar time of day as "14:05" or "2:05 pm". */
+export function formatQatarTime(instant: Date): string {
+  return dateTimeFormat({
+    timeZone: QATAR_ZONE,
+    hour: dateDisplay.clock === "12h" ? "numeric" : "2-digit",
+    minute: "2-digit",
+    hour12: dateDisplay.clock === "12h",
+  }).format(instant)
+}
+
 const isInstant = (value: string | null | undefined): value is string =>
   Boolean(value) && Number.isFinite(Date.parse(value!))
 
@@ -48,14 +118,9 @@ export function formatQatar(
   fallback = "—"
 ): string {
   if (!isInstant(instant)) return fallback
-  return new Date(instant).toLocaleString("en-GB", {
-    timeZone: QATAR_ZONE,
-    dateStyle: "medium",
-    timeStyle: "short",
-  })
+  const date = new Date(instant)
+  return `${formatDayIn(date, QATAR_ZONE)}, ${formatQatarTime(date)}`
 }
-
-const SHORT_DAY = { day: "numeric", month: "short", year: "numeric" } as const
 
 /** The Qatar calendar day of an instant, such as "14 Oct 2026". */
 export function formatQatarDay<F extends string | null = string>(
@@ -63,10 +128,7 @@ export function formatQatarDay<F extends string | null = string>(
   fallback: F = "—" as F
 ): string | F {
   if (!isInstant(instant)) return fallback
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: QATAR_ZONE,
-    ...SHORT_DAY,
-  }).format(new Date(instant))
+  return formatDayIn(new Date(instant), QATAR_ZONE)
 }
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
@@ -85,8 +147,5 @@ export function formatBusinessDate(
     Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
   )
   if (Number.isNaN(date.getTime())) return fallback
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "UTC",
-    ...SHORT_DAY,
-  }).format(date)
+  return formatDayIn(date, "UTC")
 }

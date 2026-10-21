@@ -55,6 +55,8 @@ export type CustomersSearch = {
   sort?: CustomerSort
   /** Shows this customer in the side sheet. */
   customer?: string
+  /** Opens the add form; the page drops it once open. */
+  create?: boolean
 }
 
 function parseBalance(value: unknown): string | undefined {
@@ -87,6 +89,8 @@ export function validateCustomersSearch(
     group: optionalSearchText(search.group),
     sort: parseSort(search.sort),
     customer: optionalSearchText(search.customer),
+    create:
+      search.create === true || search.create === "true" ? true : undefined,
   }
 }
 

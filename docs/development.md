@@ -312,6 +312,10 @@ Any full-fallback path overrides narrow selection; combined narrow changes selec
 - PostgreSQL development and tests stay on stable 18.6.
 - Performance claims need representative data: profile browser routes and query plans before changing paging, indexes or bundle strategy.
 
+### Preset drift check
+
+`frontend/src/qa/preset-drift.test.ts` (part of the normal frontend tests) compares each file in `src/components/ui` with `src/qa/preset-baseline.json`, the class lists of a fresh base-luma install. Every official class must still appear in the same part (function or constant) of the local file unless the test lists it, as `Part: class`, with a reason; a listed exception that the file no longer needs fails too. Added classes that override an official one through class merging are not caught, so review those with `pnpm dlx shadcn@latest add <component> --diff`. Refresh the baseline only when deliberately updating the preset: in a scratch folder outside the repository run `pnpm dlx shadcn@latest init --name ref --preset b6le17DwPa --template vite --base base --rtl --no-monorepo -y` and, inside `ref/`, `pnpm dlx shadcn@latest add` with the components installed here, then from `frontend/` run `node qa/preset-baseline.ts <scratch folder>/ref/src/components/ui` and review the JSON diff (the script formats it).
+
 ## Document runtime
 
 API startup construction of the document renderer/worker, its enable rules and shutdown behaviour are in [document delivery](specs/document-delivery.md).

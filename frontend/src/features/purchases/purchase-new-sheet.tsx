@@ -1,22 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  Add01Icon,
-  BarCode01Icon,
-  Building03Icon,
-  Calendar03Icon,
-  LeftToRightListBulletIcon,
-  Money03Icon,
-  Note01Icon,
-  Package01Icon,
-  ShoppingBag01Icon,
-  ShoppingCart01Icon,
-  SmartPhone01Icon,
-  Store01Icon,
-  Tag01Icon,
-  UserIcon,
-  UserSwitchIcon,
-} from "@hugeicons/core-free-icons"
+import { Add01Icon, ShoppingBag01Icon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -42,7 +26,7 @@ import {
 } from "@/components/record-profile"
 import { SettlementFields } from "@/components/settlement-fields"
 import { Button } from "@/components/ui/button"
-import { FieldDescription, FieldError } from "@/components/ui/field"
+import { FieldDescription, FieldError, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Spinner } from "@/components/ui/spinner"
@@ -699,12 +683,7 @@ export function NewPurchaseSheet({
     >
       <RecordSections>
         <RecordFieldSection title="Purchase">
-          <RecordFieldRow
-            icon={UserSwitchIcon}
-            label="Bought from"
-            htmlFor="po-source"
-            labelWidth="wide"
-          >
+          <RecordFieldRow label="Bought from" htmlFor="po-source">
             <ToggleGroup
               id="po-source"
               variant="outline"
@@ -733,10 +712,8 @@ export function NewPurchaseSheet({
             />
           ) : (
             <RecordFieldRow
-              icon={source === "supplier" ? Store01Icon : UserIcon}
               label={source === "supplier" ? "Supplier" : "Customer"}
               htmlFor="po-party"
-              labelWidth="wide"
               invalid={Boolean(problems.party)}
             >
               <div className="flex min-w-0 items-center gap-2">
@@ -825,12 +802,10 @@ export function NewPurchaseSheet({
               <TabsTrigger value="accessory">Accessory</TabsTrigger>
             </TabsList>
             <TabsContent value="device">
-              <div className="flex min-w-0 flex-col gap-1 pt-2">
+              <FieldGroup layout="rows" className="mt-2 min-w-0">
                 <RecordFieldRow
-                  icon={SmartPhone01Icon}
                   label="Device"
                   htmlFor="po-variant"
-                  labelWidth="wide"
                   invalid={deviceVariantUnavailable}
                 >
                   <div className="flex min-w-0 items-center gap-2">
@@ -868,12 +843,7 @@ export function NewPurchaseSheet({
                     </FieldDescription>
                   ) : null}
                 </RecordFieldRow>
-                <RecordFieldRow
-                  icon={Tag01Icon}
-                  label="Condition"
-                  htmlFor="po-condition"
-                  labelWidth="wide"
-                >
+                <RecordFieldRow label="Condition" htmlFor="po-condition">
                   <ToggleGroup
                     id="po-condition"
                     variant="outline"
@@ -892,12 +862,7 @@ export function NewPurchaseSheet({
                     </ToggleGroupItem>
                   </ToggleGroup>
                 </RecordFieldRow>
-                <RecordFieldRow
-                  icon={Money03Icon}
-                  label="Unit cost"
-                  htmlFor="po-cost"
-                  labelWidth="wide"
-                >
+                <RecordFieldRow label="Unit cost" htmlFor="po-cost">
                   <Input
                     id="po-cost"
                     inputMode="decimal"
@@ -909,12 +874,7 @@ export function NewPurchaseSheet({
                     autoComplete="off"
                   />
                 </RecordFieldRow>
-                <RecordFieldRow
-                  icon={BarCode01Icon}
-                  label="IMEI 1"
-                  htmlFor="po-imei1"
-                  labelWidth="wide"
-                >
+                <RecordFieldRow label="IMEI 1" htmlFor="po-imei1">
                   <DeviceIdentifierInput
                     id="po-imei1"
                     label="IMEI 1"
@@ -925,12 +885,7 @@ export function NewPurchaseSheet({
                     onChange={setImei1}
                   />
                 </RecordFieldRow>
-                <RecordFieldRow
-                  icon={BarCode01Icon}
-                  label="IMEI 2"
-                  htmlFor="po-imei2"
-                  labelWidth="wide"
-                >
+                <RecordFieldRow label="IMEI 2" htmlFor="po-imei2">
                   <DeviceIdentifierInput
                     id="po-imei2"
                     label="IMEI 2"
@@ -939,12 +894,7 @@ export function NewPurchaseSheet({
                     onChange={setImei2}
                   />
                 </RecordFieldRow>
-                <RecordFieldRow
-                  icon={BarCode01Icon}
-                  label="Serial"
-                  htmlFor="po-serial"
-                  labelWidth="wide"
-                >
+                <RecordFieldRow label="Serial" htmlFor="po-serial">
                   <DeviceIdentifierInput
                     id="po-serial"
                     label="Serial"
@@ -953,12 +903,7 @@ export function NewPurchaseSheet({
                     onChange={setSerial}
                   />
                 </RecordFieldRow>
-                <RecordFieldRow
-                  icon={Building03Icon}
-                  label="Serial brand"
-                  htmlFor="po-scope"
-                  labelWidth="wide"
-                >
+                <RecordFieldRow label="Serial brand" htmlFor="po-scope">
                   <Input
                     id="po-scope"
                     value={serialScope}
@@ -986,16 +931,11 @@ export function NewPurchaseSheet({
                     </p>
                   ) : null}
                 </div>
-              </div>
+              </FieldGroup>
             </TabsContent>
             <TabsContent value="accessory">
-              <div className="flex min-w-0 flex-col gap-1 pt-2">
-                <RecordFieldRow
-                  icon={Package01Icon}
-                  label="Accessory"
-                  htmlFor="po-acc"
-                  labelWidth="wide"
-                >
+              <FieldGroup layout="rows" className="mt-2 min-w-0">
+                <RecordFieldRow label="Accessory" htmlFor="po-acc">
                   <div className="flex min-w-0 items-center gap-2">
                     <div className="min-w-0 flex-1">
                       <AppSelect
@@ -1015,12 +955,7 @@ export function NewPurchaseSheet({
                     {newItemButton}
                   </div>
                 </RecordFieldRow>
-                <RecordFieldRow
-                  icon={LeftToRightListBulletIcon}
-                  label="Unit"
-                  htmlFor="po-aunit"
-                  labelWidth="wide"
-                >
+                <RecordFieldRow label="Unit" htmlFor="po-aunit">
                   <AppSelect
                     id="po-aunit"
                     value={accPackId}
@@ -1054,7 +989,6 @@ export function NewPurchaseSheet({
                   ) : null}
                 </RecordFieldRow>
                 <RecordFieldRow
-                  icon={ShoppingCart01Icon}
                   label={`Quantity${
                     selectedAccPack
                       ? ` (${selectedAccPack.symbol})`
@@ -1063,7 +997,6 @@ export function NewPurchaseSheet({
                         : ""
                   }`}
                   htmlFor="po-aqty"
-                  labelWidth="wide"
                 >
                   <Input
                     id="po-aqty"
@@ -1074,10 +1007,8 @@ export function NewPurchaseSheet({
                   />
                 </RecordFieldRow>
                 <RecordFieldRow
-                  icon={Money03Icon}
                   label={`Unit cost${selectedAccPack ? ` per ${selectedAccPack.symbol}` : ""}`}
                   htmlFor="po-acost"
-                  labelWidth="wide"
                 >
                   <Input
                     id="po-acost"
@@ -1088,12 +1019,7 @@ export function NewPurchaseSheet({
                     autoComplete="off"
                   />
                 </RecordFieldRow>
-                <RecordFieldRow
-                  icon={Tag01Icon}
-                  label="Batch number"
-                  htmlFor="po-alot"
-                  labelWidth="wide"
-                >
+                <RecordFieldRow label="Batch number" htmlFor="po-alot">
                   <Input
                     id="po-alot"
                     value={accLot}
@@ -1102,12 +1028,7 @@ export function NewPurchaseSheet({
                     placeholder="Needed if the item tracks batches"
                   />
                 </RecordFieldRow>
-                <RecordFieldRow
-                  icon={Calendar03Icon}
-                  label="Expiry"
-                  htmlFor="po-aexp"
-                  labelWidth="wide"
-                >
+                <RecordFieldRow label="Expiry" htmlFor="po-aexp">
                   <Input
                     id="po-aexp"
                     value={accExpiry}
@@ -1125,7 +1046,7 @@ export function NewPurchaseSheet({
                     Add accessory
                   </Button>
                 </div>
-              </div>
+              </FieldGroup>
             </TabsContent>
           </Tabs>
           <div className="flex min-w-0 flex-col gap-2 pt-4">
@@ -1232,12 +1153,7 @@ export function NewPurchaseSheet({
           {problems.payment ? (
             <FieldError>{problems.payment}</FieldError>
           ) : null}
-          <RecordFieldRow
-            icon={Note01Icon}
-            label="Note"
-            htmlFor="po-memo"
-            labelWidth="wide"
-          >
+          <RecordFieldRow label="Note" htmlFor="po-memo">
             <Input
               id="po-memo"
               value={memo}

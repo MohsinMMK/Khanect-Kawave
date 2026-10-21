@@ -25,6 +25,9 @@ export type BusinessProfilePatch = Pick<
   | "business_address"
   | "business_phone"
   | "business_email"
+  | "business_website"
+  | "commercial_registration"
+  | "tax_number"
   | "document_template_default"
   | "document_paper_default"
 > & {

@@ -1,4 +1,11 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import {
@@ -220,6 +227,26 @@ export function SuppliersPage({
   const [adding, setAdding] = useState(false)
   const [addedId, setAddedId] = useState<string | null>(null)
   if (addedId && search.supplier === addedId) setAddedId(null)
+  // The section menu's Add supplier arrives as `create`: open the add form
+  // and drop it from the URL. The URL writer changes identity each render.
+  const searchChangeRef = useRef(onSearchChange)
+  useEffect(() => {
+    searchChangeRef.current = onSearchChange
+  })
+  const createRequested = canAdd && search.create === true
+  useEffect(() => {
+    if (!createRequested) return
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      setAddedId(null)
+      setAdding(true)
+      searchChangeRef.current({ create: undefined, supplier: undefined })
+    })
+    return () => {
+      active = false
+    }
+  }, [createRequested])
   const [text, setText] = useUrlSearchText(search.q ?? "", (q) =>
     onSearchChange({ q })
   )

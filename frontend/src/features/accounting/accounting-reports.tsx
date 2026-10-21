@@ -4,6 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Download01Icon } from "@hugeicons/core-free-icons"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 
 import { AccountField } from "@/components/account-field"
 import { DatePickerField } from "@/components/date-picker-field"
@@ -18,6 +19,7 @@ import { StatusDot } from "@/components/register-cells"
 import { staffLabel } from "@/lib/staff-labels"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Table, TableCell, TableFooter, TableRow } from "@/components/ui/table"
@@ -318,21 +320,28 @@ export function ReportsPanel({
             </span>
           </RecordPanel>
           <div className="lg:col-span-2">
-            <a
-              href="/stock-movements"
-              className="text-sm font-medium underline underline-offset-4"
+            <Button
+              variant="link"
+              size="text-link"
+              role="link"
+              nativeButton={false}
+              render={<Link to="/stock-movements" />}
             >
               View stock history
-            </a>
+            </Button>
           </div>
           <section className="lg:col-span-2" aria-label="Stock by location">
             <SectionTitle level={3} size="sm" className="mb-2">
               Stock by location
             </SectionTitle>
             {data.locations.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No valued stock by location.
-              </p>
+              <Empty variant="compact" kind="nothing-yet">
+                <EmptyHeader>
+                  <EmptyDescription>
+                    No valued stock by location.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {data.locations.map((location) => (
@@ -549,9 +558,13 @@ export function ReportsPanel({
         disabled={exporting}
       >
         {exporting ? (
-          <Spinner />
+          <Spinner data-icon="inline-start" />
         ) : (
-          <HugeiconsIcon icon={Download01Icon} aria-hidden="true" />
+          <HugeiconsIcon
+            icon={Download01Icon}
+            data-icon="inline-start"
+            aria-hidden="true"
+          />
         )}
         {!isMobile ? (exporting ? "Exporting…" : "Export CSV") : null}
       </Button>

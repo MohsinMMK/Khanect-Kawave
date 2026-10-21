@@ -1165,6 +1165,7 @@ mod live {
             &pool,
             ctx.lease(),
             &crate::auth::session::hash_token(&raw_a),
+            None,
         )
         .await
         .expect("load A");
@@ -1180,6 +1181,7 @@ mod live {
             &pool,
             ctx.lease(),
             &crate::auth::session::hash_token(&raw_a),
+            None,
         )
         .await
         .expect_err("revoked session must fail");
@@ -1264,13 +1266,13 @@ mod live {
         let token_a = crate::auth::session::hash_token(&raw_a);
 
         // Control: A token with A's lease validates.
-        let (meta, _) = crate::tenancy::load_managed_session(&pool, ctx_a.lease(), &token_a)
+        let (meta, _) = crate::tenancy::load_managed_session(&pool, ctx_a.lease(), &token_a, None)
             .await
             .expect("control lookup");
         assert_eq!(meta.business_id, biz_a);
 
         // A token with B's lease fails despite same identity and same roles.
-        let crossed = crate::tenancy::load_managed_session(&pool, ctx_b.lease(), &token_a)
+        let crossed = crate::tenancy::load_managed_session(&pool, ctx_b.lease(), &token_a, None)
             .await
             .expect_err("cross-business lease must fail");
         assert_eq!(crossed.code, "unauthenticated");
@@ -1287,7 +1289,7 @@ mod live {
             .execute(&pool)
             .await
             .expect("tamper session actor");
-        let swapped = crate::tenancy::load_managed_session(&pool, ctx_a.lease(), &token_a)
+        let swapped = crate::tenancy::load_managed_session(&pool, ctx_a.lease(), &token_a, None)
             .await
             .expect_err("substituted actor must fail");
         assert_eq!(swapped.code, "unauthenticated");
@@ -1309,7 +1311,7 @@ mod live {
         .execute(&pool)
         .await
         .expect("tamper membership actor");
-        let tampered = crate::tenancy::load_managed_session(&pool, ctx_a.lease(), &token_a)
+        let tampered = crate::tenancy::load_managed_session(&pool, ctx_a.lease(), &token_a, None)
             .await
             .expect_err("tampered membership actor must fail");
         assert_eq!(tampered.code, "unauthenticated");

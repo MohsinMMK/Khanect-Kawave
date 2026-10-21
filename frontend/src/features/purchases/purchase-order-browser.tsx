@@ -353,6 +353,7 @@ export function PurchaseOrderRegister({
     >
       <WorkspaceToolbar
         title="Purchase orders"
+        phoneTitle="Orders"
         titleIcon={Task01Icon}
         viewRow
         view={

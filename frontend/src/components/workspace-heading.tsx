@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react"
+import type { ComponentProps } from "react"
 import { cn } from "cn"
 
 export function WorkspaceTitle({
@@ -73,70 +73,5 @@ export function WorkspaceHeader({
       )}
       {...props}
     />
-  )
-}
-
-type CenteredWorkspaceHeaderProps = Omit<
-  ComponentProps<typeof WorkspaceHeader>,
-  "children" | "title"
-> & {
-  title: ReactNode
-  leading: ReactNode
-  trailing?: ReactNode
-  afterTitle?: ReactNode
-  description?: ReactNode
-}
-
-/**
- * @deprecated Being replaced page by page by `WorkspaceToolbar`
- * (`components/workspace-toolbar.tsx`), the one page header for every
- * workspace, Settings included. Do not use it on
- * new pages; see the migration guide in docs/workspaces.md.
- */
-export function CenteredWorkspaceHeader({
-  title,
-  leading,
-  trailing,
-  afterTitle,
-  description,
-  className,
-  ...props
-}: CenteredWorkspaceHeaderProps) {
-  return (
-    <WorkspaceHeader
-      className={cn(
-        "max-md:grid max-md:grid-cols-[2.75rem_minmax(0,1fr)_auto] max-md:gap-2 min-[361px]:max-md:grid-cols-[minmax(2.75rem,1fr)_minmax(0,max-content)_minmax(2.75rem,1fr)] min-[361px]:max-md:gap-0",
-        className
-      )}
-      {...props}
-    >
-      <div className="flex min-w-0 items-center justify-start md:hidden">
-        {leading}
-      </div>
-      <div className="min-w-0 text-center md:flex md:flex-1 md:items-center md:gap-5 md:text-start">
-        {description ? (
-          <div className="min-w-0">
-            <WorkspaceTitle className="truncate md:whitespace-normal">
-              {title}
-            </WorkspaceTitle>
-            <p className="mt-2 hidden text-sm text-muted-foreground md:block">
-              {description}
-            </p>
-          </div>
-        ) : (
-          <WorkspaceTitle className="truncate md:whitespace-normal">
-            {title}
-          </WorkspaceTitle>
-        )}
-        {afterTitle && (
-          <div className="hidden md:flex md:items-center md:gap-5">
-            {afterTitle}
-          </div>
-        )}
-      </div>
-      <div className="flex min-w-0 items-center justify-end md:contents">
-        {trailing}
-      </div>
-    </WorkspaceHeader>
   )
 }

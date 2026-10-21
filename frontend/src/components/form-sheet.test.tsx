@@ -152,6 +152,26 @@ describe("FormSheet", () => {
     await waitFor(() => expect(input).toHaveFocus())
   })
 
+  it("opens a saved record on its title, not inside its open fields", async () => {
+    render(
+      <FormSheet
+        open
+        onOpenChange={() => undefined}
+        title="Al Noor Trading"
+        footer={<Button>Close</Button>}
+      >
+        <div data-slot="record-field">
+          <Input aria-label="Record name" />
+        </div>
+      </FormSheet>
+    )
+    const title = await screen.findByRole("heading", {
+      name: "Al Noor Trading",
+    })
+    await waitFor(() => expect(title).toHaveFocus())
+    expect(screen.getByLabelText("Record name")).not.toHaveFocus()
+  })
+
   it("asks to discard dirty state, keeps values after a failed submit and uses the RTL end side", async () => {
     const user = userEvent.setup()
     render(<SheetHarness fail />)

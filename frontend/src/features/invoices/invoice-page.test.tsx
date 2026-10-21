@@ -200,6 +200,8 @@ function stubApi(balances: DocumentBalances["balances"] | "error") {
       if (url.includes("/deliveries")) return json([])
       if (url.includes("/fulfillments")) return json(fulfillmentWorkspace)
       if (url.includes("/periods")) return json([])
+      // The owner's open customer field lists the shop's customers.
+      if (url.endsWith("/api/parties")) return json([])
       return json({})
     })
   )

@@ -10,8 +10,6 @@ export const homeEn = {
 
   // Header and shop status
   "home.header.region": "Next action",
-  "home.status.trigger": "Shop status: {till}",
-  "home.status.triggerWithBooks": "Shop status: {books}; {till}",
   "home.status.title": "Shop status",
   "home.status.askToOpenPeriod":
     "Ask an owner or accountant to open the books for today.",
@@ -22,11 +20,8 @@ export const homeEn = {
   "home.period.notOpen": "Not open for today",
   "home.period.explain":
     "Sales and other records can't be saved until the books are open for today.",
-  "home.period.unavailableShort": "Books unavailable",
-  "home.period.notOpenShort": "Books not open",
   "home.till.checking": "Checking till",
   "home.till.statusUnavailable": "Till status unavailable",
-  "home.till.unavailableShort": "Till unavailable",
   "home.till.open": "Till is open",
   "home.till.closed": "Till is closed",
   "home.action.wait": "Wait",
@@ -36,7 +31,6 @@ export const homeEn = {
   "home.action.openPeriod": "Open the books for {year}",
   "home.action.reopenPeriod": "Reopen the books for {name}",
   "home.action.openPeriodShort": "Books",
-  "home.action.askOwner": "Ask an owner or accountant",
   "home.action.openTill": "Open till",
 
   // Today's overview
@@ -61,23 +55,18 @@ export const homeEn = {
   // Sales & customers tasks
   "home.sales.heading": "Sales & customers",
   "home.sales.newSaleNote": "Add items and take payment",
-  "home.sales.invoices": "Invoices and returns",
-  "home.sales.invoicesNote": "View, print or return a sale",
-  "home.sales.receipt": "Take customer payment",
-  "home.sales.receiptNote": "Take money for unpaid invoices",
-  "home.sales.addCustomers": "Add customers",
-  "home.sales.addCustomersNote": "Add the people and businesses you sell to",
-  "home.sales.customerBalances": "Customer balances",
-  "home.sales.customerBalancesNote": "See what customers still owe",
+  "home.sales.newInvoiceNote": "Bill a customer for a sale",
+  "home.sales.newQuoteNote": "Send a customer a price before they buy",
+  "home.sales.addCustomerNote": "Save a person or business you sell to",
   "home.sales.customersNote": "Find or update customer details",
 
   // Stock tasks
   "home.stock.headingBooks": "Stock & suppliers",
   "home.stock.headingDevices": "Stock & devices",
-  "home.stock.purchase": "Record a purchase",
   "home.stock.purchaseNote":
     "Add stock you bought from a supplier, and what you paid",
-  "home.stock.addItems": "Add items",
+  "home.stock.addItemNote": "Add a product, accessory or service to sell",
+  "home.stock.addSupplierNote": "Save a business you buy stock from",
   "home.stock.browseCatalog": "Browse catalog",
   "home.stock.catalogNote": "Find products, accessories and services",
   "home.stock.devices": "View devices",
@@ -113,8 +102,6 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
 
   // Header and shop status
   "home.header.region": "الإجراء التالي",
-  "home.status.trigger": "حالة المتجر: {till}",
-  "home.status.triggerWithBooks": "حالة المتجر: {books}؛ {till}",
   "home.status.title": "حالة المتجر",
   "home.status.askToOpenPeriod": "اطلب من المالك أو المحاسب فتح الدفاتر لليوم.",
   "home.period.checking": "جارٍ التحقق من الدفاتر",
@@ -124,11 +111,8 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
   "home.period.notOpen": "غير مفتوحة لليوم",
   "home.period.explain":
     "لا يمكن حفظ المبيعات والسجلات الأخرى حتى تُفتح الدفاتر لليوم.",
-  "home.period.unavailableShort": "الدفاتر غير متاحة",
-  "home.period.notOpenShort": "الدفاتر غير مفتوحة",
   "home.till.checking": "جارٍ التحقق من الصندوق",
   "home.till.statusUnavailable": "حالة الصندوق غير متاحة",
-  "home.till.unavailableShort": "الصندوق غير متاح",
   "home.till.open": "الصندوق مفتوح",
   "home.till.closed": "الصندوق مغلق",
   "home.action.wait": "انتظر",
@@ -138,7 +122,6 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
   "home.action.openPeriod": "افتح دفاتر {year}",
   "home.action.reopenPeriod": "أعد فتح دفاتر {name}",
   "home.action.openPeriodShort": "الدفاتر",
-  "home.action.askOwner": "اطلب من المالك أو المحاسب",
   "home.action.openTill": "فتح الصندوق",
 
   // Today's overview
@@ -163,23 +146,18 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
   // Sales & customers tasks
   "home.sales.heading": "المبيعات والعملاء",
   "home.sales.newSaleNote": "أضف الأصناف واستلم الدفعة",
-  "home.sales.invoices": "الفواتير والمرتجعات",
-  "home.sales.invoicesNote": "اعرض عملية بيع أو اطبعها أو أرجعها",
-  "home.sales.receipt": "استلام دفعة من عميل",
-  "home.sales.receiptNote": "استلم المبالغ عن الفواتير غير المدفوعة",
-  "home.sales.addCustomers": "إضافة عملاء",
-  "home.sales.addCustomersNote": "أضف الأشخاص والشركات الذين تبيع لهم",
-  "home.sales.customerBalances": "أرصدة العملاء",
-  "home.sales.customerBalancesNote": "اعرف المبالغ المستحقة على العملاء",
+  "home.sales.newInvoiceNote": "أصدر فاتورة لعميل عن عملية بيع",
+  "home.sales.newQuoteNote": "أرسل للعميل سعرًا قبل الشراء",
+  "home.sales.addCustomerNote": "احفظ شخصًا أو شركة تبيع لهم",
   "home.sales.customersNote": "ابحث عن بيانات العملاء أو حدّثها",
 
   // Stock tasks
   "home.stock.headingBooks": "المخزون والموردون",
   "home.stock.headingDevices": "المخزون والأجهزة",
-  "home.stock.purchase": "تسجيل عملية شراء",
   "home.stock.purchaseNote":
     "أضف المخزون الذي اشتريته من مورد والمبلغ الذي دفعته",
-  "home.stock.addItems": "إضافة أصناف",
+  "home.stock.addItemNote": "أضف منتجًا أو إكسسوارًا أو خدمة للبيع",
+  "home.stock.addSupplierNote": "احفظ شركة تشتري منها المخزون",
   "home.stock.browseCatalog": "تصفح الأصناف",
   "home.stock.catalogNote": "ابحث عن المنتجات والإكسسوارات والخدمات",
   "home.stock.devices": "عرض الأجهزة",

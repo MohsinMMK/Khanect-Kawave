@@ -2,7 +2,7 @@ import { ArrowDown01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Link } from "@tanstack/react-router"
 import { FormSheet } from "@/components/form-sheet"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Collapsible,
   CollapsibleContent,
@@ -239,7 +239,10 @@ export function GettingStartedGuide({
                     <Link
                       to={link.to}
                       onClick={() => onOpenChange(false)}
-                      className="text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:underline"
+                      className={buttonVariants({
+                        variant: "link",
+                        size: "text-link",
+                      })}
                     >
                       {link.title}
                     </Link>

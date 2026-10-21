@@ -102,7 +102,7 @@ describe("sequential sale", () => {
       name: "Scan accessory barcode with camera",
     })
     expect(camera).toHaveAttribute("aria-haspopup", "dialog")
-    expect(camera).toHaveClass("max-md:w-11")
+    expect(camera).toHaveClass("max-md:size-11")
     await user.type(scannerInput, "999{Enter}")
     expect(await screen.findByText(/^Barcode not found\./)).toBeInTheDocument()
     expect(scannerInput).toHaveAttribute("aria-invalid", "true")

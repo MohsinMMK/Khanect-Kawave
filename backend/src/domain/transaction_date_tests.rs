@@ -474,7 +474,6 @@ impl HistoryFixture {
             variant,
         }
     }
-    #[allow(clippy::too_many_arguments)]
     fn sale(
         &self,
         key: &str,
@@ -490,7 +489,6 @@ impl HistoryFixture {
                 "service_id":if kind=="service"{Some(&self.service)}else{None}}],
             "settlements":[{"method":method,"amount":amount}]})).unwrap()
     }
-    #[allow(clippy::too_many_arguments)]
     async fn post_sale(
         &self,
         key: &str,
@@ -521,7 +519,6 @@ impl HistoryFixture {
             "settlements":[{"method":"bank_transfer","amount":amount}],
             "allocations":target.map(|id|vec![serde_json::json!({"document_id":id,"amount":amount})])})).unwrap()
     }
-    #[allow(clippy::too_many_arguments)]
     async fn purchase(
         &self,
         key: &str,

@@ -1502,7 +1502,7 @@ pub async fn google_signup(
     let (intent_id, business_id) = match resumed {
         Some(in_flight) => in_flight,
         None => {
-            insert_google_intent_tx(
+            insert_approved_intent_tx(
                 &mut tx,
                 &email,
                 &display,
@@ -1534,9 +1534,10 @@ pub async fn google_signup(
 }
 
 /// The approved intent plus an already-consumed setup capability for a new
-/// Google signup; any email signup still waiting for its link is
-/// superseded. Returns the intent and the business it will provision.
-async fn insert_google_intent_tx(
+/// Google signup or a signed-in person's new shop; any email signup still
+/// waiting for its link is superseded. Returns the intent and the business
+/// it will provision.
+async fn insert_approved_intent_tx(
     tx: &mut Transaction<'_, Postgres>,
     email: &str,
     display: &str,
@@ -1586,6 +1587,111 @@ async fn insert_google_intent_tx(
     .execute(&mut **tx)
     .await?;
     Ok((intent_id, business_id))
+}
+
+/// A shop created by a person who is already signed in (owner decision,
+/// 21 Oct 2026). They become its first admin on the same recoverable path
+/// as signup, set it up next and it waits for approval like a signup shop.
+/// While one of the shops they own still waits, they cannot start another.
+pub async fn create_shop_for_identity(
+    control: &PgPool,
+    registry: &Arc<crate::tenancy::TenantRegistry>,
+    base: &sqlx::postgres::PgConnectOptions,
+    identity_id: &str,
+    business_raw: &str,
+) -> Result<String, AppError> {
+    let business = business_raw.trim();
+    if business.is_empty() {
+        return Err(AppError::validation("Enter the shop name."));
+    }
+    crate::domain::settings::normalize_shop_name(business)?;
+    let email: String = sqlx::query_scalar(
+        "SELECT email_normalized FROM kawave_control.identities WHERE identity_id = $1",
+    )
+    .bind(identity_id)
+    .fetch_optional(control)
+    .await?
+    .ok_or_else(AppError::unauthenticated)?;
+    let mut tx = control.begin().await?;
+    lock_email_tx(&mut tx, &email).await?;
+    acquire_credential_lock_tx(&mut tx, identity_id).await?;
+    let row: Option<(String, String, bool, bool, i32)> = sqlx::query_as(concat!(
+        "SELECT email_normalized, display_name, is_active, ",
+        crate::credential_ready_sql!("kawave_control.identities."),
+        ", credential_version
+         FROM kawave_control.identities WHERE identity_id = $1 FOR UPDATE"
+    ))
+    .bind(identity_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((locked_email, display, active, credential_ready, credential_version)) = row else {
+        return Err(AppError::unauthenticated());
+    };
+    if !active || !credential_ready || locked_email != email {
+        return Err(AppError::unauthenticated());
+    }
+    // A new shop still being provisioned (a double click, a second tab)
+    // is resumed instead of opening another one.
+    let in_flight: Option<(String, String)> = sqlx::query_as(
+        "SELECT t.intent_id, t.business_id FROM kawave_control.signup_intents t
+         JOIN kawave_control.lifecycle_caps c ON c.intent_id = t.intent_id
+         WHERE c.identity_id = $1 AND c.purpose = 'setup'
+           AND c.consumed_at IS NOT NULL AND t.status = 'approved'
+         ORDER BY t.created_at LIMIT 1",
+    )
+    .bind(identity_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (intent_id, business_id) = match in_flight {
+        Some(resumed) => resumed,
+        None => {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM kawave_control.memberships m
+                                  JOIN kawave_control.businesses b ON b.business_id = m.business_id
+                                 WHERE m.identity_id = $1 AND m.status = 'active'
+                                   AND m.canonical_role = 'admin'
+                                   AND b.access_status = 'pending')",
+            )
+            .bind(identity_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if waiting {
+                return Err(AppError::new(
+                    axum::http::StatusCode::CONFLICT,
+                    "shop_waiting",
+                    "Your other new shop isn’t open yet. You can add another once it opens.",
+                ));
+            }
+            // An unnamed account (an invited person who never set a name)
+            // files the intent under its email's first part.
+            let display = match display.trim() {
+                "" => email.split('@').next().unwrap_or_default().to_string(),
+                named => named.to_string(),
+            };
+            insert_approved_intent_tx(
+                &mut tx,
+                &email,
+                &display,
+                business,
+                identity_id,
+                credential_version,
+            )
+            .await?
+        }
+    };
+    tx.commit().await?;
+    // The recovery worker finishes an interrupted provision or finalization.
+    ensure_provisioned(control, registry, base, &business_id).await?;
+    finalize_first_admin(
+        control,
+        registry,
+        base,
+        &business_id,
+        identity_id,
+        &intent_id,
+    )
+    .await?;
+    Ok(business_id)
 }
 
 /// Generic forgot-password request: eligible canonical emails get a reset
@@ -1896,10 +2002,9 @@ pub async fn recover_once(
     state: &crate::AppState,
 ) -> Result<(RecoveryReport, Vec<SendOutcome>), AppError> {
     let control = crate::db::require_pool(&state.control)?.clone();
-    let base: sqlx::postgres::PgConnectOptions = state
-        .database_url
-        .as_deref()
-        .and_then(|url| url.parse().ok())
+    let base = state
+        .connect_options
+        .clone()
         .ok_or_else(AppError::unavailable)?;
     let report = recover_pending_intents(&control, &state.tenants, &base).await?;
     if let Err(error) = crate::auth::google::purge_expired_flows(&control).await {

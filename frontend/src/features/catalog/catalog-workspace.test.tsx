@@ -480,10 +480,10 @@ describe("CatalogWorkspace", () => {
       within(chips).getByRole("button", { name: "Add item to iPhone 15" })
     ).toBeInTheDocument()
     await user.click(within(profile).getByRole("tab", { name: "Details" }))
-    expect(profile).toHaveTextContent("Midnight")
+    expect(within(profile).getByDisplayValue("Midnight")).toBeInTheDocument()
     // Product details edit in place; there is no separate edit sheet.
     expect(
-      within(profile).getByRole("button", { name: /Edit brand/ })
+      within(profile).getByRole("combobox", { name: "Brand" })
     ).toBeInTheDocument()
     await user.click(within(profile).getByRole("tab", { name: "Items" }))
     const items = within(profile).getByRole("table", {
@@ -493,7 +493,7 @@ describe("CatalogWorkspace", () => {
       within(items).getByRole("button", { name: "Show 128 GB Black" })
     )
     const item = await screen.findByRole("dialog", { name: "128 GB Black" })
-    expect(item).toHaveTextContent("IP15-128-BLK")
+    expect(within(item).getByDisplayValue("IP15-128-BLK")).toBeInTheDocument()
   })
 
   it("opens a product on its full page with item drawers, and Back returns to the register", async () => {
@@ -529,7 +529,7 @@ describe("CatalogWorkspace", () => {
       within(items).getByRole("button", { name: "Show 128 GB Black" })
     )
     const item = await screen.findByRole("dialog", { name: "128 GB Black" })
-    expect(item).toHaveTextContent("IP15-128-BLK")
+    expect(within(item).getByDisplayValue("IP15-128-BLK")).toBeInTheDocument()
     await user.keyboard("{Escape}")
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
@@ -1126,9 +1126,9 @@ describe("CatalogWorkspace", () => {
       })
     )
     const sheet = await screen.findByRole("dialog", { name: "Screen fitting" })
-    expect(
-      within(sheet).getByRole("button", { name: /Edit name/ })
-    ).toHaveTextContent("Screen fitting")
+    expect(within(sheet).getByRole("textbox", { name: "Name" })).toHaveValue(
+      "Screen fitting"
+    )
   })
 
   it("opens a service on its full page, and Back returns to the catalog", async () => {
@@ -1150,7 +1150,7 @@ describe("CatalogWorkspace", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     )
     expect(screen.getByRole("tab", { name: "Pricing" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /Edit name/ })).toHaveTextContent(
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
       "Screen fitting"
     )
 
@@ -1190,7 +1190,6 @@ describe("CatalogWorkspace", () => {
       await screen.findByRole("menuitem", { name: "Manage units" })
     )
     const each = await screen.findByRole("group", { name: "Each" })
-    await user.click(within(each).getByRole("button", { name: /Edit name/ }))
     const unitName = within(each).getByRole("textbox", { name: "Name" })
     expect(unitName).toHaveValue("Each")
     await user.clear(unitName)

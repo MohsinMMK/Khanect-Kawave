@@ -1,11 +1,6 @@
 import { useId, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  Add01Icon,
-  DeliveryReturn01Icon,
-  Location01Icon,
-  Note01Icon,
-} from "@hugeicons/core-free-icons"
+import { Add01Icon, DeliveryReturn01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 
 import { AppSelect } from "@/components/app-select"
@@ -172,10 +167,8 @@ export function TransferDraftSheet({
         >
           <RecordFieldSection title="Route">
             <RecordFieldRow
-              icon={Location01Icon}
               label="From location"
               htmlFor={ids.source}
-              labelWidth="wide"
               invalid={Boolean(problems.sourceId)}
             >
               <AppSelect
@@ -195,10 +188,8 @@ export function TransferDraftSheet({
               {fieldError(ids.source, problems.sourceId)}
             </RecordFieldRow>
             <RecordFieldRow
-              icon={Location01Icon}
               label="To location"
               htmlFor={ids.dest}
-              labelWidth="wide"
               invalid={Boolean(problems.destId)}
             >
               <AppSelect
@@ -266,12 +257,7 @@ export function TransferDraftSheet({
             </div>
           </RecordFieldSection>
           <RecordFieldSection title="Notes">
-            <RecordFieldRow
-              icon={Note01Icon}
-              label="Note"
-              htmlFor={ids.note}
-              labelWidth="wide"
-            >
+            <RecordFieldRow label="Note" htmlFor={ids.note}>
               <Input
                 id={ids.note}
                 value={note}

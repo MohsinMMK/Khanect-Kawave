@@ -1,11 +1,7 @@
 import { useRef, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import type { IconSvgElement } from "@hugeicons/react"
 import {
-  Briefcase01Icon,
   Building03Icon,
-  Mail01Icon,
-  SmartPhone01Icon,
   UserAdd01Icon,
   UserIcon,
 } from "@hugeicons/core-free-icons"
@@ -18,6 +14,7 @@ import {
   RecordSections,
 } from "@/components/record-profile"
 import { ChoiceTiles, type ChoiceTile } from "@/components/record-sheet-parts"
+import { SettingsFieldPair } from "@/components/settings-rows"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -272,7 +269,6 @@ export function usePartyAdd({
   const row = (
     field: keyof PartyAddValues,
     props: {
-      icon: IconSvgElement
       label: string
       kind?: "text" | "email" | "phone"
       problem?: string
@@ -288,7 +284,11 @@ export function usePartyAdd({
       "aria-describedby": problem ? `${id}-error` : undefined,
     }
     return (
-      <RecordFieldRow icon={props.icon} label={props.label} htmlFor={id}>
+      <RecordFieldRow
+        label={props.label}
+        htmlFor={id}
+        invalid={Boolean(problem)}
+      >
         {props.kind === "phone" ? (
           <PhoneNumberInput
             {...fieldProps}
@@ -342,7 +342,7 @@ export function usePartyAdd({
         >
           More details
         </CollapsibleTrigger>
-        <CollapsibleContent>
+        <CollapsibleContent className="mt-3">
           <Field orientation="horizontal">
             <Checkbox
               id={`${idPrefix}-other-role`}
@@ -366,40 +366,39 @@ export function usePartyAdd({
         onChoose={setType}
       />
     ) : (
+      // The Settings form shape: labels over fields, no icons; short
+      // fields pair up on a wide sheet.
       <RecordSections key={round}>
         <RecordFieldSection title={company ? "Company" : "Contact"}>
-          {row("name", {
-            icon: company ? Building03Icon : UserIcon,
-            label: "Name",
-            problem: problems.name,
-            required: true,
-          })}
-          <RecordFieldRow
-            icon={company ? Building03Icon : UserIcon}
-            label="Type"
-            htmlFor={`${idPrefix}-type`}
-          >
-            <NativeSelect
-              id={`${idPrefix}-type`}
-              className="w-full"
-              value={type}
-              disabled={pending}
-              onChange={(event) =>
-                setType(event.target.value === "company" ? "company" : "person")
-              }
-            >
-              <NativeSelectOption value="person">Person</NativeSelectOption>
-              <NativeSelectOption value="company">Company</NativeSelectOption>
-            </NativeSelect>
-          </RecordFieldRow>
+          <SettingsFieldPair>
+            {row("name", {
+              label: "Name",
+              problem: problems.name,
+              required: true,
+            })}
+            <RecordFieldRow label="Type" htmlFor={`${idPrefix}-type`}>
+              <NativeSelect
+                id={`${idPrefix}-type`}
+                className="w-full"
+                value={type}
+                disabled={pending}
+                onChange={(event) =>
+                  setType(
+                    event.target.value === "company" ? "company" : "person"
+                  )
+                }
+              >
+                <NativeSelectOption value="person">Person</NativeSelectOption>
+                <NativeSelectOption value="company">Company</NativeSelectOption>
+              </NativeSelect>
+            </RecordFieldRow>
+          </SettingsFieldPair>
           {row("phone", {
-            icon: SmartPhone01Icon,
             label: "Mobile",
             kind: "phone",
             problem: problems.phone,
           })}
           {row("email", {
-            icon: Mail01Icon,
             label: "Email",
             kind: "email",
             problem: problems.email,
@@ -407,16 +406,16 @@ export function usePartyAdd({
         </RecordFieldSection>
         {company ? (
           <RecordFieldSection title="Contact person">
-            {row("contactName", { icon: UserIcon, label: "Name" })}
-            {row("contactRole", { icon: Briefcase01Icon, label: "Job title" })}
+            <SettingsFieldPair>
+              {row("contactName", { label: "Name" })}
+              {row("contactRole", { label: "Job title" })}
+            </SettingsFieldPair>
             {row("contactPhone", {
-              icon: SmartPhone01Icon,
               label: "Mobile",
               kind: "phone",
               problem: problems.contactPhone,
             })}
             {row("contactEmail", {
-              icon: Mail01Icon,
               label: "Email",
               kind: "email",
               problem: problems.contactEmail,

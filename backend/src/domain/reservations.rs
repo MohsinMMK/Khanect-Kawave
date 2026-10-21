@@ -232,20 +232,6 @@ pub async fn available_to_promise(
     Ok(on_hand - active_reserved_quantity(tx, variant_id, location_id).await?)
 }
 
-/// ATP from the perspective of one order: its own holds do not reduce what
-/// it may consume, because fulfillment consumes them atomically.
-pub async fn available_to_promise_for_order(
-    tx: &mut Transaction<'_, Postgres>,
-    variant_id: &str,
-    location_id: &str,
-    work_item_id: &str,
-) -> Result<Decimal, AppError> {
-    let (on_hand, _, _) = super::stock::accessory_on_hand(tx, variant_id, location_id).await?;
-    Ok(on_hand
-        - active_reserved_quantity_excluding(tx, variant_id, location_id, Some(work_item_id))
-            .await?)
-}
-
 /// Enforce ATP for a quantity take at a location against all active holds.
 /// `already_planned` tracks same-transaction takes on the same variant so
 /// multi-line documents cannot overspend the shared pool.

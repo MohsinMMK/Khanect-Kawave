@@ -267,7 +267,7 @@ pub async fn confirmed_signup_session(
 }
 
 /// Managed login: throttle + dummy-verification cover, eligibility,
-/// password check, then version-bound session issuance under the canonical
+/// password check, the two-factor code when it is on, then version-bound session issuance under the canonical
 /// credential lock. Every failure path returns generic `unauthenticated`
 /// (or `rate_limited`); nothing distinguishes unknown / ineligible /
 /// wrong-password / wrong-business.
@@ -278,6 +278,7 @@ pub async fn managed_login(
     throttle_key: &str,
     identifier: &str,
     password: &str,
+    code: Option<&str>,
     business_id: Option<&str>,
     ttl: std::time::Duration,
 ) -> Result<(NewSession, ManagedLoginTarget, String), AppError> {
@@ -310,6 +311,15 @@ pub async fn managed_login(
         verify_managed_or_dummy_async(password.to_string(), None).await;
         return Err(AppError::unauthenticated());
     }
+    // Only a correct password reaches the code step, so its answers
+    // (`two_factor_required` / `two_factor_invalid`) reveal nothing to a
+    // guesser who lacks the password.
+    crate::auth::two_factor::check_sign_in(
+        control,
+        crate::auth::two_factor::FactorOwner::Managed(&target.identity_id),
+        code,
+    )
+    .await?;
     let proof = LoginProof::Password {
         hash: &target.password_hash,
     };
@@ -339,6 +349,7 @@ type OwnSessionRow = (
     chrono::DateTime<chrono::Utc>,
     chrono::DateTime<chrono::Utc>,
     chrono::DateTime<chrono::Utc>,
+    Option<String>,
 );
 
 /// Version-bound issuance: under the canonical credential lock, recheck the
@@ -440,6 +451,9 @@ pub struct OwnSessionView {
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub expires_at: chrono::DateTime<chrono::Utc>,
     pub last_seen_at: chrono::DateTime<chrono::Utc>,
+    /// The browser recorded on the sign-in's first request; the app names
+    /// the device from it. Null for older sign-ins.
+    pub user_agent: Option<String>,
     pub current: bool,
 }
 
@@ -449,7 +463,7 @@ pub async fn list_own_sessions(
     current_session_id: &str,
 ) -> Result<Vec<OwnSessionView>, AppError> {
     let rows: Vec<OwnSessionRow> = sqlx::query_as(
-        "SELECT session_id, business_id, created_at, expires_at, last_seen_at
+        "SELECT session_id, business_id, created_at, expires_at, last_seen_at, user_agent
              FROM kawave_control.sessions
              WHERE identity_id = $1 AND revoked_at IS NULL AND expires_at > now()
              ORDER BY created_at DESC",
@@ -460,7 +474,7 @@ pub async fn list_own_sessions(
     Ok(rows
         .into_iter()
         .map(
-            |(session_id, business_id, created_at, expires_at, last_seen_at)| {
+            |(session_id, business_id, created_at, expires_at, last_seen_at, user_agent)| {
                 let current = session_id == current_session_id;
                 OwnSessionView {
                     session_id,
@@ -468,6 +482,7 @@ pub async fn list_own_sessions(
                     created_at,
                     expires_at,
                     last_seen_at,
+                    user_agent,
                     current,
                 }
             },
@@ -495,6 +510,40 @@ pub async fn revoke_own_session(
     }
     crate::tenancy::revoke_managed_session(control, session_id).await?;
     Ok(true)
+}
+
+/// Revoke every live session of this identity except `keep_session_id`
+/// (Settings › Security, Sign out all other devices). Returns the count.
+pub async fn revoke_other_own_sessions(
+    control: &PgPool,
+    identity_id: &str,
+    keep_session_id: &str,
+) -> Result<u64, AppError> {
+    let result = sqlx::query(
+        "UPDATE kawave_control.sessions SET revoked_at = now()
+         WHERE identity_id = $1 AND session_id <> $2 AND revoked_at IS NULL",
+    )
+    .bind(identity_id)
+    .bind(keep_session_id)
+    .execute(control)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+/// The verified address of an active managed identity (Settings ›
+/// Communication and two-factor labels); `None` when it has none.
+pub async fn verified_identity_email(
+    state: &crate::AppState,
+    identity_id: &str,
+) -> Result<Option<String>, AppError> {
+    let control = crate::db::require_pool(&state.control)?;
+    Ok(sqlx::query_scalar(
+        "SELECT email_normalized FROM kawave_control.identities
+         WHERE identity_id = $1 AND is_active AND email_verified_at IS NOT NULL",
+    )
+    .bind(identity_id)
+    .fetch_optional(control)
+    .await?)
 }
 
 /// Authorized business view: server-derived membership + business rows.
@@ -533,6 +582,26 @@ pub async fn list_authorized_businesses(
             },
         )
         .collect())
+}
+
+/// Whether the identity is an active member of this ready business: the
+/// same rows `list_authorized_businesses` returns.
+pub async fn is_authorized_business(
+    control: &PgPool,
+    identity_id: &str,
+    business_id: &str,
+) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(
+           SELECT 1 FROM kawave_control.memberships m
+           JOIN kawave_control.businesses b ON b.business_id = m.business_id
+           WHERE m.identity_id = $1 AND m.business_id = $2
+             AND m.status = 'active' AND b.status = 'ready')",
+    )
+    .bind(identity_id)
+    .bind(business_id)
+    .fetch_one(control)
+    .await?)
 }
 
 /// Switch result: fresh tenant-bound session material for cookie rotation.
@@ -813,6 +882,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             expires_at: chrono::Utc::now(),
             last_seen_at: chrono::Utc::now(),
+            user_agent: None,
             current: true,
         };
         let rendered = serde_json::to_value(&view).unwrap();

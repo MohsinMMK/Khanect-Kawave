@@ -60,8 +60,6 @@ pub const POOL_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(2);
 /// Under cache pressure the oldest unleased entry is evicted immediately
 /// without waiting for this age; fully leased caches fail closed (503).
 pub const TENANT_IDLE_EVICT_AFTER: Duration = Duration::from_secs(600);
-/// Test-only pool ceiling. Fixtures must not masquerade as app budget.
-pub const TEST_POOL_MAX: u32 = 2;
 
 /// Legacy business marker: the pre-tenancy public-schema shop.
 pub const LEGACY_BUSINESS_ID: &str = "legacy-public";
@@ -218,10 +216,9 @@ pub async fn resolve_registered_business(
     if id.to_string() != business_id {
         return Err(AppError::not_found("Not found."));
     }
-    let base: PgConnectOptions = state
-        .database_url
-        .as_deref()
-        .and_then(|url| url.parse().ok())
+    let base = state
+        .connect_options
+        .clone()
         .ok_or_else(AppError::unavailable)?;
     let lease = state
         .tenants
@@ -561,36 +558,12 @@ impl TenantRegistry {
     /// Acquire (or singleflight-build) a lease-pinned pool for a ready
     /// business. Fails closed: unknown business (401), not-ready business
     /// (503), fully leased cache (503, never legacy fallback).
-    ///
-    /// Strict close-before-publish: an evicted victim's close COMPLETES
-    /// before any replacement for the freed capacity is published. The
-    /// replacement entry is inserted only after re-checking admission under
-    /// lock post-close, so a concurrent cached-hit can never observe the
-    /// intended replacement while its victim still closes. Timeouts return
-    /// 503 without publishing and without releasing budget early.
-    /// Live entries plus in-flight closes are counted against capacity on
-    /// every branch, so repeated evictions cannot accumulate unbounded
-    /// closing allocation (at most TENANT_CACHE_MAX outstanding).
-    /// Acquire (or singleflight-build) a lease-pinned pool for a ready
-    /// business. Fails closed: unknown business (401), not-ready business
-    /// (503), fully leased cache (503, never legacy fallback).
-    ///
-    /// Strict close-before-publish: an evicted victim's close COMPLETES
-    /// before any replacement for the freed capacity is published. The new
-    /// entry is inserted only after admission is rechecked under lock
-    /// post-close, so a concurrent cached-hit can never observe the intended
-    /// replacement while its victim still closes. Timeouts return 503
-    /// without publishing and without releasing budget early. Live entries
-    /// plus in-flight closes are counted against capacity on every branch,
-    /// so repeated evictions cannot accumulate unbounded closing allocation
-    /// (at most TENANT_CACHE_MAX outstanding at once).
     pub async fn acquire(
         self: &Arc<Self>,
         control: &PgPool,
         base: &PgConnectOptions,
         business_id: &str,
     ) -> Result<TenantLease, AppError> {
-        use std::sync::atomic::Ordering::SeqCst;
         // Control lookup first, lock-free and timeout-bounded by the pool.
         let row: Option<(String, String)> = sqlx::query_as(
             "SELECT schema_name, status FROM kawave_control.businesses WHERE business_id = $1",
@@ -604,12 +577,30 @@ impl TenantRegistry {
         if status != "ready" {
             return Err(AppError::unavailable());
         }
-        validate_tenant_schema(&schema)?;
+        self.acquire_ready(base, business_id, &schema).await
+    }
 
-        // Synchronous lazy construction: no I/O while any mutex is held.
-        // Published only after evicted closes complete and admission is
-        // rechecked; dropped unused otherwise (lazy: zero connections).
-        let fresh = connect_tenant_pool(base, &schema)?;
+    /// Lease for a business whose directory row (schema, `ready` status) the
+    /// caller has just read, so the request does not read it twice.
+    ///
+    /// Strict close-before-publish: an evicted victim's close COMPLETES
+    /// before any replacement for the freed capacity is published. The new
+    /// entry is inserted only after admission is rechecked under lock
+    /// post-close, so a concurrent cached-hit can never observe the intended
+    /// replacement while its victim still closes. Timeouts return 503
+    /// without publishing and without releasing budget early. Live entries
+    /// plus in-flight closes are counted against capacity on every branch,
+    /// so repeated evictions cannot accumulate unbounded closing allocation
+    /// (at most TENANT_CACHE_MAX outstanding at once).
+    pub async fn acquire_ready(
+        self: &Arc<Self>,
+        base: &PgConnectOptions,
+        business_id: &str,
+        schema: &str,
+    ) -> Result<TenantLease, AppError> {
+        use std::sync::atomic::Ordering::SeqCst;
+        validate_tenant_schema(schema)?;
+        let schema = schema.to_string();
         // Bounded admission rounds: evict, await closes, recheck, publish.
         for _ in 0..3 {
             enum Step {
@@ -674,6 +665,9 @@ impl TenantRegistry {
                         }
                     } else if pending.pools.is_empty() {
                         // Capacity free with nothing to wait for: publish now.
+                        // Lazy construction does no I/O, so building under
+                        // the lock is safe, and a cached hit builds nothing.
+                        let fresh = connect_tenant_pool(base, &schema)?;
                         guard.insert(
                             business_id.to_string(),
                             CachedPool {
@@ -685,7 +679,7 @@ impl TenantRegistry {
                         );
                         *leases.entry(business_id.to_string()).or_insert(0) += 1;
                         let lease = TenantLease {
-                            pool: fresh.clone(),
+                            pool: fresh,
                             business_id: business_id.to_string(),
                             schema: schema.clone(),
                             registry: self.clone(),
@@ -1239,21 +1233,85 @@ pub async fn register_managed_session(
     Ok(())
 }
 
-/// Directory session probe row: (session, identity, business, actor, schema,
-/// session-credential-version, session-membership-version, csrf, status).
-type SessionProbe = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    i32,
-    i32,
-    String,
-    String,
-);
-/// Identity authority row: (active, cred-version, credential-ready).
-type IdentityGate = (bool, i32, bool);
+/// One managed request's directory state, read in a single statement: the
+/// session, its business, the identity and the membership. Identity and
+/// membership are outer-joined, so a missing row fails the same check, in
+/// the same order, as when each was read on its own.
+#[derive(sqlx::FromRow)]
+pub struct ManagedDirectoryRow {
+    pub session_id: String,
+    pub identity_id: String,
+    pub business_id: String,
+    pub actor_user_id: String,
+    pub schema_name: String,
+    pub business_status: String,
+    pub credential_version: i32,
+    pub membership_version: i32,
+    pub csrf_token: String,
+    /// The business is still waiting for access.
+    pub access_pending: bool,
+    /// The identity still owes its first password (also true without an
+    /// identity row, which `verify_managed_session` refuses first).
+    pub password_pending: Option<bool>,
+    identity_active: Option<bool>,
+    identity_credential_version: Option<i32>,
+    credential_ready: Option<bool>,
+    member_role: Option<String>,
+    member_status: Option<String>,
+    member_version: Option<i32>,
+    member_actor: Option<String>,
+    /// `last_seen_at` is a minute old, or the browser is not named yet.
+    touch_due: bool,
+}
+
+/// Local actor projection row: (role, active, id, username, override
+/// permissions, override allowed flags).
+type ActorProjection = (String, bool, String, String, Vec<String>, Vec<bool>);
+
+/// Local actor projection of a verified managed session.
+pub struct ManagedActor {
+    pub user_id: String,
+    pub username: String,
+    pub override_keys: Vec<String>,
+    pub override_allowed: Vec<bool>,
+}
+
+/// Directory state for a live (known, unrevoked, unexpired) session token.
+/// `None` means the token authenticates nothing.
+pub async fn load_managed_directory(
+    control: &PgPool,
+    token_hash: &str,
+    device: Option<&str>,
+) -> Result<Option<ManagedDirectoryRow>, AppError> {
+    Ok(sqlx::query_as(concat!(
+        "SELECT s.session_id, s.identity_id, s.business_id, s.actor_user_id,
+                b.schema_name, b.status AS business_status,
+                s.credential_version, s.membership_version, s.csrf_token,
+                b.access_status = 'pending' AS access_pending,
+                NOT ",
+        crate::password_ready_sql!("i."),
+        " AS password_pending,
+                i.is_active AS identity_active,
+                i.credential_version AS identity_credential_version, ",
+        crate::credential_ready_sql!("i."),
+        " AS credential_ready,
+                m.canonical_role AS member_role, m.status AS member_status,
+                m.membership_version AS member_version,
+                m.actor_user_id AS member_actor,
+                s.last_seen_at <= now() - interval '1 minute'
+                    OR (s.user_agent IS NULL AND $2::text IS NOT NULL) AS touch_due
+         FROM kawave_control.sessions s
+         JOIN kawave_control.businesses b ON b.business_id = s.business_id
+         LEFT JOIN kawave_control.identities i ON i.identity_id = s.identity_id
+         LEFT JOIN kawave_control.memberships m
+                ON m.business_id = s.business_id AND m.identity_id = s.identity_id
+         WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()"
+    ))
+    .bind(token_hash)
+    .bind(device)
+    .fetch_optional(control)
+    .await?)
+}
 
 /// Canonical managed session lookup: verified + password-ready active
 /// identity, ready business, active membership, matching credential and
@@ -1270,116 +1328,124 @@ pub async fn load_managed_session(
     control: &PgPool,
     lease: &TenantLease,
     token_hash: &str,
+    device: Option<&str>,
 ) -> Result<(ManagedSessionMeta, CanonicalRole), AppError> {
-    let row: Option<SessionProbe> = sqlx::query_as(
-        "SELECT s.session_id, s.identity_id, s.business_id, s.actor_user_id,
-                b.schema_name, s.credential_version, s.membership_version,
-                s.csrf_token, b.status
-         FROM kawave_control.sessions s
-         JOIN kawave_control.businesses b ON b.business_id = s.business_id
-         WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()",
-    )
-    .bind(token_hash)
-    .fetch_optional(control)
-    .await?;
-    let Some((
-        session_id,
-        identity_id,
-        business_id,
-        actor_user_id,
-        schema,
-        sess_cred,
-        sess_mem,
-        _csrf,
-        biz_status,
-    )) = row
-    else {
-        return Err(AppError::unauthenticated());
-    };
-    if biz_status != "ready" {
+    let row = load_managed_directory(control, token_hash, device)
+        .await?
+        .ok_or_else(AppError::unauthenticated)?;
+    let (meta, role, _actor) = verify_managed_session(control, lease, &row, device).await?;
+    Ok((meta, role))
+}
+
+/// Every check of `load_managed_session`, applied to a directory row the
+/// caller read before taking the lease, plus the local actor projection.
+/// Ends with the session touch when one is due.
+pub async fn verify_managed_session(
+    control: &PgPool,
+    lease: &TenantLease,
+    row: &ManagedDirectoryRow,
+    device: Option<&str>,
+) -> Result<(ManagedSessionMeta, CanonicalRole, ManagedActor), AppError> {
+    if row.business_status != "ready" {
         return Err(AppError::unauthenticated());
     }
-    validate_tenant_schema(&schema)?;
+    validate_tenant_schema(&row.schema_name)?;
     // Pool binding: the lease must be the directory-owned business/schema.
     // A raw pool handle alone is never authorization proof.
-    if lease.business_id() != business_id || lease.schema() != schema {
-        return Err(AppError::unauthenticated());
-    }
-    let tenant_pool = lease.pool();
-
-    let ident: Option<IdentityGate> = sqlx::query_as(concat!(
-        "SELECT is_active, credential_version, ",
-        crate::credential_ready_sql!("kawave_control.identities."),
-        " AS credential_ready FROM kawave_control.identities WHERE identity_id = $1"
-    ))
-    .bind(&identity_id)
-    .fetch_optional(control)
-    .await?;
-    let Some((active, cred_ver, credential_ready)) = ident else {
-        return Err(AppError::unauthenticated());
-    };
-    if !active || !credential_ready || cred_ver != sess_cred {
+    if lease.business_id() != row.business_id || lease.schema() != row.schema_name {
         return Err(AppError::unauthenticated());
     }
 
-    let member: Option<(String, String, i32, String)> = sqlx::query_as(
-        "SELECT canonical_role, status, membership_version, actor_user_id
-         FROM kawave_control.memberships
-         WHERE business_id = $1 AND identity_id = $2",
-    )
-    .bind(&business_id)
-    .bind(&identity_id)
-    .fetch_optional(control)
-    .await?;
-    let Some((canonical_role, mem_status, mem_ver, member_actor)) = member else {
+    let (Some(active), Some(cred_ver), Some(credential_ready)) = (
+        row.identity_active,
+        row.identity_credential_version,
+        row.credential_ready,
+    ) else {
         return Err(AppError::unauthenticated());
     };
-    if mem_status != "active" || mem_ver != sess_mem {
+    if !active || !credential_ready || cred_ver != row.credential_version {
         return Err(AppError::unauthenticated());
     }
-    let role = CanonicalRole::parse(&canonical_role)?;
+
+    let (Some(canonical_role), Some(mem_status), Some(mem_ver), Some(member_actor)) = (
+        row.member_role.as_deref(),
+        row.member_status.as_deref(),
+        row.member_version,
+        row.member_actor.as_deref(),
+    ) else {
+        return Err(AppError::unauthenticated());
+    };
+    if mem_status != "active" || mem_ver != row.membership_version {
+        return Err(AppError::unauthenticated());
+    }
+    let role = CanonicalRole::parse(canonical_role)?;
     // Actor binding: the session actor must equal the membership actor AND
     // the full identity projection id. A substituted same-role actor fails
     // even when every other check would pass.
-    if actor_user_id != member_actor || member_actor != identity_id {
+    if row.actor_user_id != member_actor || member_actor != row.identity_id {
         return Err(AppError::unauthenticated());
     }
 
     // Local actor consistency: the projection must exist, be active, and
     // carry the mapped domain role. The membership row stays the authority;
-    // this only proves the projection was not tampered with.
-    let actor: Option<(String, bool)> =
-        sqlx::query_as("SELECT role, is_active FROM users WHERE id = $1")
-            .bind(&actor_user_id)
-            .fetch_optional(tenant_pool)
-            .await?;
-    let Some((actor_role, actor_active)) = actor else {
+    // this only proves the projection was not tampered with. The same read
+    // returns the display name and per-person permission adjustments.
+    let actor: Option<ActorProjection> = sqlx::query_as(
+        "SELECT u.role, u.is_active, u.id, u.username,
+                ARRAY(SELECT o.permission FROM staff_permission_overrides o
+                      WHERE o.user_id = u.id ORDER BY o.permission),
+                ARRAY(SELECT o.allowed FROM staff_permission_overrides o
+                      WHERE o.user_id = u.id ORDER BY o.permission)
+         FROM users u WHERE u.id = $1",
+    )
+    .bind(&row.actor_user_id)
+    .fetch_optional(lease.pool())
+    .await?;
+    let Some((actor_role, actor_active, user_id, username, override_keys, override_allowed)) =
+        actor
+    else {
         return Err(AppError::unauthenticated());
     };
     if !actor_active || actor_role != role.domain_alias() {
         return Err(AppError::unauthenticated());
     }
 
-    // One write a minute, decided on the database clock.
-    sqlx::query(
-        "UPDATE kawave_control.sessions SET last_seen_at = now()
-         WHERE session_id = $1 AND last_seen_at <= now() - interval '1 minute'",
-    )
-    .bind(&session_id)
-    .execute(control)
-    .await?;
+    // One write a minute, decided on the database clock, plus the first
+    // request that names the browser. The directory read already knows
+    // whether either applies; the WHERE still guards concurrent requests.
+    if row.touch_due {
+        sqlx::query(
+            "UPDATE kawave_control.sessions
+             SET last_seen_at = CASE WHEN last_seen_at <= now() - interval '1 minute'
+                                     THEN now() ELSE last_seen_at END,
+                 user_agent = COALESCE(user_agent, $2)
+             WHERE session_id = $1
+               AND (last_seen_at <= now() - interval '1 minute'
+                    OR (user_agent IS NULL AND $2::text IS NOT NULL))",
+        )
+        .bind(&row.session_id)
+        .bind(device)
+        .execute(control)
+        .await?;
+    }
 
     Ok((
         ManagedSessionMeta {
-            session_id,
-            identity_id,
-            business_id,
-            actor_user_id,
+            session_id: row.session_id.clone(),
+            identity_id: row.identity_id.clone(),
+            business_id: row.business_id.clone(),
+            actor_user_id: row.actor_user_id.clone(),
             canonical_role: role,
-            credential_version: sess_cred,
-            membership_version: sess_mem,
+            credential_version: row.credential_version,
+            membership_version: row.membership_version,
         },
         role,
+        ManagedActor {
+            user_id,
+            username,
+            override_keys,
+            override_allowed,
+        },
     ))
 }
 
@@ -1404,21 +1470,6 @@ pub async fn revoke_managed_session(control: &PgPool, session_id: &str) -> Resul
     let mut tx = control.begin().await?;
     revoke_managed_session_tx(&mut tx, session_id).await?;
     tx.commit().await?;
-    Ok(())
-}
-
-/// Revoke the managed session presenting this token hash (sign-out path).
-pub async fn revoke_managed_session_by_token(
-    control: &PgPool,
-    token_hash: &str,
-) -> Result<(), AppError> {
-    sqlx::query(
-        "UPDATE kawave_control.sessions SET revoked_at = now()
-         WHERE token_hash = $1 AND revoked_at IS NULL",
-    )
-    .bind(token_hash)
-    .execute(control)
-    .await?;
     Ok(())
 }
 

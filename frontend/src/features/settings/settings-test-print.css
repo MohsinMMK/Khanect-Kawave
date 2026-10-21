@@ -1,0 +1,62 @@
+/*
+ * Settings › Printer and scanner test page. The page is mounted only while a
+ * test print is in progress, kept off screen, and is the only thing printed.
+ * Paper size comes from the runtime @page rule in settings-test-print.tsx.
+ */
+.device-test-print-root {
+  position: fixed;
+  inset-inline-start: -10000px;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  color: black;
+  background: white;
+  font-family: sans-serif;
+  font-size: 10pt;
+  line-height: 1.4;
+}
+.device-test-print-root p {
+  margin: 0 0 2mm;
+}
+.device-test-print-title {
+  font-size: 13pt;
+  font-weight: 500;
+}
+.device-test-print-edges {
+  display: flex;
+  justify-content: space-between;
+  margin: 3mm 0;
+  padding: 1.5mm 1mm;
+  border: 0.4mm solid black;
+}
+@media print {
+  html:has(.device-test-print-root) {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  body:has(> .device-test-print-root) {
+    background: white !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+  }
+  body:has(> .device-test-print-root) > :not(.device-test-print-root) {
+    display: none !important;
+  }
+  .device-test-print-root {
+    display: block !important;
+    visibility: visible;
+    position: static;
+    pointer-events: auto;
+    width: auto;
+    margin: 0;
+    padding: 0;
+  }
+  .device-test-print-root.device-test-print-thermal {
+    width: 72mm;
+  }
+}

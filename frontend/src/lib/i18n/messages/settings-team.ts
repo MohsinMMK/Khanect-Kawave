@@ -8,7 +8,6 @@ export const settingsTeamEn = {
   "settings.team.hiddenPassword": "Hidden · meets the 12–200 character rule",
 
   // TeamSection (staff accounts)
-  "settings.team.members.description": "Manage staff accounts and access.",
   "settings.team.members.add": "Add staff member",
   "settings.team.members.addShort": "Add",
   "settings.team.members.ownerOnly":
@@ -27,14 +26,8 @@ export const settingsTeamEn = {
   "settings.team.members.caption": "Staff accounts",
   "settings.team.members.emptyFiltered": "No matching staff",
   "settings.team.members.empty": "No staff members",
-  "settings.team.members.emptyFilteredDescription":
-    "Reset filters to show all staff accounts.",
-  "settings.team.members.emptyDescription":
-    "Create a cashier or accountant account.",
   "settings.team.members.username": "Username",
   "settings.team.members.protected": "Protected",
-  "settings.team.members.protectedNote":
-    "Owner account is protected. Resetting a password or disabling an account logs that staff member out everywhere.",
 
   // UserActions
   "settings.team.actions.menuFor": "Actions for {username}",
@@ -86,8 +79,6 @@ export const settingsTeamEn = {
     "3 to 32 letters, numbers, or underscores.",
   "settings.team.create.password": "Password",
   "settings.team.create.passwordHelp": "Use 12 to 200 characters.",
-  "settings.team.create.noOwner":
-    "Additional owner accounts cannot be created here.",
   "settings.team.create.confirmHeading": "Confirm the staff account",
   "settings.team.create.failed": "Staff member was not added",
   "settings.team.create.successDescription":
@@ -101,8 +92,8 @@ export const settingsTeamEn = {
   "settings.team.discard.confirm": "Discard changes",
 
   // BusinessTeamSection
-  "settings.team.business.description": "Staff and invitations for this shop.",
   "settings.team.business.reload": "Reload team",
+  "settings.team.business.changeRoleFor": "Change the role of {name} ({role})",
   "settings.team.business.invite": "Invite teammate",
   "settings.team.business.inviteShort": "Invite",
   "settings.team.business.ownerOnly":
@@ -134,17 +125,13 @@ export const settingsTeamEn = {
   "settings.team.change.invitationUnavailable":
     "This invitation is missing or is no longer pending. Reload and try again, or close this review.",
   "settings.team.change.loaded":
-    "Current access loaded. Check your change and confirm it; nothing has been sent yet.",
-  "settings.team.change.hint.invite":
-    "The recipient must accept before joining with the selected role.",
-  "settings.team.change.hint.resend":
-    "Resending invalidates the previous link. The recipient must accept the new invitation before joining.",
-  "settings.team.change.hint.revoke": "The invitation link will stop working.",
+    "Current access loaded. Check your change before confirming.",
+  "settings.team.change.hint.resend": "The previous link stops working.",
+  "settings.team.change.hint.revoke": "The link stops working.",
   "settings.team.change.hint.member":
-    "Changing the role logs that person out. The shop must keep at least one active owner.",
+    "They’re signed out. The shop needs one active owner.",
   "settings.team.change.email": "Email address",
-  "settings.team.change.roleHelp":
-    "Owners have equal rights and can manage shop settings and team access.",
+  "settings.team.change.roleHelp": "Every owner has the same full access.",
   "settings.team.change.errorTitle": "We couldn’t confirm the team change",
   "settings.team.change.reload": "Reload",
   "settings.team.change.conflict":
@@ -157,14 +144,12 @@ export const settingsTeamEn = {
   "settings.team.change.saving": "Saving",
   "settings.team.change.tryAgain": "Try again",
   "settings.team.change.send": "Send invitation",
-  "settings.team.change.close": "Close review",
+  "settings.team.change.close": "Cancel",
   // Team lists and row menus
   "settings.team.list.staff": "Staff",
   "settings.team.list.waiting": "Waiting to join",
-  "settings.team.list.waitingDescription":
-    "Invitations that haven’t been accepted yet.",
   "settings.team.list.you": "You",
-  "settings.team.list.invited": "Invited · expires {date}",
+  "settings.team.list.invited": "Expires {date}",
   "settings.team.list.disabled": "Disabled",
   "settings.team.menu.permissions": "Permissions…",
   "settings.team.menu.changeRole": "Change role…",
@@ -187,15 +172,15 @@ export const settingsTeamEn = {
   "settings.team.sheet.reactivateFor": "Reactivate {email}",
   "settings.team.sheet.removeFor": "Remove {email} from the team",
   "settings.team.change.hint.roleReset":
-    "Changing the role also resets any permissions you changed for this person.",
+    "This also resets their custom permissions.",
   "settings.team.change.hint.suspend":
-    "Suspending stops them signing in and logs them out now. You can reactivate them later.",
+    "They’re signed out and can’t sign in until reactivated.",
   "settings.team.change.hint.reactivate":
-    "They can sign in again with their current password and keep their role.",
+    "They can sign in again with their password.",
   "settings.team.change.hint.remove":
-    "Removing takes away their access to this shop and logs them out now. The shop must keep at least one active owner.",
+    "They lose access now. The shop needs one active owner.",
   "settings.team.change.hint.leave":
-    "You lose access to this shop and are signed out. The shop must keep at least one active owner.",
+    "You lose access now. The shop needs one active owner.",
   "settings.team.change.sameRole": "Choose a different role.",
   "settings.team.change.sameStatus":
     "This staff member already has that access. Close this and reload the team.",
@@ -206,15 +191,17 @@ export const settingsTeamEn = {
 
   // Roles
   "settings.team.role.owner.description":
-    "Everything, including the team, settings and price overrides.",
+    "Everything, including team, settings and prices.",
   "settings.team.role.accountant.description":
-    "Sales, purchases, supplier payments, corrections and reports. Can’t change settings or the team.",
+    "Sales, purchases, payments and reports. No settings or team.",
   "settings.team.role.cashier.description":
-    "Sells, takes payments, makes quotes and sends documents. Can’t see costs, purchases or the books.",
-  "settings.team.roles.title": "Roles",
+    "Sells, takes payments and sends quotes. No costs or books.",
+  "settings.team.roles.title": "What each role can do",
+  "settings.team.roles.compare": "Compare roles",
   "settings.team.roles.description":
-    "What each role can do before you change anything for one person. You can turn some of these off for an accountant or cashier, and turn on price changes and earlier dates for a cashier.",
-  "settings.team.roles.matrixCaption": "What each role can do",
+    "You can change some of these for one person.",
+  "settings.team.roles.list": "Roles",
+  "settings.team.roles.close": "Close",
   "settings.team.roles.permission": "Permission",
   "settings.team.roles.yes": "Allowed",
   "settings.team.roles.no": "Not allowed",
@@ -225,12 +212,12 @@ export const settingsTeamEn = {
   "settings.team.permissions.title": "Permissions",
   "settings.team.permissions.formLabel": "Permissions for {name}",
   "settings.team.permissions.description":
-    "{role}. Changes apply on their next action; they stay signed in.",
+    "Changes apply on their next action.",
   "settings.team.permissions.newSaleNote":
-    "If they have an unsaved New sale open on their device, it starts over when you save.",
+    "An unsaved New sale on their device starts over.",
   "settings.team.permissions.ownerTitle": "Owners can do everything",
   "settings.team.permissions.ownerDescription":
-    "Owners have every permission, including the team, settings and price changes. This can’t be changed for one person.",
+    "This can’t be changed for one person.",
   "settings.team.permissions.unavailableTitle": "Showing the role’s defaults",
   "settings.team.permissions.unavailable":
     "Changing permissions for one person isn’t available yet. This is what a {role} can do.",
@@ -243,8 +230,6 @@ export const settingsTeamEn = {
   "settings.team.permissions.reset": "Reset to role defaults",
   "settings.team.permissions.unsavedOne": "1 change not saved",
   "settings.team.permissions.unsaved": "{count} changes not saved",
-  "settings.team.permissions.passwordHelp":
-    "Enter your password to save these permissions.",
   "settings.team.permissions.save": "Save permissions",
   "settings.team.permissions.saving": "Saving…",
   "settings.team.permissions.close": "Close",

@@ -57,7 +57,7 @@ pub(crate) async fn fixture(
     )
     .await
     .unwrap();
-    let (meta, _) = crate::tenancy::load_managed_session(control, &lease, &hash_token(&raw))
+    let (meta, _) = crate::tenancy::load_managed_session(control, &lease, &hash_token(&raw), None)
         .await
         .unwrap();
     let user = AuthUser {

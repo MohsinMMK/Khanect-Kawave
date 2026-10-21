@@ -28,7 +28,7 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { SectionTitle } from "@/components/workspace-heading"
 import {
   Collapsible,
@@ -96,7 +96,12 @@ function ActivityItem({ event }: { event: ActivityEvent }) {
           <Link
             to="/documents/$documentId"
             params={{ documentId: event.document_id }}
-            className="font-medium break-words underline-offset-4 hover:underline"
+            className={buttonVariants({
+              variant: "link",
+              size: "text-link",
+              className:
+                "justify-start text-start break-words whitespace-normal",
+            })}
           >
             {event.label}
           </Link>

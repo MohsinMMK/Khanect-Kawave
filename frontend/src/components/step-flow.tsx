@@ -184,7 +184,7 @@ export function StepFlow({
                 <span
                   key={step.title}
                   className={cn(
-                    "h-1 w-4 rounded-full transition-colors duration-200 motion-reduce:transition-none",
+                    "h-1 w-4 rounded-full transition-colors duration-(--duration-moderate) motion-reduce:transition-none",
                     index <= activeStep
                       ? "bg-primary"
                       : "bg-muted-foreground/25"

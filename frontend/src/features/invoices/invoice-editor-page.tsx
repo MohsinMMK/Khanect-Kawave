@@ -1027,7 +1027,7 @@ export function InvoiceEditorPage({
         >
           More details
         </CollapsibleTrigger>
-        <CollapsibleContent>
+        <CollapsibleContent className="mt-3">
           <FieldGroup density="form-compact">
             <Field>
               <FieldLabel htmlFor="invoice-discount">

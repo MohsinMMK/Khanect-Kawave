@@ -6,7 +6,7 @@ import {
   type UseMutationOptions,
   type UseMutationResult,
 } from "@tanstack/react-query"
-import { sessionRuntime } from "./session-runtime"
+import { sessionEpoch, sessionRuntime } from "./session-runtime"
 
 /** Pins the editor's authority at render, including delayed calls after unmount. */
 export function useBusinessMutation<
@@ -19,10 +19,10 @@ export function useBusinessMutation<
   queryClient?: QueryClient,
   businessScope = true
 ): UseMutationResult<TData, TError, TVariables, TContext> {
-  const { epoch } = useSyncExternalStore(
+  const epoch = useSyncExternalStore(
     sessionRuntime.subscribe,
-    sessionRuntime.getSnapshot,
-    sessionRuntime.getSnapshot
+    sessionEpoch,
+    sessionEpoch
   )
   const capture = useMemo(
     () => (businessScope ? sessionRuntime.capture(true, epoch) : null),

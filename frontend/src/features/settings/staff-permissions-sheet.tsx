@@ -20,7 +20,13 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { AccountPasswordInput } from "@/components/account-fields"
 import { FormSheet } from "@/components/form-sheet"
 import { ErrorAlert } from "@/components/query-state"
-import { SettingsGroup, SettingsRow } from "@/components/settings-rows"
+import {
+  SettingsGroup,
+  SettingsList,
+  SettingsListItem,
+  SettingsPanel,
+  SettingsRow,
+} from "@/components/settings-rows"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -93,6 +99,7 @@ import {
 } from "./team-access"
 import { stepUpFailure, stepUpProof, useConfirmsWithGoogle } from "./step-up"
 import { GoogleStepUpNote } from "./google-step-up-note"
+import { PersonAvatar as MemberPhotoAvatar } from "./profile-photo"
 
 /**
  * Team access pieces shared by legacy and managed Team (owner decision,
@@ -104,7 +111,15 @@ import { GoogleStepUpNote } from "./google-step-up-note"
 
 const ROLE_ORDER: readonly Role[] = ["owner", "accountant", "cashier"]
 
-export function PersonAvatar({ name }: { name: string }) {
+/** A person's initials, or their photo when `userId` names a shop member. */
+export function PersonAvatar({
+  name,
+  userId,
+}: {
+  name: string
+  userId?: string
+}) {
+  if (userId) return <MemberPhotoAvatar userId={userId} name={name} />
   return (
     <Avatar aria-hidden="true">
       <AvatarFallback>{personInitials(name)}</AvatarFallback>
@@ -145,28 +160,32 @@ export function PersonSummary({
   )
 }
 
-/** A titled list on the Team page (staff, waiting to join). */
+/**
+ * A titled list on the Team page (staff, waiting to join). The staff list
+ * keeps its title for screen readers only (`hideTitle`); the page header
+ * holds its primary action (Add staff member or Invite teammate).
+ */
 export function TeamListSection({
   id,
   title,
-  description,
+  hideTitle = false,
   children,
 }: {
   id: string
   title: string
-  description?: string
+  hideTitle?: boolean
   children: ReactNode
 }) {
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
-      <div className="flex min-w-0 flex-col gap-1">
-        <SectionTitle id={id} level={2} size="sm">
-          {title}
-        </SectionTitle>
-        {description ? (
-          <p className="text-sm text-muted-foreground">{description}</p>
-        ) : null}
-      </div>
+      <SectionTitle
+        id={id}
+        level={2}
+        size="sm"
+        className={hideTitle ? "sr-only" : undefined}
+      >
+        {title}
+      </SectionTitle>
       {children}
     </section>
   )
@@ -396,61 +415,84 @@ function AllowedMark({ allowed }: { allowed: boolean }) {
   )
 }
 
-/** The read-only Roles block at the bottom of Team. */
-export function RolesOverview() {
+/**
+ * What each role can do, read-only: the three role summaries and the
+ * permission table. Opened from Team › More › Compare roles.
+ */
+export function RolesSheet({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const t = useT()
   return (
-    <SettingsGroup
+    <FormSheet
+      open={open}
+      onOpenChange={onOpenChange}
       title={t("settings.team.roles.title")}
       description={t("settings.team.roles.description")}
+      size="lg"
+      showMobileClose={false}
+      footerDensity="compact"
+      footer={(requestClose) => (
+        <div className="flex justify-end">
+          <Button type="button" variant="outline" onClick={requestClose}>
+            {t("settings.team.roles.close")}
+          </Button>
+        </div>
+      )}
     >
-      {ROLE_ORDER.map((role) => (
-        <SettingsRow
-          key={role}
-          label={t(ROLE_LABELS[role])}
-          note={t(ROLE_DESCRIPTIONS[role])}
-        >
-          {null}
-        </SettingsRow>
-      ))}
-      <div className="py-4">
-        <Table>
-          <caption className="sr-only">
-            {t("settings.team.roles.matrixCaption")}
-          </caption>
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">
-                {t("settings.team.roles.permission")}
-              </TableHead>
-              {ROLE_ORDER.map((role) => (
-                <TableHead key={role} scope="col" className="text-center">
-                  {t(ROLE_LABELS[role])}
+      <div className="flex flex-col gap-6">
+        <SettingsList aria-label={t("settings.team.roles.list")}>
+          {ROLE_ORDER.map((role) => (
+            <SettingsListItem
+              key={role}
+              title={t(ROLE_LABELS[role])}
+              description={t(ROLE_DESCRIPTIONS[role])}
+            />
+          ))}
+        </SettingsList>
+        <SettingsPanel>
+          <Table>
+            <caption className="sr-only">
+              {t("settings.team.roles.title")}
+            </caption>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">
+                  {t("settings.team.roles.permission")}
                 </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {PERMISSIONS.map((definition) => (
-              <TableRow key={definition.key}>
-                <TableCell wrap className="min-w-40">
-                  {t(definition.label)}
-                </TableCell>
                 {ROLE_ORDER.map((role) => (
-                  <TableCell key={role} className="text-center">
-                    <span className="inline-flex justify-center">
-                      <AllowedMark
-                        allowed={roleDefault(role, definition.key)}
-                      />
-                    </span>
-                  </TableCell>
+                  <TableHead key={role} scope="col" className="text-center">
+                    {t(ROLE_LABELS[role])}
+                  </TableHead>
                 ))}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {PERMISSIONS.map((definition) => (
+                <TableRow key={definition.key}>
+                  <TableCell wrap className="min-w-40">
+                    {t(definition.label)}
+                  </TableCell>
+                  {ROLE_ORDER.map((role) => (
+                    <TableCell key={role} className="text-center">
+                      <span className="inline-flex justify-center">
+                        <AllowedMark
+                          allowed={roleDefault(role, definition.key)}
+                        />
+                      </span>
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </SettingsPanel>
       </div>
-    </SettingsGroup>
+    </FormSheet>
   )
 }
 
@@ -821,9 +863,7 @@ export function StaffPermissionsSheet({
       <TeamTaskSheet
         open={open}
         title={title}
-        description={t("settings.team.permissions.description", {
-          role: roleLabel,
-        })}
+        description={t("settings.team.permissions.description")}
         locked={locked}
         onRequestClose={requestClose}
         returnFocusRef={returnFocusRef}
@@ -1079,9 +1119,6 @@ export function StaffPermissionsSheet({
                       setPassword(event.target.value)
                     }}
                   />
-                  <FieldDescription>
-                    {t("settings.team.permissions.passwordHelp")}
-                  </FieldDescription>
                 </Field>
               )}
             </FieldGroup>

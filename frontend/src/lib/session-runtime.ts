@@ -18,6 +18,12 @@ function authority(user: AuthUser | null) {
     : null
 }
 
+function sameUser(next: AuthUser | null, current: AuthUser | null) {
+  if (next === current) return true
+  if (!next || !current) return false
+  return JSON.stringify(next) === JSON.stringify(current)
+}
+
 /** Browser-only authority observed from the server; no caller schema or role can establish access. */
 export class SessionRuntime {
   private snapshot: SessionSnapshot = {
@@ -38,11 +44,16 @@ export class SessionRuntime {
     phase: SessionSnapshot["phase"],
     advance: boolean
   ) {
-    this.snapshot = {
-      user,
-      phase,
-      epoch: this.snapshot.epoch + (advance ? 1 : 0),
-    }
+    const epoch = this.snapshot.epoch + (advance ? 1 : 0)
+    // A re-read that returns the same session keeps the snapshot, so the
+    // routine /me check on each navigation wakes no subscriber.
+    if (
+      epoch === this.snapshot.epoch &&
+      phase === this.snapshot.phase &&
+      sameUser(user, this.snapshot.user)
+    )
+      return
+    this.snapshot = { user, phase, epoch }
     this.listeners.forEach((listener) => listener())
   }
   startInitialCheck() {
@@ -79,6 +90,8 @@ export class SessionRuntime {
   }
 }
 export const sessionRuntime = new SessionRuntime()
+/** Epoch-only selector: subscribers re-render when the session generation changes. */
+export const sessionEpoch = () => sessionRuntime.getSnapshot().epoch
 
 export function businessQueryKey<T extends readonly unknown[]>(key: T) {
   const { user, epoch } = sessionRuntime.getSnapshot()

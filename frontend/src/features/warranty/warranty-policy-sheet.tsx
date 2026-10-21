@@ -1,11 +1,6 @@
 import { useState, type FormEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import {
-  Agreement01Icon,
-  Clock01Icon,
-  Note01Icon,
-  Shield01Icon,
-} from "@hugeicons/core-free-icons"
+import { Agreement01Icon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { errorMessage } from "@/components/form-utils"
@@ -112,7 +107,7 @@ export function WarrantyPolicySheet({
     >
       <RecordSections>
         <RecordFieldSection title="Warranty terms">
-          <RecordFieldRow icon={Shield01Icon} label="Name" htmlFor="wp-name">
+          <RecordFieldRow label="Name" htmlFor="wp-name">
             <Input
               id="wp-name"
               value={name}
@@ -127,11 +122,7 @@ export function WarrantyPolicySheet({
               <FieldError id="wp-name-error">{nameProblem}</FieldError>
             ) : null}
           </RecordFieldRow>
-          <RecordFieldRow
-            icon={Clock01Icon}
-            label="Duration days"
-            htmlFor="wp-days"
-          >
+          <RecordFieldRow label="Duration days" htmlFor="wp-days">
             <Input
               id="wp-days"
               inputMode="numeric"
@@ -145,11 +136,7 @@ export function WarrantyPolicySheet({
               <FieldError id="wp-days-error">{daysProblem}</FieldError>
             ) : null}
           </RecordFieldRow>
-          <RecordFieldRow
-            icon={Note01Icon}
-            label="Coverage text"
-            htmlFor="wp-text"
-          >
+          <RecordFieldRow label="Coverage text" htmlFor="wp-text">
             <Textarea
               id="wp-text"
               value={text}

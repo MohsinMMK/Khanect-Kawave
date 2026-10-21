@@ -8,6 +8,7 @@ import {
   type FocusEvent,
   type ReactElement,
   type ReactNode,
+  type Ref,
   type RefObject,
 } from "react"
 import {
@@ -138,6 +139,8 @@ export type WorkspaceToolbarPrimaryAction = {
   pending?: boolean
   /** Id of the visible text that explains a disabled action. */
   describedBy?: string
+  /** Button actions only: the button, so a page can return focus to it after a sheet. */
+  ref?: Ref<HTMLButtonElement>
 }
 
 export type WorkspaceToolbarProps = Omit<
@@ -145,6 +148,12 @@ export type WorkspaceToolbarProps = Omit<
   "title" | "children"
 > & {
   title: ReactNode
+  /**
+   * A shorter title shown on phones when `title` would be cut off there,
+   * e.g. "Orders" for "Purchase orders". The heading keeps `title` as its
+   * accessible name.
+   */
+  phoneTitle?: string
   /** The workspace's navigation icon, shown before the title (Invoices). */
   titleIcon?: IconSvgElement
   /** Extra `WorkspaceTitle` props, e.g. `compact` and `wrapOnPhone` for record numbers. */
@@ -178,6 +187,12 @@ export type WorkspaceToolbarProps = Omit<
    * the title keeps its width.
    */
   viewRow?: boolean
+  /**
+   * The register's title band without a view row, for pages that have no
+   * views (Settings): the same 56px header and full-width rule, More beside
+   * the title and the actions at the end.
+   */
+  titleBand?: boolean
   search?: WorkspaceToolbarSearch
   filters?: WorkspaceToolbarFilters
   /** Applied scope as removable chips under the toolbar; the phone search chip is added here. */
@@ -207,6 +222,7 @@ export type WorkspaceToolbarProps = Omit<
  */
 export function WorkspaceToolbar({
   title,
+  phoneTitle,
   titleIcon,
   titleProps,
   description,
@@ -215,6 +231,7 @@ export function WorkspaceToolbar({
   metaOnPhone = false,
   view,
   viewRow = false,
+  titleBand = false,
   search,
   filters,
   chips = [],
@@ -248,8 +265,9 @@ export function WorkspaceToolbar({
     if (!searchOpen) setContentNeeds({ roomy: 0, oneLine: 0 })
   }
   const tabsRow = viewRow && Boolean(view) && !phone
+  const band = tabsRow || (titleBand && !phone)
   const oneLine =
-    !tabsRow &&
+    !band &&
     !phone &&
     (width === null ||
       width >=
@@ -275,14 +293,13 @@ export function WorkspaceToolbar({
 
   // A phone search left open must not reopen (and take focus) after the
   // header widens to one line and narrows again.
-  if ((oneLine || tabsRow) && searchOpen) setSearchOpen(false)
+  if ((oneLine || band) && searchOpen) setSearchOpen(false)
   const fallbackInputRef = useRef<HTMLInputElement>(null)
   const searchInputRef = search?.inputRef ?? fallbackInputRef
   const searchTriggerRef = useRef<HTMLButtonElement>(null)
   const searchRowRef = useRef<HTMLDivElement>(null)
   const returnFocusToTrigger = useRef(false)
-  const compactSearchOpen =
-    Boolean(search) && searchOpen && !oneLine && !tabsRow
+  const compactSearchOpen = Boolean(search) && searchOpen && !oneLine && !band
 
   useEffect(() => {
     if (compactSearchOpen) {
@@ -315,15 +332,15 @@ export function WorkspaceToolbar({
   // (compact) shrink and wrap, so the actions are never covered.
   // A many-view register keeps More beside its title, so the title, its
   // icon and More form one group that the header lays out as a unit.
-  const moreBesideTitle = viewRow
+  const moreBesideTitle = viewRow || titleBand
   const titleNode = (
     <WorkspaceTitle
       {...titleProps}
       className={cn(
-        oneLine || tabsRow
+        oneLine || band
           ? titleProps?.compact
             ? "min-w-0"
-            : tabsRow
+            : band
               ? "shrink-0 whitespace-nowrap md:text-lg"
               : "shrink-0 whitespace-nowrap"
           : titleProps?.wrapOnPhone
@@ -334,7 +351,14 @@ export function WorkspaceToolbar({
         titleProps?.className
       )}
     >
-      {title}
+      {phone && phoneTitle ? (
+        <>
+          <span aria-hidden="true">{phoneTitle}</span>
+          <span className="sr-only">{title}</span>
+        </>
+      ) : (
+        title
+      )}
     </WorkspaceTitle>
   )
   const titleBlock = description ? (
@@ -348,12 +372,13 @@ export function WorkspaceToolbar({
     titleNode
   )
 
+  // Phones leave the icon out so the title keeps its width.
   const titleIconNode = titleIcon ? (
     <HugeiconsIcon
       icon={titleIcon}
       aria-hidden="true"
       data-slot="workspace-title-icon"
-      className="size-5 shrink-0 text-muted-foreground md:size-6"
+      className="size-6 shrink-0 text-muted-foreground max-md:hidden"
     />
   ) : null
 
@@ -368,8 +393,7 @@ export function WorkspaceToolbar({
     </div>
   ) : null
 
-  // The view row has room for the label beside the search; it stays muted
-  // there so the open view and the records lead.
+  // The view row has room for the label beside the search.
   const filtersLabelled = roomy || tabsRow
   const filtersNode = filters ? (
     <Popover open={filters.open} onOpenChange={filters.onOpenChange}>
@@ -377,7 +401,7 @@ export function WorkspaceToolbar({
         render={
           <Button
             type="button"
-            variant={tabsRow ? "quiet" : "outline"}
+            variant="outline"
             size={tabsRow ? "fit-label" : filtersLabelled ? "default" : "icon"}
             className="relative"
             aria-label={
@@ -502,6 +526,7 @@ export function WorkspaceToolbar({
       )
     ) : (
       <Button
+        ref={primaryAction.ref}
         type="button"
         aria-label={primaryAction.accessibleLabel ?? primaryAction.label}
         aria-describedby={primaryAction.describedBy}
@@ -523,7 +548,7 @@ export function WorkspaceToolbar({
         data-slot="workspace-toolbar-title"
         className={cn(
           "flex min-w-0 items-center gap-2",
-          oneLine || tabsRow ? "shrink-0" : "flex-1"
+          oneLine || band ? "shrink-0" : "flex-1"
         )}
       >
         {titleIconNode}
@@ -536,7 +561,7 @@ export function WorkspaceToolbar({
   const trailingMore = moreBesideTitle ? null : moreNode
 
   const allChips: WorkspaceToolbarChip[] = [
-    ...(search && appliedSearch && !oneLine && !tabsRow && !compactSearchOpen
+    ...(search && appliedSearch && !oneLine && !band && !compactSearchOpen
       ? [
           {
             key: "search",
@@ -552,17 +577,18 @@ export function WorkspaceToolbar({
 
   return (
     <>
-      {tabsRow ? (
+      {band ? (
         <>
           {/* Two full-width rules frame the view row: one under the title,
               one under the views, reaching the page frame's edges. Both
               bands follow the sidebar's rows: the title band (56px, rule
               included) centres on the rail's toggle, and the view band
               (44px) stays one line at every width, so a record sheet's chip
-              row lines up with it; records below are 44px rows. */}
+              row lines up with it; records below are 44px rows. A page
+              without views (`titleBand`) keeps the title band alone. */}
           <WorkspaceHeader
             ref={setHeader}
-            data-layout="view-row"
+            data-layout={tabsRow ? "view-row" : "title-band"}
             className={cn(
               REGISTER_RULE,
               "md:-mx-6 md:-mt-8 md:h-14 md:px-6 md:pt-px md:pb-0 xl:-mx-10 xl:px-10",
@@ -578,49 +604,52 @@ export function WorkspaceToolbar({
               </div>
             ) : null}
             <div className="flex flex-1 items-center justify-end gap-2">
+              {tabsRow ? null : actions}
               {primaryNode}
             </div>
           </WorkspaceHeader>
-          <div
-            ref={setViewRowElement}
-            data-slot="workspace-toolbar-row"
-            className={cn(
-              REGISTER_RULE,
-              "-mt-2 -mb-2 flex min-h-11 min-w-0 flex-nowrap items-center gap-2 md:-mx-6 md:px-6 xl:-mx-10 xl:px-10",
-              // The view row never shows on a phone, so its tabs, buttons and
-              // search field drop to 32px, 7px clear of each rule in the
-              // 44px band. The tabs need ! to beat the list's own height. Buttons match on data-size because popover and
-              // tooltip triggers replace their data-slot.
-              "[&_[data-slot=input-group]]:h-8 [&_[data-slot=tabs-list]]:h-8! [&_button[data-size=default]]:h-8 [&_button[data-size=icon]]:size-8"
-            )}
-          >
-            {/* The views keep their width: a row short of room narrows the
+          {tabsRow ? (
+            <div
+              ref={setViewRowElement}
+              data-slot="workspace-toolbar-row"
+              className={cn(
+                REGISTER_RULE,
+                "-mt-2 -mb-2 flex min-h-11 min-w-0 flex-nowrap items-center gap-2 md:-mx-6 md:px-6 xl:-mx-10 xl:px-10",
+                // The view row never shows on a phone, so its tabs, buttons and
+                // search field drop to 32px, 7px clear of each rule in the
+                // 44px band. The tabs need ! to beat the list's own height. Buttons match on data-size because popover and
+                // tooltip triggers replace their data-slot.
+                "[&_[data-slot=input-group]]:h-8 [&_[data-slot=tabs-list]]:h-8! [&_button[data-size=default]]:h-8 [&_button[data-size=icon]]:size-8"
+              )}
+            >
+              {/* The views keep their width: a row short of room narrows the
                 search first, then drops the view labels. */}
-            <div data-slot="workspace-toolbar-view" className="flex shrink-0">
-              {view}
+              <div data-slot="workspace-toolbar-view" className="flex shrink-0">
+                {view}
+              </div>
+              <div className="ms-auto flex min-w-0 shrink items-center gap-2">
+                {search ? (
+                  <SearchField
+                    id={search.id}
+                    aria-label={search.label}
+                    // A row short of room narrows the search before a tab hides.
+                    className="w-56 min-w-28 shrink in-data-[labels=icons]:min-w-20"
+                    inputRef={search.inputRef}
+                    value={search.value}
+                    onValueChange={search.onValueChange}
+                    onClear={clearSearch}
+                    clearLabel={search.clearLabel}
+                    type={search.type}
+                    disabled={search.disabled}
+                    placeholder={search.shortPlaceholder ?? t("toolbar.search")}
+                    shortcut="/"
+                  />
+                ) : null}
+                {filtersNode}
+                {actions}
+              </div>
             </div>
-            <div className="ms-auto flex min-w-0 shrink items-center gap-2">
-              {search ? (
-                <SearchField
-                  id={search.id}
-                  aria-label={search.label}
-                  // A row short of room narrows the search before a tab hides.
-                  className="w-56 min-w-28 shrink in-data-[labels=icons]:min-w-20"
-                  inputRef={search.inputRef}
-                  value={search.value}
-                  onValueChange={search.onValueChange}
-                  onClear={clearSearch}
-                  clearLabel={search.clearLabel}
-                  type={search.type}
-                  disabled={search.disabled}
-                  placeholder={search.shortPlaceholder ?? t("toolbar.search")}
-                  shortcut="/"
-                />
-              ) : null}
-              {filtersNode}
-              {actions}
-            </div>
-          </div>
+          ) : null}
         </>
       ) : oneLine ? (
         <WorkspaceHeader
@@ -671,7 +700,7 @@ export function WorkspaceToolbar({
           <WorkspaceHeader
             ref={setHeader}
             data-layout="compact"
-            className={cn(viewRow && REGISTER_RULE, className)}
+            className={cn((viewRow || titleBand) && REGISTER_RULE, className)}
             {...headerProps}
           >
             {compactSearchOpen && search ? (

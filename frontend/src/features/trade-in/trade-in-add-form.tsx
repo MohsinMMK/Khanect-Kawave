@@ -386,10 +386,8 @@ export function useTradeInAdd({
     const problem = shown(props.problem)
     return (
       <RecordFieldRow
-        icon={props.icon}
         label={props.label}
         htmlFor={props.id}
-        labelWidth="wide"
         invalid={Boolean(problem)}
       >
         {props.children({

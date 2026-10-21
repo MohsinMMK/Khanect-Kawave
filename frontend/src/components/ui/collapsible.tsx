@@ -16,7 +16,7 @@ function Collapsible({
       data-variant={variant}
       className={cn(
         variant === "register-row" && "border-b last:border-b-0",
-        variant === "guide-stage" && "rounded-xl bg-muted/40 p-4",
+        variant === "guide-stage" && "rounded-2xl bg-muted/40 p-4",
         // Public landing FAQ: one question per divided row.
         variant === "faq" && "border-b",
         className
@@ -41,11 +41,11 @@ function CollapsibleTrigger({
         // A group heading in a register: one 44px row step on a tablet
         // or desktop, like the records under it; 44px on a phone.
         variant === "register-row" &&
-          "group flex min-h-11 w-full items-center gap-3 bg-muted/60 px-4 text-start transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
+          "group flex min-h-11 w-full items-center gap-3 bg-muted/60 px-4 text-start transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none focus-visible:ring-inset",
         variant === "guide-stage" &&
           "flex w-full items-center gap-3 text-start text-sm font-medium",
         variant === "faq" &&
-          "group flex min-h-14 w-full items-center justify-between gap-4 py-4 text-start font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "group flex min-h-14 w-full items-center justify-between gap-4 py-4 text-start font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/30",
         className
       )}
       {...props}

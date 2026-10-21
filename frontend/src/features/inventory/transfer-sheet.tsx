@@ -1,14 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  Calendar03Icon,
-  CheckmarkCircle02Icon,
-  DeliveryReturn01Icon,
-  DeliveryTruck01Icon,
-  Location01Icon,
-  Note01Icon,
-  PackageIcon,
-} from "@hugeicons/core-free-icons"
+import { DeliveryReturn01Icon, PackageIcon } from "@hugeicons/core-free-icons"
 import type { UseQueryResult } from "@tanstack/react-query"
 
 import { AppSelect } from "@/components/app-select"
@@ -237,22 +229,20 @@ export function TransferDetails({
 }) {
   return (
     <RecordSection title="Details">
-      <RecordRow icon={Location01Icon} label="From">
+      <RecordRow label="From">
         {locationName(transfer.source_location_id)}
       </RecordRow>
-      <RecordRow icon={Location01Icon} label="To">
+      <RecordRow label="To">
         {locationName(transfer.dest_location_id)}
       </RecordRow>
-      <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+      <RecordRow label="Status">
         <TransferStatus status={transfer.status} />
       </RecordRow>
-      <RecordRow icon={Note01Icon} label="Note">
+      <RecordRow label="Note">
         {transfer.note.trim() ? transfer.note : <NotAdded />}
       </RecordRow>
-      <RecordRow icon={Calendar03Icon} label="Created">
-        {formatQatar(transfer.created_at)}
-      </RecordRow>
-      <RecordRow icon={DeliveryTruck01Icon} label="Sent">
+      <RecordRow label="Created">{formatQatar(transfer.created_at)}</RecordRow>
+      <RecordRow label="Sent">
         {transfer.dispatched_at ? (
           formatQatar(transfer.dispatched_at)
         ) : (
@@ -260,7 +250,7 @@ export function TransferDetails({
         )}
       </RecordRow>
       {transfer.completed_at ? (
-        <RecordRow icon={CheckmarkCircle02Icon} label="Finished">
+        <RecordRow label="Finished">
           {formatQatar(transfer.completed_at)}
         </RecordRow>
       ) : null}

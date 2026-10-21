@@ -6,7 +6,6 @@ import {
   InformationCircleIcon,
   Layers01Icon,
   PrinterIcon,
-  TextIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -364,10 +363,8 @@ function ProductDetails({
     <RecordSections>
       <RecordSection title="Product">
         <InlineField
-          icon={TextIcon}
           label="Name"
           value={product.name}
-          addLabel="Add name"
           editor={{ kind: "text", maxLength: 200 }}
           canEdit={canWrite}
           validate={(value) =>
@@ -382,10 +379,10 @@ function ProductDetails({
         />
         <ProductBrandField product={product} canEdit={canWrite} />
         <ProductCategoryField product={product} canEdit={canWrite} />
-        <RecordRow icon={Layers01Icon} label="Items">
+        <RecordRow label="Items">
           {summary.items.length.toLocaleString("en")}
         </RecordRow>
-        <RecordRow icon={CheckmarkCircle02Icon} label="Status">
+        <RecordRow label="Status">
           <StatusDot tone={product.is_active ? "success" : "muted"}>
             {product.is_active ? "Active" : "Archived"}
           </StatusDot>

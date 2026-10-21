@@ -9,24 +9,19 @@ import { AmountFigure } from "@/components/money-text"
 import { SetupChecklist } from "@/features/home/setup-checklist"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Link, linkOptions } from "@tanstack/react-router"
 import {
   Alert02Icon,
-  ArrowDown01Icon,
   ArrowRight01Icon,
-  Calendar03Icon,
-  CashierIcon,
-  Coins01Icon,
+  DeliveryTruck01Icon,
+  FileDollarIcon,
   Home01Icon,
   Invoice01Icon,
-  Money01Icon,
-  MoreHorizontalIcon,
   Package01Icon,
   ShoppingBag01Icon,
   ShoppingCart01Icon,
   SmartPhone01Icon,
   Store01Icon,
-  TaxesIcon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -39,14 +34,9 @@ import {
   RecordSection,
   RecordSections,
 } from "@/components/record-profile"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@/components/ui/popover"
 import {
   fetchCashSessions,
   fetchHomeSummary,
@@ -61,8 +51,9 @@ import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import { formatQar } from "@/lib/money"
-import { formatQatar, formatBusinessDate, qatarToday } from "@/lib/qatar"
+import { formatQatar, qatarToday } from "@/lib/qatar"
 import { readinessTarget } from "@/features/settings/settings-model"
+import { newInvoiceLink } from "@/features/invoices/invoice-links"
 
 /**
  * A Things-to-do action. Server hrefs are in-app paths with a query string,
@@ -99,26 +90,34 @@ function SheetTile({ icon }: { icon: typeof Store01Icon }) {
   )
 }
 
+const numberFormat = new Intl.NumberFormat("en-GB")
+
+// Home's shortcuts: each create opens the same form as the + menu.
+const homeTaskLinks = {
+  newInvoice: newInvoiceLink(),
+  newQuote: linkOptions({ to: "/quotes/new", search: {} }),
+  addCustomer: linkOptions({ to: "/customers", search: { create: true } }),
+  customers: linkOptions({ to: "/customers" }),
+  newPurchase: linkOptions({ to: "/purchases", search: { create: true } }),
+  addItem: linkOptions({ to: "/catalog", search: { create: true } }),
+  catalog: linkOptions({ to: "/catalog" }),
+  addSupplier: linkOptions({ to: "/suppliers", search: { create: true } }),
+  devices: linkOptions({ to: "/devices" }),
+}
+type HomeTaskLink = (typeof homeTaskLinks)[keyof typeof homeTaskLinks]
+
 function TaskLink({
   title,
   description,
   icon,
-  to,
-  search,
+  link,
   onAction,
 }: {
   title: string
   description: string
   icon: typeof ShoppingCart01Icon
   onAction?: () => void
-  to?:
-    | "/invoices"
-    | "/money"
-    | "/customers"
-    | "/purchases"
-    | "/devices"
-    | "/catalog"
-  search?: { task: "receipt"; party: undefined }
+  link?: HomeTaskLink
 }) {
   const className =
     "group flex min-h-20 flex-col items-center justify-center text-center md:min-h-22 md:flex-row md:justify-start md:text-start"
@@ -145,13 +144,13 @@ function TaskLink({
       />
     </>
   )
-  return to ? (
+  return link ? (
     <RecordPanel
       variant="muted"
       padding="tile"
       spacing="tile"
       interactive="tile"
-      render={<Link to={to} search={search} />}
+      render={<Link {...link} />}
       className={className}
     >
       {content}
@@ -175,7 +174,6 @@ export function HomePage() {
   const { openSale } = useNewSale()
   const { user } = useAuth()
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const [statusOpen, setStatusOpen] = useState(false)
   const [alertsOpen, setAlertsOpen] = useState(false)
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
   const periods = useQuery({
@@ -196,23 +194,17 @@ export function HomePage() {
   const openTill = cash.data?.find((session) => session.status === "open")
   const books = user ? isBooksRole(user.role) : false
   // Task links that start a recording follow the per-person permissions.
-  const canTakePayment = can(user, "customer_payment_record")
   const canAddParty = can(user, "party_write")
   const canRecordPurchase = can(user, "purchase_record")
   const canAddItems = can(user, "catalog_write")
   // The summary says whether to offer a first item or customer.
-  const catalogEmpty = homeSummary.data?.catalog_empty === true
-  const partiesEmpty = homeSummary.data?.parties_empty === true
-  // oxlint-disable-next-line react/purity -- Today's date label; a re-render that moves to a new day should show it.
+  // oxlint-disable-next-line react/purity -- Today in Qatar; a re-render that moves to a new day should use it.
   const today = new Date()
   // Books matter on Home only when no open period covers today in Qatar.
   const todayDate = qatarToday(today)
-  const dateLabel = formatBusinessDate(todayDate)
   const todayPeriod = periods.data?.find(
     (period) => period.starts_on <= todayDate && todayDate <= period.ends_on
   )
-  const booksNeedAttention =
-    periods.isError || (periods.isSuccess && !todayPeriod)
   // A closed period over today needs reopening, not a new one; the new-period
   // suggestion skips years an existing period already covers.
   const allPeriods = useQuery({
@@ -242,32 +234,6 @@ export function HomePage() {
       : openTill
         ? t("home.till.open")
         : t("home.till.closed")
-  const periodDotClass = periods.isError ? "bg-destructive" : "bg-warning"
-  const tillDotClass = cash.isError
-    ? "bg-destructive"
-    : cash.isPending || !todayPeriod
-      ? "bg-muted-foreground"
-      : openTill
-        ? "bg-success"
-        : "bg-warning"
-  const compactPeriodLabel = periods.isError
-    ? t("home.period.unavailableShort")
-    : t("home.period.notOpenShort")
-  const compactTillLabel = cash.isPending
-    ? t("home.till.checking")
-    : cash.isError
-      ? t("home.till.unavailableShort")
-      : openTill
-        ? t("home.till.open")
-        : t("home.till.closed")
-  const statusDotClass =
-    periods.isError || cash.isError
-      ? "bg-destructive"
-      : periods.isPending || cash.isPending
-        ? "bg-muted-foreground"
-        : todayPeriod && openTill
-          ? "bg-success"
-          : "bg-warning"
   const taxStatus = settings.data?.tax_status
   const taxLabel =
     taxStatus === "not_configured"
@@ -277,7 +243,6 @@ export function HomePage() {
     (total, alert) => total + alert.count,
     0
   )
-  const numberFormat = new Intl.NumberFormat("en-GB")
   const summaryUnavailable = homeSummary.isError
   const summaryPending = homeSummary.isPending
   const transactionsLabel = summaryPending
@@ -363,139 +328,36 @@ export function HomePage() {
                     }
 
   return (
-    <div className="flex min-w-0 flex-col gap-0">
+    <div className="flex min-w-0 flex-col gap-4">
       <WorkspaceToolbar
+        titleBand
         role="region"
         aria-label={t("home.header.region")}
         title={t("nav.home")}
         titleIcon={Home01Icon}
-        meta={
-          <time
-            dir="ltr"
-            dateTime={todayDate}
-            className="text-sm text-muted-foreground"
-          >
-            {dateLabel}
-          </time>
-        }
-        actions={
-          <>
-            <Popover open={statusOpen} onOpenChange={setStatusOpen}>
-              <PopoverTrigger
-                render={
-                  <Button
-                    variant="outline"
-                    size="header-status"
-                    aria-label={
-                      booksNeedAttention
-                        ? t("home.status.triggerWithBooks", {
-                            books: compactPeriodLabel,
-                            till: tillLabel,
-                          })
-                        : t("home.status.trigger", { till: tillLabel })
-                    }
-                  />
-                }
-              >
-                <HugeiconsIcon
-                  icon={MoreHorizontalIcon}
-                  size={22}
-                  className="md:hidden"
-                  aria-hidden="true"
-                />
-                <span
-                  aria-hidden="true"
-                  className={`hidden size-2.5 shrink-0 rounded-full md:inline ${statusDotClass}`}
-                />
-                <span className="hidden min-w-0 truncate text-sm md:inline">
-                  {booksNeedAttention
-                    ? `${compactPeriodLabel} · ${compactTillLabel}`
-                    : compactTillLabel}
-                </span>
-                <HugeiconsIcon
-                  icon={ArrowDown01Icon}
-                  size={16}
-                  className="hidden shrink-0 text-muted-foreground md:inline"
-                  aria-hidden="true"
-                />
-              </PopoverTrigger>
-              <PopoverContent
-                variant="compact-menu"
-                align="end"
-                sideOffset={8}
-                className="w-72 max-w-[calc(100vw-2rem)]"
-              >
-                <PopoverTitle variant="compact">
-                  {t("home.status.title")}
-                </PopoverTitle>
-                <dl className="mt-3 flex flex-col gap-3 text-sm">
-                  {booksNeedAttention ? (
-                    <div className="flex items-start justify-between gap-3">
-                      <dt className="text-muted-foreground">
-                        {t("home.accountingPeriod")}
-                      </dt>
-                      <dd className="flex max-w-40 items-start gap-2 text-end font-medium">
-                        <span
-                          aria-hidden="true"
-                          className={`mt-1 size-2 shrink-0 rounded-full ${periodDotClass}`}
-                        />
-                        <span>{periodLabel}</span>
-                      </dd>
-                    </div>
-                  ) : null}
-                  <div className="flex items-start justify-between gap-3">
-                    <dt className="text-muted-foreground">{t("home.till")}</dt>
-                    <dd className="flex max-w-40 items-start gap-2 text-end font-medium">
-                      <span
-                        aria-hidden="true"
-                        className={`mt-1 size-2 shrink-0 rounded-full ${tillDotClass}`}
-                      />
-                      <span>{tillLabel}</span>
-                    </dd>
-                  </div>
-                </dl>
-                {periods.isSuccess && !todayPeriod ? (
-                  <p className="mt-3 text-sm text-muted-foreground">
-                    {t("home.period.explain")}
-                    {books ? null : (
-                      <>
-                        {" "}
-                        <span className="md:hidden">
-                          {t("home.status.askToOpenPeriod")}
-                        </span>
-                      </>
-                    )}
-                  </p>
-                ) : null}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="mt-3 w-full justify-start"
-                  onClick={() => {
-                    setStatusOpen(false)
-                    setDetailsOpen(true)
-                  }}
-                >
-                  <HugeiconsIcon icon={Store01Icon} aria-hidden="true" />
-                  {t("home.shopDetails")}
-                </Button>
-              </PopoverContent>
-            </Popover>
-            {periods.isSuccess && !todayPeriod && !books ? (
-              <span className="hidden max-w-40 text-sm text-foreground/70 md:inline">
-                {t("home.action.askOwner")}
-              </span>
-            ) : null}
-          </>
-        }
+        moreActions={[
+          {
+            label: t("home.shopDetails"),
+            onSelect: () => setDetailsOpen(true),
+          },
+        ]}
         primaryAction={primaryAction}
       />
+
+      {periods.isSuccess && !todayPeriod ? (
+        <Alert variant="warning">
+          <AlertDescription>
+            {t("home.period.explain")}
+            {books ? null : <> {t("home.status.askToOpenPeriod")}</>}
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       <SetupChecklist />
 
       <section
         aria-label={t("home.overview.region")}
-        className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:gap-6"
+        className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:gap-6"
       >
         <RecordPanel
           variant="muted"
@@ -633,86 +495,80 @@ export function HomePage() {
               onAction={() => openSale()}
             />
             <TaskLink
-              title={t("home.sales.invoices")}
-              description={t("home.sales.invoicesNote")}
+              title={t("shell.newInvoice")}
+              description={t("home.sales.newInvoiceNote")}
               icon={Invoice01Icon}
-              to="/invoices"
+              link={homeTaskLinks.newInvoice}
             />
-            {canTakePayment ? (
-              <TaskLink
-                title={t("home.sales.receipt")}
-                description={t("home.sales.receiptNote")}
-                icon={Money01Icon}
-                to="/money"
-                search={{ task: "receipt", party: undefined }}
-              />
-            ) : null}
             <TaskLink
-              title={
-                partiesEmpty && canAddParty
-                  ? t("home.sales.addCustomers")
-                  : books
-                    ? t("home.sales.customerBalances")
-                    : t("nav.customers")
-              }
-              description={
-                partiesEmpty && canAddParty
-                  ? t("home.sales.addCustomersNote")
-                  : books
-                    ? t("home.sales.customerBalancesNote")
-                    : t("home.sales.customersNote")
-              }
-              icon={UserGroupIcon}
-              to="/customers"
+              title={t("shell.newQuote")}
+              description={t("home.sales.newQuoteNote")}
+              icon={FileDollarIcon}
+              link={homeTaskLinks.newQuote}
             />
+            {canAddParty ? (
+              <TaskLink
+                title={t("shell.addCustomer")}
+                description={t("home.sales.addCustomerNote")}
+                icon={UserGroupIcon}
+                link={homeTaskLinks.addCustomer}
+              />
+            ) : (
+              <TaskLink
+                title={t("nav.customers")}
+                description={t("home.sales.customersNote")}
+                icon={UserGroupIcon}
+                link={homeTaskLinks.customers}
+              />
+            )}
           </div>
         </section>
         <section aria-labelledby="home-stock-heading">
           <SectionTitle id="home-stock-heading" className="mb-2">
-            {books
+            {books || canAddParty
               ? t("home.stock.headingBooks")
               : t("home.stock.headingDevices")}
           </SectionTitle>
           <div className="grid grid-cols-2 gap-2 md:flex md:flex-col md:gap-1">
-            {books ? (
-              <>
-                {canRecordPurchase ? (
-                  <TaskLink
-                    title={t("home.stock.purchase")}
-                    description={t("home.stock.purchaseNote")}
-                    icon={ShoppingBag01Icon}
-                    to="/purchases"
-                  />
-                ) : null}
-                <TaskLink
-                  title={
-                    catalogEmpty && canAddItems
-                      ? t("home.stock.addItems")
-                      : t("home.stock.browseCatalog")
-                  }
-                  description={
-                    catalogEmpty && canAddItems
-                      ? t("home.addFirstProduct")
-                      : t("home.stock.catalogNote")
-                  }
-                  icon={Package01Icon}
-                  to="/catalog"
-                />
-              </>
+            {books && canRecordPurchase ? (
+              <TaskLink
+                title={t("shell.newPurchase")}
+                description={t("home.stock.purchaseNote")}
+                icon={ShoppingBag01Icon}
+                link={homeTaskLinks.newPurchase}
+              />
+            ) : null}
+            {books && canAddItems ? (
+              <TaskLink
+                title={t("shell.addItem")}
+                description={t("home.stock.addItemNote")}
+                icon={Package01Icon}
+                link={homeTaskLinks.addItem}
+              />
             ) : (
               <TaskLink
                 title={t("home.stock.browseCatalog")}
                 description={t("home.stock.catalogNote")}
                 icon={Package01Icon}
-                to="/catalog"
+                link={homeTaskLinks.catalog}
               />
             )}
-            <TaskLink
-              title={t("home.stock.devices")}
-              description={t("home.stock.devicesNote")}
-              icon={SmartPhone01Icon}
-              to="/devices"
-            />
+            {canAddParty ? (
+              <TaskLink
+                title={t("shell.addSupplier")}
+                description={t("home.stock.addSupplierNote")}
+                icon={DeliveryTruck01Icon}
+                link={homeTaskLinks.addSupplier}
+              />
+            ) : null}
+            {books ? null : (
+              <TaskLink
+                title={t("home.stock.devices")}
+                description={t("home.stock.devicesNote")}
+                icon={SmartPhone01Icon}
+                link={homeTaskLinks.devices}
+              />
+            )}
           </div>
         </section>
       </div>
@@ -736,16 +592,17 @@ export function HomePage() {
             {t("home.alerts.checking")}
           </p>
         ) : operationalAlerts.isError ? (
-          <div role="alert" className="flex flex-col gap-3 text-sm">
-            <p>{t("home.alerts.loadFailed")}</p>
-            <Button
-              variant="outline"
-              className="self-start"
-              onClick={() => void operationalAlerts.refetch()}
-            >
-              {t("home.tryAgain")}
-            </Button>
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription layout="inline-action">
+              <span>{t("home.alerts.loadFailed")}</span>
+              <Button
+                variant="outline"
+                onClick={() => void operationalAlerts.refetch()}
+              >
+                {t("home.tryAgain")}
+              </Button>
+            </AlertDescription>
+          </Alert>
         ) : operationalAlerts.data.length ? (
           // Each alert is a task (server title, sentence and action), not a
           // label and value, so it keeps the section shape without rows.
@@ -796,11 +653,11 @@ export function HomePage() {
         footer={null}
       >
         <RecordSections>
-          <RecordSection title={t("home.status.title")} oneLine>
-            <RecordRow icon={Calendar03Icon} label={t("home.accountingPeriod")}>
+          <RecordSection title={t("home.status.title")}>
+            <RecordRow label={t("home.accountingPeriod")}>
               {periodLabel}
             </RecordRow>
-            <RecordRow icon={CashierIcon} label={t("home.till")}>
+            <RecordRow label={t("home.till")}>
               <span className="flex min-w-0 flex-col">
                 <span>{tillLabel}</span>
                 {openTill ? (
@@ -812,7 +669,7 @@ export function HomePage() {
                 ) : null}
               </span>
             </RecordRow>
-            <RecordRow icon={Coins01Icon} label={t("home.details.currency")}>
+            <RecordRow label={t("home.details.currency")}>
               {settings.data?.base_currency ?? (
                 <NotAdded>
                   {settings.isPending
@@ -821,7 +678,7 @@ export function HomePage() {
                 </NotAdded>
               )}
             </RecordRow>
-            <RecordRow icon={TaxesIcon} label={t("home.details.tax")}>
+            <RecordRow label={t("home.details.tax")}>
               {settings.isPending || !taxLabel ? (
                 <NotAdded>
                   {settings.isPending

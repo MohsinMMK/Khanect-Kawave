@@ -10,7 +10,6 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
   "settings.team.hiddenPassword": "مخفية · تستوفي شرط 12 إلى 200 حرف",
 
   // TeamSection (staff accounts)
-  "settings.team.members.description": "إدارة حسابات الموظفين وصلاحياتهم.",
   "settings.team.members.add": "إضافة موظف",
   "settings.team.members.addShort": "إضافة",
   "settings.team.members.ownerOnly":
@@ -29,13 +28,8 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
   "settings.team.members.caption": "حسابات الموظفين",
   "settings.team.members.emptyFiltered": "لا يوجد موظفون مطابقون",
   "settings.team.members.empty": "لا يوجد موظفون",
-  "settings.team.members.emptyFilteredDescription":
-    "أعد ضبط عوامل التصفية لعرض كل حسابات الموظفين.",
-  "settings.team.members.emptyDescription": "أنشئ حساب أمين صندوق أو محاسب.",
   "settings.team.members.username": "اسم المستخدم",
   "settings.team.members.protected": "محمي",
-  "settings.team.members.protectedNote":
-    "حساب المالك محمي. إعادة تعيين كلمة المرور أو تعطيل الحساب يسجّل خروج الموظف من كل الأجهزة.",
 
   // UserActions
   "settings.team.actions.menuFor": "إجراءات {username}",
@@ -88,7 +82,6 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
     "من 3 إلى 32 حرفًا أو رقمًا أو شرطة سفلية.",
   "settings.team.create.password": "كلمة المرور",
   "settings.team.create.passwordHelp": "استخدم من 12 إلى 200 حرف.",
-  "settings.team.create.noOwner": "لا يمكن إنشاء حسابات مالك إضافية من هنا.",
   "settings.team.create.confirmHeading": "تأكيد حساب الموظف",
   "settings.team.create.failed": "لم تتم إضافة الموظف",
   "settings.team.create.successDescription":
@@ -101,8 +94,8 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
   "settings.team.discard.confirm": "تجاهل التغييرات",
 
   // BusinessTeamSection
-  "settings.team.business.description": "الموظفون والدعوات لهذا المتجر.",
   "settings.team.business.reload": "إعادة تحميل الفريق",
+  "settings.team.business.changeRoleFor": "تغيير دور {name} ({role})",
   "settings.team.business.invite": "دعوة زميل",
   "settings.team.business.inviteShort": "دعوة",
   "settings.team.business.ownerOnly": "يمكن للمالك فقط عرض هذا الفريق وإدارته.",
@@ -133,17 +126,12 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
   "settings.team.change.invitationUnavailable":
     "هذه الدعوة غير موجودة أو لم تعد بانتظار القبول. أعد التحميل وحاول مرة أخرى، أو أغلق هذه المراجعة.",
   "settings.team.change.loaded":
-    "تم تحميل الصلاحيات الحالية. راجع تغييرك وأكّده؛ لم يُرسل شيء بعد.",
-  "settings.team.change.hint.invite":
-    "يجب أن يقبل المستلم الدعوة قبل الانضمام بالدور المحدد.",
-  "settings.team.change.hint.resend":
-    "إعادة الإرسال تُبطل الرابط السابق. يجب أن يقبل المستلم الدعوة الجديدة قبل الانضمام.",
-  "settings.team.change.hint.revoke": "سيتوقف رابط الدعوة عن العمل.",
-  "settings.team.change.hint.member":
-    "تغيير الدور يسجّل خروج هذا الشخص. يجب أن يبقى للمتجر مالك نشط واحد على الأقل.",
+    "تم تحميل الصلاحيات الحالية. راجع تغييرك قبل التأكيد.",
+  "settings.team.change.hint.resend": "سيتوقف الرابط السابق عن العمل.",
+  "settings.team.change.hint.revoke": "سيتوقف الرابط عن العمل.",
+  "settings.team.change.hint.member": "سيُسجَّل خروجه. يجب أن يبقى مالك نشط واحد.",
   "settings.team.change.email": "البريد الإلكتروني",
-  "settings.team.change.roleHelp":
-    "للمالكين صلاحيات متساوية، ويمكنهم إدارة إعدادات المتجر وصلاحيات الفريق.",
+  "settings.team.change.roleHelp": "لكل مالك الصلاحيات الكاملة نفسها.",
   "settings.team.change.errorTitle": "تعذّر تأكيد تغيير الفريق",
   "settings.team.change.reload": "إعادة التحميل",
   "settings.team.change.conflict":
@@ -156,13 +144,12 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
   "settings.team.change.saving": "جارٍ الحفظ",
   "settings.team.change.tryAgain": "إعادة المحاولة",
   "settings.team.change.send": "إرسال الدعوة",
-  "settings.team.change.close": "إغلاق المراجعة",
+  "settings.team.change.close": "إلغاء",
   // Team lists and row menus
   "settings.team.list.staff": "الموظفون",
   "settings.team.list.waiting": "بانتظار الانضمام",
-  "settings.team.list.waitingDescription": "دعوات لم تُقبل بعد.",
   "settings.team.list.you": "أنت",
-  "settings.team.list.invited": "مدعو · تنتهي في {date}",
+  "settings.team.list.invited": "تنتهي في {date}",
   "settings.team.list.disabled": "معطّل",
   "settings.team.menu.permissions": "الصلاحيات…",
   "settings.team.menu.changeRole": "تغيير الدور…",
@@ -184,16 +171,15 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
   "settings.team.sheet.suspendFor": "إيقاف {email}",
   "settings.team.sheet.reactivateFor": "إعادة تفعيل {email}",
   "settings.team.sheet.removeFor": "إزالة {email} من الفريق",
-  "settings.team.change.hint.roleReset":
-    "تغيير الدور يعيد أيضًا أي صلاحيات غيّرتها لهذا الشخص.",
+  "settings.team.change.hint.roleReset": "يعيد هذا أيضًا ضبط صلاحياته المخصصة.",
   "settings.team.change.hint.suspend":
-    "الإيقاف يمنعه من تسجيل الدخول ويسجّل خروجه الآن. يمكنك إعادة تفعيله لاحقًا.",
+    "سيُسجَّل خروجه ولن يتمكن من الدخول حتى إعادة تفعيله.",
   "settings.team.change.hint.reactivate":
-    "يمكنه تسجيل الدخول مجددًا بكلمة مروره الحالية ويحتفظ بدوره.",
+    "يمكنه تسجيل الدخول مجددًا بكلمة مروره.",
   "settings.team.change.hint.remove":
-    "الإزالة تلغي وصوله إلى هذا المتجر وتسجّل خروجه الآن. يجب أن يبقى للمتجر مالك نشط واحد على الأقل.",
+    "سيفقد الوصول الآن. يجب أن يبقى مالك نشط واحد.",
   "settings.team.change.hint.leave":
-    "ستفقد الوصول إلى هذا المتجر وسيُسجَّل خروجك. يجب أن يبقى للمتجر مالك نشط واحد على الأقل.",
+    "ستفقد الوصول الآن. يجب أن يبقى مالك نشط واحد.",
   "settings.team.change.sameRole": "اختر دورًا مختلفًا.",
   "settings.team.change.sameStatus":
     "لدى هذا الموظف هذه الصلاحية بالفعل. أغلق هذه النافذة وأعد تحميل الفريق.",
@@ -204,15 +190,16 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
 
   // Roles
   "settings.team.role.owner.description":
-    "كل شيء، بما في ذلك الفريق والإعدادات وتغيير الأسعار.",
+    "كل شيء، بما فيه الفريق والإعدادات والأسعار.",
   "settings.team.role.accountant.description":
-    "المبيعات والمشتريات والدفع للموردين والتصحيحات والتقارير. لا يمكنه تغيير الإعدادات أو الفريق.",
+    "المبيعات والمشتريات والمدفوعات والتقارير. دون الإعدادات أو الفريق.",
   "settings.team.role.cashier.description":
-    "يبيع ويستلم الدفعات ويُعدّ عروض الأسعار ويرسل المستندات. لا يرى التكاليف أو المشتريات أو الدفاتر.",
-  "settings.team.roles.title": "الأدوار",
-  "settings.team.roles.description":
-    "ما يمكن لكل دور فعله قبل أي تغيير لشخص بعينه. يمكنك إيقاف بعض هذه الصلاحيات لمحاسب أو أمين صندوق، وتفعيل تغيير الأسعار والتواريخ السابقة لأمين الصندوق.",
-  "settings.team.roles.matrixCaption": "ما يمكن لكل دور فعله",
+    "يبيع ويستلم المدفوعات ويرسل عروض الأسعار. دون التكاليف أو الدفاتر.",
+  "settings.team.roles.title": "ما يمكن لكل دور فعله",
+  "settings.team.roles.compare": "مقارنة الأدوار",
+  "settings.team.roles.description": "يمكنك تغيير بعضها لشخص واحد.",
+  "settings.team.roles.list": "الأدوار",
+  "settings.team.roles.close": "إغلاق",
   "settings.team.roles.permission": "الصلاحية",
   "settings.team.roles.yes": "مسموح",
   "settings.team.roles.no": "غير مسموح",
@@ -222,13 +209,11 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
   // StaffPermissionsSheet
   "settings.team.permissions.title": "الصلاحيات",
   "settings.team.permissions.formLabel": "صلاحيات {name}",
-  "settings.team.permissions.description":
-    "{role}. تُطبَّق التغييرات عند إجرائه التالي، ويبقى مسجّل الدخول.",
+  "settings.team.permissions.description": "تُطبَّق التغييرات عند إجرائه التالي.",
   "settings.team.permissions.newSaleNote":
-    "إذا كانت لديه عملية بيع جديدة غير محفوظة على جهازه، فستبدأ من جديد عند الحفظ.",
+    "يبدأ أي بيع جديد غير محفوظ على جهازه من جديد.",
   "settings.team.permissions.ownerTitle": "يمكن للمالكين فعل كل شيء",
-  "settings.team.permissions.ownerDescription":
-    "للمالكين كل الصلاحيات، بما في ذلك الفريق والإعدادات وتغيير الأسعار. لا يمكن تغيير ذلك لشخص بعينه.",
+  "settings.team.permissions.ownerDescription": "لا يمكن تغيير هذا لشخص واحد.",
   "settings.team.permissions.unavailableTitle": "عرض الصلاحيات الافتراضية للدور",
   "settings.team.permissions.unavailable":
     "تغيير الصلاحيات لشخص بعينه غير متاح بعد. هذا ما يمكن لدور {role} فعله.",
@@ -242,8 +227,6 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
   "settings.team.permissions.reset": "استعادة الإعدادات الافتراضية للدور",
   "settings.team.permissions.unsavedOne": "تغيير واحد غير محفوظ",
   "settings.team.permissions.unsaved": "{count} تغييرات غير محفوظة",
-  "settings.team.permissions.passwordHelp":
-    "أدخل كلمة المرور لحفظ هذه الصلاحيات.",
   "settings.team.permissions.save": "حفظ الصلاحيات",
   "settings.team.permissions.saving": "جارٍ الحفظ…",
   "settings.team.permissions.close": "إغلاق",

@@ -36,15 +36,10 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Add01Icon,
   BarcodeScanIcon,
-  Calendar03Icon,
   CheckmarkCircle02Icon,
   CircleQuestionMarkIcon,
-  DiscountIcon,
   Invoice01Icon,
-  Note01Icon,
-  NoteEditIcon,
   PauseIcon,
-  Shield01Icon,
   ShoppingCart01Icon,
 } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -2024,7 +2019,6 @@ export function SellWorkspace({
           type="button"
           variant="outline"
           size="icon"
-          className="w-9 shrink-0 max-md:w-11"
           aria-label={
             barcodeScanPending
               ? "Finding accessory"
@@ -2038,11 +2032,7 @@ export function SellWorkspace({
           {barcodeScanPending ? (
             <Spinner aria-hidden="true" />
           ) : (
-            <HugeiconsIcon
-              icon={BarcodeScanIcon}
-              size={18}
-              aria-hidden="true"
-            />
+            <HugeiconsIcon icon={BarcodeScanIcon} aria-hidden="true" />
           )}
         </Button>
       </div>
@@ -2451,7 +2441,11 @@ export function SellWorkspace({
                         disabled={deviceAddPending}
                         onClick={() => void addDevice()}
                       >
-                        <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />{" "}
+                        <HugeiconsIcon
+                          icon={Add01Icon}
+                          data-icon="inline-start"
+                          aria-hidden="true"
+                        />
                         Add device
                       </Button>
                       <div aria-live="polite">
@@ -2658,7 +2652,11 @@ export function SellWorkspace({
                         }
                         onClick={() => void addAccessory()}
                       >
-                        <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />{" "}
+                        <HugeiconsIcon
+                          icon={Add01Icon}
+                          data-icon="inline-start"
+                          aria-hidden="true"
+                        />
                         Add accessory
                       </Button>
                       <div aria-live="polite">
@@ -2803,7 +2801,11 @@ export function SellWorkspace({
                         }
                         onClick={() => void addService()}
                       >
-                        <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />{" "}
+                        <HugeiconsIcon
+                          icon={Add01Icon}
+                          data-icon="inline-start"
+                          aria-hidden="true"
+                        />
                         Add service
                       </Button>
                       <div aria-live="polite">
@@ -3058,7 +3060,6 @@ export function SellWorkspace({
                     <CollapsibleContent className="mt-3">
                       <RecordFieldSection title="Sale details">
                         <RecordFieldRow
-                          icon={Shield01Icon}
                           label="Warranty terms"
                           htmlFor="sell-warranty"
                         >
@@ -3077,7 +3078,6 @@ export function SellWorkspace({
                           </FieldDescription>
                         </RecordFieldRow>
                         <RecordFieldRow
-                          icon={DiscountIcon}
                           label="Manual discount"
                           htmlFor="discount"
                           invalid={Boolean(discountError)}
@@ -3106,7 +3106,6 @@ export function SellWorkspace({
                         </RecordFieldRow>
                         {canOverridePrice && discount !== "0.00" ? (
                           <RecordFieldRow
-                            icon={Note01Icon}
                             label="Promotion replacement reason"
                             htmlFor="manual-discount-reason"
                           >
@@ -3127,7 +3126,6 @@ export function SellWorkspace({
                         ) : null}
                         {hasOnAccount && user?.role === "owner" ? (
                           <RecordFieldRow
-                            icon={Note01Icon}
                             label="Reason for extra credit"
                             htmlFor="sale-credit-override"
                           >
@@ -3158,7 +3156,6 @@ export function SellWorkspace({
                       <div className="mt-4">
                         <RecordFieldSection title="Other details">
                           <RecordFieldRow
-                            icon={Calendar03Icon}
                             label="Accounting period"
                             htmlFor="sell-period"
                           >
@@ -3181,11 +3178,7 @@ export function SellWorkspace({
                               </FieldDescription>
                             ) : null}
                           </RecordFieldRow>
-                          <RecordFieldRow
-                            icon={NoteEditIcon}
-                            label="Memo"
-                            htmlFor="sale-memo"
-                          >
+                          <RecordFieldRow label="Memo" htmlFor="sale-memo">
                             <Input
                               id="sale-memo"
                               value={memo}

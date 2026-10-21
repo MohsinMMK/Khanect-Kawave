@@ -6,6 +6,7 @@ import { AuthLayout } from "@/components/auth-layout"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { needsFirstPassword } from "@/features/auth/first-password"
+import { WaitingOtherShops } from "@/features/auth/waiting-other-shops"
 import { waitingForAccess } from "@/features/auth/shop-access"
 import {
   clearOnboardingCompletionHandoff,
@@ -59,7 +60,11 @@ function OnboardingPage() {
         title="Set up your shop"
         description="One decision at a time. You can change these later."
       >
-        <OnboardingWizard />
+        <div className="flex flex-col gap-6">
+          <OnboardingWizard />
+          {/* A shop added from another one can be left and finished later. */}
+          <WaitingOtherShops message="Your other shops stay open. Come back to finish this one any time." />
+        </div>
       </AuthLayout>
     )
   }
@@ -68,7 +73,12 @@ function OnboardingPage() {
       title="Make Kawave yours"
       description="Save your shop details and document defaults."
       navigation={
-        <Button variant="outline" render={<Link to="/" />}>
+        <Button
+          variant="outline"
+          role="link"
+          nativeButton={false}
+          render={<Link to="/" />}
+        >
           Open workspace
         </Button>
       }

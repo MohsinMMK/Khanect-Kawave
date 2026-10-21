@@ -8,7 +8,7 @@ import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import { SearchField } from "@/components/search-field"
 import { SectionTitle } from "@/components/workspace-heading"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Empty,
   EmptyContent,
@@ -16,6 +16,7 @@ import {
   EmptyHeader,
 } from "@/components/ui/empty"
 import { Field, FieldLabel } from "@/components/ui/field"
+import { Item } from "@/components/ui/item"
 import { RecordPanel } from "@/components/ui/record-panel"
 import {
   Table,
@@ -151,7 +152,10 @@ function PartyStatementSection({
                           <Link
                             to="/documents/$documentId"
                             params={{ documentId: row.document_id }}
-                            className="font-medium underline-offset-4 hover:underline"
+                            className={buttonVariants({
+                              variant: "link",
+                              size: "text-link",
+                            })}
                           >
                             <bdi>{row.doc_number}</bdi>
                           </Link>
@@ -188,11 +192,18 @@ function PartyStatementSection({
               <RecordPanel render={<ul />} divided className="md:hidden">
                 {visibleRows.map((row) => (
                   <li key={`${row.document_id}:${row.entry_kind}`}>
-                    <Link
-                      to="/documents/$documentId"
-                      params={{ documentId: row.document_id }}
-                      aria-label={`Open ${row.doc_number}`}
-                      className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 py-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                    <Item
+                      render={
+                        <Link
+                          to="/documents/$documentId"
+                          params={{ documentId: row.document_id }}
+                          aria-label={`Open ${row.doc_number}`}
+                        />
+                      }
+                      variant="list-row"
+                      size="row"
+                      interactive="button"
+                      className="justify-between"
                     >
                       <span className="min-w-0">
                         <span className="block font-medium">
@@ -214,7 +225,7 @@ function PartyStatementSection({
                           Open <MoneyText value={row.open_amount} />
                         </span>
                       </span>
-                    </Link>
+                    </Item>
                   </li>
                 ))}
               </RecordPanel>

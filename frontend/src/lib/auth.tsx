@@ -26,7 +26,12 @@ type AuthState = {
   user: AuthUser | null
   isLoading: boolean
   isError: boolean
-  login: (username: string, password: string) => Promise<AuthUser>
+  /** `code` answers a `two_factor_required` refusal. */
+  login: (
+    username: string,
+    password: string,
+    code?: string
+  ) => Promise<AuthUser>
   logout: () => Promise<void>
   switchBusiness: (businessId: string) => Promise<AuthUser>
   refreshSession: () => Promise<AuthUser | null>
@@ -103,12 +108,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     mutationFn: ({
       username,
       password,
+      code,
     }: {
       username: string
       password: string
+      code?: string
     }) => {
       sessionRuntime.beginCheck()
-      return login(username, password)
+      return login(username, password, code)
     },
     onSuccess: adopt,
     onError: recover,
@@ -180,25 +187,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     onSettled: notifySessionChanged,
   })
+  // useMutation returns a new object each render; its mutateAsync is stable,
+  // so the context value changes only when the session or an error does.
+  const loginAsync = loginMutation.mutateAsync
+  const logoutAsync = logoutMutation.mutateAsync
+  const switchAsync = switchMutation.mutateAsync
   const value = useMemo<AuthState>(
     () => ({
       user: snapshot.user,
       isLoading:
         snapshot.phase === "uninitialized" || snapshot.phase === "checking",
       isError: me.isError,
-      login: (username, password) =>
-        loginMutation.mutateAsync({ username, password }),
-      logout: () => logoutMutation.mutateAsync(),
-      switchBusiness: (businessId) => switchMutation.mutateAsync(businessId),
+      login: (username, password, code) =>
+        loginAsync({ username, password, code }),
+      logout: () => logoutAsync(),
+      switchBusiness: (businessId) => switchAsync(businessId),
       refreshSession,
       switchError,
     }),
     [
       snapshot,
       me.isError,
-      loginMutation,
-      logoutMutation,
-      switchMutation,
+      loginAsync,
+      logoutAsync,
+      switchAsync,
       refreshSession,
       switchError,
     ]

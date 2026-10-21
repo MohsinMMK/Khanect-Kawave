@@ -1,6 +1,7 @@
+import type { ComponentProps } from "react"
 import userEvent from "@testing-library/user-event"
 import { cleanup, render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it, vi } from "vite-plus/test"
 
 import type { RenderDocument } from "@/lib/render-document"
 import { DocumentDetail } from "./document-detail"
@@ -11,6 +12,32 @@ import type {
   LineIdentityView,
 } from "@/lib/types"
 import { unrecordedLineIdentity } from "@/lib/types"
+
+// The component links with TanStack Link; these tests render it without a
+// router, so Link becomes a plain anchor with the route's resolved href.
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({
+    to,
+    params,
+    search,
+    ...props
+  }: ComponentProps<"a"> & {
+    to: string
+    params?: Record<string, string>
+    search?: Record<string, string | undefined>
+  }) => {
+    let path = to
+    for (const [key, value] of Object.entries(params ?? {})) {
+      path = path.replace(`$${key}`, encodeURIComponent(value))
+    }
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(search ?? {})) {
+      if (value !== undefined) query.set(key, value)
+    }
+    const text = query.toString()
+    return <a {...props} href={text ? `${path}?${text}` : path} />
+  },
+}))
 
 function identity(
   partial: Partial<LineIdentityView> &

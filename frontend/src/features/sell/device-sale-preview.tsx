@@ -142,7 +142,7 @@ export function DeviceSalePreview({
           </div>
         </div>
       </div>
-      <dl className="space-y-2">
+      <dl className="flex flex-col gap-2">
         {[
           ...(variant
             ? [

@@ -21,6 +21,8 @@ export type SignedInSession = {
   created_at: string
   expires_at: string
   last_seen_at: string
+  /** The browser string recorded at sign-in; `null` on older sign-ins. */
+  user_agent?: string | null
   /** The sign-in this browser is using. */
   current: boolean
 }
@@ -113,6 +115,14 @@ export function signOutSession(sessionId: string): Promise<void> {
   )
 }
 
+/** Ends every other sign-in of this person; this one stays signed in. */
+export function signOutOtherSessions(): Promise<{ signed_out: number }> {
+  return apiRequest<{ signed_out: number }>(
+    "POST",
+    "/api/auth/sessions/sign-out-others"
+  )
+}
+
 export type PasswordChangeResult = { signed_out: boolean }
 
 /** Changes the password and signs out every session, this one included. */
@@ -129,6 +139,15 @@ export function fetchMyBusinesses(
   signal?: AbortSignal
 ): Promise<MyBusinessList> {
   return apiRequest<MyBusinessList>("GET", "/api/auth/businesses", { signal })
+}
+
+/** Starts another shop owned by the signed-in person; the session stays put. */
+export function createMyBusiness(
+  businessName: string
+): Promise<{ business_id: string }> {
+  return apiRequest<{ business_id: string }>("POST", "/api/auth/businesses", {
+    body: { business_name: businessName },
+  })
 }
 
 /** Active admins of the current shop, read only to explain the last-owner rule. */
@@ -206,4 +225,23 @@ export function formatLastActive(
   const hours = Math.round(minutes / 60)
   if (hours < 24) return format.format(-hours, "hour")
   return format.format(-Math.round(hours / 24), "day")
+}
+
+/** First word, then the rest: “Mohammed Al Thani” → Mohammed / Al Thani. */
+export function splitDisplayName(name: string): {
+  first: string
+  last: string
+} {
+  const trimmed = name.trim()
+  const space = trimmed.search(/\s/)
+  if (space < 0) return { first: trimmed, last: "" }
+  return {
+    first: trimmed.slice(0, space),
+    last: trimmed.slice(space).trim(),
+  }
+}
+
+/** The display name saved for a first and last name. */
+export function joinDisplayName(first: string, last: string): string {
+  return [first.trim(), last.trim()].filter(Boolean).join(" ")
 }

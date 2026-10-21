@@ -1,9 +1,3 @@
-import {
-  Calendar03Icon,
-  CalendarCheckIn01Icon,
-  Note01Icon,
-} from "@hugeicons/core-free-icons"
-
 import { AppSelect } from "@/components/app-select"
 import { DatePickerField } from "@/components/date-picker-field"
 import { ErrorAlert } from "@/components/query-state"
@@ -85,10 +79,8 @@ export function PostingDateRows({
         />
       ) : null}
       <RecordFieldRow
-        icon={Calendar03Icon}
         label="Date"
         htmlFor={dateId}
-        labelWidth="wide"
         invalid={Boolean(dateError)}
       >
         {fixedToday ? (
@@ -122,10 +114,8 @@ export function PostingDateRows({
       </RecordFieldRow>
       {showReason ? (
         <RecordFieldRow
-          icon={Note01Icon}
           label="Reason for earlier date"
           htmlFor={reasonId}
-          labelWidth="wide"
           invalid={Boolean(reasonError)}
         >
           <Textarea
@@ -146,10 +136,8 @@ export function PostingDateRows({
       ) : null}
       {period && showPeriod ? (
         <RecordFieldRow
-          icon={CalendarCheckIn01Icon}
           label="Accounting period"
           htmlFor={periodId}
-          labelWidth="wide"
           invalid={Boolean(periodError)}
         >
           <AppSelect

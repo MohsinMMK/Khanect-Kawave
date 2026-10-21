@@ -228,11 +228,15 @@ export function FormSheet({
     }
     const frame = window.requestAnimationFrame(() => {
       const titleElement = document.getElementById(titleId)
-      const taskControl = titleElement
-        ?.closest('[role="dialog"]')
-        ?.querySelector<HTMLElement>(
-          'input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [role="combobox"]:not([aria-disabled="true"])'
-        )
+      // A saved record's open fields are for reading first, so opening one
+      // starts at its title instead of raising the phone keyboard.
+      const taskControl = Array.from(
+        titleElement
+          ?.closest('[role="dialog"]')
+          ?.querySelectorAll<HTMLElement>(
+            'input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [role="combobox"]:not([aria-disabled="true"])'
+          ) ?? []
+      ).find((control) => !control.closest('[data-slot="record-field"]'))
       ;(initialFocusRef?.current ?? taskControl ?? titleElement)?.focus({
         preventScroll: true,
       })

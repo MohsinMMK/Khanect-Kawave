@@ -208,7 +208,6 @@ pub async fn receive_accessory(
 
 /// Stock-only movement without a journal (transfer legs conserve value
 /// inside the same inventory control account, so no GL is posted).
-#[allow(clippy::too_many_arguments)]
 pub async fn insert_stock_event_no_doc(
     tx: &mut Transaction<'_, Postgres>,
     occurred_at: chrono::DateTime<chrono::Utc>,
@@ -246,7 +245,6 @@ pub async fn insert_stock_event_no_doc(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn receive_accessory_with_value(
     tx: &mut Transaction<'_, Postgres>,
     occurred_at: chrono::DateTime<chrono::Utc>,
@@ -287,7 +285,6 @@ pub async fn receive_accessory_with_value(
 /// Value-conserving receipt without a journal (transfer legs). Adds the
 /// carried value into the destination average via the same weighted-average
 /// rule as purchases.
-#[allow(clippy::too_many_arguments)]
 pub async fn receive_accessory_value_no_doc(
     tx: &mut Transaction<'_, Postgres>,
     occurred_at: chrono::DateTime<chrono::Utc>,

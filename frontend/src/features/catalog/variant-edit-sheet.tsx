@@ -4,20 +4,7 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useState } from "react"
 import { toast } from "sonner"
 
-import {
-  Award01Icon,
-  BarCode01Icon,
-  BarCode02Icon,
-  CheckmarkCircle02Icon,
-  DeliveryBox01Icon,
-  FingerPrintIcon,
-  HardDriveIcon,
-  PaintBoardIcon,
-  PencilEdit02Icon,
-  RulerIcon,
-  Tag01Icon,
-  TextIcon,
-} from "@hugeicons/core-free-icons"
+import { PencilEdit02Icon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
@@ -139,12 +126,7 @@ export function VariantEditSheet({
     >
       <RecordSections>
         <RecordFieldSection title="Item">
-          <RecordFieldRow
-            icon={TextIcon}
-            label="Item name"
-            htmlFor="variant-edit-name"
-            labelWidth="wide"
-          >
+          <RecordFieldRow label="Item name" htmlFor="variant-edit-name">
             <Input
               id="variant-edit-name"
               value={draft.name}
@@ -162,12 +144,7 @@ export function VariantEditSheet({
           </RecordFieldRow>
           {variant.required_identifier_kind === "imei" || optionParts ? (
             <>
-              <RecordFieldRow
-                icon={PaintBoardIcon}
-                label="Color"
-                htmlFor="variant-edit-color"
-                labelWidth="wide"
-              >
+              <RecordFieldRow label="Color" htmlFor="variant-edit-color">
                 <Input
                   id="variant-edit-color"
                   value={color}
@@ -178,12 +155,7 @@ export function VariantEditSheet({
                   }}
                 />
               </RecordFieldRow>
-              <RecordFieldRow
-                icon={HardDriveIcon}
-                label="Storage"
-                htmlFor="variant-edit-storage"
-                labelWidth="wide"
-              >
+              <RecordFieldRow label="Storage" htmlFor="variant-edit-storage">
                 <AppSelect
                   id="variant-edit-storage"
                   placeholder="Choose storage"
@@ -198,12 +170,7 @@ export function VariantEditSheet({
               </RecordFieldRow>
             </>
           ) : null}
-          <RecordFieldRow
-            icon={Award01Icon}
-            label="Edition"
-            htmlFor="variant-edit-edition"
-            labelWidth="wide"
-          >
+          <RecordFieldRow label="Edition" htmlFor="variant-edit-edition">
             <AppSelect
               id="variant-edit-edition"
               placeholder="Choose edition"
@@ -238,10 +205,8 @@ export function VariantEditSheet({
             ) : null}
           </RecordFieldRow>
           <RecordFieldRow
-            icon={CheckmarkCircle02Icon}
             label="Available in Catalog"
             htmlFor="variant-edit-active"
-            labelWidth="wide"
           >
             <span className="flex min-h-9 items-center">
               <Checkbox
@@ -255,12 +220,7 @@ export function VariantEditSheet({
           </RecordFieldRow>
         </RecordFieldSection>
         <RecordFieldSection title="Codes">
-          <RecordFieldRow
-            icon={BarCode02Icon}
-            label="Item code"
-            htmlFor="variant-edit-sku"
-            labelWidth="wide"
-          >
+          <RecordFieldRow label="Item code" htmlFor="variant-edit-sku">
             <Input
               id="variant-edit-sku"
               value={draft.sku}
@@ -276,12 +236,7 @@ export function VariantEditSheet({
               Your own unique code for this item.
             </FieldDescription>
           </RecordFieldRow>
-          <RecordFieldRow
-            icon={BarCode01Icon}
-            label="Barcode"
-            htmlFor="variant-edit-barcode"
-            labelWidth="wide"
-          >
+          <RecordFieldRow label="Barcode" htmlFor="variant-edit-barcode">
             <Input
               id="variant-edit-barcode"
               value={draft.barcode ?? ""}
@@ -304,12 +259,7 @@ export function VariantEditSheet({
             Changes to tracking and units can be blocked when stock or document
             history exists.
           </p>
-          <RecordFieldRow
-            icon={DeliveryBox01Icon}
-            label="Tracking"
-            htmlFor="variant-edit-tracking"
-            labelWidth="wide"
-          >
+          <RecordFieldRow label="Tracking" htmlFor="variant-edit-tracking">
             <AppSelect
               id="variant-edit-tracking"
               placeholder="Choose tracking"
@@ -332,10 +282,8 @@ export function VariantEditSheet({
           </RecordFieldRow>
           {draft.tracking_mode === "serialized" ? (
             <RecordFieldRow
-              icon={FingerPrintIcon}
               label="IMEI or serial number needed"
               htmlFor="variant-edit-identifier"
-              labelWidth="wide"
             >
               <AppSelect
                 id="variant-edit-identifier"
@@ -351,12 +299,7 @@ export function VariantEditSheet({
               />
             </RecordFieldRow>
           ) : (
-            <RecordFieldRow
-              icon={RulerIcon}
-              label="Unit"
-              htmlFor="variant-edit-unit"
-              labelWidth="wide"
-            >
+            <RecordFieldRow label="Unit" htmlFor="variant-edit-unit">
               <AppSelect
                 id="variant-edit-unit"
                 placeholder="Choose unit"
@@ -380,10 +323,8 @@ export function VariantEditSheet({
             </RecordFieldRow>
           )}
           <RecordFieldRow
-            icon={Tag01Icon}
             label="Default condition"
             htmlFor="variant-edit-condition"
-            labelWidth="wide"
           >
             <AppSelect
               id="variant-edit-condition"

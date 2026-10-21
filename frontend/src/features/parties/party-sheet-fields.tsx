@@ -8,7 +8,6 @@ import {
   Mail01Icon,
   MapsLocation01Icon,
   MoreHorizontalIcon,
-  SmartPhone01Icon,
   WhatsappIcon,
 } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
@@ -577,11 +576,9 @@ export function ExtraContacts({
   const row = (value: string, index: number, added: boolean) => (
     <InlineField
       key={added ? "added" : index}
-      icon={phone ? SmartPhone01Icon : Mail01Icon}
       label={`${noun} ${index + 2}`}
       value={value}
       display={phone ? <bdi>{formatPhone(value)}</bdi> : undefined}
-      addLabel={`Add ${noun.toLowerCase()}`}
       canEdit={canEdit}
       editor={
         phone

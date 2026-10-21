@@ -76,7 +76,7 @@ export function RegisterDisplayMenu<K extends string, C extends string>({
         render={
           <Button
             type="button"
-            variant="quiet"
+            variant="outline"
             size="fit-label"
             aria-label={triggerLabel}
           />

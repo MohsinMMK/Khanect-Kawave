@@ -4,9 +4,6 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   File01Icon,
   ListViewIcon,
-  Location01Icon,
-  Money03Icon,
-  Note01Icon,
   Settings02Icon,
 } from "@hugeicons/core-free-icons"
 
@@ -249,13 +246,9 @@ function AdjustmentDetails({
 }) {
   return (
     <RecordSection title="Details">
-      <RecordRow icon={Settings02Icon} label="Reason">
-        {reasonName(row.reason_code)}
-      </RecordRow>
-      <RecordRow icon={Location01Icon} label="Location">
-        {locationName(row.location_id)}
-      </RecordRow>
-      <RecordRow icon={Note01Icon} label="Note">
+      <RecordRow label="Reason">{reasonName(row.reason_code)}</RecordRow>
+      <RecordRow label="Location">{locationName(row.location_id)}</RecordRow>
+      <RecordRow label="Note">
         {row.note.trim() ? row.note : <NotAdded />}
       </RecordRow>
     </RecordSection>
@@ -265,10 +258,10 @@ function AdjustmentDetails({
 function AdjustmentLines({ row }: { row: AdjustmentSummary }) {
   return (
     <RecordSection title="Lines">
-      <RecordRow icon={ListViewIcon} label="Lines">
+      <RecordRow label="Lines">
         {`${row.line_count} ${row.line_count === 1 ? "line" : "lines"}`}
       </RecordRow>
-      <RecordRow icon={Money03Icon} label="Value">
+      <RecordRow label="Value">
         <MoneyText value={row.value_total} />
       </RecordRow>
     </RecordSection>

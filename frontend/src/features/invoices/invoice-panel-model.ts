@@ -5,6 +5,7 @@ import { documentBalancesQueryKey } from "@/features/documents/document-query-ke
 import { fetchDocument, fetchSettings } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { fetchDocumentBalances } from "@/lib/document-balances"
+import { documentPrintPreferenceScope } from "@/lib/document-print-preferences"
 import { keys } from "@/lib/query-keys"
 import type {
   DocumentPaymentState,
@@ -94,13 +95,24 @@ export function usePanelUi(
 
 export type Correction = {
   draft: CorrectionDraft | null
-  editing: ReadonlySet<CorrectionField>
-  start: (field: CorrectionField, document: DocumentView) => void
-  patch: (change: Partial<CorrectionDraft>) => void
+  /** The fields the owner changed by hand this visit. */
+  touched: ReadonlySet<CorrectionField>
+  /**
+   * Applies the owner's change to one field. The first change starts the
+   * draft from the invoice as it reads now.
+   */
+  change: (
+    document: DocumentView,
+    field: CorrectionField,
+    change: (
+      draft: CorrectionDraft,
+      touched: ReadonlySet<CorrectionField>
+    ) => Partial<CorrectionDraft>
+  ) => void
   cancel: () => void
 }
 
-const NOTHING_EDITED: ReadonlySet<CorrectionField> = new Set()
+const NOTHING_TOUCHED: ReadonlySet<CorrectionField> = new Set()
 
 /**
  * The owner's unsaved edit of the open invoice. It belongs to one visit of
@@ -114,7 +126,7 @@ export function useCorrection(
     documentId: string
     visit: number
     draft: CorrectionDraft
-    editing: ReadonlySet<CorrectionField>
+    touched: ReadonlySet<CorrectionField>
   } | null>(null)
   const current =
     state && state.documentId === documentId && state.visit === visit
@@ -122,27 +134,22 @@ export function useCorrection(
       : null
   return {
     draft: current?.draft ?? null,
-    editing: current?.editing ?? NOTHING_EDITED,
-    start(field, document) {
+    touched: current?.touched ?? NOTHING_TOUCHED,
+    change(document, field, change) {
       setState((previous) => {
         const same =
           previous &&
           previous.documentId === document.id &&
           previous.visit === visit
+        const draft = same ? previous.draft : draftFromDocument(document)
+        const touched = same ? previous.touched : NOTHING_TOUCHED
         return {
           documentId: document.id,
           visit,
-          draft: same ? previous.draft : draftFromDocument(document),
-          editing: new Set([...(same ? previous.editing : []), field]),
+          draft: { ...draft, ...change(draft, touched) },
+          touched: new Set([...touched, field]),
         }
       })
-    },
-    patch(change) {
-      setState((previous) =>
-        previous
-          ? { ...previous, draft: { ...previous.draft, ...change } }
-          : previous
-      )
     },
     cancel() {
       setState(null)
@@ -237,8 +244,6 @@ export function usePrintSetup() {
           paper: settings.data.document_paper_default,
         }
       : undefined
-  const preferenceScope = user
-    ? `${user.current_business?.business_id ?? "legacy-public"}:${user.id}`
-    : undefined
+  const preferenceScope = documentPrintPreferenceScope(user)
   return { settings, defaults, preferenceScope }
 }
