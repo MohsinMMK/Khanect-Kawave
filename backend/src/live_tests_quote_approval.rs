@@ -487,8 +487,13 @@ fn quote_snapshot_reconciles_exact_cents_and_rejects_unreviewed_currency_or_tax_
     snapshot.lines[0].discount = "0.100".into();
     assert!(snapshot.validate().is_err());
     snapshot.lines[0].discount = "0.10".into();
+    // A snapshot carries its shop's ISO 4217 code (O17); only malformed codes fail.
     snapshot.currency = "USD".into();
-    assert!(snapshot.validate().is_err());
+    assert!(snapshot.validate().is_ok());
+    for malformed in ["usd", "US", "QATAR", ""] {
+        snapshot.currency = malformed.into();
+        assert!(snapshot.validate().is_err(), "{malformed:?}");
+    }
     snapshot.currency = "QAR".into();
     snapshot.tax_label = "Tax invoice".into();
     assert!(snapshot.validate().is_err());
