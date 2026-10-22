@@ -11,6 +11,7 @@ mod error;
 mod http;
 mod ids;
 pub mod local_business_upgrade;
+mod locale;
 mod money;
 mod outbound;
 mod seed;

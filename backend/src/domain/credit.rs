@@ -19,8 +19,9 @@ pub fn parse_limit(value: Option<&str>, field: &str) -> Result<Option<Decimal>, 
         .map(|value| {
             let value = parse_money(value).map_err(|_| {
                 AppError::validation(format!(
-                    "The {field} can have at most 2 decimal places.",
-                    field = crate::error::field_label(field)
+                    "The {field} can have {places}.",
+                    field = crate::error::field_label(field),
+                    places = crate::money::decimal_places_rule()
                 ))
             })?;
             if value < Decimal::ZERO {

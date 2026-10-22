@@ -1,0 +1,1884 @@
+[
+  {
+    "code": "AF",
+    "name": "Afghanistan",
+    "currency": "AFN",
+    "minor_units": 2,
+    "zones": ["Asia/Kabul"]
+  },
+  {
+    "code": "AL",
+    "name": "Albania",
+    "currency": "ALL",
+    "minor_units": 2,
+    "zones": ["Europe/Tirane"]
+  },
+  {
+    "code": "DZ",
+    "name": "Algeria",
+    "currency": "DZD",
+    "minor_units": 2,
+    "zones": ["Africa/Algiers"]
+  },
+  {
+    "code": "AS",
+    "name": "American Samoa",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["Pacific/Pago_Pago"]
+  },
+  {
+    "code": "AD",
+    "name": "Andorra",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Andorra"]
+  },
+  {
+    "code": "AO",
+    "name": "Angola",
+    "currency": "AOA",
+    "minor_units": 2,
+    "zones": ["Africa/Luanda"]
+  },
+  {
+    "code": "AI",
+    "name": "Anguilla",
+    "currency": "XCD",
+    "minor_units": 2,
+    "zones": ["America/Anguilla"]
+  },
+  {
+    "code": "AG",
+    "name": "Antigua and Barbuda",
+    "currency": "XCD",
+    "minor_units": 2,
+    "zones": ["America/Antigua"]
+  },
+  {
+    "code": "AR",
+    "name": "Argentina",
+    "currency": "ARS",
+    "minor_units": 2,
+    "zones": [
+      "America/Argentina/Buenos_Aires",
+      "America/Argentina/Cordoba",
+      "America/Argentina/Salta",
+      "America/Argentina/Jujuy",
+      "America/Argentina/Tucuman",
+      "America/Argentina/Catamarca",
+      "America/Argentina/La_Rioja",
+      "America/Argentina/San_Juan",
+      "America/Argentina/Mendoza",
+      "America/Argentina/San_Luis",
+      "America/Argentina/Rio_Gallegos",
+      "America/Argentina/Ushuaia"
+    ]
+  },
+  {
+    "code": "AM",
+    "name": "Armenia",
+    "currency": "AMD",
+    "minor_units": 2,
+    "zones": ["Asia/Yerevan"]
+  },
+  {
+    "code": "AW",
+    "name": "Aruba",
+    "currency": "AWG",
+    "minor_units": 2,
+    "zones": ["America/Aruba"]
+  },
+  {
+    "code": "AU",
+    "name": "Australia",
+    "currency": "AUD",
+    "minor_units": 2,
+    "zones": [
+      "Australia/Lord_Howe",
+      "Antarctica/Macquarie",
+      "Australia/Hobart",
+      "Australia/Melbourne",
+      "Australia/Sydney",
+      "Australia/Broken_Hill",
+      "Australia/Brisbane",
+      "Australia/Lindeman",
+      "Australia/Adelaide",
+      "Australia/Darwin",
+      "Australia/Perth",
+      "Australia/Eucla"
+    ]
+  },
+  {
+    "code": "AT",
+    "name": "Austria",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Vienna"]
+  },
+  {
+    "code": "AZ",
+    "name": "Azerbaijan",
+    "currency": "AZN",
+    "minor_units": 2,
+    "zones": ["Asia/Baku"]
+  },
+  {
+    "code": "BS",
+    "name": "Bahamas",
+    "currency": "BSD",
+    "minor_units": 2,
+    "zones": ["America/Nassau"]
+  },
+  {
+    "code": "BH",
+    "name": "Bahrain",
+    "currency": "BHD",
+    "minor_units": 3,
+    "zones": ["Asia/Bahrain"]
+  },
+  {
+    "code": "BD",
+    "name": "Bangladesh",
+    "currency": "BDT",
+    "minor_units": 2,
+    "zones": ["Asia/Dhaka"]
+  },
+  {
+    "code": "BB",
+    "name": "Barbados",
+    "currency": "BBD",
+    "minor_units": 2,
+    "zones": ["America/Barbados"]
+  },
+  {
+    "code": "BY",
+    "name": "Belarus",
+    "currency": "BYN",
+    "minor_units": 2,
+    "zones": ["Europe/Minsk"]
+  },
+  {
+    "code": "BE",
+    "name": "Belgium",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Brussels"]
+  },
+  {
+    "code": "BZ",
+    "name": "Belize",
+    "currency": "BZD",
+    "minor_units": 2,
+    "zones": ["America/Belize"]
+  },
+  {
+    "code": "BJ",
+    "name": "Benin",
+    "currency": "XOF",
+    "minor_units": 0,
+    "zones": ["Africa/Porto-Novo"]
+  },
+  {
+    "code": "BM",
+    "name": "Bermuda",
+    "currency": "BMD",
+    "minor_units": 2,
+    "zones": ["Atlantic/Bermuda"]
+  },
+  {
+    "code": "BT",
+    "name": "Bhutan",
+    "currency": "BTN",
+    "minor_units": 2,
+    "zones": ["Asia/Thimphu"]
+  },
+  {
+    "code": "BO",
+    "name": "Bolivia",
+    "currency": "BOB",
+    "minor_units": 2,
+    "zones": ["America/La_Paz"]
+  },
+  {
+    "code": "BA",
+    "name": "Bosnia and Herzegovina",
+    "currency": "BAM",
+    "minor_units": 2,
+    "zones": ["Europe/Sarajevo"]
+  },
+  {
+    "code": "BW",
+    "name": "Botswana",
+    "currency": "BWP",
+    "minor_units": 2,
+    "zones": ["Africa/Gaborone"]
+  },
+  {
+    "code": "BR",
+    "name": "Brazil",
+    "currency": "BRL",
+    "minor_units": 2,
+    "zones": [
+      "America/Noronha",
+      "America/Belem",
+      "America/Fortaleza",
+      "America/Recife",
+      "America/Araguaina",
+      "America/Maceio",
+      "America/Bahia",
+      "America/Sao_Paulo",
+      "America/Campo_Grande",
+      "America/Cuiaba",
+      "America/Santarem",
+      "America/Porto_Velho",
+      "America/Boa_Vista",
+      "America/Manaus",
+      "America/Eirunepe",
+      "America/Rio_Branco"
+    ]
+  },
+  {
+    "code": "IO",
+    "name": "British Indian Ocean Territory",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["Indian/Chagos"]
+  },
+  {
+    "code": "BN",
+    "name": "Brunei",
+    "currency": "BND",
+    "minor_units": 2,
+    "zones": ["Asia/Brunei"]
+  },
+  {
+    "code": "BG",
+    "name": "Bulgaria",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Sofia"]
+  },
+  {
+    "code": "BF",
+    "name": "Burkina Faso",
+    "currency": "XOF",
+    "minor_units": 0,
+    "zones": ["Africa/Ouagadougou"]
+  },
+  {
+    "code": "BI",
+    "name": "Burundi",
+    "currency": "BIF",
+    "minor_units": 0,
+    "zones": ["Africa/Bujumbura"]
+  },
+  {
+    "code": "KH",
+    "name": "Cambodia",
+    "currency": "KHR",
+    "minor_units": 2,
+    "zones": ["Asia/Phnom_Penh"]
+  },
+  {
+    "code": "CM",
+    "name": "Cameroon",
+    "currency": "XAF",
+    "minor_units": 0,
+    "zones": ["Africa/Douala"]
+  },
+  {
+    "code": "CA",
+    "name": "Canada",
+    "currency": "CAD",
+    "minor_units": 2,
+    "zones": [
+      "America/St_Johns",
+      "America/Halifax",
+      "America/Glace_Bay",
+      "America/Moncton",
+      "America/Goose_Bay",
+      "America/Blanc-Sablon",
+      "America/Toronto",
+      "America/Iqaluit",
+      "America/Atikokan",
+      "America/Winnipeg",
+      "America/Resolute",
+      "America/Rankin_Inlet",
+      "America/Regina",
+      "America/Swift_Current",
+      "America/Edmonton",
+      "America/Cambridge_Bay",
+      "America/Inuvik",
+      "America/Vancouver",
+      "America/Creston",
+      "America/Dawson_Creek",
+      "America/Fort_Nelson",
+      "America/Whitehorse",
+      "America/Dawson"
+    ]
+  },
+  {
+    "code": "CV",
+    "name": "Cape Verde",
+    "currency": "CVE",
+    "minor_units": 2,
+    "zones": ["Atlantic/Cape_Verde"]
+  },
+  {
+    "code": "BQ",
+    "name": "Caribbean NL",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["America/Kralendijk"]
+  },
+  {
+    "code": "KY",
+    "name": "Cayman Islands",
+    "currency": "KYD",
+    "minor_units": 2,
+    "zones": ["America/Cayman"]
+  },
+  {
+    "code": "CF",
+    "name": "Central African Rep.",
+    "currency": "XAF",
+    "minor_units": 0,
+    "zones": ["Africa/Bangui"]
+  },
+  {
+    "code": "TD",
+    "name": "Chad",
+    "currency": "XAF",
+    "minor_units": 0,
+    "zones": ["Africa/Ndjamena"]
+  },
+  {
+    "code": "CL",
+    "name": "Chile",
+    "currency": "CLP",
+    "minor_units": 0,
+    "zones": [
+      "America/Santiago",
+      "America/Coyhaique",
+      "America/Punta_Arenas",
+      "Pacific/Easter"
+    ]
+  },
+  {
+    "code": "CN",
+    "name": "China",
+    "currency": "CNY",
+    "minor_units": 2,
+    "zones": ["Asia/Shanghai", "Asia/Urumqi"]
+  },
+  {
+    "code": "CX",
+    "name": "Christmas Island",
+    "currency": "AUD",
+    "minor_units": 2,
+    "zones": ["Indian/Christmas"]
+  },
+  {
+    "code": "CC",
+    "name": "Cocos (Keeling) Islands",
+    "currency": "AUD",
+    "minor_units": 2,
+    "zones": ["Indian/Cocos"]
+  },
+  {
+    "code": "CO",
+    "name": "Colombia",
+    "currency": "COP",
+    "minor_units": 2,
+    "zones": ["America/Bogota"]
+  },
+  {
+    "code": "KM",
+    "name": "Comoros",
+    "currency": "KMF",
+    "minor_units": 0,
+    "zones": ["Indian/Comoro"]
+  },
+  {
+    "code": "CD",
+    "name": "Congo (Democratic Republic)",
+    "currency": "CDF",
+    "minor_units": 2,
+    "zones": ["Africa/Kinshasa", "Africa/Lubumbashi"]
+  },
+  {
+    "code": "CG",
+    "name": "Congo (Republic)",
+    "currency": "XAF",
+    "minor_units": 0,
+    "zones": ["Africa/Brazzaville"]
+  },
+  {
+    "code": "CK",
+    "name": "Cook Islands",
+    "currency": "NZD",
+    "minor_units": 2,
+    "zones": ["Pacific/Rarotonga"]
+  },
+  {
+    "code": "CR",
+    "name": "Costa Rica",
+    "currency": "CRC",
+    "minor_units": 2,
+    "zones": ["America/Costa_Rica"]
+  },
+  {
+    "code": "HR",
+    "name": "Croatia",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Zagreb"]
+  },
+  {
+    "code": "CU",
+    "name": "Cuba",
+    "currency": "CUP",
+    "minor_units": 2,
+    "zones": ["America/Havana"]
+  },
+  {
+    "code": "CW",
+    "name": "Curaçao",
+    "currency": "XCG",
+    "minor_units": 2,
+    "zones": ["America/Curacao"]
+  },
+  {
+    "code": "CY",
+    "name": "Cyprus",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Asia/Nicosia", "Asia/Famagusta"]
+  },
+  {
+    "code": "CZ",
+    "name": "Czech Republic",
+    "currency": "CZK",
+    "minor_units": 2,
+    "zones": ["Europe/Prague"]
+  },
+  {
+    "code": "CI",
+    "name": "Côte d'Ivoire",
+    "currency": "XOF",
+    "minor_units": 0,
+    "zones": ["Africa/Abidjan"]
+  },
+  {
+    "code": "DK",
+    "name": "Denmark",
+    "currency": "DKK",
+    "minor_units": 2,
+    "zones": ["Europe/Copenhagen"]
+  },
+  {
+    "code": "DJ",
+    "name": "Djibouti",
+    "currency": "DJF",
+    "minor_units": 0,
+    "zones": ["Africa/Djibouti"]
+  },
+  {
+    "code": "DM",
+    "name": "Dominica",
+    "currency": "XCD",
+    "minor_units": 2,
+    "zones": ["America/Dominica"]
+  },
+  {
+    "code": "DO",
+    "name": "Dominican Republic",
+    "currency": "DOP",
+    "minor_units": 2,
+    "zones": ["America/Santo_Domingo"]
+  },
+  {
+    "code": "TL",
+    "name": "East Timor",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["Asia/Dili"]
+  },
+  {
+    "code": "EC",
+    "name": "Ecuador",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["America/Guayaquil", "Pacific/Galapagos"]
+  },
+  {
+    "code": "EG",
+    "name": "Egypt",
+    "currency": "EGP",
+    "minor_units": 2,
+    "zones": ["Africa/Cairo"]
+  },
+  {
+    "code": "SV",
+    "name": "El Salvador",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["America/El_Salvador"]
+  },
+  {
+    "code": "GQ",
+    "name": "Equatorial Guinea",
+    "currency": "XAF",
+    "minor_units": 0,
+    "zones": ["Africa/Malabo"]
+  },
+  {
+    "code": "ER",
+    "name": "Eritrea",
+    "currency": "ERN",
+    "minor_units": 2,
+    "zones": ["Africa/Asmara"]
+  },
+  {
+    "code": "EE",
+    "name": "Estonia",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Tallinn"]
+  },
+  {
+    "code": "SZ",
+    "name": "Eswatini",
+    "currency": "SZL",
+    "minor_units": 2,
+    "zones": ["Africa/Mbabane"]
+  },
+  {
+    "code": "ET",
+    "name": "Ethiopia",
+    "currency": "ETB",
+    "minor_units": 2,
+    "zones": ["Africa/Addis_Ababa"]
+  },
+  {
+    "code": "FK",
+    "name": "Falkland Islands",
+    "currency": "FKP",
+    "minor_units": 2,
+    "zones": ["Atlantic/Stanley"]
+  },
+  {
+    "code": "FO",
+    "name": "Faroe Islands",
+    "currency": "DKK",
+    "minor_units": 2,
+    "zones": ["Atlantic/Faroe"]
+  },
+  {
+    "code": "FJ",
+    "name": "Fiji",
+    "currency": "FJD",
+    "minor_units": 2,
+    "zones": ["Pacific/Fiji"]
+  },
+  {
+    "code": "FI",
+    "name": "Finland",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Helsinki"]
+  },
+  {
+    "code": "FR",
+    "name": "France",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Paris"]
+  },
+  {
+    "code": "GF",
+    "name": "French Guiana",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["America/Cayenne"]
+  },
+  {
+    "code": "PF",
+    "name": "French Polynesia",
+    "currency": "XPF",
+    "minor_units": 0,
+    "zones": ["Pacific/Tahiti", "Pacific/Marquesas", "Pacific/Gambier"]
+  },
+  {
+    "code": "TF",
+    "name": "French Southern Territories",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Indian/Kerguelen"]
+  },
+  {
+    "code": "GA",
+    "name": "Gabon",
+    "currency": "XAF",
+    "minor_units": 0,
+    "zones": ["Africa/Libreville"]
+  },
+  {
+    "code": "GM",
+    "name": "Gambia",
+    "currency": "GMD",
+    "minor_units": 2,
+    "zones": ["Africa/Banjul"]
+  },
+  {
+    "code": "GE",
+    "name": "Georgia",
+    "currency": "GEL",
+    "minor_units": 2,
+    "zones": ["Asia/Tbilisi"]
+  },
+  {
+    "code": "DE",
+    "name": "Germany",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Berlin", "Europe/Busingen"]
+  },
+  {
+    "code": "GH",
+    "name": "Ghana",
+    "currency": "GHS",
+    "minor_units": 2,
+    "zones": ["Africa/Accra"]
+  },
+  {
+    "code": "GI",
+    "name": "Gibraltar",
+    "currency": "GIP",
+    "minor_units": 2,
+    "zones": ["Europe/Gibraltar"]
+  },
+  {
+    "code": "GR",
+    "name": "Greece",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Athens"]
+  },
+  {
+    "code": "GL",
+    "name": "Greenland",
+    "currency": "DKK",
+    "minor_units": 2,
+    "zones": [
+      "America/Nuuk",
+      "America/Danmarkshavn",
+      "America/Scoresbysund",
+      "America/Thule"
+    ]
+  },
+  {
+    "code": "GD",
+    "name": "Grenada",
+    "currency": "XCD",
+    "minor_units": 2,
+    "zones": ["America/Grenada"]
+  },
+  {
+    "code": "GP",
+    "name": "Guadeloupe",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["America/Guadeloupe"]
+  },
+  {
+    "code": "GU",
+    "name": "Guam",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["Pacific/Guam"]
+  },
+  {
+    "code": "GT",
+    "name": "Guatemala",
+    "currency": "GTQ",
+    "minor_units": 2,
+    "zones": ["America/Guatemala"]
+  },
+  {
+    "code": "GG",
+    "name": "Guernsey",
+    "currency": "GBP",
+    "minor_units": 2,
+    "zones": ["Europe/Guernsey"]
+  },
+  {
+    "code": "GN",
+    "name": "Guinea",
+    "currency": "GNF",
+    "minor_units": 0,
+    "zones": ["Africa/Conakry"]
+  },
+  {
+    "code": "GW",
+    "name": "Guinea-Bissau",
+    "currency": "XOF",
+    "minor_units": 0,
+    "zones": ["Africa/Bissau"]
+  },
+  {
+    "code": "GY",
+    "name": "Guyana",
+    "currency": "GYD",
+    "minor_units": 2,
+    "zones": ["America/Guyana"]
+  },
+  {
+    "code": "HT",
+    "name": "Haiti",
+    "currency": "HTG",
+    "minor_units": 2,
+    "zones": ["America/Port-au-Prince"]
+  },
+  {
+    "code": "HN",
+    "name": "Honduras",
+    "currency": "HNL",
+    "minor_units": 2,
+    "zones": ["America/Tegucigalpa"]
+  },
+  {
+    "code": "HK",
+    "name": "Hong Kong",
+    "currency": "HKD",
+    "minor_units": 2,
+    "zones": ["Asia/Hong_Kong"]
+  },
+  {
+    "code": "HU",
+    "name": "Hungary",
+    "currency": "HUF",
+    "minor_units": 2,
+    "zones": ["Europe/Budapest"]
+  },
+  {
+    "code": "IS",
+    "name": "Iceland",
+    "currency": "ISK",
+    "minor_units": 0,
+    "zones": ["Atlantic/Reykjavik"]
+  },
+  {
+    "code": "IN",
+    "name": "India",
+    "currency": "INR",
+    "minor_units": 2,
+    "zones": ["Asia/Kolkata"]
+  },
+  {
+    "code": "ID",
+    "name": "Indonesia",
+    "currency": "IDR",
+    "minor_units": 2,
+    "zones": [
+      "Asia/Jakarta",
+      "Asia/Pontianak",
+      "Asia/Makassar",
+      "Asia/Jayapura"
+    ]
+  },
+  {
+    "code": "IR",
+    "name": "Iran",
+    "currency": "IRR",
+    "minor_units": 2,
+    "zones": ["Asia/Tehran"]
+  },
+  {
+    "code": "IQ",
+    "name": "Iraq",
+    "currency": "IQD",
+    "minor_units": 3,
+    "zones": ["Asia/Baghdad"]
+  },
+  {
+    "code": "IE",
+    "name": "Ireland",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Dublin"]
+  },
+  {
+    "code": "IM",
+    "name": "Isle of Man",
+    "currency": "GBP",
+    "minor_units": 2,
+    "zones": ["Europe/Isle_of_Man"]
+  },
+  {
+    "code": "IL",
+    "name": "Israel",
+    "currency": "ILS",
+    "minor_units": 2,
+    "zones": ["Asia/Jerusalem"]
+  },
+  {
+    "code": "IT",
+    "name": "Italy",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Rome"]
+  },
+  {
+    "code": "JM",
+    "name": "Jamaica",
+    "currency": "JMD",
+    "minor_units": 2,
+    "zones": ["America/Jamaica"]
+  },
+  {
+    "code": "JP",
+    "name": "Japan",
+    "currency": "JPY",
+    "minor_units": 0,
+    "zones": ["Asia/Tokyo"]
+  },
+  {
+    "code": "JE",
+    "name": "Jersey",
+    "currency": "GBP",
+    "minor_units": 2,
+    "zones": ["Europe/Jersey"]
+  },
+  {
+    "code": "JO",
+    "name": "Jordan",
+    "currency": "JOD",
+    "minor_units": 3,
+    "zones": ["Asia/Amman"]
+  },
+  {
+    "code": "KZ",
+    "name": "Kazakhstan",
+    "currency": "KZT",
+    "minor_units": 2,
+    "zones": [
+      "Asia/Almaty",
+      "Asia/Qyzylorda",
+      "Asia/Qostanay",
+      "Asia/Aqtobe",
+      "Asia/Aqtau",
+      "Asia/Atyrau",
+      "Asia/Oral"
+    ]
+  },
+  {
+    "code": "KE",
+    "name": "Kenya",
+    "currency": "KES",
+    "minor_units": 2,
+    "zones": ["Africa/Nairobi"]
+  },
+  {
+    "code": "KI",
+    "name": "Kiribati",
+    "currency": "AUD",
+    "minor_units": 2,
+    "zones": ["Pacific/Tarawa", "Pacific/Kanton", "Pacific/Kiritimati"]
+  },
+  {
+    "code": "KW",
+    "name": "Kuwait",
+    "currency": "KWD",
+    "minor_units": 3,
+    "zones": ["Asia/Kuwait"]
+  },
+  {
+    "code": "KG",
+    "name": "Kyrgyzstan",
+    "currency": "KGS",
+    "minor_units": 2,
+    "zones": ["Asia/Bishkek"]
+  },
+  {
+    "code": "LA",
+    "name": "Laos",
+    "currency": "LAK",
+    "minor_units": 2,
+    "zones": ["Asia/Vientiane"]
+  },
+  {
+    "code": "LV",
+    "name": "Latvia",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Riga"]
+  },
+  {
+    "code": "LB",
+    "name": "Lebanon",
+    "currency": "LBP",
+    "minor_units": 2,
+    "zones": ["Asia/Beirut"]
+  },
+  {
+    "code": "LS",
+    "name": "Lesotho",
+    "currency": "LSL",
+    "minor_units": 2,
+    "zones": ["Africa/Maseru"]
+  },
+  {
+    "code": "LR",
+    "name": "Liberia",
+    "currency": "LRD",
+    "minor_units": 2,
+    "zones": ["Africa/Monrovia"]
+  },
+  {
+    "code": "LY",
+    "name": "Libya",
+    "currency": "LYD",
+    "minor_units": 3,
+    "zones": ["Africa/Tripoli"]
+  },
+  {
+    "code": "LI",
+    "name": "Liechtenstein",
+    "currency": "CHF",
+    "minor_units": 2,
+    "zones": ["Europe/Vaduz"]
+  },
+  {
+    "code": "LT",
+    "name": "Lithuania",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Vilnius"]
+  },
+  {
+    "code": "LU",
+    "name": "Luxembourg",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Luxembourg"]
+  },
+  {
+    "code": "MO",
+    "name": "Macao",
+    "currency": "MOP",
+    "minor_units": 2,
+    "zones": ["Asia/Macau"]
+  },
+  {
+    "code": "MG",
+    "name": "Madagascar",
+    "currency": "MGA",
+    "minor_units": 2,
+    "zones": ["Indian/Antananarivo"]
+  },
+  {
+    "code": "MW",
+    "name": "Malawi",
+    "currency": "MWK",
+    "minor_units": 2,
+    "zones": ["Africa/Blantyre"]
+  },
+  {
+    "code": "MY",
+    "name": "Malaysia",
+    "currency": "MYR",
+    "minor_units": 2,
+    "zones": ["Asia/Kuala_Lumpur", "Asia/Kuching"]
+  },
+  {
+    "code": "MV",
+    "name": "Maldives",
+    "currency": "MVR",
+    "minor_units": 2,
+    "zones": ["Indian/Maldives"]
+  },
+  {
+    "code": "ML",
+    "name": "Mali",
+    "currency": "XOF",
+    "minor_units": 0,
+    "zones": ["Africa/Bamako"]
+  },
+  {
+    "code": "MT",
+    "name": "Malta",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Malta"]
+  },
+  {
+    "code": "MH",
+    "name": "Marshall Islands",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["Pacific/Majuro", "Pacific/Kwajalein"]
+  },
+  {
+    "code": "MQ",
+    "name": "Martinique",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["America/Martinique"]
+  },
+  {
+    "code": "MR",
+    "name": "Mauritania",
+    "currency": "MRU",
+    "minor_units": 2,
+    "zones": ["Africa/Nouakchott"]
+  },
+  {
+    "code": "MU",
+    "name": "Mauritius",
+    "currency": "MUR",
+    "minor_units": 2,
+    "zones": ["Indian/Mauritius"]
+  },
+  {
+    "code": "YT",
+    "name": "Mayotte",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Indian/Mayotte"]
+  },
+  {
+    "code": "MX",
+    "name": "Mexico",
+    "currency": "MXN",
+    "minor_units": 2,
+    "zones": [
+      "America/Mexico_City",
+      "America/Cancun",
+      "America/Merida",
+      "America/Monterrey",
+      "America/Matamoros",
+      "America/Chihuahua",
+      "America/Ciudad_Juarez",
+      "America/Ojinaga",
+      "America/Mazatlan",
+      "America/Bahia_Banderas",
+      "America/Hermosillo",
+      "America/Tijuana"
+    ]
+  },
+  {
+    "code": "FM",
+    "name": "Micronesia",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["Pacific/Chuuk", "Pacific/Pohnpei", "Pacific/Kosrae"]
+  },
+  {
+    "code": "MD",
+    "name": "Moldova",
+    "currency": "MDL",
+    "minor_units": 2,
+    "zones": ["Europe/Chisinau"]
+  },
+  {
+    "code": "MC",
+    "name": "Monaco",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Monaco"]
+  },
+  {
+    "code": "MN",
+    "name": "Mongolia",
+    "currency": "MNT",
+    "minor_units": 2,
+    "zones": ["Asia/Ulaanbaatar", "Asia/Hovd"]
+  },
+  {
+    "code": "ME",
+    "name": "Montenegro",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Podgorica"]
+  },
+  {
+    "code": "MS",
+    "name": "Montserrat",
+    "currency": "XCD",
+    "minor_units": 2,
+    "zones": ["America/Montserrat"]
+  },
+  {
+    "code": "MA",
+    "name": "Morocco",
+    "currency": "MAD",
+    "minor_units": 2,
+    "zones": ["Africa/Casablanca"]
+  },
+  {
+    "code": "MZ",
+    "name": "Mozambique",
+    "currency": "MZN",
+    "minor_units": 2,
+    "zones": ["Africa/Maputo"]
+  },
+  {
+    "code": "MM",
+    "name": "Myanmar",
+    "currency": "MMK",
+    "minor_units": 2,
+    "zones": ["Asia/Yangon"]
+  },
+  {
+    "code": "NA",
+    "name": "Namibia",
+    "currency": "NAD",
+    "minor_units": 2,
+    "zones": ["Africa/Windhoek"]
+  },
+  {
+    "code": "NR",
+    "name": "Nauru",
+    "currency": "AUD",
+    "minor_units": 2,
+    "zones": ["Pacific/Nauru"]
+  },
+  {
+    "code": "NP",
+    "name": "Nepal",
+    "currency": "NPR",
+    "minor_units": 2,
+    "zones": ["Asia/Kathmandu"]
+  },
+  {
+    "code": "NL",
+    "name": "Netherlands",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Amsterdam"]
+  },
+  {
+    "code": "NC",
+    "name": "New Caledonia",
+    "currency": "XPF",
+    "minor_units": 0,
+    "zones": ["Pacific/Noumea"]
+  },
+  {
+    "code": "NZ",
+    "name": "New Zealand",
+    "currency": "NZD",
+    "minor_units": 2,
+    "zones": ["Pacific/Auckland", "Pacific/Chatham"]
+  },
+  {
+    "code": "NI",
+    "name": "Nicaragua",
+    "currency": "NIO",
+    "minor_units": 2,
+    "zones": ["America/Managua"]
+  },
+  {
+    "code": "NE",
+    "name": "Niger",
+    "currency": "XOF",
+    "minor_units": 0,
+    "zones": ["Africa/Niamey"]
+  },
+  {
+    "code": "NG",
+    "name": "Nigeria",
+    "currency": "NGN",
+    "minor_units": 2,
+    "zones": ["Africa/Lagos"]
+  },
+  {
+    "code": "NU",
+    "name": "Niue",
+    "currency": "NZD",
+    "minor_units": 2,
+    "zones": ["Pacific/Niue"]
+  },
+  {
+    "code": "NF",
+    "name": "Norfolk Island",
+    "currency": "AUD",
+    "minor_units": 2,
+    "zones": ["Pacific/Norfolk"]
+  },
+  {
+    "code": "KP",
+    "name": "North Korea",
+    "currency": "KPW",
+    "minor_units": 2,
+    "zones": ["Asia/Pyongyang"]
+  },
+  {
+    "code": "MK",
+    "name": "North Macedonia",
+    "currency": "MKD",
+    "minor_units": 2,
+    "zones": ["Europe/Skopje"]
+  },
+  {
+    "code": "MP",
+    "name": "Northern Mariana Islands",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["Pacific/Saipan"]
+  },
+  {
+    "code": "NO",
+    "name": "Norway",
+    "currency": "NOK",
+    "minor_units": 2,
+    "zones": ["Europe/Oslo"]
+  },
+  {
+    "code": "OM",
+    "name": "Oman",
+    "currency": "OMR",
+    "minor_units": 3,
+    "zones": ["Asia/Muscat"]
+  },
+  {
+    "code": "PK",
+    "name": "Pakistan",
+    "currency": "PKR",
+    "minor_units": 2,
+    "zones": ["Asia/Karachi"]
+  },
+  {
+    "code": "PW",
+    "name": "Palau",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["Pacific/Palau"]
+  },
+  {
+    "code": "PS",
+    "name": "Palestine",
+    "currency": "ILS",
+    "minor_units": 2,
+    "zones": ["Asia/Gaza", "Asia/Hebron"]
+  },
+  {
+    "code": "PA",
+    "name": "Panama",
+    "currency": "PAB",
+    "minor_units": 2,
+    "zones": ["America/Panama"]
+  },
+  {
+    "code": "PG",
+    "name": "Papua New Guinea",
+    "currency": "PGK",
+    "minor_units": 2,
+    "zones": ["Pacific/Port_Moresby", "Pacific/Bougainville"]
+  },
+  {
+    "code": "PY",
+    "name": "Paraguay",
+    "currency": "PYG",
+    "minor_units": 0,
+    "zones": ["America/Asuncion"]
+  },
+  {
+    "code": "PE",
+    "name": "Peru",
+    "currency": "PEN",
+    "minor_units": 2,
+    "zones": ["America/Lima"]
+  },
+  {
+    "code": "PH",
+    "name": "Philippines",
+    "currency": "PHP",
+    "minor_units": 2,
+    "zones": ["Asia/Manila"]
+  },
+  {
+    "code": "PN",
+    "name": "Pitcairn",
+    "currency": "NZD",
+    "minor_units": 2,
+    "zones": ["Pacific/Pitcairn"]
+  },
+  {
+    "code": "PL",
+    "name": "Poland",
+    "currency": "PLN",
+    "minor_units": 2,
+    "zones": ["Europe/Warsaw"]
+  },
+  {
+    "code": "PT",
+    "name": "Portugal",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Lisbon", "Atlantic/Madeira", "Atlantic/Azores"]
+  },
+  {
+    "code": "PR",
+    "name": "Puerto Rico",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["America/Puerto_Rico"]
+  },
+  {
+    "code": "QA",
+    "name": "Qatar",
+    "currency": "QAR",
+    "minor_units": 2,
+    "zones": ["Asia/Qatar"]
+  },
+  {
+    "code": "RO",
+    "name": "Romania",
+    "currency": "RON",
+    "minor_units": 2,
+    "zones": ["Europe/Bucharest"]
+  },
+  {
+    "code": "RU",
+    "name": "Russia",
+    "currency": "RUB",
+    "minor_units": 2,
+    "zones": [
+      "Europe/Kaliningrad",
+      "Europe/Moscow",
+      "Europe/Kirov",
+      "Europe/Volgograd",
+      "Europe/Astrakhan",
+      "Europe/Saratov",
+      "Europe/Ulyanovsk",
+      "Europe/Samara",
+      "Asia/Yekaterinburg",
+      "Asia/Omsk",
+      "Asia/Novosibirsk",
+      "Asia/Barnaul",
+      "Asia/Tomsk",
+      "Asia/Novokuznetsk",
+      "Asia/Krasnoyarsk",
+      "Asia/Irkutsk",
+      "Asia/Chita",
+      "Asia/Yakutsk",
+      "Asia/Khandyga",
+      "Asia/Vladivostok",
+      "Asia/Ust-Nera",
+      "Asia/Magadan",
+      "Asia/Sakhalin",
+      "Asia/Srednekolymsk",
+      "Asia/Kamchatka",
+      "Asia/Anadyr"
+    ]
+  },
+  {
+    "code": "RW",
+    "name": "Rwanda",
+    "currency": "RWF",
+    "minor_units": 0,
+    "zones": ["Africa/Kigali"]
+  },
+  {
+    "code": "RE",
+    "name": "Réunion",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Indian/Reunion"]
+  },
+  {
+    "code": "BL",
+    "name": "Saint Barthélemy",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["America/St_Barthelemy"]
+  },
+  {
+    "code": "SH",
+    "name": "Saint Helena",
+    "currency": "SHP",
+    "minor_units": 2,
+    "zones": ["Atlantic/St_Helena"]
+  },
+  {
+    "code": "KN",
+    "name": "Saint Kitts and Nevis",
+    "currency": "XCD",
+    "minor_units": 2,
+    "zones": ["America/St_Kitts"]
+  },
+  {
+    "code": "LC",
+    "name": "Saint Lucia",
+    "currency": "XCD",
+    "minor_units": 2,
+    "zones": ["America/St_Lucia"]
+  },
+  {
+    "code": "MF",
+    "name": "Saint Martin",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["America/Marigot"]
+  },
+  {
+    "code": "PM",
+    "name": "Saint Pierre and Miquelon",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["America/Miquelon"]
+  },
+  {
+    "code": "VC",
+    "name": "Saint Vincent and the Grenadines",
+    "currency": "XCD",
+    "minor_units": 2,
+    "zones": ["America/St_Vincent"]
+  },
+  {
+    "code": "WS",
+    "name": "Samoa",
+    "currency": "WST",
+    "minor_units": 2,
+    "zones": ["Pacific/Apia"]
+  },
+  {
+    "code": "SM",
+    "name": "San Marino",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/San_Marino"]
+  },
+  {
+    "code": "ST",
+    "name": "Sao Tome and Principe",
+    "currency": "STN",
+    "minor_units": 2,
+    "zones": ["Africa/Sao_Tome"]
+  },
+  {
+    "code": "SA",
+    "name": "Saudi Arabia",
+    "currency": "SAR",
+    "minor_units": 2,
+    "zones": ["Asia/Riyadh"]
+  },
+  {
+    "code": "SN",
+    "name": "Senegal",
+    "currency": "XOF",
+    "minor_units": 0,
+    "zones": ["Africa/Dakar"]
+  },
+  {
+    "code": "RS",
+    "name": "Serbia",
+    "currency": "RSD",
+    "minor_units": 2,
+    "zones": ["Europe/Belgrade"]
+  },
+  {
+    "code": "SC",
+    "name": "Seychelles",
+    "currency": "SCR",
+    "minor_units": 2,
+    "zones": ["Indian/Mahe"]
+  },
+  {
+    "code": "SL",
+    "name": "Sierra Leone",
+    "currency": "SLE",
+    "minor_units": 2,
+    "zones": ["Africa/Freetown"]
+  },
+  {
+    "code": "SG",
+    "name": "Singapore",
+    "currency": "SGD",
+    "minor_units": 2,
+    "zones": ["Asia/Singapore"]
+  },
+  {
+    "code": "SX",
+    "name": "Sint Maarten",
+    "currency": "XCG",
+    "minor_units": 2,
+    "zones": ["America/Lower_Princes"]
+  },
+  {
+    "code": "SK",
+    "name": "Slovakia",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Bratislava"]
+  },
+  {
+    "code": "SI",
+    "name": "Slovenia",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Ljubljana"]
+  },
+  {
+    "code": "SB",
+    "name": "Solomon Islands",
+    "currency": "SBD",
+    "minor_units": 2,
+    "zones": ["Pacific/Guadalcanal"]
+  },
+  {
+    "code": "SO",
+    "name": "Somalia",
+    "currency": "SOS",
+    "minor_units": 2,
+    "zones": ["Africa/Mogadishu"]
+  },
+  {
+    "code": "ZA",
+    "name": "South Africa",
+    "currency": "ZAR",
+    "minor_units": 2,
+    "zones": ["Africa/Johannesburg"]
+  },
+  {
+    "code": "GS",
+    "name": "South Georgia and the South Sandwich Islands",
+    "currency": "GBP",
+    "minor_units": 2,
+    "zones": ["Atlantic/South_Georgia"]
+  },
+  {
+    "code": "KR",
+    "name": "South Korea",
+    "currency": "KRW",
+    "minor_units": 0,
+    "zones": ["Asia/Seoul"]
+  },
+  {
+    "code": "SS",
+    "name": "South Sudan",
+    "currency": "SSP",
+    "minor_units": 2,
+    "zones": ["Africa/Juba"]
+  },
+  {
+    "code": "ES",
+    "name": "Spain",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Madrid", "Africa/Ceuta", "Atlantic/Canary"]
+  },
+  {
+    "code": "LK",
+    "name": "Sri Lanka",
+    "currency": "LKR",
+    "minor_units": 2,
+    "zones": ["Asia/Colombo"]
+  },
+  {
+    "code": "SD",
+    "name": "Sudan",
+    "currency": "SDG",
+    "minor_units": 2,
+    "zones": ["Africa/Khartoum"]
+  },
+  {
+    "code": "SR",
+    "name": "Suriname",
+    "currency": "SRD",
+    "minor_units": 2,
+    "zones": ["America/Paramaribo"]
+  },
+  {
+    "code": "SJ",
+    "name": "Svalbard and Jan Mayen",
+    "currency": "NOK",
+    "minor_units": 2,
+    "zones": ["Arctic/Longyearbyen"]
+  },
+  {
+    "code": "SE",
+    "name": "Sweden",
+    "currency": "SEK",
+    "minor_units": 2,
+    "zones": ["Europe/Stockholm"]
+  },
+  {
+    "code": "CH",
+    "name": "Switzerland",
+    "currency": "CHF",
+    "minor_units": 2,
+    "zones": ["Europe/Zurich"]
+  },
+  {
+    "code": "SY",
+    "name": "Syria",
+    "currency": "SYP",
+    "minor_units": 2,
+    "zones": ["Asia/Damascus"]
+  },
+  {
+    "code": "TW",
+    "name": "Taiwan",
+    "currency": "TWD",
+    "minor_units": 2,
+    "zones": ["Asia/Taipei"]
+  },
+  {
+    "code": "TJ",
+    "name": "Tajikistan",
+    "currency": "TJS",
+    "minor_units": 2,
+    "zones": ["Asia/Dushanbe"]
+  },
+  {
+    "code": "TZ",
+    "name": "Tanzania",
+    "currency": "TZS",
+    "minor_units": 2,
+    "zones": ["Africa/Dar_es_Salaam"]
+  },
+  {
+    "code": "TH",
+    "name": "Thailand",
+    "currency": "THB",
+    "minor_units": 2,
+    "zones": ["Asia/Bangkok"]
+  },
+  {
+    "code": "TG",
+    "name": "Togo",
+    "currency": "XOF",
+    "minor_units": 0,
+    "zones": ["Africa/Lome"]
+  },
+  {
+    "code": "TK",
+    "name": "Tokelau",
+    "currency": "NZD",
+    "minor_units": 2,
+    "zones": ["Pacific/Fakaofo"]
+  },
+  {
+    "code": "TO",
+    "name": "Tonga",
+    "currency": "TOP",
+    "minor_units": 2,
+    "zones": ["Pacific/Tongatapu"]
+  },
+  {
+    "code": "TT",
+    "name": "Trinidad and Tobago",
+    "currency": "TTD",
+    "minor_units": 2,
+    "zones": ["America/Port_of_Spain"]
+  },
+  {
+    "code": "TN",
+    "name": "Tunisia",
+    "currency": "TND",
+    "minor_units": 3,
+    "zones": ["Africa/Tunis"]
+  },
+  {
+    "code": "TR",
+    "name": "Turkey",
+    "currency": "TRY",
+    "minor_units": 2,
+    "zones": ["Europe/Istanbul"]
+  },
+  {
+    "code": "TM",
+    "name": "Turkmenistan",
+    "currency": "TMT",
+    "minor_units": 2,
+    "zones": ["Asia/Ashgabat"]
+  },
+  {
+    "code": "TC",
+    "name": "Turks and Caicos Is",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["America/Grand_Turk"]
+  },
+  {
+    "code": "TV",
+    "name": "Tuvalu",
+    "currency": "AUD",
+    "minor_units": 2,
+    "zones": ["Pacific/Funafuti"]
+  },
+  {
+    "code": "UM",
+    "name": "US minor outlying islands",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["Pacific/Midway", "Pacific/Wake"]
+  },
+  {
+    "code": "UG",
+    "name": "Uganda",
+    "currency": "UGX",
+    "minor_units": 0,
+    "zones": ["Africa/Kampala"]
+  },
+  {
+    "code": "UA",
+    "name": "Ukraine",
+    "currency": "UAH",
+    "minor_units": 2,
+    "zones": ["Europe/Simferopol", "Europe/Kyiv"]
+  },
+  {
+    "code": "AE",
+    "name": "United Arab Emirates",
+    "currency": "AED",
+    "minor_units": 2,
+    "zones": ["Asia/Dubai"]
+  },
+  {
+    "code": "GB",
+    "name": "United Kingdom",
+    "currency": "GBP",
+    "minor_units": 2,
+    "zones": ["Europe/London"]
+  },
+  {
+    "code": "US",
+    "name": "United States",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": [
+      "America/New_York",
+      "America/Detroit",
+      "America/Kentucky/Louisville",
+      "America/Kentucky/Monticello",
+      "America/Indiana/Indianapolis",
+      "America/Indiana/Vincennes",
+      "America/Indiana/Winamac",
+      "America/Indiana/Marengo",
+      "America/Indiana/Petersburg",
+      "America/Indiana/Vevay",
+      "America/Chicago",
+      "America/Indiana/Tell_City",
+      "America/Indiana/Knox",
+      "America/Menominee",
+      "America/North_Dakota/Center",
+      "America/North_Dakota/New_Salem",
+      "America/North_Dakota/Beulah",
+      "America/Denver",
+      "America/Boise",
+      "America/Phoenix",
+      "America/Los_Angeles",
+      "America/Anchorage",
+      "America/Juneau",
+      "America/Sitka",
+      "America/Metlakatla",
+      "America/Yakutat",
+      "America/Nome",
+      "America/Adak",
+      "Pacific/Honolulu"
+    ]
+  },
+  {
+    "code": "UY",
+    "name": "Uruguay",
+    "currency": "UYU",
+    "minor_units": 2,
+    "zones": ["America/Montevideo"]
+  },
+  {
+    "code": "UZ",
+    "name": "Uzbekistan",
+    "currency": "UZS",
+    "minor_units": 2,
+    "zones": ["Asia/Samarkand", "Asia/Tashkent"]
+  },
+  {
+    "code": "VU",
+    "name": "Vanuatu",
+    "currency": "VUV",
+    "minor_units": 0,
+    "zones": ["Pacific/Efate"]
+  },
+  {
+    "code": "VA",
+    "name": "Vatican City",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Vatican"]
+  },
+  {
+    "code": "VE",
+    "name": "Venezuela",
+    "currency": "VES",
+    "minor_units": 2,
+    "zones": ["America/Caracas"]
+  },
+  {
+    "code": "VN",
+    "name": "Vietnam",
+    "currency": "VND",
+    "minor_units": 0,
+    "zones": ["Asia/Ho_Chi_Minh"]
+  },
+  {
+    "code": "VG",
+    "name": "Virgin Islands (UK)",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["America/Tortola"]
+  },
+  {
+    "code": "VI",
+    "name": "Virgin Islands (US)",
+    "currency": "USD",
+    "minor_units": 2,
+    "zones": ["America/St_Thomas"]
+  },
+  {
+    "code": "WF",
+    "name": "Wallis and Futuna",
+    "currency": "XPF",
+    "minor_units": 0,
+    "zones": ["Pacific/Wallis"]
+  },
+  {
+    "code": "EH",
+    "name": "Western Sahara",
+    "currency": "MAD",
+    "minor_units": 2,
+    "zones": ["Africa/El_Aaiun"]
+  },
+  {
+    "code": "YE",
+    "name": "Yemen",
+    "currency": "YER",
+    "minor_units": 2,
+    "zones": ["Asia/Aden"]
+  },
+  {
+    "code": "ZM",
+    "name": "Zambia",
+    "currency": "ZMW",
+    "minor_units": 2,
+    "zones": ["Africa/Lusaka"]
+  },
+  {
+    "code": "ZW",
+    "name": "Zimbabwe",
+    "currency": "ZWG",
+    "minor_units": 2,
+    "zones": ["Africa/Harare"]
+  },
+  {
+    "code": "AX",
+    "name": "Åland Islands",
+    "currency": "EUR",
+    "minor_units": 2,
+    "zones": ["Europe/Mariehamn"]
+  }
+]

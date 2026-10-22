@@ -1,5 +1,6 @@
 import type { AuthUser } from "./types"
 import { BusinessScopeChangedError } from "./business-scope"
+import { setShopLocation } from "./shop-location"
 
 export type SessionSnapshot = Readonly<{
   user: AuthUser | null
@@ -53,6 +54,11 @@ export class SessionRuntime {
       sameUser(user, this.snapshot.user)
     )
       return
+    // The shared money and date helpers read the shop's location, so it
+    // changes before any subscriber re-renders. A session check keeps the
+    // last shop's location until the answer arrives.
+    if (user) setShopLocation(user.current_business?.location)
+    else if (phase === "signed_out") setShopLocation(null)
     this.snapshot = { user, phase, epoch }
     this.listeners.forEach((listener) => listener())
   }

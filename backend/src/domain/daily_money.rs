@@ -208,7 +208,7 @@ pub async fn due_queue(pool: &PgPool, entry_kind: &str) -> Result<Vec<DueQueueRo
     }
     let rows = sqlx::query(
         "SELECT d.id AS document_id, d.doc_number, d.doc_type, d.posted_at,
-                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,d.transaction_sequence,
+                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) AS transaction_date,d.transaction_sequence,
                 CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source WHEN d.posted_at IS NOT NULL THEN 'legacy_recorded' END AS transaction_date_source,
                 p.id AS party_id, p.display_name AS party_name, s.entry_kind,
                 s.payment_terms_days_snapshot, s.payment_terms_snapshot_source, s.due_on,
@@ -221,13 +221,13 @@ pub async fn due_queue(pool: &PgPool, entry_kind: &str) -> Result<Vec<DueQueueRo
                   s.entry_kind, s.payment_terms_days_snapshot,
                   s.payment_terms_snapshot_source, s.due_on
          HAVING SUM(s.open_amount) > 0
-         ORDER BY s.due_on NULLS LAST,COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date),COALESCE(d.transaction_sequence,0),d.posted_at,d.doc_number",
+         ORDER BY s.due_on NULLS LAST,COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date),COALESCE(d.transaction_sequence,0),d.posted_at,d.doc_number",
     )
     .bind(entry_kind)
     .fetch_all(pool)
     .await?;
     let today: NaiveDate =
-        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date")
+        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
             .fetch_one(pool)
             .await?;
     rows.into_iter()

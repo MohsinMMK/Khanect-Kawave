@@ -141,7 +141,7 @@ impl RenderSnapshot {
         {
             return Err(DeliveryError::Validation("snapshot identity"));
         }
-        if self.currency != "QAR"
+        if !crate::locale::is_currency_code(&self.currency)
             || self.document_number.is_empty()
             || self.business_name.is_empty()
             || self.lines.len() > crate::domain::ledger::document_snapshot::MAX_DOCUMENT_LINES

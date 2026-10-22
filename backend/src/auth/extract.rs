@@ -127,7 +127,7 @@ impl AuthUser {
 }
 
 /// (session, csrf, user, username, role, touch_due, device_unknown, override
-/// keys, allowed).
+/// keys, allowed, book currency, money scale).
 type LegacySessionRow = (
     String,
     String,
@@ -138,6 +138,8 @@ type LegacySessionRow = (
     bool,
     Vec<String>,
     Vec<bool>,
+    String,
+    i32,
 );
 
 /// The request's browser for naming a sign-in in Settings › Security: the
@@ -187,7 +189,8 @@ pub async fn load_user_from_cookie(
                 ARRAY(SELECT o.permission FROM staff_permission_overrides o
                       WHERE o.user_id = u.id ORDER BY o.permission) AS override_keys,
                 ARRAY(SELECT o.allowed FROM staff_permission_overrides o
-                      WHERE o.user_id = u.id ORDER BY o.permission) AS override_allowed
+                      WHERE o.user_id = u.id ORDER BY o.permission) AS override_allowed,
+                business_currency(), business_money_scale()
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1
@@ -202,6 +205,7 @@ pub async fn load_user_from_cookie(
     let touch_due = row.5;
     let record_device = row.6 && device.is_some();
     let permission_overrides = crate::auth::capabilities::parse_overrides(row.7, row.8);
+    crate::money::set_book(crate::money::Book::new(&row.9, row.10));
     let session = SessionRow {
         session_id: row.0,
         csrf_token: row.1,

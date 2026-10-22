@@ -202,6 +202,8 @@ async fn find_shop(control: &PgPool, business_id: &str) -> Result<ShopRow, AppEr
 #[derive(Debug, Clone, Serialize)]
 pub struct ShopSetup {
     pub business_profile: crate::domain::settings::BusinessProfile,
+    pub country_code: String,
+    pub time_zone: String,
     pub base_currency: String,
     pub tax_status: String,
     pub business_address: Option<String>,
@@ -255,6 +257,8 @@ pub async fn shop_detail(state: &AppState, raw_business_id: &str) -> Result<Shop
                 let settings = crate::domain::settings::get_settings(lease.pool()).await?;
                 Some(ShopSetup {
                     business_profile: settings.business_profile,
+                    country_code: settings.country_code,
+                    time_zone: settings.time_zone,
                     base_currency: settings.base_currency,
                     tax_status: settings.tax_status,
                     business_address: settings.business_address,

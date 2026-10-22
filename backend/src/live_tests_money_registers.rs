@@ -105,7 +105,7 @@ async fn payment_expense_and_trade_in_registers_filter_sort_and_page_on_the_serv
     .await
     .expect("money register fixture");
     let today: NaiveDate =
-        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date")
+        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
             .fetch_one(&pool)
             .await
             .unwrap();

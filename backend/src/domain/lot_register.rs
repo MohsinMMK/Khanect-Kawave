@@ -166,7 +166,7 @@ pub async fn list_lot_register_page(
                             THEN 'expiring'
                         ELSE 'open' END AS status
             FROM listed,
-                 (SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date AS today) qatar
+                 (SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date AS today) qatar
          )
          SELECT statused.*, COUNT(*) OVER () AS total_count FROM statused
          WHERE ($5::text IS NULL OR status = $5)

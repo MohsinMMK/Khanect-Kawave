@@ -210,7 +210,7 @@ Owner decision 17 Oct 2026. The product owner's own page for every shop. Routes:
 | --- | --- |
 | `GET /api/business/onboarding` -> `{business_id, settings}` | `business_configure`, managed admin |
 | `PUT /api/business/onboarding` `{expected_version, idempotency_key, settings: SettingsPatch}` | same |
-| `POST /api/business/onboarding/complete` (same body; also records completion and opens the current Qatar year's accounting period when none exists, in the same transaction and under the period-create lock) | same |
+| `POST /api/business/onboarding/complete` (same body; also records completion and opens the shop's current calendar year (in its time zone) as the accounting period when none exists, in the same transaction and under the period-create lock) | same |
 
 - Business and actor come from the session. Origin/CSRF and a fresh locked admin/session/credential check apply. No current password is needed for profile edits.
 - `ShopSettings` adds `configuration_version` (starts 1), `onboarding_completed_at` (first successful completion, kept on later saves), optional `business_address` (2000 chars, line breaks allowed), `business_phone` (80), `business_email` (254, valid email), `document_template_default` (`simple` | `detailed`, default `simple`) and `document_paper_default` (`a4` | `a5` | `thermal`, default `a4`).

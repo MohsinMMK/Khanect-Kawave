@@ -123,7 +123,8 @@ export type TransactionDateWorkflow =
   | "opening"
   | HistoricalMoneyOperation
 export type TransactionDateReadiness = {
-  timezone: "Asia/Qatar"
+  /** The shop's IANA zone, such as "Asia/Qatar". */
+  timezone: string
   today: string
   earliest_transaction_date: string | null
   can_post_historical: boolean

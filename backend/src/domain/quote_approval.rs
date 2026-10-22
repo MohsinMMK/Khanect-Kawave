@@ -448,7 +448,7 @@ pub struct QuotePublicSnapshot {
 
 impl QuotePublicSnapshot {
     pub fn validate(&self) -> Result<(), AppError> {
-        if self.currency != "QAR"
+        if !crate::locale::is_currency_code(&self.currency)
             || self.tax_label != "Not a tax invoice"
             || self.lines.is_empty()
             || self.lines.len() > 200
@@ -628,10 +628,10 @@ pub fn canonical_quote_document(
         amounts: RenderAmounts {
             subtotal: snapshot.gross.clone(),
             discount: snapshot.discount.clone(),
-            tax: "0.00".into(),
+            tax: crate::money::money_string(Decimal::ZERO),
             total: snapshot.net.clone(),
         },
-        original_on_account: "0.00".into(),
+        original_on_account: crate::money::money_string(Decimal::ZERO),
         terms: RenderTerms {
             payment_terms_days: snapshot.payment_terms_days,
             due_on: None,
@@ -1067,7 +1067,7 @@ pub async fn issue_quote_revision(
         tx.commit().await?;
         return Ok(result);
     }
-    let work=sqlx::query("SELECT kind,status,version,work_number,party_id,quote_revision_id,terms,customer_reference,(valid_until + time '23:59') AT TIME ZONE 'Asia/Qatar' AS draft_expires_at FROM sales_work_items WHERE id=$1 FOR UPDATE")
+    let work=sqlx::query("SELECT kind,status,version,work_number,party_id,quote_revision_id,terms,customer_reference,(valid_until + time '23:59') AT TIME ZONE business_time_zone() AS draft_expires_at FROM sales_work_items WHERE id=$1 FOR UPDATE")
         .bind(quote_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("Quote not found."))?;
     let version: i32 = work.try_get("version")?;
     if version != request.expected_version
@@ -1114,7 +1114,7 @@ pub async fn issue_quote_revision(
         business: presentation.business,
         customer: presentation.customer,
         quote_number: work.try_get("work_number")?,
-        currency: "QAR".into(),
+        currency: crate::money::book_currency(),
         tax_label: "Not a tax invoice".into(),
         terms: presentation.terms,
         payment_terms_days: presentation.payment_terms_days,
@@ -1808,7 +1808,7 @@ pub async fn revise_quote(
     // A Valid until day that has already ended (23:59 Qatar, the same
     // expiry issue uses) is cleared, so the reopened draft follows the
     // business's default validity instead of a past day.
-    sqlx::query("UPDATE sales_work_items SET status='draft',quote_revision_id=NULL,version=version+1,updated_at=clock_timestamp(),valid_until=CASE WHEN (valid_until + time '23:59') AT TIME ZONE 'Asia/Qatar' <= clock_timestamp() THEN NULL ELSE valid_until END WHERE id=$1").bind(quote_id).execute(&mut *tx).await?;
+    sqlx::query("UPDATE sales_work_items SET status='draft',quote_revision_id=NULL,version=version+1,updated_at=clock_timestamp(),valid_until=CASE WHEN (valid_until + time '23:59') AT TIME ZONE business_time_zone() <= clock_timestamp() THEN NULL ELSE valid_until END WHERE id=$1").bind(quote_id).execute(&mut *tx).await?;
     let result = QuoteRevisionMutationResult {
         quote_id: quote_id.into(),
         revision_id: request.revision_id.clone(),

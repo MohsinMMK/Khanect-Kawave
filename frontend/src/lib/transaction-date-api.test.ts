@@ -2,9 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { apiRequest } from "./http"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { fetchTransactionDateReadiness } from "./transaction-date-api"
+import { setShopLocation } from "./shop-location"
 
 vi.mock("./http", () => ({ apiRequest: vi.fn() }))
-afterEach(() => vi.resetAllMocks())
+afterEach(() => {
+  vi.resetAllMocks()
+  setShopLocation(null)
+})
 describe("frozen v1 readiness decoder", () => {
   it("reads authenticated readiness from the business-scoped transport and fails closed for unknown or malformed admission metadata", async () => {
     const response = foundationDateReadiness("2026-10-02")
@@ -33,5 +37,24 @@ describe("frozen v1 readiness decoder", () => {
         JSON.stringify(patch)
       ).rejects.toThrow(/unavailable/)
     }
+  })
+
+  it("accepts the signed-in shop's own zone outside Qatar", async () => {
+    setShopLocation({
+      country_code: "IN",
+      time_zone: "Asia/Kolkata",
+      base_currency: "INR",
+      money_scale: 2,
+    })
+    const response = {
+      ...foundationDateReadiness("2026-10-02"),
+      timezone: "Asia/Kolkata",
+    }
+    vi.mocked(apiRequest).mockResolvedValue(response)
+    expect(await fetchTransactionDateReadiness()).toEqual(response)
+    vi.mocked(apiRequest).mockResolvedValue(
+      foundationDateReadiness("2026-10-02")
+    )
+    await expect(fetchTransactionDateReadiness()).rejects.toThrow(/unavailable/)
   })
 })

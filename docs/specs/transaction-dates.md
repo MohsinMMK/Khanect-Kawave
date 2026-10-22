@@ -1,15 +1,15 @@
 # Transaction dates
 
-Governs: the economic business date of postings, backdated (historical) entry, chronology and Qatar date fallback.
+Governs: the economic business date of postings, backdated (historical) entry, chronology and the shop-date fallback. The shop's zone comes from [Shop location](../policies.md#shop-location).
 Implemented in: `backend/src/domain/transaction_date.rs`, `backend/src/http/mod.rs` (`reject_unmounted_transaction_dates`), `backend/src/http/business.rs`, `backend/migrations/0072_transaction_dates.sql`, `frontend/src/lib/transaction-date*.ts`, `frontend/src/lib/use-transaction-date.ts`
 Related: [policies](../policies.md), [api](../api.md), [documents](documents.md), [payments and credits](payments-credits.md)
 
 ## Concepts
 
-- **Transaction date**: the Qatar (`Asia/Qatar`) business date of an economic commit. It is separate from real clock values (`posted_at`, `occurred_at`, `created_at`, `issued_at`, audit timestamps), which always keep actual time.
+- **Transaction date**: the shop's business date of an economic commit, in the shop's time zone (`business_time_zone()`, `Asia/Qatar` for existing shops). It is separate from real clock values (`posted_at`, `occurred_at`, `created_at`, `issued_at`, audit timestamps), which always keep actual time.
 - **Transaction sequence**: one increasing number per root economic commit. Nested documents, journals, stock legs, settlements and allocations inherit the root's date and sequence.
-- **Source**: `explicit` (client sent a date), `server_today` (omitted; server Qatar today), or on reads `legacy_recorded` (row predates 0072).
-- **Historical**: date earlier than server Qatar today at admission. The classification is fixed for the transaction, even across midnight.
+- **Source**: `explicit` (client sent a date), `server_today` (omitted; server today in the shop's zone), or on reads `legacy_recorded` (row predates 0072).
+- **Historical**: date earlier than server today (shop zone) at admission. The classification is fixed for the transaction, even across midnight.
 
 ## Request envelope
 
@@ -35,7 +35,7 @@ Only these seven POST routes accept the date keys:
 
 Checked in `validate_date` after the cursor lock wait:
 
-- Date in the future (Qatar) -> 400 `transaction_date_future`.
+- Date in the future (shop zone) -> 400 `transaction_date_future`.
 - Past date requires role `owner` or `accountant` (otherwise 403 `forbidden`), in addition to the route's existing permission.
 - Past date on an ineligible operation -> 400 `transaction_date_unsupported`.
 - Past date needs `backdate_reason` with non-whitespace text and at most 500 Unicode scalar values (Rust `.chars().count()`, JS `[...reason].length`, whitespace counted, not trimmed). Otherwise 400 `transaction_date_reason_invalid`.
@@ -78,9 +78,10 @@ An owner correction ([policy](../policies.md#owner-invoice-corrections), [API](.
 }
 ```
 
+- `timezone` is the shop's IANA zone and `today` the current date there.
 - `earliest_transaction_date` is the cursor watermark (`last_date`); `null` means no economic history yet.
 - `can_post_historical` comes from the person's effective `backdate` permission on the server (owner and accountant by default; a cashier only when the owner grants it), never a client field.
-- The UI bounds a selectable date to the inclusive intersection of the open period, the watermark and server `today`. It never computes Qatar today from the browser clock and refreshes readiness after a posting or business switch.
+- The UI bounds a selectable date to the inclusive intersection of the open period, the watermark and server `today`. It never computes today from the browser clock, refuses a readiness whose `timezone` differs from the session's shop zone, and refreshes readiness after a posting or business switch.
 
 ## Admission, cursor and lock order
 
@@ -90,7 +91,7 @@ Root lock order:
 2. Request idempotency / advisory replay (replay returns before admission).
 3. Sales only: invoice draft or held cart row lock.
 4. `admit`: active local actor `users` row `FOR SHARE`.
-5. `transaction_date_cursor` singleton `FOR UPDATE`; then read `clock_timestamp()` in Qatar.
+5. `transaction_date_cursor` singleton `FOR UPDATE`; then read `clock_timestamp()` in the shop's zone.
 6. Existing location, policy, work, party, stock and period ordering.
 
 - `admit(tx, actor, &DateInput, historical_supported)` writes the admitted date, sequence (`last_sequence + 1`), source, reason, actor and today against `txid_current()`.
@@ -120,13 +121,13 @@ Drafts and warranty claims are skipped. A rollback removes admission and effects
 
 ## Reads and fallback
 
-- Effective date: `COALESCE(transaction_date, (posted_at AT TIME ZONE 'Asia/Qatar')::date)`; legacy rows report source `legacy_recorded` and make no historical claim.
+- Effective date: `COALESCE(transaction_date, (posted_at AT TIME ZONE business_time_zone())::date)`; legacy rows report source `legacy_recorded` and make no historical claim.
 - Live document/report DTOs expose `transaction_date`, `transaction_date_source`, nullable `transaction_sequence` and actual `posted_at`.
 - Financial lists, sales/purchase/return reports, GL, P&L, trial balance, due queues and party statements filter and order by effective date, then sequence, then record identity.
 - Opaque v1 operational cursors keep the recorded timestamp and ID; the server resolves the anchor to date/sequence. Unknown anchors return `validation_failed` asking for a refresh.
 - New `due_on` = effective date + frozen terms days; existing due snapshots are untouched.
 - Due reports order by due date and show current residual balances, not month-end balances. Date filters on current AR mean invoice transaction date.
-- Stock age uses the latest inbound effective date; `stocked_at` stays recorded evidence. Audit and till reports keep actual clock time with explicit Qatar day bounds.
+- Stock age uses the latest inbound effective date; `stocked_at` stays recorded evidence. Audit and till reports keep actual clock time with explicit shop-day bounds.
 - Immutable `RenderDocument` snapshots carry optional `transaction_date` / `transaction_date_source` only for new issuance; see [documents](documents.md). Rendering labels the transaction date separately from `issued_at`.
 
 ## Client rules

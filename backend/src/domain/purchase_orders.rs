@@ -1379,10 +1379,13 @@ async fn validate_lines(
         }
         let entered_unit_cost = Decimal::from_str(write.unit_cost.trim())
             .map_err(|_| AppError::validation("Enter a cost above zero."))?;
-        if entered_unit_cost <= Decimal::ZERO || entered_unit_cost.scale() > 2 {
-            return Err(AppError::validation(
-                "Enter a cost above zero with at most 2 decimal places.",
-            ));
+        if entered_unit_cost <= Decimal::ZERO
+            || entered_unit_cost.scale() > crate::money::money_scale()
+        {
+            return Err(AppError::validation(format!(
+                "Enter a cost above zero with {}.",
+                crate::money::decimal_places_rule()
+            )));
         }
         if tracking_mode == "serialized" && write.pack_version_id.is_some() {
             return Err(AppError::validation(

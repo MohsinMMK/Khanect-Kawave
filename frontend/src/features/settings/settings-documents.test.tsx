@@ -26,6 +26,8 @@ import { DocumentSettingsSection } from "./settings-documents"
 
 const settings: ShopSettings = {
   shop_name: "Khanect POS",
+  country_code: "QA",
+  time_zone: "Asia/Qatar",
   base_currency: "QAR",
   money_scale: 2,
   rounding_mode: "half_up",

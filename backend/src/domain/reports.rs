@@ -152,7 +152,7 @@ pub async fn trial_balance(
          FROM accounts a
          LEFT JOIN journal_lines jl ON jl.account_id = a.id
          LEFT JOIN journals j ON j.id = jl.journal_id
-         WHERE ($1::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $1 OR j.id IS NULL)
+         WHERE ($1::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date) <= $1 OR j.id IS NULL)
          GROUP BY a.id, a.code, a.name, a.nature, a.report_group, a.account_purpose
          ORDER BY a.code",
     )
@@ -311,8 +311,8 @@ async fn ranged_accounts(
          FROM accounts a
          LEFT JOIN journal_lines jl ON jl.account_id = a.id
          LEFT JOIN journals j ON j.id = jl.journal_id
-         WHERE ($1::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $1)
-           AND ($2::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $2)
+         WHERE ($1::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date) >= $1)
+           AND ($2::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date) <= $2)
          GROUP BY a.id, a.code, a.name, a.nature, a.report_group, a.account_purpose
          ORDER BY a.code",
     )
@@ -348,15 +348,15 @@ pub async fn general_ledger(
 ) -> Result<Vec<LedgerLine>, AppError> {
     let rows = sqlx::query(
         "SELECT j.posted_at, j.id AS journal_id, j.document_id, jl.account_id,
-                COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,j.transaction_sequence,
+                COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date) AS transaction_date,j.transaction_sequence,
                 COALESCE(j.transaction_date_source,'legacy_recorded') AS transaction_date_source,
                 jl.debit_amount, jl.credit_amount, jl.memo
          FROM journal_lines jl
          JOIN journals j ON j.id = jl.journal_id
          WHERE ($1::text IS NULL OR jl.account_id = $1)
-           AND ($2::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $2)
-           AND ($3::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $3)
-         ORDER BY COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE 'Asia/Qatar')::date),COALESCE(j.transaction_sequence,0),j.posted_at,j.id,jl.line_no
+           AND ($2::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date) >= $2)
+           AND ($3::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date) <= $3)
+         ORDER BY COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date),COALESCE(j.transaction_sequence,0),j.posted_at,j.id,jl.line_no
          LIMIT 2000",
     )
     .bind(account_id)
@@ -601,12 +601,12 @@ pub async fn party_statement(
 ) -> Result<Vec<serde_json::Value>, AppError> {
     let rows = sqlx::query(
         "SELECT d.id, d.doc_type, d.doc_number, d.posted_at, s.entry_kind, s.amount, s.open_amount,
-                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,d.transaction_sequence,
+                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) AS transaction_date,d.transaction_sequence,
                 CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source WHEN d.posted_at IS NOT NULL THEN 'legacy_recorded' END AS transaction_date_source
          FROM subledger_entries s
          JOIN documents d ON d.id = s.document_id
          WHERE s.party_id = $1
-         ORDER BY COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date),COALESCE(d.transaction_sequence,0),d.posted_at,d.doc_number",
+         ORDER BY COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date),COALESCE(d.transaction_sequence,0),d.posted_at,d.doc_number",
     )
     .bind(party_id)
     .fetch_all(pool)

@@ -19,7 +19,7 @@ pub const TRADE_IN_SORT_KEYS: [&str; 4] = ["date", "value", "number", "party"];
 pub struct TradeInRegisterFilter<'a> {
     pub party_id: Option<&'a str>,
     pub status: Option<RecordStatus>,
-    /// Inclusive Asia/Qatar business dates.
+    /// Inclusive shop business dates.
     pub date_from: Option<NaiveDate>,
     pub date_to: Option<NaiveDate>,
     /// Every word must appear in the trade-in, sale or purchase number, the
@@ -49,7 +49,7 @@ pub struct TradeInRegisterRow {
     /// The trade-in offset document.
     pub id: String,
     pub doc_number: String,
-    /// Asia/Qatar business date.
+    /// Shop business date.
     pub transaction_date: NaiveDate,
     pub posted_at: Option<String>,
     pub party_id: Option<String>,
@@ -86,7 +86,7 @@ pub async fn list_trade_in_register_page(
             SELECT o.id, o.doc_number, o.memo, o.posted_at, o.party_id,
                    p.display_name AS party_name,
                    COALESCE(o.offset_amount, 0) AS value,
-                   COALESCE(o.transaction_date, (o.posted_at AT TIME ZONE 'Asia/Qatar')::date)
+                   COALESCE(o.transaction_date, (o.posted_at AT TIME ZONE business_time_zone())::date)
                        AS business_date,
                    u.username AS staff_name,
                    s.id AS sale_id, s.doc_type AS sale_doc_type, s.doc_number AS sale_number,
@@ -110,9 +110,9 @@ pub async fn list_trade_in_register_page(
               AND ($1::text IS NULL OR o.party_id = $1)
               AND ($2::text IS NULL OR $2 IN (o.id, s.id, pu.id))
               AND ($3::date IS NULL OR COALESCE(o.transaction_date,
-                       (o.posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $3)
+                       (o.posted_at AT TIME ZONE business_time_zone())::date) >= $3)
               AND ($4::date IS NULL OR COALESCE(o.transaction_date,
-                       (o.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $4)
+                       (o.posted_at AT TIME ZONE business_time_zone())::date) <= $4)
               AND NOT EXISTS (
                   SELECT 1 FROM unnest($5::text[]) token
                   WHERE strpos(lower(concat_ws(' ', o.doc_number, s.doc_number, pu.doc_number,

@@ -137,7 +137,7 @@ pub struct DateContext {
 
 #[derive(Debug, Serialize)]
 pub struct DateReadiness {
-    pub timezone: &'static str,
+    pub timezone: String,
     pub today: NaiveDate,
     pub earliest_transaction_date: Option<NaiveDate>,
     pub can_post_historical: bool,
@@ -195,7 +195,7 @@ pub fn validate_date_for(
         return Err(AppError::new(
             axum::http::StatusCode::BAD_REQUEST,
             "transaction_date_future",
-            "The date cannot be in the future (Qatar time).",
+            "The date cannot be in the future (shop time).",
         ));
     }
     if date < today {
@@ -311,7 +311,7 @@ pub async fn admit(
     .await?;
     // Read clock after waiting: omitted input means current business date.
     let today: NaiveDate =
-        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date")
+        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
             .fetch_one(&mut **tx)
             .await?;
     let date = validate_date_for(input, today, last, may_backdate, historical_supported)?;
@@ -344,8 +344,8 @@ pub async fn readiness(pool: &PgPool, actor: &str) -> Result<DateReadiness, AppE
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let (today, last): (NaiveDate, Option<NaiveDate>) = sqlx::query_as(
-        "SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date, last_date FROM transaction_date_cursor WHERE singleton",
+    let (today, last, timezone): (NaiveDate, Option<NaiveDate>, String) = sqlx::query_as(
+        "SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date, last_date, business_time_zone() FROM transaction_date_cursor WHERE singleton",
     ).fetch_one(&mut *tx).await?;
     let (role, active): (String, bool) =
         sqlx::query_as("SELECT role,is_active FROM users WHERE id=$1")
@@ -363,7 +363,7 @@ pub async fn readiness(pool: &PgPool, actor: &str) -> Result<DateReadiness, AppE
         historical_posting_enabled: true,
         reason_max_length: 500,
         reason_length_unit: "unicode_scalar_values",
-        timezone: "Asia/Qatar",
+        timezone,
         today,
         earliest_transaction_date: last,
         historical_money_operations: [
@@ -421,7 +421,7 @@ pub async fn validate_sources(
         return Ok(());
     }
     let context = require(tx).await?;
-    let dates: Vec<Option<NaiveDate>> = sqlx::query_scalar("SELECT COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) FROM documents WHERE id=ANY($1)")
+    let dates: Vec<Option<NaiveDate>> = sqlx::query_scalar("SELECT COALESCE(transaction_date,(posted_at AT TIME ZONE business_time_zone())::date) FROM documents WHERE id=ANY($1)")
         .bind(documents).fetch_all(&mut **tx).await?;
     let unique: std::collections::BTreeSet<_> = documents.iter().collect();
     if dates.len() != unique.len() {

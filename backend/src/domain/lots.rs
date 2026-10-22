@@ -236,7 +236,7 @@ pub async fn require_intake_lot(
     if let Some(expiry) = input.expiry_date {
         // Reject intake that is already expired on Qatar calendar date.
         let expired: bool = sqlx::query_scalar(
-            "SELECT $1::date < (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date",
+            "SELECT $1::date < (clock_timestamp() AT TIME ZONE business_time_zone())::date",
         )
         .bind(expiry)
         .fetch_one(&mut **tx)
@@ -379,7 +379,7 @@ async fn fefo_lots(
          GROUP BY e.lot_id, l.supplier_id, l.expiry_date
          HAVING SUM(e.quantity) > 0
            AND (l.expiry_date IS NULL
-                OR l.expiry_date >= (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date)
+                OR l.expiry_date >= (clock_timestamp() AT TIME ZONE business_time_zone())::date)
          ORDER BY (l.expiry_date IS NULL), l.expiry_date ASC, MIN(l.created_at) ASC, MIN(l.id) ASC",
     )
     .bind(variant_id)
@@ -723,7 +723,7 @@ pub async fn sellable_quantity(
          JOIN inventory_lots l ON l.id = e.lot_id
          WHERE e.variant_id = $1 AND e.location_id = $2
            AND (l.expiry_date IS NULL
-                OR l.expiry_date >= (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date)",
+                OR l.expiry_date >= (clock_timestamp() AT TIME ZONE business_time_zone())::date)",
     )
     .bind(variant_id)
     .bind(location_id)
@@ -906,7 +906,7 @@ pub async fn expired_balance_at(
          JOIN inventory_lots l ON l.id = e.lot_id
          WHERE e.variant_id = $1 AND e.location_id = $2
            AND l.expiry_date IS NOT NULL
-           AND l.expiry_date < (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date",
+           AND l.expiry_date < (clock_timestamp() AT TIME ZONE business_time_zone())::date",
     )
     .bind(variant_id)
     .bind(location_id)
@@ -985,7 +985,7 @@ pub async fn move_transfer_lots(
          GROUP BY e.lot_id
          HAVING SUM(e.quantity) > 0
            AND ($4 OR MIN(l.expiry_date) IS NULL
-                OR MIN(l.expiry_date) >= (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date)
+                OR MIN(l.expiry_date) >= (clock_timestamp() AT TIME ZONE business_time_zone())::date)
          ORDER BY MIN(l.expiry_date) ASC NULLS LAST, MIN(l.created_at) ASC, MIN(l.id) ASC",
     )
     .bind(variant_id)
@@ -1441,7 +1441,7 @@ pub async fn lot_balances(
                 e.location_id AS location_id,
                 SUM(e.quantity) AS qty,
                 BOOL_OR(l.expiry_date IS NOT NULL
-                        AND l.expiry_date < (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date) AS expired
+                        AND l.expiry_date < (clock_timestamp() AT TIME ZONE business_time_zone())::date) AS expired
          FROM inventory_lot_events e
          LEFT JOIN inventory_lots l ON l.id = e.lot_id
          WHERE e.variant_id = $1 AND ($2::text IS NULL OR e.location_id = $2)
@@ -1584,7 +1584,7 @@ pub async fn lot_alerts(
                 l.expiry_date AS expiry_date, SUM(e.quantity) AS qty,
                 COALESCE(s.alert_window_days, $2) AS window_days,
                 CASE WHEN l.expiry_date IS NULL THEN 'no_expiry'
-                     WHEN l.expiry_date < (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date THEN 'expired'
+                     WHEN l.expiry_date < (clock_timestamp() AT TIME ZONE business_time_zone())::date THEN 'expired'
                      ELSE 'expiring' END AS status
          FROM inventory_lot_events e
          JOIN inventory_lots l ON l.id = e.lot_id
@@ -1595,7 +1595,7 @@ pub async fn lot_alerts(
                   l.supplier_lot_code, l.expiry_date, s.alert_window_days
          HAVING SUM(e.quantity) > 0
            AND (l.expiry_date IS NULL
-                OR l.expiry_date <= (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date + COALESCE(s.alert_window_days, $2))
+                OR l.expiry_date <= (clock_timestamp() AT TIME ZONE business_time_zone())::date + COALESCE(s.alert_window_days, $2))
          ORDER BY l.expiry_date ASC NULLS LAST",
     )
     .bind(location_id)

@@ -163,13 +163,16 @@ impl DocumentRuntime {
                 // Admission precedes the fresh guard; source locks and the
                 // reserved delivery connection survive bounded send and ack.
                 let guard = guard::CanonicalDispatchGuard::from_registered_lease(&lease, self.key);
-                if crate::document_delivery::service::process_one(
-                    lease.pool(),
-                    &business,
-                    &owner,
-                    renderer.clone(),
-                    transport.as_ref(),
-                    &guard,
+                if crate::money::with_book(
+                    lease.book(),
+                    crate::document_delivery::service::process_one(
+                        lease.pool(),
+                        &business,
+                        &owner,
+                        renderer.clone(),
+                        transport.as_ref(),
+                        &guard,
+                    ),
                 )
                 .await
                 .is_err()

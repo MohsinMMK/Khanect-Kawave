@@ -223,8 +223,9 @@ fn optional_money(value: Option<&str>, field: &str) -> Result<Option<Decimal>, A
                 .filter(|amount| *amount >= Decimal::ZERO)
                 .ok_or_else(|| {
                     AppError::validation(format!(
-                        "The {field} must be an amount of 0 or more with at most 2 decimal places.",
-                        field = crate::error::field_label(field)
+                        "The {field} must be an amount of 0 or more with {places}.",
+                        field = crate::error::field_label(field),
+                        places = crate::money::decimal_places_rule()
                     ))
                 })
         })
@@ -273,6 +274,23 @@ fn validate_terms(content: &InvoiceDraftContent) -> Result<(), AppError> {
     Ok(())
 }
 
+/// A draft line discount percent: 0 or more, two decimal places in every
+/// currency.
+pub(crate) fn optional_percent(value: Option<&str>) -> Result<Option<Decimal>, AppError> {
+    value
+        .map(|text| {
+            crate::money::parse_percent(text)
+                .ok()
+                .filter(|percent| *percent >= Decimal::ZERO)
+                .ok_or_else(|| {
+                    AppError::validation(
+                        "The discount percent must be 0 or more with at most 2 decimal places.",
+                    )
+                })
+        })
+        .transpose()
+}
+
 /// A draft line discount may be zero while editing; posting requires > 0.
 fn validate_line_discount(line: &InvoiceDraftLine) -> Result<(), AppError> {
     if line.discount_amount.is_some() && line.discount_percent.is_some() {
@@ -281,7 +299,7 @@ fn validate_line_discount(line: &InvoiceDraftLine) -> Result<(), AppError> {
         ));
     }
     optional_money(line.discount_amount.as_deref(), "discount_amount")?;
-    if optional_money(line.discount_percent.as_deref(), "discount_percent")?
+    if optional_percent(line.discount_percent.as_deref())?
         .is_some_and(|percent| percent > Decimal::ONE_HUNDRED)
     {
         return Err(AppError::validation("A discount cannot be more than 100%."));
@@ -289,9 +307,10 @@ fn validate_line_discount(line: &InvoiceDraftLine) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Largest value of the stored `estimated_gross NUMERIC(20, 2)` column (0075).
+/// Largest value of the stored `estimated_gross` money column (0075, scaled
+/// to the shop's minor units by 0092).
 fn max_estimated_gross() -> Decimal {
-    Decimal::from_i128_with_scale(99_999_999_999_999_999_999, 2)
+    crate::money::max_column_money()
 }
 
 /// A line amount or running estimate must be computable without Decimal

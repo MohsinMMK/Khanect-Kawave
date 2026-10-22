@@ -177,10 +177,15 @@ pub struct RegisteredBusinessLease {
     business_id: String,
     pool: PgPool,
     managed: Option<TenantLease>,
+    book: crate::money::Book,
 }
 impl RegisteredBusinessLease {
     pub fn business_id(&self) -> &str {
         &self.business_id
+    }
+    /// The business's currency and minor units.
+    pub fn book(&self) -> crate::money::Book {
+        self.book
     }
     pub fn pool(&self) -> &PgPool {
         &self.pool
@@ -206,11 +211,8 @@ pub async fn resolve_registered_business(
         if !registered {
             return Err(AppError::not_found("Not found."));
         }
-        return Ok(RegisteredBusinessLease {
-            business_id: business_id.into(),
-            pool: crate::db::require_pool(&state.database)?.clone(),
-            managed: None,
-        });
+        let pool = crate::db::require_pool(&state.database)?.clone();
+        return RegisteredBusinessLease::pinned(business_id, pool, None).await;
     }
     let id = uuid::Uuid::parse_str(business_id).map_err(|_| AppError::not_found("Not found."))?;
     if id.to_string() != business_id {
@@ -231,11 +233,27 @@ pub async fn resolve_registered_business(
                 error
             }
         })?;
-    Ok(RegisteredBusinessLease {
-        business_id: business_id.into(),
-        pool: lease.pool().clone(),
-        managed: Some(lease),
-    })
+    let pool = lease.pool().clone();
+    RegisteredBusinessLease::pinned(business_id, pool, Some(lease)).await
+}
+
+impl RegisteredBusinessLease {
+    /// Reads the business's book and, inside a request, makes it the
+    /// request's book (public links have no session to carry it).
+    async fn pinned(
+        business_id: &str,
+        pool: PgPool,
+        managed: Option<TenantLease>,
+    ) -> Result<Self, AppError> {
+        let book = crate::money::load_book(&pool).await?;
+        crate::money::set_book(book);
+        Ok(Self {
+            business_id: business_id.into(),
+            pool,
+            managed,
+            book,
+        })
+    }
 }
 
 /// Which business a request is bound to. Legacy sessions stay on the public
@@ -1265,8 +1283,17 @@ pub struct ManagedDirectoryRow {
 }
 
 /// Local actor projection row: (role, active, id, username, override
-/// permissions, override allowed flags).
-type ActorProjection = (String, bool, String, String, Vec<String>, Vec<bool>);
+/// permissions, override allowed flags, the shop's currency and money scale).
+type ActorProjection = (
+    String,
+    bool,
+    String,
+    String,
+    Vec<String>,
+    Vec<bool>,
+    String,
+    i32,
+);
 
 /// Local actor projection of a verified managed session.
 pub struct ManagedActor {
@@ -1395,17 +1422,28 @@ pub async fn verify_managed_session(
                 ARRAY(SELECT o.permission FROM staff_permission_overrides o
                       WHERE o.user_id = u.id ORDER BY o.permission),
                 ARRAY(SELECT o.allowed FROM staff_permission_overrides o
-                      WHERE o.user_id = u.id ORDER BY o.permission)
+                      WHERE o.user_id = u.id ORDER BY o.permission),
+                business_currency(), business_money_scale()
          FROM users u WHERE u.id = $1",
     )
     .bind(&row.actor_user_id)
     .fetch_optional(lease.pool())
     .await?;
-    let Some((actor_role, actor_active, user_id, username, override_keys, override_allowed)) =
-        actor
+    let Some((
+        actor_role,
+        actor_active,
+        user_id,
+        username,
+        override_keys,
+        override_allowed,
+        book_currency,
+        money_scale,
+    )) = actor
     else {
         return Err(AppError::unauthenticated());
     };
+    // Money in this request is in the shop's currency and minor units.
+    crate::money::set_book(crate::money::Book::new(&book_currency, money_scale));
     if !actor_active || actor_role != role.domain_alias() {
         return Err(AppError::unauthenticated());
     }

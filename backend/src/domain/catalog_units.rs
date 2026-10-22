@@ -908,8 +908,12 @@ pub async fn resolve_quantity_intake(
     if entered_quantity <= Decimal::ZERO {
         return Err(AppError::validation("Enter a quantity above zero."));
     }
-    let entered_cost = parse_money(unit_cost)
-        .map_err(|_| AppError::validation("The cost can have at most 2 decimal places."))?;
+    let entered_cost = parse_money(unit_cost).map_err(|_| {
+        AppError::validation(format!(
+            "The cost can have {}.",
+            crate::money::decimal_places_rule()
+        ))
+    })?;
     if entered_cost < Decimal::ZERO {
         return Err(AppError::validation(
             "The cost per unit cannot be below zero.",

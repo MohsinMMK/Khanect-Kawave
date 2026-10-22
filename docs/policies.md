@@ -8,13 +8,23 @@ These are binding approved rules, not a feature wish list or production certific
 - Preserve exact decimals, half-away money rounding, current tax behavior, deterministic allocation, atomic posting, open-period checks, idempotency, authorization and audit.
 - Shared party, location, variant/device, lot and reservation writes must follow the established lock order. No path bypasses credit, available-to-promise, negative-stock or identity safeguards.
 - Ordinary sales and receipts operate at the current shop. Explicit internal-transfer locations do not authorize automatic shop switching or multi-shop tenancy.
-- Use Asia/Qatar at specified input/display boundaries and UTC for persisted instants. Stock-movement date filters, display and CSV use the Qatar business date.
+- Use the shop's time zone ([Shop location](#shop-location)) at specified input/display boundaries and UTC for persisted instants. Stock-movement date filters, display and CSV use the shop's business date.
 - A sale, purchase or return holds at most 1000 lines (`MAX_DOCUMENT_LINES`), the same limit render validation applies, so every sealed document can be rendered and delivered.
 - Preserve dark mode, RTL, keyboard access and 390×844 behavior.
 - Never use or migrate protected PostgreSQL 5433, load/change `backend/.env` for newer-code testing, or disturb existing services on 5173/8080. Use owned disposable databases and alternate ports. Do not modify Git history/staging without permission.
 - Preserve business/session fencing and permission-gated costs. Client-selected business IDs never grant authority; a business switch retires the previous session generation, queries and drafts.
 - Reference products (Midday, Twenty, Meteroid and similar) are studied for behaviour only: no copied code, styles, assets or datasets, and no new feature merely because an upstream product has it.
 - Implementation, automated tests, independent review, browser acceptance, hardware checks and production approval are distinct claims.
+
+## Shop location
+
+- Each shop has one country (ISO 3166-1 alpha-2), one of that country's IANA time zones and one book currency (ISO 4217) with that currency's minor units (QAR 2, INR 2, KWD 3, JPY 0). The country list (`backend/src/countries.json`, shared with the frontend) is the only source of countries, zones and currencies.
+- The currency always follows the country; a country with one zone gets it, and the owner picks one when the country has several.
+- Existing shops and new shops start as Qatar, `Asia/Qatar`, QAR at 2 decimals.
+- Country, time zone and currency are fixed after the first posting: any journal, posted document, stock cost event, recorded settlement, nonzero till opening or admitted transaction date. Saving the same values stays allowed. The database enforces it, not only the API.
+- One currency per shop: no FX, no foreign-currency documents. Every document carries the shop currency.
+- Business dates, report periods, document dates, expiry and promotion times use the shop's zone; persisted instants stay UTC. Money amounts use the currency's minor units everywhere, with half-away rounding.
+- Tax stays as today; no per-country tax rules.
 
 ## Per-person staff permissions
 
@@ -96,17 +106,17 @@ Owner decision of 18 October 2026:
 
 ## Promotions and discount entitlement
 
-- Percentage and fixed-QAR rules support explicit item/category/customer-group eligibility sets. Unrestricted rules apply to all relevant customers/items.
+- Percentage and fixed-amount (`fixed_qar`, in the shop currency) rules support explicit item/category/customer-group eligibility sets. Unrestricted rules apply to all relevant customers/items.
 - One winning promotion per line: priority, then stable ID tie-break. No stacking.
 - Owner/accountant configure rules; cashier price-override authority does not expand beyond what the owner grants per person.
 - Automatic promotions cannot coexist with manual document discounts. Owner/accountant may explicitly replace promotions with a manual discount and mandatory reason; cashier cannot. This follows the person's effective `price_override` permission: a cashier granted price changes may, an accountant whose price changes are turned off may not. Preserve standalone manual-discount permissions.
 - Any staff per-line discount replaces automatic promotions for the whole invoice (round 2 decision above); promotions are then not evaluated.
 - Allocate new-document discounts proportionally over eligible gross lines using deterministic largest remainder; stable line order breaks cent ties.
-- A winning fixed-QAR promotion applies once per document, clamps to the aggregate gross of only the lines it wins, then allocates across those lines. Percentage promotions remain line-based.
+- A winning fixed-amount promotion applies once per document, clamps to the aggregate gross of only the lines it wins, then allocates across those lines. Percentage promotions remain line-based.
 - Snapshot each line's net entitlement. Partial fulfillment/returns allocate remaining entitlement by remaining stock quantity; final movement exhausts residual cents.
 - Legacy posted documents retain their cumulative document-return entitlement algorithm. Do not retroactively replace it.
 - Accepted orders freeze prices and discounts; fulfillment does not rerun current promotions.
-- Promotion times use Asia/Qatar input and UTC persistence; start inclusive, end exclusive.
+- Promotion times use the shop's time zone for input and UTC persistence; start inclusive, end exclusive.
 
 **Excluded:** buy-X-get-Y, coupons, bundles and minimum-spend rules.
 
@@ -154,7 +164,7 @@ Owner decision of 18 October 2026:
 - Own fulfillment consumes holds atomically; unreserved fulfillment checks availability. Partial fulfillment leaves only unconsumed remainder held.
 - Sale returns do not reopen demand or reservations. Generic reversal of fulfillment-linked sales remains forbidden.
 - Owner/accountant may release or extend with mandatory reason.
-- Optional staff-entered expiry; **no default TTL**. Persist UTC, display Asia/Qatar.
+- Optional staff-entered expiry; **no default TTL**. Persist UTC, display in the shop's time zone.
 - Expiry frees availability at the expiry instant even if cleanup is delayed. Inventory access and periodic job perform idempotent expiry auditing/cleanup.
 - Eligible order cancellation atomically releases only that order's holds. Cashier cancellation authority does not grant general release authority.
 - No customer messages.
@@ -167,7 +177,7 @@ Owner decision of 18 October 2026:
 - Combine balances only for identical variant, supplier, lot and expiry. Moves/splits preserve identity; never merge different lots.
 - FEFO selects earliest expiry first, known no-expiry lots last.
 - Legacy-unattributed stock on newly expiry-tracked variants is quarantined until attributed.
-- Expired stock cannot be sold; **no override**. Expiry date remains sellable through that date's Asia/Qatar end-of-day.
+- Expired stock cannot be sold; **no override**. Expiry date remains sellable through that date's end-of-day in the shop's time zone.
 - Expired returns enter quarantine, not automatic write-off. Device/service paths are unaffected.
 - Return identity derives from original issue identity; unidentified/ambiguous physical returns enter quarantine pending identification.
 - Shortages reduce explicitly identified lot balances. Tracked surplus needs real lot facts.
@@ -176,7 +186,7 @@ Owner decision of 18 October 2026:
 ## Product and release exclusions
 
 - No payment-provider charging or PAN storage. Standalone terminal references are bookkeeping only.
-- No offline mode, multi-shop tenancy, payroll, FX, tax filing or guessed Qatar tax rules.
+- No offline mode, multi-shop tenancy, payroll, FX, tax filing or guessed tax rules for any country.
 - No repair-workshop workflow; warranty text is configurable, not legal guidance.
 - No automatic customer messaging, historical recosting, transfer revenue, expired-sale override, fabricated lot facts or generic adjustment/received-transfer/linked-fulfillment reversals.
 - No deployment, production certification, hardware certification or statutory/accountant approval follows from local tests.

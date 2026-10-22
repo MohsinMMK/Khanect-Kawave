@@ -391,7 +391,7 @@ pub async fn reverse_document(
                              GROUP BY lot_id
                          ) a JOIN inventory_lots l ON l.id = a.lot_id
                          WHERE l.expiry_date IS NULL
-                            OR l.expiry_date >= (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date",
+                            OR l.expiry_date >= (clock_timestamp() AT TIME ZONE business_time_zone())::date",
                     )
                     .bind(document_id)
                     .bind(&variant_id)

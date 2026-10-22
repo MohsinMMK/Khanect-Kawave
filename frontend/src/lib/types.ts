@@ -1,4 +1,5 @@
 import type { RenderDocument } from "./render-document"
+import type { ShopLocation } from "./shop-location"
 
 export type Role = "owner" | "accountant" | "cashier"
 
@@ -19,6 +20,8 @@ export type AuthUser = {
     display_name: string | null
     /** The shop waits for the product owner's approval (`docs/specs/platform.md`, Shop access). */
     access_pending?: boolean
+    /** Where the shop is; dates, times and amounts follow it (`docs/policies.md`, Shop location). */
+    location?: ShopLocation
   }
   identity?: {
     kind: "managed" | "legacy"
@@ -46,7 +49,13 @@ export type ShopSettings = {
   configuration_version?: number
   onboarding_completed_at?: string | null
   shop_name: string
+  /** ISO 3166-1 alpha-2; the zone and currency follow it (`docs/policies.md`, Shop location). */
+  country_code: string
+  /** IANA zone of business dates, report periods and document dates. */
+  time_zone: string
+  /** ISO 4217 book currency; locked after the first posting. */
   base_currency: string
+  /** The currency's minor units: 0, 2 or 3. */
   money_scale: number
   rounding_mode: string
   tax_treatment: string
@@ -95,6 +104,19 @@ export type BusinessLogo = {
   width: number | null
   height: number | null
   uploaded_at: string
+}
+
+/**
+ * Where the shop is, in `PATCH /api/settings` and the onboarding command.
+ * Omit all three to keep them. The zone may be left out when the country has
+ * one; the currency always follows the country. 400 `country_unknown`,
+ * `time_zone_invalid`, `time_zone_required` or `currency_mismatch`; 409
+ * `currency_locked` for a change after the first posting.
+ */
+export type ShopLocationPatch = {
+  country_code?: string
+  time_zone?: string
+  base_currency?: string
 }
 
 /** `PATCH /api/settings/documents`: omit to keep, `null`/blank to clear. */

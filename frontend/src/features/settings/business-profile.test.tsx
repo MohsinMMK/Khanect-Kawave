@@ -38,6 +38,8 @@ const configuration: BusinessConfiguration = {
   business_id: "business-a",
   settings: {
     shop_name: "A shop",
+    country_code: "QA",
+    time_zone: "Asia/Qatar",
     base_currency: "QAR",
     money_scale: 2,
     rounding_mode: "half_up",

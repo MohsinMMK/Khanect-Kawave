@@ -66,7 +66,7 @@ pub async fn post_trade_in(
         return Ok(TradeInView {
             offset_amount: offset
                 .map(crate::money::money_string)
-                .unwrap_or_else(|| "0.00".into()),
+                .unwrap_or_else(|| crate::money::money_string(rust_decimal::Decimal::ZERO)),
             purchase,
             sale,
         });

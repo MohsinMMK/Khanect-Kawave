@@ -512,8 +512,8 @@ async fn expired_lots_cannot_be_sold_and_alerts_list_them() {
     enable_lots(router.clone(), &owner, &variant, true).await;
     // Match the production expiry calendar instead of a dated fixture.
     let (soon, fresh): (String, String) = sqlx::query_as(
-        "SELECT ((clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date + 1)::text,
-                ((clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date + 365)::text",
+        "SELECT ((clock_timestamp() AT TIME ZONE business_time_zone())::date + 1)::text,
+                ((clock_timestamp() AT TIME ZONE business_time_zone())::date + 365)::text",
     )
     .fetch_one(&pool)
     .await
@@ -1156,7 +1156,7 @@ async fn lots_expiring_in_transit_still_reach_destination_and_return() {
     transfer_dispatch(router.clone(), &transfer, "texp-d", &owner).await;
     // Expire the lot while in transit.
     sqlx::query(
-        "UPDATE inventory_lots SET expiry_date = (now() AT TIME ZONE 'Asia/Qatar')::date - 1
+        "UPDATE inventory_lots SET expiry_date = (now() AT TIME ZONE business_time_zone())::date - 1
          WHERE variant_id = $1 AND supplier_lot_code = 'FRESH'",
     )
     .bind(&variant)
@@ -1170,7 +1170,7 @@ async fn lots_expiring_in_transit_still_reach_destination_and_return() {
         Decimal::from(2)
     );
     let expired: bool = sqlx::query_scalar(
-        "SELECT expiry_date < (now() AT TIME ZONE 'Asia/Qatar')::date
+        "SELECT expiry_date < (now() AT TIME ZONE business_time_zone())::date
          FROM inventory_lots WHERE variant_id = $1 AND supplier_lot_code = 'FRESH'",
     )
     .bind(&variant)
@@ -1240,7 +1240,7 @@ async fn expired_in_transit_lot_can_return_to_source() {
     .await;
     transfer_dispatch(router.clone(), &transfer, "tret-d", &owner).await;
     sqlx::query(
-        "UPDATE inventory_lots SET expiry_date = (now() AT TIME ZONE 'Asia/Qatar')::date - 1
+        "UPDATE inventory_lots SET expiry_date = (now() AT TIME ZONE business_time_zone())::date - 1
          WHERE variant_id = $1 AND supplier_lot_code = 'RET'",
     )
     .bind(&variant)
@@ -2393,7 +2393,7 @@ async fn expired_historical_return_blocks_unmatched_sale_after_opt_out() {
     // The restored lot expires: stock is 4 (2 legacy + 2 expired), but only
     // the 2 legacy units are sellable.
     sqlx::query(
-        "UPDATE inventory_lots SET expiry_date = (now() AT TIME ZONE 'Asia/Qatar')::date - 1
+        "UPDATE inventory_lots SET expiry_date = (now() AT TIME ZONE business_time_zone())::date - 1
          WHERE variant_id = $1 AND supplier_lot_code = 'XRET'",
     )
     .bind(&variant)
@@ -4756,7 +4756,7 @@ async fn lot_only_tracking_keeps_legacy_sellable_while_expiry_quarantines() {
     }
 
     // Explicit quarantine and expired identities stay excluded in both modes.
-    sqlx::query("UPDATE inventory_lots SET expiry_date=(now() AT TIME ZONE 'Asia/Qatar')::date - 1 WHERE variant_id=$1 AND supplier_lot_code='MODE-LOT-2'")
+    sqlx::query("UPDATE inventory_lots SET expiry_date=(now() AT TIME ZONE business_time_zone())::date - 1 WHERE variant_id=$1 AND supplier_lot_code='MODE-LOT-2'")
         .bind(&variant).execute(&pool).await.unwrap();
     let actor: String = sqlx::query_scalar("SELECT id FROM users WHERE username='lot_owner'")
         .fetch_one(&pool)
@@ -4870,7 +4870,7 @@ async fn explicit_shortage_cannot_use_unselected_expired_lots_to_cover_holds() {
             StatusCode::CREATED
         );
     }
-    sqlx::query("UPDATE inventory_lots SET expiry_date=(now() AT TIME ZONE 'Asia/Qatar')::date - 1 WHERE variant_id=$1 AND supplier_lot_code='HOLD-EXPIRED'")
+    sqlx::query("UPDATE inventory_lots SET expiry_date=(now() AT TIME ZONE business_time_zone())::date - 1 WHERE variant_id=$1 AND supplier_lot_code='HOLD-EXPIRED'")
         .bind(&variant).execute(&pool).await.unwrap();
     let actor: String = sqlx::query_scalar("SELECT id FROM users WHERE username='lot_owner'")
         .fetch_one(&pool)

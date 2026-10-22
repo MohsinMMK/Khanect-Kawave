@@ -29,7 +29,8 @@ Paths are relative to `backend/src/`.
 | Path | Responsibility |
 | --- | --- |
 | `main.rs`, `lib.rs`, `config.rs`, `db.rs` | Startup, validated configuration, connection pool, migrations |
-| `error.rs`, `ids.rs`, `money.rs` | Error envelope, typed IDs, exact QAR decimals |
+| `error.rs`, `ids.rs`, `money.rs` | Error envelope, typed IDs, exact decimals at the shop currency's minor units (the per-request book) |
+| `locale.rs`, `countries.json` | Shop location: the country list (shared with `frontend/src/lib/countries.json`) and validation of country, time zone and currency |
 | `tenancy.rs` | Control plane, business provisioning, pinned schemas, session directory (a signed-in request reads the directory once, then its business schema once) |
 | `seed.rs` | Built-in chart of accounts and default settings |
 | `local_business_upgrade.rs`, `bin/khanect-migrate-business.rs` | Operator upgrade of existing business schemas ([runbook](operations.md#managed-business-upgrade-runbook)) |
@@ -47,7 +48,7 @@ Paths are relative to `backend/src/`.
 | `domain/document_snapshot.rs`, `document_settings.rs` | Frozen `RenderDocument` snapshots, Invoices & quotes settings, logo ([documents](specs/documents.md)) |
 | `domain/payments.rs`, `payment_credits.rs`, `cash.rs`, `card.rs`, `daily_money.rs` | Allocations, credit notes and balances, tills, card clearing, daily money ([payments](specs/payments-credits.md)) |
 | `domain/money_registers.rs`, `http/money_registers.rs` | Read-only Payments, Expenses and Trade-ins [register pages](api.md#register-pages); its paging, sort and search helpers are shared with the batch register |
-| `domain/transaction_date.rs` | Backdated posting and Qatar business date ([spec](specs/transaction-dates.md)) |
+| `domain/transaction_date.rs` | Backdated posting and the shop's business date ([spec](specs/transaction-dates.md)) |
 | `domain/stock*.rs`, `cost.rs`, `locations.rs`, `adjustments.rs`, `transfers.rs`, `lots.rs`, `lot_register.rs` | Stock, valuation, stocktakes, transfers, lots/expiry and the Batches & expiry register |
 | `domain/party.rs`, `party_import.rs`, `party_notes.rs`, `party_avatar.rs`, `customer_register.rs` | Customers and suppliers: profile/contact fields, import, staff notes, profile pictures, the Customers and Suppliers registers ([parties](specs/parties.md)) |
 | `domain/business_access.rs`, `business_setup.rs`, `users.rs` | Team membership, onboarding configuration, staff |
@@ -69,7 +70,7 @@ Paths are relative to `frontend/src/`.
 | `components/` | Shared composites: `workspace-toolbar`, `form-sheet`, `step-flow`, `records-table` (with `records-table-notices` for `registerFooter` and the hidden-column toast), `register-view-tabs`, `register-display-menu`, `register-cells`, `register-empty`, `register-pagination`, `load-more-records`, `settling-rows`, `record-page` and `record-page-model` (the record full page), `record-sheet-model`, `record-profile` and `record-sheet-parts` (record sheets), `posting-date-row`, `search-field`, `settlement-fields`, `command-palette/`, `business-switcher`, `auth-layout`, `google-sign-in` |
 | `features/` | accounting, auth, catalog, devices, documents, home, inventory, invoices, money, onboarding, parties, purchases, quotes, reports, sales, sales-documents (shared invoice/quote editor parts), sell, settings, trade-in, warranty |
 | `features/sell/sale-workspace-provider.tsx` | One lazy global sale workspace and in-memory draft across routes; `use-new-sale.ts` opens it |
-| `lib/` | Typed API client (`api.ts`, `api-registers.ts`), session and business-context fencing, transaction dates, money, documents; register helpers: `register-state.ts` (offset paging, stored columns and URL sort), `qatar.ts` (Qatar business dates and times), `status-tones.ts` (status colours per record kind), `register-preferences.ts` (per-browser tabs, hidden columns, column order), `use-url-search-text.ts` (debounced `?q=` search), `keep-enter-from-posting.ts` (Enter in a posting sheet's field never posts); `i18n/` English and Arabic text: the shell's catalogs ship with start-up, while Settings and Console text loads with its route (`loadMessages` in the route loader) in the saved language, and after a language switch in the newly chosen one, showing the other language's text while it loads |
+| `lib/` | Typed API client (`api.ts`, `api-registers.ts`), session and business-context fencing, transaction dates, money, documents; register helpers: `register-state.ts` (offset paging, stored columns and URL sort), `qatar.ts` (business dates and times in the shop's zone), `shop-location.ts` (the signed-in shop's country, zone and currency, set by the session), `countries.ts` (the shared country list and a sample-format helper), `status-tones.ts` (status colours per record kind), `register-preferences.ts` (per-browser tabs, hidden columns, column order), `use-url-search-text.ts` (debounced `?q=` search), `keep-enter-from-posting.ts` (Enter in a posting sheet's field never posts); `i18n/` English and Arabic text: the shell's catalogs ship with start-up, while Settings and Console text loads with its route (`loadMessages` in the route loader) in the saved language, and after a language switch in the newly chosen one, showing the other language's text while it loads |
 | `qa/plain-copy.test.ts`, `../qa/` | Copy guard; design-token check and synthetic preview harnesses (not business logic) |
 
 TanStack Query owns server state; mutations invalidate affected queries. Every posting (sale, return, purchase, journal, opening balances, stocktake approval, transfer movement) refreshes through `postingRefreshKeys()`/`refreshAfterPosting()` in `lib/query-keys.ts`: business-scoped prefixes matched by TanStack Query's prefix rule (`inventory` covers lots and transfers), so a new query under an existing prefix is refreshed without editing the helper. Build every key with `businessQueryKey` once; never wrap an existing `keys.*` value again. Local form and cart state is a draft, never proof that something posted. Business switching retires the session generation and clears business-scoped queries and drafts.
@@ -110,7 +111,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Data invariants
 
-- QAR money is an exact decimal string at scale 2 with half-away rounding; quantities up to four decimals. No floating-point financial arithmetic.
+- Money is an exact decimal string at the shop currency's minor units (QAR 2, KWD 3, JPY 0) with half-away rounding; money columns are `NUMERIC(20, s)` at that scale (`align_money_columns()`). One currency per shop; country, zone and currency are fixed after the first posting (`shop_settings_locale_guard`). Business dates use `business_time_zone()`; instants stay UTC. Quantities have up to four decimals. No floating-point financial arithmetic.
 - Posted documents and identity/pricing/pack/render snapshots are immutable. Corrections use authorized compensating workflows. The one exception is the owner's invoice correction (0084): only the customer, due date, invoice date (inside its posting window, keeping its sequence), customer reference and notes of an untouched posted sale move, inside the transaction that writes an immutable correction row and a new sealed render revision; the issue snapshot, the first render snapshot and their digests never change.
 - Devices use specific identification; quantity stock uses per-location moving weighted average, and final depletion exhausts residual cents.
 - Lot/FEFO identity does not change financial costing. Expired or quarantined stock is not sellable; transit is not available to promise.
@@ -120,8 +121,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (80 files, latest `0091_settings_account.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0012_account_security.sql`).
-- **Next free business number: 0092.** Next free control number: 0013.
+- `backend/migrations/` holds business migrations (81 files, latest `0092_shop_country_zone_currency.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0012_account_security.sql`).
+- **Next free business number: 0093.** Next free control number: 0013.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
 - Reserve a number by adding it to the table below in the same change that adds the SQL. Check `backend/migrations/` first.
@@ -151,6 +152,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | 0089 | Replaces `guard_subledger_entry_update` so an owner correction may keep the terms source and days when the due date moves by exactly the invoice-date shift; adds nullable `party_notes.idempotency_key` and `request_hash` (set together, unique per author and key, immutable) for retry-safe note creation |
 | 0090 | Adds nullable `sales_work_items.valid_until` (date), `terms` (up to 4000 characters) and `customer_reference` (up to 200) so a draft quote keeps its offer; issue falls back to them and still freezes its own copy in the revision snapshot |
 | 0091 | Settings account: nullable `sessions.user_agent`; `shop_settings.business_website` (4–253), `commercial_registration` and `tax_number` (1–40); `user_avatars` (one PNG, WebP or JPEG up to 128 KiB per person, with its SHA-256); `user_notification_preferences` (four email switches per person); `user_two_factor` (legacy accounts' authenticator secret, last used step and hashed recovery codes) |
+| 0092 | Shop location: `shop_settings.country_code` (default `QA`) and `time_zone` (default `Asia/Qatar`, must be a known zone); `base_currency` any ISO 4217 shape and `money_scale` 0, 2 or 3; `business_time_zone()`, `business_currency()`, `business_money_scale()`, `business_has_postings()`; `align_money_columns()` (run when the scale changes, and at the end of any migration that adds a money column); `shop_settings_locale_guard` (23514 `shop_settings_locale_locked` after the first posting); `documents_currency_guard` (a document carries the shop currency); the economic-date functions and render-snapshot builder read the shop zone and currency |
 | Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |
 | Control 0012 | Account security: nullable `kawave_control.sessions.user_agent`; `kawave_control.identity_two_factor` (one authenticator factor per identity, covering every shop) |

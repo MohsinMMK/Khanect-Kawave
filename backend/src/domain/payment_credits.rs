@@ -114,7 +114,10 @@ fn normalize_draft(mut request: CreditDraftRequest) -> Result<CreditDraftRequest
             ));
         }
         let amount = parse_money(&line.amount).map_err(|_| {
-            AppError::validation("The credit amount must be in QAR with at most 2 decimal places.")
+            AppError::validation(format!(
+                "The credit amount can have {}.",
+                crate::money::decimal_places_rule()
+            ))
         })?;
         if amount <= Decimal::ZERO {
             return Err(AppError::validation("Enter a credit amount above zero."));
@@ -314,10 +317,10 @@ async fn original_party(tx: &mut Transaction<'_, Postgres>, id: &str) -> Result<
         .fetch_one(&mut **tx)
         .await?;
     if row.try_get::<String, _>("doc_type")? != "sale"
-        || row.try_get::<String, _>("currency")? != "QAR"
+        || row.try_get::<String, _>("currency")? != crate::money::book_currency()
     {
         return Err(AppError::validation(
-            "A credit note can only be given for a saved QAR invoice.",
+            "A credit note can only be given for a saved invoice in the shop's currency.",
         ));
     }
     let party = row
@@ -657,7 +660,7 @@ async fn transition_credit_note(
             )
             .await?;
             sqlx::query("UPDATE document_lines SET pricing_snapshot=$3 WHERE document_id=$1 AND line_no=$2")
-                .bind(&posted.document_id).bind((i+1) as i32).bind(serde_json::json!({"source_type":"credit_note","source_label":"Original-linked allowance","price_group_id":null,"configured_price":null,"final_unit_price":"0.00","overridden":false,"net_entitlement":line.amount,"original_document_id":sale,"original_line_no":line.original_line_no})).execute(&mut *tx).await?;
+                .bind(&posted.document_id).bind((i+1) as i32).bind(serde_json::json!({"source_type":"credit_note","source_label":"Original-linked allowance","price_group_id":null,"configured_price":null,"final_unit_price":crate::money::money_string(Decimal::ZERO),"overridden":false,"net_entitlement":line.amount,"original_document_id":sale,"original_line_no":line.original_line_no})).execute(&mut *tx).await?;
         }
         let source = match &target {
             Some(target) => {

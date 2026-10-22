@@ -704,6 +704,8 @@ pub(crate) fn router_with_document_dependencies(
         .merge(quote_approval::public_routes())
         .merge(invoice_followup::public_routes())
         .layer(axum::Extension(dependencies))
+        // Each request keeps its shop's currency and minor units; sign-in fills them.
+        .layer(middleware::from_fn(crate::money::book_scope))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         // PDF streams are already deflated, so gzip spends CPU for no gain.
         .layer(CompressionLayer::new().gzip(true).compress_when(

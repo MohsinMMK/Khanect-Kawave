@@ -318,7 +318,7 @@ async fn financial_anchor(
     let Some((at, id)) = key else {
         return Ok((None, 0));
     };
-    sqlx::query_as("SELECT COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date),COALESCE(d.transaction_sequence,0)
+    sqlx::query_as("SELECT COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date),COALESCE(d.transaction_sequence,0)
         FROM documents d LEFT JOIN document_lines dl ON dl.document_id=d.id
         WHERE (($3::bool AND d.id=$1) OR (NOT $3 AND dl.id=$1)) AND d.posted_at IS NOT DISTINCT FROM $2::timestamptz
         LIMIT 1")
@@ -336,7 +336,7 @@ async fn sales_report(
     let rows = sqlx::query(
         "WITH full_sale_lines AS (
            SELECT dl.id, d.id AS document_id, d.doc_number, d.posted_at,
-                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,d.transaction_sequence,
+                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) AS transaction_date,d.transaction_sequence,
                 CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source ELSE 'legacy_recorded' END AS transaction_date_source,
                 dl.line_no, dl.line_kind, dl.quantity, dl.line_amount, dl.unit_cost,
                 COALESCE(dl.identity_snapshot->>'service_name',
@@ -375,11 +375,11 @@ async fn sales_report(
            AND NOT EXISTS (SELECT 1 FROM documents rev
              WHERE rev.originating_document_id=d.id AND rev.doc_type='reversal'
                AND rev.status='posted')
-           AND ($1::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $1)
-           AND ($2::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $2)
+           AND ($1::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) >= $1)
+           AND ($2::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) <= $2)
          ), exact_allocations AS (
            SELECT *, CASE WHEN document_gross=0 THEN 0
-             ELSE ROUND(ABS(document_net),2)*100*ABS(line_amount)/ABS(document_gross)
+             ELSE ROUND(ABS(document_net),business_money_scale())*power(10,business_money_scale())::int8*ABS(line_amount)/ABS(document_gross)
              END AS exact_net_cents
            FROM full_sale_lines
          ), floored_allocations AS (
@@ -389,12 +389,12 @@ async fn sales_report(
            SELECT *,
              ROW_NUMBER() OVER (PARTITION BY document_id
                ORDER BY exact_net_cents-floor_net_cents DESC,line_no,id) AS remainder_rank,
-             ROUND(ABS(document_net),2)*100
+             ROUND(ABS(document_net),business_money_scale())*power(10,business_money_scale())::int8
                -SUM(floor_net_cents) OVER (PARTITION BY document_id) AS remaining_cents
            FROM floored_allocations
          ), allocated_sale_lines AS (
            SELECT *, SIGN(document_net)*(floor_net_cents
-             +CASE WHEN remainder_rank<=remaining_cents THEN 1 ELSE 0 END)/100 AS net_sales
+             +CASE WHEN remainder_rank<=remaining_cents THEN 1 ELSE 0 END)/power(10,business_money_scale())::int8 AS net_sales
            FROM ranked_allocations
          )
          SELECT * FROM allocated_sale_lines
@@ -549,7 +549,7 @@ async fn purchases_report(
     let anchor = financial_anchor(conn, cursor.map(|c| (c.at, c.id.as_str())), false).await?;
     let rows = sqlx::query(
         "SELECT dl.id, d.id AS document_id, d.doc_number, d.doc_type, d.posted_at,
-                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,d.transaction_sequence,
+                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) AS transaction_date,d.transaction_sequence,
                 CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source ELSE 'legacy_recorded' END AS transaction_date_source,
                 COALESCE(party.display_name,'Individual') AS supplier_name,
                 COALESCE(NULLIF(concat_ws(' · ', dl.identity_snapshot->>'product_name',
@@ -583,14 +583,14 @@ async fn purchases_report(
            AND NOT EXISTS (SELECT 1 FROM documents rev
              WHERE rev.originating_document_id=d.id AND rev.doc_type='reversal'
                AND rev.status='posted')
-           AND ($1::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $1)
-           AND ($2::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $2)
+           AND ($1::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) >= $1)
+           AND ($2::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) <= $2)
            AND ($3::text IS NULL OR loc.id=$3)
            AND ($6::text IS NULL
-             OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) < $5::date
-             OR (COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) IS NOT DISTINCT FROM $5::date AND (COALESCE(d.transaction_sequence,0),dl.id) < ($7::bigint,$6::text))
-             OR (COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) IS NULL AND $5::date IS NOT NULL))
-         ORDER BY COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) DESC NULLS LAST,COALESCE(d.transaction_sequence,0) DESC,dl.id DESC
+             OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) < $5::date
+             OR (COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) IS NOT DISTINCT FROM $5::date AND (COALESCE(d.transaction_sequence,0),dl.id) < ($7::bigint,$6::text))
+             OR (COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) IS NULL AND $5::date IS NOT NULL))
+         ORDER BY COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) DESC NULLS LAST,COALESCE(d.transaction_sequence,0) DESC,dl.id DESC
          LIMIT $4",
     )
     .bind(filter.from_date)
@@ -655,7 +655,7 @@ async fn returns_report(
     let rows = sqlx::query(
         "WITH full_return_lines AS (
          SELECT dl.id,d.id AS document_id,d.doc_number,d.doc_type,d.posted_at,
-                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,d.transaction_sequence,
+                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) AS transaction_date,d.transaction_sequence,
                 CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source ELSE 'legacy_recorded' END AS transaction_date_source,dl.line_no,
                 d.originating_document_id,
                 COALESCE(dl.identity_snapshot->>'service_name',
@@ -696,11 +696,11 @@ async fn returns_report(
            AND NOT EXISTS (SELECT 1 FROM documents rev
              WHERE rev.originating_document_id=d.id AND rev.doc_type='reversal'
                AND rev.status='posted')
-           AND ($1::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $1)
-           AND ($2::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $2)
+           AND ($1::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) >= $1)
+           AND ($2::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) <= $2)
          ), exact_allocations AS (
            SELECT *, CASE WHEN document_gross=0 THEN 0
-             ELSE ROUND(ABS(document_net),2)*100*ABS(line_amount)/ABS(document_gross)
+             ELSE ROUND(ABS(document_net),business_money_scale())*power(10,business_money_scale())::int8*ABS(line_amount)/ABS(document_gross)
              END AS exact_net_cents
            FROM full_return_lines
          ), floored_allocations AS (
@@ -710,12 +710,12 @@ async fn returns_report(
            SELECT *,
              ROW_NUMBER() OVER (PARTITION BY document_id
                ORDER BY exact_net_cents-floor_net_cents DESC,line_no,id) AS remainder_rank,
-             ROUND(ABS(document_net),2)*100
+             ROUND(ABS(document_net),business_money_scale())*power(10,business_money_scale())::int8
                -SUM(floor_net_cents) OVER (PARTITION BY document_id) AS remaining_cents
            FROM floored_allocations
          ), allocated_return_lines AS (
            SELECT *, SIGN(document_net)*(floor_net_cents
-             +CASE WHEN remainder_rank<=remaining_cents THEN 1 ELSE 0 END)/100 AS net_return
+             +CASE WHEN remainder_rank<=remaining_cents THEN 1 ELSE 0 END)/power(10,business_money_scale())::int8 AS net_return
            FROM ranked_allocations
          )
          SELECT * FROM allocated_return_lines
@@ -887,15 +887,15 @@ async fn dues_report(
     let anchor = financial_anchor(conn, key.id.map(|id| (key.at, id)), true).await?;
     let rows = sqlx::query(
         "SELECT * FROM (
-           SELECT d.id AS document_id,d.doc_number,d.posted_at,COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,d.transaction_sequence,
+           SELECT d.id AS document_id,d.doc_number,d.posted_at,COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) AS transaction_date,d.transaction_sequence,
                 CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source ELSE 'legacy_recorded' END AS transaction_date_source,p.id AS party_id,
                   p.display_name,s.due_on,s.payment_terms_snapshot_source,
                   SUM(s.open_amount) AS open_amount
            FROM subledger_entries s JOIN documents d ON d.id=s.document_id
            JOIN parties p ON p.id=s.party_id
            WHERE s.entry_kind=$1 AND s.open_amount>0 AND d.status='posted'
-             AND ($2::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $2)
-             AND ($3::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $3)
+             AND ($2::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) >= $2)
+             AND ($3::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) <= $3)
            GROUP BY d.id,d.doc_number,d.posted_at,p.id,p.display_name,s.due_on,
                     s.payment_terms_snapshot_source
            HAVING SUM(s.open_amount)>0
@@ -930,7 +930,7 @@ async fn dues_report(
     .fetch_all(&mut *conn)
     .await?;
     let today: NaiveDate =
-        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date")
+        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
             .fetch_one(&mut *conn)
             .await?;
     let mapped = rows.into_iter().map(|row| {
@@ -989,8 +989,8 @@ async fn shifts_report(
                 cs.opening_cash,cs.expected_cash,cs.counted_cash,cs.variance_amount
          FROM cash_sessions cs JOIN users u ON u.id=cs.opened_by_user_id
          WHERE ($1 OR cs.opened_by_user_id=$2 OR cs.status='open')
-           AND ($3::date IS NULL OR cs.opened_at >= $3::timestamp AT TIME ZONE 'Asia/Qatar')
-           AND ($4::date IS NULL OR cs.opened_at < ($4::date + INTERVAL '1 day') AT TIME ZONE 'Asia/Qatar')
+           AND ($3::date IS NULL OR cs.opened_at >= $3::timestamp AT TIME ZONE business_time_zone())
+           AND ($4::date IS NULL OR cs.opened_at < ($4::date + INTERVAL '1 day') AT TIME ZONE business_time_zone())
            AND ($7::text IS NULL OR cs.opened_at < $6 OR (cs.opened_at = $6 AND cs.id < $7))
          ORDER BY cs.opened_at DESC, cs.id DESC
          LIMIT $5",
@@ -1043,8 +1043,8 @@ async fn audit_report(
         "SELECT ae.id,ae.occurred_at,COALESCE(u.username,'system') AS actor,
                 ae.action,ae.entity_type,ae.entity_id
          FROM audit_events ae LEFT JOIN users u ON u.id=ae.actor_user_id
-         WHERE ($1::date IS NULL OR ae.occurred_at >= $1::timestamp AT TIME ZONE 'Asia/Qatar')
-           AND ($2::date IS NULL OR ae.occurred_at < ($2::date + INTERVAL '1 day') AT TIME ZONE 'Asia/Qatar')
+         WHERE ($1::date IS NULL OR ae.occurred_at >= $1::timestamp AT TIME ZONE business_time_zone())
+           AND ($2::date IS NULL OR ae.occurred_at < ($2::date + INTERVAL '1 day') AT TIME ZONE business_time_zone())
            AND ($5::text IS NULL OR ae.occurred_at < $4 OR (ae.occurred_at = $4 AND ae.id < $5))
          ORDER BY ae.occurred_at DESC, ae.id DESC
          LIMIT $3",
@@ -1090,10 +1090,10 @@ async fn stock_age_report(
             JOIN products p ON p.id=v.product_id
             JOIN inventory_locations l ON l.id=d.location_id
             LEFT JOIN LATERAL (
-                SELECT sce.occurred_at,COALESCE(sce.transaction_date,(sce.occurred_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,sce.transaction_sequence
+                SELECT sce.occurred_at,COALESCE(sce.transaction_date,(sce.occurred_at AT TIME ZONE business_time_zone())::date) AS transaction_date,sce.transaction_sequence
                 FROM stock_cost_events sce WHERE sce.device_id=d.id AND sce.quantity>0
                 AND NOT EXISTS (SELECT 1 FROM documents rev WHERE rev.originating_document_id=sce.document_id AND rev.doc_type='reversal' AND rev.status='posted')
-                ORDER BY COALESCE(sce.transaction_date,(sce.occurred_at AT TIME ZONE 'Asia/Qatar')::date) DESC,COALESCE(sce.transaction_sequence,0) DESC,sce.occurred_at DESC,sce.id DESC LIMIT 1
+                ORDER BY COALESCE(sce.transaction_date,(sce.occurred_at AT TIME ZONE business_time_zone())::date) DESC,COALESCE(sce.transaction_sequence,0) DESC,sce.occurred_at DESC,sce.id DESC LIMIT 1
             ) inbound ON TRUE
             WHERE d.id=$1 AND d.status IN ('available','return_hold')
             AND inbound.occurred_at IS NOT DISTINCT FROM $2::timestamptz
@@ -1111,17 +1111,17 @@ async fn stock_age_report(
                 d.current_cost,l.id AS location_id,l.code AS location_code,l.name AS location_name,
                 inbound.occurred_at AS stocked_at,inbound.transaction_date,inbound.transaction_sequence,inbound.transaction_date_source,
                 CASE WHEN inbound.transaction_date IS NULL THEN NULL
-                  ELSE GREATEST(((clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date-inbound.transaction_date),0) END AS age_days
+                  ELSE GREATEST(((clock_timestamp() AT TIME ZONE business_time_zone())::date-inbound.transaction_date),0) END AS age_days
          FROM devices d JOIN variants v ON v.id=d.variant_id
          JOIN products p ON p.id=v.product_id
          JOIN inventory_locations l ON l.id=d.location_id
          LEFT JOIN LATERAL (
-            SELECT sce.occurred_at,COALESCE(sce.transaction_date,(sce.occurred_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,sce.transaction_sequence,CASE WHEN sce.transaction_date IS NOT NULL THEN sce.transaction_date_source ELSE 'legacy_recorded' END AS transaction_date_source FROM stock_cost_events sce
+            SELECT sce.occurred_at,COALESCE(sce.transaction_date,(sce.occurred_at AT TIME ZONE business_time_zone())::date) AS transaction_date,sce.transaction_sequence,CASE WHEN sce.transaction_date IS NOT NULL THEN sce.transaction_date_source ELSE 'legacy_recorded' END AS transaction_date_source FROM stock_cost_events sce
             WHERE sce.device_id=d.id AND sce.quantity>0
               AND NOT EXISTS (SELECT 1 FROM documents rev
                 WHERE rev.originating_document_id=sce.document_id
                   AND rev.doc_type='reversal' AND rev.status='posted')
-            ORDER BY COALESCE(sce.transaction_date,(sce.occurred_at AT TIME ZONE 'Asia/Qatar')::date) DESC,COALESCE(sce.transaction_sequence,0) DESC,sce.occurred_at DESC,sce.id DESC LIMIT 1
+            ORDER BY COALESCE(sce.transaction_date,(sce.occurred_at AT TIME ZONE business_time_zone())::date) DESC,COALESCE(sce.transaction_sequence,0) DESC,sce.occurred_at DESC,sce.id DESC LIMIT 1
          ) inbound ON TRUE
          WHERE d.status IN ('available','return_hold')
            AND ($1::date IS NULL OR inbound.transaction_date >= $1)
@@ -1246,7 +1246,7 @@ pub async fn operational_alerts(
            EXISTS(SELECT 1 FROM cash_sessions
              WHERE status='open') AS open_till,
            (SELECT COUNT(DISTINCT document_id) FROM subledger_entries
-             WHERE entry_kind='receivable' AND open_amount>0 AND due_on<(clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date)
+             WHERE entry_kind='receivable' AND open_amount>0 AND due_on<(clock_timestamp() AT TIME ZONE business_time_zone())::date)
              AS overdue_receivables,
            CASE WHEN $1 THEN (SELECT COUNT(*) FROM variant_reorder_policies rp
              JOIN variants v ON v.id=rp.variant_id JOIN products p ON p.id=v.product_id

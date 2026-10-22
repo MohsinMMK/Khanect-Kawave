@@ -31,10 +31,10 @@ type RenderDocument = {
   issuer: DocumentIdentity
   party_id: string | null
   customer: DocumentIdentity | null            // null = walk-in or no party
-  currency: 'QAR'
+  currency: string                             // the shop's ISO 4217 code at issue ('QAR' for existing shops)
   issued_at: string | null                     // actual issue/posting instant
   tax_status: string                           // tax_treatment, 'not_configured' or 'legacy_unknown'
-  tax_applied: boolean                         // false in current QAR non-tax scope
+  tax_applied: boolean                         // false in the current non-tax scope
   lines: Array<{
     line_no: number; line_kind: string
     quantity: string; unit_price: string
@@ -71,7 +71,7 @@ type RenderDocument = {
 }
 ```
 
-- Money is an exact scale-2 decimal string. Quantities have scale ≤ 4.
+- Money is an exact decimal string at the document currency's minor units (2 for QAR, 3 for KWD, 0 for JPY). A document's currency always equals the shop currency (`documents_currency_guard`). Quantities have scale ≤ 4.
 - `amounts.discount` is the single document discount total (line discounts included). For returns, `total` is recorded refund settlements plus the absolute original AR/AP credit.
 - `terms.provenance` values: `captured_at_posting`, `legacy_unknown`, `accepted_quote_revision`, `invoice_override`, `recorded_at_quote_issue` (quote documents, whose terms were recorded when the revision was issued), or `not_applicable` when no AR/AP entry exists.
 - The frontend type in `frontend/src/lib/render-document.ts` mirrors this. It reads optional members as `?: … | null` for old responses.
@@ -123,10 +123,10 @@ type RenderDocument = {
 
 ### Transaction date (0073)
 
-- `transaction_date` is the frozen Qatar business date of the economic event; `issued_at` stays the actual posting instant. One is never derived from the other.
-- Deserialization rejects anything but strict calendar `YYYY-MM-DD`. Sources: `explicit` (entered by staff) or `server_today` (server Qatar date at posting).
+- `transaction_date` is the frozen shop business date (shop time zone) of the economic event; `issued_at` stays the actual posting instant. One is never derived from the other.
+- Deserialization rejects anything but strict calendar `YYYY-MM-DD`. Sources: `explicit` (entered by staff) or `server_today` (server date in the shop's zone at posting).
 - Both fields are absent on legacy (version 0) snapshots, old sealed headers without a recorded date, and all quote snapshots. A fulfilled invoice records its own date, never the quote's.
-- Live `DocumentView` fallbacks (`COALESCE(transaction_date, posted_at in Asia/Qatar)` with source `legacy_recorded`) are never written into `RenderDocument`. Rules for choosing dates: [transaction dates](transaction-dates.md).
+- Live `DocumentView` fallbacks (`COALESCE(transaction_date, posted_at in the shop's zone)` with source `legacy_recorded`) are never written into `RenderDocument`. Rules for choosing dates: [transaction dates](transaction-dates.md).
 - Display: "Date" (the transaction date) is shown separately from "Saved at". Missing dates show as unavailable; no midnight timestamps are invented.
 
 ### Sale presentation (0077)

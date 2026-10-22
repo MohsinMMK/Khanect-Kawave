@@ -45,6 +45,11 @@ impl BusinessProfile {
 #[derive(Debug, Clone, Serialize)]
 pub struct ShopSettings {
     pub shop_name: String,
+    /// Shop location (0092): ISO 3166-1 country, one of its IANA zones, and
+    /// the country's ISO 4217 book currency at its minor units. Fixed after
+    /// the first posting.
+    pub country_code: String,
+    pub time_zone: String,
     pub base_currency: String,
     pub money_scale: i16,
     pub rounding_mode: String,
@@ -115,6 +120,14 @@ pub struct SettingsPatch {
     pub commercial_registration: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tax_number: Option<String>,
+    /// Shop location (0092). The zone may be left out when the country has
+    /// one; the currency always follows the country and may be left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_currency: Option<String>,
     pub document_template_default: Option<String>,
     pub document_paper_default: Option<String>,
     pub shop_name: Option<String>,
@@ -137,7 +150,7 @@ pub struct RetailCapabilitiesPatch {
 }
 
 const SETTINGS_SELECT: &str =
-    "SELECT shop_name, base_currency, money_scale, rounding_mode, tax_treatment,
+    "SELECT shop_name, country_code, time_zone, base_currency, money_scale, rounding_mode, tax_treatment,
     tax_configured, tax_applied, compliance_certified, not_legal_guidance,
     device_cost_method, accessory_cost_method, accessory_cost_policy_status,
     allow_retrospective_recosting, allow_backdated_posting,
@@ -187,6 +200,8 @@ fn map_settings(row: sqlx::postgres::PgRow) -> Result<ShopSettings, AppError> {
     };
     Ok(ShopSettings {
         shop_name: row.try_get("shop_name")?,
+        country_code: row.try_get("country_code")?,
+        time_zone: row.try_get("time_zone")?,
         base_currency: row.try_get("base_currency")?,
         money_scale: row.try_get("money_scale")?,
         rounding_mode: row.try_get("rounding_mode")?,
@@ -270,6 +285,12 @@ pub async fn patch_settings_tx(
     if expected_version.is_some_and(|expected| expected != current.configuration_version) {
         return Err(AppError::version_conflict(current.configuration_version));
     }
+    let locale = merge_locale(
+        patch.country_code,
+        patch.time_zone,
+        patch.base_currency,
+        &current,
+    )?;
 
     let business_address =
         merge_contact(patch.business_address, current.business_address, 2000, true)?;
@@ -367,6 +388,10 @@ pub async fn patch_settings_tx(
             business_website = $18,
             commercial_registration = $19,
             tax_number = $20,
+            country_code = $21,
+            time_zone = $22,
+            base_currency = $23,
+            money_scale = $24,
             shop_name = $1,
             tax_treatment = $2,
             tax_configured = $3,
@@ -407,6 +432,10 @@ pub async fn patch_settings_tx(
     .bind(business_website)
     .bind(commercial_registration)
     .bind(tax_number)
+    .bind(&locale.country_code)
+    .bind(&locale.time_zone)
+    .bind(&locale.base_currency)
+    .bind(i16::try_from(locale.money_scale).map_err(|_| AppError::internal())?)
     .execute(&mut **tx)
     .await?;
 
@@ -419,6 +448,9 @@ pub async fn patch_settings_tx(
     .bind(serde_json::json!({
         "business_profile": business_profile,
         "capabilities": capabilities,
+        "country_code": locale.country_code,
+        "time_zone": locale.time_zone,
+        "base_currency": locale.base_currency,
         "prior_version": current.configuration_version,
         "configuration_version": current.configuration_version + 1,
     }))
@@ -426,6 +458,30 @@ pub async fn patch_settings_tx(
     .await?;
 
     get_settings_tx(tx, false).await
+}
+
+/// The requested shop location, or the current one when none of the three
+/// fields was sent. A new country without a zone takes its only zone (or asks
+/// for one); a kept country keeps its zone. The database refuses any change
+/// once the books have a posting (`currency_locked`).
+fn merge_locale(
+    country_code: Option<String>,
+    time_zone: Option<String>,
+    base_currency: Option<String>,
+    current: &ShopSettings,
+) -> Result<crate::locale::ShopLocale, AppError> {
+    if country_code.is_none() && time_zone.is_none() && base_currency.is_none() {
+        return Ok(crate::locale::ShopLocale {
+            country_code: current.country_code.clone(),
+            time_zone: current.time_zone.clone(),
+            base_currency: current.base_currency.clone(),
+            money_scale: i32::from(current.money_scale),
+        });
+    }
+    let country = country_code.unwrap_or_else(|| current.country_code.clone());
+    let time_zone = time_zone
+        .or_else(|| (country.trim() == current.country_code).then(|| current.time_zone.clone()));
+    crate::locale::resolve(&country, time_zone.as_deref(), base_currency.as_deref())
 }
 
 fn merge_contact(

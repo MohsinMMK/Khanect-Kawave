@@ -173,8 +173,8 @@ impl CanonicalDispatchGuard {
         Ok(GuardDecision::Send(PreparedMessage {
             subject: format!("{} {}", snapshot.document_label, snapshot.document_number),
             text: format!(
-                "Please find the {} attached as a PDF. Amounts are in QAR. This is a non-tax document.",
-                snapshot.document_label
+                "Please find the {} attached as a PDF. Amounts are in {}. This is a non-tax document.",
+                snapshot.document_label, snapshot.currency
             ),
         }))
     }

@@ -45,8 +45,9 @@ fn event(
     }
 }
 
-fn qar(amount: Decimal) -> String {
-    format!("QAR {}", money_string(amount))
+/// An amount in the shop's book currency, e.g. `QAR 12.50`.
+fn book_amount(amount: Decimal) -> String {
+    format!("{} {}", crate::money::book_currency(), money_string(amount))
 }
 
 /// Customer-facing wording for an S5 delivery state.
@@ -142,7 +143,7 @@ pub async fn invoice_activity(
     .bind(document_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let mut posted_detail = vec![format!("Total {}", qar(invoice.try_get("total")?))];
+    let mut posted_detail = vec![format!("Total {}", book_amount(invoice.try_get("total")?))];
     if draft.is_some() {
         posted_detail.push("from a saved draft".into());
     }
@@ -269,7 +270,7 @@ pub async fn invoice_activity(
             row.try_get("actor_name")?,
             Some(format!(
                 "Outstanding {} · {}",
-                qar(row.try_get("outstanding_amount")?),
+                book_amount(row.try_get("outstanding_amount")?),
                 delivery_state_label(status.as_deref().unwrap_or("queued"))
             )),
         ));
@@ -361,7 +362,7 @@ pub async fn invoice_activity(
             }
             _ => ("credit_applied", "Credit applied"),
         };
-        let mut detail = qar(row.try_get("amount")?);
+        let mut detail = book_amount(row.try_get("amount")?);
         let same_invoice = source_document.as_deref() == Some(document_id);
         if let (Some(number), false) = (
             row.try_get::<Option<String>, _>("doc_number")?,
@@ -415,10 +416,10 @@ pub async fn invoice_activity(
         };
         let mut detail = Vec::new();
         if let Some(amount) = row.try_get::<Option<Decimal>, _>("credit_amount")? {
-            detail.push(format!("Credit {}", qar(amount)));
+            detail.push(format!("Credit {}", book_amount(amount)));
         }
         if applied > Decimal::ZERO {
-            detail.push(format!("{} applied to this invoice", qar(applied)));
+            detail.push(format!("{} applied to this invoice", book_amount(applied)));
         }
         let mut item = event(
             row.try_get("at")?,

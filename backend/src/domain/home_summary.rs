@@ -19,7 +19,7 @@ pub struct HomeSummary {
 
 pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
     // Aggregate in PostgreSQL so the Home counts are not capped by list-page limits.
-    // The business day follows the shop's Qatar time zone, regardless of server time.
+    // The business day follows the shop's time zone, regardless of server time.
     // Cast the local date to a timestamp before converting midnight back to UTC.
     let row = sqlx::query(
         "WITH sales AS (
@@ -30,8 +30,8 @@ pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
             FROM documents d
             LEFT JOIN document_lines dl ON dl.document_id = d.id
             WHERE d.doc_type = 'sale' AND d.status = 'posted'
-              AND d.posted_at >= (((now() AT TIME ZONE 'Asia/Qatar')::date)::timestamp AT TIME ZONE 'Asia/Qatar')
-              AND d.posted_at < ((((now() AT TIME ZONE 'Asia/Qatar')::date + 1)::timestamp) AT TIME ZONE 'Asia/Qatar')
+              AND d.posted_at >= (((now() AT TIME ZONE business_time_zone())::date)::timestamp AT TIME ZONE business_time_zone())
+              AND d.posted_at < ((((now() AT TIME ZONE business_time_zone())::date + 1)::timestamp) AT TIME ZONE business_time_zone())
             GROUP BY d.id
         )
         SELECT COALESCE(SUM(sales.total), 0) AS sales_total,
@@ -87,7 +87,7 @@ mod tests {
         sqlx::query(
             "INSERT INTO documents (id, doc_type, status, doc_number, posted_at, period_id, posted_by_user_id)
              SELECT 'home-sale-' || g, 'sale', 'posted', 'HOME-' || g,
-                    date_trunc('day', now(), 'Asia/Qatar'), 'home-period', (SELECT id FROM users WHERE username='home_owner')
+                    date_trunc('day', now(), business_time_zone()), 'home-period', (SELECT id FROM users WHERE username='home_owner')
              FROM generate_series(1, 201) AS g",
         )
         .execute(&mut *fixture)
@@ -114,9 +114,9 @@ mod tests {
             "INSERT INTO documents (id, doc_type, status, doc_number, posted_at, period_id, posted_by_user_id)
              VALUES
                ('home-old', 'sale', 'posted', 'HOME-OLD',
-                date_trunc('day', now(), 'Asia/Qatar') - interval '1 second', 'home-period', (SELECT id FROM users WHERE username='home_owner')),
+                date_trunc('day', now(), business_time_zone()) - interval '1 second', 'home-period', (SELECT id FROM users WHERE username='home_owner')),
                ('home-next', 'sale', 'posted', 'HOME-NEXT',
-                date_trunc('day', now() + interval '1 day', 'Asia/Qatar'), 'home-period', (SELECT id FROM users WHERE username='home_owner')),
+                date_trunc('day', now() + interval '1 day', business_time_zone()), 'home-period', (SELECT id FROM users WHERE username='home_owner')),
                ('home-reversed', 'sale', 'reversed', 'HOME-REVERSED', now(), 'home-period', (SELECT id FROM users WHERE username='home_owner')),
                ('home-return', 'sale_return', 'posted', 'HOME-RETURN', now(), 'home-period', (SELECT id FROM users WHERE username='home_owner'))",
         )

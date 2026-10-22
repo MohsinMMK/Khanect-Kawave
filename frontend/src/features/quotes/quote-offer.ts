@@ -1,10 +1,11 @@
-import { QATAR_ZONE, qatarWallToUtc } from "@/lib/qatar"
+import { qatarWallToUtc } from "@/lib/qatar"
+import { shopTimeZone } from "@/lib/shop-location"
 import type { ShopSettings } from "@/lib/types"
 import { defaultQuoteValidUntil } from "./quote-issue-defaults"
 
 /** What a quote offers the customer; it is fixed when the quote is sent. */
 export type QuoteOffer = {
-  /** Last Qatar day the quote is valid, as YYYY-MM-DD. */
+  /** Last shop day the quote is valid, as YYYY-MM-DD. */
   validUntil: string
   terms: string
   reference: string
@@ -28,7 +29,7 @@ export function defaultQuoteOffer(
   }
 }
 
-/** The end of the offer's last Qatar day, or null when no valid day is set. */
+/** The end of the offer's last shop day, or null when no valid day is set. */
 export function offerExpiry(validUntil: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(validUntil)) return null
   try {
@@ -55,7 +56,7 @@ export function currentValidUntil(
 /** The offer's last day as printed, for example "26 Oct 2026". */
 export function offerDayLabel(expiresAt: Date): string {
   return expiresAt.toLocaleDateString("en-GB", {
-    timeZone: QATAR_ZONE,
+    timeZone: shopTimeZone(),
     dateStyle: "medium",
   })
 }

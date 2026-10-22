@@ -1,10 +1,14 @@
 import { apiRequest } from "@/lib/http"
+import { shopTimeZone } from "./shop-location"
 import {
   isTransactionDate,
   type TransactionDateReadiness,
 } from "./transaction-date"
 
-/** Frozen S4 HTTP contract v1. Unknown admission metadata fails closed. */
+/**
+ * Frozen S4 HTTP contract v1. Unknown admission metadata, or a zone other
+ * than the signed-in shop's, fails closed.
+ */
 export async function fetchTransactionDateReadiness(): Promise<TransactionDateReadiness> {
   const value = await apiRequest<TransactionDateReadiness>(
     "GET",
@@ -18,7 +22,7 @@ export async function fetchTransactionDateReadiness(): Promise<TransactionDateRe
   ]
   if (
     !value ||
-    value.timezone !== "Asia/Qatar" ||
+    value.timezone !== shopTimeZone() ||
     !isTransactionDate(value.today) ||
     !(
       value.earliest_transaction_date === null ||

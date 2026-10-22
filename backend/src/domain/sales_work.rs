@@ -324,10 +324,11 @@ fn parse_quantity(value: Option<&str>, kind: &str) -> Result<Decimal, AppError> 
 fn parse_price(value: &str) -> Result<Decimal, AppError> {
     let price = Decimal::from_str(value.trim())
         .map_err(|_| AppError::validation("Enter a price above zero."))?;
-    if price <= Decimal::ZERO || price.scale() > 2 {
-        return Err(AppError::validation(
-            "Enter a price above zero with at most 2 decimal places.",
-        ));
+    if price <= Decimal::ZERO || price.scale() > crate::money::money_scale() {
+        return Err(AppError::validation(format!(
+            "Enter a price above zero with {}.",
+            crate::money::decimal_places_rule()
+        )));
     }
     Ok(price)
 }
@@ -1016,7 +1017,7 @@ macro_rules! sales_work_rows_sql {
            swi.party_id, p.display_name AS party_name, swi.created_at, swi.updated_at,
            qr.state AS quote_state, qr.expires_at,
            COUNT(swl.id) AS line_count,
-           COALESCE(SUM(COALESCE(swl.net_entitlement, swl.line_amount, ROUND(swl.quantity * swl.unit_price, 2))), 0) AS total
+           COALESCE(SUM(COALESCE(swl.net_entitlement, swl.line_amount, ROUND(swl.quantity * swl.unit_price, business_money_scale()))), 0) AS total
     FROM sales_work_items swi
     LEFT JOIN parties p ON p.id = swi.party_id
     LEFT JOIN sales_work_lines swl ON swl.work_item_id = swi.id

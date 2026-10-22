@@ -313,7 +313,7 @@ async fn insert_entry_snapshot(
          )
          SELECT $1,$2,$3,$4,$5,$6,$6,$7,
                 CASE WHEN $7::integer IS NULL THEN NULL
-                     ELSE COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) + $7 END,
+                     ELSE COALESCE(transaction_date,(posted_at AT TIME ZONE business_time_zone())::date) + $7 END,
                 $8
          FROM documents WHERE id = $4",
     )

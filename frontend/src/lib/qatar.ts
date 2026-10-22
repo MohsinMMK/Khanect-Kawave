@@ -1,44 +1,112 @@
-/// Qatar-facing time helpers. Policy requires Asia/Qatar at input and
-/// display boundaries with UTC instants at persistence boundaries.
-/// Asia/Qatar is fixed at UTC+03:00 with no daylight saving, so a
-/// `datetime-local` wall time entered as Qatar time converts by applying
-/// that offset explicitly instead of the browser's local timezone.
-export const QATAR_OFFSET = "+03:00"
+/// Shop-time helpers (`docs/policies.md`, Shop location). Dates and times
+/// are entered and shown in the shop's IANA time zone (`shop-location.ts`,
+/// Asia/Qatar for every existing shop); persisted instants stay UTC. A
+/// `datetime-local` wall time converts through that zone's own offset at
+/// that moment, never the browser's timezone. The module keeps its name and
+/// the `qatar*` names as aliases so existing callers keep working.
+import { shopTimeZone } from "./shop-location"
+
+/** The default shop zone; read `shopTimeZone()` for the signed-in shop. */
 export const QATAR_ZONE = "Asia/Qatar"
 
 const SHORT_DAY = { day: "numeric", month: "short", year: "numeric" } as const
+const WALL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/
 
-export function qatarWallToUtc(wall: string): string {
+/** The wall clock of `instant` in `timeZone` as milliseconds read as UTC. */
+function wallMillis(instant: number, timeZone: string): number {
+  const parts = dateTimeFormat({
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(instant))
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((entry) => entry.type === type)?.value ?? 0)
+  return Date.UTC(
+    part("year"),
+    part("month") - 1,
+    part("day"),
+    part("hour"),
+    part("minute"),
+    part("second")
+  )
+}
+
+const DAY_MS = 86_400_000
+
+/**
+ * The UTC instant of a shop wall time (`YYYY-MM-DDTHH:mm[:ss]`), read the
+ * way PostgreSQL's `AT TIME ZONE` reads it: a wall time a daylight-saving
+ * change repeats takes the later instant, one it skips takes the offset from
+ * before the change.
+ */
+export function shopWallToUtc(
+  wall: string,
+  timeZone: string = shopTimeZone()
+): string {
   const value = wall.trim()
   if (value === "") {
     throw new Error("expiry is required")
   }
-  const normalized = value.length === 16 ? `${value}:00` : value
-  const instant = new Date(`${normalized}${QATAR_OFFSET}`)
-  if (Number.isNaN(instant.getTime())) {
+  const match = WALL_TIME.exec(value)
+  const guess = match
+    ? Date.UTC(
+        Number(match[1]),
+        Number(match[2]) - 1,
+        Number(match[3]),
+        Number(match[4]),
+        Number(match[5]),
+        Number(match[6] ?? 0)
+      )
+    : Number.NaN
+  if (
+    Number.isNaN(guess) ||
+    new Date(guess).getUTCDate() !== Number(match?.[3]) ||
+    Number(match?.[4]) > 23 ||
+    Number(match?.[5]) > 59
+  ) {
     throw new Error("expiry must be a valid date and time")
   }
-  return instant.toISOString()
+  const offsetAt = (instant: number) => wallMillis(instant, timeZone) - instant
+  const before = guess - offsetAt(guess - DAY_MS)
+  const after = guess - offsetAt(guess + DAY_MS)
+  const fits = (instant: number) => wallMillis(instant, timeZone) === guess
+  const instant = fits(after)
+    ? Math.max(after, fits(before) ? before : after)
+    : before
+  return new Date(instant).toISOString()
 }
 
 /**
- * The Qatar wall time of an instant as a `datetime-local` value
+ * The shop wall time of an instant as a `datetime-local` value
  * (`YYYY-MM-DDTHH:mm`), independent of the browser's timezone. The inverse
- * of `qatarWallToUtc`.
+ * of `shopWallToUtc`.
  */
-export function utcToQatarWall(instant: Date): string {
-  const shifted = new Date(instant.getTime() + 3 * 3_600_000)
-  return shifted.toISOString().slice(0, 16)
+export function utcToShopWall(
+  instant: Date,
+  timeZone: string = shopTimeZone()
+): string {
+  return new Date(wallMillis(instant.getTime(), timeZone))
+    .toISOString()
+    .slice(0, 16)
 }
 
-/** Today's Qatar calendar date (or `now`'s) as `YYYY-MM-DD`. */
-export function qatarToday(now: Date = new Date()): string {
-  return utcToQatarWall(now).slice(0, 10)
+/** Today's shop calendar date (or `now`'s) as `YYYY-MM-DD`. */
+export function shopToday(now: Date = new Date()): string {
+  return utcToShopWall(now).slice(0, 10)
 }
+
+export const qatarWallToUtc = (wall: string): string => shopWallToUtc(wall)
+export const utcToQatarWall = (instant: Date): string => utcToShopWall(instant)
+export const qatarToday = shopToday
 
 /**
  * How dates and times read on this device (Settings › Profile ›
- * Preferences). Display only: stored dates, Qatar time and every business
+ * Preferences). Display only: stored dates, shop time and every business
  * date rule stay the same.
  */
 export type DateFormat = "medium" | "dmy" | "iso"
@@ -94,10 +162,20 @@ function formatDayIn(date: Date, timeZone: string): string {
     : `${part("day")}/${part("month")}/${part("year")}`
 }
 
-/** A Qatar time of day as "14:05" or "2:05 pm". */
-export function formatQatarTime(instant: Date): string {
+/** A day in `timeZone` as the device's date format, such as "14 Oct 2026". */
+export function formatDayInZone(instant: Date, timeZone: string): string {
+  return formatDayIn(instant, timeZone)
+}
+
+/** A shop time of day as "14:05" or "2:05 pm". */
+export function formatShopTime(instant: Date): string {
+  return formatTimeInZone(instant, shopTimeZone())
+}
+
+/** A time of day in `timeZone` as the device's clock, such as "14:05". */
+export function formatTimeInZone(instant: Date, timeZone: string): string {
   return dateTimeFormat({
-    timeZone: QATAR_ZONE,
+    timeZone,
     hour: dateDisplay.clock === "12h" ? "numeric" : "2-digit",
     minute: "2-digit",
     hour12: dateDisplay.clock === "12h",
@@ -107,29 +185,34 @@ export function formatQatarTime(instant: Date): string {
 const isInstant = (value: string | null | undefined): value is string =>
   Boolean(value) && Number.isFinite(Date.parse(value!))
 
-/** The Qatar calendar day of an instant as `YYYY-MM-DD`; null when it is not one. */
-export function qatarDay(instant: string | null | undefined): string | null {
-  return isInstant(instant) ? qatarToday(new Date(instant)) : null
+/** The shop calendar day of an instant as `YYYY-MM-DD`; null when it is not one. */
+export function shopDay(instant: string | null | undefined): string | null {
+  return isInstant(instant) ? shopToday(new Date(instant)) : null
 }
 
-/** An instant as Qatar day and time, such as "14 Oct 2026, 14:05". */
-export function formatQatar(
+/** An instant as shop day and time, such as "14 Oct 2026, 14:05". */
+export function formatShop(
   instant: string | null | undefined,
   fallback = "—"
 ): string {
   if (!isInstant(instant)) return fallback
   const date = new Date(instant)
-  return `${formatDayIn(date, QATAR_ZONE)}, ${formatQatarTime(date)}`
+  return `${formatDayIn(date, shopTimeZone())}, ${formatShopTime(date)}`
 }
 
-/** The Qatar calendar day of an instant, such as "14 Oct 2026". */
-export function formatQatarDay<F extends string | null = string>(
+/** The shop calendar day of an instant, such as "14 Oct 2026". */
+export function formatShopDay<F extends string | null = string>(
   instant: string | null | undefined,
   fallback: F = "—" as F
 ): string | F {
   if (!isInstant(instant)) return fallback
-  return formatDayIn(new Date(instant), QATAR_ZONE)
+  return formatDayIn(new Date(instant), shopTimeZone())
 }
+
+export const formatQatarTime = formatShopTime
+export const qatarDay = shopDay
+export const formatQatar = formatShop
+export const formatQatarDay = formatShopDay
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
 

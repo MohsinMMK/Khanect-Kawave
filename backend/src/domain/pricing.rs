@@ -214,8 +214,9 @@ fn require_name<'a>(value: &'a str, field: &str) -> Result<&'a str, AppError> {
 fn positive_price(value: &str, field: &str) -> Result<Decimal, AppError> {
     let amount = parse_money(value).map_err(|_| {
         AppError::validation(format!(
-            "The {field} can have at most 2 decimal places.",
-            field = crate::error::field_label(field)
+            "The {field} can have {places}.",
+            field = crate::error::field_label(field),
+            places = crate::money::decimal_places_rule()
         ))
     })?;
     if amount <= Decimal::ZERO {

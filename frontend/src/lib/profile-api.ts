@@ -3,8 +3,8 @@ import type { BusinessRole } from "./business-access"
 import { stepUpBody, type StepUpProof } from "./google-sign-in"
 import { apiRequest } from "./http"
 import type { Translate } from "./i18n/i18n"
-import { QATAR_ZONE } from "./qatar"
 import { businessQueryKey } from "./session-runtime"
+import { shopTimeZone } from "./shop-location"
 import type { AuthUser } from "./types"
 
 /**
@@ -188,7 +188,7 @@ function locale(language: AppearanceLanguage): string {
   return language === "ar" ? "ar-QA-u-nu-latn" : "en-GB"
 }
 
-/** A sign-in moment as Qatar wall time, such as “3 Oct 2026, 14:05”. */
+/** A sign-in moment as shop wall time, such as “3 Oct 2026, 14:05”. */
 export function formatSignedInAt(
   value: string,
   language: AppearanceLanguage
@@ -196,7 +196,7 @@ export function formatSignedInAt(
   const instant = new Date(value)
   if (Number.isNaN(instant.getTime())) return value
   return new Intl.DateTimeFormat(locale(language), {
-    timeZone: QATAR_ZONE,
+    timeZone: shopTimeZone(),
     day: "numeric",
     month: "short",
     year: "numeric",

@@ -375,7 +375,7 @@ async fn correct_locked(
     let header = sqlx::query(
         "SELECT d.status, d.party_id, d.period_id, d.originating_document_id,
                 d.linked_document_id, d.transaction_date AS recorded_date,
-                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS invoice_date,
+                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) AS invoice_date,
                 EXISTS (SELECT 1 FROM document_render_snapshots r WHERE r.document_id = d.id) AS sealed
          FROM documents d WHERE d.id = $1 FOR UPDATE",
     )

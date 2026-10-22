@@ -11,7 +11,6 @@ use crate::money::{money_string, quantity_string};
 const DEFAULT_LIMIT: i64 = 50;
 const MAX_LIMIT: i64 = 100;
 const MAX_SEARCH_CHARS: usize = 120;
-const QATAR_UTC_OFFSET_SECONDS: i32 = 3 * 60 * 60;
 
 #[derive(Debug, Clone)]
 pub struct StockMovementFilter {
@@ -62,6 +61,9 @@ pub struct StockMovement {
     pub journal_id: Option<String>,
     pub actor_username: Option<String>,
     pub reason: Option<String>,
+    /// The shop zone's UTC offset at `occurred_at`, for the CSV wall clock.
+    #[serde(skip)]
+    pub shop_offset_seconds: i32,
 }
 
 pub async fn list_stock_movements(
@@ -75,7 +77,10 @@ pub async fn list_stock_movements(
     let cursor_id = cursor.as_ref().map(|value| value.1.as_str());
     let tokens = search_tokens(filter.search.as_deref());
     let rows = sqlx::query(
-        "SELECT e.id, e.occurred_at, e.event_kind, e.quantity, e.unit_cost,
+        "SELECT e.id, e.occurred_at,
+                EXTRACT(EPOCH FROM (e.occurred_at AT TIME ZONE business_time_zone())
+                    - (e.occurred_at AT TIME ZONE 'UTC'))::int4 AS shop_offset_seconds,
+                e.event_kind, e.quantity, e.unit_cost,
                 e.value_amount, e.location_id, l.code AS location_code,
                 l.name AS location_name, e.location_provenance, e.variant_id,
                 v.sku, v.name AS variant_name, p.name AS product_name, e.device_id,
@@ -101,9 +106,9 @@ pub async fn list_stock_movements(
          ) line ON TRUE
          LEFT JOIN users u ON u.id = e.created_by_user_id
          WHERE ($1::date IS NULL
-                OR e.occurred_at >= ($1::date)::timestamp AT TIME ZONE 'Asia/Qatar')
+                OR e.occurred_at >= ($1::date)::timestamp AT TIME ZONE business_time_zone())
            AND ($2::date IS NULL
-                OR e.occurred_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Qatar'))
+                OR e.occurred_at < (($2::date + 1)::timestamp AT TIME ZONE business_time_zone()))
            AND ($3::text IS NULL OR e.location_id = $3)
            AND ($4::text IS NULL OR e.variant_id = $4)
            AND ($5::text IS NULL OR e.device_id = $5)
@@ -204,6 +209,7 @@ fn map_movement(row: sqlx::postgres::PgRow) -> Result<StockMovement, AppError> {
     Ok(StockMovement {
         id: row.try_get("id")?,
         occurred_at: row.try_get::<DateTime<Utc>, _>("occurred_at")?.to_rfc3339(),
+        shop_offset_seconds: row.try_get("shop_offset_seconds")?,
         event_kind: row.try_get("event_kind")?,
         quantity: quantity_string(row.try_get::<Decimal, _>("quantity")?),
         base_unit_symbol: row.try_get("base_unit_symbol")?,
@@ -236,7 +242,7 @@ pub fn stock_movements_csv(page: &StockMovementPage) -> String {
     );
     for row in &page.rows {
         let fields = vec![
-            csv_text(&qatar_time(&row.occurred_at)),
+            csv_text(&shop_time(&row.occurred_at, row.shop_offset_seconds)),
             csv_text(&row.event_kind),
             csv_number(&row.quantity),
             csv_text(row.base_unit_symbol.as_deref().unwrap_or("")),
@@ -263,13 +269,13 @@ pub fn stock_movements_csv(page: &StockMovementPage) -> String {
     output
 }
 
-/// Shop time (Asia/Qatar, fixed UTC+3, no daylight saving) for exports, so a
-/// row dated by its business day matches the date filters. Falls back to the
-/// stored text if it cannot be parsed.
-fn qatar_time(value: &str) -> String {
+/// Shop wall-clock time (the zone's offset at that instant) for exports, so
+/// a row dated by its business day matches the date filters. Falls back to
+/// the stored text if it cannot be parsed.
+fn shop_time(value: &str, offset_seconds: i32) -> String {
     match (
         DateTime::parse_from_rfc3339(value),
-        FixedOffset::east_opt(QATAR_UTC_OFFSET_SECONDS),
+        FixedOffset::east_opt(offset_seconds),
     ) {
         (Ok(instant), Some(offset)) => instant.with_timezone(&offset).to_rfc3339(),
         _ => value.to_string(),
@@ -352,6 +358,7 @@ mod tests {
                 journal_id: Some("journal-1".into()),
                 actor_username: Some("books".into()),
                 reason: Some(" @formula".into()),
+                shop_offset_seconds: 3 * 60 * 60,
             }],
             next_cursor: None,
             limit: 50,
@@ -359,6 +366,10 @@ mod tests {
 
         let csv = stock_movements_csv(&page);
         assert!(csv.contains("2026-02-02T13:00:00+03:00,sale"));
+        assert_eq!(
+            shop_time("2026-02-02T10:00:00+00:00", -5 * 60 * 60),
+            "2026-02-02T05:00:00-05:00"
+        );
         assert!(csv.contains("sale,-1.0000,pc,,,,5.00,-5.00,MAIN"));
         assert!(csv.contains("'\t=1+1"));
         assert!(csv.contains("'+SUM(A1:A2)"));

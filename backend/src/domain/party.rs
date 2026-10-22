@@ -550,7 +550,7 @@ pub async fn list_sell_customers(pool: &PgPool) -> Result<Vec<SellCustomer>, App
             FROM subledger_entries
             WHERE entry_kind = 'receivable'
               AND open_amount > 0
-              AND due_on < (now() AT TIME ZONE 'Asia/Qatar')::date
+              AND due_on < (now() AT TIME ZONE business_time_zone())::date
          ) overdue ON overdue.party_id = p.id
          WHERE p.is_customer AND p.is_active
          ORDER BY p.display_name",
@@ -597,7 +597,7 @@ pub async fn list_parties(pool: &PgPool) -> Result<Vec<Party>, AppError> {
             FROM subledger_entries
             WHERE entry_kind = 'receivable'
               AND open_amount > 0
-              AND due_on < (now() AT TIME ZONE 'Asia/Qatar')::date
+              AND due_on < (now() AT TIME ZONE business_time_zone())::date
          ) overdue ON overdue.party_id = p.id
          ORDER BY p.display_name",
     )
@@ -633,7 +633,7 @@ pub async fn get_party(pool: &PgPool, id: &str) -> Result<Party, AppError> {
             FROM subledger_entries
             WHERE entry_kind = 'receivable'
               AND open_amount > 0
-              AND due_on < (now() AT TIME ZONE 'Asia/Qatar')::date
+              AND due_on < (now() AT TIME ZONE business_time_zone())::date
          ) overdue ON overdue.party_id = p.id
          WHERE p.id = $1",
     )

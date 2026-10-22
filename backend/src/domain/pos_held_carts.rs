@@ -219,8 +219,9 @@ fn optional_money(value: Option<&str>, field: &str) -> Result<Option<Decimal>, A
                 .filter(|amount| *amount >= Decimal::ZERO)
                 .ok_or_else(|| {
                     AppError::validation(format!(
-                        "The {field} must be an amount of 0 or more with at most 2 decimal places.",
-                        field = crate::error::field_label(field)
+                        "The {field} must be an amount of 0 or more with {places}.",
+                        field = crate::error::field_label(field),
+                        places = crate::money::decimal_places_rule()
                     ))
                 })
         })
@@ -309,7 +310,7 @@ fn validate_line_discount(line: &PosHeldCartLine) -> Result<(), AppError> {
         ));
     }
     optional_money(line.discount_amount.as_deref(), "discount_amount")?;
-    if optional_money(line.discount_percent.as_deref(), "discount_percent")?
+    if crate::domain::invoice_drafts::optional_percent(line.discount_percent.as_deref())?
         .is_some_and(|percent| percent > Decimal::ONE_HUNDRED)
     {
         return Err(AppError::validation("A discount cannot be more than 100%."));
@@ -317,9 +318,10 @@ fn validate_line_discount(line: &PosHeldCartLine) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Largest value of the stored `estimated_gross NUMERIC(20, 2)` column (0082).
+/// Largest value of the stored `estimated_gross` money column (0082, scaled
+/// to the shop's minor units by 0092).
 fn max_estimated_gross() -> Decimal {
-    Decimal::from_i128_with_scale(99_999_999_999_999_999_999, 2)
+    crate::money::max_column_money()
 }
 
 /// A line amount or running estimate must be computable without Decimal

@@ -111,7 +111,7 @@ pub struct DocumentSummary {
 pub struct DocumentPage {
     pub rows: Vec<DocumentSummary>,
     pub has_more: bool,
-    /// Asia/Qatar business date used to classify `overdue` rows on this page.
+    /// Shop business date used to classify `overdue` rows on this page.
     pub business_date: chrono::NaiveDate,
 }
 
@@ -981,7 +981,7 @@ pub async fn load_document(
         "SELECT d.id, d.doc_type, d.status, d.doc_number, d.period_id, d.party_id,
                 d.originating_document_id, d.linked_document_id, d.currency, d.memo,
                 d.offset_amount, d.posted_at, j.id AS journal_id, j.source AS journal_source,
-                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,
+                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) AS transaction_date,
                 CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source WHEN d.posted_at IS NOT NULL THEN 'legacy_recorded' END AS transaction_date_source,d.transaction_sequence,
                 (SELECT swf.work_item_id FROM sales_work_fulfillments swf
                  WHERE swf.sale_document_id = d.id LIMIT 1) AS sales_work_item_id,
@@ -1234,7 +1234,7 @@ pub async fn list_origin_returns(
     let return_ids: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM documents
          WHERE originating_document_id = $1 AND doc_type = $2 AND status = 'posted'
-         ORDER BY COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) DESC, transaction_sequence DESC NULLS LAST, posted_at DESC, created_at DESC, id DESC",
+         ORDER BY COALESCE(transaction_date,(posted_at AT TIME ZONE business_time_zone())::date) DESC, transaction_sequence DESC NULLS LAST, posted_at DESC, created_at DESC, id DESC",
     )
     .bind(origin_id)
     .bind(return_type)
@@ -1529,7 +1529,7 @@ pub struct SalesSummaryBucket {
 #[derive(Debug, Clone, Serialize)]
 pub struct SalesSummary {
     pub business_date: chrono::NaiveDate,
-    pub currency: &'static str,
+    pub currency: String,
     pub date_from: Option<chrono::NaiveDate>,
     pub date_to: Option<chrono::NaiveDate>,
     pub open: SalesSummaryBucket,
@@ -1552,7 +1552,7 @@ pub async fn sales_summary(
         .execute(&mut *tx)
         .await?;
     let business_date: chrono::NaiveDate =
-        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date")
+        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
             .fetch_one(&mut *tx)
             .await?;
     // Same date predicate as the register; the CASE mirrors
@@ -1575,8 +1575,8 @@ pub async fn sales_summary(
                 WHERE se.document_id = d.id AND se.entry_kind = 'receivable'
             ) ar ON TRUE
             WHERE d.doc_type = 'sale'
-              AND ($1::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $1)
-              AND ($2::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $2)
+              AND ($1::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) >= $1)
+              AND ($2::date IS NULL OR COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) <= $2)
          ), classified AS (
             SELECT CASE
                      WHEN reversed OR total = 0 THEN 'not_applicable'
@@ -1603,7 +1603,7 @@ pub async fn sales_summary(
     };
     let mut summary = SalesSummary {
         business_date,
-        currency: "QAR",
+        currency: crate::money::book_currency(),
         date_from,
         date_to,
         open: empty(),
@@ -1666,7 +1666,7 @@ async fn list_documents_page(
 ) -> Result<(Vec<DocumentSummary>, chrono::NaiveDate), AppError> {
     // One business date per page so every row is classified consistently.
     let business_date: chrono::NaiveDate =
-        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date")
+        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
             .fetch_one(pool)
             .await?;
     let rows = sqlx::query(
@@ -1678,7 +1678,7 @@ async fn list_documents_page(
                      WHEN i.document_id IS NOT NULL THEN 'recorded_at_issue'
                      ELSE 'current_profile_fallback' END AS party_name_provenance,
                 d.originating_document_id, d.posted_at,
-                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date) AS transaction_date,
+                COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) AS transaction_date,
                 CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source WHEN d.posted_at IS NOT NULL THEN 'legacy_recorded' END AS transaction_date_source,d.transaction_sequence,
                 COUNT(dl.id) FILTER (WHERE dl.line_kind <> 'account') AS item_count,
                 COALESCE(SUM(dl.line_amount) FILTER (WHERE dl.line_kind <> 'account'), 0) AS gross,
@@ -1789,8 +1789,8 @@ async fn list_documents_page(
                      CASE WHEN $12 = 'number' AND $13 THEN doc_number END ASC,
                      CASE WHEN $12 = 'number' AND NOT $13 THEN length(doc_number) END DESC,
                      CASE WHEN $12 = 'number' AND NOT $13 THEN doc_number END DESC,
-                     CASE WHEN $9::boolean THEN COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) END ASC NULLS LAST,
-                     CASE WHEN NOT $9 THEN COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) END DESC NULLS LAST,
+                     CASE WHEN $9::boolean THEN COALESCE(transaction_date,(posted_at AT TIME ZONE business_time_zone())::date) END ASC NULLS LAST,
+                     CASE WHEN NOT $9 THEN COALESCE(transaction_date,(posted_at AT TIME ZONE business_time_zone())::date) END DESC NULLS LAST,
                      CASE WHEN $9 THEN transaction_sequence END ASC NULLS FIRST,
                      CASE WHEN NOT $9 THEN transaction_sequence END DESC NULLS LAST,
                      CASE WHEN $9 THEN posted_at END ASC NULLS LAST,
@@ -1819,8 +1819,8 @@ async fn list_documents_page(
                    OR EXISTS (SELECT 1 FROM document_lines search_line
                               WHERE search_line.document_id = documents.id
                                 AND strpos(lower(search_line.identity_snapshot::text), lower($6)) > 0))
-              AND ($7::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) >= $7)
-              AND ($8::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE 'Asia/Qatar')::date) <= $8)
+              AND ($7::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE business_time_zone())::date) >= $7)
+              AND ($8::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE business_time_zone())::date) <= $8)
               AND (cardinality($11::text[]) = 0 OR (
                   doc_type = 'sale' AND status <> 'reversed'
                   AND NOT EXISTS (SELECT 1 FROM documents filter_rev

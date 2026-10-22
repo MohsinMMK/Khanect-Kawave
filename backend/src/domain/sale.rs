@@ -227,7 +227,10 @@ pub fn line_discount(
         }
         (Some(amount), None) => {
             let amount = parse_money(amount).map_err(|_| {
-                AppError::validation("A line discount can have at most 2 decimal places.")
+                AppError::validation(format!(
+                    "A line discount can have {}.",
+                    crate::money::decimal_places_rule()
+                ))
             })?;
             if amount <= Decimal::ZERO {
                 return Err(AppError::validation(
@@ -240,7 +243,7 @@ pub fn line_discount(
             }
         }
         (None, Some(percent)) => {
-            let percent = parse_money(percent).map_err(|_| {
+            let percent = crate::money::parse_percent(percent).map_err(|_| {
                 AppError::validation(
                     "A line discount percentage can have at most 2 decimal places.",
                 )
@@ -1470,7 +1473,7 @@ async fn record_line_discounts(
                 serde_json::json!({
                     "line_no": index + 1,
                     "discount_amount": crate::money::money_string(discount.amount),
-                    "discount_percent": discount.percent.map(crate::money::money_string),
+                    "discount_percent": discount.percent.map(crate::money::percent_string),
                 })
             })
         })
@@ -1513,7 +1516,7 @@ fn accepted_quote_issue_identity(
         || document.document_id != facts.quote_id
         || document.document_type != "quotation"
         || document.party_id.as_deref() != party_id
-        || document.currency != "QAR"
+        || document.currency != crate::money::book_currency()
         || document.tax_applied
         || document.identity_provenance != IdentityProvenance::RecordedAtIssue
         || document

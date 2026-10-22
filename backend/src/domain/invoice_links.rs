@@ -397,7 +397,7 @@ pub struct PublicInvoiceView {
     pub outstanding_amount: String,
     pub due_on: Option<NaiveDate>,
     pub business_date: NaiveDate,
-    pub currency: &'static str,
+    pub currency: String,
     pub link_expires_at: DateTime<Utc>,
     pub pdf: PublicPdfSelection,
 }
@@ -519,7 +519,7 @@ pub(crate) async fn live_payment_tx(
                  WHERE se.document_id = d.id AND se.entry_kind = 'receivable') AS ar_due_on,
                 (SELECT COUNT(*) FROM subledger_entries se
                  WHERE se.document_id = d.id AND se.entry_kind = 'receivable') AS ar_entries,
-                (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date AS business_date
+                (clock_timestamp() AT TIME ZONE business_time_zone())::date AS business_date
          FROM documents d WHERE d.id = $1",
     )
     .bind(document_id)
@@ -568,7 +568,7 @@ pub async fn view_public_invoice(
         outstanding_amount: money_string(payment.outstanding),
         due_on: payment.due_on,
         business_date: payment.business_date,
-        currency: "QAR",
+        currency: crate::money::book_currency(),
         link_expires_at,
         pdf: load_pdf_selection(scope.pool).await?,
     })

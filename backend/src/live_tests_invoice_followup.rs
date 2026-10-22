@@ -278,7 +278,7 @@ async fn invoice_followup_summary_filter_paging_and_activity() {
     let (router, pool) = postgres.router().await;
     let actor = fixture(&pool).await;
     let today: NaiveDate =
-        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date")
+        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
             .fetch_one(&pool)
             .await
             .unwrap();

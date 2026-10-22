@@ -11,7 +11,7 @@
 //!
 //! Legacy username accounts have no email address and get none of these.
 
-use chrono::{DateTime, Datelike, Duration, NaiveDate, Timelike, Utc, Weekday};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, Timelike, Utc, Weekday};
 use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
@@ -120,9 +120,9 @@ async fn sweep_once(
             Ok(lease) => lease,
             Err(_) => continue,
         };
-        if let Err(error) =
-            sweep_business(lease.pool(), &business_id, &shop_name, mail, floor).await
-        {
+        // Amounts are written at the shop's own minor units.
+        let sweep = sweep_business(lease.pool(), &business_id, &shop_name, mail, floor);
+        if let Err(error) = crate::money::with_book(lease.book(), sweep).await {
             tracing::warn!(
                 code = error.code,
                 "staff notification business sweep failed"
@@ -172,7 +172,11 @@ async fn recipients(pool: &PgPool, business_id: &str) -> Result<Vec<Recipient>, 
     Ok(out)
 }
 
-async fn payments(pool: &PgPool, floor: DateTime<Utc>) -> Result<Vec<Notice>, AppError> {
+async fn payments(
+    pool: &PgPool,
+    currency: &str,
+    floor: DateTime<Utc>,
+) -> Result<Vec<Notice>, AppError> {
     let rows = sqlx::query(
         "SELECT d.id, d.doc_number, COALESCE(p.display_name, '') AS party,
                 COALESCE((SELECT SUM(r.amount) FROM recorded_settlements r
@@ -203,7 +207,7 @@ async fn payments(pool: &PgPool, floor: DateTime<Utc>) -> Result<Vec<Notice>, Ap
                 event_key: row.try_get("id")?,
                 subject: format!("Payment received{from}"),
                 lines: vec![format!(
-                    "QAR {} was recorded{from} on {number}.",
+                    "{currency} {} was recorded{from} on {number}.",
                     money_string(amount)
                 )],
             })
@@ -211,11 +215,15 @@ async fn payments(pool: &PgPool, floor: DateTime<Utc>) -> Result<Vec<Notice>, Ap
         .collect()
 }
 
-async fn overdue_invoices(pool: &PgPool, floor: DateTime<Utc>) -> Result<Vec<Notice>, AppError> {
-    // Invoices whose due date passed in the last three Qatar days and that
+async fn overdue_invoices(
+    pool: &PgPool,
+    currency: &str,
+    floor: DateTime<Utc>,
+) -> Result<Vec<Notice>, AppError> {
+    // Invoices whose due date passed in the last three shop days and that
     // still have money open: each is reported once, the day it turns overdue
     // or soon after if the server was down. Invoices that were already
-    // overdue before the Qatar day of `floor` are old news.
+    // overdue before the shop day of `floor` are old news.
     let rows = sqlx::query(
         "SELECT d.id, d.doc_number, COALESCE(p.display_name, '') AS party,
                 MIN(s.due_on) AS due_on, SUM(s.open_amount) AS open_amount
@@ -223,9 +231,9 @@ async fn overdue_invoices(pool: &PgPool, floor: DateTime<Utc>) -> Result<Vec<Not
          JOIN documents d ON d.id = s.document_id
          LEFT JOIN parties p ON p.id = s.party_id
          WHERE s.entry_kind = 'receivable' AND s.open_amount > 0 AND d.status = 'posted'
-           AND s.due_on < (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date
-           AND s.due_on >= GREATEST((clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date - 3,
-                                    ($1::timestamptz AT TIME ZONE 'Asia/Qatar')::date - 1)
+           AND s.due_on < (clock_timestamp() AT TIME ZONE business_time_zone())::date
+           AND s.due_on >= GREATEST((clock_timestamp() AT TIME ZONE business_time_zone())::date - 3,
+                                    ($1::timestamptz AT TIME ZONE business_time_zone())::date - 1)
          GROUP BY d.id, d.doc_number, p.display_name
          HAVING SUM(s.open_amount) > 0
          ORDER BY MIN(s.due_on), d.doc_number LIMIT $2",
@@ -250,7 +258,7 @@ async fn overdue_invoices(pool: &PgPool, floor: DateTime<Utc>) -> Result<Vec<Not
                 event_key: row.try_get("id")?,
                 subject: format!("Invoice {number} is overdue"),
                 lines: vec![format!(
-                    "Invoice {number}{who} was due on {}. QAR {} is still open.",
+                    "Invoice {number}{who} was due on {}. {currency} {} is still open.",
                     due_on.format("%d %b %Y"),
                     money_string(open)
                 )],
@@ -303,28 +311,31 @@ async fn quote_decisions(pool: &PgPool, floor: DateTime<Utc>) -> Result<Vec<Noti
         .collect()
 }
 
-/// The Qatar week (Sunday to Saturday) a Sunday-morning summary covers, if
-/// it is Sunday from 07:00 in Qatar.
-fn summary_week(now: DateTime<Utc>) -> Option<NaiveDate> {
-    let qatar = now + Duration::hours(3);
-    (qatar.weekday() == Weekday::Sun && qatar.hour() >= 7).then(|| qatar.date_naive())
+/// The shop week (Sunday to Saturday) a Sunday-morning summary covers, if
+/// the shop's wall clock reads Sunday from 07:00.
+fn summary_week(shop_now: NaiveDateTime) -> Option<NaiveDate> {
+    (shop_now.weekday() == Weekday::Sun && shop_now.hour() >= 7).then(|| shop_now.date())
 }
 
-async fn weekly_summary(pool: &PgPool, now: DateTime<Utc>) -> Result<Option<Notice>, AppError> {
-    let Some(sunday) = summary_week(now) else {
+async fn weekly_summary(
+    pool: &PgPool,
+    currency: &str,
+    shop_now: NaiveDateTime,
+) -> Result<Option<Notice>, AppError> {
+    let Some(sunday) = summary_week(shop_now) else {
         return Ok(None);
     };
-    // The week runs midnight to midnight in Qatar, not UTC.
+    // The week runs midnight to midnight in the shop's zone, not UTC.
     let row = sqlx::query(
         "SELECT
             (SELECT COUNT(*) FROM documents WHERE doc_type = 'sale' AND status = 'posted'
-               AND posted_at >= ($1::date - 7)::timestamp AT TIME ZONE 'Asia/Qatar'
-               AND posted_at < $1::date::timestamp AT TIME ZONE 'Asia/Qatar') AS sales,
+               AND posted_at >= ($1::date - 7)::timestamp AT TIME ZONE business_time_zone()
+               AND posted_at < $1::date::timestamp AT TIME ZONE business_time_zone()) AS sales,
             (SELECT COALESCE(SUM(r.amount), 0) FROM recorded_settlements r
                JOIN documents d ON d.id = r.document_id
                WHERE d.doc_type IN ('customer_receipt', 'customer_deposit') AND d.status = 'posted'
-                 AND d.posted_at >= ($1::date - 7)::timestamp AT TIME ZONE 'Asia/Qatar'
-                 AND d.posted_at < $1::date::timestamp AT TIME ZONE 'Asia/Qatar') AS received,
+                 AND d.posted_at >= ($1::date - 7)::timestamp AT TIME ZONE business_time_zone()
+                 AND d.posted_at < $1::date::timestamp AT TIME ZONE business_time_zone()) AS received,
             (SELECT COALESCE(SUM(s.open_amount), 0) FROM subledger_entries s
                JOIN documents d ON d.id = s.document_id
                WHERE s.entry_kind = 'receivable' AND s.open_amount > 0 AND d.status = 'posted'
@@ -342,8 +353,8 @@ async fn weekly_summary(pool: &PgPool, now: DateTime<Utc>) -> Result<Option<Noti
         subject: "Your weekly summary".into(),
         lines: vec![
             format!("Sales last week: {sales}"),
-            format!("Payments received: QAR {}", money_string(received)),
-            format!("Overdue now: QAR {}", money_string(overdue)),
+            format!("Payments received: {currency} {}", money_string(received)),
+            format!("Overdue now: {currency} {}", money_string(overdue)),
         ],
     }))
 }
@@ -417,18 +428,19 @@ async fn sweep_business(
         return Ok(());
     }
     let now = Utc::now();
+    let (currency, shop_now) = shop_clock(pool, now).await?;
     let mut notices = Vec::new();
     if people.iter().any(|p| p.wants(Kind::PaymentReceived)) {
-        notices.extend(payments(pool, floor).await?);
+        notices.extend(payments(pool, &currency, floor).await?);
     }
     if people.iter().any(|p| p.wants(Kind::InvoiceOverdue)) {
-        notices.extend(overdue_invoices(pool, floor).await?);
+        notices.extend(overdue_invoices(pool, &currency, floor).await?);
     }
     if people.iter().any(|p| p.wants(Kind::QuoteDecided)) {
         notices.extend(quote_decisions(pool, floor).await?);
     }
     if people.iter().any(|p| p.wants(Kind::WeeklySummary)) {
-        notices.extend(weekly_summary(pool, now).await?);
+        notices.extend(weekly_summary(pool, &currency, shop_now).await?);
     }
     if notices.is_empty() {
         return Ok(());
@@ -453,6 +465,19 @@ async fn sweep_business(
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// The shop's currency code and its wall-clock time at `now`.
+async fn shop_clock(
+    pool: &PgPool,
+    now: DateTime<Utc>,
+) -> Result<(String, NaiveDateTime), AppError> {
+    Ok(sqlx::query_as(
+        "SELECT business_currency(), ($1::timestamptz AT TIME ZONE business_time_zone())",
+    )
+    .bind(now)
+    .fetch_one(pool)
+    .await?)
 }
 
 /// Staff messages queued by every shop in the last 24 hours.
@@ -528,14 +553,20 @@ mod tests {
     }
 
     #[test]
-    fn weekly_summary_waits_for_sunday_morning_in_qatar() {
-        // Sunday 25 Oct 2026, 03:59 UTC = 06:59 Qatar.
-        let early = Utc.with_ymd_and_hms(2026, 10, 25, 3, 59, 0).unwrap();
-        let morning = Utc.with_ymd_and_hms(2026, 10, 25, 4, 0, 0).unwrap();
-        let monday = Utc.with_ymd_and_hms(2026, 10, 26, 6, 0, 0).unwrap();
-        assert_eq!(summary_week(early), None);
-        assert_eq!(summary_week(morning), NaiveDate::from_ymd_opt(2026, 10, 25));
-        assert_eq!(summary_week(monday), None);
+    fn weekly_summary_waits_for_sunday_morning_in_the_shop() {
+        let at = |day, hour, minute| {
+            NaiveDate::from_ymd_opt(2026, 10, day)
+                .unwrap()
+                .and_hms_opt(hour, minute, 0)
+                .unwrap()
+        };
+        // Shop wall clock: Sunday 25 Oct 2026.
+        assert_eq!(summary_week(at(25, 6, 59)), None);
+        assert_eq!(
+            summary_week(at(25, 7, 0)),
+            NaiveDate::from_ymd_opt(2026, 10, 25)
+        );
+        assert_eq!(summary_week(at(26, 9, 0)), None);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -547,12 +578,23 @@ mod tests {
         let floor = Utc::now() - Duration::hours(START_GRACE_HOURS);
 
         recipients(&pool, "legacy-public").await.unwrap();
-        assert!(payments(&pool, floor).await.unwrap().is_empty());
-        assert!(overdue_invoices(&pool, floor).await.unwrap().is_empty());
+        assert!(payments(&pool, "QAR", floor).await.unwrap().is_empty());
+        assert!(
+            overdue_invoices(&pool, "QAR", floor)
+                .await
+                .unwrap()
+                .is_empty()
+        );
         assert!(quote_decisions(&pool, floor).await.unwrap().is_empty());
-        // Sunday 25 Oct 2026, 08:00 Qatar.
+        // Sunday 25 Oct 2026, 05:00 UTC is 08:00 in the default Qatar shop.
         let sunday = Utc.with_ymd_and_hms(2026, 10, 25, 5, 0, 0).unwrap();
-        let summary = weekly_summary(&pool, sunday).await.unwrap().unwrap();
+        let (currency, shop_now) = shop_clock(&pool, sunday).await.unwrap();
+        assert_eq!(currency, "QAR");
+        assert_eq!(shop_now.hour(), 8);
+        let summary = weekly_summary(&pool, &currency, shop_now)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(summary.event_key, "2026-10-25");
         assert_eq!(summary.lines[0], "Sales last week: 0");
 

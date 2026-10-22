@@ -220,7 +220,7 @@ pub async fn list_customer_register_page(
     let tokens = search_tokens(filter.search);
     let rows = sqlx::query(concat!(
         "WITH business AS (
-            SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date AS today
+            SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date AS today
          ), listed AS (
             SELECT ",
         party_columns!(),
@@ -258,7 +258,7 @@ pub async fn list_customer_register_page(
             -- stand: no supplier documents, reversals or reversed documents.
             LEFT JOIN LATERAL (
                 SELECT MAX(COALESCE(d.transaction_date,
-                                    (d.posted_at AT TIME ZONE 'Asia/Qatar')::date)) AS last_activity_on
+                                    (d.posted_at AT TIME ZONE business_time_zone())::date)) AS last_activity_on
                 FROM documents d
                 WHERE d.party_id = p.id
                   AND d.status = 'posted' AND d.posted_at IS NOT NULL
@@ -420,7 +420,7 @@ pub async fn list_supplier_register_page(
                     SELECT 1 FROM subledger_entries s
                     WHERE s.party_id = p.id AND s.entry_kind = 'receivable'
                       AND s.open_amount > 0
-                      AND s.due_on < (now() AT TIME ZONE 'Asia/Qatar')::date
+                      AND s.due_on < (now() AT TIME ZONE business_time_zone())::date
                 ) AS has_overdue_receivables,
                 COUNT(*) OVER () AS total_count
          FROM parties p

@@ -1,8 +1,31 @@
-const MONEY_PATTERN = /^-?\d+\.\d{2}$/
-const QTY_PATTERN = /^-?\d+(?:\.\d{1,4})?$/
+/// Money strings at the shop currency's minor units (`shop-location.ts`):
+/// 2 for QAR, 3 for KWD, 0 for JPY. The server sends amounts at that scale;
+/// the helpers work on exact integers, never floats.
+import { shopCurrency, shopMoneyScale } from "./shop-location"
 
+const QTY_PATTERN = /^-?\d+(?:\.\d{1,4})?$/
+const DECIMAL_PATTERN = /^-?\d+(?:\.(\d+))?$/
+/** Percents keep two decimals whatever the currency. */
+const PERCENT_SCALE = 2
+
+/**
+ * An amount at the shop's minor units. A two-decimal amount such as "0.00"
+ * also passes when it is exact at those units (any in a KWD shop, whole ones
+ * in a JPY shop), so fixed two-decimal values stay valid everywhere.
+ */
 export function isMoneyString(value: string): boolean {
-  return MONEY_PATTERN.test(value.trim())
+  const match = DECIMAL_PATTERN.exec(value.trim())
+  if (!match) return false
+  const fraction = match[1]
+  const scale = shopMoneyScale()
+  if (fraction === undefined) return scale === 0
+  if (fraction.length === scale) return true
+  return fraction.length === 2 && /^0*$/.test(fraction.slice(scale))
+}
+
+/** Zero at the shop's minor units: "0.00", "0.000" or "0". */
+export function zeroMoney(): string {
+  return fromScaled(0n, shopMoneyScale())
 }
 
 export function isQuantityString(value: string): boolean {
@@ -27,29 +50,40 @@ function digitsToBigInt(digits: string): bigint {
   return BigInt(stripped === "" ? "0" : stripped)
 }
 
+/** Callers validate first: any digits beyond `scale` are zeros. */
 function toScaled(value: string, scale: number): bigint {
   const trimmed = value.trim()
   const negative = trimmed.startsWith("-")
   const unsigned = negative ? trimmed.slice(1) : trimmed
   const [whole, fraction = ""] = unsigned.split(".")
-  const padded = fraction.padEnd(scale, "0")
+  const padded = fraction.slice(0, scale).padEnd(scale, "0")
   const amount = digitsToBigInt(`${whole}${padded}`)
   return negative ? -amount : amount
 }
 
-/** Staff input: integer / 1 / 2 decimals → canonical scale-2. No float. No silent truncation. */
-export function parseStaffMoney(value: string): string | null {
+function parseDecimal(value: string, scale: number): string | null {
   const trimmed = value.trim()
-  if (!trimmed) {
+  const match = DECIMAL_PATTERN.exec(trimmed)
+  if (!match || (match[1] !== undefined && match[1].length > scale)) {
     return null
   }
-  if (/[eE+]/.test(trimmed)) {
-    return null
+  return fromScaled(toScaled(trimmed, scale), scale)
+}
+
+/**
+ * Staff input: a whole number or up to the shop's minor units of decimals →
+ * the canonical amount at those units. No float. No silent truncation.
+ */
+export function parseStaffMoney(value: string): string | null {
+  return parseDecimal(value, shopMoneyScale())
+}
+
+/** Canonical money at the shop's minor units, or an error for any other value. */
+function scaledMoney(value: string): bigint {
+  if (!isMoneyString(value)) {
+    throw new Error("money must be a decimal string at the shop's minor units")
   }
-  if (!/^-?\d+(?:\.\d{1,2})?$/.test(trimmed)) {
-    return null
-  }
-  return fromScaled(toScaled(trimmed, 2), 2)
+  return toScaled(value, shopMoneyScale())
 }
 
 function fromScaled(amount: bigint, scale: number): string {
@@ -57,6 +91,7 @@ function fromScaled(amount: bigint, scale: number): string {
   const abs = negative ? -amount : amount
   const factor = 10n ** BigInt(scale)
   const whole = abs / factor
+  if (scale === 0) return `${negative ? "-" : ""}${whole.toString()}`
   const fraction = (abs % factor).toString().padStart(scale, "0")
   return `${negative ? "-" : ""}${whole.toString()}.${fraction}`
 }
@@ -84,25 +119,19 @@ function roundHalfAwayFromZero(
 }
 
 export function addMoney(left: string, right: string): string {
-  if (!isMoneyString(left) || !isMoneyString(right)) {
-    throw new Error("money must be a scale-2 decimal string")
-  }
-  return fromScaled(toScaled(left, 2) + toScaled(right, 2), 2)
+  return fromScaled(scaledMoney(left) + scaledMoney(right), shopMoneyScale())
 }
 
 export function subMoney(left: string, right: string): string {
-  if (!isMoneyString(left) || !isMoneyString(right)) {
-    throw new Error("money must be a scale-2 decimal string")
-  }
-  return fromScaled(toScaled(left, 2) - toScaled(right, 2), 2)
+  return fromScaled(scaledMoney(left) - scaledMoney(right), shopMoneyScale())
 }
 
 export function sumMoney(values: string[]): string {
-  return values.reduce((total, value) => addMoney(total, value), "0.00")
+  return values.reduce((total, value) => addMoney(total, value), zeroMoney())
 }
 
 /** Draft preview only. Posted totals come from the server. */
-/** Remaining-value allocation mirrors packed PO receipt posting. Final receipt takes all remaining cents. */
+/** Remaining-value allocation mirrors packed PO receipt posting. Final receipt takes all remaining minor units. */
 export function allocateRemainingReceiptValue(
   remainingValue: string,
   receiptQuantity: string,
@@ -119,13 +148,17 @@ export function allocateRemainingReceiptValue(
   if (toScaled(receiptQuantity, 4) === toScaled(remainingQuantity, 4)) {
     return remainingValue
   }
-  const cents = toScaled(remainingValue, 2)
+  const scale = shopMoneyScale()
+  const minorUnits = toScaled(remainingValue, scale)
   const receipt = toScaled(receiptQuantity, 4)
   const remaining = toScaled(remainingQuantity, 4)
-  const numerator = cents * receipt
+  const numerator = minorUnits * receipt
   const quotient = numerator / remaining
   const remainder = numerator % remaining
-  return fromScaled(remainder * 2n >= remaining ? quotient + 1n : quotient, 2)
+  return fromScaled(
+    remainder * 2n >= remaining ? quotient + 1n : quotient,
+    scale
+  )
 }
 
 export function multiplyMoneyByQuantity(
@@ -135,27 +168,34 @@ export function multiplyMoneyByQuantity(
   if (!isMoneyString(unit) || !isQuantityString(quantity)) {
     throw new Error("invalid unit or quantity")
   }
-  const product = toScaled(unit, 2) * toScaled(quantity, 4)
-  return fromScaled(roundHalfAwayFromZero(product, 6, 2), 2)
+  const scale = shopMoneyScale()
+  const product = toScaled(unit, scale) * toScaled(quantity, 4)
+  return fromScaled(roundHalfAwayFromZero(product, scale + 4, scale), scale)
 }
 
 /** A percent with at most 2 decimals (e.g. "10", "12.5"), or null. */
 export function parsePercent(value: string): string | null {
-  const canonical = parseStaffMoney(value)
+  const canonical = parseDecimal(value, PERCENT_SCALE)
   return canonical && !canonical.startsWith("-") ? canonical : null
 }
 
 /**
- * `amount × percent / 100`, rounded half away from zero to 2 decimals: the
- * server's conversion of a line discount percent to money.
+ * `amount × percent / 100`, rounded half away from zero to the shop's minor
+ * units: the server's conversion of a line discount percent to money.
  */
 export function percentOfMoney(amount: string, percent: string): string {
   const rate = parsePercent(percent)
   if (!isMoneyString(amount) || !rate) {
     throw new Error("invalid amount or percent")
   }
-  const product = toScaled(amount, 2) * toScaled(rate, 2)
-  return fromScaled(roundHalfAwayFromZero(product, 6, 2), 2)
+  const scale = shopMoneyScale()
+  const product = toScaled(amount, scale) * toScaled(rate, PERCENT_SCALE)
+  // The product carries the amount's scale plus the percent's two decimals;
+  // dividing by 100 adds two more.
+  return fromScaled(
+    roundHalfAwayFromZero(product, scale + PERCENT_SCALE + 2, scale),
+    scale
+  )
 }
 
 export function addQuantity(left: string, right: string): string {
@@ -183,40 +223,65 @@ export function quantityPositive(value: string): boolean {
   return isQuantityString(value) && toScaled(value, 4) > 0n
 }
 
+/** Staff input or an amount as exact minor units; null when it is neither. */
+function minorUnitsOf(value: string): bigint | null {
+  const canonical =
+    parseStaffMoney(value) ?? (isMoneyString(value) ? value.trim() : null)
+  return canonical === null ? null : toScaled(canonical, shopMoneyScale())
+}
+
 export function moneyPositive(value: string): boolean {
-  const canonical = parseStaffMoney(value)
-  return (
-    canonical !== null && !canonical.startsWith("-") && canonical !== "0.00"
-  )
+  const amount = minorUnitsOf(value)
+  return amount !== null && amount > 0n
 }
 
 export function moneyAtLeast(left: string, right: string): boolean {
-  const actual = parseStaffMoney(left)
-  const required = parseStaffMoney(right)
+  const actual = minorUnitsOf(left)
+  const required = minorUnitsOf(right)
   if (actual === null || required === null) return false
-  return BigInt(actual.replace(".", "")) >= BigInt(required.replace(".", ""))
+  return actual >= required
 }
 
 export function moneyEqual(left: string, right: string): boolean {
-  const canonicalLeft = parseStaffMoney(left)
-  const canonicalRight = parseStaffMoney(right)
+  const amountLeft = minorUnitsOf(left)
+  const amountRight = minorUnitsOf(right)
   return (
-    canonicalLeft !== null &&
-    canonicalRight !== null &&
-    canonicalLeft === canonicalRight
+    amountLeft !== null && amountRight !== null && amountLeft === amountRight
   )
 }
 
-export function formatQar(value: string): string {
+/**
+ * An amount in the shop currency, such as "QAR 3,200.00", "KWD 1,250.500" or
+ * "JPY 12,000". Anything else comes back unchanged.
+ */
+export function formatMoney(value: string): string {
   if (!isMoneyString(value)) {
     return value
   }
-  const negative = value.startsWith("-")
-  const unsigned = negative ? value.slice(1) : value
+  return formatMoneyIn(value, shopCurrency(), shopMoneyScale())
+}
+
+/**
+ * A valid amount in any currency at `scale` minor units, such as a sample
+ * price for a country the owner is choosing. Pass an amount at that scale.
+ */
+export function formatMoneyIn(
+  value: string,
+  currency: string,
+  scale: number
+): string {
+  const canonical = fromScaled(toScaled(value.trim(), scale), scale)
+  const negative = canonical.startsWith("-")
+  const unsigned = negative ? canonical.slice(1) : canonical
   const [whole, fraction] = unsigned.split(".")
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
-  return `${negative ? "-" : ""}QAR ${grouped}.${fraction}`
+  return `${negative ? "-" : ""}${currency} ${grouped}${
+    fraction === undefined ? "" : `.${fraction}`
+  }`
 }
+
+/** The older name of `formatMoney`; it prints the shop currency. */
+export const formatQar = formatMoney
 
 /** Display recorded quantities without padding; keep every significant decimal. */
 export function displayQuantity(value: string): string {

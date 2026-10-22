@@ -238,6 +238,18 @@ impl From<sqlx::Error> for AppError {
             {
                 Self::conflict("The main location cannot change once stock has moved.")
             }
+            sqlx::Error::Database(db) if db.constraint() == Some("shop_settings_locale_locked") => {
+                Self::new(
+                    StatusCode::CONFLICT,
+                    "currency_locked",
+                    "The country, time zone and currency cannot change after the first sale or purchase.",
+                )
+            }
+            sqlx::Error::Database(db)
+                if db.constraint() == Some("documents_currency_is_book_currency") =>
+            {
+                Self::conflict("This document is not in the shop's currency.")
+            }
             sqlx::Error::Database(db) if db.code().as_deref() == Some("23514") => {
                 Self::validation("A value is not valid. Check what you entered and try again.")
             }

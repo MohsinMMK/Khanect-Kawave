@@ -105,8 +105,9 @@ pub fn reminder_text(
         Some(due) => format!(" It is due on {}.", due.format("%d %B %Y")),
         None => String::new(),
     };
+    let currency = crate::money::book_currency();
     let mut body = format!(
-        "{greeting}\n\nThis is a friendly reminder that invoice {invoice_number} has an outstanding balance of QAR {}.{due}\n",
+        "{greeting}\n\nThis is a friendly reminder that invoice {invoice_number} has an outstanding balance of {currency} {}.{due}\n",
         money_string(outstanding)
     );
     if let Some(message) = message {

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 
-use chrono::{DateTime, FixedOffset, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use rust_decimal::{Decimal, RoundingStrategy, prelude::ToPrimitive};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Row, Transaction};
@@ -23,9 +23,9 @@ pub struct PromotionWrite {
     pub discount_kind: String,
     pub discount_value: String,
     pub priority: i32,
-    /// Qatar local `YYYY-MM-DDTHH:MM` (or seconds) converted to a UTC instant.
+    /// Shop local `YYYY-MM-DDTHH:MM` (or seconds) converted to a UTC instant.
     pub starts_at_qatar: String,
-    /// Qatar local end, exclusive, converted to a UTC instant.
+    /// Shop local end, exclusive, converted to a UTC instant.
     pub ends_at_qatar: String,
     #[serde(default)]
     pub item_eligibilities: Vec<PromotionItemWrite>,
@@ -143,21 +143,28 @@ pub async fn lock_promotion_truth(tx: &mut Transaction<'_, Postgres>) -> Result<
     super::business_lock::lock_business_key(tx, "khanect.promotion.truth").await
 }
 
-fn qatar_utc(value: &str, field: &str) -> Result<DateTime<Utc>, AppError> {
+/// Shop wall-clock time (the `_qatar` field names predate O17) converted to a
+/// UTC instant in the shop's own time zone, daylight saving included.
+async fn shop_local_instant(
+    tx: &mut Transaction<'_, Postgres>,
+    value: &str,
+    field: &str,
+) -> Result<DateTime<Utc>, AppError> {
     let value = value.trim();
     let naive = NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M")
         .or_else(|_| NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S"))
         .map_err(|_| {
             AppError::validation(format!(
-                "The {field} must be a date and time in Qatar.",
+                "The {field} must be a date and time in the shop's time zone.",
                 field = crate::error::field_label(field)
             ))
         })?;
-    let offset = FixedOffset::east_opt(3 * 60 * 60).ok_or_else(AppError::internal)?;
-    Ok(DateTime::<Utc>::from_naive_utc_and_offset(
-        naive - offset,
-        Utc,
-    ))
+    Ok(
+        sqlx::query_scalar("SELECT $1::timestamp AT TIME ZONE business_time_zone()")
+            .bind(naive)
+            .fetch_one(&mut **tx)
+            .await?,
+    )
 }
 
 fn valid_name(value: &str) -> Result<&str, AppError> {
@@ -170,14 +177,37 @@ fn valid_name(value: &str) -> Result<&str, AppError> {
     Ok(value)
 }
 
+/// A stored discount as text: a percentage at two places, a fixed amount at
+/// the shop's minor units.
+fn discount_value_text(row: &sqlx::postgres::PgRow) -> Result<String, sqlx::Error> {
+    let kind: String = row.try_get("discount_kind")?;
+    let value: Decimal = row.try_get("discount_value")?;
+    Ok(if kind == "percentage" {
+        crate::money::percent_string(value)
+    } else {
+        money_string(value)
+    })
+}
+
 fn discount_value(kind: &str, value: &str) -> Result<Decimal, AppError> {
+    // `fixed_qar` is the stored name of a fixed amount in the shop's currency.
     if !matches!(kind, "percentage" | "fixed_qar") {
         return Err(AppError::validation(
-            "Choose a percentage or a fixed amount in QAR.",
+            "Choose a percentage or a fixed amount.",
         ));
     }
-    let value = parse_money(value)
-        .map_err(|_| AppError::validation("The discount can have at most 2 decimal places."))?;
+    let value = if kind == "percentage" {
+        crate::money::parse_percent(value).map_err(|_| {
+            AppError::validation("The discount percentage can have at most 2 decimal places.")
+        })?
+    } else {
+        parse_money(value).map_err(|_| {
+            AppError::validation(format!(
+                "The discount can have {}.",
+                crate::money::decimal_places_rule()
+            ))
+        })?
+    };
     if value <= Decimal::ZERO || (kind == "percentage" && value > Decimal::from(100)) {
         return Err(AppError::validation(
             "The discount is outside the allowed range.",
@@ -279,7 +309,7 @@ pub async fn list_promotions(pool: &PgPool) -> Result<Vec<PromotionSummary>, App
                 id: row.try_get("id")?,
                 name: row.try_get("name")?,
                 discount_kind: row.try_get("discount_kind")?,
-                discount_value: money_string(row.try_get("discount_value")?),
+                discount_value: discount_value_text(&row)?,
                 priority: row.try_get("priority")?,
                 starts_at: row.try_get::<DateTime<Utc>, _>("starts_at")?.to_rfc3339(),
                 ends_at: row.try_get::<DateTime<Utc>, _>("ends_at")?.to_rfc3339(),
@@ -334,8 +364,8 @@ async fn save_promotion(
 ) -> Result<PromotionView, AppError> {
     let name = valid_name(&write.name)?;
     let value = discount_value(&write.discount_kind, &write.discount_value)?;
-    let starts_at = qatar_utc(&write.starts_at_qatar, "starts_at_qatar")?;
-    let ends_at = qatar_utc(&write.ends_at_qatar, "ends_at_qatar")?;
+    let starts_at = shop_local_instant(tx, &write.starts_at_qatar, "starts_at_qatar").await?;
+    let ends_at = shop_local_instant(tx, &write.ends_at_qatar, "ends_at_qatar").await?;
     if ends_at <= starts_at {
         return Err(AppError::validation("The end must be after the start."));
     }
@@ -412,7 +442,7 @@ async fn load_promotion(
         id: row.try_get("id")?,
         name: row.try_get("name")?,
         discount_kind: row.try_get("discount_kind")?,
-        discount_value: money_string(row.try_get("discount_value")?),
+        discount_value: discount_value_text(&row)?,
         priority: row.try_get("priority")?,
         starts_at: row.try_get::<DateTime<Utc>, _>("starts_at")?.to_rfc3339(),
         ends_at: row.try_get::<DateTime<Utc>, _>("ends_at")?.to_rfc3339(),
@@ -457,7 +487,7 @@ async fn active_rules(tx: &mut Transaction<'_, Postgres>) -> Result<Vec<Promotio
                 id,
                 name: row.try_get("name")?,
                 discount_kind: row.try_get("discount_kind")?,
-                discount_value: money_string(row.try_get("discount_value")?),
+                discount_value: discount_value_text(&row)?,
                 priority: row.try_get("priority")?,
                 starts_at: row.try_get::<DateTime<Utc>, _>("starts_at")?.to_rfc3339(),
                 ends_at: row.try_get::<DateTime<Utc>, _>("ends_at")?.to_rfc3339(),
@@ -575,8 +605,8 @@ pub async fn apply_automatic_promotions(
                 allocations[indexes[index]] = value;
             }
         } else {
-            let percent =
-                parse_money(&winner.snapshot.discount_value).map_err(|_| AppError::internal())?;
+            let percent = crate::money::parse_percent(&winner.snapshot.discount_value)
+                .map_err(|_| AppError::internal())?;
             for index in indexes {
                 allocations[index] = round_money(lines[index].gross * percent / Decimal::from(100));
             }
@@ -758,7 +788,7 @@ pub fn apply_line_discounts(
         snapshot.line_discount_amount = line_discounts[index].map(|d| money_string(d.amount));
         snapshot.line_discount_percent = line_discounts[index]
             .and_then(|d| d.percent)
-            .map(money_string);
+            .map(crate::money::percent_string);
     }
     Ok(total)
 }
@@ -771,15 +801,18 @@ pub fn largest_remainder(total: Decimal, weights: &[Decimal]) -> Vec<Decimal> {
     if total <= Decimal::ZERO || weight_total <= Decimal::ZERO {
         return vec![Decimal::ZERO; weights.len()];
     }
+    let scale = crate::money::money_scale();
+    let minor_unit = crate::money::minor_unit();
     let mut values = Vec::with_capacity(weights.len());
     let mut allocated = Decimal::ZERO;
     for (index, weight) in weights.iter().enumerate() {
         let raw = total * *weight / weight_total;
-        let floor = raw.round_dp_with_strategy(2, RoundingStrategy::ToZero);
+        let floor = raw.round_dp_with_strategy(scale, RoundingStrategy::ToZero);
         allocated += floor;
         values.push((index, floor, raw - floor));
     }
-    let mut cents = ((total - allocated) * Decimal::from(100))
+    // Leftover minor units (cents, fils, yen) go to the largest remainders.
+    let mut cents = ((total - allocated) / minor_unit)
         .round_dp_with_strategy(0, RoundingStrategy::ToZero)
         .to_i64()
         .unwrap_or_default();
@@ -788,7 +821,7 @@ pub fn largest_remainder(total: Decimal, weights: &[Decimal]) -> Vec<Decimal> {
         if cents <= 0 {
             break;
         }
-        *amount += Decimal::new(1, 2);
+        *amount += minor_unit;
         cents -= 1;
     }
     values.sort_by_key(|value| value.0);

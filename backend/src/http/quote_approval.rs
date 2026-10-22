@@ -757,7 +757,7 @@ fn render_quote_snapshot(
     let document = &revision.render_document;
     if document.contract_version != 1
         || document.document_type != "quotation"
-        || document.currency != "QAR"
+        || !crate::locale::is_currency_code(&document.currency)
         || document.tax_applied
         || document.document_id != revision.quote_id
         || document.snapshot_version != revision.revision_number
@@ -865,15 +865,15 @@ fn render_quote_snapshot(
             .collect::<Result<Vec<_>, AppError>>()?,
         totals: vec![
             DisplayFact {
-                label: "Subtotal QAR".into(),
+                label: format!("Subtotal {}", document.currency),
                 value: document.amounts.subtotal.clone(),
             },
             DisplayFact {
-                label: "Discount QAR".into(),
+                label: format!("Discount {}", document.currency),
                 value: document.amounts.discount.clone(),
             },
             DisplayFact {
-                label: "Total QAR".into(),
+                label: format!("Total {}", document.currency),
                 value: document.amounts.total.clone(),
             },
         ],

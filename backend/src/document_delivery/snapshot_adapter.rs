@@ -10,7 +10,7 @@ pub fn from_render_document(
 ) -> DeliveryResult<RenderSnapshot> {
     if !supported_document_type(&document.document_type)
         || document.contract_version != 1
-        || document.currency != "QAR"
+        || !crate::locale::is_currency_code(&document.currency)
         || document.tax_applied
     {
         return Err(DeliveryError::Validation("unsupported document contract"));
@@ -229,24 +229,24 @@ pub fn from_render_document(
         lines,
         totals: vec![
             DisplayFact {
-                label: "Subtotal QAR".into(),
+                label: format!("Subtotal {}", document.currency),
                 value: document.amounts.subtotal.clone(),
             },
             DisplayFact {
-                label: "Discount QAR".into(),
+                label: format!("Discount {}", document.currency),
                 value: document.amounts.discount.clone(),
             },
             DisplayFact {
-                label: "Tax QAR".into(),
+                label: format!("Tax {}", document.currency),
                 value: document.amounts.tax.clone(),
             },
             DisplayFact {
-                label: "Total QAR".into(),
+                label: format!("Total {}", document.currency),
                 value: document.amounts.total.clone(),
             },
         ],
         payment_at_posting: vec![DisplayFact {
-            label: "Original on-account QAR (at posting)".into(),
+            label: format!("Original on-account {} (at posting)", document.currency),
             value: document.original_on_account.clone(),
         }],
         customer_note: None,

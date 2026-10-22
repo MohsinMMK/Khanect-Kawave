@@ -7,7 +7,7 @@ Related: [policies](../policies.md), [api](../api.md), [transaction dates](trans
 ## Scope
 
 - Receipts, payments, deposits, advances, refunds, returns and allocations stay in the existing subledger. There is no invoice "paid" flag and no second ledger.
-- QAR only; non-tax-invoice behavior unchanged. No payment provider, bank feed or refund transport.
+- Shop currency only (one currency per shop); non-tax-invoice behavior unchanged. No payment provider, bank feed or refund transport.
 - Document, settlement and delivery states are independent. Sending an email is not a posting; a credit note is not a refund.
 
 ## Sale credit note (allowance)
@@ -17,7 +17,7 @@ A `sale_credit_note` reduces what the customer owes for an item they keep. It re
 ### Eligibility
 
 - Only `owner` / `accountant` (capability `correction_issue`, rechecked in the domain) may create, read, list, issue or cancel. Cashier linked sale returns are unaffected.
-- Original must be a posted, unreversed QAR `sale` with a customer party. Walk-in sales use linked returns.
+- Original must be a posted, unreversed `sale` with a customer party. Walk-in sales use linked returns.
 - Each line references a `device`, `accessory` or `service` line whose `pricing_snapshot.net_entitlement` is recorded. Legacy lines without it, items that appear on more than one line, and prior returns without recorded net amounts fail with `conflict`.
 
 ### Cap per original line

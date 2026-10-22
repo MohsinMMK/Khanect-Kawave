@@ -200,7 +200,7 @@ async fn operational_reports_reconcile_filter_paginate_export_and_redact() {
     ] {
         let mut fixture = pool.begin().await.unwrap();
         let transaction_date: chrono::NaiveDate = sqlx::query_scalar(
-            "SELECT (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date - $1::integer",
+            "SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date - $1::integer",
         )
         .bind(days_ago)
         .fetch_one(&mut *fixture)

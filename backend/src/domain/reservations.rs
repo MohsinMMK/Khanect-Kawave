@@ -76,7 +76,7 @@ pub fn parse_optional_expires_at(
     if value.is_empty() {
         return Ok(None);
     }
-    // Persist UTC instants; Asia/Qatar rendering happens at display
+    // Persist UTC instants; shop-zone rendering happens at display
     // boundaries (frontend). Accept RFC3339; require a future instant.
     let instant: chrono::DateTime<chrono::Utc> = value
         .parse()

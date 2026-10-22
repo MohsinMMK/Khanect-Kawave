@@ -1,12 +1,16 @@
-import { describe, expect, it } from "vite-plus/test"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 
 import {
   addMoney,
   addQuantity,
   allocateRemainingReceiptValue,
+  formatMoney,
   formatQar,
+  isMoneyString,
   isWholeQuantity,
+  moneyAtLeast,
   moneyEqual,
+  moneyPositive,
   multiplyMoneyByQuantity,
   parsePercent,
   parseStaffMoney,
@@ -14,7 +18,14 @@ import {
   quantityGreater,
   subMoney,
   subQuantity,
+  sumMoney,
+  zeroMoney,
 } from "./money"
+import {
+  DEFAULT_SHOP_LOCATION,
+  setShopLocation,
+  shopLocation,
+} from "./shop-location"
 
 describe("money strings", () => {
   it("adds and subtracts scale-2 decimals without float and formats QAR", () => {
@@ -77,5 +88,68 @@ describe("line discount percent", () => {
     expect(percentOfMoney("0.04", "10")).toBe("0.00")
     expect(percentOfMoney("250.00", "100")).toBe("250.00")
     expect(() => percentOfMoney("10", "5")).toThrow()
+  })
+})
+
+describe("money at the shop currency's minor units", () => {
+  afterEach(() => setShopLocation(null))
+
+  it("keeps three decimals for a Kuwaiti shop and still reads two-decimal amounts", () => {
+    setShopLocation({
+      country_code: "KW",
+      time_zone: "Asia/Kuwait",
+      base_currency: "KWD",
+      money_scale: 3,
+    })
+    expect(zeroMoney()).toBe("0.000")
+    expect(isMoneyString("1.250")).toBe(true)
+    expect(isMoneyString("0.00")).toBe(true)
+    expect(isMoneyString("1.25")).toBe(true)
+    expect(isMoneyString("1.2505")).toBe(false)
+    expect(isMoneyString("1")).toBe(false)
+    expect(parseStaffMoney("1.5")).toBe("1.500")
+    expect(parseStaffMoney("1.2505")).toBeNull()
+    expect(addMoney("0.00", "1.250")).toBe("1.250")
+    expect(sumMoney(["0.125", "0.875"])).toBe("1.000")
+    expect(multiplyMoneyByQuantity("0.333", "1.5")).toBe("0.500")
+    expect(percentOfMoney("10.005", "10")).toBe("1.001")
+    expect(allocateRemainingReceiptValue("10.000", "4", "12")).toBe("3.333")
+    expect(formatMoney("1250.500")).toBe("KWD 1,250.500")
+    expect(formatQar("-3.000")).toBe("-KWD 3.000")
+  })
+
+  it("has no decimals for a Japanese shop", () => {
+    setShopLocation({
+      country_code: "JP",
+      time_zone: "Asia/Tokyo",
+      base_currency: "JPY",
+      money_scale: 0,
+    })
+    expect(zeroMoney()).toBe("0")
+    expect(isMoneyString("1200")).toBe(true)
+    expect(isMoneyString("0.00")).toBe(true)
+    expect(isMoneyString("12.50")).toBe(false)
+    expect(parseStaffMoney("1200")).toBe("1200")
+    expect(parseStaffMoney("12.5")).toBeNull()
+    expect(addMoney("0.00", "1200")).toBe("1200")
+    expect(multiplyMoneyByQuantity("333", "1.5")).toBe("500")
+    expect(percentOfMoney("1005", "10")).toBe("101")
+    expect(moneyPositive("1")).toBe(true)
+    expect(moneyPositive("0")).toBe(false)
+    expect(moneyAtLeast("1200", "1199")).toBe(true)
+    expect(moneyEqual("1200", "1200.00")).toBe(true)
+    expect(formatMoney("1250000")).toBe("JPY 1,250,000")
+    expect(parsePercent("12.5")).toBe("12.50")
+  })
+
+  it("falls back to the Qatar default for a location the browser cannot use", () => {
+    setShopLocation({
+      country_code: "XX",
+      time_zone: "Not/AZone",
+      base_currency: "QAR",
+      money_scale: 2,
+    })
+    expect(shopLocation()).toEqual(DEFAULT_SHOP_LOCATION)
+    expect(formatMoney("3200.00")).toBe("QAR 3,200.00")
   })
 })

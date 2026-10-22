@@ -35,6 +35,7 @@ import type {
   DevicePage,
   DueQueueRow,
   DocumentSettingsPatch,
+  ShopLocationPatch,
   AdjustmentSummary,
   DocumentSummary,
   DocumentPage,
@@ -187,23 +188,25 @@ export function fetchLocalReadiness() {
   return apiRequest<LocalReadiness>("GET", "/api/readiness")
 }
 
-export function patchSettings(body: {
-  shop_name?: string
-  /** Contact details printed on new documents; a blank string clears one. */
-  business_address?: string
-  business_phone?: string
-  business_email?: string
-  /** Kept with the shop's details; a blank string clears one. */
-  business_website?: string
-  commercial_registration?: string
-  tax_number?: string
-  tax_treatment?: string
-  tax_configured?: boolean
-  warranty_terms_text?: string
-  warranty_duration_days?: number | null
-  business_profile?: "electronics" | "general_retail"
-  capabilities?: RetailCapabilities
-}) {
+export function patchSettings(
+  body: ShopLocationPatch & {
+    shop_name?: string
+    /** Contact details printed on new documents; a blank string clears one. */
+    business_address?: string
+    business_phone?: string
+    business_email?: string
+    /** Kept with the shop's details; a blank string clears one. */
+    business_website?: string
+    commercial_registration?: string
+    tax_number?: string
+    tax_treatment?: string
+    tax_configured?: boolean
+    warranty_terms_text?: string
+    warranty_duration_days?: number | null
+    business_profile?: "electronics" | "general_retail"
+    capabilities?: RetailCapabilities
+  }
+) {
   return apiRequest<ShopSettings>("PATCH", "/api/settings", { body })
 }
 

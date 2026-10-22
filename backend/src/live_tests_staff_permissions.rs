@@ -175,7 +175,7 @@ async fn legacy_owner_grants_and_restricts_staff_permissions() {
 
     // Role defaults: a cashier cannot change a price or post an earlier date.
     let yesterday: String = sqlx::query_scalar(
-        "SELECT to_char((clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date - 1, 'YYYY-MM-DD')",
+        "SELECT to_char((clock_timestamp() AT TIME ZONE business_time_zone())::date - 1, 'YYYY-MM-DD')",
     )
     .fetch_one(&pool)
     .await

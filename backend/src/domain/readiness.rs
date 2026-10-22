@@ -40,7 +40,7 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
           (SELECT COUNT(*) FROM users WHERE is_active AND role<>'owner') AS staff,
           (SELECT COUNT(*) FROM accounting_periods
             WHERE status='open'
-              AND (clock_timestamp() AT TIME ZONE 'Asia/Qatar')::date BETWEEN starts_on AND ends_on) AS current_open_periods,
+              AND (clock_timestamp() AT TIME ZONE business_time_zone())::date BETWEEN starts_on AND ends_on) AS current_open_periods,
           (SELECT COUNT(*) FROM stock_cost_events e
             JOIN documents d ON d.id=e.document_id
             WHERE d.status='posted' AND d.doc_type<>'reversal'

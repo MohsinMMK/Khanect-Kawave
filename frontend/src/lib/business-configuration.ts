@@ -1,5 +1,5 @@
 import { apiRequest } from "./http"
-import type { ShopSettings } from "./types"
+import type { ShopLocationPatch, ShopSettings } from "./types"
 import type { DocumentTemplate } from "./render-document"
 export type BusinessConfigurationSettings = ShopSettings & {
   configuration_version: number
@@ -36,7 +36,7 @@ export type BusinessProfilePatch = Pick<
 export type ConfigurationCommand = {
   expected_version: number
   idempotency_key: string
-  settings: Partial<BusinessProfilePatch>
+  settings: Partial<BusinessProfilePatch> & ShopLocationPatch
 }
 export const fetchBusinessConfiguration = (signal?: AbortSignal) =>
   apiRequest<BusinessConfiguration>("GET", "/api/business/onboarding", {

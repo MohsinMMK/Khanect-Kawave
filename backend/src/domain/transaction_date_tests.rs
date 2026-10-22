@@ -193,7 +193,7 @@ async fn foundation_guards_metadata_economic_rollback_and_actual_clocks() {
     );
     tx.commit().await.unwrap();
     assert_eq!(f.watermark().await, (Some(day("2026-06-01")), 1));
-    let facts:Vec<(NaiveDate,i64,NaiveDate)>=sqlx::query_as("SELECT d.transaction_date,d.transaction_sequence,(d.posted_at AT TIME ZONE 'Asia/Qatar')::date FROM documents d WHERE d.id=ANY($1) ORDER BY d.id")
+    let facts:Vec<(NaiveDate,i64,NaiveDate)>=sqlx::query_as("SELECT d.transaction_date,d.transaction_sequence,(d.posted_at AT TIME ZONE business_time_zone())::date FROM documents d WHERE d.id=ANY($1) ORDER BY d.id")
         .bind(vec![first.clone(),child]).fetch_all(&f.pool).await.unwrap();
     assert_eq!(facts.len(), 2);
     for (date, seq, recorded) in facts {

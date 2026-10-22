@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test"
 import { SessionRuntime, isBusinessRequest } from "./session-runtime"
 import { BusinessScopeChangedError } from "./business-scope"
 import type { AuthUser } from "./types"
+import { DEFAULT_SHOP_LOCATION, shopLocation } from "./shop-location"
 
 const user: AuthUser = {
   id: "staff-a",
@@ -11,6 +12,28 @@ const user: AuthUser = {
   capabilities: ["business.manage", "sales.write"],
 }
 describe("observed server session", () => {
+  it("sets the shop location before subscribers re-render and resets it on sign-out", () => {
+    const runtime = new SessionRuntime()
+    const kuwait = {
+      country_code: "KW",
+      time_zone: "Asia/Kuwait",
+      base_currency: "KWD",
+      money_scale: 3,
+    }
+    let seen: unknown = null
+    runtime.subscribe(() => {
+      seen = shopLocation()
+    })
+    runtime.adopt({
+      ...user,
+      current_business: { ...user.current_business!, location: kuwait },
+    })
+    expect(seen).toEqual(kuwait)
+    runtime.beginCheck()
+    expect(shopLocation()).toEqual(kuwait)
+    runtime.adopt(null)
+    expect(shopLocation()).toEqual(DEFAULT_SHOP_LOCATION)
+  })
   it("keeps harmless profile refreshes stable but invalidates changed permissions", () => {
     const runtime = new SessionRuntime()
     runtime.adopt(user)

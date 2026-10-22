@@ -33,6 +33,7 @@ Implemented and covered by automated tests (backend unit + disposable-PostgreSQL
 | Reservations | Accepted-order holds, available-to-promise, reasoned release/extension, expiry cleanup |
 | Inventory | Per-location stock and history, stock counts, owner stock corrections, transfers, batches and expiry (FEFO, quarantine) |
 | Money | Cash & payments: customer/supplier payments applied to invoices, deposits and advances, refunds, tills with guided close, cash in/out, card payouts |
+| Shop location | Each shop has a country, one of its time zones and its currency at that currency's minor units (QAR 2, KWD 3, JPY 0), fixed after the first posting; existing shops are Qatar, `Asia/Qatar`, QAR. Business dates, periods, document dates, money and the shared frontend money and date helpers follow it. [Policy](policies.md#shop-location); not yet released (migration 0092) |
 | Accounting | Balanced posting, chart, periods, opening balances, journals, guarded reversals, AR/AP, financial reports, backdated posting with reasons. [Transaction dates](specs/transaction-dates.md) |
 | After-sales | Device warranty snapshots and claims (no repair workshop) |
 | Reports and output | Operational reports, audit, bounded CSV exports, receipts/invoices, labels, keyboard-wedge scanners, Search & actions (Ctrl/Cmd+K) |
@@ -72,7 +73,6 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | O14 | Remove duplicate Home tiles |
 | O15 | Alt shortcuts from the Sell scan field |
 | O16 | Landing page pricing and customer quotes: add them once the owner has real prices and real, consented quotes (left out of the 16 Oct page) |
-| O17 | Store the shop's location (business migration) and allow books in other currencies (India → INR and so on). Today setup shows Qatar and QAR as fixed text and saves neither, because the ledger is QAR only. Migration 0084's comment “O17 option 1” refers to the 18 Oct invoice-date decision, not this row |
 | O18 | Per-invoice customer details (Meteroid-style): edit the printed address, phone or email for one invoice without changing the customer profile; needs a draft field, posting and snapshot change |
 | O19 | Other Meteroid setup steps left out: department or role question, “how did you hear about us”, and a demo shop with sample data |
 | M1 | Whether a validation rejection of an exact uncertain Money retry may release the Money lock (kept locked today by design) |
@@ -93,7 +93,8 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | FU-09 | Plain-copy guard (`frontend/src/qa/plain-copy.test.ts`) uses `typescript/unstable/ast`; may move on a TypeScript upgrade |
 | INV-1 | Invoices/quotes deferred: full vs partial return state, draft retention/purge, staff alerts for declined quotes, customer reference in register search, recurring invoices |
 | QT-2 | Quotes: the Expired badge uses the browser clock while the `expired` stage uses the server clock, so a quote can disagree for a moment around its expiry; send an `expired` flag in the register row |
-| ONB-1 | Setup: an owner who deliberately names the shop the placeholder name sees an empty name field on each revisit; track the placeholder separately. Setup shows the location as fixed text until O17 adds a choice |
+| LOC-1 | Shop location in screens: about 40 feature files still print "QAR", "Qatar time" or "2 decimals" in labels and messages (Sell, invoices, quotes, purchases, sale lines and others), about 45 seed `"0.00"` literals (the shared helpers accept them, but a direct `=== "0.00"` check misreads a KWD or JPY zero), and `currency: "QAR"` stays in two `types.ts` types and `render-document.ts`. Settings has no country choice yet, and after a location save the session picks up the new location on its next `/api/auth/me` read |
+| ONB-1 | Setup: an owner who deliberately names the shop the placeholder name sees an empty name field on each revisit; track the placeholder separately. Setup still shows Qatar and QAR as fixed text: the API takes `country_code` and `time_zone` (O17), the setup screen does not offer the choice yet |
 | ACC-1 | Signing up and then accepting an invite to the same email closes the pending signup, so that email can no longer start its own shop; decide whether a verified invited user may start a shop |
 | POS-1 | Multiple eligible tills: one open till per business is enforced by `cash_sessions_one_open`; decide whether multi-till is in scope |
 | OPS-2 | The automatic deployer's read-only GitHub token expires on 2027-10-12; replace it before then (see [operations](operations.md#automatic-deploys), "Replace the token") or deploys stop |

@@ -81,12 +81,37 @@ pub struct CurrentBusinessMeta {
     /// The shop is waiting for the product owner's approval
     /// (`docs/specs/platform.md`, Shop access).
     pub access_pending: bool,
+    /// Where the shop is: dates, times and amounts follow it
+    /// (`docs/policies.md`, Shop location).
+    pub location: ShopLocation,
 }
 
-/// Current business name and access state from the control plane.
+/// The shop's country, time zone and book currency at its minor units.
+#[derive(Debug, Serialize)]
+pub struct ShopLocation {
+    pub country_code: String,
+    pub time_zone: String,
+    pub base_currency: String,
+    pub money_scale: i16,
+}
+
+impl ShopLocation {
+    fn of(settings: &crate::domain::settings::ShopSettings) -> Self {
+        Self {
+            country_code: settings.country_code.clone(),
+            time_zone: settings.time_zone.clone(),
+            base_currency: settings.base_currency.clone(),
+            money_scale: settings.money_scale,
+        }
+    }
+}
+
+/// Current business name and access state from the control plane, with the
+/// shop location from its settings.
 async fn current_business_meta(
     control: &sqlx::PgPool,
     business_id: &str,
+    settings: &crate::domain::settings::ShopSettings,
 ) -> Result<CurrentBusinessMeta, AppError> {
     let row: Option<(String, bool)> = sqlx::query_as(
         "SELECT display_name, access_status = 'pending'
@@ -103,6 +128,7 @@ async fn current_business_meta(
         business_id: business_id.to_string(),
         display_name,
         access_pending,
+        location: ShopLocation::of(settings),
     })
 }
 
@@ -218,6 +244,7 @@ async fn legacy_login_response(
             business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
             display_name: None,
             access_pending: false,
+            location: ShopLocation::of(&crate::domain::settings::get_settings(pool).await?),
         },
         onboarding: OnboardingMeta {
             complete: false,
@@ -268,12 +295,10 @@ async fn managed_login_response(
     } else {
         Some(target.display_name.clone())
     };
-    let current_business = current_business_meta(&control, &target.business_id).await?;
     let lease = crate::tenancy::resolve_registered_business(&state, &target.business_id).await?;
-    let setup_complete = crate::domain::settings::get_settings(lease.pool())
-        .await?
-        .onboarding_completed_at
-        .is_some();
+    let settings = crate::domain::settings::get_settings(lease.pool()).await?;
+    let current_business = current_business_meta(&control, &target.business_id, &settings).await?;
+    let setup_complete = settings.onboarding_completed_at.is_some();
     let body = Json(MeResponse {
         id: target.actor_user_id.clone(),
         username: target.email_normalized.clone(),
@@ -352,33 +377,39 @@ async fn me_response(state: &AppState, user: AuthUser) -> Result<MeResponse, App
     let business_context = crate::auth::business_context::BusinessContext::from_user(&user)?;
     let capabilities = user.capabilities();
     match &user.tenant {
-        crate::tenancy::TenantSelection::Legacy => Ok(MeResponse {
-            id: user.id,
-            username: user.username,
-            business_context,
-            role: user.role,
-            capabilities,
-            identity: IdentityMeta {
-                kind: "legacy",
-                email: None,
-                email_verified: false,
-                display_name: None,
-                sign_in: crate::auth::google_account::SignInMethods {
-                    password: true,
-                    google: false,
+        crate::tenancy::TenantSelection::Legacy => {
+            let location = ShopLocation::of(
+                &crate::domain::settings::get_settings(&user.tenant_pool(state)?).await?,
+            );
+            Ok(MeResponse {
+                id: user.id,
+                username: user.username,
+                business_context,
+                role: user.role,
+                capabilities,
+                identity: IdentityMeta {
+                    kind: "legacy",
+                    email: None,
+                    email_verified: false,
+                    display_name: None,
+                    sign_in: crate::auth::google_account::SignInMethods {
+                        password: true,
+                        google: false,
+                    },
+                    console: false,
                 },
-                console: false,
-            },
-            current_business: CurrentBusinessMeta {
-                business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
-                display_name: None,
-                access_pending: false,
-            },
-            onboarding: OnboardingMeta {
-                complete: false,
-                managed: false,
-            },
-        }),
+                current_business: CurrentBusinessMeta {
+                    business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
+                    display_name: None,
+                    access_pending: false,
+                    location,
+                },
+                onboarding: OnboardingMeta {
+                    complete: false,
+                    managed: false,
+                },
+            })
+        }
         crate::tenancy::TenantSelection::Managed(_) => {
             let control = require_pool(&state.control)?;
             let identity_id = user
@@ -397,12 +428,10 @@ async fn me_response(state: &AppState, user: AuthUser) -> Result<MeResponse, App
             .fetch_optional(control)
             .await?;
             let (email, display_name) = row.ok_or_else(AppError::unauthenticated)?;
-            let current_business = current_business_meta(control, &business_id).await?;
             let settings_pool = user.tenant_pool(state)?;
-            let setup_complete = crate::domain::settings::get_settings(&settings_pool)
-                .await?
-                .onboarding_completed_at
-                .is_some();
+            let settings = crate::domain::settings::get_settings(&settings_pool).await?;
+            let current_business = current_business_meta(control, &business_id, &settings).await?;
+            let setup_complete = settings.onboarding_completed_at.is_some();
             Ok(MeResponse {
                 id: user.id,
                 username: email.clone(),
@@ -839,7 +868,6 @@ pub async fn switch_business_route(
     ) {
         jar = jar.add(cookie);
     }
-    let current_business = current_business_meta(&control, &switched.meta.business_id).await?;
     // Display email comes from the control-plane identity row, never from
     // the local projection username (`managed-{id}`) carried by AuthUser.
     let email: String = sqlx::query_scalar(
@@ -851,10 +879,10 @@ pub async fn switch_business_route(
     .ok_or_else(AppError::unauthenticated)?;
     let lease =
         crate::tenancy::resolve_registered_business(&state, &switched.meta.business_id).await?;
-    let setup_complete = crate::domain::settings::get_settings(lease.pool())
-        .await?
-        .onboarding_completed_at
-        .is_some();
+    let settings = crate::domain::settings::get_settings(lease.pool()).await?;
+    let current_business =
+        current_business_meta(&control, &switched.meta.business_id, &settings).await?;
+    let setup_complete = settings.onboarding_completed_at.is_some();
     let body = Json(MeResponse {
         id: switched.meta.actor_user_id.clone(),
         username: email.clone(),

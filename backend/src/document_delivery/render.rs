@@ -189,7 +189,7 @@ pub fn render_html_with_logo(
     html.push_str("</div>");
     if !snapshot.lines.is_empty() {
         html.push_str("<table><thead>");
-        write!(html, "<tr><th colspan=\"3\">{} · {}</th></tr><tr><th>Item</th><th class=\"quantity\">Quantity</th><th class=\"amount\">Amount (QAR)</th></tr></thead><tbody>", escape_html(&snapshot.document_label), escape_html(&snapshot.document_number)).unwrap();
+        write!(html, "<tr><th colspan=\"3\">{} · {}</th></tr><tr><th>Item</th><th class=\"quantity\">Quantity</th><th class=\"amount\">Amount ({})</th></tr></thead><tbody>", escape_html(&snapshot.document_label), escape_html(&snapshot.document_number), escape_html(&snapshot.currency)).unwrap();
         for line in &snapshot.lines {
             write!(
                 html,
@@ -207,7 +207,8 @@ pub fn render_html_with_logo(
             }
             write!(
                 html,
-                "<p class=\"identity\">Unit price QAR {}</p>",
+                "<p class=\"identity\">Unit price {} {}</p>",
+                escape_html(&snapshot.currency),
                 escape_html(&line.unit_price)
             )
             .unwrap();
@@ -215,7 +216,8 @@ pub fn render_html_with_logo(
             if let Some(discount) = &line.discount {
                 write!(
                     html,
-                    "<p class=\"identity\">Line discount QAR {}</p>",
+                    "<p class=\"identity\">Line discount {} {}</p>",
+                    escape_html(&snapshot.currency),
                     escape_html(discount)
                 )
                 .unwrap();
@@ -269,7 +271,7 @@ pub fn render_html_with_logo(
         )
         .unwrap();
     }
-    write!(html, "<p>QAR · Non-tax document. No tax applied.</p><p>Document {} · Snapshot {} · {} · Template {} v{}</p></footer>", escape_html(&snapshot.document_id), snapshot.snapshot_version, escape_html(&snapshot.identity_provenance), selection.template.as_str(), selection.template_version).unwrap();
+    write!(html, "<p>{} · Non-tax document. No tax applied.</p><p>Document {} · Snapshot {} · {} · Template {} v{}</p></footer>", escape_html(&snapshot.currency), escape_html(&snapshot.document_id), snapshot.snapshot_version, escape_html(&snapshot.identity_provenance), selection.template.as_str(), selection.template_version).unwrap();
     if selection.paper == Paper::Thermal {
         // Trusted measurement only. Every business value is escaped outside
         // this fixed script, and CSP permits only this nonce. Cap a roll page
