@@ -327,7 +327,7 @@
     },
     {
       "index": 1,
-      "estimated_seconds": 312.665,
+      "estimated_seconds": 317.165,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -644,6 +644,10 @@
         {
           "name": "domain::sales_work::quote_approval::tests::live_tests_quote_approval_draft_keeps_offer_and_issue_uses_it",
           "estimated_seconds": 8.0
+        },
+        {
+          "name": "live_tests_business_access::shop_location::location_is_validated_follows_minor_units_and_locks_after_first_posting",
+          "estimated_seconds": 4.5
         }
       ]
     },
@@ -987,7 +991,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 313.373,
+      "estimated_seconds": 317.373,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1312,6 +1316,10 @@
         {
           "name": "live_tests_catalog_units::populated_migration_29_keeps_legacy_units_and_history_unchanged",
           "estimated_seconds": 1.899
+        },
+        {
+          "name": "live_tests_business_access::shop_location::whole_unit_currency_and_business_date_follow_the_shop_zone",
+          "estimated_seconds": 4.0
         }
       ]
     }
