@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 313.716,
+      "estimated_seconds": 315.572,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -322,12 +322,16 @@
         {
           "name": "domain::party::profile_tests::party_entity_type_http_roles_compatibility_and_explicit_unknown",
           "estimated_seconds": 3.477
+        },
+        {
+          "name": "live_tests_validation::purchase_order_receiving_semantics_upgrade_preserves_immutable_lines",
+          "estimated_seconds": 1.856
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 317.165,
+      "estimated_seconds": 315.42,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -610,10 +614,6 @@
           "estimated_seconds": 3.6
         },
         {
-          "name": "email::live_tests::tampered_envelope_deadletters_without_send",
-          "estimated_seconds": 1.745
-        },
-        {
           "name": "live_tests_google::google_only_admin_counts_for_last_admin_and_confirms_team_changes",
           "estimated_seconds": 3.5
         },
@@ -653,7 +653,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 313.968,
+      "estimated_seconds": 315.713,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -986,12 +986,16 @@
         {
           "name": "live_tests_phase4_posting_transfers::zero_variance_approval_requires_open_period",
           "estimated_seconds": 3.151
+        },
+        {
+          "name": "email::live_tests::tampered_envelope_deadletters_without_send",
+          "estimated_seconds": 1.745
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 317.373,
+      "estimated_seconds": 315.517,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1212,10 +1216,6 @@
         {
           "name": "live_tests_validation::purchase_order_confirmation_serializes_supplier_and_catalog_truth",
           "estimated_seconds": 2.821
-        },
-        {
-          "name": "live_tests_validation::purchase_order_receiving_semantics_upgrade_preserves_immutable_lines",
-          "estimated_seconds": 1.856
         },
         {
           "name": "live_tests_validation::stock_location_upgrade_preserves_legacy_quantity_and_device_value",
