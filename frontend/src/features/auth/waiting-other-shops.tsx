@@ -18,22 +18,14 @@ import { useAuth } from "@/lib/auth"
 import { fetchMyBusinesses, type MyBusiness } from "@/lib/profile-api"
 import { businessQueryKey } from "@/lib/session-runtime"
 
-const ROLE_LABEL: Record<MyBusiness["role"], string> = {
-  admin: "Owner",
-  accountant: "Accountant",
-  cashier: "Cashier",
-}
+import { SHOP_ROLE_LABEL } from "./shop-choices"
 
 /**
  * While one shop waits for approval or setup, the person can still open the
  * other shops they belong to that are already open. Nothing shows when there
  * are none.
  */
-export function WaitingOtherShops({
-  message = "Your other shops are open while you wait.",
-}: {
-  message?: string
-} = {}) {
+export function WaitingOtherShops() {
   const auth = useAuth()
   const navigate = useNavigate()
   const currentId = auth.user?.current_business?.business_id
@@ -68,13 +60,15 @@ export function WaitingOtherShops({
   return (
     <div className="flex flex-col gap-4">
       <SignInDivider />
-      <p className="text-sm text-muted-foreground">{message}</p>
+      <p className="text-sm text-muted-foreground">
+        Your other shops are open while you wait.
+      </p>
       <ItemGroup>
         {others.map((shop) => (
           <Item key={shop.business_id} variant="outline" size="sm">
             <ItemContent>
               <ItemTitle>{shop.display_name || "Unnamed shop"}</ItemTitle>
-              <ItemDescription>{ROLE_LABEL[shop.role]}</ItemDescription>
+              <ItemDescription>{SHOP_ROLE_LABEL[shop.role]}</ItemDescription>
             </ItemContent>
             <ItemActions>
               <Button

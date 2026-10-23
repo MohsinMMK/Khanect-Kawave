@@ -9,6 +9,8 @@ const PUBLIC_ENTRY_PATHS: ReadonlySet<string> = new Set([
   "/create-password",
   "/access",
   "/approve-shop",
+  "/console/sign-in",
+  "/choose-shop",
 ])
 
 /**
@@ -49,8 +51,11 @@ export function isPublicEntry(pathname: string): boolean {
   )
 }
 
-/** `/console` and a shop under it, the product owner's Console. */
-const CONSOLE_PATH = /^\/console(\/[^/]+)?\/?$/
+/**
+ * `/console` and a shop under it, the product owner's Console. Its sign-in
+ * page is a public entry instead.
+ */
+const CONSOLE_PATH = /^\/console(\/(?!sign-in\/?$)[^/]+)?\/?$/
 
 /**
  * The Console is an account-style page that brings its own header and

@@ -8,11 +8,16 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useRouter } from "@tanstack/react-router"
 
+import {
+  ShopLocationFields,
+  type CountryZone,
+} from "@/components/shop-location-fields"
 import { StepFlow, StepPanel } from "@/components/step-flow"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
@@ -23,17 +28,20 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useStepSearchParam } from "@/hooks/use-step-search-param"
 import { waitingForAccess } from "@/features/auth/shop-access"
 import { useAuth } from "@/lib/auth"
+import { useT } from "@/lib/i18n/i18n"
 import {
   fetchBusinessConfiguration,
   saveBusinessConfiguration,
   type BusinessConfiguration,
-  type BusinessProfilePatch,
   type ConfigurationCommand,
 } from "@/lib/business-configuration"
+import { countryByCode, locationFor } from "@/lib/countries"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import {
@@ -64,7 +72,19 @@ import {
   hasSavedContact,
   prefilledShopName,
 } from "./onboarding-model"
-import { shopNameError } from "@/features/settings/settings-model"
+import {
+  capabilitiesError,
+  shopNameError,
+} from "@/features/settings/settings-model"
+import {
+  CAPABILITY_ROWS,
+  SHOP_TYPES,
+  capabilityLocked,
+  shopTypeFor,
+  withCapability,
+} from "@/features/settings/shop-types"
+import { LocationPreview } from "./location-preview"
+import { SetupAccessSteps, SetupNextSteps } from "./setup-done"
 
 type Operation = {
   command: ConfigurationCommand
@@ -98,6 +118,17 @@ const STEP_PREFIX = [
   "onboarding-documents",
 ] as const
 
+/** The saved country and zone; a shop from before O17 reads as Qatar. */
+function savedPlace(settings: {
+  country_code?: string
+  time_zone?: string
+}): CountryZone {
+  return {
+    countryCode: settings.country_code || "QA",
+    timeZone: settings.time_zone || "Asia/Qatar",
+  }
+}
+
 function knownProfile(value: string) {
   return value === "electronics" || value === "general_retail"
 }
@@ -114,7 +145,30 @@ function firstUnmetStep(
   return null
 }
 
-export function OnboardingWizard() {
+/** What the setup page shows beside and under the form while setting up. */
+export type SetupProgress = {
+  shopName: string
+  personName: string
+  step: number
+}
+
+/** Location refusals of the shop step (`ShopLocationPatch`): nothing was saved. */
+const LOCATION_REFUSALS = {
+  400: [
+    "country_unknown",
+    "time_zone_invalid",
+    "time_zone_required",
+    "currency_mismatch",
+  ],
+  409: ["currency_locked"],
+} as const
+
+export function OnboardingWizard({
+  onProgress,
+}: {
+  /** Receives the typed names and the active step after each change. */
+  onProgress?: (progress: SetupProgress) => void
+} = {}) {
   const query = useQuery({
     queryKey: businessQueryKey(["business", "configuration"]),
     queryFn: ({ signal }) => fetchBusinessConfiguration(signal),
@@ -132,6 +186,7 @@ export function OnboardingWizard() {
   return (
     <WizardEditor
       initial={query.data}
+      onProgress={onProgress}
       reload={async () => {
         const result = await query.refetch()
         if (!result.data || result.error)
@@ -145,11 +200,14 @@ export function OnboardingWizard() {
 function WizardEditor({
   initial,
   reload,
+  onProgress,
 }: {
   initial: BusinessConfiguration
   reload: () => Promise<BusinessConfiguration>
+  onProgress?: (progress: SetupProgress) => void
 }) {
   const { user, refreshSession } = useAuth()
+  const t = useT()
   const { step, setStep } = useStepSearchParam(ONBOARDING_STEPS, {
     pushHistory: true,
   })
@@ -170,7 +228,11 @@ function WizardEditor({
   /** The server's reason the name was refused, shown under "Your name". */
   const [personRefusal, setPersonRefusal] = useState<string | null>(null)
   const [left, setLeft] = useState({ shop: false, person: false })
+  const [place, setPlace] = useState<CountryZone>(() =>
+    savedPlace(initial.settings)
+  )
   const [profile, setProfile] = useState(initial.settings.business_profile)
+  const [features, setFeatures] = useState(initial.settings.capabilities)
   const [address, setAddress] = useState(
     initial.settings.business_address ?? ""
   )
@@ -193,7 +255,9 @@ function WizardEditor({
   const personRef = useRef(personName)
   const savedPersonRef = useRef(user?.identity?.display_name ?? "")
   const managedRef = useRef(managed)
+  const placeRef = useRef(place)
   const profileRef = useRef(profile)
+  const featuresRef = useRef(features)
   const addressRef = useRef(address)
   const phoneRef = useRef(phone)
   const emailRef = useRef(email)
@@ -227,7 +291,9 @@ function WizardEditor({
     shopRef.current = shopName
     personRef.current = personName
     managedRef.current = managed
+    placeRef.current = place
     profileRef.current = profile
+    featuresRef.current = features
     addressRef.current = address
     phoneRef.current = phone
     emailRef.current = email
@@ -242,6 +308,10 @@ function WizardEditor({
     navigateRef.current = navigate
     mutationRef.current = mutation
   })
+
+  useEffect(() => {
+    onProgress?.({ shopName, personName, step })
+  }, [onProgress, shopName, personName, step])
 
   useEffect(() => {
     if (focusedShop.current) return
@@ -291,10 +361,20 @@ function WizardEditor({
     }
   }
 
-  function patchFor(current: number): Partial<BusinessProfilePatch> {
-    if (current === SHOP_STEP) return { shop_name: shopRef.current.trim() }
+  function patchFor(current: number): ConfigurationCommand["settings"] {
+    if (current === SHOP_STEP)
+      return {
+        shop_name: shopRef.current.trim(),
+        country_code: placeRef.current.countryCode,
+        ...(placeRef.current.timeZone
+          ? { time_zone: placeRef.current.timeZone }
+          : {}),
+      }
     if (current === PROFILE_STEP)
-      return { business_profile: profileRef.current }
+      return {
+        business_profile: profileRef.current,
+        capabilities: featuresRef.current,
+      }
     if (current === CONTACT_STEP)
       return {
         business_address: addressRef.current.trim(),
@@ -312,9 +392,13 @@ function WizardEditor({
     if (current === SHOP_STEP) {
       setShopName(settings.shop_name)
       shopRef.current = settings.shop_name
+      setPlace(savedPlace(settings))
+      placeRef.current = savedPlace(settings)
     } else if (current === PROFILE_STEP) {
       setProfile(settings.business_profile)
       profileRef.current = settings.business_profile
+      setFeatures(settings.capabilities)
+      featuresRef.current = settings.capabilities
     } else if (current === CONTACT_STEP) {
       setAddress(settings.business_address ?? "")
       setPhone(settings.business_phone ?? "")
@@ -449,17 +533,21 @@ function WizardEditor({
             )
             return
           }
+          // A locked location is final, not a stale version: reloading
+          // would not help, so it shows as a plain refusal.
           const conflict =
             failure instanceof ApiRequestError &&
             failure.status === 409 &&
-            isDefiniteRejection(failure)
+            failure.code !== "currency_locked" &&
+            isDefiniteRejection(failure, LOCATION_REFUSALS)
           if (conflict) {
             const held = { operation, step: origin }
             setBlocked(held)
             blockedRef.current = held
             return
           }
-          if (!isDefiniteRejection(failure)) holdUncertain(operation, origin)
+          if (!isDefiniteRejection(failure, LOCATION_REFUSALS))
+            holdUncertain(operation, origin)
         } finally {
           lock.current = false
           setInFlight(false)
@@ -550,15 +638,21 @@ function WizardEditor({
   const held = Boolean(uncertain) || Boolean(blocked) || awaitingSession
   const frozen = inFlight || held || reloading
   const comparing = notice.startsWith("Latest saved")
+  const location = locationFor(place.countryCode, place.timeZone)
   const shopValid =
-    !nameError && !personError && !(blocked && step === SHOP_STEP)
+    !nameError &&
+    !personError &&
+    location !== null &&
+    !(blocked && step === SHOP_STEP)
   const profileValid =
-    knownProfile(profile) && !(blocked && step === PROFILE_STEP)
+    knownProfile(profile) &&
+    !capabilitiesError(profile, features) &&
+    !(blocked && step === PROFILE_STEP)
   const contactValid = !emailError && !(blocked && step === CONTACT_STEP)
   const documentsValid = !(blocked && step === DOCUMENTS_STEP)
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 lg:min-h-0 lg:flex-1">
       {error ? (
         <ErrorAlert
           error={error}
@@ -627,7 +721,7 @@ function WizardEditor({
         </Button>
       ) : null}
       <StepFlow
-        showProgress
+        variant="setup"
         compact
         pending={inFlight || reloading || held || step === DONE_STEP}
         step={step}
@@ -635,17 +729,17 @@ function WizardEditor({
         steps={[
           {
             title: "Your shop",
-            description: "Shop name, your name and location.",
+            description: "Tell us about your shop. You can change this later.",
             valid: shopValid,
           },
           {
             title: "What you sell",
-            description: "Electronics or general retail.",
+            description: "You can change these later in Settings.",
             valid: profileValid,
           },
           {
             title: "Contact details",
-            description: "Optional contact details.",
+            description: "How customers reach your shop. You can skip this.",
             optional: true,
             valid: contactValid,
             onSkip: () => {
@@ -654,10 +748,16 @@ function WizardEditor({
           },
           {
             title: "Invoice style",
-            description: "Choose how invoices and quotes look.",
+            description:
+              "How your invoices and quotes look. You can change it later.",
             valid: documentsValid,
           },
-          { title: "Done", description: "Shop setup is saved." },
+          {
+            title: "Done",
+            description: waitingForAccess(user)
+              ? "Shop setup is saved. Here is how your shop opens."
+              : "Shop setup is saved. Here is what to do next.",
+          },
         ]}
         finalAction={
           waitingForAccess(user) ? (
@@ -688,9 +788,7 @@ function WizardEditor({
                 required
                 aria-invalid={Boolean(shownNameError)}
                 aria-describedby={
-                  shownNameError
-                    ? "onboarding-shop-name-error"
-                    : "onboarding-shop-name-hint"
+                  shownNameError ? "onboarding-shop-name-error" : undefined
                 }
                 onChange={(event) => setShopName(event.target.value)}
                 onBlur={() => setLeft((was) => ({ ...was, shop: true }))}
@@ -699,11 +797,7 @@ function WizardEditor({
                 <FieldError id="onboarding-shop-name-error">
                   {shownNameError}
                 </FieldError>
-              ) : (
-                <FieldDescription id="onboarding-shop-name-hint">
-                  This name appears on your documents. You can change it later.
-                </FieldDescription>
-              )}
+              ) : null}
               {comparing && shopName.trim() !== saved.settings.shop_name ? (
                 <FieldDescription>
                   Currently saved: {saved.settings.shop_name || "Not provided"}
@@ -727,7 +821,7 @@ function WizardEditor({
                   aria-describedby={
                     shownPersonError
                       ? "onboarding-person-name-error"
-                      : "onboarding-person-name-hint"
+                      : undefined
                   }
                   onChange={(event) => {
                     setPersonName(event.target.value)
@@ -739,62 +833,119 @@ function WizardEditor({
                   <FieldError id="onboarding-person-name-error">
                     {shownPersonError}
                   </FieldError>
-                ) : (
-                  <FieldDescription id="onboarding-person-name-hint">
-                    Your team sees this name.
-                  </FieldDescription>
-                )}
+                ) : null}
               </Field>
             ) : null}
-            {/* Shops are in Qatar and books are kept in riyal (O17). */}
-            <Field>
-              <FieldTitle>Location</FieldTitle>
-              <p className="text-sm">Qatar · Qatari Riyal (QAR)</p>
-            </Field>
+            <ShopLocationFields
+              idPrefix="onboarding"
+              value={place}
+              onChange={setPlace}
+              disabled={frozen}
+            />
+            <LocationPreview
+              location={location}
+              countryName={countryByCode(place.countryCode)?.name ?? ""}
+            />
           </FieldGroup>
         </StepPanel>
         <StepPanel step={PROFILE_STEP}>
-          <FieldSet>
-            <FieldLegend variant="label">What you sell</FieldLegend>
-            <FieldDescription>
-              You can change this later in Settings.
-            </FieldDescription>
-            <RadioGroup
-              value={profile}
-              disabled={frozen}
-              onValueChange={(value) => {
-                if (value === "electronics" || value === "general_retail")
-                  setProfile(value)
-              }}
-            >
-              <Field orientation="horizontal">
-                <RadioGroupItem
-                  id="onboarding-electronics"
-                  value="electronics"
-                />
-                <FieldLabel htmlFor="onboarding-electronics">
-                  Electronics
-                </FieldLabel>
-              </Field>
-              <Field orientation="horizontal">
-                <RadioGroupItem
-                  id="onboarding-general-retail"
-                  value="general_retail"
-                />
-                <FieldLabel htmlFor="onboarding-general-retail">
-                  General retail
-                </FieldLabel>
-              </Field>
-            </RadioGroup>
-            {comparing && profile !== saved.settings.business_profile ? (
-              <FieldDescription>
-                Currently saved:{" "}
-                {saved.settings.business_profile === "electronics"
-                  ? "Electronics"
-                  : "General retail"}
-              </FieldDescription>
-            ) : null}
-          </FieldSet>
+          <FieldGroup density="form-compact">
+            <FieldSet>
+              <FieldLegend variant="label" className="sr-only">
+                What you sell
+              </FieldLegend>
+              <RadioGroup
+                className="grid-cols-2"
+                value={profile}
+                disabled={frozen}
+                onValueChange={(value) => {
+                  const shopType = shopTypeFor(String(value))
+                  if (!shopType) return
+                  // A type brings its suggested features, as in Settings.
+                  setProfile(shopType.value)
+                  setFeatures({ ...shopType.features })
+                }}
+              >
+                {SHOP_TYPES.map((shopType) => {
+                  const id = `onboarding-${shopType.value.replace("_", "-")}`
+                  return (
+                    <FieldLabel key={shopType.value} htmlFor={id}>
+                      <Field orientation="horizontal">
+                        <FieldContent>
+                          <FieldTitle>
+                            <HugeiconsIcon
+                              icon={shopType.icon}
+                              aria-hidden="true"
+                              className="size-5 text-muted-foreground"
+                            />
+                            {t(shopType.label)}
+                          </FieldTitle>
+                          <FieldDescription>
+                            {t(shopType.description)}
+                          </FieldDescription>
+                        </FieldContent>
+                        <RadioGroupItem id={id} value={shopType.value} />
+                      </Field>
+                    </FieldLabel>
+                  )
+                })}
+              </RadioGroup>
+              {comparing && profile !== saved.settings.business_profile ? (
+                <FieldDescription>
+                  Currently saved:{" "}
+                  {saved.settings.business_profile === "electronics"
+                    ? "Electronics"
+                    : "General retail"}
+                </FieldDescription>
+              ) : null}
+            </FieldSet>
+            <FieldSet>
+              <FieldLegend variant="label">
+                {t("settings.capabilities.features")}
+              </FieldLegend>
+              <FieldGroup density="form-compact">
+                {CAPABILITY_ROWS.map((capability) => {
+                  const id = `onboarding-feature-${capability.key}`
+                  const locked = capabilityLocked(profile, capability.key)
+                  return (
+                    <Field
+                      key={capability.key}
+                      orientation="horizontal"
+                      data-disabled={frozen || locked ? true : undefined}
+                    >
+                      <FieldContent>
+                        <FieldLabel htmlFor={id}>
+                          {t(capability.label)}
+                        </FieldLabel>
+                        <FieldDescription>
+                          {locked
+                            ? t(
+                                "settings.capabilities.electronicsNeedsIdentity"
+                              )
+                            : t(capability.description)}
+                        </FieldDescription>
+                      </FieldContent>
+                      <Switch
+                        id={id}
+                        size="sm"
+                        checked={features[capability.key]}
+                        disabled={frozen || locked}
+                        onCheckedChange={(next) =>
+                          setFeatures((current) =>
+                            withCapability(
+                              current,
+                              capability.key,
+                              next === true
+                            )
+                          )
+                        }
+                      />
+                    </Field>
+                  )
+                })}
+              </FieldGroup>
+            </FieldSet>
+          </FieldGroup>
         </StepPanel>
         <StepPanel step={CONTACT_STEP}>
           <FieldGroup density="form-compact">
@@ -845,9 +996,7 @@ function WizardEditor({
                 disabled={frozen}
                 aria-invalid={Boolean(emailError)}
                 aria-describedby={
-                  emailError
-                    ? "onboarding-email-error"
-                    : "onboarding-email-hint"
+                  emailError ? "onboarding-email-error" : undefined
                 }
                 onChange={(event) => setEmail(event.target.value)}
               />
@@ -855,12 +1004,7 @@ function WizardEditor({
                 <FieldError id="onboarding-email-error">
                   {emailError}
                 </FieldError>
-              ) : (
-                <FieldDescription id="onboarding-email-hint">
-                  You can add contact details later. Skip if you do not have
-                  them yet.
-                </FieldDescription>
-              )}
+              ) : null}
             </Field>
           </FieldGroup>
         </StepPanel>
@@ -869,6 +1013,7 @@ function WizardEditor({
             <FieldSet>
               <FieldLegend variant="label">Document style</FieldLegend>
               <RadioGroup
+                className="grid-cols-2"
                 value={template}
                 disabled={frozen}
                 onValueChange={(value) => {
@@ -876,25 +1021,26 @@ function WizardEditor({
                     setTemplate(value)
                 }}
               >
-                <Field orientation="horizontal">
-                  <RadioGroupItem id="onboarding-simple" value="simple" />
-                  <FieldLabel htmlFor="onboarding-simple">
-                    Simple receipt
-                  </FieldLabel>
-                </Field>
-                <Field orientation="horizontal">
-                  <RadioGroupItem id="onboarding-detailed" value="detailed" />
-                  <FieldLabel htmlFor="onboarding-detailed">
-                    Detailed invoice
-                  </FieldLabel>
-                </Field>
+                <FieldLabel htmlFor="onboarding-simple">
+                  <Field orientation="horizontal">
+                    <FieldContent>
+                      <FieldTitle>Simple receipt</FieldTitle>
+                    </FieldContent>
+                    <RadioGroupItem id="onboarding-simple" value="simple" />
+                  </Field>
+                </FieldLabel>
+                <FieldLabel htmlFor="onboarding-detailed">
+                  <Field orientation="horizontal">
+                    <FieldContent>
+                      <FieldTitle>Detailed invoice</FieldTitle>
+                    </FieldContent>
+                    <RadioGroupItem id="onboarding-detailed" value="detailed" />
+                  </Field>
+                </FieldLabel>
               </RadioGroup>
             </FieldSet>
             <FieldSet>
               <FieldLegend variant="label">Paper</FieldLegend>
-              <FieldDescription>
-                You can change style and paper later.
-              </FieldDescription>
               <RadioGroup
                 value={paper}
                 disabled={frozen}
@@ -903,29 +1049,37 @@ function WizardEditor({
                     setPaper(value)
                 }}
               >
-                <Field orientation="horizontal">
-                  <RadioGroupItem id="onboarding-a4" value="a4" />
-                  <FieldLabel htmlFor="onboarding-a4">A4</FieldLabel>
-                </Field>
-                <Field orientation="horizontal">
-                  <RadioGroupItem id="onboarding-a5" value="a5" />
-                  <FieldLabel htmlFor="onboarding-a5">A5</FieldLabel>
-                </Field>
-                <Field orientation="horizontal">
-                  <RadioGroupItem id="onboarding-thermal" value="thermal" />
-                  <FieldLabel htmlFor="onboarding-thermal">
-                    80 mm thermal
-                  </FieldLabel>
-                </Field>
+                <FieldLabel htmlFor="onboarding-a4">
+                  <Field orientation="horizontal">
+                    <FieldContent>
+                      <FieldTitle>A4</FieldTitle>
+                    </FieldContent>
+                    <RadioGroupItem id="onboarding-a4" value="a4" />
+                  </Field>
+                </FieldLabel>
+                <FieldLabel htmlFor="onboarding-a5">
+                  <Field orientation="horizontal">
+                    <FieldContent>
+                      <FieldTitle>A5</FieldTitle>
+                    </FieldContent>
+                    <RadioGroupItem id="onboarding-a5" value="a5" />
+                  </Field>
+                </FieldLabel>
+                <FieldLabel htmlFor="onboarding-thermal">
+                  <Field orientation="horizontal">
+                    <FieldContent>
+                      <FieldTitle>80 mm thermal</FieldTitle>
+                    </FieldContent>
+                    <RadioGroupItem id="onboarding-thermal" value="thermal" />
+                  </Field>
+                </FieldLabel>
               </RadioGroup>
             </FieldSet>
           </FieldGroup>
         </StepPanel>
         <StepPanel step={DONE_STEP}>
-          <p className="text-sm text-muted-foreground">
-            Your shop details are saved. Home shows what is left before you can
-            sell.
-          </p>
+          {waitingForAccess(user) ? <SetupAccessSteps /> : null}
+          <SetupNextSteps />
         </StepPanel>
       </StepFlow>
     </div>

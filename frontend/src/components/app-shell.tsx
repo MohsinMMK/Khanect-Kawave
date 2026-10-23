@@ -4,10 +4,7 @@ import {
   isPublicEntry,
   isStandalonePublicPage,
 } from "@/lib/public-routes"
-import {
-  hasConsole as sessionHasConsole,
-  useConsoleSummaryPolling,
-} from "@/features/console/console-api"
+import { hasConsole as sessionHasConsole } from "@/features/console/console-api"
 import { SidebarAccountMenu } from "@/components/sidebar-account-menu"
 import { SidebarShopMenu } from "@/components/sidebar-shop-menu"
 import { subscribeGettingStarted } from "@/components/getting-started-bus"
@@ -1721,9 +1718,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     enabled:
       Boolean(user) && !waitingForAccess(user) && !needsFirstPassword(user),
   })
-  // The product owner's waiting count, polled here so it stays fresh on every
-  // page while they are signed in, not only while the account menu is open.
-  useConsoleSummaryPolling(sessionHasConsole(user))
   const navigate = useNavigate()
   const pathname = useRouterState({
     // The destination URL can change before its loader replaces the Outlet.

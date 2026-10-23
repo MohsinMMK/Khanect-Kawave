@@ -15,8 +15,8 @@ export type BusinessConfiguration = {
   settings: BusinessConfigurationSettings
 }
 /**
- * The profile form always edits the full set. `business_profile` is optional
- * so a step can omit it. Omitted command keys are preserved: each onboarding
+ * The profile form always edits the full set. `business_profile` and
+ * `capabilities` are optional so a step can omit them. Omitted command keys are preserved: each onboarding
  * step sends only its own fields.
  */
 export type BusinessProfilePatch = Pick<
@@ -32,6 +32,7 @@ export type BusinessProfilePatch = Pick<
   | "document_paper_default"
 > & {
   business_profile?: BusinessConfigurationSettings["business_profile"]
+  capabilities?: BusinessConfigurationSettings["capabilities"]
 }
 export type ConfigurationCommand = {
   expected_version: number

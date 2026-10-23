@@ -14,6 +14,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { shopHome } from "@/features/auth/shop-choices"
 import { fetchLifecycleStatus } from "@/lib/account-lifecycle"
 import { useAuth } from "@/lib/auth"
 import {
@@ -36,21 +37,47 @@ type ServerError = {
   retryable: boolean
 }
 
+const CONSOLE_REFUSED: ServerError = {
+  title: "Sign-in failed",
+  message: "This account can’t open the Console.",
+  retryable: false,
+}
+
+/**
+ * Email or username and password, then the authenticator code when two-factor
+ * is on. `shop` (the default) opens `/choose-shop` for a managed account
+ * (which opens the only shop straight away) and the shop for a username. `console` is the product owner's Console sign-in:
+ * no Google or shop-staff help, and it opens only for the owner's account.
+ *
+ * A sign-in or sign-out starts a new session workspace, which remounts this
+ * form, so what has to outlast one travels in the URL: the Google result and
+ * the Console refusal (`consoleRefused`).
+ */
 export function LoginForm({
   googleResult,
-}: { googleResult?: GoogleResultCode } = {}) {
-  const { login } = useAuth()
+  destination = "shop",
+  consoleRefused = false,
+}: {
+  googleResult?: GoogleResultCode
+  destination?: "shop" | "console"
+  consoleRefused?: boolean
+} = {}) {
+  const { login, logout } = useAuth()
+  const forConsole = destination === "console"
   const navigate = useNavigate()
   const [showPassword, setShowPassword] = useState(false)
   const [googlePending, setGooglePending] = useState(false)
   const [serverError, setServerError] = useState<ServerError | null>(() =>
     googleResult
       ? { ...googleResultMessage(googleResult), retryable: false }
-      : null
+      : consoleRefused
+        ? CONSOLE_REFUSED
+        : null
   )
   const status = useQuery({
     queryKey: ["public", "lifecycle-status"],
     queryFn: ({ signal }) => fetchLifecycleStatus(signal),
+    enabled: !forConsole,
   })
   async function signInWithGoogle() {
     setServerError(null)
@@ -71,7 +98,6 @@ export function LoginForm({
   // code and sends the same email and password again with it.
   const [codeStep, setCodeStep] = useState(false)
   const [code, setCode] = useState("")
-
   function leaveCodeStep() {
     setCodeStep(false)
     setCode("")
@@ -94,7 +120,10 @@ export function LoginForm({
       return
     }
     const nextErrors: LoginErrors = {
-      username: requiredTrimmed(username, "Email or username"),
+      username: requiredTrimmed(
+        username,
+        forConsole ? "Email" : "Email or username"
+      ),
       password: requiredTrimmed(password, "Password"),
     }
     setErrors(nextErrors)
@@ -115,17 +144,34 @@ export function LoginForm({
     setServerError(null)
     try {
       const user = await login(usernameValue.trim(), passwordValue, codeValue)
-      const setup =
-        user.role === "owner" &&
-        user.onboarding?.managed &&
-        !user.onboarding.complete
-      // Replace so browser Back from setup step 1 does not return to
-      // /login, which would send a signed-in owner through Home and back
-      // into setup.
-      await navigate({
-        to: setup ? "/onboarding" : "/",
-        replace: setup,
-      })
+      if (forConsole) {
+        if (user.identity?.console === true) {
+          await navigate({ to: "/console", replace: true })
+          return
+        }
+        // Any other account is signed straight out again (tried twice; if
+        // the server stays out of reach it opens the person's own shop, and
+        // the Console itself still answers them "not found").
+        if (codeStep) leaveCodeStep()
+        setPassword("")
+        await logout()
+          .catch(() => logout())
+          .catch(() => undefined)
+        setServerError(CONSOLE_REFUSED)
+        await navigate({
+          to: "/console/sign-in",
+          search: { refused: true },
+          replace: true,
+        })
+        return
+      }
+      // A managed account may belong to several shops; the chooser reads
+      // them and opens the only one straight away.
+      await navigate(
+        user.identity?.kind === "managed"
+          ? { to: "/choose-shop", replace: true }
+          : shopHome(user)
+      )
     } catch (error) {
       if (
         error instanceof ApiRequestError &&
@@ -252,15 +298,23 @@ export function LoginForm({
         <FieldGroup density="form-compact">
           <Field data-invalid={errors.username ? true : undefined}>
             <div className="flex min-h-6 items-center gap-2">
-              <FieldLabel htmlFor="username">Email or username</FieldLabel>
-              <AccountHelp label="About email or username">
-                Use your verified account email or the username supplied by your
-                shop owner. For access or a password reset, contact your owner.
-              </AccountHelp>
-              <span id="username-hint" className="sr-only">
-                Use your verified account email or the username supplied by your
-                shop owner. For access or a password reset, contact your owner.
-              </span>
+              <FieldLabel htmlFor="username">
+                {forConsole ? "Email" : "Email or username"}
+              </FieldLabel>
+              {forConsole ? null : (
+                <>
+                  <AccountHelp label="About email or username">
+                    Use your verified account email or the username supplied by
+                    your shop owner. For access or a password reset, contact
+                    your owner.
+                  </AccountHelp>
+                  <span id="username-hint" className="sr-only">
+                    Use your verified account email or the username supplied by
+                    your shop owner. For access or a password reset, contact
+                    your owner.
+                  </span>
+                </>
+              )}
             </div>
             <Input
               fieldSize="lg"
@@ -270,9 +324,12 @@ export function LoginForm({
               value={username}
               aria-invalid={Boolean(errors.username)}
               aria-describedby={
-                errors.username
-                  ? "username-hint username-error"
-                  : "username-hint"
+                [
+                  forConsole ? null : "username-hint",
+                  errors.username ? "username-error" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
               }
               onChange={(event) => {
                 setUsername(event.target.value)

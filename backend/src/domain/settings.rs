@@ -149,6 +149,46 @@ pub struct RetailCapabilitiesPatch {
     pub delivery: Option<bool>,
 }
 
+/// The shop's country, time zone and book currency at its minor units
+/// (`docs/policies.md`, Shop location). The session and customer links carry
+/// it so dates, times and amounts follow the shop.
+#[derive(Debug, Clone, Serialize)]
+pub struct ShopLocation {
+    pub country_code: String,
+    pub time_zone: String,
+    pub base_currency: String,
+    pub money_scale: i16,
+}
+
+impl From<&ShopSettings> for ShopLocation {
+    fn from(settings: &ShopSettings) -> Self {
+        Self {
+            country_code: settings.country_code.clone(),
+            time_zone: settings.time_zone.clone(),
+            base_currency: settings.base_currency.clone(),
+            money_scale: settings.money_scale,
+        }
+    }
+}
+
+/// Reads only the shop location, for customer links that have no session.
+pub async fn get_shop_location<'e, E>(executor: E) -> Result<ShopLocation, AppError>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    let (country_code, time_zone, base_currency, money_scale) = sqlx::query_as(
+        "SELECT country_code, time_zone, base_currency, money_scale FROM shop_settings WHERE id = 1",
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(ShopLocation {
+        country_code,
+        time_zone,
+        base_currency,
+        money_scale,
+    })
+}
+
 const SETTINGS_SELECT: &str =
     "SELECT shop_name, country_code, time_zone, base_currency, money_scale, rounding_mode, tax_treatment,
     tax_configured, tax_applied, compliance_certified, not_legal_guidance,

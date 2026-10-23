@@ -13,12 +13,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { errorMessage } from "@/components/form-utils"
 import { useTheme } from "@/components/theme-provider"
-import {
-  Avatar,
-  AvatarBadge,
-  AvatarFallback,
-  AvatarImage,
-} from "@/components/ui/avatar"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
   Popover,
@@ -33,11 +28,6 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import {
-  useConsoleWaiting,
-  useHasConsole,
-} from "@/features/console/console-api"
-import { ConsoleMenuRow } from "@/features/console/console-menu-row"
 import { personInitials } from "@/features/settings/team-access"
 import {
   accountQueryKeys,
@@ -85,9 +75,6 @@ export function SidebarAccountMenu({
   const [open, setOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [signOutError, setSignOutError] = useState<string | null>(null)
-  const hasConsole = useHasConsole()
-  // Shops waiting for the product owner; AppShell keeps the count fresh.
-  const consoleWaiting = useConsoleWaiting(hasConsole)
   const initials = personInitials(name)
   // Shared with Settings › Profile and Team, so a new picture shows here too.
   const avatars = useQuery({
@@ -127,24 +114,13 @@ export function SidebarAccountMenu({
             render={
               <SidebarMenuButton
                 size="account"
-                aria-label={
-                  consoleWaiting > 0
-                    ? t("shell.accountMenuConsoleWaiting", {
-                        username: name,
-                        count: consoleWaiting,
-                      })
-                    : t("shell.accountMenu", { username: name })
-                }
+                aria-label={t("shell.accountMenu", { username: name })}
               />
             }
           >
             <Avatar aria-hidden="true">
               {avatarImage}
               <AvatarFallback variant="brand">{initials}</AvatarFallback>
-              {/* A calm dot when shops wait for the product owner; the
-                  trigger's name says how many, and the Console row shows
-                  the number. */}
-              {consoleWaiting > 0 ? <AvatarBadge /> : null}
             </Avatar>
             <span className="flex min-w-0 flex-1 flex-col text-start leading-tight">
               <span dir="auto" className="truncate font-medium">
@@ -189,7 +165,6 @@ export function SidebarAccountMenu({
               </div>
             </div>
             <Separator variant="menu" />
-            {hasConsole ? <ConsoleMenuRow onNavigate={follow} /> : null}
             <Button
               role="link"
               nativeButton={false}

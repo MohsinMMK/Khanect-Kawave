@@ -1,6 +1,5 @@
 import { useBusinessAction } from "@/lib/use-business-action"
-import { SmartPhone01Icon, Store01Icon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useId, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -27,83 +26,14 @@ import type { RetailCapabilities, ShopSettings } from "@/lib/types"
 import { useReportSettingsDirty } from "./settings-dirty"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
 import { capabilitiesError, errorMessage } from "./settings-model"
-
-type Profile = ShopSettings["business_profile"]
-
-type ShopType = {
-  value: Profile
-  label: MessageKey
-  description: MessageKey
-  icon: IconSvgElement
-  /** The features choosing this type turns on; they stay editable before saving. */
-  features: RetailCapabilities
-}
-
-/**
- * Every shop type the Features page offers, in display order. Each entry is
- * one choice card, so adding a business type is one entry here once the
- * server accepts its value (`business_profile` in `ShopSettings`).
- */
-const SHOP_TYPES: readonly ShopType[] = [
-  {
-    value: "electronics",
-    label: "settings.capabilities.profile.electronics",
-    description: "settings.capabilities.profile.electronicsHelp",
-    icon: SmartPhone01Icon,
-    features: {
-      device_identity: true,
-      trade_ins: true,
-      warranties: true,
-      immediate_services: true,
-      delivery: false,
-    },
-  },
-  {
-    value: "general_retail",
-    label: "settings.capabilities.profile.generalRetail",
-    description: "settings.capabilities.profile.generalRetailHelp",
-    icon: Store01Icon,
-    features: {
-      device_identity: false,
-      trade_ins: false,
-      warranties: false,
-      immediate_services: true,
-      delivery: false,
-    },
-  },
-]
-
-const capabilityRows: Array<{
-  key: keyof RetailCapabilities
-  label: MessageKey
-  description: MessageKey
-}> = [
-  {
-    key: "device_identity",
-    label: "settings.capabilities.deviceIdentity",
-    description: "settings.capabilities.deviceIdentityHelp",
-  },
-  {
-    key: "trade_ins",
-    label: "settings.capabilities.tradeIns",
-    description: "settings.capabilities.tradeInsHelp",
-  },
-  {
-    key: "warranties",
-    label: "settings.capabilities.warranties",
-    description: "settings.capabilities.warrantiesHelp",
-  },
-  {
-    key: "immediate_services",
-    label: "settings.capabilities.services",
-    description: "settings.capabilities.servicesHelp",
-  },
-  {
-    key: "delivery",
-    label: "settings.capabilities.delivery",
-    description: "settings.capabilities.deliveryHelp",
-  },
-]
+import {
+  CAPABILITY_ROWS,
+  SHOP_TYPES,
+  capabilityLocked,
+  withCapability,
+  type Profile,
+  type ShopType,
+} from "./shop-types"
 
 /** `capabilitiesError` returns English; these are its known messages. */
 const validationMessageKeys: Record<string, MessageKey> = {
@@ -116,8 +46,8 @@ const validationMessageKeys: Record<string, MessageKey> = {
 /**
  * Settings › Features: the shop type (one choice card per `SHOP_TYPES`
  * entry) and feature switches are rows saved together with the page save bar. They do not apply instantly, because
- * choosing a shop type rewrites the switches and turning off device identity
- * clears trade-ins and warranties.
+ * choosing a shop type rewrites the switches and IMEI tracking, trade-ins
+ * and warranties move together (`withCapability`).
  */
 export function CapabilitiesSection({
   settings,
@@ -146,7 +76,7 @@ export function CapabilitiesSection({
   ) {
     const untouched =
       profile === seenProfile &&
-      capabilityRows.every(
+      CAPABILITY_ROWS.every(
         (capability) =>
           capabilities[capability.key] === seenCapabilities[capability.key]
       )
@@ -169,7 +99,7 @@ export function CapabilitiesSection({
   const validationMessage = validationKey ? t(validationKey) : validationError
   const changeCount =
     (profile !== settings.business_profile ? 1 : 0) +
-    capabilityRows.filter(
+    CAPABILITY_ROWS.filter(
       (capability) =>
         capabilities[capability.key] !== settings.capabilities[capability.key]
     ).length
@@ -291,10 +221,8 @@ export function CapabilitiesSection({
         title={t("settings.capabilities.features")}
         note={t("settings.capabilities.note")}
       >
-        {capabilityRows.map((capability) => {
-          const disabled =
-            frozen ||
-            (profile === "electronics" && capability.key === "device_identity")
+        {CAPABILITY_ROWS.map((capability) => {
+          const disabled = frozen || capabilityLocked(profile, capability.key)
           const id = `capability-${capability.key}`
           return (
             <SettingsRow
@@ -316,18 +244,9 @@ export function CapabilitiesSection({
                   checked={capabilities[capability.key]}
                   disabled={disabled}
                   onCheckedChange={(next) => {
-                    const nextValue = next === true
-                    setCapabilities((current) => {
-                      const updated = {
-                        ...current,
-                        [capability.key]: nextValue,
-                      }
-                      if (capability.key === "device_identity" && !nextValue) {
-                        updated.trade_ins = false
-                        updated.warranties = false
-                      }
-                      return updated
-                    })
+                    setCapabilities((current) =>
+                      withCapability(current, capability.key, next === true)
+                    )
                     setRequestError(null)
                     setSaved(false)
                   }}

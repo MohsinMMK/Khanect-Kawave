@@ -98,6 +98,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SESSION_INVALIDATED_EVENT, recheck)
   }, [refreshSession])
   const adopt = (user: AuthUser | null) => {
+    // A new session starts without the last session's failed switch.
+    setSwitchError(null)
     sessionRuntime.adopt(user, true)
     queryClient.setQueryData(keys.me, user)
   }

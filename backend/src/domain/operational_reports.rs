@@ -1214,7 +1214,7 @@ async fn stock_age_report(
     }
     page(
         "stock_age",
-        "Current serialized device age in Qatar days from the latest inbound effective transaction date, with actual stocked_at retained. Quantity-batch age and expiry are not included in this report. Lot expiry is tracked separately for opted-in quantity variants.",
+        "Current serialized device age in the shop's business days from the latest inbound effective transaction date, with actual stocked_at retained. Quantity-batch age and expiry are not included in this report. Lot expiry is tracked separately for opted-in quantity variants.",
         unavailable_fields,
         filter,
         mapped,

@@ -3,8 +3,12 @@ import { describe, expect, it } from "vite-plus/test"
 import {
   COUNTRIES,
   countryByCode,
+  countryMatches,
+  currencyLabel,
   formatLocationSample,
   locationFor,
+  zoneChoices,
+  zoneOffset,
 } from "./countries"
 
 describe("country list", () => {
@@ -55,5 +59,31 @@ describe("country list", () => {
     expect(
       formatLocationSample(locationFor("US", "America/Los_Angeles")!, instant)
     ).toEqual({ date: "23 Oct 2026", time: "04:05", price: "USD 1,250.50" })
+  })
+
+  it("names currencies and orders a country's zones west to east", () => {
+    expect(currencyLabel(countryByCode("QA")!)).toMatch(
+      /^Qatari riyal \(QAR\)$/i
+    )
+    const january = new Date("2026-01-15T12:00:00Z")
+    expect(zoneOffset("Asia/Kolkata", january)).toBe("UTC+5:30")
+    expect(zoneOffset("America/Chicago", january)).toBe("UTC−6")
+    expect(zoneOffset("Europe/London", january)).toBe("UTC")
+    const us = zoneChoices(countryByCode("US")!, january)
+    expect(us[0].label).toMatch(/\(UTC−10\)$/)
+    expect(us.at(-1)?.label).toMatch(/\(UTC−5\)$/)
+    expect(us).toContainEqual({
+      zone: "America/Los_Angeles",
+      label: "Los Angeles (UTC−8)",
+    })
+  })
+
+  it("finds a country by name, code or currency", () => {
+    const india = countryByCode("IN")!
+    expect(countryMatches(india, "ind")).toBe(true)
+    expect(countryMatches(india, "IN")).toBe(true)
+    expect(countryMatches(india, "inr")).toBe(true)
+    expect(countryMatches(india, "qatar")).toBe(false)
+    expect(countryMatches(india, " ")).toBe(true)
   })
 })

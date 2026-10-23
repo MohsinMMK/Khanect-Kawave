@@ -46,6 +46,7 @@ use crate::auth::session::{
     clear_session_cookies, create_session, csrf_cookie, revoke_session, session_cookie,
 };
 use crate::db::require_pool;
+use crate::domain::settings::ShopLocation;
 use crate::domain::users::find_user_by_username;
 use crate::error::AppError;
 
@@ -86,26 +87,6 @@ pub struct CurrentBusinessMeta {
     pub location: ShopLocation,
 }
 
-/// The shop's country, time zone and book currency at its minor units.
-#[derive(Debug, Serialize)]
-pub struct ShopLocation {
-    pub country_code: String,
-    pub time_zone: String,
-    pub base_currency: String,
-    pub money_scale: i16,
-}
-
-impl ShopLocation {
-    fn of(settings: &crate::domain::settings::ShopSettings) -> Self {
-        Self {
-            country_code: settings.country_code.clone(),
-            time_zone: settings.time_zone.clone(),
-            base_currency: settings.base_currency.clone(),
-            money_scale: settings.money_scale,
-        }
-    }
-}
-
 /// Current business name and access state from the control plane, with the
 /// shop location from its settings.
 async fn current_business_meta(
@@ -128,7 +109,7 @@ async fn current_business_meta(
         business_id: business_id.to_string(),
         display_name,
         access_pending,
-        location: ShopLocation::of(settings),
+        location: ShopLocation::from(settings),
     })
 }
 
@@ -244,7 +225,7 @@ async fn legacy_login_response(
             business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
             display_name: None,
             access_pending: false,
-            location: ShopLocation::of(&crate::domain::settings::get_settings(pool).await?),
+            location: ShopLocation::from(&crate::domain::settings::get_settings(pool).await?),
         },
         onboarding: OnboardingMeta {
             complete: false,
@@ -378,7 +359,7 @@ async fn me_response(state: &AppState, user: AuthUser) -> Result<MeResponse, App
     let capabilities = user.capabilities();
     match &user.tenant {
         crate::tenancy::TenantSelection::Legacy => {
-            let location = ShopLocation::of(
+            let location = ShopLocation::from(
                 &crate::domain::settings::get_settings(&user.tenant_pool(state)?).await?,
             );
             Ok(MeResponse {

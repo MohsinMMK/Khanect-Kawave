@@ -25,7 +25,7 @@ pub fn default_lot_sort() -> RegisterSort {
     }
 }
 
-/// A batch's state on the Qatar calendar, checked in this order: `empty`
+/// A batch's state on the shop's calendar, checked in this order: `empty`
 /// (no stock left), `expired`, `expiring` (within the item's alert window,
 /// or the shop's), else `open`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

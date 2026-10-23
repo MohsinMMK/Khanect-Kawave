@@ -7,11 +7,18 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test"
 
 import { ThemeProvider } from "@/components/theme-provider"
+import { loadMessages } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 import { sessionRuntime } from "@/lib/session-runtime"
 import type { AuthUser } from "@/lib/types"
@@ -34,6 +41,7 @@ const authState = vi.hoisted(() => ({
     | undefined
     | { kind: "managed"; email: string; display_name: string | null },
   refreshSession: vi.fn(async () => null),
+  logout: vi.fn(async () => undefined),
 }))
 
 vi.mock("@/lib/auth", () => ({
@@ -55,8 +63,8 @@ vi.mock("@/lib/auth", () => ({
     isLoading: false,
     isError: false,
     login: vi.fn(),
-    logout: vi.fn(),
     refreshSession: () => authState.refreshSession(),
+    logout: () => authState.logout(),
   }),
 }))
 
@@ -67,6 +75,7 @@ afterEach(() => {
   authState.displayName = "Al Noor"
   authState.identity = undefined
   authState.refreshSession.mockClear()
+  authState.logout.mockClear()
   resetOnboardingCompletionForTests()
   sessionRuntime.adopt(null, true)
   vi.unstubAllGlobals()
@@ -75,6 +84,13 @@ afterEach(() => {
 type Settings = {
   shop_name: string
   business_profile: "electronics" | "general_retail"
+  capabilities: {
+    device_identity: boolean
+    trade_ins: boolean
+    warranties: boolean
+    immediate_services: boolean
+    delivery: boolean
+  }
   business_address: string | null
   business_phone: string | null
   business_email: string | null
@@ -84,12 +100,31 @@ type Settings = {
   onboarding_completed_at: string | null
 }
 
+const ELECTRONICS_FEATURES = {
+  device_identity: true,
+  trade_ins: true,
+  warranties: true,
+  immediate_services: true,
+  delivery: false,
+}
+const GENERAL_RETAIL_FEATURES = {
+  device_identity: false,
+  trade_ins: false,
+  warranties: false,
+  immediate_services: true,
+  delivery: false,
+}
+
+// The shop types and features use the Settings words, as on the page.
+beforeAll(() => loadMessages("settings", "en"))
+
 function configuration(settings: Partial<Settings> = {}) {
   return {
     business_id: "b1",
     settings: {
       shop_name: "Khanect shop",
       business_profile: "electronics" as const,
+      capabilities: ELECTRONICS_FEATURES,
       business_address: null,
       business_phone: null,
       business_email: null,
@@ -350,8 +385,7 @@ describe("OnboardingWizard", () => {
     expect(
       await screen.findByRole("heading", { name: "What you sell" })
     ).toBeInTheDocument()
-    expect(screen.getByText("Step 2 of 5")).toBeInTheDocument()
-    expect(screen.getByRole("radio", { name: "Electronics" })).toBeChecked()
+    expect(screen.getByRole("radio", { name: /^Electronics/ })).toBeChecked()
     expect(router.state.location.search).toEqual({ step: 2 })
     expect(history.length).toBe(2)
 
@@ -424,9 +458,14 @@ describe("OnboardingWizard", () => {
     await user.click(screen.getByRole("textbox", { name: "Your name" }))
     await user.tab()
     expect(screen.getByText("Enter your name.")).toBeInTheDocument()
-    // Location is a fact for now, not a choice.
-    expect(screen.getByText("Qatar · Qatari Riyal (QAR)")).toBeInTheDocument()
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
+    // A shop starts in Qatar; the currency follows the country.
+    expect(screen.getByRole("combobox", { name: "Country" })).toHaveValue(
+      "Qatar"
+    )
+    expect(screen.getByLabelText("Currency")).toHaveDisplayValue(
+      /^Qatari riyal \(QAR\)$/i
+    )
+    expect(screen.queryByLabelText("Time zone")).not.toBeInTheDocument()
 
     await user.type(
       screen.getByRole("textbox", { name: "Your name" }),
@@ -445,7 +484,11 @@ describe("OnboardingWizard", () => {
       "PUT /api/business/onboarding",
     ])
     expect(saves[0].body).toEqual({ display_name: "Mariam Owner" })
-    expect(settingsOf(saves[1].body)).toEqual({ shop_name: "Al Noor" })
+    expect(settingsOf(saves[1].body)).toEqual({
+      shop_name: "Al Noor",
+      country_code: "QA",
+      time_zone: "Asia/Qatar",
+    })
     // The shell shows the new name: the session is read again.
     await waitFor(() => expect(sessionReads()).toBeGreaterThan(readsBefore))
   })
@@ -558,7 +601,7 @@ describe("OnboardingWizard", () => {
     expect(
       await screen.findByRole("heading", { name: "What you sell" })
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("radio", { name: "General retail" }))
+    await user.click(screen.getByRole("radio", { name: /^General retail/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
       await screen.findByRole("heading", { name: "Contact details" })
@@ -583,7 +626,7 @@ describe("OnboardingWizard", () => {
       ).toHaveLength(2)
     )
     expect(
-      await screen.findByText(/Home shows what is left before you can sell/)
+      await screen.findByRole("region", { name: "Next steps" })
     ).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Done" })).toBeInTheDocument()
     const writes = savedBodies(api.calls)
@@ -597,13 +640,21 @@ describe("OnboardingWizard", () => {
       expected_version: 3,
       settings: { shop_name: "Al Noor Electronics" },
     })
-    expect(Object.keys(settingsOf(writes[0]?.body))).toEqual(["shop_name"])
+    expect(settingsOf(writes[0]?.body)).toEqual({
+      shop_name: "Al Noor Electronics",
+      country_code: "QA",
+      time_zone: "Asia/Qatar",
+    })
     expect(writes[1]?.body).toMatchObject({
       expected_version: 4,
-      settings: { business_profile: "general_retail" },
+      settings: {
+        business_profile: "general_retail",
+        capabilities: GENERAL_RETAIL_FEATURES,
+      },
     })
     expect(Object.keys(settingsOf(writes[1]?.body))).toEqual([
       "business_profile",
+      "capabilities",
     ])
     expect(writes[2]?.body).toMatchObject({
       expected_version: 5,
@@ -639,6 +690,38 @@ describe("OnboardingWizard", () => {
     await user.click(screen.getByRole("link", { name: "Go to Home" }))
     expect(await screen.findByText("Home")).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/")
+  })
+
+  it("chooses the country from the list, asks for a zone only where there are several, and saves both", async () => {
+    const api = installFetch({ shop_name: "Al Noor" })
+    renderWizard()
+    const user = userEvent.setup()
+    const country = await screen.findByRole("combobox", { name: "Country" })
+    await user.clear(country)
+    await user.type(country, "united st")
+    await user.click(
+      await screen.findByRole("option", { name: /^United States\s*USD$/ })
+    )
+    expect(country).toHaveValue("United States")
+    expect(screen.getByLabelText("Currency")).toHaveDisplayValue(/\(USD\)$/)
+    const zone = screen.getByRole("combobox", { name: "Time zone" })
+    if (!/America\//.test(Intl.DateTimeFormat().resolvedOptions().timeZone)) {
+      // A device outside the US has no zone to offer, so one must be chosen.
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    }
+    await user.click(zone)
+    await user.click(
+      await screen.findByRole("option", { name: /^Chicago \(UTC−[56]\)$/ })
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(
+      await screen.findByRole("heading", { name: "What you sell" })
+    ).toBeInTheDocument()
+    expect(settingsOf(savedBodies(api.calls)[0]?.body)).toEqual({
+      shop_name: "Al Noor",
+      country_code: "US",
+      time_zone: "America/Chicago",
+    })
   })
 
   it("keeps the proposed shop name when the saved version conflicts", async () => {
@@ -712,6 +795,7 @@ describe("OnboardingWizard", () => {
           ...configuration().settings,
           shop_name: "Overwritten",
           business_profile: "general_retail",
+          capabilities: GENERAL_RETAIL_FEATURES,
           configuration_version: 4,
         },
       })
@@ -719,7 +803,7 @@ describe("OnboardingWizard", () => {
     const { router } = renderWizard("?step=2")
     const user = userEvent.setup()
     await user.click(
-      await screen.findByRole("radio", { name: "General retail" })
+      await screen.findByRole("radio", { name: /^General retail/ })
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
@@ -744,9 +828,10 @@ describe("OnboardingWizard", () => {
       expect(commandOf(put.body)).toEqual(commandOf(puts[0]?.body))
     expect(commandOf(puts[0]?.body).settings).toEqual({
       business_profile: "general_retail",
+      capabilities: GENERAL_RETAIL_FEATURES,
     })
     await user.click(screen.getByRole("button", { name: "Back" }))
-    expect(screen.getByRole("radio", { name: "General retail" })).toBeChecked()
+    expect(screen.getByRole("radio", { name: /^General retail/ })).toBeChecked()
     await user.click(screen.getByRole("button", { name: "Back" }))
     expect(screen.getByRole("textbox", { name: "Shop name" })).toHaveValue(
       "Al Noor"
@@ -893,6 +978,43 @@ describe("OnboardingWizard", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("shows a locked shop location as a refusal, not a changed version", async () => {
+    authState.identity = {
+      kind: "managed",
+      email: "owner@example.test",
+      display_name: null,
+    }
+    sessionRuntime.adopt(sessionPayload(false) as AuthUser, true)
+    const api = installFetch()
+    api.failNext(() =>
+      json(
+        {
+          error: {
+            code: "currency_locked",
+            message:
+              "The country, time zone and currency cannot change after the first sale or purchase.",
+          },
+        },
+        409
+      )
+    )
+    renderWizard()
+    const user = userEvent.setup()
+    await user.type(
+      await screen.findByRole("textbox", { name: "Your name" }),
+      "Mariam Owner"
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(await screen.findByText("Could not save")).toBeInTheDocument()
+    expect(
+      screen.getByText(/cannot change after the first sale or purchase/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Saved details changed")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Reload latest" })
+    ).not.toBeInTheDocument()
+  })
+
   it("removes the workspace escape until setup is complete and keeps it for a legacy owner", async () => {
     installFetch()
     renderPage()
@@ -900,11 +1022,12 @@ describe("OnboardingWizard", () => {
       await screen.findByRole("heading", { name: "Set up your shop" })
     ).toBeInTheDocument()
     expect(
-      screen.getByText("One decision at a time. You can change these later.")
-    ).toBeInTheDocument()
-    expect(
       screen.queryByRole("link", { name: "Open workspace" })
     ).not.toBeInTheDocument()
+    // Signing out stays possible while setup is the only page.
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }))
+    expect(authState.logout).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText("Login")).toBeInTheDocument()
     cleanup()
 
     authState.managed = false
@@ -919,5 +1042,34 @@ describe("OnboardingWizard", () => {
     expect(
       screen.queryByRole("heading", { name: "Set up your shop" })
     ).not.toBeInTheDocument()
+  })
+
+  it("pictures the app with the shop name as it is typed, and counts the steps, without saving", async () => {
+    const { calls } = installFetch()
+    const user = userEvent.setup()
+    renderPage()
+    const shopName = await screen.findByLabelText("Shop name")
+    const progress = await screen.findByRole("progressbar", {
+      name: "Setup progress",
+    })
+    expect(progress).toHaveAttribute("aria-valuetext", "Step 1 of 5")
+    // The picture shows from the lg breakpoint, so query it hidden or not.
+    const picture = screen.getByRole("figure", {
+      name: "Example of Kawave with your shop's name",
+      hidden: true,
+    })
+    expect(await within(picture).findByText("Al Noor")).toBeInTheDocument()
+
+    await user.clear(shopName)
+    expect(await within(picture).findByText("Your shop")).toBeInTheDocument()
+    await user.type(shopName, "Souq Mobiles")
+    expect(await within(picture).findByText("Souq Mobiles")).toBeInTheDocument()
+    expect(savedBodies(calls)).toHaveLength(0)
+
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await screen.findByRole("heading", { name: "What you sell" })
+    expect(
+      screen.getByRole("progressbar", { name: "Setup progress" })
+    ).toHaveAttribute("aria-valuetext", "Step 2 of 5")
   })
 })

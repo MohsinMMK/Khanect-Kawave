@@ -38,6 +38,7 @@ import {
   type ConsoleWords,
 } from "./console-format"
 import { ConsoleHome } from "./console-home"
+import { ConsolePageFrame } from "./console-page-frame"
 import { validateConsoleSearch, type ConsoleSearch } from "./console-register"
 import { ConsoleShopDetailPage } from "./console-shop-detail"
 
@@ -143,8 +144,21 @@ function mockApi(routes: Record<string, () => Response>): Call[] {
   return calls
 }
 
-function renderConsole(path: string, client = new QueryClient()) {
-  const root = createRootRoute({ component: () => <Outlet /> })
+function renderConsole(
+  path: string,
+  client = new QueryClient(),
+  { frame = false }: { frame?: boolean } = {}
+) {
+  const root = createRootRoute({
+    component: () =>
+      frame ? (
+        <ConsolePageFrame>
+          <Outlet />
+        </ConsolePageFrame>
+      ) : (
+        <Outlet />
+      ),
+  })
   const detailRoute = createRoute({
     getParentRoute: () => root,
     path: "/console/$businessId",
@@ -235,7 +249,7 @@ describe("ConsoleHome", () => {
     const router = renderConsole("/console")
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Console" })
+      await screen.findByRole("heading", { level: 1, name: "Shops" })
     ).toBeInTheDocument()
     const table = await screen.findByRole("table", { name: "All shops" })
     expect(
@@ -254,9 +268,16 @@ describe("ConsoleHome", () => {
     expect(within(table).getByText("Not opened yet")).toBeInTheDocument()
     expect(within(table).getAllByText("10 Oct 2026")).toHaveLength(3)
     expect(screen.getByText("Total: 3 shops")).toBeInTheDocument()
+    // Shops switches between its own views with chips.
+    const views = screen.getByRole("group", { name: "Shop views" })
     expect(
-      screen.getByRole("tab", { name: "Waiting for approval, 1 waiting" })
-    ).toBeInTheDocument()
+      within(views)
+        .getAllByRole("button")
+        .map((chip) => chip.textContent)
+    ).toEqual(["All shops", "Approved", "Suspended", "Failed"])
+    expect(
+      within(views).getByRole("button", { name: "All shops" })
+    ).toHaveAttribute("aria-pressed", "true")
 
     // Search finds shops by owner or email.
     await user.type(screen.getByLabelText("Search shops"), "omar")
@@ -264,6 +285,63 @@ describe("ConsoleHome", () => {
     expect(screen.getByText("Old Town Phones")).toBeInTheDocument()
     expect(screen.getByText("Total: 1 shop")).toBeInTheDocument()
     expect(router.state.location.search).toMatchObject({ q: "omar" })
+  })
+
+  it("keeps approvals on their own sidebar page with chips for its views", async () => {
+    const user = userEvent.setup()
+    mockApi({
+      "GET /api/console/shops": () => json({ shops: SHOPS }),
+      "GET /api/console/summary": () => json({ waiting: 1 }),
+    })
+    const router = renderConsole("/console", new QueryClient(), {
+      frame: true,
+    })
+    expect(
+      await screen.findByRole("table", { name: "All shops" })
+    ).toBeInTheDocument()
+    const pages = screen.getByRole("navigation", { name: "Console pages" })
+    expect(within(pages).getByRole("link", { name: "Shops" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
+    const approvals = await within(pages).findByRole("link", {
+      name: "Approvals, 1 waiting",
+    })
+    expect(approvals).toHaveAttribute("href", "/console?view=waiting")
+
+    await user.click(approvals)
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Approvals" })
+    ).toBeInTheDocument()
+    expect(router.state.location.search).toMatchObject({ view: "waiting" })
+    expect(approvals).toHaveAttribute("aria-current", "page")
+    const views = screen.getByRole("group", { name: "Shop views" })
+    expect(
+      within(views).getByRole("button", {
+        name: "Waiting for approval, 1 waiting",
+      })
+    ).toHaveAttribute("aria-pressed", "true")
+    expect(
+      within(
+        await screen.findByRole("table", { name: "Waiting for approval" })
+      ).getByText("Corner Mobiles")
+    ).toBeInTheDocument()
+
+    await user.click(
+      within(views).getByRole("button", { name: "Still setting up" })
+    )
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ view: "setup" })
+    )
+    expect(
+      within(
+        await screen.findByRole("table", { name: "Still setting up" })
+      ).getByText("Half Done")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Back to app" })).toHaveAttribute(
+      "href",
+      "/"
+    )
   })
 
   it("opens a shop in a sheet over the list with its actions", async () => {
@@ -863,7 +941,8 @@ describe("the /console route", () => {
       [person(undefined, false), isNotFound],
       [person(false), toPage("/access")],
       [person(), toPage("/access")],
-      [null, toPage("/login")],
+      // Signed out: the Console's own sign-in, not the shop one.
+      [null, toPage("/console/sign-in")],
     ]
     for (const [session, expected] of refused)
       await expect(load(session)).rejects.toSatisfy(expected)

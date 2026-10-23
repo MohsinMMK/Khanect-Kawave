@@ -1,12 +1,18 @@
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { useAuth } from "@/lib/auth"
-import { createFileRoute, Link, redirect } from "@tanstack/react-router"
+import {
+  createFileRoute,
+  Link,
+  redirect,
+  useNavigate,
+} from "@tanstack/react-router"
 
 import { AuthLayout } from "@/components/auth-layout"
+import { SetupShellPreview } from "@/components/setup-shell-preview"
+import { StepDots } from "@/components/step-flow"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { needsFirstPassword } from "@/features/auth/first-password"
-import { WaitingOtherShops } from "@/features/auth/waiting-other-shops"
 import { waitingForAccess } from "@/features/auth/shop-access"
 import {
   clearOnboardingCompletionHandoff,
@@ -14,7 +20,12 @@ import {
   onboardingJustCompleted,
   showsSetupWizard,
 } from "@/features/onboarding/onboarding-access"
-import { OnboardingWizard } from "@/features/onboarding/onboarding-wizard"
+import { ONBOARDING_STEPS } from "@/features/onboarding/onboarding-model"
+import {
+  OnboardingWizard,
+  type SetupProgress,
+} from "@/features/onboarding/onboarding-wizard"
+import { loadMessages } from "@/lib/i18n/i18n"
 import { readCurrentSession } from "@/lib/session-api"
 import { keys } from "@/lib/query-keys"
 
@@ -41,11 +52,22 @@ export const Route = createFileRoute("/onboarding")({
       throw redirect({ to: "/access" })
     if (destination) throw redirect({ to: destination })
   },
+  // The shop types and features use the Settings words.
+  loader: () => loadMessages("settings"),
   component: OnboardingPage,
 })
 
 function OnboardingPage() {
-  const { user } = useAuth()
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+  const [signingOut, setSigningOut] = useState(false)
+  // Setup is the only page until it is done, so it keeps a way out.
+  async function signOut() {
+    setSigningOut(true)
+    await logout().catch(() => undefined)
+    await navigate({ to: "/login" })
+  }
+  const [progress, setProgress] = useState<SetupProgress | null>(null)
   // Leaving this page ends the Done handoff. A later visit uses the normal gate.
   useEffect(() => {
     return () => {
@@ -57,13 +79,36 @@ function OnboardingPage() {
   if (showsSetupWizard(user) || onboardingJustCompleted(user)) {
     return (
       <AuthLayout
+        variant="setup"
         title="Set up your shop"
-        description="One decision at a time. You can change these later."
+        navigation={
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={signingOut}
+            onClick={() => void signOut()}
+          >
+            Sign out
+          </Button>
+        }
+        aside={
+          <SetupShellPreview
+            shopName={progress?.shopName ?? ""}
+            personName={progress?.personName ?? ""}
+          />
+        }
+        progress={
+          progress ? (
+            <StepDots
+              label="Setup progress"
+              step={progress.step}
+              count={ONBOARDING_STEPS}
+            />
+          ) : null
+        }
       >
-        <div className="flex flex-col gap-6">
-          <OnboardingWizard />
-          {/* A shop added from another one can be left and finished later. */}
-          <WaitingOtherShops message="Your other shops stay open. Come back to finish this one any time." />
+        <div className="flex flex-col gap-6 lg:min-h-0 lg:flex-1">
+          <OnboardingWizard onProgress={setProgress} />
         </div>
       </AuthLayout>
     )

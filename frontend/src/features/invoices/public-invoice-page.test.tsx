@@ -17,6 +17,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { clearInvoiceToken } from "@/lib/public-invoice-link"
+import { DEFAULT_SHOP_LOCATION, shopLocation } from "@/lib/shop-location"
 import type { RenderDocument } from "@/lib/render-document"
 import type { PublicInvoice, RenderLogo } from "@/lib/types"
 import { publicInvoiceDocument } from "./public-invoice-model"
@@ -125,6 +126,7 @@ function publicInvoice(overrides: Partial<PublicInvoice> = {}): PublicInvoice {
     due_on: "2026-10-15",
     business_date: "2026-10-08",
     currency: "QAR",
+    location: { ...DEFAULT_SHOP_LOCATION },
     link_expires_at: "2026-11-07T09:00:00Z",
     pdf: { template: "detailed", paper: "a4" },
     ...overrides,
@@ -302,6 +304,29 @@ describe("PublicInvoicePage", () => {
     const paid = await screen.findByRole("region", { name: "Payment status" })
     expect(within(paid).getByText("Paid")).toBeInTheDocument()
     expect(paid).toHaveTextContent("Nothing is still owed as of 8 Oct 2026.")
+  })
+
+  it("shows amounts in the shop's own currency and stops when the page closes", async () => {
+    stubPublicInvoice({
+      view: () =>
+        json(
+          publicInvoice({
+            outstanding_amount: "60.500",
+            currency: "KWD",
+            location: {
+              country_code: "KW",
+              time_zone: "Asia/Kuwait",
+              base_currency: "KWD",
+              money_scale: 3,
+            },
+          })
+        ),
+    })
+    const page = renderPublicInvoice()
+    const status = await screen.findByRole("region", { name: "Payment status" })
+    expect(status).toHaveTextContent("KWD 60.500 still owed")
+    page.unmount()
+    expect(shopLocation()).toEqual(DEFAULT_SHOP_LOCATION)
   })
 
   it("shows the unavailable state for a 404 and without a token", async () => {

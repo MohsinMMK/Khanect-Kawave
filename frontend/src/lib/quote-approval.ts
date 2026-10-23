@@ -5,6 +5,7 @@ import type {
   DocumentDelivery,
 } from "./document-delivery"
 import type { RenderDocument } from "./render-document"
+import type { ShopLocation } from "./shop-location"
 import type { RenderIssuerPresentation } from "./types"
 export type QuoteParty = {
   contact_name?: string | null
@@ -68,6 +69,8 @@ export type CustomerQuote = Omit<QuoteRevision, "issued_at" | "decline"> & {
   recipient_email: string
   consent_version: string
   consent_text: string
+  /** The shop's location; the page shows amounts and dates in it. */
+  location: ShopLocation
   /** Present only for a declined revision; the reason is never returned. */
   declined_at?: string
 }

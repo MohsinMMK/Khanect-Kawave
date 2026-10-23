@@ -58,7 +58,7 @@ Merged outside the staff Origin/CSRF layer; body limit 16 KiB; every response (i
 | POST | `/api/public/businesses/{business}/quotes/{id}/decline` | `CustomerQuoteDecline` -> `QuoteDeclineReceipt` |
 | GET | `/api/public/businesses/{business}/quotes/{id}/logo` | -> issuer logo frozen in the revision |
 
-- `CustomerQuoteView`: `render_document`, `render_document_sha256`, `quote_id`, `revision_id`, `revision_number`, `version`, `snapshot_hash`, `state`, `expires_at`, `recipient_email`, `snapshot`, `consent_version`, `consent_text`, `non_reserving`, and `declined_at` only when declined.
+- `CustomerQuoteView`: `render_document`, `render_document_sha256`, `quote_id`, `revision_id`, `revision_number`, `version`, `snapshot_hash`, `state`, `expires_at`, `recipient_email`, `snapshot`, `consent_version`, `consent_text`, `non_reserving`, `location` (the shop's country, time zone, currency and minor units, so the page shows amounts and dates as the shop does), and `declined_at` only when declined.
 - `CustomerQuoteApprove`: `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `recipient_email`, `signer_name` (1-200 characters, no control chars), `consent: true`, `consent_version: "quote-approval-v1"`.
 - `CustomerQuoteDecline`: `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `recipient_email`, optional `reason` (trimmed, blank = none, at most 1000 chars, newlines allowed, other control chars rejected).
 - Every free-text limit in this spec (signer name, reasons, terms, customer reference) counts Unicode characters, never bytes, so Arabic text gets the same room as English. The user-agent limit (500) is the only byte count.

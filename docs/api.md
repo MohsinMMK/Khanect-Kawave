@@ -988,7 +988,7 @@ Bearer routes outside the staff Origin check: exactly one `Authorization: Bearer
 
 | Method | Route | Request → response |
 | --- | --- | --- |
-| GET | `/api/public/businesses/{business}/quotes/{id}` | `CustomerQuoteView` `{render_document, render_document_sha256, quote_id, revision_id, revision_number, version, snapshot_hash, state, expires_at, recipient_email, snapshot, consent_version, consent_text, non_reserving, declined_at?}` (reason never echoed) |
+| GET | `/api/public/businesses/{business}/quotes/{id}` | `CustomerQuoteView` `{render_document, render_document_sha256, quote_id, revision_id, revision_number, version, snapshot_hash, state, expires_at, recipient_email, snapshot, consent_version, consent_text, non_reserving, location, declined_at?}` (reason never echoed; `location` is the shop's `{country_code, time_zone, base_currency, money_scale}` for showing amounts and dates) |
 | POST | `/api/public/businesses/{business}/quotes/{id}/approve` | Approve-scope link; `{idempotency_key, expected_version, revision_id, snapshot_hash, recipient_email, signer_name, consent: true, consent_version}` → `QuoteApprovalReceipt` |
 | POST | `/api/public/businesses/{business}/quotes/{id}/decline` | Approve-scope link; `{idempotency_key, expected_version, revision_id, snapshot_hash, recipient_email, reason?}` (≤1000 characters) → `{decline_id, business_id, quote_id, revision_id, snapshot_hash, version, declined_at}`; the work item stays `issued` |
 | GET | `/api/public/businesses/{business}/quotes/{id}/logo` | Logo frozen in the bound revision, raster `Content-Type`; 404 when none |
@@ -999,7 +999,7 @@ Same bearer, header and outside-Origin rules; requests ≤4 KiB. Unknown, malfor
 
 | Method | Route | Response |
 | --- | --- | --- |
-| GET | `/api/public/businesses/{business}/invoices/{id}` | `{business_id, invoice_id, document_number, render_document, render_document_sha256, payment_state, outstanding_amount, due_on, business_date, currency, link_expires_at, pdf: {template, paper}}`; frozen snapshot, live payment fields; increments the view counter |
+| GET | `/api/public/businesses/{business}/invoices/{id}` | `{business_id, invoice_id, document_number, render_document, render_document_sha256, payment_state, outstanding_amount, due_on, business_date, currency, location, link_expires_at, pdf: {template, paper}}`; frozen snapshot, live payment fields, `location` as on the quote link; increments the view counter |
 | GET | `/api/public/businesses/{business}/invoices/{id}/pdf` | Immutable PDF for the default template/paper (`attachment; filename="invoice-{number}.pdf"`), rendered once and reused; `503 document_delivery_unavailable` when no renderer and no artifact; increments the download counter |
 | GET | `/api/public/businesses/{business}/invoices/{id}/logo` | Logo frozen in the bound snapshot (by asset ID and SHA-256), `ETag`, `Content-Security-Policy: default-src 'none'; sandbox`; counters unchanged; plain `404 not_found` when the invoice froze no logo |
 

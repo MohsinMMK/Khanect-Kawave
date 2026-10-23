@@ -29,6 +29,7 @@ import { onboardingSearch } from "@/routes/onboarding"
 import type { RouterContext } from "@/routes/__root"
 
 import { LoginForm } from "./login-form"
+import { ShopChooser } from "./shop-chooser"
 
 function resetCase() {
   vi.unstubAllGlobals()
@@ -64,7 +65,11 @@ async function signIn(username: string, password: string) {
   await user.click(screen.getByRole("button", { name: "Sign in" }))
 }
 
-function renderLogin(googleResult?: GoogleResultCode) {
+function renderLogin(
+  googleResult?: GoogleResultCode,
+  destination?: "shop" | "console",
+  initialEntry = destination === "console" ? "/console/sign-in" : "/login"
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -82,6 +87,25 @@ function renderLogin(googleResult?: GoogleResultCode) {
     path: "/login",
     component: () => <LoginForm googleResult={googleResult} />,
   })
+  // Mirrors `routes/console_.sign-in.tsx`: the refusal arrives in the URL.
+  const consoleSignInRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/console/sign-in",
+    validateSearch: (search: Record<string, unknown>): { refused?: true } =>
+      search.refused === true || search.refused === "true"
+        ? { refused: true }
+        : {},
+    component: function ConsoleSignIn() {
+      const { refused } = consoleSignInRoute.useSearch()
+      return (
+        <LoginForm
+          key={refused ? "refused" : "form"}
+          destination="console"
+          consoleRefused={refused}
+        />
+      )
+    },
+  })
   const homeRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
@@ -90,7 +114,13 @@ function renderLogin(googleResult?: GoogleResultCode) {
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       loginRoute,
+      consoleSignInRoute,
       homeRoute,
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/choose-shop",
+        component: () => <ShopChooser />,
+      }),
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/forgot-password",
@@ -101,10 +131,15 @@ function renderLogin(googleResult?: GoogleResultCode) {
         path: "/onboarding",
         component: () => <p>Onboarding preview</p>,
       }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/console",
+        component: () => <p>Console home</p>,
+      }),
     ]),
-    history: createMemoryHistory({ initialEntries: ["/login"] }),
+    history: createMemoryHistory({ initialEntries: [initialEntry] }),
   })
-  return render(<RouterProvider router={router} />)
+  return { router, ...render(<RouterProvider router={router} />) }
 }
 
 describe("LoginForm", () => {
@@ -276,6 +311,130 @@ describe("LoginForm", () => {
   })
 })
 
+function managedAccount(
+  businessId: string,
+  extra: Record<string, unknown> = {}
+) {
+  return {
+    id: "owner",
+    username: "owner@example.test",
+    role: "owner",
+    identity: {
+      kind: "managed",
+      email: "owner@example.test",
+      email_verified: true,
+      display_name: "Owner",
+      ...extra,
+    },
+    current_business: { business_id: businessId, display_name: businessId },
+    onboarding: { managed: true, complete: true },
+  }
+}
+
+/** Stubs the sign-in API by path; anything unlisted answers 401. */
+function stubAccountApi(routes: Record<string, () => unknown>) {
+  const fetch = vi.fn(async (input: string, _init?: RequestInit) => {
+    const path = Object.keys(routes).find((route) => input.endsWith(route))
+    return path
+      ? new Response(JSON.stringify(routes[path]()), { status: 200 })
+      : new Response("", { status: 401 })
+  })
+  vi.stubGlobal("fetch", fetch)
+  return fetch
+}
+
+const calledPaths = (fetch: ReturnType<typeof vi.fn>) =>
+  fetch.mock.calls.map(([input]) => new URL(String(input), "http://x").pathname)
+
+describe("LoginForm shop choice", () => {
+  it("asks which shop to open when the person belongs to several, and switches to the one chosen", async () => {
+    const fetch = stubAccountApi({
+      "/api/auth/login": () => managedAccount("shop-a"),
+      "/api/auth/businesses": () => ({
+        businesses: [
+          { business_id: "shop-a", display_name: "Corner Shop", role: "admin" },
+          {
+            business_id: "shop-b",
+            display_name: "Mall Kiosk",
+            role: "cashier",
+          },
+        ],
+      }),
+      "/api/auth/switch": () => managedAccount("shop-b"),
+    })
+    const { router } = renderLogin()
+    await signIn("owner@example.test", "Sample-password-2026!")
+    // The chooser is its own page and reads the list itself, so it survives
+    // the remount every new session causes.
+    expect(await screen.findByText("Cashier")).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/choose-shop")
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: /Mall Kiosk/ }))
+    expect(await screen.findByText("Home")).toBeInTheDocument()
+    expect(calledPaths(fetch)).toContain("/api/auth/switch")
+  })
+
+  it("opens the only shop straight away", async () => {
+    const fetch = stubAccountApi({
+      "/api/auth/login": () => managedAccount("shop-a"),
+      "/api/auth/businesses": () => ({
+        businesses: [
+          { business_id: "shop-a", display_name: "Corner Shop", role: "admin" },
+        ],
+      }),
+    })
+    renderLogin()
+    await signIn("owner@example.test", "Sample-password-2026!")
+    expect(await screen.findByText("Home")).toBeInTheDocument()
+    expect(calledPaths(fetch)).not.toContain("/api/auth/switch")
+  })
+})
+
+describe("LoginForm for the Console", () => {
+  it("opens the Console for the product owner and signs anyone else straight out", async () => {
+    stubAccountApi({
+      "/api/auth/login": () => managedAccount("shop-a", { console: true }),
+    })
+    renderLogin(undefined, "console")
+    expect(
+      await screen.findByRole("textbox", { name: "Email" })
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText("About email or username")).toBeNull()
+    const user = userEvent.setup()
+    await user.type(screen.getByRole("textbox", { name: "Email" }), "o@x.test")
+    await user.type(screen.getByLabelText("Password"), "Sample-password-2026!")
+    await user.click(screen.getByRole("button", { name: "Sign in" }))
+    expect(await screen.findByText("Console home")).toBeInTheDocument()
+    resetRenderedCase()
+
+    const fetch = stubAccountApi({
+      "/api/auth/login": () => managedAccount("shop-a"),
+      "/api/auth/logout": () => ({}),
+    })
+    renderLogin(undefined, "console")
+    await user.type(
+      await screen.findByRole("textbox", { name: "Email" }),
+      "s@x.test"
+    )
+    await user.type(screen.getByLabelText("Password"), "Sample-password-2026!")
+    await user.click(screen.getByRole("button", { name: "Sign in" }))
+    expect(
+      await screen.findByText("This account can’t open the Console.")
+    ).toBeInTheDocument()
+    expect(calledPaths(fetch)).toContain("/api/auth/logout")
+    expect(calledPaths(fetch)).not.toContain("/api/auth/lifecycle-status")
+    resetRenderedCase()
+
+    // Signing in and out remounts the whole workspace, so the reason comes
+    // back from the URL the form left behind.
+    renderLogin(undefined, "console", "/console/sign-in?refused=true")
+    expect(
+      await screen.findByText("This account can’t open the Console.")
+    ).toBeInTheDocument()
+  })
+})
+
 describe("LoginForm with Google", () => {
   function stubLoginApi(googleSignIn: boolean) {
     const fetch = vi.fn(async (input: string, _init?: RequestInit) => {
@@ -413,6 +572,13 @@ describe("login into shop setup", () => {
                 business_email: null,
                 document_template_default: "simple",
                 document_paper_default: "a4",
+                capabilities: {
+                  device_identity: true,
+                  trade_ins: true,
+                  warranties: true,
+                  immediate_services: true,
+                  delivery: false,
+                },
                 configuration_version: 1,
                 onboarding_completed_at: null,
               },
@@ -488,9 +654,15 @@ describe("login into shop setup", () => {
       },
       component: OnboardingWizard,
     })
+    // A managed sign-in passes the chooser, which opens the only shop.
+    const chooser = createRoute({
+      getParentRoute: () => root,
+      path: "/choose-shop",
+      component: ShopChooser,
+    })
     const history = createMemoryHistory({ initialEntries: ["/start"] })
     const router = createRouter({
-      routeTree: root.addChildren([start, login, home, onboarding]),
+      routeTree: root.addChildren([start, login, home, onboarding, chooser]),
       history,
       context: {
         queryClient,

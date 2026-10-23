@@ -719,6 +719,9 @@ pub struct CustomerQuoteView {
     pub consent_version: &'static str,
     pub consent_text: &'static str,
     pub non_reserving: bool,
+    /// The shop's time zone and minor units, for dates and amounts on a page
+    /// that has no session.
+    pub location: crate::domain::settings::ShopLocation,
     /// Present only for a declined revision. The reason is never echoed here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declined_at: Option<String>,
@@ -744,7 +747,7 @@ pub struct QuoteIssueRequest {
     pub revalidation_token: String,
     pub price_action: String,
     /// Omitted fields fall back to the offer saved on the draft (0090):
-    /// the end of its Valid until Qatar day, its terms and its reference.
+    /// the end of its Valid until business day, its terms and its reference.
     #[serde(default)]
     pub expires_at: Option<DateTime<Utc>>,
     #[serde(default)]
@@ -1321,6 +1324,7 @@ pub async fn view_customer_quote(
         &snapshot,
     )?;
     let render_document_sha256 = render_document_sha256(&render_document)?;
+    let location = crate::domain::settings::get_shop_location(scope.pool).await?;
     Ok(CustomerQuoteView {
         render_document,
         render_document_sha256,
@@ -1336,6 +1340,7 @@ pub async fn view_customer_quote(
         consent_version: APPROVAL_CONSENT_VERSION,
         consent_text: APPROVAL_CONSENT_TEXT,
         non_reserving: true,
+        location,
         declined_at,
     })
 }
@@ -1805,7 +1810,7 @@ pub async fn revise_quote(
             .execute(&mut *tx)
             .await?;
     }
-    // A Valid until day that has already ended (23:59 Qatar, the same
+    // A Valid until day that has already ended (23:59 shop time, the same
     // expiry issue uses) is cleared, so the reopened draft follows the
     // business's default validity instead of a past day.
     sqlx::query("UPDATE sales_work_items SET status='draft',quote_revision_id=NULL,version=version+1,updated_at=clock_timestamp(),valid_until=CASE WHEN (valid_until + time '23:59') AT TIME ZONE business_time_zone() <= clock_timestamp() THEN NULL ELSE valid_until END WHERE id=$1").bind(quote_id).execute(&mut *tx).await?;

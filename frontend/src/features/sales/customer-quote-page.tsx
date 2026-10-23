@@ -21,6 +21,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { WorkspaceTitle } from "@/components/workspace-heading"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { useCustomerLinkLocation } from "@/hooks/use-customer-link-location"
 import {
   approveCustomerQuote,
   captureQuoteToken,
@@ -154,6 +155,7 @@ export function CustomerQuotePage({
   }, [])
   const [token, setToken] = useState(captureQuoteToken)
   const [quote, setQuote] = useState<CustomerQuote | null>(null)
+  useCustomerLinkLocation(quote?.location)
   const [error, setError] = useState<unknown>(null)
   const [unavailable, setUnavailable] = useState(!token)
   const [loading, setLoading] = useState(Boolean(token))

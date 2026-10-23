@@ -4,7 +4,12 @@
  */
 export const consolePagesEn = {
   // Frame and shared words
+  "console.nav.label": "Console pages",
+  "console.nav.approvals": "Approvals",
+  "console.nav.shops": "Shops",
   "console.backToApp": "Back to app",
+  "console.lightMode": "Light mode",
+  "console.darkMode": "Dark mode",
   "console.allShops": "All shops",
   "console.approveShop": "Approve shop",
   "console.cancel": "Cancel",
@@ -94,12 +99,6 @@ export const consolePagesEn = {
 
   // Shop register
   "console.register.views": "Shop views",
-  "console.register.viewNote.all": "Every shop that signed up",
-  "console.register.viewNote.waiting": "Shops that finished setup and need you",
-  "console.register.viewNote.approved": "Shops you approved",
-  "console.register.viewNote.setup": "Shops still setting up",
-  "console.register.viewNote.suspended": "Shops that are suspended",
-  "console.register.viewNote.failed": "Shops whose setup failed",
   "console.register.waitingBadge": "{count} waiting",
   "console.register.searchLabel": "Search shops",
   "console.register.searchPlaceholder": "Find shop, owner or email",

@@ -398,6 +398,9 @@ pub struct PublicInvoiceView {
     pub due_on: Option<NaiveDate>,
     pub business_date: NaiveDate,
     pub currency: String,
+    /// The shop's time zone and minor units, for dates and amounts on a page
+    /// that has no session.
+    pub location: crate::domain::settings::ShopLocation,
     pub link_expires_at: DateTime<Utc>,
     pub pdf: PublicPdfSelection,
 }
@@ -557,6 +560,7 @@ pub async fn view_public_invoice(
     let (document, digest, link_expires_at) =
         resolve_public_tx(&mut tx, scope, document_id, token, PublicAccess::View).await?;
     let payment = live_payment_tx(&mut tx, document_id).await?;
+    let location = crate::domain::settings::get_shop_location(&mut *tx).await?;
     tx.commit().await?;
     Ok(PublicInvoiceView {
         business_id: scope.business_id.to_owned(),
@@ -569,6 +573,7 @@ pub async fn view_public_invoice(
         due_on: payment.due_on,
         business_date: payment.business_date,
         currency: crate::money::book_currency(),
+        location,
         link_expires_at,
         pdf: load_pdf_selection(scope.pool).await?,
     })

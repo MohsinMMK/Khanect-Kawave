@@ -4,6 +4,8 @@
 /// before subscribers re-render, so the shared money and date helpers read it
 /// without each caller passing it. Until a session is known, and for a value
 /// the browser cannot use, it is the Qatar default every existing shop has.
+/// A customer link page has no session; while it is open, the location its
+/// response carries wins over the session's (`setCustomerLinkLocation`).
 
 export type ShopLocation = {
   /** ISO 3166-1 alpha-2, such as "QA". */
@@ -24,6 +26,7 @@ export const DEFAULT_SHOP_LOCATION: Readonly<ShopLocation> = Object.freeze({
 })
 
 let current: Readonly<ShopLocation> = DEFAULT_SHOP_LOCATION
+let customerLink: Readonly<ShopLocation> | null = null
 
 function knownTimeZone(zone: string): boolean {
   try {
@@ -66,10 +69,30 @@ export function setShopLocation(next: ShopLocation | null | undefined): void {
   })
 }
 
-export function shopLocation(): Readonly<ShopLocation> {
-  return current
+/**
+ * Set by a customer invoice or quote page from its response, and cleared
+ * (null) when the page closes, so a signed-in visitor's own shop never
+ * colours the customer's amounts and dates. A value the browser cannot use
+ * shows the session's location instead.
+ */
+export function setCustomerLinkLocation(
+  next: ShopLocation | null | undefined
+): void {
+  customerLink =
+    next && usable(next)
+      ? Object.freeze({
+          country_code: next.country_code,
+          time_zone: next.time_zone,
+          base_currency: next.base_currency,
+          money_scale: next.money_scale,
+        })
+      : null
 }
 
-export const shopTimeZone = (): string => current.time_zone
-export const shopCurrency = (): string => current.base_currency
-export const shopMoneyScale = (): number => current.money_scale
+export function shopLocation(): Readonly<ShopLocation> {
+  return customerLink ?? current
+}
+
+export const shopTimeZone = (): string => shopLocation().time_zone
+export const shopCurrency = (): string => shopLocation().base_currency
+export const shopMoneyScale = (): number => shopLocation().money_scale

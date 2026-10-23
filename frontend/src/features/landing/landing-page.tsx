@@ -101,6 +101,11 @@ export function LandingPage() {
                 Sign in
               </Link>
             </li>
+            <li>
+              <Link to="/console/sign-in" className="hover:text-foreground">
+                Console
+              </Link>
+            </li>
           </ul>
         </nav>
       </MarketingFooter>

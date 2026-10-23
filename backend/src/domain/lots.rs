@@ -234,7 +234,7 @@ pub async fn require_intake_lot(
         return Err(AppError::validation("Enter an expiry date for this item."));
     }
     if let Some(expiry) = input.expiry_date {
-        // Reject intake that is already expired on Qatar calendar date.
+        // Reject intake that is already expired on the shop's calendar date.
         let expired: bool = sqlx::query_scalar(
             "SELECT $1::date < (clock_timestamp() AT TIME ZONE business_time_zone())::date",
         )
@@ -892,7 +892,7 @@ pub async fn lot_enforcing(
     lot_history_exists(tx, variant_id).await
 }
 
-/// Expired identified balance at one location on the Qatar calendar.
+/// Expired identified balance at one location on the shop's calendar.
 /// Expired lots stay unsellable even after opt-out: FEFO never consumes
 /// them, so the sellable pre-check must exclude them explicitly.
 pub async fn expired_balance_at(

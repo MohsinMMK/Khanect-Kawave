@@ -2044,7 +2044,9 @@ export type PublicInvoice = {
   outstanding_amount: string
   due_on: string | null
   business_date: string
-  currency: "QAR"
+  currency: string
+  /** The shop's location; the page shows amounts and dates in it. */
+  location: ShopLocation
   link_expires_at: string
   pdf: { template: "simple" | "detailed"; paper: "a4" | "a5" | "thermal" }
 }

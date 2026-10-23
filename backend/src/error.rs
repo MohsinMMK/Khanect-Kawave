@@ -246,6 +246,16 @@ impl From<sqlx::Error> for AppError {
                 )
             }
             sqlx::Error::Database(db)
+                if db.constraint() == Some("shop_settings_time_zone_known") =>
+            {
+                // The country list names a zone the server's time zone data lacks.
+                Self::new(
+                    StatusCode::BAD_REQUEST,
+                    "time_zone_invalid",
+                    "This time zone isn't available. Choose another one.",
+                )
+            }
+            sqlx::Error::Database(db)
                 if db.constraint() == Some("documents_currency_is_book_currency") =>
             {
                 Self::conflict("This document is not in the shop's currency.")

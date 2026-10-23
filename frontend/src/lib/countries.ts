@@ -70,3 +70,80 @@ export function formatLocationSample(
     price: formatMoneyIn(price, location.base_currency, scale),
   }
 }
+
+/** A country's currency by name, such as "Qatari riyal (QAR)". */
+export function currencyLabel(country: Country): string {
+  try {
+    const name = new Intl.DisplayNames("en", { type: "currency" }).of(
+      country.currency
+    )
+    return name && name !== country.currency
+      ? `${name} (${country.currency})`
+      : country.currency
+  } catch {
+    return country.currency
+  }
+}
+
+/** A zone's UTC offset at `instant`, such as "UTC+3" or "UTC−5:30". */
+export function zoneOffset(zone: string, instant: Date = new Date()): string {
+  const name =
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      timeZoneName: "shortOffset",
+    })
+      .formatToParts(instant)
+      .find((part) => part.type === "timeZoneName")?.value ?? "GMT"
+  const offset = name.replace("GMT", "").replace("-", "−")
+  return /^([+−]0)?$/.test(offset) ? "UTC" : `UTC${offset}`
+}
+
+export type ZoneChoice = { zone: string; label: string }
+
+/**
+ * A country's zones for a picker, west to east, as "Chicago (UTC−5)": the
+ * zone's city and its offset at `instant`.
+ */
+export function zoneChoices(
+  country: Country,
+  instant: Date = new Date()
+): ZoneChoice[] {
+  const offsetMinutes = (zone: string) => {
+    const match = /UTC([−+])(\d+)(?::(\d+))?/.exec(zoneOffset(zone, instant))
+    if (!match) return 0
+    const minutes = Number(match[2]) * 60 + Number(match[3] ?? 0)
+    return match[1] === "−" ? -minutes : minutes
+  }
+  return country.zones
+    .map((zone) => ({
+      zone,
+      city: (zone.split("/").at(-1) ?? zone).replaceAll("_", " "),
+      offset: offsetMinutes(zone),
+    }))
+    .sort((a, b) => a.offset - b.offset || a.city.localeCompare(b.city))
+    .map(({ zone, city }) => ({
+      zone,
+      label: `${city} (${zoneOffset(zone, instant)})`,
+    }))
+}
+
+/** This device's zone when it is one of the country's, so it can be offered first. */
+export function deviceZoneIn(country: Country): string | null {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    return country.zones.includes(zone) ? zone : null
+  } catch {
+    return null
+  }
+}
+
+/** Whether a country matches typed search text by name or code. */
+export function countryMatches(country: Country, search: string): boolean {
+  const query = search.trim().toLocaleLowerCase()
+  if (!query) return true
+  return (
+    country.name.toLocaleLowerCase().includes(query) ||
+    country.code.toLocaleLowerCase() === query ||
+    country.currency.toLocaleLowerCase() === query
+  )
+}

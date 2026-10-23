@@ -21,7 +21,6 @@ import type { AuthUser } from "@/lib/types"
 import { AccessCodeForm } from "./access-code-form"
 import { ApproveShopForm } from "./approve-shop-form"
 import { waitingForAccess } from "./shop-access"
-import { ConsoleAccessLink } from "@/features/console/console-access-link"
 
 import { WaitingOtherShops } from "./waiting-other-shops"
 
@@ -347,47 +346,6 @@ describe("other shops while waiting", () => {
     )
     await waitFor(() => expect(calls).toHaveLength(1))
     expect(container).toBeEmptyDOMElement()
-  })
-})
-
-describe("the Console while waiting", () => {
-  function productOwner(): AuthUser {
-    const user = owner(true)
-    return { ...user, identity: { ...user.identity!, console: true } }
-  }
-
-  it("links only the product owner with a password set to the Console", async () => {
-    signedIn.user = productOwner()
-    const router = renderAt("/access", () => <ConsoleAccessLink />)
-    const link = await screen.findByRole("link", { name: "Open Console" })
-    await userEvent.setup().click(link)
-    await waitFor(() => expect(router.state.location.pathname).toBe("/console"))
-
-    const consoleOwner = productOwner()
-    const hiddenFrom: AuthUser[] = [
-      // Anyone else.
-      owner(true),
-      // The product owner before the first password is set.
-      {
-        ...consoleOwner,
-        identity: {
-          ...consoleOwner.identity!,
-          sign_in: { password: false, google: false },
-        },
-      },
-    ]
-    for (const person of hiddenFrom) {
-      resetRenderedCase()
-      signedIn.user = person
-      renderAt("/access", () => (
-        <>
-          <p>Waiting page</p>
-          <ConsoleAccessLink />
-        </>
-      ))
-      await screen.findByText("Waiting page")
-      expect(screen.queryByRole("link", { name: "Open Console" })).toBeNull()
-    }
   })
 })
 

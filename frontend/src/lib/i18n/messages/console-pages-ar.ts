@@ -3,7 +3,12 @@ import type { consolePagesEn } from "./console-pages-en"
 /** The Console's pages in Arabic; loads with the Console route. */
 export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   // Frame and shared words
+  "console.nav.label": "صفحات وحدة التحكم",
+  "console.nav.approvals": "الموافقات",
+  "console.nav.shops": "المتاجر",
   "console.backToApp": "العودة إلى التطبيق",
+  "console.lightMode": "الوضع الفاتح",
+  "console.darkMode": "الوضع الداكن",
   "console.allShops": "كل المتاجر",
   "console.approveShop": "الموافقة على المتجر",
   "console.cancel": "إلغاء",
@@ -91,12 +96,6 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
 
   // Shop register
   "console.register.views": "عروض المتاجر",
-  "console.register.viewNote.all": "كل المتاجر المسجّلة",
-  "console.register.viewNote.waiting": "متاجر أكملت الإعداد وتنتظر موافقتك",
-  "console.register.viewNote.approved": "المتاجر التي وافقت عليها",
-  "console.register.viewNote.setup": "متاجر لم تُكمل الإعداد بعد",
-  "console.register.viewNote.suspended": "المتاجر الموقوفة",
-  "console.register.viewNote.failed": "متاجر فشل إعدادها",
   "console.register.waitingBadge": "{count} بالانتظار",
   "console.register.searchLabel": "البحث في المتاجر",
   "console.register.searchPlaceholder": "ابحث باسم المتجر أو المالك أو البريد",

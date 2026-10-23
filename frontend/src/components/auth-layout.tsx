@@ -23,37 +23,83 @@ import {
  * `sign-in` is the bare form: the heading is for screen readers only and the
  * column is centred. Other pages keep a visible heading and a top-aligned
  * column so tab panels and errors grow downward without recentring.
+ *
+ * `setup` is first-run setup, after Meteroid's onboarding: one card with the
+ * form on the start half and, from `lg`, `aside` (a picture of the app) on a
+ * muted end half; `progress` sits under the card. From `lg` the page is the
+ * window's height and the card is centred in it at one size for every step:
+ * 50rem, or the room the window has when that is less. The form fills its
+ * half (see `StepFlow`'s `setup` variant: Back fixed at the top, Continue
+ * fixed at the bottom); a step taller than the card scrolls between them,
+ * so the page itself never scrolls (until the window is shorter than 36rem).
+ * Phones keep the form top-aligned with `progress` above it, clear of the
+ * floating Continue bar. The heading is for screen readers only because
+ * each step brings its own title.
  */
 export function AuthLayout({
   title,
   description,
   children,
   navigation,
+  aside,
+  progress,
   variant = "default",
 }: {
   title: string
   description?: string
   children: ReactNode
   navigation?: ReactNode
-  variant?: "default" | "sign-in"
+  /** `setup` only: the card's end half. */
+  aside?: ReactNode
+  /** `setup` only: shown under the card. */
+  progress?: ReactNode
+  variant?: "default" | "sign-in" | "setup"
 }) {
   const signIn = variant === "sign-in"
+  const header = (
+    <MarketingHeader
+      brand={
+        <Link to="/" className="min-w-0 outline-offset-4">
+          <MarketingBrand />
+        </Link>
+      }
+      actions={
+        <>
+          {navigation}
+          <MarketingThemeToggle />
+        </>
+      }
+    />
+  )
+
+  if (variant === "setup") {
+    return (
+      <div className="flex min-h-svh flex-col bg-background text-foreground lg:h-svh lg:min-h-[36rem]">
+        {header}
+        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 pb-8 sm:px-6 lg:min-h-0 lg:justify-center lg:py-8">
+          <div className="flex w-full overflow-hidden lg:max-h-[50rem] lg:min-h-0 lg:flex-1 lg:rounded-4xl lg:border lg:border-border">
+            <section className="flex min-w-0 flex-1 justify-center lg:w-1/2 lg:flex-none lg:bg-card lg:px-14">
+              <div
+                data-slot="auth-layout-body"
+                className="flex w-full max-w-md flex-col gap-6 pt-2 pb-8 lg:min-h-0 lg:py-12"
+              >
+                <h1 className="sr-only">{title}</h1>
+                {children}
+              </div>
+            </section>
+            <aside className="relative hidden w-1/2 overflow-hidden bg-muted lg:block">
+              {aside}
+            </aside>
+          </div>
+          <div className="max-lg:order-first max-lg:pt-6">{progress}</div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="flex min-h-svh flex-col bg-background text-foreground">
-      <MarketingHeader
-        brand={
-          <Link to="/" className="min-w-0 outline-offset-4">
-            <MarketingBrand />
-          </Link>
-        }
-        actions={
-          <>
-            {navigation}
-            <MarketingThemeToggle />
-          </>
-        }
-      />
+      {header}
       <div className="mx-auto flex w-full max-w-[96rem] flex-1 gap-4 px-2 pb-2 sm:px-4 sm:pb-4">
         <section
           className={cn(

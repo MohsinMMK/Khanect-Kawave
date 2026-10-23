@@ -48,7 +48,7 @@ pub struct SalesWorkCreate {
     pub party_id: Option<String>,
     pub memo: Option<String>,
     pub warranty_policy_id: Option<String>,
-    /// Quote offer kept on the draft (0090): last Qatar day as `YYYY-MM-DD`.
+    /// Quote offer kept on the draft (0090): last shop business day as `YYYY-MM-DD`.
     /// Skipped when absent so earlier request hashes stay the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid_until: Option<String>,

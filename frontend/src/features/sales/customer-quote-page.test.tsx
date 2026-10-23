@@ -17,6 +17,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { clearQuoteToken, type CustomerQuote } from "@/lib/quote-approval"
+import { DEFAULT_SHOP_LOCATION } from "@/lib/shop-location"
 import { CustomerQuotePage } from "./customer-quote-page"
 
 afterEach(() => {
@@ -51,6 +52,7 @@ function customerQuote(overrides: Partial<CustomerQuote> = {}): CustomerQuote {
     recipient_email: "maya@example.test",
     consent_version: "v1",
     consent_text: "I accept this quotation.",
+    location: { ...DEFAULT_SHOP_LOCATION },
     snapshot: {
       business: {
         display_name: "Pearl Mobiles",

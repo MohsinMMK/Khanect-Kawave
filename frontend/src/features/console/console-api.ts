@@ -2,7 +2,6 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
 
 import { needsFirstPassword } from "@/features/auth/first-password"
-import { useAuth } from "@/lib/auth"
 import { stepUpBody, type StepUpProof } from "@/lib/google-sign-in"
 import { ApiRequestError, apiRequest } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
@@ -123,13 +122,9 @@ export function hasConsole(user: AuthUser | null | undefined): boolean {
   return user?.identity?.console === true && !needsFirstPassword(user ?? null)
 }
 
-export function useHasConsole(): boolean {
-  return hasConsole(useAuth().user)
-}
-
 /** How often the Console pages reread the list or one shop. */
 export const CONSOLE_PAGE_REFRESH_MS = 30_000
-/** How often the shell rereads the waiting count while the owner is signed in. */
+/** How often the Console rereads the waiting count while it is open. */
 const CONSOLE_SUMMARY_REFRESH_MS = 60_000
 
 function summaryQuery(enabled: boolean) {
@@ -142,11 +137,10 @@ function summaryQuery(enabled: boolean) {
 }
 
 /**
- * Keeps the waiting count fresh. `AppShell` mounts this once, so the count
- * is reread every minute and on window focus on every page, the Console
- * included, while the owner is signed in, whether or not the account menu
- * is open. It stays off, and never calls the server, for anyone else. A 404
- * stops the poll and rereads the session, so `identity.console` follows.
+ * Keeps the waiting count fresh. The Console frame mounts this once, so the
+ * count on the sidebar's Approvals is reread every minute and on window
+ * focus while the Console is open. The shop app never calls it. A 404 stops
+ * the poll and rereads the session, so `identity.console` follows.
  */
 export function useConsoleSummaryPolling(enabled: boolean) {
   const queryClient = useQueryClient()
@@ -165,7 +159,7 @@ export function useConsoleSummaryPolling(enabled: boolean) {
 }
 
 /**
- * The number of shops waiting, as the shell's poll last read it. Reading it
+ * The number of shops waiting, as the Console's poll last read it. Reading it
  * starts no poll of its own; it reads once only when nothing fresh is there.
  */
 export function useConsoleWaiting(enabled: boolean): number {

@@ -4,6 +4,9 @@
  * newest first, any activity, no open sheet) stay out of the URL. The list
  * is not paged, so views, search and sort apply in the browser.
  */
+import { HourglassIcon, Store01Icon } from "@hugeicons/core-free-icons"
+
+import type { MessageKey } from "@/lib/i18n/i18n"
 import type { StatusTone } from "@/lib/status-tones"
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
 
@@ -23,14 +26,39 @@ const CONSOLE_URL_VIEWS = CONSOLE_VIEWS.filter(
   (view): view is Exclude<ConsoleView, "all"> => view !== "all"
 )
 
-/** The tabs shown until the viewer picks their own (Failed is in + View). */
-export const DEFAULT_CONSOLE_TABS: readonly ConsoleView[] = [
-  "all",
-  "waiting",
-  "approved",
-  "setup",
-  "suspended",
-]
+/**
+ * The Console's sidebar pages and the views each one switches between with
+ * chips. The first view is where the page opens: Approvals opens on the
+ * shops waiting for the owner, Shops on every shop.
+ */
+export const CONSOLE_SECTIONS = {
+  approvals: ["waiting", "setup"],
+  shops: ["all", "approved", "suspended", "failed"],
+} as const satisfies Record<string, readonly ConsoleView[]>
+export type ConsoleSection = keyof typeof CONSOLE_SECTIONS
+
+/** Each sidebar page's name, also its page title. */
+export const CONSOLE_SECTION_LABEL_KEYS = {
+  approvals: "console.nav.approvals",
+  shops: "console.nav.shops",
+} as const satisfies Record<ConsoleSection, MessageKey>
+
+export const CONSOLE_SECTION_ICONS = {
+  approvals: HourglassIcon,
+  shops: Store01Icon,
+} as const satisfies Record<ConsoleSection, unknown>
+
+/** The sidebar page a view belongs to. */
+export function consoleSection(view: ConsoleView): ConsoleSection {
+  return (CONSOLE_SECTIONS.approvals as readonly ConsoleView[]).includes(view)
+    ? "approvals"
+    : "shops"
+}
+
+/** The URL search that opens a view (All shops is the bare `/console`). */
+export function consoleViewSearch(view: ConsoleView): ConsoleSearch {
+  return view === "all" ? {} : { view }
+}
 
 const CONSOLE_SORT_KEYS = ["created", "name", "active"] as const
 export type ConsoleSortKey = (typeof CONSOLE_SORT_KEYS)[number]
@@ -101,7 +129,6 @@ export const OPTIONAL_CONSOLE_COLUMN_IDS = CONSOLE_COLUMN_IDS.filter(
   (id): id is OptionalConsoleColumn => id !== "name"
 )
 
-export const CONSOLE_TABS_STORAGE_KEY = "kawave.console.tabs"
 export const CONSOLE_COLUMNS_STORAGE_KEY = "kawave.console.hidden-columns"
 export const CONSOLE_COLUMN_ORDER_STORAGE_KEY = "kawave.console.column-order"
 export const CONSOLE_ACTIONS_STORAGE_KEY = "kawave.console.shop-actions"

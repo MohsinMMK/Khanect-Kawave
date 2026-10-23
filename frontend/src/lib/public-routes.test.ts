@@ -16,6 +16,7 @@ describe("isPublicEntry", () => {
       "/forgot-password",
       "/access",
       "/approve-shop",
+      "/console/sign-in",
     ])
       expect(isPublicEntry(path)).toBe(true)
   })
@@ -97,6 +98,8 @@ describe("isConsolePage", () => {
       "/consoles",
       "/console/b-1/extra",
       "/settings/console",
+      "/console/sign-in",
+      "/console/sign-in/",
     ])
       expect(isConsolePage(path)).toBe(false)
   })

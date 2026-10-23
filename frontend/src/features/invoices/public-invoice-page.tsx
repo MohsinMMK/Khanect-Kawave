@@ -10,6 +10,7 @@ import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { WorkspaceTitle } from "@/components/workspace-heading"
+import { useCustomerLinkLocation } from "@/hooks/use-customer-link-location"
 import { CustomerInvoice } from "@/features/documents/customer-invoice"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { downloadPublicInvoicePdf, fetchPublicInvoiceLogo } from "@/lib/api"
@@ -160,6 +161,7 @@ export function PublicInvoicePage({
 }) {
   const [token, setToken] = useState(captureInvoiceToken)
   const [invoice, setInvoice] = useState<PublicInvoice | null>(null)
+  useCustomerLinkLocation(invoice?.location)
   const [error, setError] = useState<unknown>(null)
   const [unavailable, setUnavailable] = useState(!token)
   const [loading, setLoading] = useState(Boolean(token))

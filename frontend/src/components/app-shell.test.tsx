@@ -982,7 +982,7 @@ describe("AppShell desktop collapse", () => {
     expect(within(menu).queryByText("Shops")).toBeNull()
   })
 
-  it("shows the product owner a Console row with the number of shops waiting", async () => {
+  it("keeps the Console out of the shop app, even for the product owner", async () => {
     setViewport(1024)
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) =>
@@ -993,44 +993,20 @@ describe("AppShell desktop collapse", () => {
     )
     vi.stubGlobal("fetch", fetchMock)
     const user = userEvent.setup()
-    renderShell({ role: "owner", username: "testowner" })
-    const account = await screen.findByRole("button", {
-      name: "Account menu for testowner",
-    })
-    // Nobody else's session reaches the Console endpoints.
-    await user.click(account)
-    expect(screen.queryByRole("link", { name: /^Console/ })).toBeNull()
-    const consoleCalls = () =>
+    renderShell({ role: "owner", username: "testowner", productOwner: true })
+    // The owner opens the Console from its own sign-in page, so the shop's
+    // account menu has no Console row and the shell reads no Console count.
+    // A managed person is named by their saved name, not their sign-in.
+    await user.click(
+      await screen.findByRole("button", { name: "Account menu for Owner" })
+    )
+    const menu = await screen.findByRole("dialog")
+    expect(within(menu).queryByRole("link", { name: /^Console/ })).toBeNull()
+    expect(
       fetchMock.mock.calls.filter(
         ([url]) => typeof url === "string" && url.includes("/api/console")
       )
-    expect(consoleCalls()).toHaveLength(0)
-    await user.click(account)
-
-    act(() => {
-      authMock.user = {
-        ...(authMock.user as AuthUser),
-        identity: consoleIdentity,
-      }
-      authMock.notify()
-    })
-    // The shell reads the count without the menu being opened, and the
-    // closed trigger carries a calm cue. A managed person is named by their
-    // saved name, not their sign-in.
-    const cued = await screen.findByRole("button", {
-      name: "Account menu for Owner, 2 waiting for approval",
-    })
-    expect(consoleCalls()).toHaveLength(1)
-    expect(cued.querySelector('[data-slot="avatar-badge"]')).toBeInTheDocument()
-
-    await user.click(cued)
-    const row = await screen.findByRole("link", {
-      name: "Console, 2 waiting",
-    })
-    expect(row).toHaveAttribute("href", "/console")
-    expect(within(row).getByText("2")).toBeInTheDocument()
-    // Opening the menu reads the shell's count; it sends nothing new.
-    expect(consoleCalls()).toHaveLength(1)
+    ).toHaveLength(0)
   })
 
   it("turns right-to-left and translates the shell in Arabic", async () => {

@@ -29,7 +29,7 @@ export const Route = createFileRoute("/console")({
       queryFn: readCurrentSession,
       staleTime: 0,
     })
-    if (!user) throw redirect({ to: "/login" })
+    if (!user) throw redirect({ to: "/console/sign-in" })
     if (needsFirstPassword(user)) throw redirect({ to: "/create-password" })
     if (user.identity?.console !== true) {
       if (shellOnboardingRedirect(user)) throw redirect({ to: "/onboarding" })

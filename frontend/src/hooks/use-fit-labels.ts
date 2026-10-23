@@ -16,13 +16,16 @@ export function useFitLabels(element: HTMLElement | null): void {
   useLayoutEffect(() => {
     if (!element) return
     const row = element
-    // A tab list shrinks and scrolls inside the row instead of widening it,
+    // A tab list, or a box marked `data-fit-part` (chips that scroll
+    // sideways), shrinks and scrolls inside the row instead of widening it,
     // so it counts on its own: the labels give way before a tab hides.
     function parts(): Element[] {
       return [
         row,
         ...Array.from(row.children),
-        ...Array.from(row.querySelectorAll("[data-slot=tabs-list]")),
+        ...Array.from(
+          row.querySelectorAll("[data-slot=tabs-list], [data-fit-part]")
+        ),
       ]
     }
     function overflows(): boolean {

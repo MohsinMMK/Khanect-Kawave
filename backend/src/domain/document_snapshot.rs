@@ -262,7 +262,7 @@ pub struct RenderDocument {
     /// pre-extension typed fixture digests remain byte-for-byte unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_offer: Option<RenderAcceptedOffer>,
-    /// Effective Qatar business date, captured only for new economic issues.
+    /// Effective shop business date, captured only for new economic issues.
     /// Omission means it was not recorded; never substitute issued_at here.
     #[serde(
         default,
