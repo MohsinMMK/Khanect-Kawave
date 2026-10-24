@@ -401,6 +401,16 @@ pub async fn create_product(
     let (brand_id, brand) =
         resolve_brand(pool, write.brand_id.as_deref(), write.brand.as_deref()).await?;
     let id = new_id();
+    let is_active = write.is_active.unwrap_or(true);
+    let mut tx = pool.begin().await?;
+    if is_active {
+        crate::domain::plan_limits::ensure_room_here_tx(
+            &mut tx,
+            crate::domain::plan_limits::Limit::Products,
+            1,
+        )
+        .await?;
+    }
     sqlx::query(
         "INSERT INTO products (id, name, brand, brand_id, category_id, attributes, notes, is_active, created_by_user_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
     )
@@ -411,10 +421,11 @@ pub async fn create_product(
     .bind(write.category_id.as_deref())
     .bind(json!(attributes))
     .bind(write.notes.as_deref().unwrap_or(""))
-    .bind(write.is_active.unwrap_or(true))
+    .bind(is_active)
     .bind(actor_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     get_product(pool, &id).await
 }
 
@@ -461,6 +472,28 @@ pub async fn update_product(
     };
     let brand_value = resolved.as_ref().map(|(_, name)| name.as_str());
     let brand_id_value = resolved.as_ref().and_then(|(id, _)| id.as_deref());
+    let mut tx = pool.begin().await?;
+    if write.is_active == Some(true) {
+        // Lock order matches create: the limit, then the product row.
+        crate::domain::plan_limits::lock_limit_tx(
+            &mut tx,
+            crate::domain::plan_limits::Limit::Products,
+        )
+        .await?;
+        let was_active: Option<bool> =
+            sqlx::query_scalar("SELECT is_active FROM products WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if was_active == Some(false) {
+            crate::domain::plan_limits::ensure_room_here_tx(
+                &mut tx,
+                crate::domain::plan_limits::Limit::Products,
+                1,
+            )
+            .await?;
+        }
+    }
     let result = sqlx::query(
         "UPDATE products SET name = COALESCE($2, name), brand = COALESCE($3, brand),
          brand_id = CASE WHEN $9 OR $10 THEN $11 ELSE brand_id END,
@@ -485,11 +518,12 @@ pub async fn update_product(
     .bind(write.brand.is_some())
     .bind(write.brand_id.is_some())
     .bind(brand_id_value)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
         return Err(AppError::not_found("Product not found."));
     }
+    tx.commit().await?;
     get_product(pool, id).await
 }
 

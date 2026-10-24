@@ -45,6 +45,7 @@ import { Route as AppTransfersRouteImport } from './routes/_app/transfers'
 import { Route as AppWarrantiesRouteImport } from './routes/_app/warranties'
 import { Route as ConsoleIndexRouteImport } from './routes/console.index'
 import { Route as ConsoleBusinessIdRouteImport } from './routes/console.$businessId'
+import { Route as ConsolePlansRouteImport } from './routes/console.plans'
 import { Route as ConsoleProfileRouteImport } from './routes/console.profile'
 import { Route as ConsoleSecurityRouteImport } from './routes/console.security'
 import { Route as ConsoleConfirmEmailRouteImport } from './routes/console_.confirm-email'
@@ -250,6 +251,11 @@ const ConsoleBusinessIdRoute = ConsoleBusinessIdRouteImport.update({
   path: '/$businessId',
   getParentRoute: () => ConsoleRoute,
 } as any)
+const ConsolePlansRoute = ConsolePlansRouteImport.update({
+  id: '/plans',
+  path: '/plans',
+  getParentRoute: () => ConsoleRoute,
+} as any)
 const ConsoleProfileRoute = ConsoleProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -412,6 +418,7 @@ export interface FileRoutesByFullPath {
   '/transfers': typeof AppTransfersRoute
   '/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
+  '/console/plans': typeof ConsolePlansRoute
   '/console/profile': typeof ConsoleProfileRoute
   '/console/security': typeof ConsoleSecurityRoute
   '/console/confirm-email': typeof ConsoleConfirmEmailRoute
@@ -473,6 +480,7 @@ export interface FileRoutesByTo {
   '/transfers': typeof AppTransfersRoute
   '/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
+  '/console/plans': typeof ConsolePlansRoute
   '/console/profile': typeof ConsoleProfileRoute
   '/console/security': typeof ConsoleSecurityRoute
   '/console/confirm-email': typeof ConsoleConfirmEmailRoute
@@ -537,6 +545,7 @@ export interface FileRoutesById {
   '/_app/transfers': typeof AppTransfersRoute
   '/_app/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
+  '/console/plans': typeof ConsolePlansRoute
   '/console/profile': typeof ConsoleProfileRoute
   '/console/security': typeof ConsoleSecurityRoute
   '/console_/confirm-email': typeof ConsoleConfirmEmailRoute
@@ -601,6 +610,7 @@ export interface FileRouteTypes {
     | '/transfers'
     | '/warranties'
     | '/console/$businessId'
+    | '/console/plans'
     | '/console/profile'
     | '/console/security'
     | '/console/confirm-email'
@@ -662,6 +672,7 @@ export interface FileRouteTypes {
     | '/transfers'
     | '/warranties'
     | '/console/$businessId'
+    | '/console/plans'
     | '/console/profile'
     | '/console/security'
     | '/console/confirm-email'
@@ -725,6 +736,7 @@ export interface FileRouteTypes {
     | '/_app/transfers'
     | '/_app/warranties'
     | '/console/$businessId'
+    | '/console/plans'
     | '/console/profile'
     | '/console/security'
     | '/console_/confirm-email'
@@ -1033,6 +1045,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleBusinessIdRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/console/plans': {
+      id: '/console/plans'
+      path: '/plans'
+      fullPath: '/console/plans'
+      preLoaderRoute: typeof ConsolePlansRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/console/profile': {
       id: '/console/profile'
       path: '/profile'
@@ -1289,6 +1308,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 interface ConsoleRouteChildren {
   ConsoleBusinessIdRoute: typeof ConsoleBusinessIdRoute
+  ConsolePlansRoute: typeof ConsolePlansRoute
   ConsoleProfileRoute: typeof ConsoleProfileRoute
   ConsoleSecurityRoute: typeof ConsoleSecurityRoute
   ConsoleIndexRoute: typeof ConsoleIndexRoute
@@ -1296,6 +1316,7 @@ interface ConsoleRouteChildren {
 
 const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleBusinessIdRoute: ConsoleBusinessIdRoute,
+  ConsolePlansRoute: ConsolePlansRoute,
   ConsoleProfileRoute: ConsoleProfileRoute,
   ConsoleSecurityRoute: ConsoleSecurityRoute,
   ConsoleIndexRoute: ConsoleIndexRoute,

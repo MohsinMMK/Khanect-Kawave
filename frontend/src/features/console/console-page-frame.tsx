@@ -7,6 +7,7 @@ import {
 } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
+  Layers01Icon,
   LockPasswordIcon,
   SearchIcon,
   UserIcon,
@@ -121,7 +122,7 @@ export function ConsolePageFrame({ children }: { children: ReactNode }) {
   )
 }
 
-type ConsolePlace = ConsoleSection | "profile" | "security" | null
+type ConsolePlace = ConsoleSection | "plans" | "profile" | "security" | null
 
 function useConsolePlace(): { place: ConsolePlace; exact: boolean } {
   const location = useRouterState({ select: (state) => state.location })
@@ -132,6 +133,7 @@ function useConsolePlace(): { place: ConsolePlace; exact: boolean } {
       "all"
     return { place: consoleSection(view), exact: true }
   }
+  if (path === "/console/plans") return { place: "plans", exact: true }
   if (path === "/console/profile") return { place: "profile", exact: true }
   if (path === "/console/security") return { place: "security", exact: true }
   // A shop's own page (`/console/$id`) sits under Shops.
@@ -182,6 +184,12 @@ function ConsoleSidebar({
           search: consoleViewSearch(CONSOLE_SECTIONS[section][0]),
         }),
     })),
+    {
+      key: "plans",
+      label: t("console.nav.plans"),
+      icon: Layers01Icon,
+      open: () => void navigate({ to: "/console/plans" }),
+    },
     {
       key: "profile",
       label: t("console.profile.title"),
@@ -328,6 +336,13 @@ function ConsoleSidebar({
                       count: section === "approvals" ? waiting : 0,
                     })
                   )}
+                  {navRow({
+                    key: "plans",
+                    label: t("console.nav.plans"),
+                    icon: Layers01Icon,
+                    link: <Link to="/console/plans" />,
+                    active: place === "plans",
+                  })}
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>

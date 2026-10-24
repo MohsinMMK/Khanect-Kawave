@@ -686,6 +686,9 @@ impl OwnedTestPostgres {
         self.wait_until_accepting();
     }
 
+    /// A migrated database whose new shops start on Unlimited, so plan
+    /// limits stay out of tests about other rules. Plan tests make Starter
+    /// the default again through the Console.
     pub async fn migrated_pool(&self) -> sqlx::PgPool {
         let mut last_error = None;
         for attempt in 1..=8 {
@@ -724,6 +727,7 @@ impl OwnedTestPostgres {
             match tokio::time::timeout(MIGRATE_ATTEMPT_TIMEOUT, migrate(&pool)).await {
                 Ok(Ok(())) => match tokio::time::timeout(SEED_TIMEOUT, seed(&pool)).await {
                     Ok(Ok(())) => {
+                        unlimited_by_default(&pool).await;
                         trace(format!("migrate attempt {attempt} ok {}", self.name));
                         return pool;
                     }
@@ -890,6 +894,20 @@ pub async fn wait_until_ready(router: &axum::Router) {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("owned test PostgreSQL did not become ready");
+}
+
+/// New test shops start on Unlimited, so suites not about plans never meet a
+/// limit; plan tests choose their own default.
+async fn unlimited_by_default(pool: &sqlx::PgPool) {
+    for statement in [
+        "UPDATE kawave_control.console_plans SET is_default = false WHERE plan_id <> 'unlimited'",
+        "UPDATE kawave_control.console_plans SET is_default = true WHERE plan_id = 'unlimited'",
+    ] {
+        sqlx::query(statement)
+            .execute(pool)
+            .await
+            .expect("test plan default");
+    }
 }
 
 #[cfg(test)]

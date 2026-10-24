@@ -68,6 +68,8 @@ pub struct TeamMemberView {
 pub struct TeamView {
     pub members: Vec<TeamMemberView>,
     pub invitations: Vec<InvitationRecord>,
+    /// People with or invited to a seat against the plan's people limit.
+    pub people_limit: crate::domain::plan_limits::LimitUse,
 }
 
 #[derive(Deserialize)]
@@ -397,10 +399,13 @@ pub async fn list_team(actor: &ManagedActor) -> Result<TeamView, AppError> {
         .collect::<Result<Vec<_>, AppError>>()?;
     let invitations=sqlx::query_as("SELECT invitation_id,email_normalized AS email,canonical_role AS role,status,version,expires_at FROM kawave_control.invitations WHERE business_id=$1 ORDER BY created_at DESC LIMIT 200")
         .bind(&actor.meta.business_id).fetch_all(&mut *tx).await?;
+    let people_limit =
+        crate::domain::plan_limits::people_use(&mut tx, &actor.meta.business_id).await?;
     tx.commit().await?;
     Ok(TeamView {
         members,
         invitations,
+        people_limit,
     })
 }
 
@@ -416,6 +421,7 @@ async fn change_member_tx(
     role: Option<&str>,
     status: Option<&str>,
     expected_version: i32,
+    owner_handover: bool,
 ) -> Result<(MemberRecord, String, String), AppError> {
     let old = member(tx, business_id, target).await?;
     if old.membership_version != expected_version {
@@ -423,6 +429,20 @@ async fn change_member_tx(
     }
     let role = role.unwrap_or(&old.role).to_string();
     let status = status.unwrap_or(&old.status).to_string();
+    // A handover keeps the owner count: the old owner steps down in the
+    // same transaction.
+    let handover = owner_handover && role == "admin";
+    crate::domain::plan_limits::ensure_seat_tx(
+        tx,
+        business_id,
+        crate::domain::plan_limits::SeatChange {
+            identity_id: target,
+            role: &role,
+            takes_seat: status == "active" && old.status != "active",
+            role_changes: status == "active" && role != old.role && !handover,
+        },
+    )
+    .await?;
     if old.role == "admin" && old.status == "active" && (role != "admin" || status != "active") {
         let remaining: i64 = sqlx::query_scalar(concat!("SELECT count(*) FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id JOIN users u ON u.id=m.actor_user_id WHERE m.business_id=$1 AND m.identity_id<>$2 AND m.actor_user_id=m.identity_id AND m.canonical_role='admin' AND m.status='active' AND i.is_active AND ", crate::credential_ready_sql!("i."), " AND u.is_active AND u.role='owner'"))
             .bind(business_id).bind(target).fetch_one(&mut **tx).await?;
@@ -502,6 +522,7 @@ pub async fn patch_member(
         request.role.as_deref(),
         request.status.as_deref(),
         request.expected_membership_version,
+        false,
     )
     .await?;
     // Issuer-version binding also makes every older invitation unusable.
@@ -605,6 +626,17 @@ pub async fn create_invitation(
             "This person is already an active staff member.",
         ));
     }
+    crate::domain::plan_limits::ensure_seat_tx(
+        &mut tx,
+        &actor.meta.business_id,
+        crate::domain::plan_limits::SeatChange {
+            identity_id: &recipient,
+            role: &request.role,
+            takes_seat: true,
+            role_changes: true,
+        },
+    )
+    .await?;
     // A later invitation invalidates every earlier pending invitation for this recipient/business.
     sqlx::query("UPDATE kawave_control.invitations SET status='revoked',version=version+1,updated_at=clock_timestamp() WHERE business_id=$1 AND recipient_identity_id=$2 AND status='pending'").bind(&actor.meta.business_id).bind(&recipient).execute(&mut *tx).await?;
     let id = new_id();
@@ -650,6 +682,20 @@ async fn reissue_invitation_tx(
         return Err(AppError::conflict(
             "This invitation has already been accepted or cancelled.",
         ));
+    }
+    // Resending an expired invitation takes its seat again.
+    if resend && old.expires_at <= chrono::Utc::now() {
+        crate::domain::plan_limits::ensure_seat_tx(
+            tx,
+            business_id,
+            crate::domain::plan_limits::SeatChange {
+                identity_id: recipient,
+                role: &old.role,
+                takes_seat: true,
+                role_changes: true,
+            },
+        )
+        .await?;
     }
     let raw = crate::email::new_capability_token();
     sqlx::query("UPDATE kawave_control.invitations SET status=$3,token_hash=$4,version=version+1,issued_by_identity_id=$5,issued_by_membership_version=$6,recipient_credential_version=(SELECT credential_version FROM kawave_control.identities WHERE identity_id=$7),expires_at=CASE WHEN $8 THEN clock_timestamp()+interval '48 hours' ELSE expires_at END,updated_at=clock_timestamp() WHERE business_id=$1 AND invitation_id=$2")
@@ -744,6 +790,9 @@ pub struct ConsoleChange<'a> {
     pub operator_name: &'a str,
     pub reason: &'a str,
     pub idempotency_key: &'a str,
+    /// A Console "make owner" with the old owner stepping down in the same
+    /// transaction: the promotion leaves the owner limit alone.
+    pub owner_handover: bool,
 }
 
 impl ConsoleChange<'_> {
@@ -833,8 +882,16 @@ pub async fn console_change_member_tx(
     if let Some(role) = role {
         CanonicalRole::parse(role).map_err(|_| AppError::validation("Choose a valid role."))?;
     }
-    let (old, role, status) =
-        change_member_tx(tx, business_id, target, role, status, expected_version).await?;
+    let (old, role, status) = change_member_tx(
+        tx,
+        business_id,
+        target,
+        role,
+        status,
+        expected_version,
+        change.owner_handover,
+    )
+    .await?;
     let new = member(tx, business_id, target).await?;
     change
         .audit_tx(
@@ -1218,6 +1275,18 @@ async fn accept_invitation_core(
         }
         return Err(AppError::conflict("This person is already an active staff member.").into());
     }
+    // The invitation held its seat; a limit lowered since still refuses.
+    crate::domain::plan_limits::ensure_seat_tx(
+        &mut tx,
+        &business,
+        crate::domain::plan_limits::SeatChange {
+            identity_id: &recipient,
+            role: &role,
+            takes_seat: true,
+            role_changes: true,
+        },
+    )
+    .await?;
     let consumed=sqlx::query("UPDATE kawave_control.invitations SET status='accepted',accepted_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp() WHERE invitation_id=$1 AND token_hash=$2 AND status='pending' AND version=$3 AND expires_at>clock_timestamp()")
         .bind(&id).bind(token_hash).bind(invitation_version).execute(&mut *tx).await?.rows_affected();
     if consumed != 1 {

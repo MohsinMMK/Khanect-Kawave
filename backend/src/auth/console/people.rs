@@ -546,6 +546,7 @@ fn change<'a>(session: &'a ConsoleSession, action: &'a TableAction) -> ConsoleCh
         operator_name: &session.operator.display_name,
         reason: &action.reason,
         idempotency_key: &action.idempotency_key,
+        owner_handover: false,
     }
 }
 
@@ -873,7 +874,10 @@ pub async fn make_owner(
             Some("admin"),
             None,
             request.expected_membership_version,
-            &console,
+            &ConsoleChange {
+                owner_handover: former.is_some(),
+                ..change(session, &action)
+            },
         )
         .await?
         .1

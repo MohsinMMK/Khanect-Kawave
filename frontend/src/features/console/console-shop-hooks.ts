@@ -24,6 +24,16 @@ export function useRefreshShops() {
     ])
 }
 
+/** Rereads the plans, and the shops whose limits come from them. */
+export function useRefreshPlans() {
+  const queryClient = useQueryClient()
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: consoleKeys.plans }),
+      queryClient.invalidateQueries({ queryKey: consoleKeys.shops }),
+    ])
+}
+
 /**
  * Reruns creation for a failed shop. No reason is asked; the result shows
  * as a toast, with the stored error when it failed again.

@@ -1,10 +1,15 @@
 import { useMemo } from "react"
 
 import type { AppearanceLanguage } from "@/lib/appearance"
-import { useLanguage, useT, type Translate } from "@/lib/i18n/i18n"
+import {
+  useLanguage,
+  useT,
+  type MessageKey,
+  type Translate,
+} from "@/lib/i18n/i18n"
 import { QATAR_ZONE } from "@/lib/qatar"
 
-import type { ConsoleMember, ConsoleShop } from "./console-api"
+import type { ConsoleLimit, ConsoleMember, ConsoleShop } from "./console-api"
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -24,6 +29,17 @@ function locale(language: AppearanceLanguage): string {
   return language === "ar" ? "ar-QA-u-nu-latn" : "en-GB"
 }
 
+/** Each plan limit's column and row label. */
+export const LIMIT_LABEL_KEYS = {
+  members: "console.limit.members",
+  owners: "console.limit.owners",
+  accountants: "console.limit.accountants",
+  cashiers: "console.limit.cashiers",
+  locations: "console.limit.locations",
+  products: "console.limit.products",
+  document_emails: "console.limit.document_emails",
+} as const satisfies Record<ConsoleLimit, MessageKey>
+
 /** A date in Qatar time (or `timeZone`), such as "4 Oct 2026". */
 export function formatConsoleDate(
   instant: string,
@@ -36,6 +52,47 @@ export function formatConsoleDate(
     month: "short",
     year: "numeric",
   })
+}
+
+/** Today's date in `timeZone` as YYYY-MM-DD, for date pickers. */
+export function consoleToday(timeZone: string, now = new Date()): string {
+  return now.toLocaleDateString("en-CA", { timeZone })
+}
+
+/** How far `timeZone`'s wall clock is ahead of UTC at `instant`. */
+function zoneOffsetMs(instant: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(instant))
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((entry) => entry.type === type)?.value)
+  const wall = Date.UTC(
+    part("year"),
+    part("month") - 1,
+    part("day"),
+    part("hour"),
+    part("minute"),
+    part("second")
+  )
+  return wall - instant
+}
+
+/**
+ * The last second of a YYYY-MM-DD day in `timeZone`, as an instant: a
+ * trial or extra chosen to end on a day lasts through it.
+ */
+export function endOfConsoleDay(date: string, timeZone: string): string {
+  const [year, month, day] = date.split("-").map(Number)
+  const nextMidnight = Date.UTC(year, month - 1, day + 1)
+  const start = nextMidnight - zoneOffsetMs(nextMidnight, timeZone)
+  return new Date(start - 1000).toISOString()
 }
 
 /** A moment in Qatar time (or `timeZone`), such as "4 Oct 2026, 14:05". */

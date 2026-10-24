@@ -60,6 +60,11 @@ export function characterCount(value: string): number {
   return value.match(/./gsu)?.length ?? 0
 }
 
+/** Whether the text holds a control character, which names refuse. */
+export function hasControlCharacter(value: string): boolean {
+  return CONTROL_CHARACTER.test(value)
+}
+
 export type DisplayNameProblem = "required" | "tooLong" | "notAllowed"
 
 /** Why a display name would be refused, after trimming; undefined when fine. */
@@ -69,7 +74,7 @@ export function displayNameProblem(
   const name = value.trim()
   if (!name) return "required"
   if (characterCount(name) > DISPLAY_NAME_MAX_CHARS) return "tooLong"
-  if (CONTROL_CHARACTER.test(name)) return "notAllowed"
+  if (hasControlCharacter(name)) return "notAllowed"
   return undefined
 }
 

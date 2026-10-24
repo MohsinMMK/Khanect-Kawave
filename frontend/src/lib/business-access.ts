@@ -44,9 +44,19 @@ export type BusinessInvitation = {
   version: number
   expires_at: string
 }
+/** One plan limit as the shop stands against it; `allowed` null is no limit. */
+export type PlanLimitUse = {
+  limit: string
+  allowed: number | null
+  used: number
+  extra: number | null
+  extra_ends_at: string | null
+}
 export type BusinessTeam = {
   members: BusinessMember[]
   invitations: BusinessInvitation[]
+  /** People with or invited to a seat against the plan's people limit. */
+  people_limit?: PlanLimitUse
 }
 export type TeamCommand =
   | {

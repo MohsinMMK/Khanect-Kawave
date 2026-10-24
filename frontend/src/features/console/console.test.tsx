@@ -40,6 +40,7 @@ import {
 } from "./console-format"
 import { ConsoleHome } from "./console-home"
 import { ConsolePageFrame } from "./console-page-frame"
+import { ConsolePlans } from "./console-plans"
 import { validateConsoleSearch, type ConsoleSearch } from "./console-register"
 import { ConsoleShopDetailPage } from "./console-shop-detail"
 
@@ -54,6 +55,20 @@ vi.mock("sonner", () => ({
 }))
 
 const NOW = new Date("2026-10-17T12:00:00Z").getTime()
+
+const SUPER_ADMIN: ConsoleOperator = {
+  operator_id: "op-1",
+  email: "owner@example.test",
+  display_name: "Product Owner",
+  role: "super_admin",
+  locale: "en",
+  time_zone: "Asia/Qatar",
+  theme: "system",
+  photo_version: null,
+  session_expires_at: "2026-10-24T20:00:00Z",
+  stepped_up_until: null,
+  mail_available: true,
+}
 
 const EN: ConsoleWords = {
   language: "en",
@@ -195,8 +210,13 @@ function renderConsole(
       return <ConsoleHome search={search} onSearchChange={writeSearch} />
     },
   })
+  const plansRoute = createRoute({
+    getParentRoute: () => root,
+    path: "/console/plans",
+    component: () => <ConsolePlans operator={SUPER_ADMIN} />,
+  })
   const router = createRouter({
-    routeTree: root.addChildren([homeRoute, detailRoute]),
+    routeTree: root.addChildren([homeRoute, plansRoute, detailRoute]),
     history: createMemoryHistory({ initialEntries: [path] }),
   })
   render(
@@ -659,6 +679,46 @@ function detail(overrides: Partial<ConsoleShopDetail> = {}): ConsoleShopDetail {
       },
     ],
     invitations: [],
+    limits: {
+      plan: {
+        plan_id: "starter",
+        name: "Starter",
+        features: ["document_email"],
+        max_members: 3,
+        max_owners: 1,
+        max_accountants: null,
+        max_cashiers: null,
+        max_locations: 1,
+        max_products: null,
+        max_document_emails_per_day: null,
+        trial_plan_id: null,
+        trial_ends_at: null,
+        trial_ended: false,
+      },
+      limits: [
+        {
+          limit: "members",
+          allowed: 5,
+          used: 2,
+          extra: 2,
+          extra_ends_at: null,
+        },
+        {
+          limit: "locations",
+          allowed: 1,
+          used: 1,
+          extra: null,
+          extra_ends_at: null,
+        },
+        {
+          limit: "products",
+          allowed: null,
+          used: 40,
+          extra: null,
+          extra_ends_at: null,
+        },
+      ],
+    },
     ...overrides,
   }
 }
@@ -1364,6 +1424,122 @@ describe("Console people actions", () => {
     ).toEqual({
       expected_version: 4,
       reason: "Wrong address",
+      idempotency_key: expect.any(String),
+    })
+  })
+})
+
+describe("Console plans and limits", () => {
+  const starter = {
+    plan_id: "starter",
+    name: "Starter",
+    features: ["document_email"],
+    is_default: true,
+    version: 1,
+    shop_count: 4,
+    updated_at: "2026-10-20T08:00:00Z",
+    max_members: 3,
+    max_owners: 1,
+    max_accountants: null,
+    max_cashiers: null,
+    max_locations: 1,
+    max_products: null,
+    max_document_emails_per_day: null,
+  }
+
+  it("lists plans, checks each limit, and adds a plan", async () => {
+    const user = userEvent.setup()
+    const calls = mockApi({
+      "GET /api/console/plans": () => json({ plans: [starter] }),
+      "POST /api/console/plans": () =>
+        json({ ...starter, plan_id: "growth", name: "Growth" }),
+    })
+    renderConsole("/console/plans")
+    const table = await screen.findByRole("table", {
+      name: "Plans",
+    })
+    expect(within(table).getByText("Starter")).toBeInTheDocument()
+    expect(within(table).getByText("Default")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "New plan" }))
+    const dialog = await screen.findByRole("dialog", { name: "New plan" })
+    await user.type(within(dialog).getByLabelText("Name"), "Growth")
+    await user.type(within(dialog).getByLabelText("People"), "0")
+    await user.type(within(dialog).getByLabelText(/Reason/), "Bigger shops")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Create plan" })
+    )
+    expect(
+      await within(dialog).findByText(
+        "Use a whole number from 1 to 100,000, or leave it empty."
+      )
+    ).toBeInTheDocument()
+    await user.clear(within(dialog).getByLabelText("People"))
+    await user.type(within(dialog).getByLabelText("People"), "10")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Create plan" })
+    )
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Plan created.")
+    )
+    expect(
+      calls.find(
+        (call) => call.method === "POST" && call.url === "/api/console/plans"
+      )?.body
+    ).toEqual({
+      name: "Growth",
+      features: ["document_email"],
+      is_default: false,
+      max_members: 10,
+      max_owners: null,
+      max_accountants: null,
+      max_cashiers: null,
+      max_locations: null,
+      max_products: null,
+      max_document_emails_per_day: null,
+      reason: "Bigger shops",
+      idempotency_key: expect.any(String),
+    })
+  })
+
+  it("shows a shop's use of each limit and gives it extra", async () => {
+    const user = userEvent.setup()
+    const calls = mockApi({
+      "GET /api/console/auth/me": () => json({ operator: SUPER_ADMIN }),
+      "GET /api/console/shops/b-1": () => json(detail()),
+      "PUT /api/console/shops/b-1/allowances/locations": () =>
+        json({ limit: "locations", extra: 2, ends_at: null }),
+    })
+    renderConsole("/console/b-1")
+    await screen.findByRole("heading", { level: 1, name: "Corner Mobiles" })
+    await user.click(screen.getByRole("tab", { name: "Plan" }))
+    expect(await screen.findByText(/2 of 5/)).toBeInTheDocument()
+    expect(screen.getByText(/Includes 2 extra/)).toBeInTheDocument()
+    expect(screen.getByText(/40 · no limit/)).toBeInTheDocument()
+
+    await user.click(
+      await screen.findByRole("button", { name: "Locations actions" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Give extra" })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Give Corner Mobiles more locations",
+    })
+    await user.type(within(dialog).getByLabelText("Extra"), "2")
+    await user.type(within(dialog).getByLabelText(/Reason/), "Second branch")
+    await user.click(within(dialog).getByRole("button", { name: "Give extra" }))
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Extra saved.")
+    )
+    expect(
+      calls.find(
+        (call) => call.url === "/api/console/shops/b-1/allowances/locations"
+      )?.body
+    ).toEqual({
+      extra: 2,
+      ends_at: null,
+      reason: "Second branch",
       idempotency_key: expect.any(String),
     })
   })

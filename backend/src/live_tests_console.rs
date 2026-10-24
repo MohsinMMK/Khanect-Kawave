@@ -2606,3 +2606,326 @@ async fn shop_people_actions_follow_the_team_rules() {
     .unwrap();
     assert!(shop_audit >= 6, "{shop_audit}");
 }
+
+async fn shop_plan(pool: &sqlx::PgPool, business: &str) -> String {
+    sqlx::query_scalar("SELECT plan_id FROM kawave_control.business_plans WHERE business_id = $1")
+        .bind(business)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+fn limit_row<'a>(detail: &'a serde_json::Value, limit: &str) -> &'a serde_json::Value {
+    detail["limits"]["limits"]
+        .as_array()
+        .expect("limits")
+        .iter()
+        .find(|row| row["limit"] == limit)
+        .expect("limit row")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn plans_set_limits_that_shops_meet_when_adding() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, pool) = console_state(&db).await;
+    let _spool = with_mail(&mut state);
+    state.lifecycle.registration_enabled = true;
+    let router = app(state.clone());
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+
+    // Test databases start new shops on Unlimited; Starter takes the
+    // default back through the Console, as the migration ships it.
+    let reply = get(&router, "/api/console/plans", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let names: Vec<&str> = reply.body["plans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|plan| plan["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Unlimited", "Starter"], "{}", reply.body);
+    assert_eq!(reply.body["plans"][1]["max_members"], 3);
+    let starter_version = reply.body["plans"][1]["version"].as_i64().unwrap();
+    let starter_default = serde_json::json!({
+        "name": "Starter", "max_members": 3, "max_owners": 1, "max_accountants": null,
+        "max_cashiers": null, "max_locations": 1, "max_products": null,
+        "max_document_emails_per_day": null, "features": ["document_email"],
+        "is_default": true, "expected_version": starter_version,
+        "reason": "Shipped default", "idempotency_key": "plan-default-1",
+    });
+    // Plan writes need a recent code; the sign-in code ages out first.
+    sqlx::query(
+        "UPDATE kawave_control.console_sessions SET stepped_up_at = now() - interval '11 minutes'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let reply = call(
+        &router,
+        Method::PATCH,
+        "/api/console/plans/starter",
+        starter_default.clone(),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "step_up_required", "{}", reply.body);
+    step_up(&router, &pool, &cookies, &secret).await;
+    let reply = call(
+        &router,
+        Method::PATCH,
+        "/api/console/plans/starter",
+        starter_default,
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["is_default"], true, "{}", reply.body);
+
+    // A new shop starts on the default plan.
+    let (shop, owner) = shop_with_admin(&state, "Plan Shop", "p.owner@example.com").await;
+    assert_eq!(shop_plan(&pool, &shop).await, "starter");
+    let reply = get(&router, "/api/console/plans", Some(&cookies)).await;
+    assert_eq!(reply.body["plans"][0]["name"], "Starter", "{}", reply.body);
+    assert_eq!(reply.body["plans"][0]["shop_count"], 1);
+
+    // Seats: the owner plus two invitations fill Starter's three people.
+    let invite = |email: &str, key: &str| {
+        serde_json::json!({
+            "email": email,
+            "role": "cashier",
+            "idempotency_key": key,
+            "current_password": crate::live_tests_business_access::PASSWORD,
+        })
+    };
+    for (email, key) in [
+        ("a.plan@example.com", "plan-inv-1"),
+        ("b.plan@example.com", "plan-inv-2"),
+    ] {
+        let reply = post(
+            &router,
+            "/api/business/invitations",
+            invite(email, key),
+            Some(&owner),
+        )
+        .await;
+        assert!(reply.status.is_success(), "{}", reply.body);
+    }
+    let reply = post(
+        &router,
+        "/api/business/invitations",
+        invite("c.plan@example.com", "plan-inv-3"),
+        Some(&owner),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    assert_eq!(error_code(&reply), "plan_limit_reached");
+    assert_eq!(reply.body["error"]["details"]["limit"], "members");
+    assert_eq!(reply.body["error"]["details"]["allowed"], 3);
+    assert_eq!(reply.body["error"]["details"]["used"], 3);
+    let reply = get(&router, "/api/business/team", Some(&owner)).await;
+    assert_eq!(reply.body["people_limit"]["allowed"], 3, "{}", reply.body);
+    assert_eq!(reply.body["people_limit"]["used"], 3);
+
+    // Locations: Starter's one location is the shop's first.
+    let reply = post(
+        &router,
+        "/api/inventory/locations",
+        serde_json::json!({"code": "STORE2", "name": "Second store"}),
+        Some(&owner),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "plan_limit_reached", "{}", reply.body);
+    assert_eq!(reply.body["error"]["details"]["limit"], "locations");
+
+    let growth = |name: &str, key: &str| {
+        serde_json::json!({
+            "name": name, "max_members": 5, "max_owners": 2, "max_accountants": null,
+            "max_cashiers": null, "max_locations": 2, "max_products": null,
+            "max_document_emails_per_day": 50, "features": ["document_email"],
+            "is_default": false, "expected_version": null,
+            "reason": "Bigger shops", "idempotency_key": key,
+        })
+    };
+    let reply = post(
+        &router,
+        "/api/console/plans",
+        growth("Growth", "plan-new-01"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let growth_id = reply.body["plan_id"].as_str().unwrap().to_string();
+    let replay = post(
+        &router,
+        "/api/console/plans",
+        growth("Growth", "plan-new-01"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        replay.body["plan_id"],
+        growth_id.as_str(),
+        "{}",
+        replay.body
+    );
+    let reply = post(
+        &router,
+        "/api/console/plans",
+        growth("growth", "plan-new-02"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "conflict", "{}", reply.body);
+    let mut bad = growth("Odd", "plan-new-03");
+    bad["features"] = serde_json::json!(["teleport"]);
+    let reply = post(&router, "/api/console/plans", bad, Some(&cookies)).await;
+    assert_eq!(error_code(&reply), "validation_failed", "{}", reply.body);
+    assert_eq!(audit_count(&pool, "plan.create").await, 1);
+
+    // The default plan stays default until another takes it.
+    let mut starter = growth("Starter", "plan-edit-1");
+    starter["max_members"] = serde_json::json!(3);
+    starter["max_owners"] = serde_json::json!(1);
+    starter["max_locations"] = serde_json::json!(1);
+    starter["max_document_emails_per_day"] = serde_json::Value::Null;
+    starter["expected_version"] = serde_json::json!(starter_version + 1);
+    let reply = call(
+        &router,
+        Method::PATCH,
+        "/api/console/plans/starter",
+        starter.clone(),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "validation_failed", "{}", reply.body);
+    starter["is_default"] = serde_json::json!(true);
+    starter["expected_version"] = serde_json::json!(9);
+    starter["idempotency_key"] = serde_json::json!("plan-edit-2");
+    let reply = call(
+        &router,
+        Method::PATCH,
+        "/api/console/plans/starter",
+        starter,
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "version_conflict", "{}", reply.body);
+
+    // A shop's own allowance lifts one limit.
+    let allowance = format!("/api/console/shops/{shop}/allowances/members");
+    let reply = call(
+        &router,
+        Method::PUT,
+        &allowance,
+        serde_json::json!({"extra": 1, "ends_at": null, "reason": "Busy season", "idempotency_key": "allow-0001"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = post(
+        &router,
+        "/api/business/invitations",
+        invite("c.plan@example.com", "plan-inv-4"),
+        Some(&owner),
+    )
+    .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+    let detail = get(
+        &router,
+        &format!("/api/console/shops/{shop}"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        detail.body["limits"]["plan"]["plan_id"], "starter",
+        "{}",
+        detail.body
+    );
+    let members = limit_row(&detail.body, "members");
+    assert_eq!(
+        (
+            members["allowed"].as_i64(),
+            members["used"].as_i64(),
+            members["extra"].as_i64()
+        ),
+        (Some(4), Some(4), Some(1))
+    );
+    assert_eq!(limit_row(&detail.body, "locations")["used"], 1);
+    assert!(limit_row(&detail.body, "products")["allowed"].is_null());
+
+    // Moving the shop to Growth, on a trial, gives a second location.
+    let trial_end = (chrono::Utc::now() + chrono::Duration::days(14)).to_rfc3339();
+    let reply = post(
+        &router,
+        &format!("/api/console/plans/{growth_id}/assign"),
+        serde_json::json!({"business_ids": [shop], "trial_ends_at": trial_end, "reason": "Trial", "idempotency_key": "assign-001"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["moved"], 1, "{}", reply.body);
+    assert_eq!(shop_plan(&pool, &shop).await, growth_id);
+    assert_eq!(audit_count(&pool, "shop.plan").await, 1);
+    let reply = post(
+        &router,
+        "/api/inventory/locations",
+        serde_json::json!({"code": "STORE2", "name": "Second store"}),
+        Some(&owner),
+    )
+    .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+    let reply = post(
+        &router,
+        &format!("/api/console/plans/{growth_id}/assign"),
+        serde_json::json!({"business_ids": [shop], "trial_ends_at": "2020-01-01T00:00:00Z", "reason": "Trial", "idempotency_key": "assign-002"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "validation_failed", "{}", reply.body);
+
+    // When the trial ends the shop is on the default plan again; what it
+    // added stays, new additions are refused.
+    sqlx::query("UPDATE kawave_control.business_plans SET trial_ends_at = clock_timestamp() - interval '1 minute' WHERE business_id = $1")
+        .bind(&shop)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let detail = get(
+        &router,
+        &format!("/api/console/shops/{shop}"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        detail.body["limits"]["plan"]["plan_id"], "starter",
+        "{}",
+        detail.body
+    );
+    assert_eq!(detail.body["limits"]["plan"]["trial_ended"], true);
+    assert_eq!(limit_row(&detail.body, "locations")["used"], 2);
+    let reply = post(
+        &router,
+        "/api/inventory/locations",
+        serde_json::json!({"code": "STORE3", "name": "Third store"}),
+        Some(&owner),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "plan_limit_reached", "{}", reply.body);
+
+    // Support and viewer operators read plans but cannot change them.
+    sqlx::query("UPDATE kawave_control.console_operators SET role = 'support'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let reply = get(&router, "/api/console/plans", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = post(
+        &router,
+        "/api/console/plans",
+        growth("Other", "plan-new-04"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
+}

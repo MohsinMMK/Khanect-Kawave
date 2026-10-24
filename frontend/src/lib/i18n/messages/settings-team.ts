@@ -109,6 +109,9 @@ export const settingsTeamEn = {
   "settings.team.business.unavailable": "Team is unavailable",
   "settings.team.business.membersList": "Staff",
   "settings.team.business.noStaff": "No staff were returned.",
+  "settings.team.business.seats": "{used} of {allowed} people",
+  "settings.team.business.seatsFull":
+    "{used} of {allowed} people. Contact Kawave for more.",
   "settings.team.business.leave": "Leave shop",
   "settings.team.business.resendTo": "Resend invitation to {email}",
   "settings.team.business.cancelTo": "Cancel invitation to {email}",

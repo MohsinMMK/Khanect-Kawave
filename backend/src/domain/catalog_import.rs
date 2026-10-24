@@ -832,6 +832,9 @@ pub async fn commit_import(
         return Ok(result);
     }
 
+    // The product limit's lock comes before the table lock, as in create.
+    crate::domain::plan_limits::lock_limit_tx(&mut tx, crate::domain::plan_limits::Limit::Products)
+        .await?;
     sqlx::query(
         "LOCK TABLE products, variants, product_trims, services, brands, catalog_categories, catalog_base_units IN SHARE ROW EXCLUSIVE MODE",
     )
@@ -843,6 +846,19 @@ pub async fn commit_import(
             "This import is out of date. Preview the file again.",
         ));
     }
+
+    let mut seen_products = HashSet::new();
+    let new_products = validation
+        .normalized
+        .iter()
+        .filter(|row| seen_products.insert(&row.product_key) && row.existing_product_id.is_none())
+        .count();
+    crate::domain::plan_limits::ensure_room_here_tx(
+        &mut tx,
+        crate::domain::plan_limits::Limit::Products,
+        i64::try_from(new_products).map_err(|_| AppError::internal())?,
+    )
+    .await?;
 
     let mut imported_brands = HashSet::new();
     for row in &validation.normalized {

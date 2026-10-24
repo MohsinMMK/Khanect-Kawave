@@ -185,6 +185,18 @@ async fn enqueue_with_purpose(
     let hash = request_hash(
         &serde_json::json!({"business_id":access.business_id,"document_id":snapshot.document_id,"snapshot_version":snapshot.snapshot_version,"snapshot_checksum":snapshot.snapshot_checksum,"input_checksum":request_hash(snapshot)?,"selection":request.selection,"recipient":request.recipient,"purpose":purpose,"grant_id":sealed.map(|s| &s.grant_id),"quote_revision":sealed.map(|s| s.revision)}),
     )?;
+    // A replay of an accepted request is never refused by the plan.
+    let known: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM document_deliveries WHERE business_id=$1 AND actor_id=$2 AND idempotency_key=$3)")
+        .bind(&access.business_id).bind(&access.actor_id).bind(request.idempotency_key.trim()).fetch_one(&mut **tx).await?;
+    if !known {
+        use crate::domain::plan_limits::{Limit, ensure_feature_here_tx, ensure_room_here_tx};
+        ensure_feature_here_tx(tx, "document_email")
+            .await
+            .map_err(DeliveryError::Plan)?;
+        ensure_room_here_tx(tx, Limit::DocumentEmails, 1)
+            .await
+            .map_err(DeliveryError::Plan)?;
+    }
     let id = sealed
         .map(|notification| notification.delivery_id.clone())
         .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());

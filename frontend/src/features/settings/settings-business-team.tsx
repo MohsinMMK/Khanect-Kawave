@@ -50,6 +50,7 @@ import {
   type BusinessInvitation,
   type BusinessRole,
   type MemberStatus,
+  type PlanLimitUse,
   type TeamCommand,
 } from "@/lib/business-access"
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
@@ -450,6 +451,7 @@ export function BusinessTeamSection({
                       ))
                     )}
                   </SettingsList>
+                  <PeopleLimit limit={team.data.people_limit} />
                 </TeamListSection>
                 {waiting.length > 0 ? (
                   <TeamListSection
@@ -1345,5 +1347,19 @@ function TeamChangeSheet({
         }}
       />
     </>
+  )
+}
+
+/** The plan's people limit, shown only when the plan sets one. */
+function PeopleLimit({ limit }: { limit: PlanLimitUse | undefined }) {
+  const t = useT()
+  if (!limit || limit.allowed === null) return null
+  const values = { used: limit.used, allowed: limit.allowed }
+  return (
+    <p className="pt-3 text-sm text-muted-foreground">
+      {limit.used >= limit.allowed
+        ? t("settings.team.business.seatsFull", values)
+        : t("settings.team.business.seats", values)}
+    </p>
   )
 }

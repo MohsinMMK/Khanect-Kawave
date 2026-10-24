@@ -23,6 +23,7 @@ use crate::auth::console::people::{
     self, EmailChangeRequest as PersonEmailRequest, MakeOwnerRequest, PermissionsRequest,
     RoleRequest, VersionedAction,
 };
+use crate::auth::console::plans::{self, PlanView, PlanWrite};
 use crate::auth::console::session::{
     self, ConsoleSession, MaybeConsoleSession, RequestFacts, with_cookies, without_cookies,
 };
@@ -671,4 +672,147 @@ pub async fn revoke_other_sessions(
     Ok(Json(SessionsEndedResponse {
         ended: account::revoke_other_sessions(&state, &session).await?,
     }))
+}
+
+pub async fn plan_list(
+    State(state): State<AppState>,
+    _session: ConsoleSession,
+) -> Result<Json<Value>, AppError> {
+    let plans: Vec<PlanView> = plans::list_plans(&state).await?;
+    Ok(Json(serde_json::json!({ "plans": plans })))
+}
+
+/// A plan as the Console sends it: every limit, null for no limit.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanRequest {
+    pub name: String,
+    pub max_members: Option<i32>,
+    pub max_owners: Option<i32>,
+    pub max_accountants: Option<i32>,
+    pub max_cashiers: Option<i32>,
+    pub max_locations: Option<i32>,
+    pub max_products: Option<i32>,
+    pub max_document_emails_per_day: Option<i32>,
+    pub features: Vec<String>,
+    pub is_default: bool,
+    /// The plan version the change was made from; edits only.
+    pub expected_version: Option<i32>,
+    pub reason: String,
+    pub idempotency_key: String,
+}
+
+impl PlanRequest {
+    fn write(&self) -> PlanWrite {
+        PlanWrite {
+            name: self.name.clone(),
+            limits: crate::domain::plan_limits::PlanLimits {
+                max_members: self.max_members,
+                max_owners: self.max_owners,
+                max_accountants: self.max_accountants,
+                max_cashiers: self.max_cashiers,
+                max_locations: self.max_locations,
+                max_products: self.max_products,
+                max_document_emails_per_day: self.max_document_emails_per_day,
+            },
+            features: self.features.clone(),
+            is_default: self.is_default,
+        }
+    }
+}
+
+pub async fn plan_create(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Json(body): Json<PlanRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    Ok(Json(
+        plans::create_plan(&state, &session, &body.write(), &action).await?,
+    ))
+}
+
+pub async fn plan_update(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path(plan_id): Path<String>,
+    Json(body): Json<PlanRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    let expected_version = body
+        .expected_version
+        .ok_or_else(|| AppError::validation("Reload the plan and try again."))?;
+    Ok(Json(
+        plans::update_plan(
+            &state,
+            &session,
+            &plan_id,
+            &body.write(),
+            expected_version,
+            &action,
+        )
+        .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanAssignRequest {
+    pub business_ids: Vec<String>,
+    pub trial_ends_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub reason: String,
+    pub idempotency_key: String,
+}
+
+/// Move shops to this plan, with an optional trial end.
+pub async fn plan_assign(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path(plan_id): Path<String>,
+    Json(body): Json<PlanAssignRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    Ok(Json(
+        plans::set_shop_plans(
+            &state,
+            &session,
+            &body.business_ids,
+            &plan_id,
+            body.trial_ends_at,
+            &action,
+        )
+        .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AllowanceRequest {
+    /// None removes the shop's extra for this limit.
+    pub extra: Option<i32>,
+    pub ends_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub reason: String,
+    pub idempotency_key: String,
+}
+
+/// Give one shop extra room on one limit, or remove it.
+pub async fn shop_allowance(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path((business_id, limit)): Path<(String, String)>,
+    Json(body): Json<AllowanceRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    Ok(Json(
+        plans::set_allowance(
+            &state,
+            &session,
+            &business_id,
+            &limit,
+            body.extra,
+            body.ends_at,
+            &action,
+        )
+        .await?,
+    ))
 }

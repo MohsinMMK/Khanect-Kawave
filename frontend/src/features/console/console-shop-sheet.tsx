@@ -250,6 +250,7 @@ export function ConsoleShopSheet({
               layout="page"
               details={details}
               people={data}
+              limits={data?.limits}
             />
           ) : undefined
         }
@@ -307,6 +308,7 @@ export function ConsoleShopSheet({
                   layout="sheet"
                   details={details}
                   people={data}
+                  limits={data?.limits}
                 />
               ) : null}
             </div>

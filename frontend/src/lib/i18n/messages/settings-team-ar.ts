@@ -110,6 +110,9 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
   "settings.team.business.unavailable": "الفريق غير متاح",
   "settings.team.business.membersList": "الموظفون",
   "settings.team.business.noStaff": "لم يُعثر على موظفين.",
+  "settings.team.business.seats": "{used} من {allowed} أشخاص",
+  "settings.team.business.seatsFull":
+    "{used} من {allowed} أشخاص. تواصل مع Kawave للمزيد.",
   "settings.team.business.leave": "مغادرة المتجر",
   "settings.team.business.resendTo": "إعادة إرسال الدعوة إلى {email}",
   "settings.team.business.cancelTo": "إلغاء الدعوة إلى {email}",

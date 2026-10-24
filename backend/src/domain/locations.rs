@@ -67,6 +67,12 @@ pub async fn create_location(
     let id = new_id();
     let mut tx = pool.begin().await?;
     lock_location_state(&mut tx).await?;
+    crate::domain::plan_limits::ensure_room_here_tx(
+        &mut tx,
+        crate::domain::plan_limits::Limit::Locations,
+        1,
+    )
+    .await?;
     sqlx::query(
         "INSERT INTO inventory_locations (
             id, code, name, created_by_user_id, updated_by_user_id
@@ -119,6 +125,14 @@ pub async fn update_location(
     let is_active = write.is_active.unwrap_or(before.is_active);
     if write.is_current == Some(true) && !is_active {
         return Err(AppError::validation("The main location must stay active."));
+    }
+    if is_active && !before.is_active && id != "loc_transit" {
+        crate::domain::plan_limits::ensure_room_here_tx(
+            &mut tx,
+            crate::domain::plan_limits::Limit::Locations,
+            1,
+        )
+        .await?;
     }
     sqlx::query(
         "UPDATE inventory_locations SET code = $2, name = $3, is_active = $4,

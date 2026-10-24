@@ -51,6 +51,7 @@ impl From<DeliveryError> for DeliveryHttpError {
                 "This changed. Reload and try again.",
             ),
             DeliveryError::Database(error) => AppError::from(error),
+            DeliveryError::Plan(error) => error,
             DeliveryError::Render
             | DeliveryError::Storage
             | DeliveryError::Transport

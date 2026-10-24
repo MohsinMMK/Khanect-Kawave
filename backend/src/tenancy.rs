@@ -1022,6 +1022,16 @@ pub async fn provision_business_with_options(
     if existing_schema.as_deref() != Some(schema.as_str()) {
         return Err(AppError::internal());
     }
+    // A new shop starts on the default plan (CON-5); a retry keeps the
+    // plan the Console has set since.
+    sqlx::query(
+        "INSERT INTO kawave_control.business_plans (business_id, plan_id)
+         SELECT $1, plan_id FROM kawave_control.console_plans WHERE is_default
+         ON CONFLICT (business_id) DO NOTHING",
+    )
+    .bind(business_id)
+    .execute(control)
+    .await?;
     sqlx::query(
         "INSERT INTO kawave_control.provisions (business_id, state, attempts)
          VALUES ($1, 'provisioning', 0)

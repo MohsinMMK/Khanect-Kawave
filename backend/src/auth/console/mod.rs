@@ -19,6 +19,7 @@ pub mod factor;
 pub mod mail;
 pub mod operators;
 pub mod people;
+pub mod plans;
 pub mod session;
 pub mod shop_actions;
 
@@ -209,6 +210,8 @@ pub struct ShopDetail {
     pub members: Vec<ShopMember>,
     /// Invitations, newest first (pending ones can be resent or cancelled).
     pub invitations: Vec<crate::domain::business_access::InvitationRecord>,
+    /// The plan in force, its trial and every limit with what is used.
+    pub limits: plans::ShopLimits,
 }
 
 /// One shop with its setup details and people. An unknown or malformed id
@@ -278,11 +281,13 @@ pub async fn shop_detail(state: &AppState, raw_business_id: &str) -> Result<Shop
     } else {
         None
     };
+    let limits = plans::shop_limits(state, &business_id, shop.status == "ready").await?;
     Ok(ShopDetail {
         shop,
         setup,
         members,
         invitations,
+        limits,
     })
 }
 

@@ -26,6 +26,9 @@ pub enum DeliveryError {
     Transport,
     #[error("database operation failed")]
     Database(#[from] sqlx::Error),
+    /// The shop's plan leaves emailing off or its daily emails are used.
+    #[error("plan limit: {}", .0.code)]
+    Plan(crate::error::AppError),
 }
 
 pub type DeliveryResult<T> = Result<T, DeliveryError>;

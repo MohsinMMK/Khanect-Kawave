@@ -67,6 +67,8 @@ export function isDefiniteRejection(
     case "period_closed":
     case "version_conflict":
     case "credit_limit_exceeded":
+    case "plan_limit_reached":
+    case "plan_feature_off":
       return error.status === 409
     case "idempotency_mismatch":
       return false

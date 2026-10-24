@@ -105,6 +105,78 @@ export type ConsoleShopDetail = {
   setup: ConsoleShopSetup | null
   members: ConsoleMember[]
   invitations: ConsoleInvitation[]
+  limits: ConsoleShopLimits
+}
+
+/** Every limit a plan sets, in the order the Console lists them. */
+export const CONSOLE_LIMITS = [
+  "members",
+  "owners",
+  "accountants",
+  "cashiers",
+  "locations",
+  "products",
+  "document_emails",
+] as const
+export type ConsoleLimit = (typeof CONSOLE_LIMITS)[number]
+
+/** Each limit's plan field; a null value is no limit. */
+export const CONSOLE_LIMIT_FIELDS = {
+  members: "max_members",
+  owners: "max_owners",
+  accountants: "max_accountants",
+  cashiers: "max_cashiers",
+  locations: "max_locations",
+  products: "max_products",
+  document_emails: "max_document_emails_per_day",
+} as const satisfies Record<ConsoleLimit, string>
+type ConsoleLimitField = (typeof CONSOLE_LIMIT_FIELDS)[ConsoleLimit]
+export type ConsolePlanLimits = Record<ConsoleLimitField, number | null>
+
+/** Switches a plan can turn on, from the server's fixed list. */
+export const CONSOLE_PLAN_FEATURES = ["document_email"] as const
+export type ConsolePlanFeature = (typeof CONSOLE_PLAN_FEATURES)[number]
+
+export type ConsolePlan = ConsolePlanLimits & {
+  plan_id: string
+  name: string
+  features: ConsolePlanFeature[]
+  /** New shops start on it; a shop whose trial ends falls back to it. */
+  is_default: boolean
+  version: number
+  shop_count: number
+  updated_at: string
+}
+
+export type ConsolePlanWrite = ConsolePlanLimits & {
+  name: string
+  features: ConsolePlanFeature[]
+  is_default: boolean
+}
+
+/** One limit as the shop stands against it; `allowed` null is no limit. */
+export type ConsoleLimitUse = {
+  limit: ConsoleLimit
+  allowed: number | null
+  used: number
+  extra: number | null
+  extra_ends_at: string | null
+}
+
+export type ConsoleShopLimits = {
+  /** The plan in force; null while the shop's database is not ready. */
+  plan:
+    | (ConsolePlanLimits & {
+        plan_id: string
+        name: string
+        features: ConsolePlanFeature[]
+        /** The plan the Console chose, when a trial on it has ended. */
+        trial_plan_id: string | null
+        trial_ends_at: string | null
+        trial_ended: boolean
+      })
+    | null
+  limits: ConsoleLimitUse[]
 }
 
 type ConsoleSummary = { waiting: number }
@@ -131,6 +203,7 @@ export const consoleKeys = {
   shop: (businessId: string) => ["console", "shops", businessId] as const,
   notes: (businessId: string) =>
     ["console", "shops", businessId, "notes"] as const,
+  plans: ["console", "plans"] as const,
 }
 
 const fetchConsoleSummary = (signal?: AbortSignal) =>
@@ -240,6 +313,64 @@ export const setConsoleShopInternal = (
   apiRequest<{ internal: boolean }>("POST", shopPath(businessId, "internal"), {
     body: { internal, ...action },
   })
+
+export const fetchConsolePlans = (signal?: AbortSignal) =>
+  apiRequest<{ plans: ConsolePlan[] }>("GET", "/api/console/plans", {
+    signal,
+  })
+
+export const createConsolePlan = (
+  plan: ConsolePlanWrite,
+  action: ConsoleTableAction
+) =>
+  apiRequest<ConsolePlan>("POST", "/api/console/plans", {
+    body: { ...plan, ...action },
+  })
+
+export const updateConsolePlan = (
+  planId: string,
+  plan: ConsolePlanWrite,
+  expectedVersion: number,
+  action: ConsoleTableAction
+) =>
+  apiRequest<ConsolePlan>(
+    "PATCH",
+    `/api/console/plans/${encodeURIComponent(planId)}`,
+    { body: { ...plan, expected_version: expectedVersion, ...action } }
+  )
+
+/** Moves shops to a plan; a trial end makes it a trial. */
+export const assignConsolePlan = (
+  planId: string,
+  businessIds: string[],
+  trialEndsAt: string | null,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ moved: number; plan_id: string }>(
+    "POST",
+    `/api/console/plans/${encodeURIComponent(planId)}/assign`,
+    {
+      body: {
+        business_ids: businessIds,
+        trial_ends_at: trialEndsAt,
+        ...action,
+      },
+    }
+  )
+
+/** A shop's own extra on one limit; `extra` null removes it. */
+export const setConsoleShopAllowance = (
+  businessId: string,
+  limit: ConsoleLimit,
+  extra: number | null,
+  endsAt: string | null,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ limit: ConsoleLimit; extra: number | null }>(
+    "PUT",
+    shopPath(businessId, `allowances/${limit}`),
+    { body: { extra, ends_at: endsAt, ...action } }
+  )
 
 export type ConsoleShopNote = {
   note_id: string

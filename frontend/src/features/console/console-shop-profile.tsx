@@ -1,4 +1,5 @@
 import {
+  Layers01Icon,
   Note01Icon,
   Store01Icon,
   UserCircleIcon,
@@ -34,6 +35,7 @@ import {
   type ConsoleInvitation,
   type ConsoleMember,
   type ConsoleShop,
+  type ConsoleShopLimits,
   type ConsoleShopSetup,
 } from "./console-api"
 import {
@@ -49,6 +51,7 @@ import {
 } from "./console-format"
 import { STANDING_KEY, STANDING_TONE, shopStanding } from "./console-register"
 import { useConsoleEnded } from "./console-session"
+import { ShopLimits } from "./console-shop-limits"
 import { ShopNotes } from "./console-shop-notes"
 import { ShopPeople } from "./console-shop-people"
 import { useNow } from "./use-now"
@@ -122,7 +125,7 @@ export function ShopTile({ size }: { size: "row" | "header" | "hero" }) {
   )
 }
 
-type ShopSection = "details" | "users" | "notes"
+type ShopSection = "details" | "users" | "limits" | "notes"
 
 /**
  * The shop and how it was set up: the sheet's Details tab and the full
@@ -156,9 +159,10 @@ export function ShopDetails({
 }
 
 /**
- * One shop's tabs: Details (`details`, the `ShopDetails`), Users and Notes
- * in the sheet; Users and Notes on the full page, which shows the details in
- * its left column. Users wait while the shop's detail loads.
+ * One shop's tabs: Details (`details`, the `ShopDetails`), Users, Plan and
+ * Notes in the sheet; Users, Plan and Notes on the full page, which shows
+ * the details in its left column. Users and Plan wait while the shop's
+ * detail loads.
  */
 export function ShopSections({
   businessId,
@@ -166,6 +170,7 @@ export function ShopSections({
   layout,
   details,
   people,
+  limits,
 }: {
   businessId: string
   shopName: string
@@ -175,6 +180,8 @@ export function ShopSections({
   people:
     | { members: ConsoleMember[]; invitations: ConsoleInvitation[] }
     | undefined
+  /** `undefined` while the shop's detail is still loading. */
+  limits: ConsoleShopLimits | undefined
 }) {
   const words = useConsoleWords()
   const { t } = words
@@ -202,6 +209,10 @@ export function ShopSections({
               <HugeiconsIcon icon={UserMultipleIcon} aria-hidden="true" />
               {t("console.detail.users")}
             </TabsTrigger>
+            <TabsTrigger value="limits">
+              <HugeiconsIcon icon={Layers01Icon} aria-hidden="true" />
+              {t("console.limits.tab")}
+            </TabsTrigger>
             <TabsTrigger value="notes">
               <HugeiconsIcon icon={Note01Icon} aria-hidden="true" />
               {t("console.notes.tab")}
@@ -223,6 +234,17 @@ export function ShopSections({
               shopName={shopName}
               members={people.members}
               invitations={people.invitations}
+            />
+          )}
+        </TabsContent>
+        <TabsContent value="limits" className={fullPage ? "mt-0" : "mt-2"}>
+          {limits === undefined ? (
+            <LoadingBlock label={t("console.detail.loading")} />
+          ) : (
+            <ShopLimits
+              businessId={businessId}
+              shopName={shopName}
+              limits={limits}
             />
           )}
         </TabsContent>

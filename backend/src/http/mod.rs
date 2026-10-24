@@ -148,6 +148,19 @@ pub(crate) fn router_with_document_dependencies(
             post(console::invitation_revoke),
         )
         .route(
+            "/api/console/shops/{business_id}/allowances/{limit}",
+            put(console::shop_allowance),
+        )
+        .route(
+            "/api/console/plans",
+            get(console::plan_list).post(console::plan_create),
+        )
+        .route("/api/console/plans/{plan_id}", patch(console::plan_update))
+        .route(
+            "/api/console/plans/{plan_id}/assign",
+            post(console::plan_assign),
+        )
+        .route(
             "/api/console/people/{identity_id}/reset-password",
             post(console::person_reset_password),
         )
