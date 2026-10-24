@@ -6,6 +6,7 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::{Value, json};
+use sqlx::{Postgres, Transaction};
 
 use crate::AppState;
 use crate::auth::console::audit::Entry;
@@ -13,12 +14,15 @@ use crate::auth::console::session::ConsoleSession;
 use crate::auth::console::shop_actions::{Begun, begin};
 use crate::auth::extract::AuthUser;
 use crate::db::require_pool;
+use crate::domain::shop_export::ShopExport;
 use crate::error::AppError;
 
 /// Topics a person may choose; the same list as the table's check.
 pub const TOPICS: &[&str] = &["question", "problem", "account", "idea"];
 /// Requests one person may send in an hour.
 const HOURLY_LIMIT: i64 = 5;
+/// The shortest wait between two downloads of one shop's records.
+const EXPORT_COOLDOWN_MINUTES: i32 = 10;
 /// Requests the inbox lists at once.
 const INBOX_LIMIT: i64 = 200;
 /// A person's own recent requests on the Help page.
@@ -243,6 +247,71 @@ pub async fn mark_done(
         .await?;
     tx.commit().await?;
     Ok(response)
+}
+
+/// Claim the shop's next records download. One runs at a time per shop, so
+/// two clicks cannot both pass the cooldown; the returned transaction holds
+/// that lock until `record_export` commits it.
+pub async fn claim_export(
+    state: &AppState,
+    business_id: &str,
+) -> Result<Transaction<'static, Postgres>, AppError> {
+    let control = require_pool(&state.control)?;
+    let mut tx = control.begin().await?;
+    let locked: bool = sqlx::query_scalar(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended('shop-export:' || $1, 0))",
+    )
+    .bind(business_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !locked {
+        return Err(AppError::new(
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "This shop's records are being prepared. Try again in a minute.",
+        ));
+    }
+    let recent: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM kawave_control.shop_exports
+                        WHERE business_id = $1
+                          AND created_at > now() - make_interval(mins => $2))",
+    )
+    .bind(business_id)
+    .bind(EXPORT_COOLDOWN_MINUTES)
+    .fetch_one(&mut *tx)
+    .await?;
+    if recent {
+        return Err(AppError::new(
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "This shop's records were downloaded a few minutes ago. Try again in 10 minutes.",
+        ));
+    }
+    Ok(tx)
+}
+
+/// Record a finished download for the Console and release the shop's lock.
+pub async fn record_export(
+    mut claim: Transaction<'static, Postgres>,
+    business_id: &str,
+    identity_id: &str,
+    export: &ShopExport,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO kawave_control.shop_exports
+             (export_id, business_id, identity_id, tables_count, rows_count, size_bytes)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(crate::ids::new_id())
+    .bind(business_id)
+    .bind(identity_id)
+    .bind(export.tables)
+    .bind(export.rows)
+    .bind(export.bytes.len() as i64)
+    .execute(&mut *claim)
+    .await?;
+    claim.commit().await?;
+    Ok(())
 }
 
 #[cfg(test)]
