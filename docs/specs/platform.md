@@ -142,7 +142,7 @@ Owner decisions 17 Oct, 23 Oct and 24 Oct 2026. Khanect's own system for running
 
 CON-1 to CON-9 are built and were released together on 24 Oct 2026; what is left is in the [status backlog](../status.md#open-backlog).
 
-- CON-1 and CON-2: Console accounts, sign-in with a password and an authenticator, setup and email-change links, Profile, Security, the audit, the `khanect-console` command, the shared sidebar shell, and the shop list, record and approval. The email-matched Console (`KHANECT_CONSOLE_OWNER_EMAIL`, `identity.console` in `me`, Console routes on shop sessions) is gone. The owner's account and the shop clean-up follow [moving from the released Console](#moving-from-the-released-console).
+- CON-1 and CON-2: Console accounts, sign-in with a password and an authenticator, setup and email-change links, Profile, Security, the audit, the `khanect-console` command, the shared sidebar shell, and the shop list, record and approval. The email-matched Console (`KHANECT_CONSOLE_OWNER_EMAIL`, `identity.console` in `me`, Console routes on shop sessions) is gone. The owner's account and the shop clean-up are done ([moving from the released Console](#moving-from-the-released-console)).
 - The Console reads the control plane (`kawave_control.businesses`, `memberships`, `identities`, sessions, the email outbox, its own `console_*` tables) and, for one shop's setup details and limit use, that shop's own schema through a schema-pinned lease (`resolve_registered_business`); never another schema by qualified name. A shop that is not ready shows no setup details and nothing used. No secrets, hashes or tokens are returned.
 - The shop list holds at most 500 shops: waiting shops first (oldest request first), then shops still in setup, then the rest, newest first.
 - Approving uses the same approval as the operator command and is recorded as `access_approved_via = 'console'`. Only a waiting shop (`pending` that finished setup) is let in; any other shop returns `approved: false` and changes nothing.
@@ -256,7 +256,7 @@ Owner decision 24 Oct 2026. CON-1 to CON-9 are [built](#built-so-far) and releas
 
 #### Moving from the released Console
 
-- The CON-1 release (24 Oct 2026) removed `identity.console` in `me` and the Console's use of shop sessions. Still to do: create the owner's operator account with the command; the owner sets the password. Once it works, the 23 Oct shop made only to reach the Console is removed together with its identity, after an encrypted backup that has been checked by a restore, and `KHANECT_CONSOLE_OWNER_EMAIL` is removed from the environment file. The 17 Oct shop is marked internal.
+- The CON-1 release (24 Oct 2026) removed `identity.console` in `me` and the Console's use of shop sessions. The owner's operator account was made with the command and the owner set the password and authenticator. Then the 23 Oct shop made only to reach the Console was removed together with its identity, after an encrypted backup that was checked by a restore, and `KHANECT_CONSOLE_OWNER_EMAIL` left the environment file. Still to do: the 17 Oct shop is marked internal.
 
 #### Privacy wording
 
