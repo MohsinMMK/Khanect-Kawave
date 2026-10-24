@@ -5,6 +5,7 @@ import { useEffect } from "react"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import type { AppearanceLanguage } from "@/lib/appearance"
 
 import {
   consoleGone,
@@ -16,6 +17,7 @@ import { ConsoleFacts } from "./console-facts"
 import {
   formatConsoleDate,
   formatConsoleDateTime,
+  formatConsoleNumber,
   useConsoleWords,
 } from "./console-format"
 import { useConsoleEnded } from "./console-session"
@@ -29,7 +31,7 @@ import {
 } from "./console-system-words"
 
 /** "12.4 MB": decimal units, one decimal from MB up. */
-function formatBytes(bytes: number, language: string): string {
+function formatBytes(bytes: number, language: AppearanceLanguage): string {
   const units = ["B", "KB", "MB", "GB", "TB"]
   let value = bytes
   let unit = 0
@@ -38,12 +40,9 @@ function formatBytes(bytes: number, language: string): string {
     unit += 1
   }
   const digits = unit >= 2 ? 1 : 0
-  const number = value.toLocaleString(
-    language === "ar" ? "ar-QA-u-nu-latn" : "en-GB",
-    {
-      maximumFractionDigits: digits,
-    }
-  )
+  const number = formatConsoleNumber(value, language, {
+    maximumFractionDigits: digits,
+  })
   return `${number} ${units[unit]}`
 }
 
@@ -180,7 +179,10 @@ export function ConsoleSystem({ operator }: { operator: ConsoleOperator }) {
             rows={[
               {
                 label: t("console.system.jobs.email"),
-                value: system.data.jobs.email_pending.toLocaleString(),
+                value: formatConsoleNumber(
+                  system.data.jobs.email_pending,
+                  language
+                ),
                 hint: system.data.jobs.email_oldest_pending_at
                   ? t("console.email.oldest", {
                       date: dateTime(system.data.jobs.email_oldest_pending_at),

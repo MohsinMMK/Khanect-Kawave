@@ -148,6 +148,7 @@ export function ShopActionFlow({
         if (!open) onClose()
       }}
       run={run}
+      payload={kind === "close" ? confirmName : undefined}
       fields={
         kind === "close"
           ? (locked) => (

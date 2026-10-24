@@ -150,6 +150,19 @@ describe("settingDefs", () => {
       ).map((item) => item.id)
     ).not.toContain("settings-warranty")
   })
+
+  it("lists Contact support for email sign-ins and Your data for their owners", () => {
+    const owner = settingDefs("owner", FULL_CAPABILITIES, undefined, true).map(
+      (item) => item.id
+    )
+    expect(owner).toContain("settings-support")
+    expect(owner).toContain("settings-data")
+    const cashier = settingDefs("cashier", FULL_CAPABILITIES, [], true).map(
+      (item) => item.id
+    )
+    expect(cashier).toContain("settings-support")
+    expect(cashier).not.toContain("settings-data")
+  })
 })
 
 describe("canGoTo", () => {

@@ -91,7 +91,11 @@ fn too_large() -> AppError {
 }
 
 /// Read every table of the shop on `pool` and pack it as `shop_name`'s ZIP.
-pub async fn build(pool: &PgPool, shop_name: &str, now: DateTime<Utc>) -> Result<ShopExport, AppError> {
+pub async fn build(
+    pool: &PgPool,
+    shop_name: &str,
+    now: DateTime<Utc>,
+) -> Result<ShopExport, AppError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -150,10 +154,11 @@ pub async fn build(pool: &PgPool, shop_name: &str, now: DateTime<Utc>) -> Result
         );
         let mut after = "(0,0)".to_string();
         loop {
-            let page: Vec<(String, Vec<Option<String>>)> = sqlx::query_as(sqlx::AssertSqlSafe(query.as_str()))
-                .bind(&after)
-                .fetch_all(&mut *tx)
-                .await?;
+            let page: Vec<(String, Vec<Option<String>>)> =
+                sqlx::query_as(sqlx::AssertSqlSafe(query.as_str()))
+                    .bind(&after)
+                    .fetch_all(&mut *tx)
+                    .await?;
             for (_, values) in &page {
                 let line = values
                     .iter()
@@ -186,7 +191,10 @@ pub async fn build(pool: &PgPool, shop_name: &str, now: DateTime<Utc>) -> Result
     }
     tx.commit().await?;
 
-    zip.add("README.txt", readme(shop_name, now, tables.len()).as_bytes())?;
+    zip.add(
+        "README.txt",
+        readme(shop_name, now, tables.len()).as_bytes(),
+    )?;
     Ok(ShopExport {
         bytes: zip.finish()?,
         tables: tables.len() as i32,
@@ -228,7 +236,9 @@ impl ZipWriter {
             out: Vec::new(),
             central: Vec::new(),
             entries: 0,
-            time: ((now.hour() as u16) << 11) | ((now.minute() as u16) << 5) | (now.second() as u16 / 2),
+            time: ((now.hour() as u16) << 11)
+                | ((now.minute() as u16) << 5)
+                | (now.second() as u16 / 2),
             date: ((year - 1980) << 9) | ((now.month() as u16) << 5) | now.day() as u16,
         }
     }
@@ -240,13 +250,20 @@ impl ZipWriter {
         let compressed = encoder.finish().map_err(|_| AppError::internal())?;
         let crc = crc32fast::hash(data);
         let fits = |value: usize| u32::try_from(value).map_err(|_| too_large());
-        let (size, compressed_size, offset) =
-            (fits(data.len())?, fits(compressed.len())?, fits(self.out.len())?);
+        let (size, compressed_size, offset) = (
+            fits(data.len())?,
+            fits(compressed.len())?,
+            fits(self.out.len())?,
+        );
         let name_len = u16::try_from(name.len()).map_err(|_| AppError::internal())?;
         self.entries = self.entries.checked_add(1).ok_or_else(too_large)?;
 
         let header = |buffer: &mut Vec<u8>, central: bool| {
-            buffer.extend_from_slice(if central { b"PK\x01\x02" } else { b"PK\x03\x04" });
+            buffer.extend_from_slice(if central {
+                b"PK\x01\x02"
+            } else {
+                b"PK\x03\x04"
+            });
             if central {
                 buffer.extend_from_slice(&20u16.to_le_bytes()); // made by
             }
@@ -330,7 +347,8 @@ mod tests {
     fn writes_a_zip_whose_entries_inflate_back() {
         let now = Utc.with_ymd_and_hms(2026, 10, 24, 13, 45, 30).unwrap();
         let mut zip = ZipWriter::new(now);
-        zip.add("parties.csv", "name\r\nسارة\r\n".as_bytes()).unwrap();
+        zip.add("parties.csv", "name\r\nسارة\r\n".as_bytes())
+            .unwrap();
         zip.add("README.txt", b"hello").unwrap();
         let bytes = zip.finish().unwrap();
 
@@ -347,7 +365,10 @@ mod tests {
     #[test]
     fn plain_cells_are_never_prefixed_and_text_cells_are() {
         assert_eq!(plain_cell("-12.50"), "-12.50");
-        assert_eq!(plain_cell("2026-10-24 10:00:00+00"), "2026-10-24 10:00:00+00");
+        assert_eq!(
+            plain_cell("2026-10-24 10:00:00+00"),
+            "2026-10-24 10:00:00+00"
+        );
         assert_eq!(csv_text("=SUM(A1)"), "'=SUM(A1)");
         assert_eq!(quote_ident("a\"b"), "\"a\"\"b\"");
     }

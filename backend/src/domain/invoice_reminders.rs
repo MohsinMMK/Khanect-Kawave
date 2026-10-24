@@ -154,6 +154,7 @@ fn delivery_error(error: crate::document_delivery::contract::DeliveryError) -> A
             AppError::conflict("This invoice changed. Reload and try again.")
         }
         DeliveryError::Database(error) => AppError::from(error),
+        DeliveryError::Plan(error) => error,
         _ => AppError::unavailable(),
     }
 }

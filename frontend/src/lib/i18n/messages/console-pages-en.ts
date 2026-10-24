@@ -582,6 +582,7 @@ export const consolePagesEn = {
   "console.overview.recent.all": "See all activity",
   "console.activity.more": "Activity log actions",
   "console.activity.export": "Download CSV",
+  "console.activity.exportFailed": "We couldn’t download the activity log",
   "console.activity.refresh": "Refresh",
   "console.activity.loading": "Loading the activity log",
   "console.activity.loadFailed": "We couldn’t load the activity log",

@@ -83,8 +83,8 @@ function AddNote({ businessId }: { businessId: string }) {
   const [body, setBody] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
-  // One key per note, so a resend after a lost answer adds it once.
-  const key = useRef(crypto.randomUUID())
+  // One key per note text, so a resend after a lost answer adds it once.
+  const attempt = useRef<{ key: string; fingerprint: string } | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -101,10 +101,13 @@ function AddNote({ businessId }: { businessId: string }) {
       field.current?.focus()
       return
     }
+    // The same note resends with the same key; an edited note is a new one.
+    if (attempt.current?.fingerprint !== trimmed)
+      attempt.current = { key: crypto.randomUUID(), fingerprint: trimmed }
     setPending(true)
     try {
-      await addConsoleShopNote(businessId, trimmed, key.current)
-      key.current = crypto.randomUUID()
+      await addConsoleShopNote(businessId, trimmed, attempt.current.key)
+      attempt.current = null
       setBody("")
       await queryClient.invalidateQueries({
         queryKey: consoleKeys.notes(businessId),

@@ -341,6 +341,76 @@ describe("Console Activity log", () => {
     )
     expect(onFilterChange).toHaveBeenCalledWith({ shop: undefined })
   })
+
+  it("saves the filtered log as CSV and says when it cannot", async () => {
+    const user = userEvent.setup()
+    const saved: { name: string; blob: Blob }[] = []
+    let lastBlob: Blob | null = null
+    Object.assign(URL, {
+      createObjectURL: vi.fn((blob: Blob) => {
+        lastBlob = blob
+        return "blob:csv"
+      }),
+      revokeObjectURL: vi.fn(),
+    })
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        if (lastBlob) saved.push({ name: this.download, blob: lastBlob })
+      })
+    let exports = 0
+    mockApi({
+      "GET /api/console/operators": () => json({ operators: [] }),
+      "GET /api/console/activity?shop=biz-1": () =>
+        json({ entries: [entry({})], next_cursor: null }),
+      "GET /api/console/activity/export?shop=biz-1": () => {
+        exports += 1
+        return exports === 1
+          ? json(
+              { error: { code: "internal", message: "Something went wrong." } },
+              500
+            )
+          : new Response("when,action\n2026-10-17,Shop approved\n", {
+              headers: { "Content-Type": "text/csv; charset=utf-8" },
+            })
+      },
+    })
+    renderAt(
+      "/console/activity?shop=biz-1",
+      <ConsoleActivity
+        operator={OPERATOR}
+        filter={{ shop: "biz-1" }}
+        onFilterChange={vi.fn()}
+      />
+    )
+    await screen.findByRole("table", { name: "Console activity, newest first" })
+
+    async function download() {
+      await user.click(
+        screen.getByRole("button", { name: "Activity log actions" })
+      )
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Download CSV" })
+      )
+    }
+    await download()
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn’t download the activity log",
+        { description: expect.any(String) }
+      )
+    )
+    // The page stays put rather than leaving for the file.
+    expect(
+      screen.getByRole("table", { name: "Console activity, newest first" })
+    ).toBeInTheDocument()
+
+    await download()
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(saved[0].name).toBe("console-activity.csv")
+    expect(await saved[0].blob.text()).toContain("2026-10-17,Shop approved")
+    click.mockRestore()
+  })
 })
 
 describe("Console Sign-ins", () => {

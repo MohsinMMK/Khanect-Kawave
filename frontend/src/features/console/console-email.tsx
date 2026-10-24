@@ -26,6 +26,7 @@ import {
 } from "./console-api"
 import {
   formatConsoleDateTime,
+  formatConsoleNumber,
   readableValue,
   useConsoleWords,
 } from "./console-format"
@@ -96,20 +97,20 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
       id: "sent",
       header: t("console.email.sent"),
       numeric: true,
-      cell: (row) => row.sent.toLocaleString(),
+      cell: (row) => formatConsoleNumber(row.sent, language),
     },
     {
       id: "waiting",
       header: t("console.email.waiting"),
       numeric: true,
       hideOnMobile: true,
-      cell: (row) => row.waiting.toLocaleString(),
+      cell: (row) => formatConsoleNumber(row.waiting, language),
     },
     {
       id: "failed",
       header: t("console.email.failed"),
       numeric: true,
-      cell: (row) => row.failed.toLocaleString(),
+      cell: (row) => formatConsoleNumber(row.failed, language),
     },
   ]
 
@@ -134,8 +135,8 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
       numeric: true,
       cell: (row) =>
         t("console.email.ofLimit", {
-          used: row.used.toLocaleString(),
-          limit: (email.data?.shop_share ?? 0).toLocaleString(),
+          used: formatConsoleNumber(row.used, language),
+          limit: formatConsoleNumber(email.data?.shop_share ?? 0, language),
         }),
     },
   ]
@@ -251,15 +252,15 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
               {
                 label: t("console.email.quota"),
                 value: t("console.email.ofLimit", {
-                  used: email.data.quota.used.toLocaleString(),
-                  limit: email.data.quota.limit.toLocaleString(),
+                  used: formatConsoleNumber(email.data.quota.used, language),
+                  limit: formatConsoleNumber(email.data.quota.limit, language),
                 }),
               },
               {
                 label: t("console.email.staff"),
                 value: t("console.email.ofLimit", {
-                  used: email.data.staff.used.toLocaleString(),
-                  limit: email.data.staff.limit.toLocaleString(),
+                  used: formatConsoleNumber(email.data.staff.used, language),
+                  limit: formatConsoleNumber(email.data.staff.limit, language),
                 }),
                 hint: t("console.email.shopShare", {
                   count: email.data.shop_share,
@@ -267,7 +268,7 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
               },
               {
                 label: t("console.email.pending"),
-                value: email.data.pending.toLocaleString(),
+                value: formatConsoleNumber(email.data.pending, language),
                 hint: email.data.oldest_pending_at
                   ? t("console.email.oldest", {
                       date: formatConsoleDateTime(

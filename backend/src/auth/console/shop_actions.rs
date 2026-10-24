@@ -148,7 +148,7 @@ pub(super) async fn owner_emails_tx(
     .await?)
 }
 
-async fn tell_owners_tx(
+pub(super) async fn tell_owners_tx(
     state: &AppState,
     tx: &mut Transaction<'_, Postgres>,
     business_id: &str,

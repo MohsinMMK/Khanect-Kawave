@@ -1,8 +1,9 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
 
-import { ApiRequestError, apiRequest } from "@/lib/http"
+import { ApiRequestError, apiCsv, apiRequest } from "@/lib/http"
 import { confirmOnce } from "@/lib/account-lifecycle"
+import { downloadCsv } from "@/lib/csv-download"
 
 /**
  * The Console: its own operator accounts, sessions and cookies, apart from
@@ -725,10 +726,18 @@ export const fetchConsoleActivity = (
   )
 
 /** The same rows as a CSV download, at most 10,000. */
-export function consoleActivityExportUrl(
+/**
+ * Fetches the filtered Activity log as CSV and saves it, with the byte order
+ * mark spreadsheet apps need for Arabic. A failure, such as an ended
+ * session, rejects instead of leaving the page.
+ */
+export async function downloadConsoleActivity(
   filter: ConsoleActivityFilter
-): string {
-  return `/api/console/activity/export${activityQuery(filter)}`
+): Promise<void> {
+  const blob = await apiCsv(
+    `/api/console/activity/export${activityQuery(filter)}`
+  )
+  downloadCsv("console-activity.csv", await blob.text())
 }
 
 export type ConsoleOperatorOption = {

@@ -515,6 +515,15 @@ const ZIP_FILE: FileKind = {
   unreadable: "The ZIP could not be read. Try again.",
 }
 
+/** The Console's Activity log as CSV, at most 10,000 rows. */
+const CSV_FILE: FileKind = {
+  method: "GET",
+  contentType: "text/csv",
+  maxBytes: 32 * 1024 * 1024,
+  wrongType: "The file we received is not a CSV. Try again.",
+  unreadable: "The CSV could not be read. Try again.",
+}
+
 /** Private binary fetch retains the same authority fence as JSON and CSV. */
 async function apiFile(
   path: string,
@@ -574,6 +583,14 @@ export function apiBlob(
   options: RequestOptions = {}
 ): Promise<Blob> {
   return apiFile(path, options, PDF_FILE)
+}
+
+/** A private CSV file to save, such as the Console's Activity log. */
+export function apiCsv(
+  path: string,
+  options: RequestOptions = {}
+): Promise<Blob> {
+  return apiFile(path, options, CSV_FILE)
 }
 
 /** A private ZIP built by a `POST`, such as the shop's records. */

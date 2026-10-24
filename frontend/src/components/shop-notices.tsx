@@ -18,6 +18,7 @@ import type { AppearanceLanguage } from "@/lib/appearance"
 import { apiRequest } from "@/lib/http"
 import { useLanguage, useT } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
+import { shopTimeZone } from "@/lib/shop-location"
 
 type ShopNotice = {
   announcement_id: string
@@ -51,6 +52,7 @@ function when(instant: string, language: AppearanceLanguage): string {
   return new Date(instant).toLocaleString(
     language === "ar" ? "ar-QA-u-nu-latn" : "en-GB",
     {
+      timeZone: shopTimeZone(),
       day: "numeric",
       month: "short",
       hour: "2-digit",

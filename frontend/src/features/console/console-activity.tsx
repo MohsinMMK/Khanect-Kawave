@@ -1,9 +1,11 @@
 import { Activity01Icon } from "@hugeicons/core-free-icons"
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { useEffect } from "react"
+import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { DatePickerField } from "@/components/date-picker-field"
+import { errorMessage } from "@/components/form-utils"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
@@ -22,9 +24,9 @@ import {
 } from "./console-activity-format"
 import {
   CONSOLE_ACTIVITY_KINDS,
-  consoleActivityExportUrl,
   consoleGone,
   consoleKeys,
+  downloadConsoleActivity,
   fetchConsoleActivity,
   fetchConsoleOperators,
   type ConsoleActivityEntry,
@@ -76,6 +78,18 @@ export function ConsoleActivity({
   useEffect(() => {
     if (gone) ended()
   }, [ended, gone])
+
+  async function exportActivity() {
+    try {
+      await downloadConsoleActivity(filter)
+    } catch (error) {
+      if (consoleGone(error)) ended()
+      else
+        toast.error(t("console.activity.exportFailed"), {
+          description: errorMessage(error),
+        })
+    }
+  }
 
   const rows: ActivityRow[] = (activity.data?.pages ?? []).flatMap((page) =>
     page.entries.map((entry) => ({ ...entry, id: entry.audit_id }))
@@ -258,8 +272,7 @@ export function ConsoleActivity({
         moreActions={[
           {
             label: t("console.activity.export"),
-            onSelect: () =>
-              window.location.assign(consoleActivityExportUrl(filter)),
+            onSelect: () => void exportActivity(),
           },
           {
             label: t("console.activity.refresh"),

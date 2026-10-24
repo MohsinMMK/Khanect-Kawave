@@ -19,6 +19,7 @@ describe("isPublicEntry", () => {
       "/console/sign-in",
       "/console/setup",
       "/console/confirm-email",
+      "/confirm-email",
     ])
       expect(isPublicEntry(path)).toBe(true)
   })

@@ -90,6 +90,7 @@ export function CommandPaletteMount() {
         role={user.role}
         capabilities={settings.data?.capabilities}
         granted={user.capabilities}
+        managed={user.identity?.kind === "managed"}
       />
     </Suspense>
   )

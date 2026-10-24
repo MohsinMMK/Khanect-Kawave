@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
-import { useId, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { toast } from "sonner"
 
 import { DatePickerField } from "@/components/date-picker-field"
-import { LoadingBlock } from "@/components/query-state"
+import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { RecordRow, RecordSection } from "@/components/record-profile"
 import { SheetMoreMenu } from "@/components/record-sheet-parts"
 import { Button } from "@/components/ui/button"
@@ -18,6 +18,7 @@ import { QATAR_ZONE } from "@/lib/qatar"
 
 import {
   assignConsolePlan,
+  consoleGone,
   consoleKeys,
   fetchConsolePlans,
   setConsoleShopAllowance,
@@ -34,7 +35,7 @@ import {
   useConsoleWords,
   type ConsoleWords,
 } from "./console-format"
-import { useConsoleOperator } from "./console-session"
+import { useConsoleEnded, useConsoleOperator } from "./console-session"
 import { useRefreshShops } from "./console-shop-hooks"
 import {
   ConsoleActionDialog,
@@ -240,6 +241,11 @@ function ChangePlanDialog({
     enabled: open,
     retry: false,
   })
+  const ended = useConsoleEnded()
+  const plansGone = consoleGone(plans.error)
+  useEffect(() => {
+    if (open && plansGone) ended()
+  }, [ended, open, plansGone])
   const [planId, setPlanId] = useState(currentPlanId)
   const [trialEnds, setTrialEnds] = useState("")
   const [trialError, setTrialError] = useState<string | null>(null)
@@ -286,6 +292,7 @@ function ChangePlanDialog({
       }}
       run={run}
       check={check}
+      payload={{ planId, trialEnds }}
       fields={(locked) =>
         plans.data ? (
           <>
@@ -325,6 +332,13 @@ function ChangePlanDialog({
               <FieldError id={`${id}-trial-error`}>{trialError}</FieldError>
             </div>
           </>
+        ) : plans.isError && !plansGone ? (
+          <ErrorAlert
+            error={plans.error}
+            title={t("console.plans.loadFailed")}
+            onRetry={() => void plans.refetch()}
+            isRetrying={plans.isFetching}
+          />
         ) : (
           <LoadingBlock label={t("console.plans.loading")} />
         )
@@ -429,6 +443,7 @@ function AllowanceDialog({
       }}
       run={run}
       check={check}
+      payload={removing ? null : { extra, ends }}
       fields={
         removing
           ? undefined

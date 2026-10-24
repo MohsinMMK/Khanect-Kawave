@@ -2935,6 +2935,8 @@ async fn plans_set_limits_that_shops_meet_when_adding() {
     assert_eq!(reply.body["moved"], 1, "{}", reply.body);
     assert_eq!(shop_plan(&pool, &shop).await, growth_id);
     assert_eq!(audit_count(&pool, "shop.plan").await, 1);
+    // The owner heard of the extra room and of the new plan.
+    assert_eq!(outbox_count(&pool, "shop_plan_changed").await, 2);
     let reply = post(
         &router,
         "/api/inventory/locations",
@@ -3744,6 +3746,20 @@ async fn signup_settings_announcements_roles_and_the_team_follow_the_contract() 
     .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let notice_id = reply.body["announcement_id"].as_str().unwrap().to_string();
+    // A retry with the same key gets the same notice, not a second one.
+    let again = post(
+        &router,
+        "/api/console/announcements",
+        notice(
+            "shops",
+            "notice-0001",
+            serde_json::json!({"business_ids": [shop]}),
+        ),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(again.body, reply.body, "replayed by its key");
     let reply = post(
         &router,
         "/api/console/announcements",
@@ -3846,6 +3862,23 @@ async fn signup_settings_announcements_roles_and_the_team_follow_the_contract() 
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let reply = get(&router, "/api/announcements", Some(&admin)).await;
     assert_eq!(reply.body["maintenance"]["active"], true);
+    // A new shop waits too; writing to support does not.
+    let reply = post(
+        &router,
+        "/api/auth/businesses",
+        serde_json::json!({"shop_name": "Second shop"}),
+        Some(&admin),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "maintenance", "{}", reply.body);
+    let reply = post(
+        &router,
+        "/api/support/requests",
+        serde_json::json!({"topic": "question", "message": "Is the update\tnearly done?"}),
+        Some(&admin),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
     let reply = call(
         &router,
         Method::PUT,
@@ -3889,6 +3922,21 @@ async fn signup_settings_announcements_roles_and_the_team_follow_the_contract() 
         (role.as_str(), status.as_str(), due, created_by.as_str()),
         ("support", "pending", true, me.as_str())
     );
+    let again = post(
+        &router,
+        "/api/console/team",
+        serde_json::json!({
+            "email": "Helper@Example.com",
+            "display_name": "Helper",
+            "role": "support",
+            "reason": "Help with shop questions",
+            "idempotency_key": "team-0001",
+        }),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(again.body, reply.body, "replayed by its key");
     let reply = post(
         &router,
         &format!("/api/console/team/{me}/role"),
@@ -3989,18 +4037,21 @@ async fn support_requests_shop_export_and_closing_a_shop_follow_the_contract() {
     let (mut state, pool) = console_state(&db).await;
     let _spool = with_mail(&mut state);
     let (shop, owner) = shop_with_admin(&state, "Help Shop", "h.admin@example.com").await;
-    let cashier = fixture(&state, &shop, "h.cashier@example.com", CanonicalRole::Cashier)
-        .await
-        .cookies;
+    let cashier = fixture(
+        &state,
+        &shop,
+        "h.cashier@example.com",
+        CanonicalRole::Cashier,
+    )
+    .await
+    .cookies;
     let router = app(state);
     let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
     let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
     let base = format!("/api/console/shops/{shop}");
 
     // A person writes to support; a bad topic or an empty message is refused.
-    let message = |topic: &str, text: &str| {
-        serde_json::json!({"topic": topic, "message": text, "page": "/settings/support"})
-    };
+    let message = |topic: &str, text: &str| serde_json::json!({"topic": topic, "message": text, "page": "/settings/support"});
     let reply = post(
         &router,
         "/api/support/requests",
@@ -4031,7 +4082,12 @@ async fn support_requests_shop_export_and_closing_a_shop_follow_the_contract() {
         Some(&owner),
     )
     .await;
-    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS, "{}", reply.body);
+    assert_eq!(
+        reply.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "{}",
+        reply.body
+    );
     assert_eq!(error_code(&reply), "rate_limited");
     let reply = get(&router, "/api/support/requests", Some(&owner)).await;
     assert_eq!(reply.body.as_array().unwrap().len(), 5, "{}", reply.body);
@@ -4054,7 +4110,12 @@ async fn support_requests_shop_export_and_closing_a_shop_follow_the_contract() {
         Some(&cookies),
     )
     .await;
-    assert_eq!(reply.body, serde_json::json!({"done": true}), "{}", reply.body);
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"done": true}),
+        "{}",
+        reply.body
+    );
     let reply = post(
         &router,
         &format!("/api/console/support/{first}/done"),
@@ -4085,15 +4146,19 @@ async fn support_requests_shop_export_and_closing_a_shop_follow_the_contract() {
     assert_eq!(reply.status, StatusCode::BAD_REQUEST);
     let reply = get(&router, "/api/support/requests", Some(&owner)).await;
     let mine = reply.body.as_array().unwrap();
-    assert!(mine.iter().any(|r| r["request_id"] == first && !r["done_at"].is_null()));
+    assert!(
+        mine.iter()
+            .any(|r| r["request_id"] == first && !r["done_at"].is_null())
+    );
 
     // Support operators may mark requests done.
     sqlx::query("UPDATE kawave_control.console_operators SET role = 'support'")
         .execute(&pool)
         .await
         .unwrap();
-    let open = get(&router, "/api/console/support", Some(&cookies)).await.body["requests"][0]
-        ["request_id"]
+    let open = get(&router, "/api/console/support", Some(&cookies))
+        .await
+        .body["requests"][0]["request_id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -4104,7 +4169,12 @@ async fn support_requests_shop_export_and_closing_a_shop_follow_the_contract() {
         Some(&cookies),
     )
     .await;
-    assert_eq!(reply.body, serde_json::json!({"done": true}), "{}", reply.body);
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"done": true}),
+        "{}",
+        reply.body
+    );
     sqlx::query("UPDATE kawave_control.console_operators SET role = 'super_admin'")
         .execute(&pool)
         .await
@@ -4154,7 +4224,11 @@ async fn support_requests_shop_export_and_closing_a_shop_follow_the_contract() {
     let reply = export(&owner).await;
     assert_eq!(reply.status(), StatusCode::TOO_MANY_REQUESTS);
     let reply = get(&router, &base, Some(&cookies)).await;
-    assert!(!reply.body["shop"]["last_export_at"].is_null(), "{}", reply.body);
+    assert!(
+        !reply.body["shop"]["last_export_at"].is_null(),
+        "{}",
+        reply.body
+    );
 
     // Offering a download emails the owners.
     let reply = post(
@@ -4173,9 +4247,7 @@ async fn support_requests_shop_export_and_closing_a_shop_follow_the_contract() {
     assert_eq!(outbox_count(&pool, "shop_export_offered").await, 1);
 
     // Closing needs the shop's exact name, ends sessions and emails owners.
-    let close = |name: &str, key: &str| {
-        serde_json::json!({"confirm_name": name, "reason": "Owner asked", "idempotency_key": key})
-    };
+    let close = |name: &str, key: &str| serde_json::json!({"confirm_name": name, "reason": "Owner asked", "idempotency_key": key});
     let reply = post(
         &router,
         &format!("{base}/close"),

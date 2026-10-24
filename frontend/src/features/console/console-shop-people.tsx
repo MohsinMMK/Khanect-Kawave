@@ -558,6 +558,14 @@ function PersonActionFlow({
       run={run}
       fields={form.render}
       check={form.check}
+      payload={{
+        email: form.email,
+        role: form.role,
+        draft: form.draft,
+        version: form.snapshot?.version ?? null,
+        formerOwner: form.formerOwner,
+        formerRole: form.formerRole,
+      }}
     />
   )
 }

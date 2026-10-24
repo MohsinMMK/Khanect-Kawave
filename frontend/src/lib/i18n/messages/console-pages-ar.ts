@@ -572,6 +572,7 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.overview.recent.all": "عرض كل النشاط",
   "console.activity.more": "إجراءات سجل النشاط",
   "console.activity.export": "تنزيل CSV",
+  "console.activity.exportFailed": "تعذّر تنزيل سجل النشاط",
   "console.activity.refresh": "تحديث",
   "console.activity.loading": "جارٍ تحميل سجل النشاط",
   "console.activity.loadFailed": "تعذّر تحميل سجل النشاط",

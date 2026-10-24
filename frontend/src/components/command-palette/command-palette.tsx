@@ -153,11 +153,14 @@ export function CommandPalette({
   role,
   capabilities,
   granted,
+  managed,
 }: {
   role: Role
   capabilities?: RetailCapabilities
   /** Session capabilities such as `member_manage`. Owners do not need this list. */
   granted?: readonly string[]
+  /** Signed in with an email account, so Contact support and Your data apply. */
+  managed?: boolean
 }) {
   const phone = useSyncExternalStore(
     subscribePhone,
@@ -335,8 +338,8 @@ export function CommandPalette({
     [role, capabilities, granted]
   )
   const settings = useMemo(
-    () => settingDefs(role, capabilities, granted),
-    [role, capabilities, granted]
+    () => settingDefs(role, capabilities, granted, managed),
+    [role, capabilities, granted, managed]
   )
 
   const trimmedQuery = query.trim()

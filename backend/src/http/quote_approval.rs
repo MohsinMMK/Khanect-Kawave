@@ -750,6 +750,7 @@ fn delivery_error(error: crate::document_delivery::contract::DeliveryError) -> A
         DeliveryError::VersionConflict | DeliveryError::StaleLease => {
             AppError::conflict("This quote's sending status changed. Reload and try again.")
         }
+        DeliveryError::Plan(error) => error,
         _ => AppError::unavailable(),
     }
 }

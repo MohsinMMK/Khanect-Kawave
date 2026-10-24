@@ -80,6 +80,7 @@ export function ShopActionDialog({
   run,
   fields,
   check,
+  payload,
 }: {
   kind: ShopActionKind
   /** Replaces the action's usual description. */
@@ -92,6 +93,8 @@ export function ShopActionDialog({
   /** The action's own field above the reason, as `ConsoleActionDialog`. */
   fields?: (locked: boolean) => ReactNode
   check?: () => boolean
+  /** What `fields` hold, as `ConsoleActionDialog`. */
+  payload?: unknown
 }) {
   const t = useT()
   const words = SHOP_ACTION_WORDS[kind]
@@ -107,6 +110,7 @@ export function ShopActionDialog({
       run={run}
       fields={fields}
       check={check}
+      payload={payload}
     />
   )
 }
@@ -115,7 +119,9 @@ export function ShopActionDialog({
  * Any Console action that asks why, with the same reason, fresh-code and
  * retry steps as the shop actions. `fields` adds the action's own choices
  * above the reason (read-only while sending or asking for a code); `check`
- * validates them and shows their errors, answering false to stop.
+ * validates them and shows their errors, answering false to stop. `payload`
+ * is what those fields hold: the same reason and payload resend with the same
+ * key, and a change makes a new key.
  */
 export function ConsoleActionDialog({
   words,
@@ -126,6 +132,7 @@ export function ConsoleActionDialog({
   run,
   fields,
   check,
+  payload,
 }: {
   words: ConsoleActionWords
   title: string
@@ -135,6 +142,7 @@ export function ConsoleActionDialog({
   run: (action: ConsoleTableAction) => Promise<void>
   fields?: (locked: boolean) => ReactNode
   check?: () => boolean
+  payload?: unknown
 }) {
   return (
     <Dialog
@@ -153,6 +161,7 @@ export function ConsoleActionDialog({
             run={run}
             fields={fields}
             check={check}
+            payload={payload}
             onClose={() => onOpenChange(false)}
           />
         ) : null}
@@ -168,6 +177,7 @@ function ActionSteps({
   run,
   fields,
   check,
+  payload,
   onClose,
 }: {
   words: ConsoleActionWords
@@ -176,12 +186,15 @@ function ActionSteps({
   run: (action: ConsoleTableAction) => Promise<void>
   fields?: (locked: boolean) => ReactNode
   check?: () => boolean
+  payload?: unknown
   onClose: () => void
 }) {
   const t = useT()
   const id = useId().replace(/[^\w-]/g, "")
   const queryClient = useQueryClient()
-  const [idempotencyKey] = useState(() => crypto.randomUUID())
+  // One key per reason and payload: a resend after a lost answer or a fresh
+  // code reuses it, and a changed input is a new action with a new key.
+  const attempt = useRef<{ key: string; fingerprint: string } | null>(null)
   const [reason, setReason] = useState("")
   const [reasonError, setReasonError] = useState<string | null>(null)
   const [askCode, setAskCode] = useState(false)
@@ -216,20 +229,29 @@ function ActionSteps({
       void queryClient.invalidateQueries({ queryKey: consoleKeys.shops })
       void queryClient.invalidateQueries({ queryKey: consoleKeys.me })
     }
+    const trimmed = reason.trim()
+    const fingerprint = JSON.stringify([trimmed, payload ?? null])
+    if (attempt.current?.fingerprint !== fingerprint)
+      attempt.current = { key: crypto.randomUUID(), fingerprint }
+    const idempotencyKey = attempt.current.key
     lock.current = true
     setPending(true)
     try {
       if (askCode) {
         try {
           await stepUpConsole(code)
-          setCodeError(null)
         } catch (error) {
           if (consoleGone(error)) ended()
           else setCodeError(codeProblem(error, t))
           return
         }
+        // The code is spent: if the action itself then fails, the fields
+        // open again and the next send needs no new code.
+        setAskCode(false)
+        setCode("")
+        setCodeError(null)
       }
-      await run({ reason: reason.trim(), idempotency_key: idempotencyKey })
+      await run({ reason: trimmed, idempotency_key: idempotencyKey })
     } catch (error) {
       if (needsStepUp(error)) {
         setAskCode(true)

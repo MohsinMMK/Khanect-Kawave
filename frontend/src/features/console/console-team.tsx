@@ -316,22 +316,26 @@ function RoleSelect({
   id,
   value,
   locked,
+  problem = null,
   onChange,
 }: {
   id: string
   value: ConsoleRole
   locked: boolean
+  /** Why the chosen role cannot be saved, read out with the select. */
+  problem?: string | null
   onChange: (role: ConsoleRole) => void
 }) {
   const { t } = useConsoleWords()
   return (
-    <Field>
+    <Field data-invalid={problem ? true : undefined}>
       <FieldLabel htmlFor={id}>{t("console.team.role")}</FieldLabel>
       <NativeSelect
         id={id}
         value={value}
         disabled={locked}
-        aria-describedby={`${id}-hint`}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? `${id}-hint ${id}-error` : `${id}-hint`}
         onChange={(event) => onChange(event.target.value as ConsoleRole)}
       >
         {CONSOLE_ROLES.map((role) => (
@@ -343,6 +347,7 @@ function RoleSelect({
       <FieldDescription id={`${id}-hint`}>
         {t(ROLE_HINT_KEYS[value])}
       </FieldDescription>
+      <FieldError id={`${id}-error`}>{problem}</FieldError>
     </Field>
   )
 }
@@ -412,6 +417,7 @@ function InviteDialog({
       }}
       run={run}
       check={check}
+      payload={{ email, name, role }}
       fields={(locked) => (
         <>
           <Field data-invalid={problems.email ? true : undefined}>
@@ -518,22 +524,18 @@ function RoleDialog({
       }}
       run={run}
       check={check}
+      payload={current}
       fields={(locked) => (
-        <div
-          className="flex flex-col gap-2"
-          data-invalid={problem ? true : undefined}
-        >
-          <RoleSelect
-            id={`${id}-role`}
-            value={current}
-            locked={locked}
-            onChange={(next) => {
-              setRole(next)
-              setProblem(null)
-            }}
-          />
-          <FieldError>{problem}</FieldError>
-        </div>
+        <RoleSelect
+          id={`${id}-role`}
+          value={current}
+          locked={locked}
+          problem={problem}
+          onChange={(next) => {
+            setRole(next)
+            setProblem(null)
+          }}
+        />
       )}
     />
   )

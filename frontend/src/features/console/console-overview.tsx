@@ -37,6 +37,7 @@ import {
 } from "./console-api"
 import {
   formatConsoleDate,
+  formatConsoleNumber,
   formatRelativeTime,
   useConsoleWords,
   type ConsoleWords,
@@ -314,7 +315,7 @@ function AttentionList({
 
 function Counts({
   overview,
-  words: { t },
+  words: { t, language },
 }: {
   overview: Overview
   words: ConsoleWords
@@ -327,27 +328,27 @@ function Counts({
         rows={[
           {
             label: t("console.overview.shops.waiting"),
-            value: shops.waiting.toLocaleString(),
+            value: formatConsoleNumber(shops.waiting, language),
           },
           {
             label: t("console.overview.shops.setup"),
-            value: shops.setup.toLocaleString(),
+            value: formatConsoleNumber(shops.setup, language),
           },
           {
             label: t("console.overview.shops.approved"),
-            value: shops.approved.toLocaleString(),
+            value: formatConsoleNumber(shops.approved, language),
           },
           {
             label: t("console.overview.shops.declined"),
-            value: shops.declined.toLocaleString(),
+            value: formatConsoleNumber(shops.declined, language),
           },
           {
             label: t("console.overview.shops.suspended"),
-            value: shops.suspended.toLocaleString(),
+            value: formatConsoleNumber(shops.suspended, language),
           },
           {
             label: t("console.overview.shops.failed"),
-            value: shops.failed.toLocaleString(),
+            value: formatConsoleNumber(shops.failed, language),
           },
         ]}
       />
@@ -356,19 +357,19 @@ function Counts({
         rows={[
           {
             label: t("console.overview.people.now"),
-            value: people.signed_in_now.toLocaleString(),
+            value: formatConsoleNumber(people.signed_in_now, language),
           },
           {
             label: t("console.overview.people.day"),
-            value: people.active_day.toLocaleString(),
+            value: formatConsoleNumber(people.active_day, language),
           },
           {
             label: t("console.overview.people.week"),
-            value: people.active_week.toLocaleString(),
+            value: formatConsoleNumber(people.active_week, language),
           },
           {
             label: t("console.overview.people.month"),
-            value: people.active_month.toLocaleString(),
+            value: formatConsoleNumber(people.active_month, language),
           },
         ]}
       />
@@ -377,11 +378,11 @@ function Counts({
         rows={[
           {
             label: t("console.overview.signups.thisWeek"),
-            value: signups.this_week.toLocaleString(),
+            value: formatConsoleNumber(signups.this_week, language),
           },
           {
             label: t("console.overview.signups.lastWeek"),
-            value: signups.last_week.toLocaleString(),
+            value: formatConsoleNumber(signups.last_week, language),
           },
         ]}
       />
@@ -463,7 +464,7 @@ function DayBars({
   days: { day: string; value: number | null }[]
   words: ConsoleWords
 }) {
-  const { t } = words
+  const { t, language } = words
   const titleId = useId()
   const [active, setActive] = useState<number | null>(null)
   const peak = Math.max(0, ...days.map((day) => day.value ?? 0))
@@ -475,9 +476,11 @@ function DayBars({
         })
       : t("console.overview.trend.value", {
           date: dayLabel(shown.day, words),
-          count: shown.value.toLocaleString(),
+          count: formatConsoleNumber(shown.value, language),
         })
-    : t("console.overview.trend.peak", { count: peak.toLocaleString() })
+    : t("console.overview.trend.peak", {
+        count: formatConsoleNumber(peak, language),
+      })
 
   return (
     <figure aria-labelledby={titleId} className="flex min-w-0 flex-col gap-2">
@@ -543,7 +546,7 @@ function DayBars({
               <td>
                 {day.value === null
                   ? t("console.overview.trend.notCountedCell")
-                  : day.value}
+                  : formatConsoleNumber(day.value, language)}
               </td>
             </tr>
           ))}

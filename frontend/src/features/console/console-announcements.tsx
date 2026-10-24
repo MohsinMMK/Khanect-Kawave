@@ -28,6 +28,7 @@ import {
   Field,
   FieldDescription,
   FieldError,
+  FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -61,6 +62,7 @@ import {
 } from "./console-api"
 import {
   formatConsoleDateTime,
+  formatConsoleNumber,
   useConsoleWords,
   type ConsoleWords,
 } from "./console-format"
@@ -223,7 +225,9 @@ export function ConsoleAnnouncements({
       numeric: true,
       hideOnMobile: true,
       cell: (notice) =>
-        notice.dismissible ? notice.dismissed.toLocaleString() : "",
+        notice.dismissible
+          ? formatConsoleNumber(notice.dismissed, language)
+          : "",
     },
   ]
 
@@ -557,9 +561,10 @@ function CreateDialog({
       }}
       run={run}
       check={check}
+      payload={current}
       fields={(locked) => (
         <fieldset disabled={locked} className="flex min-w-0 flex-col gap-5">
-          <div className="grid grid-cols-2 gap-3">
+          <FieldGroup density="compact" layout="responsive-two-column">
             <Field>
               <FieldLabel htmlFor={`${id}-kind`}>
                 {t("console.notices.kind")}
@@ -600,7 +605,7 @@ function CreateDialog({
                 ))}
               </NativeSelect>
             </Field>
-          </div>
+          </FieldGroup>
           {current.audience === "shops" ? (
             <Field data-invalid={problems.shops ? true : undefined}>
               <FieldLabel htmlFor={`${id}-shops`}>

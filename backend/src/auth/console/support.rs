@@ -56,8 +56,18 @@ fn checked_message(raw: &str) -> Result<String, AppError> {
     if count == 0 {
         return Err(AppError::validation("Write what you need help with."));
     }
-    if count > 2000 || message.chars().any(|c| c.is_control() && c != '\n') {
-        return Err(AppError::validation("Keep the message to 2,000 characters."));
+    if count > 2000 {
+        return Err(AppError::validation(
+            "Keep the message to 2,000 characters.",
+        ));
+    }
+    if message
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(AppError::validation(
+            "Remove the hidden characters from the message.",
+        ));
     }
     Ok(message.to_string())
 }
@@ -244,7 +254,10 @@ mod tests {
         assert!(checked_message("  ").is_err());
         assert!(checked_message(&"a".repeat(2001)).is_err());
         assert!(checked_message("bell\u{7}").is_err());
-        assert_eq!(checked_message(" Line one\nLine two ").unwrap(), "Line one\nLine two");
+        assert_eq!(
+            checked_message(" Line one\nLine two ").unwrap(),
+            "Line one\nLine two"
+        );
         assert_eq!(checked_page("/sales/pos"), "/sales/pos");
         assert_eq!(checked_page("/a\nb"), "");
         assert_eq!(checked_page(&"x".repeat(201)), "");

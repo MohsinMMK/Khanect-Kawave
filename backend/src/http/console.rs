@@ -659,7 +659,7 @@ pub async fn change_email(
     Json(body): Json<EmailChangeRequest>,
 ) -> Result<StatusCode, AppError> {
     account::start_email_change(&state, &session, &body.new_email, &body.current_password).await?;
-    Ok(StatusCode::ACCEPTED)
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn security(

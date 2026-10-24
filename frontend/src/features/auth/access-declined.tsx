@@ -5,6 +5,7 @@ import { ErrorAlert } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { LEGAL_CONTACT_EMAIL } from "@/features/legal/legal-content"
 import { useAuth } from "@/lib/auth"
 import { notifySessionChanged } from "@/lib/session-notice"
 import type { ShopAccessDeclined } from "@/lib/types"
@@ -56,7 +57,16 @@ export function AccessDeclinedNotice({
       </Alert>
       {!declined.can_ask_again ? (
         <p className="text-sm text-muted-foreground">
-          This decline is final. Contact Khanect if you think it is wrong.
+          This decline is final. If you think it is wrong, write to{" "}
+          <Button
+            variant="link"
+            size="inline-link"
+            nativeButton={false}
+            render={<a href={`mailto:${LEGAL_CONTACT_EMAIL}`} />}
+          >
+            {LEGAL_CONTACT_EMAIL}
+          </Button>
+          .
         </p>
       ) : isOwner ? (
         <>

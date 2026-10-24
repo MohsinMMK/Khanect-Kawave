@@ -102,11 +102,7 @@ export function SupportSection() {
         onSubmit={submit}
         className="flex min-w-0 flex-col gap-6"
       >
-        <SettingsGroup
-          hideTitle
-          title={t("settings.support.form")}
-          note={t("settings.support.byEmail")}
-        >
+        <SettingsGroup hideTitle title={t("settings.support.form")}>
           <SettingsRow
             label={t("settings.support.topic")}
             htmlFor={`${id}-topic`}

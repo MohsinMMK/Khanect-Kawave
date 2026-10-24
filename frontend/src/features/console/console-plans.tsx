@@ -15,6 +15,7 @@ import {
   FieldContent,
   FieldDescription,
   FieldError,
+  FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -40,6 +41,7 @@ import {
   type ConsoleTableAction,
 } from "./console-api"
 import {
+  formatConsoleNumber,
   LIMIT_LABEL_KEYS,
   useConsoleWords,
   type ConsoleWords,
@@ -190,8 +192,13 @@ export function ConsolePlans({ operator }: { operator: ConsoleOperator }) {
   )
 }
 
-function limitText(value: number | null, { t }: ConsoleWords): string {
-  return value === null ? t("console.plans.noLimit") : value.toLocaleString()
+function limitText(
+  value: number | null,
+  { t, language }: ConsoleWords
+): string {
+  return value === null
+    ? t("console.plans.noLimit")
+    : formatConsoleNumber(value, language)
 }
 
 type PlanForm = {
@@ -337,6 +344,7 @@ function PlanDialog({
       }}
       run={run}
       check={check}
+      payload={current}
       fields={(locked) => (
         <>
           <Field data-invalid={nameError ? true : undefined}>
@@ -358,7 +366,7 @@ function PlanDialog({
             />
             <FieldError id={`${id}-name-error`}>{nameError}</FieldError>
           </Field>
-          <div className="grid grid-cols-2 gap-3">
+          <FieldGroup density="compact" layout="responsive-two-column">
             {CONSOLE_LIMITS.map((limit) => {
               const fieldId = `${id}-${limit}`
               const problem = limitErrors[limit]
@@ -393,7 +401,7 @@ function PlanDialog({
                 </Field>
               )
             })}
-          </div>
+          </FieldGroup>
           {CONSOLE_PLAN_FEATURES.map((feature) => (
             <Field key={feature} orientation="horizontal">
               <FieldLabel htmlFor={`${id}-${feature}`}>

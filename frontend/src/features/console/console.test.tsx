@@ -929,6 +929,106 @@ describe("ConsoleShopDetailPage", () => {
     expect(second).toBe(first)
   })
 
+  it("opens the reason again when the action fails after a fresh code, and asks no second code", async () => {
+    const user = userEvent.setup()
+    let approvals = 0
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () => json(detail()),
+      "POST /api/console/auth/step-up": () =>
+        json({ stepped_up_until: "2026-10-17T12:10:00Z" }),
+      "POST /api/console/shops/b-1/approve": () => {
+        approvals += 1
+        if (approvals === 1) return stepUpRequired()
+        if (approvals === 2)
+          return json(
+            { error: { code: "conflict", message: "The shop changed." } },
+            409
+          )
+        return json({ approved: true })
+      },
+    })
+    renderConsole("/console/b-1")
+    const dialog = await approveWithReason(user)
+    await user.type(
+      await within(dialog).findByLabelText("6-digit code or recovery code"),
+      "123456"
+    )
+    await user.click(
+      within(dialog).getByRole("button", { name: "Approve shop" })
+    )
+
+    expect(
+      await within(dialog).findByText("We couldn’t approve this shop")
+    ).toBeInTheDocument()
+    // The code is spent: the reason can change and no code is asked again.
+    expect(within(dialog).getByLabelText("Reason")).not.toHaveAttribute(
+      "readonly"
+    )
+    expect(
+      within(dialog).queryByLabelText("6-digit code or recovery code")
+    ).toBeNull()
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Approve shop" })
+    )
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Corner Mobiles is approved. They can open their shop now."
+      )
+    )
+    expect(
+      calls.filter((call) => call.url === "/api/console/auth/step-up")
+    ).toHaveLength(1)
+    const keys = calls
+      .filter((call) => call.url === "/api/console/shops/b-1/approve")
+      .map((call) => (call.body as { idempotency_key: string }).idempotency_key)
+    expect(keys).toHaveLength(3)
+    // The same reason each time, so the same action and key.
+    expect(new Set(keys).size).toBe(1)
+  })
+
+  it("resends an unchanged action with its key and gives a changed reason a new one", async () => {
+    const user = userEvent.setup()
+    let approvals = 0
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () => json(detail()),
+      "POST /api/console/shops/b-1/approve": () => {
+        approvals += 1
+        return approvals < 3
+          ? json(
+              { error: { code: "internal", message: "Something went wrong." } },
+              500
+            )
+          : json({ approved: true })
+      },
+    })
+    renderConsole("/console/b-1")
+    const dialog = await approveWithReason(user)
+    expect(
+      await within(dialog).findByText("We couldn’t approve this shop")
+    ).toBeInTheDocument()
+    await user.click(
+      within(dialog).getByRole("button", { name: "Approve shop" })
+    )
+    await waitFor(() => expect(approvals).toBe(2))
+    await user.type(within(dialog).getByLabelText("Reason"), " by phone")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Approve shop" })
+    )
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+
+    const sent = calls
+      .filter((call) => call.url === "/api/console/shops/b-1/approve")
+      .map((call) => call.body as { reason: string; idempotency_key: string })
+    expect(sent.map((body) => body.reason)).toEqual([
+      "Owner called to confirm",
+      "Owner called to confirm",
+      "Owner called to confirm by phone",
+    ])
+    expect(sent[1].idempotency_key).toBe(sent[0].idempotency_key)
+    expect(sent[2].idempotency_key).not.toBe(sent[0].idempotency_key)
+  })
+
   it("keeps the dialog open and names a code that did not work", async () => {
     const user = userEvent.setup()
     const calls = mockApi({
@@ -1366,6 +1466,54 @@ describe("Console shop actions", () => {
     ).toHaveAttribute("aria-pressed", "true")
     expect(within(section).getByText("Pinned")).toBeInTheDocument()
   })
+
+  it("resends an unchanged note with its key and gives an edited note a new one", async () => {
+    const user = userEvent.setup()
+    let attempts = 0
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () => json(detail()),
+      "GET /api/console/shops/b-1/notes": () => json({ notes: [] }),
+      "POST /api/console/shops/b-1/notes": () => {
+        attempts += 1
+        return attempts < 3
+          ? json(
+              { error: { code: "internal", message: "Something went wrong." } },
+              500
+            )
+          : json({ note_id: "n-1" })
+      },
+    })
+    renderConsole("/console/b-1")
+    await user.click(await screen.findByRole("tab", { name: "Notes" }))
+    const section = await screen.findByRole("region", { name: "Private notes" })
+    const field = await within(section).findByLabelText("New note")
+    await user.type(field, "Called the owner")
+    await user.click(within(section).getByRole("button", { name: "Add note" }))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("We couldn’t add the note", {
+        description: expect.any(String),
+      })
+    )
+    await user.click(within(section).getByRole("button", { name: "Add note" }))
+    await waitFor(() => expect(attempts).toBe(2))
+    await user.type(field, " twice")
+    await user.click(within(section).getByRole("button", { name: "Add note" }))
+    await waitFor(() => expect(field).toHaveValue(""))
+
+    const sent = calls
+      .filter(
+        (call) =>
+          call.method === "POST" && call.url === "/api/console/shops/b-1/notes"
+      )
+      .map((call) => call.body as { body: string; idempotency_key: string })
+    expect(sent.map((body) => body.body)).toEqual([
+      "Called the owner",
+      "Called the owner",
+      "Called the owner twice",
+    ])
+    expect(sent[1].idempotency_key).toBe(sent[0].idempotency_key)
+    expect(sent[2].idempotency_key).not.toBe(sent[0].idempotency_key)
+  })
 })
 
 describe("Console people actions", () => {
@@ -1632,6 +1780,36 @@ describe("Console plans and limits", () => {
       reason: "Second branch",
       idempotency_key: expect.any(String),
     })
+  })
+
+  it("offers a retry when the plans to choose from cannot load", async () => {
+    const user = userEvent.setup()
+    let failing = true
+    mockApi({
+      "GET /api/console/auth/me": () => json({ operator: SUPER_ADMIN }),
+      "GET /api/console/shops/b-1": () => json(detail()),
+      "GET /api/console/plans": () =>
+        failing
+          ? json(
+              { error: { code: "internal", message: "Something went wrong." } },
+              500
+            )
+          : json({ plans: [starter] }),
+    })
+    renderConsole("/console/b-1")
+    await screen.findByRole("heading", { level: 1, name: "Corner Mobiles" })
+    await user.click(screen.getByRole("tab", { name: "Plan" }))
+    await user.click(await screen.findByRole("button", { name: "Change plan" }))
+    const dialog = await screen.findByRole("dialog", {
+      name: "Change Corner Mobiles’s plan",
+    })
+    expect(
+      await within(dialog).findByText("We couldn’t load the plans")
+    ).toBeInTheDocument()
+
+    failing = false
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }))
+    expect(await within(dialog).findByLabelText("Plan")).toHaveValue("starter")
   })
 })
 

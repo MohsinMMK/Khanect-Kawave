@@ -15,8 +15,9 @@ use serde_json::{Value, json};
 use crate::AppState;
 use crate::auth::console::audit::{Entry, TableAction};
 use crate::auth::console::canonical_business_id;
+use crate::auth::console::mail::ShopNotice;
 use crate::auth::console::session::ConsoleSession;
-use crate::auth::console::shop_actions::{Begun, begin};
+use crate::auth::console::shop_actions::{Begun, begin, tell_owners_tx};
 use crate::db::require_pool;
 use crate::domain::plan_limits::{FEATURES, Limit, LimitUse, PlanInForce, PlanLimits};
 use crate::error::AppError;
@@ -345,8 +346,8 @@ pub async fn set_shop_plans(
     };
     let plan = plan_tx(&mut tx, &plan_id).await?;
     // Shop rows in id order, the membership lock every people change takes.
-    let found: Vec<String> = sqlx::query_scalar(
-        "SELECT business_id FROM kawave_control.businesses
+    let found: Vec<(String, String)> = sqlx::query_as(
+        "SELECT business_id, display_name FROM kawave_control.businesses
          WHERE business_id = ANY($1) ORDER BY business_id FOR UPDATE",
     )
     .bind(&business_ids)
@@ -355,7 +356,7 @@ pub async fn set_shop_plans(
     if found.len() != business_ids.len() {
         return Err(AppError::not_found("Shop not found."));
     }
-    for business_id in &business_ids {
+    for (business_id, shop_name) in &found {
         let before: Option<(String, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT plan_id, trial_ends_at FROM kawave_control.business_plans
              WHERE business_id = $1",
@@ -376,17 +377,37 @@ pub async fn set_shop_plans(
         .bind(trial_ends_at)
         .execute(&mut *tx)
         .await?;
+        let changed = before
+            .as_ref()
+            .is_none_or(|(id, ends)| *id != plan_id || *ends != trial_ends_at);
         Entry::by(session, "shop.plan")
             .target("business", business_id)
             .business(business_id)
             .reason(&action.reason)
             .before(json!({
                 "plan_id": before.as_ref().map(|(id, _)| id),
-                "trial_ends_at": before.and_then(|(_, ends)| ends),
+                "trial_ends_at": before.as_ref().and_then(|(_, ends)| *ends),
             }))
             .after(json!({ "plan_id": plan_id, "plan": plan.name, "trial_ends_at": trial_ends_at }))
             .write_tx(&mut tx)
             .await?;
+        // The owners hear of a real change, before a limit surprises them.
+        if changed {
+            let mut message = format!("Khanect moved {shop_name} to the {} plan.", plan.name);
+            if let Some(ends) = trial_ends_at {
+                message.push_str(&format!(" The trial ends on {}.", ends.format("%-d %B %Y")));
+            }
+            tell_owners_tx(
+                state,
+                &mut tx,
+                business_id,
+                shop_name,
+                ShopNotice::PlanChanged,
+                &message,
+                false,
+            )
+            .await?;
+        }
     }
     let response = json!({ "moved": business_ids.len(), "plan_id": plan_id });
     Entry::by(session, "plan.assign")
@@ -435,7 +456,7 @@ pub async fn set_allowance(
         Begun::Replayed(earlier) => return Ok(earlier),
         Begun::Open(tx) => tx,
     };
-    crate::auth::console::shop_actions::lock_shop_tx(&mut tx, &business_id).await?;
+    let shop = crate::auth::console::shop_actions::lock_shop_tx(&mut tx, &business_id).await?;
     let before: Option<(i32, Option<DateTime<Utc>>)> = sqlx::query_as(
         "SELECT extra, ends_at FROM kawave_control.business_allowances
          WHERE business_id = $1 AND limit_key = $2",
@@ -489,6 +510,36 @@ pub async fn set_allowance(
         .idempotency_key(&action.idempotency_key)
         .write_tx(&mut tx)
         .await?;
+    if before.map(|(extra, _)| extra) != extra || before.and_then(|(_, ends)| ends) != ends_at {
+        let message = match (extra, ends_at) {
+            (Some(extra), Some(ends)) => format!(
+                "Khanect gave {} room for {extra} more {} until {}.",
+                shop.shop_name,
+                limit.noun(),
+                ends.format("%-d %B %Y")
+            ),
+            (Some(extra), None) => format!(
+                "Khanect gave {} room for {extra} more {}.",
+                shop.shop_name,
+                limit.noun()
+            ),
+            (None, _) => format!(
+                "Khanect ended the extra room for {} in {}. The plan's own limit applies again.",
+                limit.noun(),
+                shop.shop_name
+            ),
+        };
+        tell_owners_tx(
+            state,
+            &mut tx,
+            &business_id,
+            &shop.shop_name,
+            ShopNotice::PlanChanged,
+            &message,
+            false,
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(response)
 }

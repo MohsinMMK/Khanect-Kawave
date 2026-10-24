@@ -44,6 +44,7 @@ import {
 } from "./console-api"
 import {
   formatConsoleDateTime,
+  formatConsoleNumber,
   useConsoleWords,
   type ConsoleWords,
 } from "./console-format"
@@ -174,7 +175,7 @@ export function ConsoleSignup({ operator }: { operator: ConsoleOperator }) {
   )
 }
 
-function signupFacts(view: ConsoleSignupView, { t }: ConsoleWords) {
+function signupFacts(view: ConsoleSignupView, { t, language }: ConsoleWords) {
   const { settings, server } = view
   const countries = settings.allowed_countries
   return [
@@ -220,7 +221,10 @@ function signupFacts(view: ConsoleSignupView, { t }: ConsoleWords) {
       value:
         settings.blocked_email_domains.length === 0
           ? t("console.signup.blockedNone")
-          : settings.blocked_email_domains.length.toLocaleString(),
+          : formatConsoleNumber(
+              settings.blocked_email_domains.length,
+              language
+            ),
       hint:
         settings.blocked_email_domains.length === 0
           ? null
@@ -378,6 +382,7 @@ function SignupDialog({
       }}
       run={run}
       check={check}
+      payload={current}
       fields={(locked) => (
         <>
           <Field orientation="horizontal">

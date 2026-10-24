@@ -24,7 +24,11 @@ import {
   type ConsoleOperator,
   type ConsoleSignedInShop,
 } from "./console-api"
-import { formatConsoleDateTime, useConsoleWords } from "./console-format"
+import {
+  formatConsoleDateTime,
+  formatConsoleNumber,
+  useConsoleWords,
+} from "./console-format"
 import { useConsoleEnded } from "./console-session"
 import { ConsoleActionDialog } from "./shop-action-dialog"
 import { SHOP_ACTION_WORDS, type ConsoleActionWords } from "./shop-action-words"
@@ -162,14 +166,14 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
       id: "people",
       header: t("console.signIns.people"),
       numeric: true,
-      cell: (shop) => shop.people.toLocaleString(),
+      cell: (shop) => formatConsoleNumber(shop.people, language),
     },
     {
       id: "sessions",
       header: t("console.signIns.sessions"),
       numeric: true,
       hideOnMobile: true,
-      cell: (shop) => shop.sessions.toLocaleString(),
+      cell: (shop) => formatConsoleNumber(shop.sessions, language),
     },
     {
       id: "signOut",
@@ -228,7 +232,7 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
               </span>
             </p>
             <p className="text-base font-medium tabular-nums">
-              {watch.data.console_failed_day.toLocaleString()}
+              {formatConsoleNumber(watch.data.console_failed_day, language)}
             </p>
           </div>
           <section

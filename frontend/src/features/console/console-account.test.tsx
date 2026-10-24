@@ -319,6 +319,38 @@ describe("Console Profile", () => {
     expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument()
   })
 
+  it("sends the change link with the password and says where to look", async () => {
+    const user = userEvent.setup()
+    // The server answers 204 No Content once the link is on its way.
+    const calls = mockApi({
+      "POST /api/console/account/email": noContent,
+    })
+    renderAt("/console/profile", <ConsoleProfile operator={OPERATOR} />)
+    await user.click(await screen.findByRole("button", { name: "Change" }))
+    const dialog = await screen.findByRole("dialog", {
+      name: "Change your email",
+    })
+    await user.type(
+      within(dialog).getByLabelText("New email"),
+      " new@example.test "
+    )
+    await user.type(
+      within(dialog).getByLabelText("Current password"),
+      "correct horse"
+    )
+    await user.click(within(dialog).getByRole("button", { name: "Send link" }))
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Check new@example.test for the link"
+      )
+    )
+    expect(calls.find((call) => call.method === "POST")?.body).toEqual({
+      new_email: "new@example.test",
+      current_password: "correct horse",
+    })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  })
+
   it("hides Change when Console email cannot send", async () => {
     mockApi({})
     renderAt(

@@ -34,6 +34,15 @@ function locale(language: AppearanceLanguage): string {
   return language === "ar" ? "ar-QA-u-nu-latn" : "en-GB"
 }
 
+/** A count or amount in the Console's language, with Western digits: "1,234". */
+export function formatConsoleNumber(
+  value: number,
+  language: AppearanceLanguage,
+  options?: Intl.NumberFormatOptions
+): string {
+  return value.toLocaleString(locale(language), options)
+}
+
 /** Each plan limit's column and row label. */
 export const LIMIT_LABEL_KEYS = {
   members: "console.limit.members",

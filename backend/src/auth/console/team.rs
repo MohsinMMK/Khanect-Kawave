@@ -145,10 +145,12 @@ pub async fn invite(
         ));
     }
     let response = json!({ "operator_id": operator_id });
+    // The target is the table `begin` checked, so a retry with the same key
+    // replays this answer; the new account's id is kept in `after`.
     Entry::by(session, "team.invite")
-        .target("operator", &operator_id)
+        .target("console_operators", "console_operators")
         .reason(&action.reason)
-        .after(json!({ "role": role, "status": "pending" }))
+        .after(json!({ "operator_id": operator_id, "role": role, "status": "pending" }))
         .response(response.clone())
         .idempotency_key(&action.idempotency_key)
         .write_tx(&mut tx)

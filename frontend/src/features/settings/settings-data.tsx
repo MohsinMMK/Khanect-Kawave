@@ -35,10 +35,7 @@ export function DataSection() {
         title={t("settings.section.data")}
       />
       <SettingsGroup hideTitle title={t("settings.section.data")}>
-        <SettingsRow
-          label={t("settings.data.records")}
-          description={t("settings.data.recordsHelp")}
-        >
+        <SettingsRow label={t("settings.data.records")}>
           <div>
             <Button
               type="button"

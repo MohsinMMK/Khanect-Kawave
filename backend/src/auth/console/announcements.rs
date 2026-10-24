@@ -225,10 +225,13 @@ pub async fn create(
     .execute(&mut *tx)
     .await?;
     let response = json!({ "announcement_id": announcement_id });
+    // The target is the table `begin` checked, so a retry with the same key
+    // replays this answer; the new announcement's id is kept in `after`.
     Entry::by(session, "announcement.create")
-        .target("announcement", &announcement_id)
+        .target("console_announcements", "console_announcements")
         .reason(&action.reason)
         .after(json!({
+            "announcement_id": announcement_id,
             "kind": write.kind,
             "audience": write.audience,
             "shops": write.business_ids.len(),

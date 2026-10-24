@@ -56,6 +56,19 @@ impl Limit {
         }
     }
 
+    /// What the limit counts, as an owner's email names it.
+    pub fn noun(self) -> &'static str {
+        match self {
+            Limit::Members => "people",
+            Limit::Owners => "owners",
+            Limit::Accountants => "accountants",
+            Limit::Cashiers => "cashiers",
+            Limit::Locations => "locations",
+            Limit::Products => "products",
+            Limit::DocumentEmails => "document emails a day",
+        }
+    }
+
     pub fn parse(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|limit| limit.key() == key)
     }

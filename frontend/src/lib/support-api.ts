@@ -40,7 +40,7 @@ export function sendSupportRequest(body: {
   message: string
 }): Promise<MySupportRequest> {
   return apiRequest<MySupportRequest>("POST", "/api/support/requests", {
-    body,
+    body: { ...body, page: window.location.pathname },
   })
 }
 

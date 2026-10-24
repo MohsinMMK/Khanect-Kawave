@@ -1,7 +1,6 @@
 /** Settings › Help: Contact support and Your data. */
 export const settingsHelpEn = {
   "settings.support.form": "Message to Khanect",
-  "settings.support.byEmail": "Khanect answers by email.",
   "settings.support.topic": "About",
   "settings.support.topic.question": "A question",
   "settings.support.topic.problem": "Something is not working",
@@ -21,8 +20,6 @@ export const settingsHelpEn = {
   "settings.support.open": "Waiting",
   "settings.support.answered": "Answered",
   "settings.data.records": "Shop records",
-  "settings.data.recordsHelp":
-    "A ZIP of spreadsheet files. Passwords and sign-in codes are left out.",
   "settings.data.download": "Download",
   "settings.data.preparing": "Preparing…",
   "settings.data.downloaded": "Records downloaded",

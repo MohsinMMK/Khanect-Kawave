@@ -351,6 +351,7 @@ pub enum ShopNotice {
     SignedOut,
     Closed,
     ExportOffered,
+    PlanChanged,
 }
 
 impl ShopNotice {
@@ -363,6 +364,7 @@ impl ShopNotice {
             ShopNotice::SignedOut => "shop_signed_out",
             ShopNotice::Closed => "shop_closed",
             ShopNotice::ExportOffered => "shop_export_offered",
+            ShopNotice::PlanChanged => "shop_plan_changed",
         }
     }
 }
@@ -453,6 +455,14 @@ pub async fn queue_shop_notice_tx(
                     message,
                 ],
                 Some(("Open Your data", format!("{base}/settings/data"))),
+            ),
+            ShopNotice::PlanChanged => (
+                format!("{shop}'s plan changed"),
+                vec![
+                    message,
+                    "Reply to this email if you have a question.".to_string(),
+                ],
+                None,
             ),
         };
     queue_tx(

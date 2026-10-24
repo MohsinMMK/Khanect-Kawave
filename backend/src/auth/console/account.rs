@@ -434,6 +434,7 @@ pub async fn setup_password(
             if !verify_managed_bounded(given, Some(hash.clone())).await? {
                 return Err(current_password_wrong());
             }
+            clear_login_failures(control, &email_key(&link.email)).await?;
             None
         }
         None => {
@@ -774,7 +775,27 @@ async fn check_current_password(
     if !verify_managed_bounded(given.to_string(), Some(hash.clone())).await? {
         return Err(current_password_wrong());
     }
+    // A right password clears the count, as at sign-in, so re-checks never
+    // lock the person out of signing in.
+    clear_login_failures(control, &email_key(&session.operator.email)).await?;
     Ok(hash)
+}
+
+/// End an email-change link still waiting for the person, once their
+/// password or authenticator changes.
+async fn end_email_change_links_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    operator_id: &str,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE kawave_control.console_setup_links SET replaced_at = now()
+         WHERE operator_id = $1 AND purpose = 'email_change'
+           AND used_at IS NULL AND replaced_at IS NULL",
+    )
+    .bind(operator_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Mail a confirm link to the new address. Nothing changes until it is
@@ -1031,6 +1052,7 @@ pub async fn change_password(
         None,
     )
     .await?;
+    end_email_change_links_tx(&mut tx, &session.operator.operator_id).await?;
     Entry::by(session, "security.password_change")
         .target("operator", &session.operator.operator_id)
         .after(json!({ "sessions_ended": ended }))
@@ -1135,6 +1157,7 @@ pub async fn confirm_authenticator_replace(
         None,
     )
     .await?;
+    end_email_change_links_tx(&mut tx, &session.operator.operator_id).await?;
     Entry::by(session, "security.authenticator_replace")
         .target("operator", &session.operator.operator_id)
         .after(json!({ "sessions_ended": ended }))

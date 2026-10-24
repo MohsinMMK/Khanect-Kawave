@@ -3,7 +3,6 @@ import type { settingsHelpEn } from "./settings-help"
 /** Settings › Help: Contact support and Your data. */
 export const settingsHelpAr: Record<keyof typeof settingsHelpEn, string> = {
   "settings.support.form": "رسالة إلى Khanect",
-  "settings.support.byEmail": "يرد Khanect عبر البريد الإلكتروني.",
   "settings.support.topic": "الموضوع",
   "settings.support.topic.question": "سؤال",
   "settings.support.topic.problem": "شيء لا يعمل",
@@ -23,8 +22,6 @@ export const settingsHelpAr: Record<keyof typeof settingsHelpEn, string> = {
   "settings.support.open": "بانتظار الرد",
   "settings.support.answered": "تم الرد",
   "settings.data.records": "سجلات المتجر",
-  "settings.data.recordsHelp":
-    "ملف ZIP من جداول البيانات. لا يتضمن كلمات المرور ورموز تسجيل الدخول.",
   "settings.data.download": "تنزيل",
   "settings.data.preparing": "جارٍ التحضير…",
   "settings.data.downloaded": "نُزّلت السجلات",

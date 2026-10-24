@@ -138,12 +138,14 @@ export type SettingDef = {
  * there for everyone. Team needs
  * `member_manage`. Shop profile and Features need `business_configure`. Warranty
  * is owner and accountant while that retail capability is on, and the Setup
- * checklist stays owner-only.
+ * checklist stays owner-only. Contact support needs an email sign-in, and
+ * Your data is also owner-only.
  */
 export function settingDefs(
   role: Role,
   capabilities?: RetailCapabilities,
-  granted?: readonly string[]
+  granted?: readonly string[],
+  managed?: boolean
 ): SettingDef[] {
   const sections: { value: SettingsSection; label: string }[] = [
     { value: "profile", label: "Profile" },
@@ -156,6 +158,8 @@ export function settingDefs(
     { value: "team", label: "Team" },
     { value: "capabilities", label: "Features" },
     { value: "readiness", label: "Setup checklist" },
+    { value: "support", label: "Contact support" },
+    { value: "data", label: "Your data" },
     { value: "system", label: "About & checks" },
   ]
   const warrantiesEnabled =
@@ -166,6 +170,7 @@ export function settingDefs(
         role,
         capabilities: granted,
         warrantiesEnabled,
+        managed,
       })
     )
     .map((section) => ({
