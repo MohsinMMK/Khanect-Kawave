@@ -18,6 +18,7 @@ pub mod audit;
 pub mod factor;
 pub mod mail;
 pub mod operators;
+pub mod overview;
 pub mod people;
 pub mod plans;
 pub mod session;

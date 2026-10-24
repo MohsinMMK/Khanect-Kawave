@@ -68,6 +68,12 @@ const SUPER_ADMIN: ConsoleOperator = {
   session_expires_at: "2026-10-24T20:00:00Z",
   stepped_up_until: null,
   mail_available: true,
+  notifications: {
+    new_shop: true,
+    long_wait: true,
+    failed_email: true,
+    daily_summary: false,
+  },
 }
 
 const EN: ConsoleWords = {
@@ -377,6 +383,7 @@ describe("ConsoleHome", () => {
       session_expires_at: "2026-10-24T20:00:00Z",
       stepped_up_until: null,
       mail_available: true,
+      notifications: SUPER_ADMIN.notifications,
     }
     const calls = mockApi({
       "GET /api/console/auth/me": () => json({ operator }),

@@ -2087,6 +2087,20 @@ pub async fn recover_once(
     {
         tracing::warn!(code = error.code, "setup nudge email failed");
     }
+    if state.lifecycle.console_key.is_some()
+        && let Some(mail) = state.lifecycle.resolve_console_mail()
+        && let Err(error) = crate::auth::console::mail::send_console_notices(
+            &control,
+            &mail,
+            state.lifecycle.access_approver.as_deref(),
+        )
+        .await
+    {
+        tracing::warn!(code = error.code, "Console notice email failed");
+    }
+    if let Err(error) = crate::auth::console::overview::collect_daily_totals(&control).await {
+        tracing::warn!(code = error.code, "Console daily totals failed");
+    }
     let outcomes = drain_lifecycle_once(state).await.unwrap_or_default();
     Ok((report, outcomes))
 }

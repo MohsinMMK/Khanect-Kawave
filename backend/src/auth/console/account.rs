@@ -12,7 +12,7 @@
 use std::net::IpAddr;
 
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -108,6 +108,26 @@ pub struct Me {
     pub stepped_up_until: Option<DateTime<Utc>>,
     /// Whether Console email can send (changing the email needs it).
     pub mail_available: bool,
+    pub notifications: Notifications,
+}
+
+/// Which Console emails the operator gets (`mail::send_console_notices`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::FromRow)]
+pub struct Notifications {
+    pub new_shop: bool,
+    pub long_wait: bool,
+    pub failed_email: bool,
+    pub daily_summary: bool,
+}
+
+/// A change to some of the operator's email choices.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationsPatch {
+    pub new_shop: Option<bool>,
+    pub long_wait: Option<bool>,
+    pub failed_email: Option<bool>,
+    pub daily_summary: Option<bool>,
 }
 
 pub async fn me(state: &AppState, session: &ConsoleSession) -> Result<Me, AppError> {
@@ -118,6 +138,14 @@ pub async fn me(state: &AppState, session: &ConsoleSession) -> Result<Me, AppErr
     )
     .bind(&session.operator.operator_id)
     .fetch_optional(control)
+    .await?;
+    let notifications = sqlx::query_as::<_, Notifications>(
+        "SELECT notify_new_shop AS new_shop, notify_long_wait AS long_wait,
+                notify_failed_email AS failed_email, notify_daily_summary AS daily_summary
+         FROM kawave_control.console_operators WHERE operator_id = $1",
+    )
+    .bind(&session.operator.operator_id)
+    .fetch_one(control)
     .await?;
     let operator = &session.operator;
     Ok(Me {
@@ -132,6 +160,7 @@ pub async fn me(state: &AppState, session: &ConsoleSession) -> Result<Me, AppErr
         session_expires_at: session.expires_at,
         stepped_up_until: session.stepped_up_until(),
         mail_available: state.lifecycle.resolve_console_mail().is_some(),
+        notifications,
     })
 }
 
@@ -604,6 +633,54 @@ pub async fn update_profile(
         .await?;
     tx.commit().await?;
     Ok(())
+}
+
+pub async fn set_notifications(
+    state: &AppState,
+    session: &ConsoleSession,
+    patch: NotificationsPatch,
+) -> Result<Notifications, AppError> {
+    let control = write_pool(state, session).await?;
+    let mut tx = control.begin().await?;
+    recheck_tx(&mut tx, session, false).await?;
+    let before = sqlx::query_as::<_, Notifications>(
+        "SELECT notify_new_shop AS new_shop, notify_long_wait AS long_wait,
+                notify_failed_email AS failed_email, notify_daily_summary AS daily_summary
+         FROM kawave_control.console_operators WHERE operator_id = $1 FOR UPDATE",
+    )
+    .bind(&session.operator.operator_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let after = Notifications {
+        new_shop: patch.new_shop.unwrap_or(before.new_shop),
+        long_wait: patch.long_wait.unwrap_or(before.long_wait),
+        failed_email: patch.failed_email.unwrap_or(before.failed_email),
+        daily_summary: patch.daily_summary.unwrap_or(before.daily_summary),
+    };
+    if after == before {
+        return Ok(after);
+    }
+    sqlx::query(
+        "UPDATE kawave_control.console_operators
+         SET notify_new_shop = $2, notify_long_wait = $3, notify_failed_email = $4,
+             notify_daily_summary = $5
+         WHERE operator_id = $1",
+    )
+    .bind(&session.operator.operator_id)
+    .bind(after.new_shop)
+    .bind(after.long_wait)
+    .bind(after.failed_email)
+    .bind(after.daily_summary)
+    .execute(&mut *tx)
+    .await?;
+    Entry::by(session, "profile.notifications")
+        .target("operator", &session.operator.operator_id)
+        .before(json!(before))
+        .after(json!(after))
+        .write_tx(&mut tx)
+        .await?;
+    tx.commit().await?;
+    Ok(after)
 }
 
 pub async fn set_photo(

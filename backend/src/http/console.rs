@@ -7,8 +7,8 @@
 //! setup routes answer `404` while the Console is off.
 use axum::{
     Json,
-    extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use axum_extra::extract::CookieJar;
@@ -16,9 +16,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::auth::console::account::{
-    self, Me, NewAuthenticator, ProfilePatch, SecurityView, SetupView,
+    self, Me, NewAuthenticator, Notifications, NotificationsPatch, ProfilePatch, SecurityView,
+    SetupView,
 };
 use crate::auth::console::audit::{TableAction, parse_idempotency_key};
+use crate::auth::console::overview::{
+    self, ActivityFilter, ActivityPage, OperatorOption, Overview, SignInWatch,
+};
 use crate::auth::console::people::{
     self, EmailChangeRequest as PersonEmailRequest, MakeOwnerRequest, PermissionsRequest,
     RoleRequest, VersionedAction,
@@ -126,6 +130,11 @@ table_action_handler!(
     suspend,
     shop_actions::suspend_shop,
     "Pause a shop and end its sessions. Needs a code."
+);
+table_action_handler!(
+    sign_out_shop,
+    overview::sign_out_shop,
+    "End every open session in one shop. Needs a code."
 );
 table_action_handler!(
     reactivate,
@@ -524,6 +533,16 @@ pub async fn confirm_email(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn update_notifications(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Json(body): Json<NotificationsPatch>,
+) -> Result<Json<Notifications>, AppError> {
+    Ok(Json(
+        account::set_notifications(&state, &session, body).await?,
+    ))
+}
+
 pub async fn update_profile(
     State(state): State<AppState>,
     session: ConsoleSession,
@@ -815,4 +834,74 @@ pub async fn shop_allowance(
         )
         .await?,
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OverviewQuery {
+    pub days: Option<i32>,
+}
+
+/// What needs someone, counts and trends (30 or 90 days).
+pub async fn overview(
+    State(state): State<AppState>,
+    _session: ConsoleSession,
+    Query(query): Query<OverviewQuery>,
+) -> Result<Json<Overview>, AppError> {
+    Ok(Json(
+        overview::overview(&state, query.days.unwrap_or(30)).await?,
+    ))
+}
+
+/// One page of the Activity log, newest first.
+pub async fn activity(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Query(filter): Query<ActivityFilter>,
+) -> Result<Json<ActivityPage>, AppError> {
+    Ok(Json(overview::activity(&state, &session, &filter).await?))
+}
+
+/// The filtered Activity log as a CSV file.
+pub async fn activity_export(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Query(filter): Query<ActivityFilter>,
+) -> Result<Response, AppError> {
+    let body = overview::activity_csv(&state, &session, &filter).await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"console-activity.csv\"",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body,
+    )
+        .into_response())
+}
+
+#[derive(Serialize)]
+pub struct OperatorsResponse {
+    pub operators: Vec<OperatorOption>,
+}
+
+/// Console accounts, for the Activity log's filter.
+pub async fn operators(
+    State(state): State<AppState>,
+    _session: ConsoleSession,
+) -> Result<Json<OperatorsResponse>, AppError> {
+    Ok(Json(OperatorsResponse {
+        operators: overview::list_operators(&state).await?,
+    }))
+}
+
+/// Locked people and shops with people signed in now.
+pub async fn sign_ins(
+    State(state): State<AppState>,
+    _session: ConsoleSession,
+) -> Result<Json<SignInWatch>, AppError> {
+    Ok(Json(overview::sign_ins(&state).await?))
 }

@@ -7,10 +7,13 @@ import {
 } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
+  Activity01Icon,
+  DashboardSquare01Icon,
   Layers01Icon,
   LockPasswordIcon,
   SearchIcon,
   UserIcon,
+  UserLock01Icon,
 } from "@hugeicons/core-free-icons"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
@@ -122,7 +125,27 @@ export function ConsolePageFrame({ children }: { children: ReactNode }) {
   )
 }
 
-type ConsolePlace = ConsoleSection | "plans" | "profile" | "security" | null
+type ConsolePlace =
+  | ConsoleSection
+  | "overview"
+  | "plans"
+  | "activity"
+  | "signIns"
+  | "profile"
+  | "security"
+  | null
+
+const PLACE_PATHS: Record<
+  string,
+  Exclude<ConsolePlace, ConsoleSection | null>
+> = {
+  "/console/overview": "overview",
+  "/console/plans": "plans",
+  "/console/activity": "activity",
+  "/console/sign-ins": "signIns",
+  "/console/profile": "profile",
+  "/console/security": "security",
+}
 
 function useConsolePlace(): { place: ConsolePlace; exact: boolean } {
   const location = useRouterState({ select: (state) => state.location })
@@ -133,9 +156,8 @@ function useConsolePlace(): { place: ConsolePlace; exact: boolean } {
       "all"
     return { place: consoleSection(view), exact: true }
   }
-  if (path === "/console/plans") return { place: "plans", exact: true }
-  if (path === "/console/profile") return { place: "profile", exact: true }
-  if (path === "/console/security") return { place: "security", exact: true }
+  const page = PLACE_PATHS[path]
+  if (page) return { place: page, exact: true }
   // A shop's own page (`/console/$id`) sits under Shops.
   return { place: "shops", exact: false }
 }
@@ -174,6 +196,12 @@ function ConsoleSidebar({
 
   const sections = Object.keys(CONSOLE_SECTIONS) as ConsoleSection[]
   const searchPages: ConsolePage[] = [
+    {
+      key: "overview",
+      label: t("console.nav.overview"),
+      icon: DashboardSquare01Icon,
+      open: () => void navigate({ to: "/console/overview" }),
+    },
     ...sections.map((section) => ({
       key: section,
       label: t(CONSOLE_SECTION_LABEL_KEYS[section]),
@@ -189,6 +217,18 @@ function ConsoleSidebar({
       label: t("console.nav.plans"),
       icon: Layers01Icon,
       open: () => void navigate({ to: "/console/plans" }),
+    },
+    {
+      key: "activity",
+      label: t("console.nav.activity"),
+      icon: Activity01Icon,
+      open: () => void navigate({ to: "/console/activity" }),
+    },
+    {
+      key: "signIns",
+      label: t("console.nav.signIns"),
+      icon: UserLock01Icon,
+      open: () => void navigate({ to: "/console/sign-ins" }),
     },
     {
       key: "profile",
@@ -319,6 +359,13 @@ function ConsoleSidebar({
               <SidebarGroupLabel>{t("console.nav.run")}</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
+                  {navRow({
+                    key: "overview",
+                    label: t("console.nav.overview"),
+                    icon: DashboardSquare01Icon,
+                    link: <Link to="/console/overview" />,
+                    active: place === "overview",
+                  })}
                   {sections.map((section) =>
                     navRow({
                       key: section,
@@ -342,6 +389,27 @@ function ConsoleSidebar({
                     icon: Layers01Icon,
                     link: <Link to="/console/plans" />,
                     active: place === "plans",
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+            <SidebarGroup size="compact">
+              <SidebarGroupLabel>{t("console.nav.watch")}</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {navRow({
+                    key: "activity",
+                    label: t("console.nav.activity"),
+                    icon: Activity01Icon,
+                    link: <Link to="/console/activity" />,
+                    active: place === "activity",
+                  })}
+                  {navRow({
+                    key: "signIns",
+                    label: t("console.nav.signIns"),
+                    icon: UserLock01Icon,
+                    link: <Link to="/console/sign-ins" />,
+                    active: place === "signIns",
                   })}
                 </SidebarMenu>
               </SidebarGroupContent>

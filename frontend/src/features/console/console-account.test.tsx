@@ -71,6 +71,12 @@ const OPERATOR: ConsoleOperator = {
   session_expires_at: "2026-10-24T20:00:00Z",
   stepped_up_until: null,
   mail_available: true,
+  notifications: {
+    new_shop: true,
+    long_wait: true,
+    failed_email: true,
+    daily_summary: false,
+  },
 }
 
 /** Renders `page` at `path`, beside a Console home and its sign-in. */

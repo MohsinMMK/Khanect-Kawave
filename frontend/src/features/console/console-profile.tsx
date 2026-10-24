@@ -50,13 +50,19 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { errorMessage } from "@/features/settings/settings-model"
 import { personInitials } from "@/features/settings/team-access"
 import { useAppearance } from "@/lib/appearance-context"
 import { allZoneChoices } from "@/lib/countries"
 import { ApiRequestError } from "@/lib/http"
-import { LANGUAGE_OPTIONS, useT, type Translate } from "@/lib/i18n/i18n"
+import {
+  LANGUAGE_OPTIONS,
+  useT,
+  type MessageKey,
+  type Translate,
+} from "@/lib/i18n/i18n"
 import { compressAvatar } from "@/lib/image-compress"
 import { characterCount } from "@/lib/profile-api"
 
@@ -69,7 +75,9 @@ import {
   removeConsolePhoto,
   setConsolePhoto,
   updateConsoleProfile,
+  updateConsoleNotifications,
   type ConsoleLocale,
+  type ConsoleNotifications,
   type ConsoleOperator,
   type ConsoleProfilePatch,
   type ConsoleTheme,
@@ -196,6 +204,8 @@ export function ConsoleProfile({ operator }: { operator: ConsoleOperator }) {
       </SettingsGroup>
 
       <ConsolePreferences operator={operator} />
+
+      <ConsoleEmailChoices operator={operator} />
 
       <SettingsSaveBar
         count={dirty ? 1 : 0}
@@ -622,6 +632,64 @@ function ConsolePreferences({ operator }: { operator: ConsoleOperator }) {
           </Combobox>
         )}
       </SettingsRow>
+    </SettingsGroup>
+  )
+}
+
+const EMAIL_CHOICES = [
+  { key: "new_shop", label: "console.profile.emails.newShop" },
+  { key: "long_wait", label: "console.profile.emails.longWait" },
+  { key: "failed_email", label: "console.profile.emails.failedEmail" },
+  { key: "daily_summary", label: "console.profile.emails.dailySummary" },
+] as const satisfies readonly {
+  key: keyof ConsoleNotifications
+  label: MessageKey
+}[]
+
+/** Which Console emails come to this operator; each switch saves at once. */
+function ConsoleEmailChoices({ operator }: { operator: ConsoleOperator }) {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const ended = useConsoleEnded()
+  const [saving, setSaving] = useState<keyof ConsoleNotifications | null>(null)
+
+  async function choose(key: keyof ConsoleNotifications, on: boolean) {
+    setSaving(key)
+    try {
+      await updateConsoleNotifications({ [key]: on })
+      await queryClient.invalidateQueries({ queryKey: consoleKeys.me })
+      toast.success(t("console.profile.emails.saved"))
+    } catch (error) {
+      if (error instanceof ApiRequestError && [401, 404].includes(error.status))
+        ended()
+      else
+        toast.error(
+          t("console.profile.notSaved", { reason: errorMessage(error) })
+        )
+    } finally {
+      setSaving(null)
+    }
+  }
+
+  return (
+    <SettingsGroup title={t("console.profile.emails")}>
+      {EMAIL_CHOICES.map((choice) => (
+        <SettingsRow
+          key={choice.key}
+          inline
+          label={t(choice.label)}
+          htmlFor={`console-email-${choice.key}`}
+        >
+          {(control) => (
+            <Switch
+              {...control}
+              checked={operator.notifications[choice.key]}
+              disabled={saving !== null}
+              onCheckedChange={(on) => void choose(choice.key, on)}
+            />
+          )}
+        </SettingsRow>
+      ))}
     </SettingsGroup>
   )
 }

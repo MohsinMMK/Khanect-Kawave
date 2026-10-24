@@ -204,6 +204,11 @@ export const consoleKeys = {
   notes: (businessId: string) =>
     ["console", "shops", businessId, "notes"] as const,
   plans: ["console", "plans"] as const,
+  overview: (days: ConsoleTrendDays) => ["console", "overview", days] as const,
+  activity: (filter: ConsoleActivityFilter) =>
+    ["console", "activity", filter] as const,
+  operators: ["console", "operators"] as const,
+  signIns: ["console", "sign-ins"] as const,
 }
 
 const fetchConsoleSummary = (signal?: AbortSignal) =>
@@ -563,6 +568,180 @@ export function needsStepUp(error: unknown): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Overview, Activity log and Sign-ins
+
+/** How many days the Overview's trend covers. */
+export const CONSOLE_TREND_DAYS = [30, 90] as const
+export type ConsoleTrendDays = (typeof CONSOLE_TREND_DAYS)[number]
+
+/** What needs someone now; each count opens a filtered list. */
+export type ConsoleAttention = {
+  waiting: number
+  oldest_waiting_at: string | null
+  failed_creation: number
+  emails_failed_week: number
+  people_locked: number
+  invitations_expiring: number
+  shops_at_member_limit: number
+  stalled: number
+}
+
+/** One Qatar day; `active_shops` is null until the day is counted. */
+export type ConsoleTrendDay = {
+  day: string
+  signups: number
+  active_shops: number | null
+}
+
+/** One Console audit row with the names it points at. */
+export type ConsoleActivityEntry = {
+  audit_id: string
+  occurred_at: string
+  actor_kind: "operator" | "command" | "system"
+  actor_id: string | null
+  actor_name: string | null
+  action: string
+  target_kind: string | null
+  target_id: string | null
+  target_name: string | null
+  business_id: string | null
+  shop_name: string | null
+  reason: string | null
+  before: unknown
+  after: unknown
+  device_name: string | null
+  client_ip: string | null
+}
+
+export type ConsoleOverview = {
+  attention: ConsoleAttention
+  shops: {
+    waiting: number
+    setup: number
+    approved: number
+    declined: number
+    suspended: number
+    failed: number
+  }
+  people: {
+    active_day: number
+    active_week: number
+    active_month: number
+    signed_in_now: number
+  }
+  signups: { this_week: number; last_week: number }
+  trend: ConsoleTrendDay[]
+  recent: ConsoleActivityEntry[]
+}
+
+export const fetchConsoleOverview = (
+  days: ConsoleTrendDays,
+  signal?: AbortSignal
+) =>
+  apiRequest<ConsoleOverview>("GET", `/api/console/overview?days=${days}`, {
+    signal,
+  })
+
+/** The kinds of action the Activity log filters by. */
+export const CONSOLE_ACTIVITY_KINDS = [
+  "shops",
+  "people",
+  "plans",
+  "console",
+] as const
+export type ConsoleActivityKind = (typeof CONSOLE_ACTIVITY_KINDS)[number]
+
+/** Dates are YYYY-MM-DD in the operator's time zone, both included. */
+export type ConsoleActivityFilter = {
+  operator?: string
+  shop?: string
+  person?: string
+  kind?: ConsoleActivityKind
+  from?: string
+  to?: string
+}
+
+function activityQuery(filter: ConsoleActivityFilter, cursor?: string) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filter))
+    if (value) params.set(key, value)
+  if (cursor) params.set("cursor", cursor)
+  const query = params.toString()
+  return query ? `?${query}` : ""
+}
+
+/** Newest first, 50 at a time; `next_cursor` reads the next page. */
+export const fetchConsoleActivity = (
+  filter: ConsoleActivityFilter,
+  cursor: string | undefined,
+  signal?: AbortSignal
+) =>
+  apiRequest<{ entries: ConsoleActivityEntry[]; next_cursor: string | null }>(
+    "GET",
+    `/api/console/activity${activityQuery(filter, cursor)}`,
+    { signal }
+  )
+
+/** The same rows as a CSV download, at most 10,000. */
+export function consoleActivityExportUrl(
+  filter: ConsoleActivityFilter
+): string {
+  return `/api/console/activity/export${activityQuery(filter)}`
+}
+
+export type ConsoleOperatorOption = {
+  operator_id: string
+  display_name: string
+  email: string
+}
+
+export const fetchConsoleOperators = (signal?: AbortSignal) =>
+  apiRequest<{ operators: ConsoleOperatorOption[] }>(
+    "GET",
+    "/api/console/operators",
+    { signal }
+  ).then((result) => result.operators)
+
+/** Someone who cannot sign in until a wait ends or they are unlocked. */
+export type ConsoleLockedPerson = {
+  identity_id: string
+  email: string
+  display_name: string
+  code_locked_until: string | null
+  sign_in_blocked_until: string | null
+  shops: string[]
+}
+
+export type ConsoleSignedInShop = {
+  business_id: string
+  shop_name: string
+  internal: boolean
+  people: number
+  sessions: number
+}
+
+export type ConsoleSignInWatch = {
+  locked: ConsoleLockedPerson[]
+  signed_in: ConsoleSignedInShop[]
+  /** Wrong Console sign-ins in the last 24 hours. */
+  console_failed_day: number
+}
+
+export const fetchConsoleSignIns = (signal?: AbortSignal) =>
+  apiRequest<ConsoleSignInWatch>("GET", "/api/console/sign-ins", { signal })
+
+/** Needs a recent code. Ends every session in the shop; the owners are told. */
+export const signOutConsoleShop = (
+  businessId: string,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ sessions_ended: number }>(
+    "POST",
+    shopPath(businessId, "sign-out"),
+    { body: action }
+  )
+
+// ---------------------------------------------------------------------------
 // The operator's own account
 
 export type ConsoleLocale = "en" | "ar"
@@ -582,7 +761,29 @@ export type ConsoleOperator = {
   stepped_up_until: string | null
   /** Console email can send; changing the email needs it. */
   mail_available: boolean
+  /** Which Console emails the operator gets. */
+  notifications: ConsoleNotifications
 }
+
+export type ConsoleNotifications = {
+  /** A shop asked for approval. */
+  new_shop: boolean
+  /** A shop has waited 24 hours. */
+  long_wait: boolean
+  /** Emails could not be sent. */
+  failed_email: boolean
+  /** A morning summary of the day before. */
+  daily_summary: boolean
+}
+
+export const updateConsoleNotifications = (
+  patch: Partial<ConsoleNotifications>
+) =>
+  apiRequest<ConsoleNotifications>(
+    "PATCH",
+    "/api/console/account/notifications",
+    { body: patch }
+  )
 
 /** Matches the `console_operators_display_name_valid` check. */
 export const CONSOLE_NAME_MAX_CHARS = 120

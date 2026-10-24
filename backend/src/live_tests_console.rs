@@ -21,7 +21,10 @@
 //! reactivate, an email change confirmed once from the new inbox) and a
 //! person's place in a shop (role, permissions, remove, make owner with the
 //! old owner stepping down, invitations resent and cancelled) under the
-//! shop's own team rules. Fictional fixture identities only.
+//! shop's own team rules; the Overview's counts against direct counts, the
+//! Activity log's filters, pages and CSV, the sign-in watch, signing a
+//! whole shop out, the operator's email choices, Console notices sent once
+//! and daily totals collected once. Fictional fixture identities only.
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -371,6 +374,25 @@ fn console_routes(business: &str) -> Vec<(Method, String, serde_json::Value)> {
     let none = serde_json::Value::Null;
     vec![
         (Method::GET, "/api/console/summary".into(), none.clone()),
+        (Method::GET, "/api/console/overview".into(), none.clone()),
+        (Method::GET, "/api/console/activity".into(), none.clone()),
+        (
+            Method::GET,
+            "/api/console/activity/export".into(),
+            none.clone(),
+        ),
+        (Method::GET, "/api/console/operators".into(), none.clone()),
+        (Method::GET, "/api/console/sign-ins".into(), none.clone()),
+        (
+            Method::POST,
+            format!("/api/console/shops/{business}/sign-out"),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::PATCH,
+            "/api/console/account/notifications".into(),
+            serde_json::json!({"daily_summary": true}),
+        ),
         (Method::GET, "/api/console/shops".into(), none.clone()),
         (
             Method::GET,
@@ -2928,4 +2950,370 @@ async fn plans_set_limits_that_shops_meet_when_adding() {
     )
     .await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
+}
+
+async fn scalar(pool: &sqlx::PgPool, query: &'static str) -> i64 {
+    sqlx::query_scalar(query).fetch_one(pool).await.unwrap()
+}
+
+async fn notice_count(pool: &sqlx::PgPool, kind: &str) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM kawave_control.console_notices WHERE kind = $1")
+        .bind(kind)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn overview_activity_and_sign_in_watch_match_the_database() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, pool) = console_state(&db).await;
+    let _spool = with_mail(&mut state);
+    let (open, owner) = shop_with_admin(&state, "Open Shop", "o.admin@example.com").await;
+    let (waiting, _) = shop_with_admin(&state, "Waiting Shop", "w.admin@example.com").await;
+    let (long_wait, _) = shop_with_admin(&state, "Long Wait Shop", "lw.admin@example.com").await;
+    let (stalled, _) = shop_with_admin(&state, "Stalled Shop", "st.admin@example.com").await;
+    let (failed, _) = shop_with_admin(&state, "Failed Shop", "f.admin@example.com").await;
+    let (internal, _) = shop_with_admin(&state, "Our Test Shop", "t.admin@example.com").await;
+    make_waiting(&pool, &waiting, 30).await;
+    make_waiting(&pool, &long_wait, 25 * 60).await;
+    make_in_setup(&pool, &stalled).await;
+    for (query, id) in [
+        (
+            "UPDATE kawave_control.businesses
+             SET created_at = clock_timestamp() - interval '40 days' WHERE business_id = $1",
+            &stalled,
+        ),
+        (
+            "UPDATE kawave_control.businesses SET status = 'failed' WHERE business_id = $1",
+            &failed,
+        ),
+        (
+            "UPDATE kawave_control.businesses SET internal = true WHERE business_id = $1",
+            &internal,
+        ),
+    ] {
+        sqlx::query(query).bind(id).execute(&pool).await.unwrap();
+    }
+    // One person blocked from password sign-in; a Console key is ignored.
+    sqlx::query(
+        "INSERT INTO kawave_control.login_throttle
+             (throttle_key, failure_count, window_started_at, blocked_until)
+         VALUES (E'203.0.113.9\\nst.admin@example.com', 10, now(), now() + interval '1 hour'),
+                ('console:203.0.113.9', 10, now(), now() + interval '1 hour')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let check = state.clone();
+    let router = app(state);
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+
+    // Every Overview number is a direct count.
+    let reply = get(&router, "/api/console/overview?days=30", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let body = &reply.body;
+    let direct_waiting = scalar(
+        &pool,
+        "SELECT count(*) FROM kawave_control.businesses
+         WHERE access_status = 'pending' AND access_requested_at IS NOT NULL",
+    )
+    .await;
+    assert_eq!(direct_waiting, 2);
+    assert_eq!(body["attention"]["waiting"], direct_waiting);
+    assert_eq!(body["attention"]["failed_creation"], 1);
+    assert_eq!(body["attention"]["stalled"], 1);
+    assert_eq!(body["attention"]["people_locked"], 1);
+    assert_eq!(body["shops"]["waiting"], 2);
+    assert_eq!(body["shops"]["setup"], 1);
+    assert_eq!(body["shops"]["failed"], 1);
+    let direct_approved = scalar(
+        &pool,
+        "SELECT count(*) FROM kawave_control.businesses
+         WHERE NOT internal AND status = 'ready' AND access_status = 'approved'
+           AND suspended_at IS NULL",
+    )
+    .await;
+    assert_eq!(body["shops"]["approved"], direct_approved);
+    let total: i64 = [
+        "waiting",
+        "setup",
+        "approved",
+        "declined",
+        "suspended",
+        "failed",
+    ]
+    .iter()
+    .map(|key| body["shops"][key].as_i64().unwrap())
+    .sum();
+    assert_eq!(
+        total,
+        scalar(
+            &pool,
+            "SELECT count(*) FROM kawave_control.businesses WHERE NOT internal"
+        )
+        .await
+    );
+    let direct_now = scalar(
+        &pool,
+        "SELECT count(DISTINCT s.identity_id) FROM kawave_control.sessions s
+         JOIN kawave_control.businesses b USING (business_id)
+         WHERE NOT b.internal AND s.revoked_at IS NULL AND s.expires_at > now()
+           AND s.last_seen_at > now() - interval '15 minutes'",
+    )
+    .await;
+    assert!(direct_now >= 1);
+    assert_eq!(body["people"]["signed_in_now"], direct_now);
+    assert_eq!(body["signups"]["this_week"], 4, "{body}");
+    assert_eq!(body["trend"].as_array().unwrap().len(), 30);
+    assert_eq!(
+        get(&router, "/api/console/overview?days=90", Some(&cookies))
+            .await
+            .body["trend"]
+            .as_array()
+            .unwrap()
+            .len(),
+        90
+    );
+    let reply = get(&router, "/api/console/overview?days=7", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+
+    // The sign-in watch names the blocked person and the signed-in shops.
+    let reply = get(&router, "/api/console/sign-ins", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let locked = reply.body["locked"].as_array().unwrap();
+    assert_eq!(locked.len(), 1, "{}", reply.body);
+    assert_eq!(locked[0]["email"], "st.admin@example.com");
+    assert_eq!(locked[0]["shops"], serde_json::json!(["Stalled Shop"]));
+    assert!(locked[0]["sign_in_blocked_until"].is_string());
+    assert!(
+        reply.body["signed_in"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["business_id"] == open.as_str() && row["people"] == 1)
+    );
+
+    // Signing a whole shop out needs a code, ends the sessions and tells
+    // the owner. The sign-in code ages out first.
+    sqlx::query(
+        "UPDATE kawave_control.console_sessions SET stepped_up_at = now() - interval '11 minutes'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let sign_out = format!("/api/console/shops/{open}/sign-out");
+    let reply = post(
+        &router,
+        &sign_out,
+        act("Lost tablet", "shop-out-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "step_up_required", "{}", reply.body);
+    step_up(&router, &pool, &cookies, &secret).await;
+    let reply = post(
+        &router,
+        &sign_out,
+        act("Lost tablet", "shop-out-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["sessions_ended"], 1);
+    assert_eq!(
+        get(&router, "/api/auth/me", Some(&owner)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(outbox_count(&pool, "shop_signed_out").await, 1);
+    let again = post(
+        &router,
+        &sign_out,
+        act("Lost tablet", "shop-out-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(again.body, reply.body, "replayed by its key");
+    assert_eq!(audit_count(&pool, "shop.sign_out").await, 1);
+
+    // The Activity log filters, pages and exports.
+    let reply = get(&router, "/api/console/activity?kind=shops", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let entries = reply.body["entries"].as_array().unwrap();
+    assert!(!entries.is_empty());
+    assert!(
+        entries
+            .iter()
+            .all(|row| row["action"].as_str().unwrap().starts_with("shop."))
+    );
+    let entry = &entries[0];
+    assert_eq!(entry["action"], "shop.sign_out");
+    assert_eq!(entry["shop_name"], "Open Shop");
+    assert_eq!(entry["target_name"], "Open Shop");
+    assert_eq!(entry["actor_name"], "Ops Person");
+    assert_eq!(entry["reason"], "Lost tablet");
+    let reply = get(
+        &router,
+        &format!("/api/console/activity?shop={open}"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body["entries"].as_array().unwrap().len(),
+        1,
+        "{}",
+        reply.body
+    );
+    let first = get(&router, "/api/console/activity?limit=1", Some(&cookies)).await;
+    let cursor = first.body["next_cursor"].as_str().expect("more pages");
+    let second = get(
+        &router,
+        &format!(
+            "/api/console/activity?limit=1&cursor={}",
+            urlencoding_cursor(cursor)
+        ),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.body);
+    assert_ne!(
+        first.body["entries"][0]["audit_id"],
+        second.body["entries"][0]["audit_id"]
+    );
+    let all = get(&router, "/api/console/activity?limit=200", Some(&cookies)).await;
+    assert_eq!(
+        all.body["entries"].as_array().unwrap().len() as i64,
+        scalar(&pool, "SELECT count(*) FROM kawave_control.console_audit").await
+    );
+    assert!(all.body["next_cursor"].is_null());
+    for bad in [
+        "/api/console/activity?kind=everything",
+        "/api/console/activity?from=2026-10-24&to=2026-10-01",
+        "/api/console/activity?cursor=junk",
+        "/api/console/activity?surprise=1",
+    ] {
+        let reply = get(&router, bad, Some(&cookies)).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::BAD_REQUEST,
+            "{bad}: {}",
+            reply.body
+        );
+    }
+    let response = send(
+        router.clone(),
+        json_request(
+            Method::GET,
+            "/api/console/activity/export?kind=shops",
+            serde_json::Value::Null,
+            Some(&cookies),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        response.headers()[header::CONTENT_DISPOSITION]
+            .to_str()
+            .unwrap()
+            .starts_with("attachment")
+    );
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let csv = String::from_utf8(bytes.to_vec()).unwrap();
+    assert!(csv.starts_with("Time (UTC),Who,Action"), "{csv}");
+    assert!(
+        csv.contains("shop.sign_out") && csv.contains("Lost tablet"),
+        "{csv}"
+    );
+    let reply = get(&router, "/api/console/operators", Some(&cookies)).await;
+    assert_eq!(reply.body["operators"][0]["email"], OPERATOR_EMAIL);
+
+    // Email choices: on by default but the summary; only known fields.
+    let reply = get(&router, "/api/console/auth/me", Some(&cookies)).await;
+    assert_eq!(
+        reply.body["operator"]["notifications"],
+        serde_json::json!({
+            "new_shop": true, "long_wait": true, "failed_email": true, "daily_summary": false,
+        })
+    );
+    let reply = call(
+        &router,
+        Method::PATCH,
+        "/api/console/account/notifications",
+        serde_json::json!({"new_shop": false}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["new_shop"], false);
+    assert_eq!(audit_count(&pool, "profile.notifications").await, 1);
+    let reply = call(
+        &router,
+        Method::PATCH,
+        "/api/console/account/notifications",
+        serde_json::json!({"everything": true}),
+        Some(&cookies),
+    )
+    .await;
+    assert!(reply.status.is_client_error(), "{}", reply.body);
+
+    // Notices: each one once; the approver's own address is not sent the
+    // new-shop email a second time.
+    let mail = check.lifecycle.resolve_console_mail().expect("mail");
+    mail::send_console_notices(&pool, &mail, None)
+        .await
+        .unwrap();
+    assert_eq!(notice_count(&pool, "new_shop").await, 0, "turned off");
+    assert_eq!(notice_count(&pool, "long_wait").await, 1);
+    let reply = call(
+        &router,
+        Method::PATCH,
+        "/api/console/account/notifications",
+        serde_json::json!({"new_shop": true}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    mail::send_console_notices(&pool, &mail, Some("OPS@example.com"))
+        .await
+        .unwrap();
+    assert_eq!(notice_count(&pool, "new_shop").await, 0, "approver skipped");
+    mail::send_console_notices(&pool, &mail, None)
+        .await
+        .unwrap();
+    mail::send_console_notices(&pool, &mail, None)
+        .await
+        .unwrap();
+    assert_eq!(notice_count(&pool, "new_shop").await, 1);
+    assert_eq!(notice_count(&pool, "long_wait").await, 1);
+    assert_eq!(
+        outbox_count(&pool, "console_notice").await,
+        scalar(&pool, "SELECT count(*) FROM kawave_control.console_notices").await
+    );
+
+    // Daily totals: yesterday once, never rewritten.
+    let first = crate::auth::console::overview::collect_daily_totals(&pool)
+        .await
+        .unwrap();
+    assert_eq!(first, 3);
+    assert_eq!(
+        crate::auth::console::overview::collect_daily_totals(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+}
+
+/// The cursor holds `+`, `:` and `|`; send it as a browser would.
+fn urlencoding_cursor(cursor: &str) -> String {
+    cursor
+        .replace('%', "%25")
+        .replace('+', "%2B")
+        .replace(':', "%3A")
+        .replace('|', "%7C")
 }

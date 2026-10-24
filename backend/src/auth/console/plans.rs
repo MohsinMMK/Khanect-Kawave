@@ -69,7 +69,7 @@ fn plan_id(raw: &str) -> Result<String, AppError> {
     }
 }
 
-fn super_admin_only(session: &ConsoleSession) -> Result<(), AppError> {
+pub(super) fn super_admin_only(session: &ConsoleSession) -> Result<(), AppError> {
     if session.operator.role == "super_admin" {
         Ok(())
     } else {

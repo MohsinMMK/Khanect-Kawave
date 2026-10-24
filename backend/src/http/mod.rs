@@ -81,6 +81,14 @@ pub(crate) fn router_with_document_dependencies(
             post(business_setup::complete),
         )
         .route("/api/console/summary", get(console::summary))
+        .route("/api/console/overview", get(console::overview))
+        .route("/api/console/activity", get(console::activity))
+        .route(
+            "/api/console/activity/export",
+            get(console::activity_export),
+        )
+        .route("/api/console/operators", get(console::operators))
+        .route("/api/console/sign-ins", get(console::sign_ins))
         .route("/api/console/shops", get(console::shops))
         .route("/api/console/shops/{business_id}", get(console::shop))
         .route(
@@ -106,6 +114,10 @@ pub(crate) fn router_with_document_dependencies(
         .route(
             "/api/console/shops/{business_id}/reactivate",
             post(console::reactivate),
+        )
+        .route(
+            "/api/console/shops/{business_id}/sign-out",
+            post(console::sign_out_shop),
         )
         .route(
             "/api/console/shops/{business_id}/retry-creation",
@@ -215,6 +227,10 @@ pub(crate) fn router_with_document_dependencies(
         .route(
             "/api/console/account/profile",
             patch(console::update_profile),
+        )
+        .route(
+            "/api/console/account/notifications",
+            patch(console::update_notifications),
         )
         .route(
             "/api/console/account/photo",

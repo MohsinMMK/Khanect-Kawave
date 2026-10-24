@@ -209,6 +209,16 @@ export function ConsoleShopSheet({
             />
           )}
           <DropdownMenuGroup>
+            <DropdownMenuItem
+              render={
+                <Link
+                  to="/console/activity"
+                  search={{ shop: shown.business_id }}
+                />
+              }
+            >
+              {t("console.shop.activity")}
+            </DropdownMenuItem>
             {/* The full page is the shop page. */}
             {page ? null : (
               <DropdownMenuItem
@@ -322,7 +332,7 @@ export function ConsoleShopSheet({
 /**
  * The More menu's Console actions, as the shop's state allows them: the
  * approval choices while it waits, Retry after a failed creation, Suspend or
- * Reactivate, and the Internal tag.
+ * Reactivate, Sign out everyone in a ready shop, and the Internal tag.
  */
 function ShopMenuActions({
   shop,
@@ -376,6 +386,14 @@ function ShopMenuActions({
             {t("console.shop.suspend")}
           </DropdownMenuItem>
         )}
+        {shop.status === "ready" && !shop.closed_at ? (
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => onChoose("signOutAll")}
+          >
+            {t("console.shop.signOutAll")}
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
           onClick={() =>
             onChoose(shop.internal ? "unmarkInternal" : "markInternal")

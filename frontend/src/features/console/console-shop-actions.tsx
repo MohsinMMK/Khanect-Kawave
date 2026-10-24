@@ -7,6 +7,7 @@ import {
   reactivateConsoleShop,
   resendConsoleApprover,
   setConsoleShopInternal,
+  signOutConsoleShop,
   suspendConsoleShop,
   type ConsoleShop,
   type ConsoleTableAction,
@@ -62,6 +63,18 @@ export function ShopActionFlow({
         await reactivateConsoleShop(id, action)
         toast.success(t("console.reactivate.done", { name }))
         break
+      case "signOutAll": {
+        const result = await signOutConsoleShop(id, action)
+        toast.success(
+          t(
+            result.sessions_ended === 1
+              ? "console.signOutShop.doneOne"
+              : "console.signOutShop.doneMany",
+            { name, count: result.sessions_ended }
+          )
+        )
+        break
+      }
       case "markInternal":
       case "unmarkInternal": {
         const internal = kind === "markInternal"

@@ -324,6 +324,7 @@ pub enum ShopNotice {
     DetailsRequested,
     Suspended,
     Reactivated,
+    SignedOut,
 }
 
 impl ShopNotice {
@@ -333,6 +334,7 @@ impl ShopNotice {
             ShopNotice::DetailsRequested => "shop_info_request",
             ShopNotice::Suspended => "shop_suspended",
             ShopNotice::Reactivated => "shop_reactivated",
+            ShopNotice::SignedOut => "shop_signed_out",
         }
     }
 }
@@ -390,6 +392,17 @@ pub async fn queue_shop_notice_tx(
             ShopNotice::Reactivated => (
                 format!("{shop} is open again"),
                 vec![format!("Khanect reopened {shop}. You can sign in again.")],
+                Some(("Sign in", format!("{base}/sign-in"))),
+            ),
+            ShopNotice::SignedOut => (
+                format!("Everyone was signed out of {shop}"),
+                vec![
+                    format!(
+                        "Khanect signed everyone out of {shop}. Each person can sign in again."
+                    ),
+                    format!("The reason: {message}"),
+                    "Reply to this email if you did not expect this.".to_string(),
+                ],
                 Some(("Sign in", format!("{base}/sign-in"))),
             ),
         };
@@ -653,6 +666,182 @@ pub async fn send_setup_nudges(control: &PgPool, mail: &MailCtx) -> Result<usize
     }
     tx.commit().await?;
     Ok(due.len())
+}
+
+/// The local hour a morning summary goes out at, in each operator's zone.
+pub const SUMMARY_HOUR: i32 = 7;
+/// Hours a shop may wait for approval before the "still waiting" email.
+pub const LONG_WAIT_HOURS: i32 = 24;
+/// Notice rows kept this long, then removed.
+const NOTICE_KEEP_DAYS: i32 = 90;
+
+/// Worker pass: the Console emails each operator chose (Profile, Emails
+/// to you). A shop that starts waiting, a shop still waiting after
+/// `LONG_WAIT_HOURS`, emails that failed today, and a morning summary.
+/// `console_notices` claims each one first, so no pass sends a notice
+/// twice. The shop approver address already gets its own email for each
+/// new request, so an operator with that address is not sent the new-shop
+/// notice again. Returns how many were queued.
+pub async fn send_console_notices(
+    control: &PgPool,
+    mail: &MailCtx,
+    approver: Option<&str>,
+) -> Result<usize, AppError> {
+    let mut tx = control.begin().await?;
+    let base = mail.app_url.trim_end_matches('/').to_string();
+    let claimed: Vec<(String, String, String, String)> = sqlx::query_as(
+        "WITH ops AS (
+             SELECT operator_id, email_normalized, time_zone, notify_new_shop, notify_long_wait,
+                    notify_failed_email, notify_daily_summary,
+                    (clock_timestamp() AT TIME ZONE time_zone) AS local_now
+             FROM kawave_control.console_operators WHERE status = 'active'
+         ), waiting AS (
+             SELECT business_id, access_requested_at FROM kawave_control.businesses
+             WHERE access_status = 'pending' AND access_requested_at IS NOT NULL
+               AND suspended_at IS NULL
+         ), due AS (
+             SELECT o.operator_id, 'new_shop' AS kind,
+                    w.business_id || ':' || floor(extract(epoch FROM w.access_requested_at))::bigint
+                        AS subject
+             FROM ops o CROSS JOIN waiting w
+             WHERE o.notify_new_shop
+               AND w.access_requested_at > clock_timestamp() - interval '24 hours'
+               AND ($2::text IS NULL OR o.email_normalized <> lower($2))
+             UNION ALL
+             SELECT o.operator_id, 'long_wait',
+                    w.business_id || ':' || floor(extract(epoch FROM w.access_requested_at))::bigint
+             FROM ops o CROSS JOIN waiting w
+             WHERE o.notify_long_wait
+               AND w.access_requested_at <= clock_timestamp() - make_interval(hours => $3)
+             UNION ALL
+             SELECT o.operator_id, 'failed_email', (o.local_now)::date::text
+             FROM ops o
+             WHERE o.notify_failed_email AND EXISTS (
+                 SELECT 1 FROM kawave_control.email_outbox e
+                 WHERE e.status IN ('dead', 'expired') AND e.purpose <> 'console_notice'
+                   AND e.created_at > clock_timestamp() - interval '24 hours')
+             UNION ALL
+             SELECT o.operator_id, 'daily_summary', (o.local_now)::date::text
+             FROM ops o
+             WHERE o.notify_daily_summary AND extract(hour FROM o.local_now) >= $4
+         ), picked AS (
+             SELECT * FROM due ORDER BY kind, operator_id, subject LIMIT $1
+         ), claimed AS (
+             INSERT INTO kawave_control.console_notices (operator_id, kind, subject)
+             SELECT operator_id, kind, subject FROM picked
+             ON CONFLICT DO NOTHING
+             RETURNING operator_id, kind, subject
+         )
+         SELECT c.operator_id, o.email_normalized, c.kind, c.subject
+         FROM claimed c JOIN ops o ON o.operator_id = c.operator_id",
+    )
+    .bind(SETUP_BATCH)
+    .bind(approver)
+    .bind(LONG_WAIT_HOURS)
+    .bind(SUMMARY_HOUR)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (operator_id, email, kind, notice_subject) in &claimed {
+        let (subject_line, paragraphs, link) =
+            console_notice_text(&mut tx, &base, kind, notice_subject).await?;
+        queue_tx(
+            &mut tx,
+            mail,
+            email,
+            subject_line,
+            &paragraphs,
+            Some(("Open the Console", link.as_str())),
+            format!("console-notice-{kind}-{operator_id}-{notice_subject}"),
+            "console_notice",
+            24,
+        )
+        .await?;
+    }
+    sqlx::query(
+        "DELETE FROM kawave_control.console_notices
+         WHERE sent_at < clock_timestamp() - make_interval(days => $1)",
+    )
+    .bind(NOTICE_KEEP_DAYS)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(claimed.len())
+}
+
+/// The words and link of one Console notice. Counts only: no customer or
+/// sales details ever go in a Console email.
+async fn console_notice_text(
+    tx: &mut Transaction<'_, Postgres>,
+    base: &str,
+    kind: &str,
+    notice_subject: &str,
+) -> Result<(String, Vec<String>, String), AppError> {
+    match kind {
+        "new_shop" | "long_wait" => {
+            let business_id = notice_subject.split(':').next().unwrap_or_default();
+            let shop: String = sqlx::query_scalar(
+                "SELECT display_name FROM kawave_control.businesses WHERE business_id = $1",
+            )
+            .bind(business_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .unwrap_or_default();
+            let shop = plain(&shop);
+            let link = format!("{base}/console/{business_id}");
+            Ok(if kind == "new_shop" {
+                (
+                    format!("{shop} is waiting for approval"),
+                    vec![format!("{shop} finished setup and asked to start.")],
+                    link,
+                )
+            } else {
+                (
+                    format!("{shop} is still waiting"),
+                    vec![format!(
+                        "{shop} has waited more than {LONG_WAIT_HOURS} hours for approval."
+                    )],
+                    link,
+                )
+            })
+        }
+        "failed_email" => {
+            let failed: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM kawave_control.email_outbox
+                 WHERE status IN ('dead', 'expired') AND purpose <> 'console_notice'
+                   AND created_at > clock_timestamp() - interval '24 hours'",
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            Ok((
+                "Some emails could not be sent".to_string(),
+                vec![format!(
+                    "{failed} email(s) could not be sent in the last 24 hours."
+                )],
+                format!("{base}/console/email"),
+            ))
+        }
+        _ => {
+            let (waiting, failed, signups): (i64, i64, i64) = sqlx::query_as(
+                "SELECT
+                   (SELECT count(*) FROM kawave_control.businesses
+                     WHERE access_status = 'pending' AND access_requested_at IS NOT NULL),
+                   (SELECT count(*) FROM kawave_control.businesses WHERE status = 'failed'),
+                   (SELECT count(*) FROM kawave_control.businesses
+                     WHERE NOT internal AND created_at > clock_timestamp() - interval '24 hours')",
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            Ok((
+                "Your Khanect morning summary".to_string(),
+                vec![
+                    format!("New shops in the last 24 hours: {signups}"),
+                    format!("Waiting for approval: {waiting}"),
+                    format!("Stopped during creation: {failed}"),
+                ],
+                format!("{base}/console/overview"),
+            ))
+        }
+    }
 }
 
 #[cfg(test)]
