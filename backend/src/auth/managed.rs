@@ -129,14 +129,16 @@ async fn choose_login_membership(
     cred_ver: i32,
     business_id: Option<&str>,
 ) -> Result<Option<ManagedLoginTarget>, AppError> {
-    // Candidate active memberships in ready businesses only.
+    // Candidate active memberships in ready businesses only. Without a
+    // requested shop, a paused one is chosen only when it is the person's
+    // only shop; issuance then answers `shop_suspended`.
     let mut members: Vec<(String, String, i32, String, String, String)> = sqlx::query_as(
         "SELECT m.business_id, m.canonical_role, m.membership_version, m.actor_user_id,
                 b.display_name, b.status
          FROM kawave_control.memberships m
          JOIN kawave_control.businesses b ON b.business_id = m.business_id
          WHERE m.identity_id = $1 AND m.status = 'active'
-         ORDER BY m.created_at",
+         ORDER BY b.suspended_at IS NOT NULL, m.created_at",
     )
     .bind(&identity_id)
     .fetch_all(control)
@@ -554,16 +556,19 @@ pub struct AuthorizedBusinessView {
     pub business_id: String,
     pub display_name: String,
     pub role: String,
-    /// Waiting for the product owner's approval (Shop access).
+    /// Waiting for the product owner's approval, or declined (Shop access).
     pub access_pending: bool,
+    /// Paused by the Console: switching to it answers `shop_suspended`.
+    pub suspended: bool,
 }
 
 pub async fn list_authorized_businesses(
     control: &PgPool,
     identity_id: &str,
 ) -> Result<Vec<AuthorizedBusinessView>, AppError> {
-    let rows: Vec<(String, String, String, bool)> = sqlx::query_as(
-        "SELECT m.business_id, b.display_name, m.canonical_role, b.access_status = 'pending'
+    let rows: Vec<(String, String, String, bool, bool)> = sqlx::query_as(
+        "SELECT m.business_id, b.display_name, m.canonical_role, b.access_status <> 'approved',
+                b.suspended_at IS NOT NULL
          FROM kawave_control.memberships m
          JOIN kawave_control.businesses b ON b.business_id = m.business_id
          WHERE m.identity_id = $1 AND m.status = 'active' AND b.status = 'ready'
@@ -575,11 +580,12 @@ pub async fn list_authorized_businesses(
     Ok(rows
         .into_iter()
         .map(
-            |(business_id, display_name, role, access_pending)| AuthorizedBusinessView {
+            |(business_id, display_name, role, access_pending, suspended)| AuthorizedBusinessView {
                 business_id,
                 display_name,
                 role,
                 access_pending,
+                suspended,
             },
         )
         .collect())

@@ -66,6 +66,16 @@ impl AppError {
         )
     }
 
+    /// The Console suspended this shop (`docs/specs/platform.md`, Shop
+    /// states): staff sign-in, switch and every staff route.
+    pub fn shop_suspended() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "shop_suspended",
+            "This shop is paused. Contact Kawave.",
+        )
+    }
+
     pub fn csrf() -> Self {
         Self::new(
             StatusCode::FORBIDDEN,

@@ -1,13 +1,12 @@
 import {
+  Note01Icon,
   Store01Icon,
   UserCircleIcon,
   UserMultipleIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useEffect, useState, type ReactNode } from "react"
-import { toast } from "sonner"
 
 import { IconTile } from "@/components/icon-tile"
 import { LoadingBlock } from "@/components/query-state"
@@ -19,6 +18,7 @@ import {
   RecordSections,
 } from "@/components/record-profile"
 import { StatusDot } from "@/components/register-cells"
+import { Badge } from "@/components/ui/badge"
 import type { StatusTone } from "@/lib/status-tones"
 import { Button } from "@/components/ui/button"
 import {
@@ -31,14 +31,10 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { SectionTitle } from "@/components/workspace-heading"
 
-import { ApproveShopDialog } from "./approve-shop-dialog"
 import {
-  approveConsoleShop,
-  consoleKeys,
   type ConsoleMember,
   type ConsoleShop,
   type ConsoleShopSetup,
-  type ConsoleTableAction,
 } from "./console-api"
 import {
   approvedViaLabel,
@@ -56,6 +52,7 @@ import {
 } from "./console-format"
 import { STANDING_KEY, STANDING_TONE, shopStanding } from "./console-register"
 import { useConsoleEnded } from "./console-session"
+import { ShopNotes } from "./console-shop-notes"
 import { useNow } from "./use-now"
 
 /** Shown once the server says the Console session has ended. */
@@ -84,14 +81,24 @@ export function ConsoleSessionEnded() {
   )
 }
 
-/** Where a shop stands, as registers and profiles show it: a dot and a word. */
+/**
+ * Where a shop stands, as registers and profiles show it: a dot and a word,
+ * and the Internal tag on the owner's own test shop.
+ */
 export function ShopStatus({ shop }: { shop: ConsoleShop }) {
   const { t } = useConsoleWords()
   const standing = shopStanding(shop)
-  return (
+  const status = (
     <StatusDot tone={STANDING_TONE[standing]}>
       {t(STANDING_KEY[standing])}
     </StatusDot>
+  )
+  if (!shop.internal) return status
+  return (
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-2">
+      {status}
+      <Badge variant="outline">{t("console.badge.internal")}</Badge>
+    </span>
   )
 }
 
@@ -117,45 +124,7 @@ export function ShopTile({ size }: { size: "row" | "header" | "hero" }) {
   )
 }
 
-/**
- * The approval dialog for one shop. Approving asks why (and a fresh code when
- * needed), then refreshes the list and the sidebar's waiting count.
- */
-export function ShopApproval({
-  shop,
-  open,
-  onOpenChange,
-}: {
-  shop: ConsoleShop
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
-  const { t } = useConsoleWords()
-  const queryClient = useQueryClient()
-
-  async function approve(action: ConsoleTableAction) {
-    const result = await approveConsoleShop(shop.business_id, action)
-    if (result.approved)
-      toast.success(t("console.detail.approved", { name: shop.shop_name }))
-    else toast.info(t("console.detail.alreadyApproved"))
-    onOpenChange(false)
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: consoleKeys.shops }),
-      queryClient.invalidateQueries({ queryKey: consoleKeys.summary }),
-    ])
-  }
-
-  return (
-    <ApproveShopDialog
-      shop={shop}
-      open={open}
-      onOpenChange={onOpenChange}
-      approve={approve}
-    />
-  )
-}
-
-type ShopSection = "details" | "users"
+type ShopSection = "details" | "users" | "notes"
 
 /**
  * The shop and how it was set up: the sheet's Details tab and the full
@@ -189,15 +158,17 @@ export function ShopDetails({
 }
 
 /**
- * One shop's tabs: Details (`details`, the `ShopDetails`) and Users in the
- * sheet; Users alone on the full page, which shows the details in its left
- * column. Users wait while the shop's detail loads.
+ * One shop's tabs: Details (`details`, the `ShopDetails`), Users and Notes
+ * in the sheet; Users and Notes on the full page, which shows the details in
+ * its left column. Users wait while the shop's detail loads.
  */
 export function ShopSections({
+  businessId,
   layout,
   details,
   members,
 }: {
+  businessId: string
   layout: "sheet" | "page"
   details: ReactNode
   members: ConsoleMember[] | undefined
@@ -206,10 +177,12 @@ export function ShopSections({
   const { t } = words
   const now = useNow()
   const fullPage = layout === "page"
-  const [section, setSection] = useState<ShopSection>("details")
+  const [section, setSection] = useState<ShopSection>(
+    fullPage ? "users" : "details"
+  )
   return (
     <Tabs
-      value={fullPage ? "users" : section}
+      value={fullPage && section === "details" ? "users" : section}
       onValueChange={(value) => setSection(value as ShopSection)}
       className="min-w-0"
     >
@@ -227,6 +200,10 @@ export function ShopSections({
               <HugeiconsIcon icon={UserMultipleIcon} aria-hidden="true" />
               {t("console.detail.users")}
             </TabsTrigger>
+            <TabsTrigger value="notes">
+              <HugeiconsIcon icon={Note01Icon} aria-hidden="true" />
+              {t("console.notes.tab")}
+            </TabsTrigger>
           </TabsList>
         }
       >
@@ -241,6 +218,9 @@ export function ShopSections({
           ) : (
             <ShopUsers members={members} now={now} words={words} />
           )}
+        </TabsContent>
+        <TabsContent value="notes" className={fullPage ? "mt-0" : "mt-2"}>
+          <ShopNotes businessId={businessId} />
         </TabsContent>
       </RecordPageTabs>
     </Tabs>
@@ -289,6 +269,42 @@ function ShopFacts({
               ? formatConsoleDateTime(shop.approved_at, language)
               : t("console.detail.yes")
           }${shop.approved_via ? ` · ${approvedViaLabel(shop.approved_via, t)}` : ""}`}
+        </RecordRow>
+      ) : null}
+      {shop.declined_at ? (
+        <RecordRow label={t("console.detail.declined")}>
+          {`${formatConsoleDateTime(shop.declined_at, language)}${
+            shop.decline_reason ? ` · ${shop.decline_reason}` : ""
+          }`}
+        </RecordRow>
+      ) : null}
+      {shop.rerequest_count > 0 ? (
+        <RecordRow label={t("console.detail.askedAgain")}>
+          {t("console.detail.yes")}
+        </RecordRow>
+      ) : null}
+      {shop.info_requested_at ? (
+        <RecordRow label={t("console.detail.askedForDetails")}>
+          {formatConsoleDateTime(shop.info_requested_at, language)}
+        </RecordRow>
+      ) : null}
+      {shop.suspended_at ? (
+        <RecordRow label={t("console.detail.suspended")}>
+          {`${formatConsoleDateTime(shop.suspended_at, language)}${
+            shop.suspended_reason ? ` · ${shop.suspended_reason}` : ""
+          }`}
+        </RecordRow>
+      ) : null}
+      {shop.status === "failed" && shop.last_error ? (
+        <RecordRow label={t("console.detail.creationError")}>
+          <bdi dir="ltr" className="min-w-0 font-mono break-all">
+            {shop.last_error}
+          </bdi>
+        </RecordRow>
+      ) : null}
+      {shop.setup_nudged_at ? (
+        <RecordRow label={t("console.detail.setupReminder")}>
+          {formatConsoleDateTime(shop.setup_nudged_at, language)}
         </RecordRow>
       ) : null}
       <RecordRow label={t("console.detail.lastActive")}>

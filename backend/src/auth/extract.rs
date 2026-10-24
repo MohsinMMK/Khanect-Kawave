@@ -442,6 +442,11 @@ async fn load_managed_user(
     if dir.business_status != "ready" {
         return Err(AppError::unavailable());
     }
+    // Suspending revokes the shop's sessions; this catches any request that
+    // read its session just before.
+    if dir.suspended {
+        return Err(AppError::shop_suspended());
+    }
     // Lease-pinned pool for the directory-owned business. The lease lives
     // in the returned context, so eviction cannot close it mid-request.
     let lease = state

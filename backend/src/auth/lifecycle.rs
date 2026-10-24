@@ -1276,6 +1276,54 @@ pub async fn recover_pending_intents(
     Ok(report)
 }
 
+/// Rerun creation for one shop whose schema setup failed (the Console's
+/// Retry), then finish its first owner when the owner already confirmed,
+/// as the recovery pass would. Returns the shop's status and stored error
+/// afterwards; a failure stays in those, not in the result.
+pub async fn retry_failed_creation(
+    control: &PgPool,
+    registry: &Arc<crate::tenancy::TenantRegistry>,
+    base: &sqlx::postgres::PgConnectOptions,
+    business_id: &str,
+) -> Result<(String, String), AppError> {
+    match ensure_provisioned(control, registry, base, business_id).await {
+        Ok(()) => {
+            let owner: Option<(String, String)> = sqlx::query_as(
+                "SELECT t.intent_id, c.identity_id
+                 FROM kawave_control.signup_intents t
+                 JOIN kawave_control.lifecycle_caps c ON c.intent_id = t.intent_id
+                 WHERE t.business_id = $1 AND t.status = 'approved'
+                   AND c.purpose = 'setup' AND c.consumed_at IS NOT NULL
+                 ORDER BY t.created_at LIMIT 1",
+            )
+            .bind(business_id)
+            .fetch_optional(control)
+            .await?;
+            if let Some((intent_id, identity_id)) = owner
+                && let Err(error) = finalize_first_admin(
+                    control,
+                    registry,
+                    base,
+                    business_id,
+                    &identity_id,
+                    &intent_id,
+                )
+                .await
+            {
+                tracing::warn!(code = error.code, "retried shop owner not finished");
+            }
+        }
+        Err(error) => tracing::warn!(code = error.code, "shop creation retry failed"),
+    }
+    let (status, last_error): (String, String) = sqlx::query_as(
+        "SELECT status, last_error FROM kawave_control.businesses WHERE business_id = $1",
+    )
+    .bind(business_id)
+    .fetch_one(control)
+    .await?;
+    Ok((status, last_error))
+}
+
 /// Live state of an identity, read under its credential lock.
 struct GoogleTarget {
     identity_id: String,
@@ -1663,7 +1711,7 @@ pub async fn create_shop_for_identity(
                                   JOIN kawave_control.businesses b ON b.business_id = m.business_id
                                  WHERE m.identity_id = $1 AND m.status = 'active'
                                    AND m.canonical_role = 'admin'
-                                   AND b.access_status = 'pending')",
+                                   AND b.access_status <> 'approved')",
             )
             .bind(identity_id)
             .fetch_one(&mut *tx)
@@ -2033,6 +2081,11 @@ pub async fn recover_once(
         && let Err(error) = crate::auth::console::mail::send_due_setup_links(&control, &mail).await
     {
         tracing::warn!(code = error.code, "Console setup email catch-up failed");
+    }
+    if let Some(mail) = state.lifecycle.resolve_console_mail()
+        && let Err(error) = crate::auth::console::mail::send_setup_nudges(&control, &mail).await
+    {
+        tracing::warn!(code = error.code, "setup nudge email failed");
     }
     let outcomes = drain_lifecycle_once(state).await.unwrap_or_default();
     Ok((report, outcomes))

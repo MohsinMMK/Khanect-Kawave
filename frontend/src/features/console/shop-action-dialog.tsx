@@ -22,7 +22,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { CodeField } from "@/features/settings/profile-two-factor"
 import { codeProblem } from "@/features/settings/two-factor-code"
 import { characterCount } from "@/lib/profile-api"
-import { useT, type Translate } from "@/lib/i18n/i18n"
+import { useT, type MessageKey, type Translate } from "@/lib/i18n/i18n"
 
 import {
   CONSOLE_REASON_MAX_CHARS,
@@ -42,9 +42,112 @@ function hasControlCharacter(value: string): boolean {
   return CONTROL_CHARACTER.test(value)
 }
 
-function reasonProblem(reason: string, t: Translate): string | null {
+/** The Console actions on one shop that ask why. */
+export type ShopActionKind =
+  | "approve"
+  | "decline"
+  | "askDetails"
+  | "resendApprover"
+  | "suspend"
+  | "reactivate"
+  | "markInternal"
+  | "unmarkInternal"
+
+type ShopActionWords = {
+  title: MessageKey
+  description: MessageKey
+  reason: MessageKey
+  reasonRequired: MessageKey
+  submit: MessageKey
+  pending: MessageKey
+  failed: MessageKey
+  destructive?: boolean
+}
+
+const SHOP_ACTION_WORDS: Record<ShopActionKind, ShopActionWords> = {
+  approve: {
+    title: "console.approve.title",
+    description: "console.approve.description",
+    reason: "console.approve.reason",
+    reasonRequired: "console.approve.reasonRequired",
+    submit: "console.approveShop",
+    pending: "console.approve.approving",
+    failed: "console.approve.failed",
+  },
+  decline: {
+    title: "console.decline.title",
+    description: "console.decline.description",
+    reason: "console.decline.reason",
+    reasonRequired: "console.decline.reasonRequired",
+    submit: "console.decline.submit",
+    pending: "console.decline.pending",
+    failed: "console.decline.failed",
+    destructive: true,
+  },
+  askDetails: {
+    title: "console.askDetails.title",
+    description: "console.askDetails.description",
+    reason: "console.askDetails.reason",
+    reasonRequired: "console.askDetails.reasonRequired",
+    submit: "console.askDetails.submit",
+    pending: "console.sending",
+    failed: "console.askDetails.failed",
+  },
+  resendApprover: {
+    title: "console.resendApprover.title",
+    description: "console.resendApprover.description",
+    reason: "console.approve.reason",
+    reasonRequired: "console.resendApprover.reasonRequired",
+    submit: "console.resendApprover.submit",
+    pending: "console.sending",
+    failed: "console.resendApprover.failed",
+  },
+  suspend: {
+    title: "console.suspend.title",
+    description: "console.suspend.description",
+    reason: "console.suspend.reason",
+    reasonRequired: "console.suspend.reasonRequired",
+    submit: "console.suspend.submit",
+    pending: "console.suspend.pending",
+    failed: "console.suspend.failed",
+    destructive: true,
+  },
+  reactivate: {
+    title: "console.reactivate.title",
+    description: "console.reactivate.description",
+    reason: "console.approve.reason",
+    reasonRequired: "console.reactivate.reasonRequired",
+    submit: "console.reactivate.submit",
+    pending: "console.reactivate.pending",
+    failed: "console.reactivate.failed",
+  },
+  markInternal: {
+    title: "console.internal.markTitle",
+    description: "console.internal.markDescription",
+    reason: "console.approve.reason",
+    reasonRequired: "console.internal.reasonRequired",
+    submit: "console.internal.mark",
+    pending: "console.saving",
+    failed: "console.internal.failed",
+  },
+  unmarkInternal: {
+    title: "console.internal.unmarkTitle",
+    description: "console.internal.unmarkDescription",
+    reason: "console.approve.reason",
+    reasonRequired: "console.internal.reasonRequired",
+    submit: "console.internal.unmark",
+    pending: "console.saving",
+    failed: "console.internal.failed",
+  },
+}
+
+function reasonProblem(
+  reason: string,
+  required: MessageKey,
+  t: Translate
+): string | null {
   const trimmed = reason.trim()
-  if (!trimmed) return t("console.approve.reasonRequired")
+  if (!trimmed) return t(required)
   if (characterCount(trimmed) > CONSOLE_REASON_MAX_CHARS)
     return t("console.approve.reasonTooLong", {
       max: CONSOLE_REASON_MAX_CHARS,
@@ -54,22 +157,28 @@ function reasonProblem(reason: string, t: Translate): string | null {
 }
 
 /**
- * Approving a shop lets its owner in. It asks why (kept in the Console's
- * audit) and, when the last code is more than 10 minutes old, a fresh code
- * from the authenticator app; the approval is then sent again with the same
- * key, so it happens once however often it is sent.
+ * A Console action on one shop. It asks why (kept in the Console's audit;
+ * the owner reads it for a decline or a question) and, for a protected
+ * action when the last code is more than 10 minutes old, a fresh code from
+ * the authenticator app; the action is then sent again with the same key,
+ * so it happens once however often it is sent.
  */
-export function ApproveShopDialog({
+export function ShopActionDialog({
+  kind,
+  description,
   shop,
   open,
   onOpenChange,
-  approve,
+  run,
 }: {
+  kind: ShopActionKind
+  /** Replaces the action's usual description. */
+  description?: MessageKey
   shop: ConsoleShop
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Sends the approval; resolves once the server has answered. */
-  approve: (action: ConsoleTableAction) => Promise<void>
+  /** Sends the action; resolves once the server has answered. */
+  run: (action: ConsoleTableAction) => Promise<void>
 }) {
   return (
     <Dialog
@@ -81,9 +190,13 @@ export function ApproveShopDialog({
       <DialogContent>
         {/* Mounted only while open, so each opening has its own key. */}
         {open ? (
-          <ApproveSteps
+          <ActionSteps
+            words={{
+              ...SHOP_ACTION_WORDS[kind],
+              description: description ?? SHOP_ACTION_WORDS[kind].description,
+            }}
             shop={shop}
-            approve={approve}
+            run={run}
             onClose={() => onOpenChange(false)}
           />
         ) : null}
@@ -92,13 +205,15 @@ export function ApproveShopDialog({
   )
 }
 
-function ApproveSteps({
+function ActionSteps({
+  words,
   shop,
-  approve,
+  run,
   onClose,
 }: {
+  words: ShopActionWords
   shop: ConsoleShop
-  approve: (action: ConsoleTableAction) => Promise<void>
+  run: (action: ConsoleTableAction) => Promise<void>
   onClose: () => void
 }) {
   const t = useT()
@@ -119,7 +234,7 @@ function ApproveSteps({
     event.preventDefault()
     if (lock.current) return
     setFailure(null)
-    const problem = reasonProblem(reason, t)
+    const problem = reasonProblem(reason, words.reasonRequired, t)
     setReasonError(problem)
     if (problem) {
       reasonRef.current?.focus()
@@ -149,7 +264,7 @@ function ApproveSteps({
           return
         }
       }
-      await approve({ reason: reason.trim(), idempotency_key: idempotencyKey })
+      await run({ reason: reason.trim(), idempotency_key: idempotencyKey })
     } catch (error) {
       if (needsStepUp(error)) {
         setAskCode(true)
@@ -169,20 +284,16 @@ function ApproveSteps({
       className="flex flex-col gap-4"
     >
       <DialogHeader>
-        <DialogTitle>
-          {t("console.approve.title", { name: shop.shop_name })}
-        </DialogTitle>
+        <DialogTitle>{t(words.title, { name: shop.shop_name })}</DialogTitle>
         <DialogDescription>
-          {t("console.approve.description", {
+          {t(words.description, {
             owner: ownerWithEmail(shop, "sentence"),
           })}
         </DialogDescription>
       </DialogHeader>
       <FieldGroup density="form">
         <Field data-invalid={reasonError ? true : undefined}>
-          <FieldLabel htmlFor={`${id}-reason`}>
-            {t("console.approve.reason")}
-          </FieldLabel>
+          <FieldLabel htmlFor={`${id}-reason`}>{t(words.reason)}</FieldLabel>
           <Textarea
             ref={reasonRef}
             id={`${id}-reason`}
@@ -218,9 +329,7 @@ function ApproveSteps({
           </>
         ) : null}
       </FieldGroup>
-      {failure ? (
-        <ErrorAlert error={failure} title={t("console.approve.failed")} />
-      ) : null}
+      {failure ? <ErrorAlert error={failure} title={t(words.failed)} /> : null}
       <DialogFooter>
         <Button
           type="button"
@@ -232,16 +341,17 @@ function ApproveSteps({
         </Button>
         <Button
           type="submit"
+          variant={words.destructive ? "destructive" : "default"}
           disabled={pending}
           aria-busy={pending || undefined}
         >
           {pending ? (
             <>
               <Spinner data-icon="inline-start" aria-hidden="true" />
-              {t("console.approve.approving")}
+              {t(words.pending)}
             </>
           ) : (
-            t("console.approveShop")
+            t(words.submit)
           )}
         </Button>
       </DialogFooter>

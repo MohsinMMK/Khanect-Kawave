@@ -170,6 +170,15 @@ export function LoginForm({
         })
         return
       }
+      if (error instanceof ApiRequestError && error.code === "shop_suspended") {
+        if (codeStep) leaveCodeStep()
+        setServerError({
+          title: "Shop paused",
+          message: error.message,
+          retryable: false,
+        })
+        return
+      }
       if (error instanceof ApiRequestError && error.status === 429) {
         // The sign-in limit; an immediate retry would be refused again.
         setServerError({

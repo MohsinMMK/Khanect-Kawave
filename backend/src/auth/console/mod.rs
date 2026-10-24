@@ -19,6 +19,7 @@ pub mod factor;
 pub mod mail;
 pub mod operators;
 pub mod session;
+pub mod shop_actions;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -65,6 +66,18 @@ pub struct ShopRow {
     pub approved_at: Option<DateTime<Utc>>,
     pub approved_via: Option<String>,
     pub last_seen_at: Option<DateTime<Utc>>,
+    pub declined_at: Option<DateTime<Utc>>,
+    pub decline_reason: Option<String>,
+    /// How many times the owner asked again after a decline (at most 1).
+    pub rerequest_count: i32,
+    pub info_requested_at: Option<DateTime<Utc>>,
+    pub suspended_at: Option<DateTime<Utc>>,
+    pub suspended_reason: Option<String>,
+    pub closed_at: Option<DateTime<Utc>>,
+    pub internal: bool,
+    /// The stage a failed creation stopped at; empty otherwise.
+    pub last_error: String,
+    pub setup_nudged_at: Option<DateTime<Utc>>,
 }
 
 macro_rules! shop_select {
@@ -94,7 +107,17 @@ macro_rules! shop_select {
            b.access_approved_at AS approved_at,
            b.access_approved_via AS approved_via,
            (SELECT max(s.last_seen_at) FROM kawave_control.sessions s
-             WHERE s.business_id = b.business_id) AS last_seen_at
+             WHERE s.business_id = b.business_id) AS last_seen_at,
+           b.access_declined_at AS declined_at,
+           b.access_decline_reason AS decline_reason,
+           b.access_rerequest_count AS rerequest_count,
+           b.access_info_requested_at AS info_requested_at,
+           b.suspended_at,
+           b.suspended_reason,
+           b.closed_at,
+           b.internal,
+           b.last_error,
+           b.setup_nudged_at
     FROM kawave_control.businesses b"
     };
 }

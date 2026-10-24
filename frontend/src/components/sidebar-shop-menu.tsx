@@ -189,9 +189,11 @@ export function SidebarShopMenu({
                           {shopName}
                         </span>
                         <span className="truncate text-xs text-muted-foreground">
-                          {shop.access_pending
-                            ? t("shell.shopRoleWaiting", { role: roleLabel })
-                            : roleLabel}
+                          {shop.suspended
+                            ? t("shell.shopRolePaused", { role: roleLabel })
+                            : shop.access_pending
+                              ? t("shell.shopRoleWaiting", { role: roleLabel })
+                              : roleLabel}
                         </span>
                       </span>
                       {current ? (

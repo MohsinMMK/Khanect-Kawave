@@ -100,9 +100,11 @@ export function ShopChooser() {
                 <ItemContent>
                   <ItemTitle>{name}</ItemTitle>
                   <ItemDescription>
-                    {shop.access_pending
-                      ? "Waiting for approval"
-                      : SHOP_ROLE_LABEL[shop.role]}
+                    {shop.suspended
+                      ? "Paused"
+                      : shop.access_pending
+                        ? "Waiting for approval"
+                        : SHOP_ROLE_LABEL[shop.role]}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>

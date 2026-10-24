@@ -25,6 +25,9 @@ pub const MAX_CODE_LOCK_MINUTES: i64 = 24 * 60;
 pub const CODE_DIGITS: usize = 6;
 /// Who receives new-shop emails. Unset: no email; use the operator command.
 pub const APPROVER_ENV: &str = "KHANECT_ACCESS_APPROVER_EMAIL";
+/// How many times a declined shop may ask again; a second decline is final
+/// (control migration 0014).
+pub const MAX_REREQUESTS: i32 = 1;
 
 /// How a shop was let in, as stored in `access_approved_via`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,13 +161,17 @@ pub async fn request_access_tx(
 }
 
 /// Mint the code and the link for a waiting shop that has none yet and
-/// queue the approver email, in the caller's transaction.
+/// queue the approver email, in the caller's transaction. Each code gets
+/// its own outbox key (the outbox keeps the first email per key), so a
+/// resend or a second request is never dropped; minting only happens while
+/// the shop has no code, under its row lock.
 async fn mint_and_mail_tx(
     tx: &mut Transaction<'_, Postgres>,
     business_id: &str,
     owner_identity_id: &str,
     mail: &ApproverMail,
 ) -> Result<bool, AppError> {
+    let dedupe_key = format!("shop-access-{business_id}-{}", crate::ids::new_id());
     let code = new_code();
     let link_token = crate::email::new_capability_token();
     let shop: Option<String> = sqlx::query_scalar(
@@ -189,8 +196,128 @@ async fn mint_and_mail_tx(
     .fetch_optional(&mut **tx)
     .await?;
     let owner = owner.unwrap_or_default();
-    enqueue_approver_email_tx(tx, mail, business_id, &shop, &owner, &code, &link_token).await?;
+    enqueue_approver_email_tx(tx, mail, &dedupe_key, &shop, &owner, &code, &link_token).await?;
     Ok(true)
+}
+
+async fn first_owner_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    business_id: &str,
+) -> Result<String, AppError> {
+    let owner: Option<String> = sqlx::query_scalar(
+        "SELECT m.identity_id FROM kawave_control.memberships m
+         WHERE m.business_id = $1 AND m.canonical_role = 'admin'
+         ORDER BY m.created_at, m.identity_id LIMIT 1",
+    )
+    .bind(business_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(owner.unwrap_or_default())
+}
+
+/// Console resend: a new code and link for a shop that finished setup and
+/// waits, emailed to the approver, so the old ones stop working. `false`
+/// when the shop is not waiting. The caller holds the business row lock.
+pub async fn remint_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    business_id: &str,
+    mail: &ApproverMail,
+) -> Result<bool, AppError> {
+    let cleared = sqlx::query(
+        "UPDATE kawave_control.businesses
+         SET access_code_hash = NULL, access_link_hash = NULL
+         WHERE business_id = $1 AND access_status = 'pending'
+           AND access_requested_at IS NOT NULL",
+    )
+    .bind(business_id)
+    .execute(&mut **tx)
+    .await?;
+    if cleared.rows_affected() == 0 {
+        return Ok(false);
+    }
+    let owner = first_owner_tx(tx, business_id).await?;
+    mint_and_mail_tx(tx, business_id, &owner, mail).await
+}
+
+/// Decline a shop that finished setup and waits: the code and link stop
+/// working and the owner reads `reason` on the waiting page. `false` when
+/// the shop was not waiting. The caller holds the business row lock.
+pub async fn decline_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    business_id: &str,
+    reason: &str,
+) -> Result<bool, AppError> {
+    let done = sqlx::query(
+        "UPDATE kawave_control.businesses
+         SET access_status = 'declined', access_code_hash = NULL, access_link_hash = NULL,
+             access_failures = 0, access_locked_until = NULL,
+             access_declined_at = clock_timestamp(), access_decline_reason = $2,
+             access_info_requested_at = NULL
+         WHERE business_id = $1 AND access_status = 'pending'
+           AND access_requested_at IS NOT NULL",
+    )
+    .bind(business_id)
+    .bind(reason)
+    .execute(&mut **tx)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+fn decline_final() -> AppError {
+    AppError::new(
+        axum::http::StatusCode::CONFLICT,
+        "access_declined_final",
+        "Khanect declined this shop again, so it cannot ask a third time. Contact Kawave.",
+    )
+}
+
+/// After a decline the owner fixes the setup and asks again, once: the
+/// shop waits again and the approver gets a new code and link. Asking for a
+/// shop that waits or is approved changes nothing.
+pub async fn ask_again(
+    control: &PgPool,
+    business_id: &str,
+    mail: Option<&ApproverMail>,
+) -> Result<(), AppError> {
+    let mut tx = control.begin().await?;
+    let row: Option<(String, i32)> = sqlx::query_as(
+        "SELECT access_status, access_rerequest_count
+         FROM kawave_control.businesses WHERE business_id = $1 FOR UPDATE",
+    )
+    .bind(business_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((status, asked)) = row else {
+        return Err(AppError::forbidden());
+    };
+    if status != "declined" {
+        tx.commit().await?;
+        return Ok(());
+    }
+    if asked >= MAX_REREQUESTS {
+        return Err(decline_final());
+    }
+    sqlx::query(
+        "UPDATE kawave_control.businesses
+         SET access_status = 'pending', access_rerequest_count = access_rerequest_count + 1,
+             access_requested_at = clock_timestamp(), access_info_requested_at = NULL
+         WHERE business_id = $1",
+    )
+    .bind(business_id)
+    .execute(&mut *tx)
+    .await?;
+    match mail {
+        Some(mail) => {
+            let owner = first_owner_tx(&mut tx, business_id).await?;
+            mint_and_mail_tx(&mut tx, business_id, &owner, mail).await?;
+        }
+        None => tracing::warn!(
+            "a declined shop asked again and no approver email is set; approve it with khanect-shop-access"
+        ),
+    }
+    tx.commit().await?;
+    tracing::info!(business_id, "declined shop asked again");
+    Ok(())
 }
 
 /// Recovery worker: shops that finished setup while no approver email was
@@ -248,7 +375,7 @@ async fn resend_one(
 async fn enqueue_approver_email_tx(
     tx: &mut Transaction<'_, Postgres>,
     mail: &ApproverMail,
-    business_id: &str,
+    dedupe_key: &str,
     shop: &str,
     owner: &str,
     code: &str,
@@ -287,7 +414,7 @@ async fn enqueue_approver_email_tx(
         subject,
         html_body: html,
         text_body: text,
-        dedupe_key: format!("shop-access-{business_id}"),
+        dedupe_key: dedupe_key.to_string(),
         purpose: "shop_access".to_string(),
         priority: 0,
         expires_at: chrono::Utc::now() + chrono::Duration::days(7),
@@ -362,6 +489,12 @@ pub async fn enter_code(control: &PgPool, business_id: &str, raw: &str) -> Resul
     if status == "approved" {
         tx.commit().await?;
         return Ok(());
+    }
+    if status == "declined" {
+        tx.commit().await?;
+        return Err(AppError::validation(
+            "Khanect declined this shop, so codes no longer work. Read why above.",
+        ));
     }
     if locked {
         tx.commit().await?;

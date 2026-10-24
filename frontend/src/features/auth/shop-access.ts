@@ -16,6 +16,13 @@ export const enterAccessCode = (code: string) =>
     body: { code },
   })
 
+/** After a decline, the owner asks Khanect to look again, once. */
+export const askAccessAgain = () =>
+  apiRequest<{ access_pending: boolean }>(
+    "POST",
+    "/api/business/access/ask-again"
+  )
+
 export type ShopAccessLink = { shop_name: string; owner_email: string }
 
 /** The emailed approve link carries a token in its fragment only. */

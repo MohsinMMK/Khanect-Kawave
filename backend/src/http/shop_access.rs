@@ -32,6 +32,22 @@ pub async fn enter_code(
     Ok(Json(serde_json::json!({ "access_pending": false })))
 }
 
+/// After a decline, the owner asks Khanect to look again (once). The shop
+/// waits again; a second decline is final.
+pub async fn ask_again(
+    State(state): State<AppState>,
+    AllowAccessPending(user): AllowAccessPending,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let business_id = user.business_id.clone().ok_or_else(AppError::forbidden)?;
+    if user.role != crate::auth::extract::Role::Owner {
+        return Err(AppError::forbidden());
+    }
+    let control = require_pool(&state.control)?;
+    let mail = state.lifecycle.approver_mail();
+    shop_access::ask_again(control, &business_id, mail.as_ref()).await?;
+    Ok(Json(serde_json::json!({ "access_pending": true })))
+}
+
 /// The approve page: which shop the emailed link lets in.
 pub async fn inspect_link(
     State(state): State<AppState>,

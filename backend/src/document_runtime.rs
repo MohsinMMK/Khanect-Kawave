@@ -133,7 +133,8 @@ impl DocumentRuntime {
             let crate::DatabaseState::Configured(control) = &state.control else {
                 continue;
             };
-            let ids:Vec<String>=match sqlx::query_scalar("SELECT business_id FROM (SELECT business_id FROM kawave_control.businesses WHERE status='ready' UNION SELECT business_id FROM kawave_control.legacy_business WHERE schema_name='public') registered WHERE business_id>$1 ORDER BY business_id LIMIT 8").bind(&cursor).fetch_all(control).await {Ok(ids)=>ids,Err(_)=>{tracing::warn!("document worker directory unavailable");continue;}};
+            // A paused shop's queued documents wait until it reopens.
+            let ids:Vec<String>=match sqlx::query_scalar("SELECT business_id FROM (SELECT business_id FROM kawave_control.businesses WHERE status='ready' AND suspended_at IS NULL UNION SELECT business_id FROM kawave_control.legacy_business WHERE schema_name='public') registered WHERE business_id>$1 ORDER BY business_id LIMIT 8").bind(&cursor).fetch_all(control).await {Ok(ids)=>ids,Err(_)=>{tracing::warn!("document worker directory unavailable");continue;}};
             if ids.is_empty() {
                 cursor.clear();
                 continue;

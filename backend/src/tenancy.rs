@@ -940,6 +940,21 @@ impl Default for ProvisionOptions {
     }
 }
 
+/// Whether the Console paused this shop. A legacy shop never is.
+pub async fn business_suspended(
+    state: &crate::AppState,
+    business_id: &str,
+) -> Result<bool, AppError> {
+    let control = crate::db::require_pool(&state.control)?;
+    let suspended: Option<bool> = sqlx::query_scalar(
+        "SELECT suspended_at IS NOT NULL FROM kawave_control.businesses WHERE business_id = $1",
+    )
+    .bind(business_id)
+    .fetch_optional(control)
+    .await?;
+    Ok(suspended.unwrap_or(false))
+}
+
 /// Durable idempotent provisioning, serialized across workers FIRST by the
 /// physical session lock on ONE dedicated tenant-pinned connection and then
 /// by the durable provision lease (owner + attempt fencing). The dedicated
@@ -1198,6 +1213,19 @@ pub async fn register_managed_session_tx(
     membership_version: i32,
     ttl: Duration,
 ) -> Result<(), AppError> {
+    // A suspension locks the business row and revokes its sessions in one
+    // transaction; the share lock waits for one in flight, so no session is
+    // issued into a shop that was just paused.
+    let suspended: Option<bool> = sqlx::query_scalar(
+        "SELECT suspended_at IS NOT NULL FROM kawave_control.businesses
+         WHERE business_id = $1 FOR SHARE",
+    )
+    .bind(business_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if suspended == Some(true) {
+        return Err(AppError::shop_suspended());
+    }
     let expires_at =
         chrono::Utc::now() + chrono::Duration::from_std(ttl).unwrap_or(chrono::Duration::hours(12));
     sqlx::query(
@@ -1266,8 +1294,10 @@ pub struct ManagedDirectoryRow {
     pub credential_version: i32,
     pub membership_version: i32,
     pub csrf_token: String,
-    /// The business is still waiting for access.
+    /// The business is waiting for access, or was declined.
     pub access_pending: bool,
+    /// The Console suspended the business.
+    pub suspended: bool,
     /// The identity still owes its first password (also true without an
     /// identity row, which `verify_managed_session` refuses first).
     pub password_pending: Option<bool>,
@@ -1314,7 +1344,8 @@ pub async fn load_managed_directory(
         "SELECT s.session_id, s.identity_id, s.business_id, s.actor_user_id,
                 b.schema_name, b.status AS business_status,
                 s.credential_version, s.membership_version, s.csrf_token,
-                b.access_status = 'pending' AS access_pending,
+                b.access_status <> 'approved' AS access_pending,
+                b.suspended_at IS NOT NULL AS suspended,
                 NOT ",
         crate::password_ready_sql!("i."),
         " AS password_pending,

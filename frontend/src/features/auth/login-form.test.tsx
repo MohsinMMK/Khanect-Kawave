@@ -240,6 +240,28 @@ describe("LoginForm", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("says a paused shop is paused, with no retry", async () => {
+    stubSignIn(
+      () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "shop_suspended",
+              message: "This shop is paused. Contact Kawave.",
+            },
+          }),
+          { status: 403, headers: { "Content-Type": "application/json" } }
+        )
+    )
+    renderLogin()
+    await signIn("cashier", "password")
+    expect(await screen.findByText("Shop paused")).toBeInTheDocument()
+    expect(
+      screen.getByText("This shop is paused. Contact Kawave.")
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+  })
+
   it("keeps the code step open and asks for a wait once wrong codes lock two-factor", async () => {
     const answers = [
       { code: "two_factor_required", status: 401 },

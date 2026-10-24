@@ -36,6 +36,8 @@ export type MyBusiness = {
   role: BusinessRole
   /** Waiting for approval (Shop access). Older servers omit it. */
   access_pending?: boolean
+  /** Paused by Khanect: opening it answers `shop_suspended`. */
+  suspended?: boolean
 }
 
 export type MyBusinessList = { businesses: MyBusiness[] }

@@ -18,6 +18,8 @@ const CONSOLE_VIEWS = [
   "waiting",
   "approved",
   "setup",
+  "stalled",
+  "declined",
   "suspended",
   "failed",
 ] as const
@@ -32,7 +34,7 @@ const CONSOLE_URL_VIEWS = CONSOLE_VIEWS.filter(
  * shops waiting for the owner, Shops on every shop.
  */
 export const CONSOLE_SECTIONS = {
-  approvals: ["waiting", "setup"],
+  approvals: ["waiting", "setup", "stalled", "declined"],
   shops: ["all", "approved", "suspended", "failed"],
 } as const satisfies Record<string, readonly ConsoleView[]>
 export type ConsoleSection = keyof typeof CONSOLE_SECTIONS
@@ -136,14 +138,21 @@ export const CONSOLE_LAYOUT_STORAGE_KEY = "kawave.console.shop-layout"
 
 /**
  * Where a shop stands, as one word: a failed or suspended shop says so
- * first, then a shop waiting for approval, one still setting up, and an
- * approved one.
+ * first, then a declined one, a shop waiting for approval, one still
+ * setting up, and an approved one.
  */
-type ShopStanding = "failed" | "suspended" | "waiting" | "setup" | "approved"
+type ShopStanding =
+  | "failed"
+  | "suspended"
+  | "declined"
+  | "waiting"
+  | "setup"
+  | "approved"
 
 export function shopStanding(shop: ConsoleShop): ShopStanding {
   if (shop.status === "failed") return "failed"
-  if (shop.status === "suspended") return "suspended"
+  if (shop.suspended_at) return "suspended"
+  if (shop.access_status === "declined") return "declined"
   if (isWaitingForApproval(shop)) return "waiting"
   if (shop.status === "provisioning" || !shop.setup_finished) return "setup"
   return shop.access_status === "approved" ? "approved" : "setup"
@@ -152,6 +161,7 @@ export function shopStanding(shop: ConsoleShop): ShopStanding {
 export const STANDING_TONE: Record<ShopStanding, StatusTone> = {
   failed: "destructive",
   suspended: "destructive",
+  declined: "muted",
   waiting: "warning",
   setup: "muted",
   approved: "success",
@@ -160,15 +170,31 @@ export const STANDING_TONE: Record<ShopStanding, StatusTone> = {
 export const STANDING_KEY = {
   failed: "console.badge.failed",
   suspended: "console.badge.suspended",
+  declined: "console.badge.declined",
   waiting: "console.badge.waiting",
   setup: "console.badge.settingUp",
   approved: "console.badge.approved",
 } as const satisfies Record<ShopStanding, string>
 
-/** Does a shop belong in a view. Waiting matches the approval rule exactly. */
-export function inConsoleView(shop: ConsoleShop, view: ConsoleView): boolean {
+/** A shop still setting up this long is listed for the owner to remove. */
+const STALLED_SETUP_MS = 30 * 24 * 60 * 60 * 1000
+
+/**
+ * Does a shop belong in a view. Waiting matches the approval rule exactly;
+ * Over 30 days holds the shops still setting up a month after they began.
+ */
+export function inConsoleView(
+  shop: ConsoleShop,
+  view: ConsoleView,
+  now: number
+): boolean {
   if (view === "all") return true
   if (view === "waiting") return isWaitingForApproval(shop)
+  if (view === "stalled")
+    return (
+      shopStanding(shop) === "setup" &&
+      now - instant(shop.created_at) >= STALLED_SETUP_MS
+    )
   return shopStanding(shop) === view
 }
 

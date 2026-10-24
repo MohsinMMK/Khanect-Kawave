@@ -1,6 +1,8 @@
 import {
   Alert02Icon,
+  CancelCircleIcon,
   CheckmarkBadge01Icon,
+  Clock01Icon,
   HourglassIcon,
   Settings02Icon,
   Store01Icon,
@@ -103,6 +105,8 @@ const VIEW_ICONS = {
   waiting: HourglassIcon,
   approved: CheckmarkBadge01Icon,
   setup: Settings02Icon,
+  stalled: Clock01Icon,
+  declined: CancelCircleIcon,
   suspended: UserBlock01Icon,
   failed: Alert02Icon,
 } as const satisfies Record<ConsoleView, unknown>
@@ -112,6 +116,8 @@ const VIEW_NOTE_KEYS = {
   waiting: "console.view.waitingNote",
   approved: "console.view.approvedNote",
   setup: "console.view.setupNote",
+  stalled: "console.view.stalledNote",
+  declined: "console.view.declinedNote",
   suspended: "console.view.suspendedNote",
   failed: "console.view.failedNote",
 } as const satisfies Record<ConsoleView, MessageKey>
@@ -121,6 +127,8 @@ const VIEW_LABEL_KEYS = {
   waiting: "console.home.waiting",
   approved: "console.badge.approved",
   setup: "console.badge.settingUp",
+  stalled: "console.view.stalled",
+  declined: "console.badge.declined",
   suspended: "console.badge.suspended",
   failed: "console.badge.failed",
 } as const satisfies Record<ConsoleView, string>
@@ -243,14 +251,14 @@ export function ConsoleHome({
       sortShops(
         (list ?? []).filter(
           (shop) =>
-            inConsoleView(shop, view) &&
+            inConsoleView(shop, view, now) &&
             matchesShopSearch(shop, settledSearch) &&
             matchesShopActivity(shop, search.activity)
         ),
         sortKey,
         direction
       ).map((shop) => ({ ...shop, id: shop.business_id })),
-    [list, view, settledSearch, search.activity, sortKey, direction]
+    [list, view, now, settledSearch, search.activity, sortKey, direction]
   )
   const waitingCount = list?.filter(isWaitingForApproval).length ?? 0
   const sheetRow = list?.find((shop) => shop.business_id === search.shop)

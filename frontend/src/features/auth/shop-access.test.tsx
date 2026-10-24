@@ -19,6 +19,7 @@ import { Route as IndexRoute } from "@/routes/index"
 import type { AuthUser } from "@/lib/types"
 
 import { AccessCodeForm } from "./access-code-form"
+import { AccessDeclinedNotice } from "./access-declined"
 import { ApproveShopForm } from "./approve-shop-form"
 import { waitingForAccess } from "./shop-access"
 
@@ -287,6 +288,82 @@ describe("access code", () => {
       expect(toast.success).not.toHaveBeenCalled()
       resetRenderedCase()
     }
+  })
+})
+
+describe("a declined shop", () => {
+  const declined = {
+    reason: "Add the shop's trade licence number.",
+    declined_at: "2026-10-17T12:00:00Z",
+    can_ask_again: true,
+  }
+
+  it("shows why, asks Khanect to look again once, and rereads the session", async () => {
+    readCurrentSession.mockResolvedValue(owner(true))
+    const calls = mockFetch(json({ access_pending: true }))
+    renderAt("/access", () => (
+      <AccessDeclinedNotice declined={declined} isOwner />
+    ))
+    const user = userEvent.setup()
+    expect(
+      await screen.findByText("Add the shop's trade licence number.")
+    ).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Ask again" }))
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "We asked Khanect to look again"
+      )
+    )
+    expect(calls.map((call) => call.url)).toEqual([
+      "/api/business/access/ask-again",
+    ])
+    expect(refreshSession).toHaveBeenCalled()
+  })
+
+  it("says a final decline is final, and names a refused ask", async () => {
+    readCurrentSession.mockResolvedValue(owner(true))
+    renderAt("/access", () => (
+      <AccessDeclinedNotice
+        declined={{ ...declined, can_ask_again: false }}
+        isOwner
+      />
+    ))
+    expect(await screen.findByText(/This decline is final/)).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Ask again" })).toBeNull()
+    resetRenderedCase()
+
+    readCurrentSession.mockResolvedValue(owner(true))
+    mockFetch(
+      json(
+        {
+          error: {
+            code: "access_declined_final",
+            message: "Khanect declined this shop again.",
+          },
+        },
+        409
+      )
+    )
+    renderAt("/access", () => (
+      <AccessDeclinedNotice declined={declined} isOwner />
+    ))
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Ask again" }))
+    expect(
+      await screen.findByText("Khanect declined this shop again.")
+    ).toBeVisible()
+    expect(toast.success).not.toHaveBeenCalled()
+    resetRenderedCase()
+
+    // Only the owner asks; others are told who can.
+    readCurrentSession.mockResolvedValue(owner(true))
+    renderAt("/access", () => (
+      <AccessDeclinedNotice declined={declined} isOwner={false} />
+    ))
+    expect(
+      await screen.findByText("The shop’s owner can ask Khanect to look again.")
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Ask again" })).toBeNull()
   })
 })
 

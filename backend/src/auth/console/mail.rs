@@ -316,6 +316,173 @@ pub async fn queue_shop_approved_tx(
     .await
 }
 
+/// What the Console told a shop's owners. English only: shop identities
+/// have no language yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShopNotice {
+    Declined,
+    DetailsRequested,
+    Suspended,
+    Reactivated,
+}
+
+impl ShopNotice {
+    fn purpose(self) -> &'static str {
+        match self {
+            ShopNotice::Declined => "shop_declined",
+            ShopNotice::DetailsRequested => "shop_info_request",
+            ShopNotice::Suspended => "shop_suspended",
+            ShopNotice::Reactivated => "shop_reactivated",
+        }
+    }
+}
+
+/// Tell a shop's owner what the Console did, in the change's transaction.
+/// `message` is the operator's reason or question, shown as written.
+pub async fn queue_shop_notice_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    mail: &MailCtx,
+    recipient: &str,
+    shop_name: &str,
+    notice: ShopNotice,
+    message: &str,
+    can_ask_again: bool,
+) -> Result<(), AppError> {
+    let shop = plain(shop_name);
+    let base = mail.app_url.trim_end_matches('/');
+    let message = message.trim().to_string();
+    let (subject_line, paragraphs, link): (String, Vec<String>, Option<(&str, String)>) =
+        match notice {
+            ShopNotice::Declined => (
+                format!("{shop} was not approved"),
+                vec![
+                    format!("Khanect did not approve {shop}. The reason:"),
+                    message,
+                    if can_ask_again {
+                        "Fix the details, then sign in and ask again.".to_string()
+                    } else {
+                        "This decision is final. Reply to this email if you think it is wrong."
+                            .to_string()
+                    },
+                ],
+                Some(("Sign in", format!("{base}/sign-in"))),
+            ),
+            ShopNotice::DetailsRequested => (
+                format!("Khanect needs more about {shop}"),
+                vec![
+                    format!("Before approving {shop}, Khanect asks:"),
+                    message,
+                    "Reply to this email with the answer.".to_string(),
+                ],
+                None,
+            ),
+            ShopNotice::Suspended => (
+                format!("{shop} is paused"),
+                vec![
+                    format!(
+                        "Khanect paused {shop}, so nobody can sign in to it for now. Your records are kept."
+                    ),
+                    format!("The reason: {message}"),
+                    "Reply to this email to talk to Khanect.".to_string(),
+                ],
+                None,
+            ),
+            ShopNotice::Reactivated => (
+                format!("{shop} is open again"),
+                vec![format!("Khanect reopened {shop}. You can sign in again.")],
+                Some(("Sign in", format!("{base}/sign-in"))),
+            ),
+        };
+    queue_tx(
+        tx,
+        mail,
+        recipient,
+        subject_line,
+        &paragraphs,
+        link.as_ref().map(|(label, url)| (*label, url.as_str())),
+        format!("{}-{}", notice.purpose(), crate::ids::new_id()),
+        notice.purpose(),
+        24 * 7,
+    )
+    .await
+}
+
+/// The one "finish your setup" email to a shop that stalled in setup.
+pub async fn queue_setup_nudge_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    mail: &MailCtx,
+    business_id: &str,
+    recipient: &str,
+    shop_name: &str,
+) -> Result<(), AppError> {
+    let shop = plain(shop_name);
+    let sign_in = format!("{}/sign-in", mail.app_url.trim_end_matches('/'));
+    queue_tx(
+        tx,
+        mail,
+        recipient,
+        format!("Finish setting up {shop}"),
+        &[
+            format!("{shop} is not set up yet. Sign in to finish the setup, then Khanect can approve it."),
+            "If you no longer need it, ignore this email.".to_string(),
+        ],
+        Some(("Sign in", &sign_in)),
+        format!("setup-nudge-{business_id}"),
+        "setup_nudge",
+        24 * 7,
+    )
+    .await
+}
+
+/// Days a shop may sit unfinished in setup before its one nudge.
+pub const SETUP_NUDGE_DAYS: i32 = 7;
+
+/// Worker pass: one "finish your setup" email to each shop that has gone
+/// `SETUP_NUDGE_DAYS` without finishing setup and was not nudged yet. A
+/// paused shop is skipped. Returns how many were queued.
+pub async fn send_setup_nudges(control: &PgPool, mail: &MailCtx) -> Result<usize, AppError> {
+    let mut tx = control.begin().await?;
+    let due: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT b.business_id, b.display_name, i.email_normalized
+         FROM kawave_control.businesses b
+         JOIN LATERAL (
+             SELECT m.identity_id FROM kawave_control.memberships m
+             WHERE m.business_id = b.business_id AND m.canonical_role = 'admin'
+               AND m.status = 'active'
+             ORDER BY m.created_at, m.identity_id LIMIT 1
+         ) owner ON TRUE
+         JOIN kawave_control.identities i ON i.identity_id = owner.identity_id AND i.is_active
+         WHERE b.status = 'ready' AND b.access_status = 'pending'
+           AND b.access_requested_at IS NULL AND b.setup_nudged_at IS NULL
+           AND b.suspended_at IS NULL
+           AND b.created_at <= now() - make_interval(days => $1)
+         ORDER BY b.created_at, b.business_id
+         LIMIT $2
+         FOR UPDATE OF b SKIP LOCKED",
+    )
+    .bind(SETUP_NUDGE_DAYS)
+    .bind(SETUP_BATCH)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (business_id, shop_name, email) in &due {
+        queue_setup_nudge_tx(&mut tx, mail, business_id, email, shop_name).await?;
+        sqlx::query(
+            "UPDATE kawave_control.businesses SET setup_nudged_at = clock_timestamp()
+             WHERE business_id = $1",
+        )
+        .bind(business_id)
+        .execute(&mut *tx)
+        .await?;
+        Entry::new(Actor::System, "shop.setup_nudge")
+            .target("business", business_id)
+            .business(business_id)
+            .write_tx(&mut tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(due.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

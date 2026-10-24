@@ -18,10 +18,11 @@ use serde_json::Value;
 use crate::auth::console::account::{
     self, Me, NewAuthenticator, ProfilePatch, SecurityView, SetupView,
 };
-use crate::auth::console::audit::TableAction;
+use crate::auth::console::audit::{TableAction, parse_idempotency_key};
 use crate::auth::console::session::{
     self, ConsoleSession, MaybeConsoleSession, RequestFacts, with_cookies, without_cookies,
 };
+use crate::auth::console::shop_actions::{self, ShopNote};
 use crate::auth::console::{self, ShopDetail, ShopRow};
 use crate::{AppState, error::AppError};
 
@@ -81,6 +82,142 @@ pub async fn approve(
     let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
     Ok(Json(
         console::approve_shop(&state, &session, &business_id, &action).await?,
+    ))
+}
+
+macro_rules! table_action_handler {
+    ($name:ident, $action:path, $doc:literal) => {
+        #[doc = $doc]
+        pub async fn $name(
+            State(state): State<AppState>,
+            session: ConsoleSession,
+            Path(business_id): Path<String>,
+            Json(body): Json<TableActionRequest>,
+        ) -> Result<Json<Value>, AppError> {
+            let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+            Ok(Json(
+                $action(&state, &session, &business_id, &action).await?,
+            ))
+        }
+    };
+}
+
+table_action_handler!(
+    decline,
+    shop_actions::decline_shop,
+    "Turn a waiting shop down with a reason. Needs a code."
+);
+table_action_handler!(
+    ask_details,
+    shop_actions::ask_for_details,
+    "Email the owner of a waiting shop a question (the reason)."
+);
+table_action_handler!(
+    resend_approver,
+    shop_actions::resend_approver_email,
+    "Send the approver a new link and code."
+);
+table_action_handler!(
+    suspend,
+    shop_actions::suspend_shop,
+    "Pause a shop and end its sessions. Needs a code."
+);
+table_action_handler!(
+    reactivate,
+    shop_actions::reactivate_shop,
+    "Clear a shop's suspension. Needs a code."
+);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyRequest {
+    pub idempotency_key: String,
+}
+
+/// Rerun creation for a failed shop; no reason.
+pub async fn retry_creation(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path(business_id): Path<String>,
+    Json(body): Json<KeyRequest>,
+) -> Result<Json<Value>, AppError> {
+    let key = parse_idempotency_key(&body.idempotency_key)?;
+    Ok(Json(
+        shop_actions::retry_creation(&state, &session, &business_id, &key).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InternalRequest {
+    pub internal: bool,
+    pub reason: String,
+    pub idempotency_key: String,
+}
+
+/// Tag or untag the owner's own test shop.
+pub async fn set_internal(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path(business_id): Path<String>,
+    Json(body): Json<InternalRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    Ok(Json(
+        shop_actions::set_internal(&state, &session, &business_id, body.internal, &action).await?,
+    ))
+}
+
+#[derive(Serialize)]
+pub struct NotesResponse {
+    pub notes: Vec<ShopNote>,
+}
+
+pub async fn notes(
+    State(state): State<AppState>,
+    _session: ConsoleSession,
+    Path(business_id): Path<String>,
+) -> Result<Json<NotesResponse>, AppError> {
+    Ok(Json(NotesResponse {
+        notes: shop_actions::list_notes(&state, &business_id).await?,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NoteRequest {
+    pub body: String,
+    pub idempotency_key: String,
+}
+
+pub async fn add_note(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path(business_id): Path<String>,
+    Json(body): Json<NoteRequest>,
+) -> Result<Json<Value>, AppError> {
+    let key = parse_idempotency_key(&body.idempotency_key)?;
+    Ok(Json(
+        shop_actions::add_note(&state, &session, &business_id, &body.body, &key).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PinRequest {
+    pub pinned: bool,
+    pub idempotency_key: String,
+}
+
+pub async fn pin_note(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path((business_id, note_id)): Path<(String, String)>,
+    Json(body): Json<PinRequest>,
+) -> Result<Json<Value>, AppError> {
+    let key = parse_idempotency_key(&body.idempotency_key)?;
+    Ok(Json(
+        shop_actions::pin_note(&state, &session, &business_id, &note_id, body.pinned, &key).await?,
     ))
 }
 

@@ -109,9 +109,10 @@ async fn sweep_once(
     floor: DateTime<Utc>,
 ) -> Result<(), AppError> {
     let control = crate::db::require_pool(&state.control)?;
+    // A paused shop's notices are skipped while it is paused.
     let businesses: Vec<(String, String)> = sqlx::query_as(
         "SELECT business_id, display_name FROM kawave_control.businesses
-         WHERE status = 'ready' ORDER BY business_id",
+         WHERE status = 'ready' AND suspended_at IS NULL ORDER BY business_id",
     )
     .fetch_all(control)
     .await?;

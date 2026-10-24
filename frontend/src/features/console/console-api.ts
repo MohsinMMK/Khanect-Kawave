@@ -10,12 +10,9 @@ import { ApiRequestError, apiRequest } from "@/lib/http"
  * then, a shop session included, so a 404 rereads `me`.
  */
 
-export type ConsoleShopStatus =
-  | "provisioning"
-  | "ready"
-  | "suspended"
-  | "failed"
-export type ConsoleAccessStatus = "pending" | "approved"
+/** Creation only; suspension is `suspended_at`. */
+export type ConsoleShopStatus = "provisioning" | "ready" | "failed"
+export type ConsoleAccessStatus = "pending" | "approved" | "declined"
 export type ConsoleApprovedVia = "code" | "link" | "command" | "console"
 
 export type ConsoleShop = {
@@ -33,6 +30,19 @@ export type ConsoleShop = {
   approved_at: string | null
   approved_via: ConsoleApprovedVia | null
   last_seen_at: string | null
+  declined_at: string | null
+  decline_reason: string | null
+  /** How many times the owner asked again after a decline (at most 1). */
+  rerequest_count: number
+  info_requested_at: string | null
+  suspended_at: string | null
+  suspended_reason: string | null
+  closed_at: string | null
+  /** The owner's own test shop: tagged, and left out of counts. */
+  internal: boolean
+  /** The stage a failed creation stopped at; empty otherwise. */
+  last_error: string
+  setup_nudged_at: string | null
 }
 
 export type ConsoleShopSetup = {
@@ -83,6 +93,8 @@ export const consoleKeys = {
   summary: ["console", "summary"] as const,
   shops: ["console", "shops"] as const,
   shop: (businessId: string) => ["console", "shops", businessId] as const,
+  notes: (businessId: string) =>
+    ["console", "shops", businessId, "notes"] as const,
 }
 
 const fetchConsoleSummary = (signal?: AbortSignal) =>
@@ -113,6 +125,128 @@ export const approveConsoleShop = (
     "POST",
     `/api/console/shops/${encodeURIComponent(businessId)}/approve`,
     { body: action }
+  )
+
+const shopPath = (businessId: string, action: string) =>
+  `/api/console/shops/${encodeURIComponent(businessId)}/${action}`
+
+/** Needs a recent code. The owner reads the reason by email and on the waiting page. */
+export const declineConsoleShop = (
+  businessId: string,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ declined: boolean; can_ask_again: boolean }>(
+    "POST",
+    shopPath(businessId, "decline"),
+    { body: action }
+  )
+
+/** Emails the owner the question; the shop keeps waiting. */
+export const askConsoleShopDetails = (
+  businessId: string,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ asked: boolean }>("POST", shopPath(businessId, "ask-details"), {
+    body: action,
+  })
+
+/** A new link and code for the approver; the old ones stop working. */
+export const resendConsoleApprover = (
+  businessId: string,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ sent: boolean }>(
+    "POST",
+    shopPath(businessId, "resend-approver"),
+    { body: action }
+  )
+
+/** Needs a recent code. Ends every session in the shop. */
+export const suspendConsoleShop = (
+  businessId: string,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ suspended: boolean; sessions_ended: number }>(
+    "POST",
+    shopPath(businessId, "suspend"),
+    { body: action }
+  )
+
+/** Needs a recent code. */
+export const reactivateConsoleShop = (
+  businessId: string,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ reactivated: boolean }>(
+    "POST",
+    shopPath(businessId, "reactivate"),
+    { body: action }
+  )
+
+/** Reruns creation for a failed shop; no reason needed. */
+export const retryConsoleShopCreation = (
+  businessId: string,
+  idempotencyKey: string
+) =>
+  apiRequest<{
+    retried: boolean
+    status: ConsoleShopStatus
+    last_error: string
+  }>("POST", shopPath(businessId, "retry-creation"), {
+    body: { idempotency_key: idempotencyKey },
+  })
+
+export const setConsoleShopInternal = (
+  businessId: string,
+  internal: boolean,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ internal: boolean }>("POST", shopPath(businessId, "internal"), {
+    body: { internal, ...action },
+  })
+
+export type ConsoleShopNote = {
+  note_id: string
+  body: string
+  pinned: boolean
+  author_name: string
+  created_at: string
+}
+
+/** Matches the `console_shop_notes_body_valid` check. */
+export const CONSOLE_NOTE_MAX_CHARS = 2000
+
+export const fetchConsoleShopNotes = (
+  businessId: string,
+  signal?: AbortSignal
+) =>
+  apiRequest<{ notes: ConsoleShopNote[] }>(
+    "GET",
+    shopPath(businessId, "notes"),
+    {
+      signal,
+    }
+  ).then((result) => result.notes)
+
+export const addConsoleShopNote = (
+  businessId: string,
+  body: string,
+  idempotencyKey: string
+) =>
+  apiRequest<{ note_id: string }>("POST", shopPath(businessId, "notes"), {
+    body: { body, idempotency_key: idempotencyKey },
+  })
+
+export const pinConsoleShopNote = (
+  businessId: string,
+  noteId: string,
+  pinned: boolean,
+  idempotencyKey: string
+) =>
+  apiRequest<{ pinned: boolean }>(
+    "POST",
+    shopPath(businessId, `notes/${encodeURIComponent(noteId)}/pin`),
+    { body: { pinned, idempotency_key: idempotencyKey } }
   )
 
 /** The refusal that asks for a fresh code before the action is tried again. */

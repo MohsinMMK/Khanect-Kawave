@@ -9,6 +9,8 @@ export type BusinessChoice = {
   role: "admin" | "accountant" | "cashier"
   /** The shop is waiting for the product owner's approval. */
   access_pending?: boolean
+  /** Paused by Khanect: opening it answers `shop_suspended`. */
+  suspended?: boolean
 }
 
 /** A shop membership's role, named as the shell names a role. */

@@ -3,6 +3,12 @@ import type { ShopLocation } from "./shop-location"
 
 export type Role = "owner" | "accountant" | "cashier"
 
+export type ShopAccessDeclined = {
+  reason: string
+  declined_at: string
+  can_ask_again: boolean
+}
+
 export type AuthUser = {
   id: string
   username: string
@@ -20,6 +26,8 @@ export type AuthUser = {
     display_name: string | null
     /** The shop waits for the product owner's approval (`docs/specs/platform.md`, Shop access). */
     access_pending?: boolean
+    /** Khanect declined the shop: why, and whether the owner may ask again once. */
+    access_declined?: ShopAccessDeclined | null
     /** Where the shop is; dates, times and amounts follow it (`docs/policies.md`, Shop location). */
     location?: ShopLocation
   }

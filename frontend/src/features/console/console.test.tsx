@@ -44,7 +44,13 @@ import { validateConsoleSearch, type ConsoleSearch } from "./console-register"
 import { ConsoleShopDetailPage } from "./console-shop-detail"
 
 vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    loading: vi.fn(() => "loading"),
+    dismiss: vi.fn(),
+  },
 }))
 
 const NOW = new Date("2026-10-17T12:00:00Z").getTime()
@@ -70,6 +76,16 @@ function shop(overrides: Partial<ConsoleShop> = {}): ConsoleShop {
     approved_at: null,
     approved_via: null,
     last_seen_at: "2026-10-17T11:00:00Z",
+    declined_at: null,
+    decline_reason: null,
+    rerequest_count: 0,
+    info_requested_at: null,
+    suspended_at: null,
+    suspended_reason: null,
+    closed_at: null,
+    internal: false,
+    last_error: "",
+    setup_nudged_at: null,
     ...overrides,
   }
 }
@@ -918,6 +934,304 @@ describe("ConsoleShopDetailPage", () => {
     window.dispatchEvent(new Event("focus"))
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(shopReads()).toBe(reads)
+  })
+})
+
+describe("Console shop actions", () => {
+  /** Opens the shop page's More menu and chooses `item`. */
+  async function choose(
+    user: ReturnType<typeof userEvent.setup>,
+    item: string
+  ) {
+    await screen.findByRole("heading", { level: 1, name: "Corner Mobiles" })
+    await user.click(screen.getByRole("button", { name: "More shop actions" }))
+    await user.click(await screen.findByRole("menuitem", { name: item }))
+    return screen.findByRole("dialog")
+  }
+
+  it("declines a waiting shop with the reason the owner reads, then rereads it", async () => {
+    const user = userEvent.setup()
+    let declined = false
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () =>
+        json(
+          detail({
+            shop: shop(
+              declined
+                ? {
+                    access_status: "declined",
+                    declined_at: "2026-10-17T12:00:00Z",
+                    decline_reason: "No trade licence",
+                  }
+                : {}
+            ),
+          })
+        ),
+      "POST /api/console/shops/b-1/decline": () => {
+        declined = true
+        return json({ declined: true })
+      },
+    })
+    renderConsole("/console/b-1")
+    const dialog = await choose(user, "Decline")
+    expect(dialog).toHaveAccessibleName("Decline Corner Mobiles?")
+    expect(within(dialog).getByText(/ask again once/)).toBeInTheDocument()
+    await user.click(
+      within(dialog).getByRole("button", { name: "Decline shop" })
+    )
+    expect(
+      await within(dialog).findByText("Say why you’re declining this shop.")
+    ).toBeInTheDocument()
+    await user.type(
+      within(dialog).getByLabelText("Reason the owner reads"),
+      "No trade licence"
+    )
+    await user.click(
+      within(dialog).getByRole("button", { name: "Decline shop" })
+    )
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Corner Mobiles is declined. The owner was told why."
+      )
+    )
+    expect(
+      calls.find((call) => call.url === "/api/console/shops/b-1/decline")?.body
+    ).toEqual({
+      reason: "No trade licence",
+      idempotency_key: expect.any(String),
+    })
+    expect(
+      await screen.findByText(/No trade licence/, { selector: "dd *, dd" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Approve shop" })).toBeNull()
+  })
+
+  it("says a second decline is final", async () => {
+    const user = userEvent.setup()
+    mockApi({
+      "GET /api/console/shops/b-1": () =>
+        json(detail({ shop: shop({ rerequest_count: 1 }) })),
+    })
+    renderConsole("/console/b-1")
+    const dialog = await choose(user, "Decline")
+    expect(
+      within(dialog).getByText(/this decline is final/)
+    ).toBeInTheDocument()
+  })
+
+  it("suspends an approved shop, then offers Reactivate in its place", async () => {
+    const user = userEvent.setup()
+    let suspended = false
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () =>
+        json(
+          detail({
+            shop: shop({
+              access_status: "approved",
+              suspended_at: suspended ? "2026-10-17T12:00:00Z" : null,
+              suspended_reason: suspended ? "Unpaid plan" : null,
+            }),
+          })
+        ),
+      "POST /api/console/shops/b-1/suspend": () => {
+        suspended = true
+        return json({ suspended: true })
+      },
+    })
+    renderConsole("/console/b-1")
+    await screen.findByRole("heading", { level: 1, name: "Corner Mobiles" })
+    await user.click(screen.getByRole("button", { name: "More shop actions" }))
+    const suspend = await screen.findByRole("menuitem", { name: "Suspend" })
+    // An approved shop is no longer waiting, so nothing approves it.
+    expect(screen.queryByRole("menuitem", { name: "Decline" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Reactivate" })).toBeNull()
+    await user.click(suspend)
+    const dialog = await screen.findByRole("dialog", {
+      name: "Suspend Corner Mobiles?",
+    })
+    await user.type(within(dialog).getByLabelText("Reason"), "Unpaid plan")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Suspend shop" })
+    )
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Corner Mobiles is suspended.")
+    )
+    expect(
+      calls.find((call) => call.url === "/api/console/shops/b-1/suspend")?.body
+    ).toEqual({ reason: "Unpaid plan", idempotency_key: expect.any(String) })
+    await waitFor(() =>
+      expect(screen.getAllByText("Suspended").length).toBeGreaterThan(0)
+    )
+    await user.click(screen.getByRole("button", { name: "More shop actions" }))
+    expect(
+      await screen.findByRole("menuitem", { name: "Reactivate" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Suspend" })).toBeNull()
+  })
+
+  it("tags a shop as internal and shows the tag", async () => {
+    const user = userEvent.setup()
+    let internal = false
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () =>
+        json(detail({ shop: shop({ internal }) })),
+      "POST /api/console/shops/b-1/internal": () => {
+        internal = true
+        return json({ internal: true })
+      },
+    })
+    renderConsole("/console/b-1")
+    const dialog = await choose(user, "Mark internal")
+    await user.type(within(dialog).getByLabelText("Reason"), "Our demo shop")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Mark internal" })
+    )
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Corner Mobiles is marked internal."
+      )
+    )
+    expect(
+      calls.find((call) => call.url === "/api/console/shops/b-1/internal")?.body
+    ).toEqual({
+      internal: true,
+      reason: "Our demo shop",
+      idempotency_key: expect.any(String),
+    })
+    expect(await screen.findByText("Internal")).toBeInTheDocument()
+  })
+
+  it("retries a failed shop's creation and names the error when it fails again", async () => {
+    const user = userEvent.setup()
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () =>
+        json(
+          detail({
+            shop: shop({ status: "failed", last_error: "seed step failed" }),
+          })
+        ),
+      "POST /api/console/shops/b-1/retry-creation": () =>
+        json({ status: "failed", last_error: "seed step failed" }),
+    })
+    renderConsole("/console/b-1")
+    expect(await screen.findByText("seed step failed")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "More shop actions" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Retry creation" })
+    )
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Creation failed again", {
+        id: "loading",
+        description: "seed step failed",
+      })
+    )
+    expect(
+      calls.find((call) => call.url.endsWith("/retry-creation"))?.body
+    ).toEqual({ idempotency_key: expect.any(String) })
+  })
+
+  it("adds a private note and pins it", async () => {
+    const user = userEvent.setup()
+    const notes: {
+      note_id: string
+      body: string
+      pinned: boolean
+      author_name: string
+      created_at: string
+    }[] = []
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () => json(detail()),
+      "GET /api/console/shops/b-1/notes": () => json({ notes }),
+      "POST /api/console/shops/b-1/notes": () => {
+        notes.push({
+          note_id: "n-1",
+          body: "Called the owner",
+          pinned: false,
+          author_name: "Mohsin",
+          created_at: "2026-10-17T12:00:00Z",
+        })
+        return json({ note_id: "n-1" })
+      },
+      "POST /api/console/shops/b-1/notes/n-1/pin": () => {
+        notes[0] = { ...notes[0], pinned: true }
+        return json({ pinned: true })
+      },
+    })
+    renderConsole("/console/b-1")
+    await user.click(await screen.findByRole("tab", { name: "Notes" }))
+    const section = await screen.findByRole("region", { name: "Private notes" })
+    expect(
+      await within(section).findByText("No notes yet.")
+    ).toBeInTheDocument()
+    await user.click(within(section).getByRole("button", { name: "Add note" }))
+    expect(
+      await within(section).findByText("Write the note first.")
+    ).toBeInTheDocument()
+    await user.type(
+      within(section).getByLabelText("New note"),
+      "Called the owner"
+    )
+    await user.click(within(section).getByRole("button", { name: "Add note" }))
+    expect(
+      await within(section).findByText("Called the owner")
+    ).toBeInTheDocument()
+    expect(
+      calls.find(
+        (call) =>
+          call.method === "POST" && call.url === "/api/console/shops/b-1/notes"
+      )?.body
+    ).toEqual({ body: "Called the owner", idempotency_key: expect.any(String) })
+    expect(within(section).getByLabelText("New note")).toHaveValue("")
+
+    await user.click(within(section).getByRole("button", { name: "Pin" }))
+    expect(
+      await within(section).findByRole("button", { name: "Unpin" })
+    ).toHaveAttribute("aria-pressed", "true")
+    expect(within(section).getByText("Pinned")).toBeInTheDocument()
+  })
+})
+
+describe("Console approval views", () => {
+  it("lists declined shops and shops unfinished after 30 days on Approvals", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(NOW)
+    const user = userEvent.setup()
+    mockApi({
+      "GET /api/console/shops": () =>
+        json({
+          shops: [
+            ...SHOPS,
+            shop({
+              business_id: "b-4",
+              shop_name: "Turned Down",
+              access_status: "declined",
+              declined_at: "2026-10-16T08:00:00Z",
+            }),
+            shop({
+              business_id: "b-5",
+              shop_name: "Long Wait",
+              setup_finished: false,
+              requested_at: null,
+              created_at: "2026-09-01T08:00:00Z",
+            }),
+          ],
+        }),
+    })
+    const router = renderConsole("/console?view=waiting")
+    const views = await screen.findByRole("tablist", { name: "Shop views" })
+    await user.click(within(views).getByRole("tab", { name: "Declined" }))
+    const declined = await screen.findByRole("table", { name: "Declined" })
+    expect(within(declined).getByText("Turned Down")).toBeInTheDocument()
+    expect(within(declined).queryByText("Corner Mobiles")).toBeNull()
+
+    await user.click(within(views).getByRole("tab", { name: "Over 30 days" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ view: "stalled" })
+    )
+    const stalled = await screen.findByRole("table", { name: "Over 30 days" })
+    expect(within(stalled).getByText("Long Wait")).toBeInTheDocument()
+    // Half Done began a week ago, so it is not stalled yet.
+    expect(within(stalled).queryByText("Half Done")).toBeNull()
   })
 })
 

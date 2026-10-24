@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 
@@ -46,14 +47,16 @@ import {
 import { useConsoleWords, type ConsoleWords } from "./console-format"
 import { CONSOLE_ACTIONS_STORAGE_KEY } from "./console-register"
 import { useConsoleEnded } from "./console-session"
+import { ShopActionFlow } from "./console-shop-actions"
+import { useRetryCreation } from "./console-shop-hooks"
 import {
   ConsoleSessionEnded,
-  ShopApproval,
   ShopDetails,
   ShopSections,
   ShopStatus,
   ShopTile,
 } from "./console-shop-profile"
+import type { ShopActionKind } from "./shop-action-dialog"
 
 type ShopAction = "approve" | "email" | "call"
 const DEFAULT_SHOP_ACTIONS: readonly ShopAction[] = ["approve", "email", "call"]
@@ -114,7 +117,7 @@ export function ConsoleShopSheet({
   // A closing sheet keeps what it showed until it has slid away.
   const { open, viewId } = useRecordAddMode({ recordId: businessId })
   const page = presentation === "page"
-  const [approving, setApproving] = useState(false)
+  const [action, setAction] = useState<ShopActionKind | null>(null)
   const detail = useQuery({
     queryKey: consoleKeys.shop(viewId ?? ""),
     queryFn: ({ signal }) => fetchConsoleShop(viewId ?? "", signal),
@@ -174,6 +177,7 @@ export function ConsoleShopSheet({
       isRetrying={detail.isFetching}
     />
   ) : null
+  const retryCreation = useRetryCreation(shown)
   const details = shown ? (
     <ShopDetails shop={shown} setup={data?.setup} failed={failed} />
   ) : null
@@ -182,7 +186,7 @@ export function ConsoleShopSheet({
       <ShopActionChips
         shop={shown}
         phone={data?.setup?.business_phone ?? null}
-        onApprove={() => setApproving(true)}
+        onApprove={() => setAction("approve")}
         rows={rows}
       />
     ) : undefined
@@ -196,12 +200,15 @@ export function ConsoleShopSheet({
           />
         ) : null}
         <SheetMoreMenu label={t("console.shop.more")}>
+          {gone ? null : (
+            <ShopMenuActions
+              shop={shown}
+              onChoose={setAction}
+              onRetry={retryCreation.retry}
+              retrying={retryCreation.retrying}
+            />
+          )}
           <DropdownMenuGroup>
-            {isWaitingForApproval(shown) && !gone ? (
-              <DropdownMenuItem onClick={() => setApproving(true)}>
-                {t("console.approveShop")}
-              </DropdownMenuItem>
-            ) : null}
             {/* The full page is the shop page. */}
             {page ? null : (
               <DropdownMenuItem
@@ -220,7 +227,11 @@ export function ConsoleShopSheet({
       </>
     ) : undefined
   const approval = shown ? (
-    <ShopApproval shop={shown} open={approving} onOpenChange={setApproving} />
+    <ShopActionFlow
+      shop={shown}
+      kind={action}
+      onClose={() => setAction(null)}
+    />
   ) : null
 
   if (page)
@@ -234,6 +245,7 @@ export function ConsoleShopSheet({
           shown && !state && !failed ? (
             <ShopSections
               key={shown.business_id}
+              businessId={shown.business_id}
               layout="page"
               details={details}
               members={data?.members}
@@ -289,6 +301,7 @@ export function ConsoleShopSheet({
               ) : shown ? (
                 <ShopSections
                   key={shown.business_id}
+                  businessId={shown.business_id}
                   layout="sheet"
                   details={details}
                   members={data?.members}
@@ -299,6 +312,80 @@ export function ConsoleShopSheet({
         : null}
       {approval}
     </FormSheet>
+  )
+}
+
+/**
+ * The More menu's Console actions, as the shop's state allows them: the
+ * approval choices while it waits, Retry after a failed creation, Suspend or
+ * Reactivate, and the Internal tag.
+ */
+function ShopMenuActions({
+  shop,
+  onChoose,
+  onRetry,
+  retrying,
+}: {
+  shop: ConsoleShop
+  onChoose: (kind: ShopActionKind) => void
+  onRetry: () => void
+  retrying: boolean
+}) {
+  const { t } = useConsoleWords()
+  const waiting = isWaitingForApproval(shop)
+  return (
+    <>
+      {waiting ? (
+        <DropdownMenuGroup>
+          <DropdownMenuItem onClick={() => onChoose("approve")}>
+            {t("console.approveShop")}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onChoose("askDetails")}>
+            {t("console.shop.askDetails")}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onChoose("resendApprover")}>
+            {t("console.shop.resendApprover")}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => onChoose("decline")}
+          >
+            {t("console.shop.decline")}
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+      ) : null}
+      <DropdownMenuGroup>
+        {shop.status === "failed" ? (
+          <DropdownMenuItem disabled={retrying} onClick={onRetry}>
+            {t("console.retry.action")}
+          </DropdownMenuItem>
+        ) : null}
+        {shop.closed_at ? null : shop.suspended_at ? (
+          <DropdownMenuItem onClick={() => onChoose("reactivate")}>
+            {t("console.shop.reactivate")}
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => onChoose("suspend")}
+          >
+            {t("console.shop.suspend")}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem
+          onClick={() =>
+            onChoose(shop.internal ? "unmarkInternal" : "markInternal")
+          }
+        >
+          {t(
+            shop.internal
+              ? "console.shop.unmarkInternal"
+              : "console.shop.markInternal"
+          )}
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+    </>
   )
 }
 

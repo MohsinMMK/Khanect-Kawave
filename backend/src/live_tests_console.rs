@@ -10,8 +10,13 @@
 //! sign-out and a password change ending every session; the Console working
 //! with zero shops; the waiting count, list order and row/detail shapes;
 //! approval needing a recent code, a reason and a request key, recorded
-//! once as `console` with a "you're in" email, replayed by its key; and the
-//! `khanect-console` account commands. Fictional fixture identities only.
+//! once as `console` with a "you're in" email, replayed by its key; the
+//! `khanect-console` account commands; decline with ask-again once and a
+//! final second decline, asking for details and a new approver code;
+//! suspend ending sessions and refusing sign-in until reactivated, a closed
+//! shop staying closed; notes kept and audited without their text, the
+//! Internal tag, retrying a failed creation and the one setup reminder.
+//! Fictional fixture identities only.
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -1469,4 +1474,468 @@ async fn account_commands_make_reset_and_turn_accounts_off_and_on() {
             "{action} in {commands:?}"
         );
     }
+}
+
+/// Fields of a shop's row the CON-3 actions change.
+async fn shop_state(pool: &sqlx::PgPool, business: &str) -> (String, i32, bool, bool, bool) {
+    sqlx::query_as(
+        "SELECT access_status, access_rerequest_count, access_info_requested_at IS NOT NULL,
+                suspended_at IS NOT NULL, internal
+         FROM kawave_control.businesses WHERE business_id = $1",
+    )
+    .bind(business)
+    .fetch_one(pool)
+    .await
+    .expect("shop state")
+}
+
+async fn audit_count(pool: &sqlx::PgPool, action: &str) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM kawave_control.console_audit WHERE action = $1")
+        .bind(action)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+fn act(reason: &str, key: &str) -> serde_json::Value {
+    serde_json::json!({"reason": reason, "idempotency_key": key})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn declining_asking_again_and_asking_for_details_follow_the_contract() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, pool) = console_state(&db).await;
+    let _spool = with_mail(&mut state);
+    // The approver email goes out only while shop registration is open.
+    state.lifecycle.registration_enabled = true;
+    state.lifecycle.access_approver = Some("approver@example.com".to_string());
+    let (shop, owner) = shop_with_admin(&state, "Declined Shop", "d.admin@example.com").await;
+    let (in_setup, _) = shop_with_admin(&state, "Early Shop", "e.admin@example.com").await;
+    make_waiting(&pool, &shop, 10).await;
+    make_in_setup(&pool, &in_setup).await;
+    let router = app(state);
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+    let base = format!("/api/console/shops/{shop}");
+
+    // Declining needs a code in the last 10 minutes.
+    sqlx::query(
+        "UPDATE kawave_control.console_sessions SET stepped_up_at = now() - interval '11 minutes'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let reason = "Add the trade licence number to the shop details";
+    let reply = post(
+        &router,
+        &format!("{base}/decline"),
+        act(reason, "decline-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "step_up_required");
+    step_up(&router, &pool, &cookies, &secret).await;
+
+    // Asking for details emails the owner and keeps the shop waiting.
+    let reply = post(
+        &router,
+        &format!("{base}/ask-details"),
+        act("Which city is the shop in?", "details-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"asked": true}),
+        "{}",
+        reply.body
+    );
+    assert_eq!(outbox_count(&pool, "shop_info_request").await, 1);
+    assert_eq!(
+        shop_state(&pool, &shop).await,
+        ("pending".into(), 0, true, false, false)
+    );
+
+    // A new approver code replaces the old one.
+    let (_, _, old_code, _) = access_row(&pool, &shop).await;
+    let reply = post(
+        &router,
+        &format!("{base}/resend-approver"),
+        act("The approver lost the email", "resend-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"sent": true}),
+        "{}",
+        reply.body
+    );
+    let (_, _, new_code, _) = access_row(&pool, &shop).await;
+    assert!(new_code.is_some() && new_code != old_code);
+
+    // Declined with the reason the owner reads; the codes stop working.
+    let reply = post(
+        &router,
+        &format!("{base}/decline"),
+        act(reason, "decline-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"declined": true, "can_ask_again": true}),
+        "{}",
+        reply.body
+    );
+    let (status, _, code, link) = access_row(&pool, &shop).await;
+    assert_eq!(status, "declined");
+    assert!(code.is_none() && link.is_none());
+    assert_eq!(outbox_count(&pool, "shop_declined").await, 1);
+    let reply = get(&router, "/api/auth/me", Some(&owner)).await;
+    assert!(reply.body.to_string().contains(reason), "{}", reply.body);
+
+    // Replayed by its key; nothing more is sent.
+    let reply = post(
+        &router,
+        &format!("{base}/decline"),
+        act(reason, "decline-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["declined"], true);
+    assert_eq!(audit_count(&pool, "shop.decline").await, 1);
+    assert_eq!(outbox_count(&pool, "shop_declined").await, 1);
+
+    // The owner asks again once: the shop waits with a new code.
+    let reply = post(
+        &router,
+        "/api/business/access/ask-again",
+        serde_json::json!({}),
+        Some(&owner),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        shop_state(&pool, &shop).await,
+        ("pending".into(), 1, false, false, false)
+    );
+    assert!(access_row(&pool, &shop).await.2.is_some());
+
+    // The second decline is final.
+    let reply = post(
+        &router,
+        &format!("{base}/decline"),
+        act("Still no licence number", "decline-0002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"declined": true, "can_ask_again": false})
+    );
+    let reply = post(
+        &router,
+        "/api/business/access/ask-again",
+        serde_json::json!({}),
+        Some(&owner),
+    )
+    .await;
+    assert_eq!(
+        error_code(&reply),
+        "access_declined_final",
+        "{}",
+        reply.body
+    );
+    assert_eq!(shop_state(&pool, &shop).await.0, "declined");
+
+    // A shop still in setup is not waiting: nothing changes or is sent.
+    let early = format!("/api/console/shops/{in_setup}");
+    let reply = post(
+        &router,
+        &format!("{early}/decline"),
+        act("No", "decline-0003"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["declined"], false);
+    let reply = post(
+        &router,
+        &format!("{early}/ask-details"),
+        act("Hi", "details-0002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body, serde_json::json!({"asked": false}));
+    let reply = post(
+        &router,
+        &format!("{early}/resend-approver"),
+        act("Hi", "resend-0002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body, serde_json::json!({"sent": false}));
+    assert_eq!(shop_state(&pool, &in_setup).await.0, "pending");
+    assert_eq!(outbox_count(&pool, "shop_info_request").await, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn suspending_pauses_a_shop_until_it_is_reactivated() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, pool) = console_state(&db).await;
+    let _spool = with_mail(&mut state);
+    let (shop, owner) = shop_with_admin(&state, "Paused Shop", "p.admin@example.com").await;
+    let check = state.clone();
+    let router = app(state);
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+    let base = format!("/api/console/shops/{shop}");
+    assert_eq!(
+        get(&router, "/api/auth/me", Some(&owner)).await.status,
+        StatusCode::OK
+    );
+    let login = serde_json::json!({
+        "username": "p.admin@example.com",
+        "password": crate::live_tests_business_access::PASSWORD,
+    });
+
+    // Suspended: the open session ends, sign-in and staff routes refuse.
+    let reply = post(
+        &router,
+        &format!("{base}/suspend"),
+        act("Unpaid plan", "suspend-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["suspended"], true, "{}", reply.body);
+    assert!(reply.body["sessions_ended"].as_u64().unwrap() >= 1);
+    assert_eq!(
+        get(&router, "/api/auth/me", Some(&owner)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let reply = post(&router, "/api/auth/login", login.clone(), None).await;
+    assert_eq!(error_code(&reply), "shop_suspended", "{}", reply.body);
+    assert!(
+        crate::tenancy::business_suspended(&check, &shop)
+            .await
+            .unwrap()
+    );
+    assert_eq!(outbox_count(&pool, "shop_suspended").await, 1);
+
+    // Suspending again changes nothing; the detail shows the reason.
+    let reply = post(
+        &router,
+        &format!("{base}/suspend"),
+        act("Again", "suspend-0002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"suspended": false, "sessions_ended": 0})
+    );
+    let reply = get(&router, &base, Some(&cookies)).await;
+    assert!(
+        reply.body.to_string().contains("Unpaid plan"),
+        "{}",
+        reply.body
+    );
+
+    // Reactivated: people sign in again.
+    let reply = post(
+        &router,
+        &format!("{base}/reactivate"),
+        act("Paid", "reactivate-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"reactivated": true}),
+        "{}",
+        reply.body
+    );
+    let reply = post(&router, "/api/auth/login", login, None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(outbox_count(&pool, "shop_reactivated").await, 1);
+
+    // A closed shop stays closed.
+    let reply = post(
+        &router,
+        &format!("{base}/suspend"),
+        act("Closing", "suspend-0003"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["suspended"], true);
+    sqlx::query("UPDATE kawave_control.businesses SET closed_at = now() WHERE business_id = $1")
+        .bind(&shop)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let reply = post(
+        &router,
+        &format!("{base}/reactivate"),
+        act("Open", "reactivate-0002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    assert!(shop_state(&pool, &shop).await.3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn notes_the_internal_tag_retry_and_the_setup_nudge() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, pool) = console_state(&db).await;
+    let _spool = with_mail(&mut state);
+    let mail_ctx = state.lifecycle.resolve_console_mail().unwrap();
+    let (shop, _) = shop_with_admin(&state, "Noted Shop", "n.admin@example.com").await;
+    let (slow, _) = shop_with_admin(&state, "Slow Shop", "s.admin@example.com").await;
+    let router = app(state);
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+    let base = format!("/api/console/shops/{shop}");
+
+    // Notes: added, listed, pinned; the audit keeps the length, not the
+    // text; notes are never deleted or rewritten.
+    let text = "Owner prefers a call after 4pm";
+    let reply = post(
+        &router,
+        &format!("{base}/notes"),
+        serde_json::json!({"body": "  ", "idempotency_key": "note-0000"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let reply = post(
+        &router,
+        &format!("{base}/notes"),
+        serde_json::json!({"body": text, "idempotency_key": "note-0001"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let note_id = reply.body["note_id"].as_str().unwrap().to_string();
+    let reply = post(
+        &router,
+        &format!("{base}/notes/{note_id}/pin"),
+        serde_json::json!({"pinned": true, "idempotency_key": "pin-0001"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"pinned": true}),
+        "{}",
+        reply.body
+    );
+    let reply = get(&router, &format!("{base}/notes"), Some(&cookies)).await;
+    let notes = reply.body["notes"].as_array().expect("notes");
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0]["body"], text);
+    assert_eq!(notes[0]["pinned"], true);
+    assert_eq!(notes[0]["author_name"], "Ops Person");
+    let audit: String = sqlx::query_scalar(
+        "SELECT row_to_json(a)::text FROM kawave_control.console_audit a WHERE action = 'shop.note'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!audit.contains("4pm"), "{audit}");
+    assert!(
+        sqlx::query("DELETE FROM kawave_control.console_shop_notes")
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    assert!(
+        sqlx::query("UPDATE kawave_control.console_shop_notes SET body = 'changed'")
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+
+    // The Internal tag.
+    let reply = post(
+        &router,
+        &format!("{base}/internal"),
+        serde_json::json!({"internal": true, "reason": "Our test shop", "idempotency_key": "internal-0001"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"internal": true}),
+        "{}",
+        reply.body
+    );
+    assert!(shop_state(&pool, &shop).await.4);
+
+    // Retry on a ready shop changes nothing; on a failed one it reruns
+    // creation and the shop is ready again.
+    let reply = post(
+        &router,
+        &format!("{base}/retry-creation"),
+        serde_json::json!({"idempotency_key": "retry-0001"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["retried"], false, "{}", reply.body);
+    assert_eq!(reply.body["status"], "ready");
+    sqlx::query(
+        "UPDATE kawave_control.businesses SET status = 'failed', last_error = 'schema'
+         WHERE business_id = $1",
+    )
+    .bind(&shop)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE kawave_control.provisions SET state = 'failed' WHERE business_id = $1")
+        .bind(&shop)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let reply = post(
+        &router,
+        &format!("{base}/retry-creation"),
+        serde_json::json!({"idempotency_key": "retry-0002"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["retried"], true, "{}", reply.body);
+    assert_eq!(reply.body["status"], "ready", "{}", reply.body);
+    assert_eq!(audit_count(&pool, "shop.retry_creation").await, 2);
+
+    // A shop still in setup after 7 days gets one "finish your setup"
+    // email; a suspended one gets none.
+    make_in_setup(&pool, &slow).await;
+    make_in_setup(&pool, &shop).await;
+    sqlx::query(
+        "UPDATE kawave_control.businesses SET created_at = now() - interval '8 days'
+         WHERE business_id IN ($1, $2)",
+    )
+    .bind(&slow)
+    .bind(&shop)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let reply = post(
+        &router,
+        &format!("{base}/suspend"),
+        act("Paused", "suspend-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["suspended"], true, "{}", reply.body);
+    assert_eq!(mail::send_setup_nudges(&pool, &mail_ctx).await.unwrap(), 1);
+    assert_eq!(mail::send_setup_nudges(&pool, &mail_ctx).await.unwrap(), 0);
+    assert_eq!(outbox_count(&pool, "setup_nudge").await, 1);
+    assert_eq!(audit_count(&pool, "shop.setup_nudge").await, 1);
 }

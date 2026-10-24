@@ -180,19 +180,24 @@ impl TableAction {
                 "Keep the reason to one short paragraph.",
             ));
         }
-        let key_chars = idempotency_key.chars().count();
-        if !(8..=128).contains(&key_chars)
-            || !idempotency_key
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
-        {
-            return Err(AppError::validation("The request key is not valid."));
-        }
         Ok(Self {
             reason: reason.to_string(),
-            idempotency_key: idempotency_key.to_string(),
+            idempotency_key: parse_idempotency_key(idempotency_key)?,
         })
     }
+}
+
+/// An idempotency key alone, for a change that needs no reason.
+pub fn parse_idempotency_key(raw: &str) -> Result<String, AppError> {
+    let key_chars = raw.chars().count();
+    if !(8..=128).contains(&key_chars)
+        || !raw
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
+    {
+        return Err(AppError::validation("The request key is not valid."));
+    }
+    Ok(raw.to_string())
 }
 
 /// The stored outcome of an earlier change with this operator's key, if

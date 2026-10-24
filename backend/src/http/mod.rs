@@ -87,6 +87,42 @@ pub(crate) fn router_with_document_dependencies(
             "/api/console/shops/{business_id}/approve",
             post(console::approve),
         )
+        .route(
+            "/api/console/shops/{business_id}/decline",
+            post(console::decline),
+        )
+        .route(
+            "/api/console/shops/{business_id}/ask-details",
+            post(console::ask_details),
+        )
+        .route(
+            "/api/console/shops/{business_id}/resend-approver",
+            post(console::resend_approver),
+        )
+        .route(
+            "/api/console/shops/{business_id}/suspend",
+            post(console::suspend),
+        )
+        .route(
+            "/api/console/shops/{business_id}/reactivate",
+            post(console::reactivate),
+        )
+        .route(
+            "/api/console/shops/{business_id}/retry-creation",
+            post(console::retry_creation),
+        )
+        .route(
+            "/api/console/shops/{business_id}/internal",
+            post(console::set_internal),
+        )
+        .route(
+            "/api/console/shops/{business_id}/notes",
+            get(console::notes).post(console::add_note),
+        )
+        .route(
+            "/api/console/shops/{business_id}/notes/{note_id}/pin",
+            post(console::pin_note),
+        )
         .route("/api/console/auth/sign-in", post(console::sign_in))
         .route("/api/console/auth/sign-out", post(console::sign_out))
         .route("/api/console/auth/me", get(console::me))
@@ -144,6 +180,10 @@ pub(crate) fn router_with_document_dependencies(
             axum::routing::delete(console::revoke_session),
         )
         .route("/api/business/access", post(shop_access::enter_code))
+        .route(
+            "/api/business/access/ask-again",
+            post(shop_access::ask_again),
+        )
         .route("/api/access/inspect", post(shop_access::inspect_link))
         .route("/api/access/approve", post(shop_access::approve_link))
         .route(

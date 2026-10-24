@@ -121,6 +121,21 @@ fn public_resolution_error(error: AppError) -> AppError {
     }
 }
 
+/// The shop behind a customer quote link. A paused shop's quote links
+/// answer as unavailable, like an expired link.
+async fn resolve_public_business(
+    state: &AppState,
+    business: &str,
+) -> Result<crate::tenancy::RegisteredBusinessLease, AppError> {
+    let lease = resolve_registered_business(state, business)
+        .await
+        .map_err(public_resolution_error)?;
+    if crate::tenancy::business_suspended(state, lease.business_id()).await? {
+        return Err(quotes::link_unavailable());
+    }
+    Ok(lease)
+}
+
 fn business_id(user: &AuthUser) -> &str {
     user.business_id.as_deref().unwrap_or("legacy-public")
 }
@@ -225,9 +240,7 @@ pub async fn customer_view(
 ) -> Result<Json<CustomerQuoteView>, AppError> {
     let token = bearer(&headers)?;
     crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
-    let lease = resolve_registered_business(&state, &business)
-        .await
-        .map_err(public_resolution_error)?;
+    let lease = resolve_public_business(&state, &business).await?;
     let scope = QuoteBusinessScope {
         business_id: lease.business_id(),
         pool: lease.pool(),
@@ -244,9 +257,7 @@ pub async fn customer_approve(
 ) -> Result<Json<QuoteApprovalReceipt>, AppError> {
     let token = bearer(&headers)?;
     crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
-    let lease = resolve_registered_business(&state, &business)
-        .await
-        .map_err(public_resolution_error)?;
+    let lease = resolve_public_business(&state, &business).await?;
     let scope = QuoteBusinessScope {
         business_id: lease.business_id(),
         pool: lease.pool(),
@@ -270,9 +281,7 @@ pub async fn customer_logo(
 ) -> Result<Response, AppError> {
     let token = bearer(&headers)?;
     crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
-    let lease = resolve_registered_business(&state, &business)
-        .await
-        .map_err(public_resolution_error)?;
+    let lease = resolve_public_business(&state, &business).await?;
     let scope = QuoteBusinessScope {
         business_id: lease.business_id(),
         pool: lease.pool(),
@@ -292,9 +301,7 @@ pub async fn customer_decline(
 ) -> Result<Json<QuoteDeclineReceipt>, AppError> {
     let token = bearer(&headers)?;
     crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
-    let lease = resolve_registered_business(&state, &business)
-        .await
-        .map_err(public_resolution_error)?;
+    let lease = resolve_public_business(&state, &business).await?;
     let scope = QuoteBusinessScope {
         business_id: lease.business_id(),
         pool: lease.pool(),

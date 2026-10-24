@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 315.572,
+      "estimated_seconds": 321.572,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -300,10 +300,6 @@
           "estimated_seconds": 3.5
         },
         {
-          "name": "live_tests_console::approval_rechecks_the_owner_and_credential_inside_the_transaction",
-          "estimated_seconds": 6.0
-        },
-        {
           "name": "live_tests_invoice_corrections::managed_admin_alone_corrects_posted_invoice",
           "estimated_seconds": 4.5
         },
@@ -326,12 +322,20 @@
         {
           "name": "live_tests_validation::purchase_order_receiving_semantics_upgrade_preserves_immutable_lines",
           "estimated_seconds": 1.856
+        },
+        {
+          "name": "live_tests_console::declining_asking_again_and_asking_for_details_follow_the_contract",
+          "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_console::suspending_pauses_a_shop_until_it_is_reactivated",
+          "estimated_seconds": 6.0
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 315.42,
+      "estimated_seconds": 321.22,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -626,10 +630,6 @@
           "estimated_seconds": 2.47
         },
         {
-          "name": "live_tests_console::owner_reads_summary_list_and_detail_while_their_own_shop_waits",
-          "estimated_seconds": 6.2
-        },
-        {
           "name": "live_tests_invoice_corrections::legacy_owner_corrects_posted_invoice_with_sealed_revision",
           "estimated_seconds": 6.0
         },
@@ -648,12 +648,20 @@
         {
           "name": "live_tests_business_access::shop_location::location_is_validated_follows_minor_units_and_locks_after_first_posting",
           "estimated_seconds": 4.5
+        },
+        {
+          "name": "live_tests_console::console_and_shop_sessions_never_open_each_others_routes",
+          "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_console::setup_and_sign_in_follow_the_contract_with_zero_shops",
+          "estimated_seconds": 6.0
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 315.713,
+      "estimated_seconds": 323.913,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -956,14 +964,6 @@
           "estimated_seconds": 3.5
         },
         {
-          "name": "live_tests_console::approving_needs_step_up_and_is_recorded_once_as_command",
-          "estimated_seconds": 6.1
-        },
-        {
-          "name": "live_tests_google::console_owner_approves_a_waiting_shop_with_a_google_confirmation",
-          "estimated_seconds": 3.7
-        },
-        {
           "name": "live_tests::base_unit_snapshot_serializes_with_first_history_assignment",
           "estimated_seconds": 2.366
         },
@@ -990,12 +990,24 @@
         {
           "name": "email::live_tests::tampered_envelope_deadletters_without_send",
           "estimated_seconds": 1.745
+        },
+        {
+          "name": "live_tests_console::account_commands_make_reset_and_turn_accounts_off_and_on",
+          "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_console::notes_the_internal_tag_retry_and_the_setup_nudge",
+          "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_console::wrong_passwords_and_codes_are_throttled_and_locked",
+          "estimated_seconds": 6.0
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 315.517,
+      "estimated_seconds": 319.117,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1286,10 +1298,6 @@
           "estimated_seconds": 3.5
         },
         {
-          "name": "live_tests_console::non_owners_and_a_switched_off_console_see_not_found_everywhere",
-          "estimated_seconds": 8.4
-        },
-        {
           "name": "live_tests_invoice_corrections::owner_moves_invoice_date_inside_its_window",
           "estimated_seconds": 6.0
         },
@@ -1320,6 +1328,14 @@
         {
           "name": "live_tests_business_access::shop_location::whole_unit_currency_and_business_date_follow_the_shop_zone",
           "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_console::approving_needs_a_recent_code_a_reason_and_a_request_key",
+          "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_console::operators_read_summary_list_and_detail",
+          "estimated_seconds": 6.0
         }
       ]
     }

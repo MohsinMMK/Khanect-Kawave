@@ -76,12 +76,22 @@ pub struct IdentityMeta {
 pub struct CurrentBusinessMeta {
     pub business_id: String,
     pub display_name: Option<String>,
-    /// The shop is waiting for the product owner's approval
-    /// (`docs/specs/platform.md`, Shop access).
+    /// The shop is waiting for the product owner's approval, or was
+    /// declined (`docs/specs/platform.md`, Shop access).
     pub access_pending: bool,
+    /// Set when Khanect declined the shop: the reason, and whether the
+    /// owner may still fix the setup and ask again.
+    pub access_declined: Option<AccessDeclined>,
     /// Where the shop is: dates, times and amounts follow it
     /// (`docs/policies.md`, Shop location).
     pub location: ShopLocation,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AccessDeclined {
+    pub reason: String,
+    pub declined_at: chrono::DateTime<chrono::Utc>,
+    pub can_ask_again: bool,
 }
 
 /// Current business name and access state from the control plane, with the
@@ -91,21 +101,40 @@ async fn current_business_meta(
     business_id: &str,
     settings: &crate::domain::settings::ShopSettings,
 ) -> Result<CurrentBusinessMeta, AppError> {
-    let row: Option<(String, bool)> = sqlx::query_as(
-        "SELECT display_name, access_status = 'pending'
+    type MetaRow = (
+        String,
+        bool,
+        Option<String>,
+        Option<chrono::DateTime<chrono::Utc>>,
+        i32,
+    );
+    let row: Option<MetaRow> = sqlx::query_as(
+        "SELECT display_name, access_status <> 'approved',
+                CASE WHEN access_status = 'declined' THEN access_decline_reason END,
+                access_declined_at, access_rerequest_count
          FROM kawave_control.businesses WHERE business_id = $1",
     )
     .bind(business_id)
     .fetch_optional(control)
     .await?;
-    let (display_name, access_pending) = match row {
-        Some((name, pending)) => (Some(name), pending),
-        None => (None, false),
+    let (display_name, access_pending, access_declined) = match row {
+        Some((name, pending, reason, declined_at, asked_again)) => {
+            let declined = reason
+                .zip(declined_at)
+                .map(|(reason, declined_at)| AccessDeclined {
+                    reason,
+                    declined_at,
+                    can_ask_again: asked_again < crate::auth::shop_access::MAX_REREQUESTS,
+                });
+            (Some(name), pending, declined)
+        }
+        None => (None, false, None),
     };
     Ok(CurrentBusinessMeta {
         business_id: business_id.to_string(),
         display_name,
         access_pending,
+        access_declined,
         location: ShopLocation::from(settings),
     })
 }
@@ -221,6 +250,7 @@ async fn legacy_login_response(
             business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
             display_name: None,
             access_pending: false,
+            access_declined: None,
             location: ShopLocation::from(&crate::domain::settings::get_settings(pool).await?),
         },
         onboarding: OnboardingMeta {
@@ -376,6 +406,7 @@ async fn me_response(state: &AppState, user: AuthUser) -> Result<MeResponse, App
                     business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
                     display_name: None,
                     access_pending: false,
+                    access_declined: None,
                     location,
                 },
                 onboarding: OnboardingMeta {
@@ -675,8 +706,11 @@ pub struct BusinessView {
     pub business_id: String,
     pub display_name: Option<String>,
     pub role: String,
-    /// The shop is waiting for approval (`docs/specs/platform.md`, Shop access).
+    /// The shop is waiting for approval, or was declined
+    /// (`docs/specs/platform.md`, Shop access).
     pub access_pending: bool,
+    /// The Console paused the shop (`docs/specs/platform.md`, Shop states).
+    pub suspended: bool,
 }
 
 /// Authorized business list. Legacy callers see the single legacy business.
@@ -691,6 +725,7 @@ pub async fn list_businesses(
                 display_name: None,
                 role: user.role.as_str().to_string(),
                 access_pending: false,
+                suspended: false,
             }],
         })),
         crate::tenancy::TenantSelection::Managed(_) => {
@@ -708,6 +743,7 @@ pub async fn list_businesses(
                         display_name: Some(row.display_name),
                         role: row.role,
                         access_pending: row.access_pending,
+                        suspended: row.suspended,
                     })
                     .collect(),
             }))
