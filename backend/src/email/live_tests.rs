@@ -17,6 +17,8 @@ use crate::test_support::OwnedTestPostgres;
 const MIGRATION_SQL: &str = include_str!("../../control_migrations/0002_email_outbox.sql");
 const MIGRATION_0003_SQL: &str =
     include_str!("../../control_migrations/0003_email_quota_events.sql");
+const MIGRATION_0018_SQL: &str =
+    include_str!("../../control_migrations/0018_email_outbox_shop.sql");
 const KEY: [u8; 32] = [11u8; 32];
 const WRONG_KEY: [u8; 32] = [12u8; 32];
 
@@ -56,6 +58,10 @@ async fn control_db() -> (OwnedTestPostgres, sqlx::PgPool) {
         .unwrap();
     sqlx::raw_sql(MIGRATION_SQL).execute(&pool).await.unwrap();
     sqlx::raw_sql(MIGRATION_0003_SQL)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(MIGRATION_0018_SQL)
         .execute(&pool)
         .await
         .unwrap();
