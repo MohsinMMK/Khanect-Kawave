@@ -1,5 +1,6 @@
 import { settingsDeviceEn } from "./settings-device"
 import { settingsDocumentsEn } from "./settings-documents"
+import { settingsHelpEn } from "./settings-help"
 import { settingsProfileEn } from "./settings-profile"
 import { settingsShopEn } from "./settings-shop"
 import { settingsTeamEn } from "./settings-team"
@@ -11,4 +12,5 @@ export const settingsPagesEn = {
   ...settingsDocumentsEn,
   ...settingsTeamEn,
   ...settingsProfileEn,
+  ...settingsHelpEn,
 }

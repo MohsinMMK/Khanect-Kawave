@@ -159,6 +159,16 @@ const ATTENTION: readonly AttentionItem[] = [
     ),
   },
   {
+    key: "support_open",
+    one: "console.overview.attention.supportOne",
+    many: "console.overview.attention.supportMany",
+    link: (className, children) => (
+      <Link to="/console/support" className={className}>
+        {children}
+      </Link>
+    ),
+  },
+  {
     key: "stalled",
     one: "console.overview.attention.stalledOne",
     many: "console.overview.attention.stalledMany",

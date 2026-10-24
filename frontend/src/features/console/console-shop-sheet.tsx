@@ -394,6 +394,11 @@ function ShopMenuActions({
             {t("console.shop.signOutAll")}
           </DropdownMenuItem>
         ) : null}
+        {shop.status === "ready" && !shop.closed_at ? (
+          <DropdownMenuItem onClick={() => onChoose("offerExport")}>
+            {t("console.shop.offerExport")}
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
           onClick={() =>
             onChoose(shop.internal ? "unmarkInternal" : "markInternal")
@@ -405,6 +410,14 @@ function ShopMenuActions({
               : "console.shop.markInternal"
           )}
         </DropdownMenuItem>
+        {shop.closed_at ? null : (
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => onChoose("close")}
+          >
+            {t("console.shop.close")}
+          </DropdownMenuItem>
+        )}
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
     </>

@@ -1,4 +1,6 @@
 import {
+  CustomerSupportIcon,
+  DatabaseExportIcon,
   Invoice03Icon,
   LockPasswordIcon,
   Mail01Icon,
@@ -113,6 +115,18 @@ export const SECTION_OPTIONS: SectionOption[] = [
     icon: Task01Icon,
   },
   {
+    value: "support",
+    label: "settings.section.support",
+    group: "Help",
+    icon: CustomerSupportIcon,
+  },
+  {
+    value: "data",
+    label: "settings.section.data",
+    group: "Help",
+    icon: DatabaseExportIcon,
+  },
+  {
     value: "system",
     label: "settings.section.system",
     group: "Help",
@@ -144,7 +158,12 @@ export function useSettingsSections() {
     : undefined
   const visible = SECTION_OPTIONS.filter((section) => {
     if (!user) {
-      if (section.value === "readiness") return false
+      if (
+        section.value === "readiness" ||
+        section.value === "support" ||
+        section.value === "data"
+      )
+        return false
       if (section.value === "warranty") return warrantiesEnabled !== false
       return true
     }
@@ -152,6 +171,7 @@ export function useSettingsSections() {
       role: user.role,
       capabilities: user.capabilities,
       warrantiesEnabled,
+      managed: user.identity?.kind === "managed",
     })
   })
   const sectionsIn = (group: SectionGroupName) =>

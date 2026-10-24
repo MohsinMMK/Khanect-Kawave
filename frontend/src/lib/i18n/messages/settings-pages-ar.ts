@@ -1,5 +1,6 @@
 import { settingsDeviceAr } from "./settings-device-ar"
 import { settingsDocumentsAr } from "./settings-documents-ar"
+import { settingsHelpAr } from "./settings-help-ar"
 import { settingsProfileAr } from "./settings-profile-ar"
 import { settingsShopAr } from "./settings-shop-ar"
 import { settingsTeamAr } from "./settings-team-ar"
@@ -11,4 +12,5 @@ export const settingsPagesAr = {
   ...settingsDocumentsAr,
   ...settingsTeamAr,
   ...settingsProfileAr,
+  ...settingsHelpAr,
 }

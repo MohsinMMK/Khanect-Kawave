@@ -303,7 +303,8 @@ pub async fn lock_operator_tx(
 
 /// Console changes a Support operator may make: notes, emailing a person a
 /// reset or setup link, unlocking and signing a person out, resending or
-/// cancelling an invitation and a test email. A Viewer makes none; a Super
+/// cancelling an invitation, a test email and marking a support request
+/// done. A Viewer makes none; a Super
 /// admin makes every change. An operator's own profile and security are not
 /// Console changes and are open to every role.
 const SUPPORT_ACTIONS: &[&str] = &[
@@ -316,6 +317,7 @@ const SUPPORT_ACTIONS: &[&str] = &[
     "invite.resend",
     "invite.revoke",
     "email.test",
+    "support.done",
 ];
 
 /// Whether an operator with `role` may make the Console change `action`.

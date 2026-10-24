@@ -54,6 +54,7 @@ import { Route as ConsoleProfileRouteImport } from './routes/console.profile'
 import { Route as ConsoleSecurityRouteImport } from './routes/console.security'
 import { Route as ConsoleSignInsRouteImport } from './routes/console.sign-ins'
 import { Route as ConsoleSignupRouteImport } from './routes/console.signup'
+import { Route as ConsoleSupportRouteImport } from './routes/console.support'
 import { Route as ConsoleSystemRouteImport } from './routes/console.system'
 import { Route as ConsoleTeamRouteImport } from './routes/console.team'
 import { Route as ConsoleConfirmEmailRouteImport } from './routes/console_.confirm-email'
@@ -304,6 +305,11 @@ const ConsoleSignupRoute = ConsoleSignupRouteImport.update({
   path: '/signup',
   getParentRoute: () => ConsoleRoute,
 } as any)
+const ConsoleSupportRoute = ConsoleSupportRouteImport.update({
+  id: '/support',
+  path: '/support',
+  getParentRoute: () => ConsoleRoute,
+} as any)
 const ConsoleSystemRoute = ConsoleSystemRouteImport.update({
   id: '/system',
   path: '/system',
@@ -475,6 +481,7 @@ export interface FileRoutesByFullPath {
   '/console/security': typeof ConsoleSecurityRoute
   '/console/sign-ins': typeof ConsoleSignInsRoute
   '/console/signup': typeof ConsoleSignupRoute
+  '/console/support': typeof ConsoleSupportRoute
   '/console/system': typeof ConsoleSystemRoute
   '/console/team': typeof ConsoleTeamRoute
   '/console/confirm-email': typeof ConsoleConfirmEmailRoute
@@ -545,6 +552,7 @@ export interface FileRoutesByTo {
   '/console/security': typeof ConsoleSecurityRoute
   '/console/sign-ins': typeof ConsoleSignInsRoute
   '/console/signup': typeof ConsoleSignupRoute
+  '/console/support': typeof ConsoleSupportRoute
   '/console/system': typeof ConsoleSystemRoute
   '/console/team': typeof ConsoleTeamRoute
   '/console/confirm-email': typeof ConsoleConfirmEmailRoute
@@ -618,6 +626,7 @@ export interface FileRoutesById {
   '/console/security': typeof ConsoleSecurityRoute
   '/console/sign-ins': typeof ConsoleSignInsRoute
   '/console/signup': typeof ConsoleSignupRoute
+  '/console/support': typeof ConsoleSupportRoute
   '/console/system': typeof ConsoleSystemRoute
   '/console/team': typeof ConsoleTeamRoute
   '/console_/confirm-email': typeof ConsoleConfirmEmailRoute
@@ -691,6 +700,7 @@ export interface FileRouteTypes {
     | '/console/security'
     | '/console/sign-ins'
     | '/console/signup'
+    | '/console/support'
     | '/console/system'
     | '/console/team'
     | '/console/confirm-email'
@@ -761,6 +771,7 @@ export interface FileRouteTypes {
     | '/console/security'
     | '/console/sign-ins'
     | '/console/signup'
+    | '/console/support'
     | '/console/system'
     | '/console/team'
     | '/console/confirm-email'
@@ -833,6 +844,7 @@ export interface FileRouteTypes {
     | '/console/security'
     | '/console/sign-ins'
     | '/console/signup'
+    | '/console/support'
     | '/console/system'
     | '/console/team'
     | '/console_/confirm-email'
@@ -1204,6 +1216,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleSignupRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/console/support': {
+      id: '/console/support'
+      path: '/support'
+      fullPath: '/console/support'
+      preLoaderRoute: typeof ConsoleSupportRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/console/system': {
       id: '/console/system'
       path: '/system'
@@ -1469,6 +1488,7 @@ interface ConsoleRouteChildren {
   ConsoleSecurityRoute: typeof ConsoleSecurityRoute
   ConsoleSignInsRoute: typeof ConsoleSignInsRoute
   ConsoleSignupRoute: typeof ConsoleSignupRoute
+  ConsoleSupportRoute: typeof ConsoleSupportRoute
   ConsoleSystemRoute: typeof ConsoleSystemRoute
   ConsoleTeamRoute: typeof ConsoleTeamRoute
   ConsoleIndexRoute: typeof ConsoleIndexRoute
@@ -1485,6 +1505,7 @@ const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleSecurityRoute: ConsoleSecurityRoute,
   ConsoleSignInsRoute: ConsoleSignInsRoute,
   ConsoleSignupRoute: ConsoleSignupRoute,
+  ConsoleSupportRoute: ConsoleSupportRoute,
   ConsoleSystemRoute: ConsoleSystemRoute,
   ConsoleTeamRoute: ConsoleTeamRoute,
   ConsoleIndexRoute: ConsoleIndexRoute,

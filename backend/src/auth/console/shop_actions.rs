@@ -1,6 +1,7 @@
 //! Console changes to one shop (CON-3, `docs/specs/platform.md`, Every
 //! change): decline, ask for details, resend the approver email, suspend,
-//! reactivate, retry a failed creation, the Internal tag and notes.
+//! reactivate, close, ask the owner to export, retry a failed creation, the
+//! Internal tag and notes.
 //!
 //! Each change follows `approve_shop`: the per-operator write limit, one
 //! control transaction with the session rechecked under the operator lock,
@@ -465,6 +466,142 @@ pub async fn reactivate_shop(
         )
         .await?;
     }
+    tx.commit().await?;
+    Ok(response)
+}
+
+/// Close a shop for good: it stays suspended, every session ends, and its
+/// records are kept and never deleted. The operator types the shop's name to
+/// confirm. A closed shop does not open again from the Console.
+pub async fn close_shop(
+    state: &AppState,
+    session: &ConsoleSession,
+    raw_business_id: &str,
+    confirm_name: &str,
+    action: &TableAction,
+) -> Result<Value, AppError> {
+    let business_id = canonical_business_id(raw_business_id)?;
+    let mut tx = match begin(
+        state,
+        session,
+        &business_id,
+        &action.idempotency_key,
+        "shop.close",
+        true,
+    )
+    .await?
+    {
+        Begun::Replayed(earlier) => return Ok(earlier),
+        Begun::Open(tx) => tx,
+    };
+    let shop = lock_shop_tx(&mut tx, &business_id).await?;
+    if confirm_name.trim() != shop.shop_name.trim() {
+        return Err(AppError::validation(
+            "Type the shop's name exactly to close it.",
+        ));
+    }
+    let mut ended = 0_u64;
+    if !shop.closed {
+        sqlx::query(
+            "UPDATE kawave_control.businesses
+             SET closed_at = clock_timestamp(),
+                 suspended_at = COALESCE(suspended_at, clock_timestamp()),
+                 suspended_reason = $2
+             WHERE business_id = $1",
+        )
+        .bind(&business_id)
+        .bind(&action.reason)
+        .execute(&mut *tx)
+        .await?;
+        ended = sqlx::query(
+            "UPDATE kawave_control.sessions SET revoked_at = clock_timestamp()
+             WHERE business_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(&business_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    }
+    let closed = !shop.closed;
+    let response = json!({ "closed": closed, "sessions_ended": ended });
+    Entry::by(session, "shop.close")
+        .target("business", &business_id)
+        .business(&business_id)
+        .reason(&action.reason)
+        .before(json!({ "closed": shop.closed, "suspended": shop.suspended }))
+        .after(json!({ "closed": true, "suspended": true, "sessions_ended": ended }))
+        .response(response.clone())
+        .idempotency_key(&action.idempotency_key)
+        .write_tx(&mut tx)
+        .await?;
+    if closed {
+        tell_owners_tx(
+            state,
+            &mut tx,
+            &business_id,
+            &shop.shop_name,
+            ShopNotice::Closed,
+            &action.reason,
+            false,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(response)
+}
+
+/// Email the shop's owners to download their records (Settings, Your data),
+/// usually before the shop closes. The reason is the message they read.
+pub async fn offer_export(
+    state: &AppState,
+    session: &ConsoleSession,
+    raw_business_id: &str,
+    action: &TableAction,
+) -> Result<Value, AppError> {
+    let business_id = canonical_business_id(raw_business_id)?;
+    if state.lifecycle.resolve_console_mail().is_none() {
+        return Err(mail_off());
+    }
+    let mut tx = match begin(
+        state,
+        session,
+        &business_id,
+        &action.idempotency_key,
+        "shop.offer_export",
+        false,
+    )
+    .await?
+    {
+        Begun::Replayed(earlier) => return Ok(earlier),
+        Begun::Open(tx) => tx,
+    };
+    let shop = lock_shop_tx(&mut tx, &business_id).await?;
+    if shop.closed {
+        return Err(AppError::conflict(
+            "This shop is closed, so its owners cannot sign in to download their records.",
+        ));
+    }
+    let owners = owner_emails_tx(&mut tx, &business_id).await?.len();
+    let response = json!({ "sent": owners > 0, "owners": owners });
+    Entry::by(session, "shop.offer_export")
+        .target("business", &business_id)
+        .business(&business_id)
+        .reason(&action.reason)
+        .after(json!({ "owners": owners }))
+        .response(response.clone())
+        .idempotency_key(&action.idempotency_key)
+        .write_tx(&mut tx)
+        .await?;
+    tell_owners_tx(
+        state,
+        &mut tx,
+        &business_id,
+        &shop.shop_name,
+        ShopNotice::ExportOffered,
+        &action.reason,
+        false,
+    )
+    .await?;
     tx.commit().await?;
     Ok(response)
 }

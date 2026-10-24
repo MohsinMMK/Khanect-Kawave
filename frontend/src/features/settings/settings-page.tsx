@@ -77,13 +77,16 @@ import {
   useSettingsSections,
 } from "./settings-sections"
 import { ShopSection } from "./settings-shop"
+import { DataSection } from "./settings-data"
+import { SupportSection } from "./settings-support"
 import { SystemSection } from "./settings-system"
 import { TeamSection } from "./settings-team"
 import { WarrantySection } from "./settings-warranty"
 
 /**
- * Profile comes from the signed-in session, and Appearance and devices live
- * on this device, so none of them waits for shop data.
+ * Profile comes from the signed-in session, Appearance and devices live on
+ * this device, and Contact support and Your data talk to Khanect, so none of
+ * them waits for shop data.
  */
 const PERSONAL_SECTIONS: ReadonlySet<SettingsSection> = new Set([
   "profile",
@@ -91,6 +94,8 @@ const PERSONAL_SECTIONS: ReadonlySet<SettingsSection> = new Set([
   "communication",
   "appearance",
   "devices",
+  "support",
+  "data",
 ])
 
 /**
@@ -374,6 +379,10 @@ export function SettingsPage({
                   <CommunicationSection />
                 ) : section === "appearance" ? (
                   <AppearanceSection />
+                ) : section === "support" ? (
+                  <SupportSection />
+                ) : section === "data" ? (
+                  <DataSection />
                 ) : (
                   <DeviceInputSection />
                 )

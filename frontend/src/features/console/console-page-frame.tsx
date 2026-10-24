@@ -8,6 +8,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
+  CustomerSupportIcon,
   DashboardSquare01Icon,
   Layers01Icon,
   LockPasswordIcon,
@@ -133,6 +134,7 @@ export function ConsolePageFrame({ children }: { children: ReactNode }) {
 type ConsolePlace =
   | ConsoleSection
   | "overview"
+  | "support"
   | "plans"
   | "signup"
   | "announcements"
@@ -150,6 +152,7 @@ const PLACE_PATHS: Record<
   Exclude<ConsolePlace, ConsoleSection | null>
 > = {
   "/console/overview": "overview",
+  "/console/support": "support",
   "/console/plans": "plans",
   "/console/signup": "signup",
   "/console/announcements": "announcements",
@@ -227,6 +230,12 @@ function ConsoleSidebar({
           search: consoleViewSearch(CONSOLE_SECTIONS[section][0]),
         }),
     })),
+    {
+      key: "support",
+      label: t("console.nav.support"),
+      icon: CustomerSupportIcon,
+      open: () => void navigate({ to: "/console/support" }),
+    },
     {
       key: "plans",
       label: t("console.nav.plans"),
@@ -428,6 +437,13 @@ function ConsoleSidebar({
                       count: section === "approvals" ? waiting : 0,
                     })
                   )}
+                  {navRow({
+                    key: "support",
+                    label: t("console.nav.support"),
+                    icon: CustomerSupportIcon,
+                    link: <Link to="/console/support" />,
+                    active: place === "support",
+                  })}
                   {navRow({
                     key: "plans",
                     label: t("console.nav.plans"),

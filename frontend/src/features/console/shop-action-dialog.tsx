@@ -78,6 +78,8 @@ export function ShopActionDialog({
   open,
   onOpenChange,
   run,
+  fields,
+  check,
 }: {
   kind: ShopActionKind
   /** Replaces the action's usual description. */
@@ -87,6 +89,9 @@ export function ShopActionDialog({
   onOpenChange: (open: boolean) => void
   /** Sends the action; resolves once the server has answered. */
   run: (action: ConsoleTableAction) => Promise<void>
+  /** The action's own field above the reason, as `ConsoleActionDialog`. */
+  fields?: (locked: boolean) => ReactNode
+  check?: () => boolean
 }) {
   const t = useT()
   const words = SHOP_ACTION_WORDS[kind]
@@ -100,6 +105,8 @@ export function ShopActionDialog({
       open={open}
       onOpenChange={onOpenChange}
       run={run}
+      fields={fields}
+      check={check}
     />
   )
 }

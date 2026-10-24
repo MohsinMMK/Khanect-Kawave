@@ -67,6 +67,8 @@ pub struct Attention {
     pub shops_at_member_limit: i64,
     /// Shops still in setup after `STALLED_DAYS`.
     pub stalled: i64,
+    /// Support requests nobody has marked done.
+    pub support_open: i64,
 }
 
 /// Shops by standing, in the order the shop list uses.
@@ -186,7 +188,9 @@ pub async fn attention(control: &PgPool) -> Result<Attention, AppError> {
            (SELECT count(*) FROM kawave_control.businesses
              WHERE status = 'ready' AND access_status = 'pending'
                AND access_requested_at IS NULL AND suspended_at IS NULL AND NOT internal
-               AND created_at <= clock_timestamp() - make_interval(days => $1)) AS stalled"
+               AND created_at <= clock_timestamp() - make_interval(days => $1)) AS stalled,
+           (SELECT count(*) FROM kawave_control.support_requests WHERE done_at IS NULL)
+               AS support_open"
     );
     Ok(sqlx::query_as::<_, Attention>(query)
         .bind(STALLED_DAYS)
@@ -393,7 +397,7 @@ pub struct ActivityFilter {
 /// Kinds of action the log filters by.
 fn kind_patterns(kind: &str) -> Result<Vec<&'static str>, AppError> {
     Ok(match kind {
-        "shops" => vec!["shop.%"],
+        "shops" => vec!["shop.%", "support.%"],
         "people" => vec!["person.%", "member.%", "invite.%"],
         "plans" => vec!["plan.%"],
         "console" => vec![

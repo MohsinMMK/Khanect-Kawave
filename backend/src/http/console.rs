@@ -34,6 +34,7 @@ use crate::auth::console::session::{
 };
 use crate::auth::console::settings::{self, SettingsView, SettingsWrite};
 use crate::auth::console::shop_actions::{self, ShopNote};
+use crate::auth::console::support::{self as support_requests, InboxRequest};
 use crate::auth::console::system::{self, EmailView, SystemView};
 use crate::auth::console::team::{self, TeamMember};
 use crate::auth::console::{self, ShopDetail, ShopRow};
@@ -145,6 +146,63 @@ table_action_handler!(
     shop_actions::reactivate_shop,
     "Clear a shop's suspension. Needs a code."
 );
+table_action_handler!(
+    offer_export,
+    shop_actions::offer_export,
+    "Email the shop's owners to download their records (the reason)."
+);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CloseRequest {
+    pub confirm_name: String,
+    pub reason: String,
+    pub idempotency_key: String,
+}
+
+/// Close a shop for good; its records are kept. Needs a code and the
+/// shop's name typed again.
+pub async fn close(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path(business_id): Path<String>,
+    Json(body): Json<CloseRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    Ok(Json(
+        shop_actions::close_shop(&state, &session, &business_id, &body.confirm_name, &action)
+            .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct SupportQuery {
+    #[serde(default)]
+    pub show: String,
+}
+
+/// The support inbox: open requests unless `show` is `done` or `all`.
+pub async fn support_inbox(
+    State(state): State<AppState>,
+    _session: ConsoleSession,
+    Query(query): Query<SupportQuery>,
+) -> Result<Json<Value>, AppError> {
+    let requests: Vec<InboxRequest> = support_requests::inbox(&state, &query.show).await?;
+    Ok(Json(serde_json::json!({ "requests": requests })))
+}
+
+/// Mark a support request answered; no reason.
+pub async fn support_done(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path(request_id): Path<String>,
+    Json(body): Json<KeyRequest>,
+) -> Result<Json<Value>, AppError> {
+    let key = parse_idempotency_key(&body.idempotency_key)?;
+    Ok(Json(
+        support_requests::mark_done(&state, &session, &request_id, &key).await?,
+    ))
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

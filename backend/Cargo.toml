@@ -37,7 +37,9 @@ axum = { version = "0.8", features = ["macros"] }
 axum-extra = { version = "0.12", features = ["cookie"] }
 base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+crc32fast = "1.5"
 dotenvy = "0.15"
+flate2 = "1.1"
 hex = "0.4"
 quick-xml = { version = "0.42", default-features = false }
 rand = "0.10"

@@ -49,6 +49,8 @@ export type ConsoleShop = {
   /** The stage a failed creation stopped at; empty otherwise. */
   last_error: string
   setup_nudged_at: string | null
+  /** When an owner last downloaded the shop's records. */
+  last_export_at: string | null
 }
 
 export type ConsoleShopSetup = {
@@ -219,6 +221,7 @@ export const consoleKeys = {
   settings: ["console", "settings"] as const,
   announcements: ["console", "announcements"] as const,
   team: ["console", "team"] as const,
+  support: (show: ConsoleSupportShow) => ["console", "support", show] as const,
 }
 
 const fetchConsoleSummary = (signal?: AbortSignal) =>
@@ -319,6 +322,32 @@ export const retryConsoleShopCreation = (
   }>("POST", shopPath(businessId, "retry-creation"), {
     body: { idempotency_key: idempotencyKey },
   })
+
+/**
+ * Needs a recent code and the shop's name typed again. The shop stays
+ * suspended for good and every session ends; its records are kept.
+ */
+export const closeConsoleShop = (
+  businessId: string,
+  confirmName: string,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ closed: boolean; sessions_ended: number }>(
+    "POST",
+    shopPath(businessId, "close"),
+    { body: { confirm_name: confirmName, ...action } }
+  )
+
+/** Emails the owners to download their records; the reason is the message. */
+export const offerConsoleExport = (
+  businessId: string,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ sent: boolean; owners: number }>(
+    "POST",
+    shopPath(businessId, "offer-export"),
+    { body: action }
+  )
 
 export const setConsoleShopInternal = (
   businessId: string,
@@ -594,6 +623,8 @@ export type ConsoleAttention = {
   invitations_expiring: number
   shops_at_member_limit: number
   stalled: number
+  /** Support requests nobody has marked done. */
+  support_open: number
 }
 
 /** One Qatar day; `active_shops` is null until the day is counted. */
@@ -795,6 +826,47 @@ export type ConsoleEmailView = {
 
 export const fetchConsoleEmail = (signal?: AbortSignal) =>
   apiRequest<ConsoleEmailView>("GET", "/api/console/email", { signal })
+
+export const CONSOLE_SUPPORT_SHOWS = ["open", "done", "all"] as const
+export type ConsoleSupportShow = (typeof CONSOLE_SUPPORT_SHOWS)[number]
+export type ConsoleSupportTopic = "question" | "problem" | "account" | "idea"
+
+/** One message a shop's person sent from Settings › Contact support. */
+export type ConsoleSupportRequest = {
+  request_id: string
+  topic: ConsoleSupportTopic
+  message: string
+  page: string
+  created_at: string
+  done_at: string | null
+  done_by_name: string | null
+  business_id: string
+  shop_name: string
+  sender_name: string
+  sender_email: string
+}
+
+/** Open requests first, newest first, at most 200. */
+export const fetchConsoleSupport = (
+  show: ConsoleSupportShow,
+  signal?: AbortSignal
+) =>
+  apiRequest<{ requests: ConsoleSupportRequest[] }>(
+    "GET",
+    `/api/console/support?show=${show}`,
+    { signal }
+  ).then((result) => result.requests)
+
+/** Marks a request answered; `done` is false when it already was. */
+export const markConsoleSupportDone = (
+  requestId: string,
+  idempotencyKey: string
+) =>
+  apiRequest<{ done: boolean }>(
+    "POST",
+    `/api/console/support/${encodeURIComponent(requestId)}/done`,
+    { body: { idempotency_key: idempotencyKey } }
+  )
 
 /** Sends a test email to the signed-in operator. */
 export const sendConsoleTestEmail = (idempotencyKey: string) =>

@@ -324,6 +324,16 @@ function ShopFacts({
           }`}
         </RecordRow>
       ) : null}
+      {shop.closed_at ? (
+        <RecordRow label={t("console.detail.closed")}>
+          {formatConsoleDateTime(shop.closed_at, language)}
+        </RecordRow>
+      ) : null}
+      {shop.last_export_at ? (
+        <RecordRow label={t("console.detail.lastExport")}>
+          {formatConsoleDateTime(shop.last_export_at, language)}
+        </RecordRow>
+      ) : null}
       {shop.status === "failed" && shop.last_error ? (
         <RecordRow label={t("console.detail.creationError")}>
           <bdi dir="ltr" className="min-w-0 font-mono break-all">

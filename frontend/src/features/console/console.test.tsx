@@ -107,6 +107,7 @@ function shop(overrides: Partial<ConsoleShop> = {}): ConsoleShop {
     internal: false,
     last_error: "",
     setup_nudged_at: null,
+    last_export_at: null,
     ...overrides,
   }
 }
@@ -1161,6 +1162,88 @@ describe("Console shop actions", () => {
       await screen.findByRole("menuitem", { name: "Reactivate" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: "Suspend" })).toBeNull()
+  })
+
+  it("closes a shop only once its name is typed exactly", async () => {
+    const user = userEvent.setup()
+    let closed = false
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () =>
+        json(
+          detail({
+            shop: shop({
+              access_status: "approved",
+              closed_at: closed ? "2026-10-24T09:00:00Z" : null,
+              suspended_at: closed ? "2026-10-24T09:00:00Z" : null,
+              suspended_reason: closed ? "Owner asked" : null,
+              last_export_at: "2026-10-23T09:00:00Z",
+            }),
+          })
+        ),
+      "POST /api/console/shops/b-1/close": () => {
+        closed = true
+        return json({ closed: true, sessions_ended: 2 })
+      },
+    })
+    renderConsole("/console/b-1")
+    expect(await screen.findByText("Last records download")).toBeInTheDocument()
+    const dialog = await choose(user, "Close shop")
+    expect(dialog).toHaveAccessibleName("Close Corner Mobiles?")
+    const name = within(dialog).getByLabelText("Type Corner Mobiles to confirm")
+    await user.type(name, "Corner")
+    await user.type(within(dialog).getByLabelText("Reason"), "Owner asked")
+    await user.click(within(dialog).getByRole("button", { name: "Close shop" }))
+    expect(
+      await within(dialog).findByText("Type the shop’s name exactly.")
+    ).toBeInTheDocument()
+    expect(calls.some((call) => call.url.endsWith("/close"))).toBe(false)
+    await user.type(name, " Mobiles")
+    await user.click(within(dialog).getByRole("button", { name: "Close shop" }))
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Corner Mobiles is closed.")
+    )
+    expect(
+      calls.find((call) => call.url === "/api/console/shops/b-1/close")?.body
+    ).toEqual({
+      confirm_name: "Corner Mobiles",
+      reason: "Owner asked",
+      idempotency_key: expect.any(String),
+    })
+    // A closed shop offers neither Close, Reactivate nor a records email.
+    await screen.findByText("Closed")
+    await user.click(screen.getByRole("button", { name: "More shop actions" }))
+    await screen.findByRole("menuitem", { name: "Mark internal" })
+    expect(screen.queryByRole("menuitem", { name: "Close shop" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Reactivate" })).toBeNull()
+    expect(
+      screen.queryByRole("menuitem", { name: "Offer records download" })
+    ).toBeNull()
+  })
+
+  it("emails the owners to download their records with the message they read", async () => {
+    const user = userEvent.setup()
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () =>
+        json(detail({ shop: shop({ access_status: "approved" }) })),
+      "POST /api/console/shops/b-1/offer-export": () =>
+        json({ sent: true, owners: 1 }),
+    })
+    renderConsole("/console/b-1")
+    const dialog = await choose(user, "Offer records download")
+    await user.type(
+      within(dialog).getByLabelText("Message to the owners"),
+      "Download before 1 November"
+    )
+    await user.click(within(dialog).getByRole("button", { name: "Send email" }))
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Emailed 1 owner.")
+    )
+    expect(
+      calls.find((call) => call.url.endsWith("/offer-export"))?.body
+    ).toEqual({
+      reason: "Download before 1 November",
+      idempotency_key: expect.any(String),
+    })
   })
 
   it("tags a shop as internal and shows the tag", async () => {

@@ -71,6 +71,23 @@ describe("settingsSectionVisible", () => {
   })
 })
 
+describe("support and data sections", () => {
+  it("need an email sign-in, and only owners download the shop's records", () => {
+    const shown = (
+      role: "owner" | "accountant" | "cashier",
+      managed: boolean | undefined
+    ) =>
+      (["support", "data"] as const).filter((section) =>
+        settingsSectionVisible(section, { role, managed })
+      )
+    expect(shown("owner", true)).toEqual(["support", "data"])
+    expect(shown("cashier", true)).toEqual(["support"])
+    expect(shown("accountant", true)).toEqual(["support"])
+    expect(shown("owner", false)).toEqual([])
+    expect(shown("owner", undefined)).toEqual([])
+  })
+})
+
 describe("shopNameError", () => {
   it("states the 120-byte limit in plain words", () => {
     expect(shopNameError("   ")).toBe("Shop name is required.")

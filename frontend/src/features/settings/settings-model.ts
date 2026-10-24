@@ -20,6 +20,8 @@ export type SettingsSection =
   | "devices"
   | "capabilities"
   | "readiness"
+  | "support"
+  | "data"
 
 /**
  * Who is looking at Settings. `capabilities` are the session strings
@@ -31,6 +33,8 @@ export type SettingsAudience = {
   role: Role
   capabilities?: readonly string[]
   warrantiesEnabled?: boolean
+  /** Signed in with an email account (support and data need one). */
+  managed?: boolean
 }
 
 function allows(audience: SettingsAudience, capability: string): boolean {
@@ -49,6 +53,9 @@ export function settingsSectionVisible(
   audience: SettingsAudience
 ): boolean {
   if (section === "readiness") return audience.role === "owner"
+  if (section === "support") return audience.managed === true
+  if (section === "data")
+    return audience.managed === true && audience.role === "owner"
   if (section === "warranty" && audience.warrantiesEnabled === false)
     return false
   switch (section) {

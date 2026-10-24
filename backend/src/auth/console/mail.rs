@@ -349,6 +349,8 @@ pub enum ShopNotice {
     Suspended,
     Reactivated,
     SignedOut,
+    Closed,
+    ExportOffered,
 }
 
 impl ShopNotice {
@@ -359,6 +361,8 @@ impl ShopNotice {
             ShopNotice::Suspended => "shop_suspended",
             ShopNotice::Reactivated => "shop_reactivated",
             ShopNotice::SignedOut => "shop_signed_out",
+            ShopNotice::Closed => "shop_closed",
+            ShopNotice::ExportOffered => "shop_export_offered",
         }
     }
 }
@@ -428,6 +432,27 @@ pub async fn queue_shop_notice_tx(
                     "Reply to this email if you did not expect this.".to_string(),
                 ],
                 Some(("Sign in", format!("{base}/sign-in"))),
+            ),
+            ShopNotice::Closed => (
+                format!("{shop} is closed"),
+                vec![
+                    format!(
+                        "Khanect closed {shop}, so nobody can sign in to it. Your records are kept and are not deleted."
+                    ),
+                    format!("The reason: {message}"),
+                    "Reply to this email if you need a copy of your records.".to_string(),
+                ],
+                None,
+            ),
+            ShopNotice::ExportOffered => (
+                format!("Download a copy of {shop}'s records"),
+                vec![
+                    format!(
+                        "Khanect asks you to download a copy of {shop}'s records. Sign in, then open Settings, Your data."
+                    ),
+                    message,
+                ],
+                Some(("Open Your data", format!("{base}/settings/data"))),
             ),
         };
     queue_tx(

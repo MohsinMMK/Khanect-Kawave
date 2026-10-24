@@ -11,6 +11,8 @@ export type ShopActionKind =
   | "markInternal"
   | "unmarkInternal"
   | "signOutAll"
+  | "offerExport"
+  | "close"
 
 /** The words one reason-asking action shows. */
 export type ConsoleActionWords = {
@@ -107,6 +109,25 @@ export const SHOP_ACTION_WORDS: Record<ShopActionKind, ConsoleActionWords> = {
     submit: "console.signOutShop.submit",
     pending: "console.signOutShop.pending",
     failed: "console.signOutShop.failed",
+    destructive: true,
+  },
+  offerExport: {
+    title: "console.offerExport.title",
+    description: "console.offerExport.description",
+    reason: "console.offerExport.reason",
+    reasonRequired: "console.offerExport.reasonRequired",
+    submit: "console.offerExport.submit",
+    pending: "console.sending",
+    failed: "console.offerExport.failed",
+  },
+  close: {
+    title: "console.close.title",
+    description: "console.close.description",
+    reason: "console.approve.reason",
+    reasonRequired: "console.close.reasonRequired",
+    submit: "console.close.submit",
+    pending: "console.close.pending",
+    failed: "console.close.failed",
     destructive: true,
   },
 }

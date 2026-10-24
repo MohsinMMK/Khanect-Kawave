@@ -25,6 +25,7 @@ pub mod plans;
 pub mod session;
 pub mod settings;
 pub mod shop_actions;
+pub mod support;
 pub mod system;
 pub mod team;
 
@@ -85,6 +86,8 @@ pub struct ShopRow {
     /// The stage a failed creation stopped at; empty otherwise.
     pub last_error: String,
     pub setup_nudged_at: Option<DateTime<Utc>>,
+    /// When an owner last downloaded the shop's records (CON-9).
+    pub last_export_at: Option<DateTime<Utc>>,
 }
 
 macro_rules! shop_select {
@@ -124,7 +127,9 @@ macro_rules! shop_select {
            b.closed_at,
            b.internal,
            b.last_error,
-           b.setup_nudged_at
+           b.setup_nudged_at,
+           (SELECT max(x.created_at) FROM kawave_control.shop_exports x
+             WHERE x.business_id = b.business_id) AS last_export_at
     FROM kawave_control.businesses b"
     };
 }

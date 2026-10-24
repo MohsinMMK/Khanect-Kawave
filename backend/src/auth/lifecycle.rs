@@ -832,13 +832,9 @@ pub async fn resend_setup(
 /// Consumed capability row: (id, purpose, email, identity, intent, business, version).
 type LiveCapRow = (String, String, String, String, Option<String>, String, i32);
 
-/// Live capability snapshot after lock + live-clock revalidation.
-/// `cap_id`/`purpose` are retained binding evidence (rechecked at
-/// consume); D reuses this shape for invite capabilities.
-#[allow(dead_code)]
+/// Live capability snapshot after lock + live-clock revalidation; the
+/// token's id and purpose are rechecked before it is consumed.
 struct LiveCap {
-    cap_id: String,
-    purpose: String,
     email: String,
     identity_id: String,
     intent_id: Option<String>,
@@ -902,8 +898,6 @@ async fn consume_cap_tx(
         return Err(AppError::unauthenticated());
     }
     Ok(LiveCap {
-        cap_id,
-        purpose: purpose.to_string(),
         email,
         identity_id,
         intent_id,

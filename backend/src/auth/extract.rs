@@ -107,16 +107,6 @@ impl AuthUser {
         }
     }
 
-    /// Tenant schema for audit/projection scoping. `None` = legacy public.
-    /// Lane C/D hook (business switching, actor attribution): retained as
-    /// specified interface, hence the narrow allow until lanes consume it.
-    #[allow(dead_code)]
-    pub fn tenant_schema(&self) -> Option<&str> {
-        match &self.tenant {
-            crate::tenancy::TenantSelection::Legacy => None,
-            crate::tenancy::TenantSelection::Managed(context) => Some(&context.schema),
-        }
-    }
     pub fn require_role(&self, allowed: &[Role]) -> Result<(), AppError> {
         if allowed.contains(&self.role) {
             Ok(())
@@ -412,10 +402,13 @@ async fn authenticate(parts: &Parts, state: &AppState) -> Result<AuthUser, AppEr
 }
 
 /// During a Console maintenance window, staff changes are refused; reading,
-/// signing in and out and dismissing notices still work.
+/// signing in and out, dismissing notices and writing to support still work.
 async fn refuse_during_maintenance(parts: &Parts, state: &AppState) -> Result<(), AppError> {
     let path = parts.uri.path();
-    if path.starts_with("/api/auth/") || path.starts_with("/api/announcements") {
+    if path.starts_with("/api/auth/")
+        || path.starts_with("/api/announcements")
+        || path.starts_with("/api/support/")
+    {
         return Ok(());
     }
     let settings = crate::auth::console::settings::current(state).await;

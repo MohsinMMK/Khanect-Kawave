@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 321.572,
+      "estimated_seconds": 333.572,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -330,12 +330,20 @@
         {
           "name": "live_tests_console::suspending_pauses_a_shop_until_it_is_reactivated",
           "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_console::plans_set_limits_that_shops_meet_when_adding",
+          "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_console::support_requests_shop_export_and_closing_a_shop_follow_the_contract",
+          "estimated_seconds": 6.0
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 327.22,
+      "estimated_seconds": 333.22,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -660,12 +668,16 @@
         {
           "name": "live_tests_console::shop_people_actions_follow_the_team_rules",
           "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_console::signup_settings_announcements_roles_and_the_team_follow_the_contract",
+          "estimated_seconds": 6.0
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 323.913,
+      "estimated_seconds": 329.913,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -1006,12 +1018,16 @@
         {
           "name": "live_tests_console::wrong_passwords_and_codes_are_throttled_and_locked",
           "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_console::overview_activity_and_sign_in_watch_match_the_database",
+          "estimated_seconds": 6.0
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 325.117,
+      "estimated_seconds": 331.117,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1343,6 +1359,10 @@
         },
         {
           "name": "live_tests_console::people_actions_help_with_sign_in_and_whole_accounts",
+          "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_console::email_and_system_pages_report_delivery_and_the_running_build",
           "estimated_seconds": 6.0
         }
       ]

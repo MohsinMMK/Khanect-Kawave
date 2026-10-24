@@ -28,7 +28,10 @@
 //! emails with their shop, the test email, and the System page; sign-up and
 //! access settings (a blocked email domain, a closed country, approval off,
 //! the maintenance window), announcements shown, hidden and ended, roles
-//! limiting what Support and Viewer may change, and the Console team.
+//! limiting what Support and Viewer may change, and the Console team;
+//! support requests sent, limited, listed and marked done, an owner's
+//! records download without secrets once per cooldown, offering that
+//! download by email, and closing a shop by its exact name.
 //! Fictional fixture identities only.
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -392,6 +395,22 @@ fn console_routes(business: &str) -> Vec<(Method, String, serde_json::Value)> {
             Method::POST,
             format!("/api/console/shops/{business}/sign-out"),
             serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            format!("/api/console/shops/{business}/close"),
+            serde_json::json!({"confirm_name": "x", "reason": "checked", "idempotency_key": "key-0002"}),
+        ),
+        (
+            Method::POST,
+            format!("/api/console/shops/{business}/offer-export"),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0003"}),
+        ),
+        (Method::GET, "/api/console/support".into(), none.clone()),
+        (
+            Method::POST,
+            format!("/api/console/support/{}/done", uuid::Uuid::new_v4()),
+            serde_json::json!({"idempotency_key": "key-0004"}),
         ),
         (
             Method::PATCH,
@@ -3958,4 +3977,260 @@ async fn signup_settings_announcements_roles_and_the_team_follow_the_contract() 
     for action in ["team.invite", "team.role", "team.disable", "team.enable"] {
         assert!(audit_count(&pool, action).await >= 1, "{action}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn support_requests_shop_export_and_closing_a_shop_follow_the_contract() {
+    use http_body_util::BodyExt;
+
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, pool) = console_state(&db).await;
+    let _spool = with_mail(&mut state);
+    let (shop, owner) = shop_with_admin(&state, "Help Shop", "h.admin@example.com").await;
+    let cashier = fixture(&state, &shop, "h.cashier@example.com", CanonicalRole::Cashier)
+        .await
+        .cookies;
+    let router = app(state);
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+    let base = format!("/api/console/shops/{shop}");
+
+    // A person writes to support; a bad topic or an empty message is refused.
+    let message = |topic: &str, text: &str| {
+        serde_json::json!({"topic": topic, "message": text, "page": "/settings/support"})
+    };
+    let reply = post(
+        &router,
+        "/api/support/requests",
+        message("problem", "The printer stopped."),
+        Some(&owner),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    let first = reply.body["request_id"].as_str().unwrap().to_string();
+    for bad in [message("billing", "Hi"), message("idea", "   ")] {
+        let reply = post(&router, "/api/support/requests", bad, Some(&owner)).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    }
+    for n in 2..=5 {
+        let reply = post(
+            &router,
+            "/api/support/requests",
+            message("question", &format!("Question {n}")),
+            Some(&owner),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    }
+    let reply = post(
+        &router,
+        "/api/support/requests",
+        message("question", "One more"),
+        Some(&owner),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS, "{}", reply.body);
+    assert_eq!(error_code(&reply), "rate_limited");
+    let reply = get(&router, "/api/support/requests", Some(&owner)).await;
+    assert_eq!(reply.body.as_array().unwrap().len(), 5, "{}", reply.body);
+    let reply = get(&router, "/api/support/requests", Some(&cashier)).await;
+    assert_eq!(reply.body, serde_json::json!([]));
+
+    // The inbox lists them with the shop and sender; marking done once.
+    let reply = get(&router, "/api/console/support", Some(&cookies)).await;
+    let requests = reply.body["requests"].as_array().unwrap();
+    assert_eq!(requests.len(), 5, "{}", reply.body);
+    assert_eq!(requests[0]["shop_name"], "Help Shop");
+    assert_eq!(requests[0]["sender_email"], "h.admin@example.com");
+    let reply = get(&router, "/api/console/overview", Some(&cookies)).await;
+    assert_eq!(reply.body["attention"]["support_open"], 5, "{}", reply.body);
+    let done = |key: &str| serde_json::json!({"idempotency_key": key});
+    let reply = post(
+        &router,
+        &format!("/api/console/support/{first}/done"),
+        done("support-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body, serde_json::json!({"done": true}), "{}", reply.body);
+    let reply = post(
+        &router,
+        &format!("/api/console/support/{first}/done"),
+        done("support-0002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body, serde_json::json!({"done": false}));
+    assert_eq!(audit_count(&pool, "support.done").await, 2);
+    let reply = post(
+        &router,
+        &format!("/api/console/support/{}/done", uuid::Uuid::new_v4()),
+        done("support-0003"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.body);
+    for (show, count) in [("open", 4), ("done", 1), ("all", 5)] {
+        let reply = get(
+            &router,
+            &format!("/api/console/support?show={show}"),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(reply.body["requests"].as_array().unwrap().len(), count);
+    }
+    let reply = get(&router, "/api/console/support?show=x", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    let reply = get(&router, "/api/support/requests", Some(&owner)).await;
+    let mine = reply.body.as_array().unwrap();
+    assert!(mine.iter().any(|r| r["request_id"] == first && !r["done_at"].is_null()));
+
+    // Support operators may mark requests done.
+    sqlx::query("UPDATE kawave_control.console_operators SET role = 'support'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let open = get(&router, "/api/console/support", Some(&cookies)).await.body["requests"][0]
+        ["request_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let reply = post(
+        &router,
+        &format!("/api/console/support/{open}/done"),
+        done("support-0004"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body, serde_json::json!({"done": true}), "{}", reply.body);
+    sqlx::query("UPDATE kawave_control.console_operators SET role = 'super_admin'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // The owner downloads the records; a cashier cannot; one per 10 minutes.
+    let export = |who: &SessionCookies| {
+        send(
+            router.clone(),
+            json_request(
+                Method::POST,
+                "/api/shop-data/export",
+                serde_json::Value::Null,
+                Some(who),
+                true,
+            ),
+        )
+    };
+    let reply = export(&cashier).await;
+    assert_eq!(reply.status(), StatusCode::FORBIDDEN);
+    let reply = export(&owner).await;
+    assert_eq!(reply.status(), StatusCode::OK);
+    assert_eq!(reply.headers()[header::CONTENT_TYPE], "application/zip");
+    assert!(
+        reply.headers()[header::CONTENT_DISPOSITION]
+            .to_str()
+            .unwrap()
+            .starts_with("attachment; filename=\"kawave-records-")
+    );
+    let bytes = reply.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&bytes[..2], b"PK");
+    let entries = crate::domain::shop_export::unzip_for_tests(&bytes);
+    let names: Vec<&str> = entries.iter().map(|(name, _)| name.as_str()).collect();
+    assert!(names.contains(&"README.txt"), "{names:?}");
+    assert!(names.contains(&"shop_settings.csv"), "{names:?}");
+    assert!(!names.contains(&"sessions.csv"), "{names:?}");
+    for (name, data) in &entries {
+        let text = String::from_utf8_lossy(data);
+        assert!(!text.contains("password_hash"), "{name}");
+        assert!(!text.contains("$argon2"), "{name}");
+    }
+    let settings = entries
+        .iter()
+        .find(|(name, _)| name == "shop_settings.csv")
+        .unwrap();
+    assert!(String::from_utf8_lossy(&settings.1).contains("Help Shop"));
+    let reply = export(&owner).await;
+    assert_eq!(reply.status(), StatusCode::TOO_MANY_REQUESTS);
+    let reply = get(&router, &base, Some(&cookies)).await;
+    assert!(!reply.body["shop"]["last_export_at"].is_null(), "{}", reply.body);
+
+    // Offering a download emails the owners.
+    let reply = post(
+        &router,
+        &format!("{base}/offer-export"),
+        act("Asked for their records", "offer-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"sent": true, "owners": 1}),
+        "{}",
+        reply.body
+    );
+    assert_eq!(outbox_count(&pool, "shop_export_offered").await, 1);
+
+    // Closing needs the shop's exact name, ends sessions and emails owners.
+    let close = |name: &str, key: &str| {
+        serde_json::json!({"confirm_name": name, "reason": "Owner asked", "idempotency_key": key})
+    };
+    let reply = post(
+        &router,
+        &format!("{base}/close"),
+        close("Help", "close-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let reply = post(
+        &router,
+        &format!("{base}/close"),
+        close(" Help Shop ", "close-0002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["closed"], true, "{}", reply.body);
+    assert!(reply.body["sessions_ended"].as_u64().unwrap() >= 2);
+    assert!(shop_state(&pool, &shop).await.3);
+    assert_eq!(
+        get(&router, "/api/auth/me", Some(&owner)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(outbox_count(&pool, "shop_closed").await, 1);
+    let reply = post(
+        &router,
+        &format!("{base}/close"),
+        close("Help Shop", "close-0003"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"closed": false, "sessions_ended": 0})
+    );
+    assert_eq!(outbox_count(&pool, "shop_closed").await, 1);
+    let reply = post(
+        &router,
+        &format!("{base}/reactivate"),
+        act("Open", "reactivate-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    let reply = post(
+        &router,
+        &format!("{base}/offer-export"),
+        act("Again", "offer-0002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    let login = serde_json::json!({
+        "username": "h.admin@example.com",
+        "password": crate::live_tests_business_access::PASSWORD,
+    });
+    let reply = post(&router, "/api/auth/login", login, None).await;
+    assert_eq!(error_code(&reply), "shop_suspended", "{}", reply.body);
 }

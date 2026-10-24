@@ -1,16 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef } from "react"
 
 import { useTheme } from "@/components/theme-provider"
 import { useAppearance } from "@/lib/appearance-context"
 
 import {
-  consoleGone,
   consoleKeys,
   consoleSignedOut,
   fetchConsoleMe,
-  needsStepUp,
   type ConsoleOperator,
 } from "./console-api"
 
@@ -65,40 +63,4 @@ export function useConsoleEnded() {
   return useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: consoleKeys.me })
   }, [queryClient])
-}
-
-/**
- * Runs a protected action, and when the server asks for a fresh code
- * (`step_up_required`), keeps the action until the code is given and then
- * runs it again. `ask` is true while the code is wanted.
- */
-export function useStepUp() {
-  const [pending, setPending] = useState<null | (() => Promise<void>)>(null)
-  const ended = useConsoleEnded()
-
-  async function run(action: () => Promise<void>): Promise<boolean> {
-    try {
-      await action()
-      return true
-    } catch (error) {
-      if (needsStepUp(error)) {
-        setPending(() => action)
-        return false
-      }
-      if (consoleGone(error) || consoleSignedOut(error)) ended()
-      throw error
-    }
-  }
-
-  return {
-    ask: pending !== null,
-    run,
-    /** After a good code: the kept action, once. */
-    resume: async () => {
-      const action = pending
-      setPending(null)
-      if (action) await run(action)
-    },
-    cancel: () => setPending(null),
-  }
 }

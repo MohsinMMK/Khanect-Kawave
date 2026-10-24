@@ -489,10 +489,37 @@ export async function apiText(
   return text
 }
 
+/** What a private file download expects back. */
+type FileKind = {
+  method: "GET" | "POST"
+  contentType: string
+  maxBytes: number
+  wrongType: string
+  unreadable: string
+}
+
+const PDF_FILE: FileKind = {
+  method: "GET",
+  contentType: "application/pdf",
+  maxBytes: 10 * 1024 * 1024,
+  wrongType: "The file we received is not a PDF. Try again.",
+  unreadable: "The PDF could not be read. Try again.",
+}
+
+/** The shop's records (`POST /api/shop-data/export`), up to the server's cap. */
+const ZIP_FILE: FileKind = {
+  method: "POST",
+  contentType: "application/zip",
+  maxBytes: 256 * 1024 * 1024,
+  wrongType: "The file we received is not a ZIP. Try again.",
+  unreadable: "The ZIP could not be read. Try again.",
+}
+
 /** Private binary fetch retains the same authority fence as JSON and CSV. */
-export async function apiBlob(
+async function apiFile(
   path: string,
-  options: RequestOptions = {}
+  options: RequestOptions,
+  kind: FileKind
 ): Promise<Blob> {
   const capture =
     options.anonymous || isConsoleRequest(path)
@@ -503,11 +530,15 @@ export async function apiBlob(
     options.assertCurrent?.()
   }
   assertCurrent()
-  const headers = requestHeaders(path, options, "application/pdf", capture)
+  const headers = requestHeaders(path, options, kind.contentType, capture)
+  if (kind.method !== "GET" && !options.skipCsrf && !options.anonymous) {
+    const token = csrfTokenFor(path)
+    if (token) headers["X-CSRF-Token"] = token
+  }
   let response: Response
   try {
     response = await fetch(path, {
-      method: "GET",
+      method: kind.method,
       credentials: options.anonymous ? "omit" : "include",
       cache: "no-store",
       signal: options.signal,
@@ -524,23 +555,31 @@ export async function apiBlob(
     throw notifyInvalidAuthority(
       errorFromBody(body, response.status),
       path,
-      "GET",
+      kind.method,
       options
     )
   }
-  if (!response.headers.get("Content-Type")?.startsWith("application/pdf"))
-    throw new ApiRequestError(
-      "The file we received is not a PDF. Try again.",
-      502,
-      "artifact_integrity"
-    )
+  if (!response.headers.get("Content-Type")?.startsWith(kind.contentType))
+    throw new ApiRequestError(kind.wrongType, 502, "artifact_integrity")
   const blob = await response.blob()
   assertCurrent()
-  if (blob.size <= 0 || blob.size > 10 * 1024 * 1024)
-    throw new ApiRequestError(
-      "The PDF could not be read. Try again.",
-      502,
-      "artifact_integrity"
-    )
+  if (blob.size <= 0 || blob.size > kind.maxBytes)
+    throw new ApiRequestError(kind.unreadable, 502, "artifact_integrity")
   return blob
+}
+
+/** A private PDF. */
+export function apiBlob(
+  path: string,
+  options: RequestOptions = {}
+): Promise<Blob> {
+  return apiFile(path, options, PDF_FILE)
+}
+
+/** A private ZIP built by a `POST`, such as the shop's records. */
+export function apiZip(
+  path: string,
+  options: RequestOptions = {}
+): Promise<Blob> {
+  return apiFile(path, options, ZIP_FILE)
 }

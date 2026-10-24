@@ -47,6 +47,7 @@ mod shop_access;
 mod shop_notices;
 mod staff_permissions;
 mod stocktakes;
+mod support;
 mod users;
 
 pub fn router(state: AppState) -> Router {
@@ -118,6 +119,14 @@ pub(crate) fn router_with_document_dependencies(
         .route(
             "/api/console/shops/{business_id}/reactivate",
             post(console::reactivate),
+        )
+        .route(
+            "/api/console/shops/{business_id}/close",
+            post(console::close),
+        )
+        .route(
+            "/api/console/shops/{business_id}/offer-export",
+            post(console::offer_export),
         )
         .route(
             "/api/console/shops/{business_id}/sign-out",
@@ -236,6 +245,16 @@ pub(crate) fn router_with_document_dependencies(
             "/api/console/team/{operator_id}/enable",
             post(console::team_enable),
         )
+        .route("/api/console/support", get(console::support_inbox))
+        .route(
+            "/api/console/support/{request_id}/done",
+            post(console::support_done),
+        )
+        .route(
+            "/api/support/requests",
+            get(support::my_requests).post(support::send_request),
+        )
+        .route("/api/shop-data/export", post(support::export_data))
         .route("/api/announcements", get(shop_notices::list))
         .route(
             "/api/announcements/{announcement_id}/dismiss",

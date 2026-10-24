@@ -23,12 +23,14 @@ import type {
   ConsoleActivityFilter,
   ConsoleEmailView,
   ConsoleOperator,
+  ConsoleSupportRequest,
   ConsoleSystemView,
   ConsoleOverview as Overview,
 } from "./console-api"
 import { ConsoleOverview } from "./console-overview"
 import { ConsoleProfile } from "./console-profile"
 import { ConsoleSignIns } from "./console-sign-ins"
+import { ConsoleSupport } from "./console-support"
 import { ConsoleSystem } from "./console-system"
 
 vi.mock("sonner", () => ({
@@ -167,6 +169,7 @@ function overview(days: number): Overview {
       invitations_expiring: 0,
       shops_at_member_limit: 0,
       stalled: 0,
+      support_open: 0,
     },
     shops: {
       waiting: 2,
@@ -550,6 +553,74 @@ function systemView(): ConsoleSystemView {
     ],
   }
 }
+
+describe("Console Support", () => {
+  function request(
+    overrides: Partial<ConsoleSupportRequest>
+  ): ConsoleSupportRequest {
+    return {
+      request_id: "r-1",
+      topic: "problem",
+      message: "The receipt printer stops after one sale.",
+      page: "",
+      created_at: "2026-10-24T07:00:00Z",
+      done_at: null,
+      done_by_name: null,
+      business_id: "biz-1",
+      shop_name: "Corner Café",
+      sender_name: "Sara",
+      sender_email: "sara@example.test",
+      ...overrides,
+    }
+  }
+
+  it("lists open requests, marks one done once and shows the done ones", async () => {
+    const user = userEvent.setup()
+    let done = false
+    const calls = mockApi({
+      "GET /api/console/support?show=open": () =>
+        json({ requests: done ? [] : [request({})] }),
+      "GET /api/console/support?show=done": () =>
+        json({
+          requests: [
+            request({
+              done_at: "2026-10-24T08:00:00Z",
+              done_by_name: "Product Owner",
+            }),
+          ],
+        }),
+      "POST /api/console/support/r-1/done": () => {
+        done = true
+        return json({ done: true })
+      },
+    })
+    renderAt("/console/support", <ConsoleSupport operator={OPERATOR} />)
+    const table = await screen.findByRole("table", {
+      name: "Support requests",
+    })
+    expect(within(table).getByText("Sara")).toBeInTheDocument()
+    expect(
+      within(table).getByRole("link", { name: "Corner Café" })
+    ).toHaveAttribute("href", "/console/biz-1")
+    expect(
+      within(table).getByText("Something isn’t working")
+    ).toBeInTheDocument()
+    await user.click(
+      within(table).getByRole("button", {
+        name: "Mark the request from Sara done",
+      })
+    )
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Marked done.")
+    )
+    expect(
+      calls.find((call) => call.url === "/api/console/support/r-1/done")?.body
+    ).toEqual({ idempotency_key: expect.any(String) })
+    expect(await screen.findByText("No open requests")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Done" }))
+    expect(await screen.findByText("Done by Product Owner")).toBeInTheDocument()
+  })
+})
 
 describe("Console System", () => {
   it("shows the release, data versions, backup and keys", async () => {
