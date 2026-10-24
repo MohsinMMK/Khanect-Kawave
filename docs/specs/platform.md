@@ -140,7 +140,7 @@ Owner decisions 17 Oct, 23 Oct and 24 Oct 2026. Khanect's own system for running
 
 ### Built so far
 
-CON-1 to CON-9 are built; none is released yet ([status](../status.md#open-backlog)).
+CON-1 to CON-9 are built and were released together on 24 Oct 2026; what is left is in the [status backlog](../status.md#open-backlog).
 
 - CON-1 and CON-2: Console accounts, sign-in with a password and an authenticator, setup and email-change links, Profile, Security, the audit, the `khanect-console` command, the shared sidebar shell, and the shop list, record and approval. The email-matched Console (`KHANECT_CONSOLE_OWNER_EMAIL`, `identity.console` in `me`, Console routes on shop sessions) is gone. The owner's account and the shop clean-up follow [moving from the released Console](#moving-from-the-released-console).
 - The Console reads the control plane (`kawave_control.businesses`, `memberships`, `identities`, sessions, the email outbox, its own `console_*` tables) and, for one shop's setup details and limit use, that shop's own schema through a schema-pinned lease (`resolve_registered_business`); never another schema by qualified name. A shop that is not ready shows no setup details and nothing used. No secrets, hashes or tokens are returned.
@@ -153,7 +153,7 @@ CON-1 to CON-9 are built; none is released yet ([status](../status.md#open-backl
 
 ### Approved Console contract
 
-Owner decision 24 Oct 2026. Nothing in this section is released yet (CON-1 to CON-9 are [built](#built-so-far)); each phase is one release, and a phase that adds a migration follows the [manual release](../operations.md#manual-release). Each new control table takes the next free control migration number when its SQL is added ([migrations](../architecture.md#migrations)).
+Owner decision 24 Oct 2026. CON-1 to CON-9 are [built](#built-so-far) and released; a later change that adds a migration follows the [manual release](../operations.md#manual-release). Each new control table takes the next free control migration number when its SQL is added ([migrations](../architecture.md#migrations)).
 
 #### Accounts and roles
 
@@ -256,7 +256,7 @@ Owner decision 24 Oct 2026. Nothing in this section is released yet (CON-1 to CO
 
 #### Moving from the released Console
 
-- CON-1 creates the owner's operator account with the command; the owner sets the password. Once it works, the 23 Oct shop made only to reach the Console is removed together with its identity, after an encrypted backup that has been checked by a restore. `KHANECT_CONSOLE_OWNER_EMAIL`, `identity.console` in `me` and the Console's use of shop sessions are removed. The 17 Oct shop is marked internal.
+- The CON-1 release (24 Oct 2026) removed `identity.console` in `me` and the Console's use of shop sessions. Still to do: create the owner's operator account with the command; the owner sets the password. Once it works, the 23 Oct shop made only to reach the Console is removed together with its identity, after an encrypted backup that has been checked by a restore, and `KHANECT_CONSOLE_OWNER_EMAIL` is removed from the environment file. The 17 Oct shop is marked internal.
 
 #### Privacy wording
 
