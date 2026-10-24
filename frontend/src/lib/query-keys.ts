@@ -28,6 +28,9 @@ export const keys = {
   get settings() {
     return businessQueryKey(["settings"] as const)
   },
+  get shopNotices() {
+    return businessQueryKey(["shop-notices"] as const)
+  },
   get homeSummary() {
     return businessQueryKey(["home-summary"] as const)
   },

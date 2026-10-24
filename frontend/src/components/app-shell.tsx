@@ -113,6 +113,7 @@ import {
 import { useNavMemory, type NavMemoryEntry } from "@/components/nav-memory"
 import { RecordPeekProvider } from "@/components/record-peek"
 import { recordPeekTarget, useRecordPeek } from "@/components/record-peek-model"
+import { ShopNoticesBar } from "@/components/shop-notices"
 import { useAuth } from "@/lib/auth"
 import { useAppearance } from "@/lib/appearance-context"
 import type { AppearanceLanguage } from "@/lib/appearance"
@@ -1852,6 +1853,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     printHidden
                     className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
                   />
+                  <ShopNoticesBar />
                   {children}
                 </main>
               </SidebarInset>

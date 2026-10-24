@@ -9,7 +9,12 @@ import {
 } from "@/lib/i18n/i18n"
 import { QATAR_ZONE } from "@/lib/qatar"
 
-import type { ConsoleLimit, ConsoleMember, ConsoleShop } from "./console-api"
+import type {
+  ConsoleLimit,
+  ConsoleMember,
+  ConsoleOperator,
+  ConsoleShop,
+} from "./console-api"
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -189,6 +194,20 @@ export function memberRoleLabel(
   return t(MEMBER_ROLE_KEYS[role])
 }
 
+const OPERATOR_ROLE_KEYS = {
+  super_admin: "console.operatorRole.super_admin",
+  support: "console.operatorRole.support",
+  viewer: "console.operatorRole.viewer",
+} as const satisfies Record<ConsoleOperator["role"], string>
+
+/** A Console operator's role: Super admin, Support or Viewer. */
+export function operatorRoleLabel(
+  role: ConsoleOperator["role"],
+  t: Translate
+): string {
+  return t(OPERATOR_ROLE_KEYS[role])
+}
+
 const MEMBER_STATUS_KEYS = {
   active: "console.member.active",
   suspended: "console.member.suspended",
@@ -220,6 +239,7 @@ const APPROVED_VIA_KEYS = {
   link: "console.approvedVia.link",
   command: "console.approvedVia.command",
   console: "console.approvedVia.console",
+  automatic: "console.approvedVia.automatic",
 } as const satisfies Record<NonNullable<ConsoleShop["approved_via"]>, string>
 
 export function approvedViaLabel(

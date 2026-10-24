@@ -301,18 +301,54 @@ pub async fn lock_operator_tx(
     Ok(())
 }
 
+/// Console changes a Support operator may make: notes, emailing a person a
+/// reset or setup link, unlocking and signing a person out, resending or
+/// cancelling an invitation and a test email. A Viewer makes none; a Super
+/// admin makes every change. An operator's own profile and security are not
+/// Console changes and are open to every role.
+const SUPPORT_ACTIONS: &[&str] = &[
+    "shop.note",
+    "shop.note_pin",
+    "person.reset_password",
+    "person.resend_setup",
+    "person.unlock",
+    "person.sign_out",
+    "invite.resend",
+    "invite.revoke",
+    "email.test",
+];
+
+/// Whether an operator with `role` may make the Console change `action`.
+pub fn role_may(role: &str, action: &str) -> bool {
+    match role {
+        "super_admin" => true,
+        "support" => SUPPORT_ACTIONS.contains(&action),
+        _ => false,
+    }
+}
+
+/// `403` unless `role` may make `action`.
+pub fn require_role(role: &str, action: &str) -> Result<(), AppError> {
+    if role_may(role, action) {
+        Ok(())
+    } else {
+        Err(AppError::forbidden())
+    }
+}
+
 /// Under the operator lock, check the session is still live at the version
 /// it was read at and the operator still active; with `step_up`, that a code
 /// was entered on it in the last 10 minutes. `404` when the session ended in
-/// the meantime, like any request without one.
+/// the meantime, like any request without one. Returns the operator's role
+/// as it is now, for the role check of a change.
 pub async fn recheck_tx(
     tx: &mut Transaction<'_, Postgres>,
     session: &ConsoleSession,
     step_up: bool,
-) -> Result<(), AppError> {
+) -> Result<String, AppError> {
     lock_operator_tx(tx, &session.operator.operator_id).await?;
-    let live: Option<bool> = sqlx::query_scalar(
-        "SELECT COALESCE(s.stepped_up_at > now() - make_interval(mins => $3), FALSE)
+    let live: Option<(bool, String)> = sqlx::query_as(
+        "SELECT COALESCE(s.stepped_up_at > now() - make_interval(mins => $3), FALSE), o.role
          FROM kawave_control.console_sessions s
          JOIN kawave_control.console_operators o ON o.operator_id = s.operator_id
          WHERE s.session_id = $1 AND s.operator_id = $2
@@ -328,8 +364,8 @@ pub async fn recheck_tx(
     .await?;
     match live {
         None => Err(hidden()),
-        Some(false) if step_up => Err(step_up_required()),
-        Some(_) => Ok(()),
+        Some((false, _)) if step_up => Err(step_up_required()),
+        Some((_, role)) => Ok(role),
     }
 }
 

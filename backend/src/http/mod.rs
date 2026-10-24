@@ -44,6 +44,7 @@ mod reorder;
 mod sales_work;
 mod settings;
 mod shop_access;
+mod shop_notices;
 mod staff_permissions;
 mod stocktakes;
 mod users;
@@ -206,6 +207,39 @@ pub(crate) fn router_with_document_dependencies(
         .route(
             "/api/console/people/{identity_id}/email",
             post(console::person_email),
+        )
+        .route(
+            "/api/console/settings",
+            get(console::settings_view).put(console::settings_update),
+        )
+        .route(
+            "/api/console/announcements",
+            get(console::announcement_list).post(console::announcement_create),
+        )
+        .route(
+            "/api/console/announcements/{announcement_id}/end",
+            post(console::announcement_end),
+        )
+        .route(
+            "/api/console/team",
+            get(console::team_list).post(console::team_invite),
+        )
+        .route(
+            "/api/console/team/{operator_id}/role",
+            post(console::team_role),
+        )
+        .route(
+            "/api/console/team/{operator_id}/disable",
+            post(console::team_disable),
+        )
+        .route(
+            "/api/console/team/{operator_id}/enable",
+            post(console::team_enable),
+        )
+        .route("/api/announcements", get(shop_notices::list))
+        .route(
+            "/api/announcements/{announcement_id}/dismiss",
+            post(shop_notices::dismiss),
         )
         .route("/api/console/auth/sign-in", post(console::sign_in))
         .route("/api/console/auth/sign-out", post(console::sign_out))

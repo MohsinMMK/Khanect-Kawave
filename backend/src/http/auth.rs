@@ -1027,7 +1027,17 @@ pub async fn signup(
     // random-email bursts from filling the hashing pool before the cooldown.
     crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
     let control = require_pool(&state.control)?;
-    let mail = state.lifecycle.resolve_mail();
+    // The Console can block an email domain or close sign-up; closed
+    // sign-up answers like a server with registration off.
+    let settings = crate::auth::console::settings::current(&state).await;
+    if settings.blocks_email(&crate::auth::credentials::normalize_email(&body.email)) {
+        return Err(crate::auth::console::settings::email_blocked());
+    }
+    let mail = if settings.signup_open {
+        state.lifecycle.resolve_mail()
+    } else {
+        crate::auth::lifecycle::LifecycleMail::Disabled
+    };
     let out =
         crate::auth::lifecycle::request_signup(control, &mail, ip, &body.email, &body.password)
             .await?;
@@ -1206,10 +1216,16 @@ pub async fn inspect_capability(
     Ok((StatusCode::OK, Json(out)).into_response())
 }
 
+/// Whether sign-up is open: the server environment, closed further by the
+/// Console's sign-up settings.
 pub async fn lifecycle_status(
     State(state): State<AppState>,
 ) -> Json<crate::auth::lifecycle::LifecycleStatus> {
-    Json(crate::auth::lifecycle::lifecycle_status(&state.lifecycle))
+    let mut status = crate::auth::lifecycle::lifecycle_status(&state.lifecycle);
+    let settings = crate::auth::console::settings::current(&state).await;
+    status.signup_open &= settings.signup_open;
+    status.google_signup_open &= settings.google_signup_open;
+    Json(status)
 }
 
 /// Legacy self-service change under the same `user-auth:{id}` advisory key

@@ -14,6 +14,7 @@
 //! qualified name and never sets a search path.
 
 pub mod account;
+pub mod announcements;
 pub mod audit;
 pub mod factor;
 pub mod mail;
@@ -22,8 +23,10 @@ pub mod overview;
 pub mod people;
 pub mod plans;
 pub mod session;
+pub mod settings;
 pub mod shop_actions;
 pub mod system;
+pub mod team;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -332,13 +335,15 @@ pub async fn approve_shop(
     action: &TableAction,
 ) -> Result<Value, AppError> {
     let business_id = canonical_business_id(raw_business_id)?;
+    session::require_role(&session.operator.role, "shop.approve")?;
     if !session.stepped_up() {
         return Err(session::step_up_required());
     }
     let control = require_pool(&state.control)?;
     reserve_console_write(control, &session.operator.operator_id).await?;
     let mut tx = control.begin().await?;
-    recheck_tx(&mut tx, session, true).await?;
+    let role = recheck_tx(&mut tx, session, true).await?;
+    session::require_role(&role, "shop.approve")?;
     if let Some(earlier) = replay_tx(
         &mut tx,
         &session.operator.operator_id,

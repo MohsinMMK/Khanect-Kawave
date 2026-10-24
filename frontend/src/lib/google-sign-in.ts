@@ -15,6 +15,7 @@ export const GOOGLE_RESULT_CODES = [
   "expired",
   "no_account",
   "signup_closed",
+  "email_blocked",
   "email_mismatch",
   "link_required",
   "already_linked",
@@ -62,6 +63,12 @@ export function googleResultMessage(code: GoogleResultCode): {
       return {
         title: "Sign-up is closed",
         message: "New shops can’t sign up right now.",
+      }
+    case "email_blocked":
+      return {
+        title: "This email can’t be used",
+        message:
+          "Kawave can’t be used with this email address. Use another one.",
       }
     case "email_mismatch":
       return {

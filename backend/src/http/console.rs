@@ -19,6 +19,7 @@ use crate::auth::console::account::{
     self, Me, NewAuthenticator, Notifications, NotificationsPatch, ProfilePatch, SecurityView,
     SetupView,
 };
+use crate::auth::console::announcements::{self, Announcement, AnnouncementWrite};
 use crate::auth::console::audit::{TableAction, parse_idempotency_key};
 use crate::auth::console::overview::{
     self, ActivityFilter, ActivityPage, OperatorOption, Overview, SignInWatch,
@@ -31,8 +32,10 @@ use crate::auth::console::plans::{self, PlanView, PlanWrite};
 use crate::auth::console::session::{
     self, ConsoleSession, MaybeConsoleSession, RequestFacts, with_cookies, without_cookies,
 };
+use crate::auth::console::settings::{self, SettingsView, SettingsWrite};
 use crate::auth::console::shop_actions::{self, ShopNote};
 use crate::auth::console::system::{self, EmailView, SystemView};
+use crate::auth::console::team::{self, TeamMember};
 use crate::auth::console::{self, ShopDetail, ShopRow};
 use crate::{AppState, error::AppError};
 
@@ -931,4 +934,203 @@ pub async fn system_view(
     _session: ConsoleSession,
 ) -> Result<Json<SystemView>, AppError> {
     Ok(Json(system::system(&state).await?))
+}
+
+// ---------------------------------------------------------------------------
+// Sign-up and access, announcements and the team (CON-8)
+
+/// Sign-up and access settings with what the server allows.
+pub async fn settings_view(
+    State(state): State<AppState>,
+    _session: ConsoleSession,
+) -> Result<Json<SettingsView>, AppError> {
+    Ok(Json(settings::view(&state).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsRequest {
+    pub signup_open: bool,
+    pub google_signup_open: bool,
+    pub approval_required: bool,
+    /// Null: every country.
+    pub allowed_countries: Option<Vec<String>>,
+    pub blocked_email_domains: Vec<String>,
+    pub maintenance_starts_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub maintenance_ends_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub expected_version: i32,
+    pub reason: String,
+    pub idempotency_key: String,
+}
+
+/// Change the sign-up and access settings. Needs a code within the last
+/// 10 minutes.
+pub async fn settings_update(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Json(body): Json<SettingsRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    let write = SettingsWrite {
+        signup_open: body.signup_open,
+        google_signup_open: body.google_signup_open,
+        approval_required: body.approval_required,
+        allowed_countries: body.allowed_countries,
+        blocked_email_domains: body.blocked_email_domains,
+        maintenance_starts_at: body.maintenance_starts_at,
+        maintenance_ends_at: body.maintenance_ends_at,
+    };
+    Ok(Json(
+        settings::update(&state, &session, &write, body.expected_version, &action).await?,
+    ))
+}
+
+pub async fn announcement_list(
+    State(state): State<AppState>,
+    _session: ConsoleSession,
+) -> Result<Json<Value>, AppError> {
+    let announcements: Vec<Announcement> = announcements::list(&state).await?;
+    Ok(Json(serde_json::json!({ "announcements": announcements })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnnouncementRequest {
+    pub kind: String,
+    pub audience: String,
+    #[serde(default)]
+    pub business_ids: Vec<String>,
+    pub country_code: Option<String>,
+    pub title_en: String,
+    #[serde(default)]
+    pub body_en: String,
+    #[serde(default)]
+    pub title_ar: String,
+    #[serde(default)]
+    pub body_ar: String,
+    pub starts_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub ends_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub dismissible: bool,
+    pub reason: String,
+    pub idempotency_key: String,
+}
+
+/// Post an announcement to shops. Needs a code within the last 10 minutes.
+pub async fn announcement_create(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Json(body): Json<AnnouncementRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    let write = AnnouncementWrite {
+        kind: body.kind,
+        audience: body.audience,
+        business_ids: body.business_ids,
+        country_code: body.country_code,
+        title_en: body.title_en,
+        body_en: body.body_en,
+        title_ar: body.title_ar,
+        body_ar: body.body_ar,
+        starts_at: body.starts_at,
+        ends_at: body.ends_at,
+        dismissible: body.dismissible,
+    };
+    Ok(Json(
+        announcements::create(&state, &session, &write, &action).await?,
+    ))
+}
+
+/// End an announcement now; it stays in the list.
+pub async fn announcement_end(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path(announcement_id): Path<String>,
+    Json(body): Json<TableActionRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    Ok(Json(
+        announcements::end(&state, &session, &announcement_id, &action).await?,
+    ))
+}
+
+pub async fn team_list(
+    State(state): State<AppState>,
+    _session: ConsoleSession,
+) -> Result<Json<Value>, AppError> {
+    let members: Vec<TeamMember> = team::list(&state).await?;
+    Ok(Json(serde_json::json!({ "members": members })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeamInviteRequest {
+    pub email: String,
+    pub display_name: String,
+    pub role: String,
+    pub reason: String,
+    pub idempotency_key: String,
+}
+
+/// Invite an operator; they get a setup link by email.
+pub async fn team_invite(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Json(body): Json<TeamInviteRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    Ok(Json(
+        team::invite(
+            &state,
+            &session,
+            &body.email,
+            &body.display_name,
+            &body.role,
+            &action,
+        )
+        .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeamRoleRequest {
+    pub role: String,
+    pub reason: String,
+    pub idempotency_key: String,
+}
+
+pub async fn team_role(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path(operator_id): Path<String>,
+    Json(body): Json<TeamRoleRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    Ok(Json(
+        team::set_role(&state, &session, &operator_id, &body.role, &action).await?,
+    ))
+}
+
+pub async fn team_disable(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path(operator_id): Path<String>,
+    Json(body): Json<TableActionRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    Ok(Json(
+        team::disable(&state, &session, &operator_id, &action).await?,
+    ))
+}
+
+pub async fn team_enable(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path(operator_id): Path<String>,
+    Json(body): Json<TableActionRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    Ok(Json(
+        team::enable(&state, &session, &operator_id, &action).await?,
+    ))
 }

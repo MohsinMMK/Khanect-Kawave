@@ -406,8 +406,23 @@ async fn authenticate(parts: &Parts, state: &AppState) -> Result<AuthUser, AppEr
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
     ) {
         require_csrf(&jar, &parts.headers, &user)?;
+        refuse_during_maintenance(parts, state).await?;
     }
     Ok(user)
+}
+
+/// During a Console maintenance window, staff changes are refused; reading,
+/// signing in and out and dismissing notices still work.
+async fn refuse_during_maintenance(parts: &Parts, state: &AppState) -> Result<(), AppError> {
+    let path = parts.uri.path();
+    if path.starts_with("/api/auth/") || path.starts_with("/api/announcements") {
+        return Ok(());
+    }
+    let settings = crate::auth::console::settings::current(state).await;
+    if settings.in_maintenance(chrono::Utc::now()) {
+        return Err(crate::auth::console::settings::under_maintenance());
+    }
+    Ok(())
 }
 
 /// Resolve a managed (control-plane directory) session into an `AuthUser`

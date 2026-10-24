@@ -46,13 +46,16 @@ import { Route as AppWarrantiesRouteImport } from './routes/_app/warranties'
 import { Route as ConsoleIndexRouteImport } from './routes/console.index'
 import { Route as ConsoleBusinessIdRouteImport } from './routes/console.$businessId'
 import { Route as ConsoleActivityRouteImport } from './routes/console.activity'
+import { Route as ConsoleAnnouncementsRouteImport } from './routes/console.announcements'
 import { Route as ConsoleEmailRouteImport } from './routes/console.email'
 import { Route as ConsoleOverviewRouteImport } from './routes/console.overview'
 import { Route as ConsolePlansRouteImport } from './routes/console.plans'
 import { Route as ConsoleProfileRouteImport } from './routes/console.profile'
 import { Route as ConsoleSecurityRouteImport } from './routes/console.security'
 import { Route as ConsoleSignInsRouteImport } from './routes/console.sign-ins'
+import { Route as ConsoleSignupRouteImport } from './routes/console.signup'
 import { Route as ConsoleSystemRouteImport } from './routes/console.system'
+import { Route as ConsoleTeamRouteImport } from './routes/console.team'
 import { Route as ConsoleConfirmEmailRouteImport } from './routes/console_.confirm-email'
 import { Route as ConsoleSetupRouteImport } from './routes/console_.setup'
 import { Route as ConsoleSignInRouteImport } from './routes/console_.sign-in'
@@ -261,6 +264,11 @@ const ConsoleActivityRoute = ConsoleActivityRouteImport.update({
   path: '/activity',
   getParentRoute: () => ConsoleRoute,
 } as any)
+const ConsoleAnnouncementsRoute = ConsoleAnnouncementsRouteImport.update({
+  id: '/announcements',
+  path: '/announcements',
+  getParentRoute: () => ConsoleRoute,
+} as any)
 const ConsoleEmailRoute = ConsoleEmailRouteImport.update({
   id: '/email',
   path: '/email',
@@ -291,9 +299,19 @@ const ConsoleSignInsRoute = ConsoleSignInsRouteImport.update({
   path: '/sign-ins',
   getParentRoute: () => ConsoleRoute,
 } as any)
+const ConsoleSignupRoute = ConsoleSignupRouteImport.update({
+  id: '/signup',
+  path: '/signup',
+  getParentRoute: () => ConsoleRoute,
+} as any)
 const ConsoleSystemRoute = ConsoleSystemRouteImport.update({
   id: '/system',
   path: '/system',
+  getParentRoute: () => ConsoleRoute,
+} as any)
+const ConsoleTeamRoute = ConsoleTeamRouteImport.update({
+  id: '/team',
+  path: '/team',
   getParentRoute: () => ConsoleRoute,
 } as any)
 const ConsoleConfirmEmailRoute = ConsoleConfirmEmailRouteImport.update({
@@ -449,13 +467,16 @@ export interface FileRoutesByFullPath {
   '/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
   '/console/activity': typeof ConsoleActivityRoute
+  '/console/announcements': typeof ConsoleAnnouncementsRoute
   '/console/email': typeof ConsoleEmailRoute
   '/console/overview': typeof ConsoleOverviewRoute
   '/console/plans': typeof ConsolePlansRoute
   '/console/profile': typeof ConsoleProfileRoute
   '/console/security': typeof ConsoleSecurityRoute
   '/console/sign-ins': typeof ConsoleSignInsRoute
+  '/console/signup': typeof ConsoleSignupRoute
   '/console/system': typeof ConsoleSystemRoute
+  '/console/team': typeof ConsoleTeamRoute
   '/console/confirm-email': typeof ConsoleConfirmEmailRoute
   '/console/setup': typeof ConsoleSetupRoute
   '/console/sign-in': typeof ConsoleSignInRoute
@@ -516,13 +537,16 @@ export interface FileRoutesByTo {
   '/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
   '/console/activity': typeof ConsoleActivityRoute
+  '/console/announcements': typeof ConsoleAnnouncementsRoute
   '/console/email': typeof ConsoleEmailRoute
   '/console/overview': typeof ConsoleOverviewRoute
   '/console/plans': typeof ConsolePlansRoute
   '/console/profile': typeof ConsoleProfileRoute
   '/console/security': typeof ConsoleSecurityRoute
   '/console/sign-ins': typeof ConsoleSignInsRoute
+  '/console/signup': typeof ConsoleSignupRoute
   '/console/system': typeof ConsoleSystemRoute
+  '/console/team': typeof ConsoleTeamRoute
   '/console/confirm-email': typeof ConsoleConfirmEmailRoute
   '/console/setup': typeof ConsoleSetupRoute
   '/console/sign-in': typeof ConsoleSignInRoute
@@ -586,13 +610,16 @@ export interface FileRoutesById {
   '/_app/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
   '/console/activity': typeof ConsoleActivityRoute
+  '/console/announcements': typeof ConsoleAnnouncementsRoute
   '/console/email': typeof ConsoleEmailRoute
   '/console/overview': typeof ConsoleOverviewRoute
   '/console/plans': typeof ConsolePlansRoute
   '/console/profile': typeof ConsoleProfileRoute
   '/console/security': typeof ConsoleSecurityRoute
   '/console/sign-ins': typeof ConsoleSignInsRoute
+  '/console/signup': typeof ConsoleSignupRoute
   '/console/system': typeof ConsoleSystemRoute
+  '/console/team': typeof ConsoleTeamRoute
   '/console_/confirm-email': typeof ConsoleConfirmEmailRoute
   '/console_/setup': typeof ConsoleSetupRoute
   '/console_/sign-in': typeof ConsoleSignInRoute
@@ -656,13 +683,16 @@ export interface FileRouteTypes {
     | '/warranties'
     | '/console/$businessId'
     | '/console/activity'
+    | '/console/announcements'
     | '/console/email'
     | '/console/overview'
     | '/console/plans'
     | '/console/profile'
     | '/console/security'
     | '/console/sign-ins'
+    | '/console/signup'
     | '/console/system'
+    | '/console/team'
     | '/console/confirm-email'
     | '/console/setup'
     | '/console/sign-in'
@@ -723,13 +753,16 @@ export interface FileRouteTypes {
     | '/warranties'
     | '/console/$businessId'
     | '/console/activity'
+    | '/console/announcements'
     | '/console/email'
     | '/console/overview'
     | '/console/plans'
     | '/console/profile'
     | '/console/security'
     | '/console/sign-ins'
+    | '/console/signup'
     | '/console/system'
+    | '/console/team'
     | '/console/confirm-email'
     | '/console/setup'
     | '/console/sign-in'
@@ -792,13 +825,16 @@ export interface FileRouteTypes {
     | '/_app/warranties'
     | '/console/$businessId'
     | '/console/activity'
+    | '/console/announcements'
     | '/console/email'
     | '/console/overview'
     | '/console/plans'
     | '/console/profile'
     | '/console/security'
     | '/console/sign-ins'
+    | '/console/signup'
     | '/console/system'
+    | '/console/team'
     | '/console_/confirm-email'
     | '/console_/setup'
     | '/console_/sign-in'
@@ -1112,6 +1148,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleActivityRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/console/announcements': {
+      id: '/console/announcements'
+      path: '/announcements'
+      fullPath: '/console/announcements'
+      preLoaderRoute: typeof ConsoleAnnouncementsRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/console/email': {
       id: '/console/email'
       path: '/email'
@@ -1154,11 +1197,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleSignInsRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/console/signup': {
+      id: '/console/signup'
+      path: '/signup'
+      fullPath: '/console/signup'
+      preLoaderRoute: typeof ConsoleSignupRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/console/system': {
       id: '/console/system'
       path: '/system'
       fullPath: '/console/system'
       preLoaderRoute: typeof ConsoleSystemRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
+    '/console/team': {
+      id: '/console/team'
+      path: '/team'
+      fullPath: '/console/team'
+      preLoaderRoute: typeof ConsoleTeamRouteImport
       parentRoute: typeof ConsoleRoute
     }
     '/console_/confirm-email': {
@@ -1404,26 +1461,32 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 interface ConsoleRouteChildren {
   ConsoleBusinessIdRoute: typeof ConsoleBusinessIdRoute
   ConsoleActivityRoute: typeof ConsoleActivityRoute
+  ConsoleAnnouncementsRoute: typeof ConsoleAnnouncementsRoute
   ConsoleEmailRoute: typeof ConsoleEmailRoute
   ConsoleOverviewRoute: typeof ConsoleOverviewRoute
   ConsolePlansRoute: typeof ConsolePlansRoute
   ConsoleProfileRoute: typeof ConsoleProfileRoute
   ConsoleSecurityRoute: typeof ConsoleSecurityRoute
   ConsoleSignInsRoute: typeof ConsoleSignInsRoute
+  ConsoleSignupRoute: typeof ConsoleSignupRoute
   ConsoleSystemRoute: typeof ConsoleSystemRoute
+  ConsoleTeamRoute: typeof ConsoleTeamRoute
   ConsoleIndexRoute: typeof ConsoleIndexRoute
 }
 
 const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleBusinessIdRoute: ConsoleBusinessIdRoute,
   ConsoleActivityRoute: ConsoleActivityRoute,
+  ConsoleAnnouncementsRoute: ConsoleAnnouncementsRoute,
   ConsoleEmailRoute: ConsoleEmailRoute,
   ConsoleOverviewRoute: ConsoleOverviewRoute,
   ConsolePlansRoute: ConsolePlansRoute,
   ConsoleProfileRoute: ConsoleProfileRoute,
   ConsoleSecurityRoute: ConsoleSecurityRoute,
   ConsoleSignInsRoute: ConsoleSignInsRoute,
+  ConsoleSignupRoute: ConsoleSignupRoute,
   ConsoleSystemRoute: ConsoleSystemRoute,
+  ConsoleTeamRoute: ConsoleTeamRoute,
   ConsoleIndexRoute: ConsoleIndexRoute,
 }
 

@@ -40,9 +40,10 @@ pub(super) enum Begun {
     Open(Transaction<'static, Postgres>),
 }
 
-/// Open one Console change: the write limit, the session rechecked under
-/// the operator lock (with a code in the last 10 minutes when
-/// `code_again`), then an earlier answer for the same key.
+/// Open one Console change: the operator's role allowed to make `action`,
+/// the write limit, the session rechecked under the operator lock (with a
+/// code in the last 10 minutes when `code_again`) and the role checked
+/// again as it is now, then an earlier answer for the same key.
 pub(super) async fn begin(
     state: &AppState,
     session: &ConsoleSession,
@@ -75,13 +76,15 @@ pub(super) async fn begin_on(
     action: &'static str,
     code_again: bool,
 ) -> Result<Begun, AppError> {
+    session::require_role(&session.operator.role, action)?;
     if code_again && !session.stepped_up() {
         return Err(session::step_up_required());
     }
     let control = require_pool(&state.control)?;
     reserve_console_write(control, &session.operator.operator_id).await?;
     let mut tx = pool.begin().await?;
-    recheck_tx(&mut tx, session, code_again).await?;
+    let role = recheck_tx(&mut tx, session, code_again).await?;
+    session::require_role(&role, action)?;
     if let Some(earlier) = replay_tx(
         &mut tx,
         &session.operator.operator_id,

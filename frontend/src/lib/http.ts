@@ -173,6 +173,9 @@ const RETRYABLE_UNAVAILABLE_MESSAGES: Record<string, string> = {
   try_again:
     "Another change was saving at the same time. Nothing was saved. Try again.",
   pool_saturated: "The system is busy. Try again in a moment.",
+  // Console maintenance: nothing was written; the same request works after.
+  maintenance:
+    "Kawave is being updated. You can look at your records, but changes wait until it is done.",
 }
 
 function tryAgainError(body: unknown, status: number): ApiRequestError | null {

@@ -11,9 +11,12 @@ import {
   DashboardSquare01Icon,
   Layers01Icon,
   LockPasswordIcon,
+  Login03Icon,
   Mail01Icon,
+  Megaphone01Icon,
   SearchIcon,
   ServerStack01Icon,
+  UserGroupIcon,
   UserIcon,
   UserLock01Icon,
 } from "@hugeicons/core-free-icons"
@@ -131,6 +134,9 @@ type ConsolePlace =
   | ConsoleSection
   | "overview"
   | "plans"
+  | "signup"
+  | "announcements"
+  | "team"
   | "activity"
   | "signIns"
   | "email"
@@ -145,6 +151,9 @@ const PLACE_PATHS: Record<
 > = {
   "/console/overview": "overview",
   "/console/plans": "plans",
+  "/console/signup": "signup",
+  "/console/announcements": "announcements",
+  "/console/team": "team",
   "/console/activity": "activity",
   "/console/sign-ins": "signIns",
   "/console/email": "email",
@@ -223,6 +232,24 @@ function ConsoleSidebar({
       label: t("console.nav.plans"),
       icon: Layers01Icon,
       open: () => void navigate({ to: "/console/plans" }),
+    },
+    {
+      key: "signup",
+      label: t("console.nav.signup"),
+      icon: Login03Icon,
+      open: () => void navigate({ to: "/console/signup" }),
+    },
+    {
+      key: "announcements",
+      label: t("console.nav.announcements"),
+      icon: Megaphone01Icon,
+      open: () => void navigate({ to: "/console/announcements" }),
+    },
+    {
+      key: "team",
+      label: t("console.nav.team"),
+      icon: UserGroupIcon,
+      open: () => void navigate({ to: "/console/team" }),
     },
     {
       key: "activity",
@@ -407,6 +434,27 @@ function ConsoleSidebar({
                     icon: Layers01Icon,
                     link: <Link to="/console/plans" />,
                     active: place === "plans",
+                  })}
+                  {navRow({
+                    key: "signup",
+                    label: t("console.nav.signup"),
+                    icon: Login03Icon,
+                    link: <Link to="/console/signup" />,
+                    active: place === "signup",
+                  })}
+                  {navRow({
+                    key: "announcements",
+                    label: t("console.nav.announcements"),
+                    icon: Megaphone01Icon,
+                    link: <Link to="/console/announcements" />,
+                    active: place === "announcements",
+                  })}
+                  {navRow({
+                    key: "team",
+                    label: t("console.nav.team"),
+                    icon: UserGroupIcon,
+                    link: <Link to="/console/team" />,
+                    active: place === "team",
                   })}
                 </SidebarMenu>
               </SidebarGroupContent>

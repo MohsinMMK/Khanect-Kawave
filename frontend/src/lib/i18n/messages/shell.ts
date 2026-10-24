@@ -152,6 +152,13 @@ export const shellEn = {
   "table.open": "Open",
   "table.actions": "Actions",
   "table.sortBy": "Sort by {label}",
+  "shell.maintenance.now": "Kawave maintenance is under way",
+  "shell.maintenance.nowDetail":
+    "Changes are paused until {end}. You can still look things up.",
+  "shell.maintenance.soon": "Kawave maintenance is planned",
+  "shell.maintenance.soonDetail":
+    "From {start} to {end}, changes will be paused. You can still look things up.",
+  "shell.notice.hide": "Hide notice: {title}",
 } satisfies Record<string, string>
 
 export const shellAr: Record<keyof typeof shellEn, string> = {
@@ -307,4 +314,11 @@ export const shellAr: Record<keyof typeof shellEn, string> = {
   "table.open": "فتح",
   "table.actions": "الإجراءات",
   "table.sortBy": "ترتيب حسب {label}",
+  "shell.maintenance.now": "صيانة Kawave جارية الآن",
+  "shell.maintenance.nowDetail":
+    "التغييرات متوقفة حتى {end}. يمكنك الاطلاع على البيانات.",
+  "shell.maintenance.soon": "صيانة Kawave مجدولة",
+  "shell.maintenance.soonDetail":
+    "من {start} إلى {end} ستتوقف التغييرات. يمكنك الاطلاع على البيانات.",
+  "shell.notice.hide": "إخفاء الإشعار: {title}",
 }

@@ -74,17 +74,38 @@ pub async fn save_with_access(
     .await?;
     sync_business_name(&mut tx, actor, &settings).await?;
     if complete {
+        // The Console's sign-up settings as they are now: a first completion
+        // in a country that is not open is refused, and one while approval
+        // is off lets the shop in at once.
+        let console = crate::auth::console::settings::read_tx(&mut tx).await?;
+        let first: bool = sqlx::query_scalar(
+            "SELECT onboarding_completed_at IS NULL FROM shop_settings WHERE id=1",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if first && !console.allows_country(&settings.country_code) {
+            return Err(crate::auth::console::settings::country_closed());
+        }
         // First completion instant is stable across later configuration saves.
         sqlx::query("UPDATE shop_settings SET onboarding_completed_at=COALESCE(onboarding_completed_at,clock_timestamp()) WHERE id=1")
             .execute(&mut *tx).await?;
         crate::domain::period::open_first_year_tx(&mut tx, &actor.meta.actor_user_id).await?;
-        crate::auth::shop_access::request_access_tx(
-            &mut tx,
-            &actor.meta.business_id,
-            &actor.meta.identity_id,
-            approver,
-        )
-        .await?;
+        if first && !console.approval_required {
+            crate::auth::shop_access::approve_tx(
+                &mut tx,
+                &actor.meta.business_id,
+                crate::auth::shop_access::ApprovedVia::Automatic,
+            )
+            .await?;
+        } else {
+            crate::auth::shop_access::request_access_tx(
+                &mut tx,
+                &actor.meta.business_id,
+                &actor.meta.identity_id,
+                approver,
+            )
+            .await?;
+        }
     }
     let settings = get_settings_tx(&mut tx, false).await?;
     let body = serde_json::json!({"business_id":actor.meta.business_id,"settings":settings});

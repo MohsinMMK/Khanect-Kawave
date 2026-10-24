@@ -174,7 +174,11 @@ pub async fn start(
     let mut login_hint: Option<String> = None;
     match purpose {
         Purpose::SignUp => {
-            if !state.lifecycle.registration_enabled {
+            if !state.lifecycle.registration_enabled
+                || !crate::auth::console::settings::current(&state)
+                    .await
+                    .google_signup_open
+            {
                 return Err(AppError::new(
                     StatusCode::FORBIDDEN,
                     "signup_closed",
@@ -609,8 +613,12 @@ async fn sign_up(
     google: &crate::auth::google::GoogleIdentity,
 ) -> Result<SessionOutcome, AppError> {
     // Registration may have closed while the person was at Google.
-    if !state.lifecycle.registration_enabled {
+    let settings = crate::auth::console::settings::current(state).await;
+    if !state.lifecycle.registration_enabled || !settings.google_signup_open {
         return Ok(Err(Failure::SignupClosed));
+    }
+    if settings.blocks_email(&google.email) {
+        return Ok(Err(Failure::EmailBlocked));
     }
     let Some(business_name) = flow.business_name.as_deref() else {
         return Ok(Err(Failure::Expired));

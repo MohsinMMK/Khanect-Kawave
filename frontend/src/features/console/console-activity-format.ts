@@ -70,6 +70,13 @@ const ACTION_KEYS: Record<string, MessageKey> = {
   "sign_in.failed": "console.activity.action.sign_in.failed",
   sign_out: "console.activity.action.sign_out",
   step_up: "console.activity.action.step_up",
+  "settings.update": "console.activity.action.settings.update",
+  "announcement.create": "console.activity.action.announcement.create",
+  "announcement.end": "console.activity.action.announcement.end",
+  "team.invite": "console.activity.action.team.invite",
+  "team.role": "console.activity.action.team.role",
+  "team.disable": "console.activity.action.team.disable",
+  "team.enable": "console.activity.action.team.enable",
 }
 
 export const ACTIVITY_KIND_KEYS = {

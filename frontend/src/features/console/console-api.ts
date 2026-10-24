@@ -14,7 +14,12 @@ import { confirmOnce } from "@/lib/account-lifecycle"
 /** Creation only; suspension is `suspended_at`. */
 export type ConsoleShopStatus = "provisioning" | "ready" | "failed"
 export type ConsoleAccessStatus = "pending" | "approved" | "declined"
-export type ConsoleApprovedVia = "code" | "link" | "command" | "console"
+export type ConsoleApprovedVia =
+  | "code"
+  | "link"
+  | "command"
+  | "console"
+  | "automatic"
 
 export type ConsoleShop = {
   business_id: string
@@ -211,6 +216,9 @@ export const consoleKeys = {
   signIns: ["console", "sign-ins"] as const,
   email: ["console", "email"] as const,
   system: ["console", "system"] as const,
+  settings: ["console", "settings"] as const,
+  announcements: ["console", "announcements"] as const,
+  team: ["console", "team"] as const,
 }
 
 const fetchConsoleSummary = (signal?: AbortSignal) =>
@@ -836,6 +844,198 @@ export type ConsoleSystemView = {
 
 export const fetchConsoleSystem = (signal?: AbortSignal) =>
   apiRequest<ConsoleSystemView>("GET", "/api/console/system", { signal })
+
+// ---------------------------------------------------------------------------
+// Sign-up and access, announcements and the team (CON-8)
+
+export type ConsoleSignupSettings = {
+  signup_open: boolean
+  google_signup_open: boolean
+  approval_required: boolean
+  /** Null: every country. */
+  allowed_countries: string[] | null
+  blocked_email_domains: string[]
+  maintenance_starts_at: string | null
+  maintenance_ends_at: string | null
+  version: number
+  updated_at: string | null
+  updated_by_name: string | null
+}
+
+export type ConsoleSignupView = {
+  settings: ConsoleSignupSettings
+  /** What the server's own configuration allows. */
+  server: {
+    registration_enabled: boolean
+    email_configured: boolean
+    google_configured: boolean
+  }
+  /** Sign-up as people see it now: the server and these settings. */
+  signup_open: boolean
+  google_signup_open: boolean
+  in_maintenance: boolean
+}
+
+export type ConsoleSignupWrite = Omit<
+  ConsoleSignupSettings,
+  "version" | "updated_at" | "updated_by_name"
+>
+
+/** Matches `BLOCKED_DOMAINS_LIMIT` in `auth/console/settings.rs`. */
+export const CONSOLE_BLOCKED_DOMAINS_MAX = 500
+/** Matches `MAINTENANCE_LIMIT_HOURS`. */
+export const CONSOLE_MAINTENANCE_MAX_HOURS = 72
+
+export const fetchConsoleSignup = (signal?: AbortSignal) =>
+  apiRequest<ConsoleSignupView>("GET", "/api/console/settings", { signal })
+
+/** Needs a recent code; a stale version answers 409. */
+export const updateConsoleSignup = (
+  settings: ConsoleSignupWrite,
+  expectedVersion: number,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ version: number }>("PUT", "/api/console/settings", {
+    body: { ...settings, expected_version: expectedVersion, ...action },
+  })
+
+export const CONSOLE_NOTICE_KINDS = ["news", "maintenance", "problem"] as const
+export type ConsoleNoticeKind = (typeof CONSOLE_NOTICE_KINDS)[number]
+export const CONSOLE_NOTICE_AUDIENCES = ["all", "shops", "country"] as const
+export type ConsoleNoticeAudience = (typeof CONSOLE_NOTICE_AUDIENCES)[number]
+/** Matches `checked_title` and `checked_body` in `announcements.rs`. */
+export const CONSOLE_NOTICE_TITLE_MAX_CHARS = 120
+export const CONSOLE_NOTICE_BODY_MAX_CHARS = 1000
+
+export type ConsoleAnnouncement = {
+  announcement_id: string
+  kind: ConsoleNoticeKind
+  audience: ConsoleNoticeAudience
+  business_ids: string[]
+  country_code: string | null
+  title_en: string
+  body_en: string
+  title_ar: string
+  body_ar: string
+  starts_at: string
+  ends_at: string | null
+  dismissible: boolean
+  created_by_name: string | null
+  created_at: string
+  ended_at: string | null
+  ended_by_name: string | null
+  /** People who hid it. */
+  dismissed: number
+}
+
+export type ConsoleAnnouncementWrite = {
+  kind: ConsoleNoticeKind
+  audience: ConsoleNoticeAudience
+  business_ids: string[]
+  country_code: string | null
+  title_en: string
+  body_en: string
+  title_ar: string
+  body_ar: string
+  /** Null: now. */
+  starts_at: string | null
+  ends_at: string | null
+  dismissible: boolean
+}
+
+export const fetchConsoleAnnouncements = (signal?: AbortSignal) =>
+  apiRequest<{ announcements: ConsoleAnnouncement[] }>(
+    "GET",
+    "/api/console/announcements",
+    { signal }
+  )
+
+/** Needs a recent code. */
+export const createConsoleAnnouncement = (
+  announcement: ConsoleAnnouncementWrite,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ announcement_id: string }>(
+    "POST",
+    "/api/console/announcements",
+    { body: { ...announcement, ...action } }
+  )
+
+/** Needs a recent code. The announcement stays in the list. */
+export const endConsoleAnnouncement = (
+  announcementId: string,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ ended_at: string }>(
+    "POST",
+    `/api/console/announcements/${encodeURIComponent(announcementId)}/end`,
+    { body: action }
+  )
+
+export type ConsoleRole = ConsoleOperator["role"]
+export const CONSOLE_ROLES: readonly ConsoleRole[] = [
+  "super_admin",
+  "support",
+  "viewer",
+]
+
+export type ConsoleTeamMember = {
+  operator_id: string
+  email: string
+  display_name: string
+  role: ConsoleRole
+  status: "pending" | "active" | "disabled"
+  has_authenticator: boolean
+  created_at: string
+  last_sign_in_at: string | null
+}
+
+export const fetchConsoleTeam = (signal?: AbortSignal) =>
+  apiRequest<{ members: ConsoleTeamMember[] }>("GET", "/api/console/team", {
+    signal,
+  })
+
+const teamPath = (operatorId: string, action: string) =>
+  `/api/console/team/${encodeURIComponent(operatorId)}/${action}`
+
+/** Needs a recent code. They get a setup link by email. */
+export const inviteConsoleMember = (
+  member: { email: string; display_name: string; role: ConsoleRole },
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ operator_id: string }>("POST", "/api/console/team", {
+    body: { ...member, ...action },
+  })
+
+/** Needs a recent code. Never your own account. */
+export const setConsoleMemberRole = (
+  operatorId: string,
+  role: ConsoleRole,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ role: ConsoleRole }>("POST", teamPath(operatorId, "role"), {
+    body: { role, ...action },
+  })
+
+/** Needs a recent code. Ends their sessions and open links. */
+export const disableConsoleMember = (
+  operatorId: string,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ status: "disabled" }>("POST", teamPath(operatorId, "disable"), {
+    body: action,
+  })
+
+/** Needs a recent code. Without a password and authenticator they get a new setup link. */
+export const enableConsoleMember = (
+  operatorId: string,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ status: "active" | "pending" }>(
+    "POST",
+    teamPath(operatorId, "enable"),
+    { body: action }
+  )
 
 // ---------------------------------------------------------------------------
 // The operator's own account

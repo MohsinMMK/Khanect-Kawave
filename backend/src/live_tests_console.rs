@@ -25,8 +25,11 @@
 //! Activity log's filters, pages and CSV, the sign-in watch, signing a
 //! whole shop out, the operator's email choices, Console notices sent once
 //! and daily totals collected once; the Email page's counts and failed
-//! emails with their shop, the test email, and the System page. Fictional
-//! fixture identities only.
+//! emails with their shop, the test email, and the System page; sign-up and
+//! access settings (a blocked email domain, a closed country, approval off,
+//! the maintenance window), announcements shown, hidden and ended, roles
+//! limiting what Support and Viewer may change, and the Console team.
+//! Fictional fixture identities only.
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -396,6 +399,28 @@ fn console_routes(business: &str) -> Vec<(Method, String, serde_json::Value)> {
             serde_json::json!({"daily_summary": true}),
         ),
         (Method::GET, "/api/console/shops".into(), none.clone()),
+        (Method::GET, "/api/console/settings".into(), none.clone()),
+        (
+            Method::PUT,
+            "/api/console/settings".into(),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::GET,
+            "/api/console/announcements".into(),
+            none.clone(),
+        ),
+        (
+            Method::POST,
+            "/api/console/announcements/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/end".into(),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (Method::GET, "/api/console/team".into(), none.clone()),
+        (
+            Method::POST,
+            "/api/console/team/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/disable".into(),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
         (
             Method::GET,
             format!("/api/console/shops/{business}"),
@@ -3478,4 +3503,459 @@ async fn email_and_system_pages_report_delivery_and_the_running_build() {
     let reply = get(&router, "/api/console/overview?days=30", Some(&cookies)).await;
     assert_eq!(reply.body["system"]["backup"], body["backup"]["state"]);
     assert!(reply.body["system"]["credentials_due"].is_number());
+}
+
+async fn settings_version(router: &axum::Router, cookies: &SessionCookies) -> i64 {
+    let reply = get(router, "/api/console/settings", Some(cookies)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body["settings"]["version"].as_i64().unwrap()
+}
+
+fn settings_body(version: i64, key: &str, changes: serde_json::Value) -> serde_json::Value {
+    let mut body = serde_json::json!({
+        "signup_open": true,
+        "google_signup_open": true,
+        "approval_required": true,
+        "allowed_countries": null,
+        "blocked_email_domains": [],
+        "maintenance_starts_at": null,
+        "maintenance_ends_at": null,
+        "expected_version": version,
+        "reason": "Sign-up rules for the launch",
+        "idempotency_key": key,
+    });
+    for (field, value) in changes.as_object().unwrap() {
+        body[field] = value.clone();
+    }
+    body
+}
+
+fn setup_command(key: &str) -> crate::domain::business_setup::ConfigurationCommand {
+    serde_json::from_value(serde_json::json!({
+        "expected_version": 1,
+        "idempotency_key": key,
+        "settings": {"shop_name": "Setup Shop", "business_profile": "general_retail"},
+    }))
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn signup_settings_announcements_roles_and_the_team_follow_the_contract() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, pool) = console_state(&db).await;
+    let _spool = with_mail(&mut state);
+    let (shop, admin) = shop_with_admin(&state, "Notice Shop", "n.admin@example.com").await;
+    let (other, other_admin) = shop_with_admin(&state, "Other Shop", "o.admin@example.com").await;
+    let new_shop = business(&state, "Setup Shop").await;
+    let new_owner = fixture(
+        &state,
+        &new_shop,
+        "s.owner@example.com",
+        CanonicalRole::Admin,
+    )
+    .await;
+    let router = app(state.clone());
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+
+    // The defaults change nothing; a change needs a recent code.
+    let reply = get(&router, "/api/console/settings", Some(&cookies)).await;
+    assert_eq!(reply.body["settings"]["approval_required"], true);
+    assert!(reply.body["settings"]["allowed_countries"].is_null());
+    assert_eq!(reply.body["server"]["registration_enabled"], false);
+    assert_eq!(
+        reply.body["signup_open"], false,
+        "the server keeps it closed"
+    );
+    let version = settings_version(&router, &cookies).await;
+    sqlx::query(
+        "UPDATE kawave_control.console_sessions SET stepped_up_at = now() - interval '11 minutes'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let blocked = serde_json::json!({"blocked_email_domains": ["@Blocked.Test", "blocked.test"]});
+    let reply = call(
+        &router,
+        Method::PUT,
+        "/api/console/settings",
+        settings_body(version, "settings-0001", blocked.clone()),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "step_up_required");
+    step_up(&router, &pool, &cookies, &secret).await;
+
+    // Unknown countries, a past window and an old version are refused.
+    for changes in [
+        serde_json::json!({"allowed_countries": ["ZZ"]}),
+        serde_json::json!({"allowed_countries": []}),
+        serde_json::json!({
+            "maintenance_starts_at": "2020-01-01T00:00:00Z",
+            "maintenance_ends_at": "2020-01-01T01:00:00Z",
+        }),
+    ] {
+        let reply = call(
+            &router,
+            Method::PUT,
+            "/api/console/settings",
+            settings_body(version, "settings-bad", changes),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    }
+    let reply = call(
+        &router,
+        Method::PUT,
+        "/api/console/settings",
+        settings_body(version + 1, "settings-old", serde_json::json!({})),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+
+    // Saved once, tidied, audited and replayed by its key.
+    for _ in 0..2 {
+        let reply = call(
+            &router,
+            Method::PUT,
+            "/api/console/settings",
+            settings_body(version, "settings-0001", blocked.clone()),
+            Some(&cookies),
+        )
+        .await;
+        assert_eq!(reply.body["version"], version + 1, "{}", reply.body);
+    }
+    assert_eq!(audit_count(&pool, "settings.update").await, 1);
+    let reply = get(&router, "/api/console/settings", Some(&cookies)).await;
+    assert_eq!(
+        reply.body["settings"]["blocked_email_domains"],
+        serde_json::json!(["blocked.test"])
+    );
+
+    // A blocked domain (or one under it) cannot sign up.
+    for email in ["new@blocked.test", "new@shop.blocked.test"] {
+        let reply = post(
+            &router,
+            "/api/auth/signup",
+            serde_json::json!({"email": email, "password": OPERATOR_PASSWORD}),
+            None,
+        )
+        .await;
+        assert_eq!(error_code(&reply), "email_domain_blocked", "{}", reply.body);
+    }
+
+    // Setup in a country that is not open is refused; with approval off a
+    // waiting shop is let in on finishing setup.
+    sqlx::query(
+        "UPDATE kawave_control.businesses SET access_status = 'pending' WHERE business_id = $1",
+    )
+    .bind(&new_shop)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE kawave_control.console_settings SET allowed_countries = '{AE}'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    state.console_settings.clear();
+    let refused =
+        crate::domain::business_setup::save(&new_owner.actor, setup_command("setup-closed"), true)
+            .await
+            .unwrap_err();
+    assert_eq!(refused.code, "country_not_open");
+    sqlx::query(
+        "UPDATE kawave_control.console_settings
+         SET allowed_countries = NULL, approval_required = FALSE",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    crate::domain::business_setup::save(&new_owner.actor, setup_command("setup-open"), true)
+        .await
+        .unwrap();
+    let (status, via): (String, Option<String>) = sqlx::query_as(
+        "SELECT access_status, access_approved_via FROM kawave_control.businesses
+         WHERE business_id = $1",
+    )
+    .bind(&new_shop)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (status.as_str(), via.as_deref()),
+        ("approved", Some("automatic"))
+    );
+    sqlx::query("UPDATE kawave_control.console_settings SET approval_required = TRUE")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // An announcement for one shop reaches only that shop; people hide it
+    // for themselves, and ending it keeps the row.
+    let notice = |audience: &str, key: &str, extra: serde_json::Value| {
+        let mut body = serde_json::json!({
+            "kind": "news",
+            "audience": audience,
+            "title_en": "New reports",
+            "body_en": "Daily totals are on the Reports page.",
+            "title_ar": "تقارير جديدة",
+            "dismissible": true,
+            "reason": "Tell shops about reports",
+            "idempotency_key": key,
+        });
+        for (field, value) in extra.as_object().unwrap() {
+            body[field] = value.clone();
+        }
+        body
+    };
+    let reply = post(
+        &router,
+        "/api/console/announcements",
+        notice(
+            "shops",
+            "notice-0001",
+            serde_json::json!({"business_ids": [shop]}),
+        ),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let notice_id = reply.body["announcement_id"].as_str().unwrap().to_string();
+    let reply = post(
+        &router,
+        "/api/console/announcements",
+        notice(
+            "shops",
+            "notice-bad",
+            serde_json::json!({"business_ids": ["no-such-shop"]}),
+        ),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let reply = get(&router, "/api/announcements", Some(&admin)).await;
+    assert_eq!(
+        reply.body["notices"][0]["announcement_id"],
+        notice_id.as_str()
+    );
+    assert_eq!(reply.body["notices"][0]["title_ar"], "تقارير جديدة");
+    assert!(reply.body["maintenance"].is_null());
+    let reply = get(&router, "/api/announcements", Some(&other_admin)).await;
+    assert_eq!(reply.body["notices"], serde_json::json!([]));
+    let reply = post(
+        &router,
+        &format!("/api/announcements/{notice_id}/dismiss"),
+        serde_json::json!({}),
+        Some(&admin),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let reply = get(&router, "/api/announcements", Some(&admin)).await;
+    assert_eq!(reply.body["notices"], serde_json::json!([]));
+
+    // A notice for the country that stays until it ends.
+    let reply = post(
+        &router,
+        "/api/console/announcements",
+        notice(
+            "country",
+            "notice-0002",
+            serde_json::json!({"country_code": "qa", "dismissible": false}),
+        ),
+        Some(&cookies),
+    )
+    .await;
+    let country_id = reply.body["announcement_id"].as_str().unwrap().to_string();
+    let reply = get(&router, "/api/announcements", Some(&other_admin)).await;
+    assert_eq!(
+        reply.body["notices"][0]["announcement_id"],
+        country_id.as_str()
+    );
+    let reply = post(
+        &router,
+        &format!("/api/announcements/{country_id}/dismiss"),
+        serde_json::json!({}),
+        Some(&other_admin),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let end = format!("/api/console/announcements/{country_id}/end");
+    let reply = post(
+        &router,
+        &end,
+        act("Reports are known now", "end-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert!(reply.body["ended_at"].is_string(), "{}", reply.body);
+    let reply = post(
+        &router,
+        &end,
+        act("Reports are known now", "end-0002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    let reply = get(&router, "/api/announcements", Some(&other_admin)).await;
+    assert_eq!(reply.body["notices"], serde_json::json!([]));
+    let reply = get(&router, "/api/console/announcements", Some(&cookies)).await;
+    let listed = reply.body["announcements"].as_array().unwrap();
+    assert_eq!(listed.len(), 2, "ended notices stay listed");
+    assert_eq!(listed[1]["dismissed"], 1);
+
+    // During maintenance staff can read but not change anything.
+    let version = settings_version(&router, &cookies).await;
+    let starts = chrono::Utc::now() - chrono::Duration::minutes(1);
+    let ends = chrono::Utc::now() + chrono::Duration::hours(1);
+    sqlx::query(
+        "UPDATE kawave_control.console_settings
+         SET maintenance_starts_at = $1, maintenance_ends_at = $2",
+    )
+    .bind(starts)
+    .bind(ends)
+    .execute(&pool)
+    .await
+    .unwrap();
+    state.console_settings.clear();
+    let reply = post(&router, "/api/parties", serde_json::json!({}), Some(&admin)).await;
+    assert_eq!(error_code(&reply), "maintenance", "{}", reply.body);
+    let reply = get(&router, "/api/parties", Some(&admin)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = get(&router, "/api/announcements", Some(&admin)).await;
+    assert_eq!(reply.body["maintenance"]["active"], true);
+    let reply = call(
+        &router,
+        Method::PUT,
+        "/api/console/settings",
+        settings_body(version, "settings-0002", serde_json::json!({})),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = post(&router, "/api/parties", serde_json::json!({}), Some(&admin)).await;
+    assert_ne!(
+        error_code(&reply),
+        "maintenance",
+        "the cache is cleared on save"
+    );
+
+    // The team: invite, roles and accounts off and on; never yourself.
+    let me = operator_id(&pool, OPERATOR_EMAIL).await;
+    let reply = post(
+        &router,
+        "/api/console/team",
+        serde_json::json!({
+            "email": "Helper@Example.com",
+            "display_name": "Helper",
+            "role": "support",
+            "reason": "Help with shop questions",
+            "idempotency_key": "team-0001",
+        }),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let (role, status, due, created_by): (String, String, bool, String) = sqlx::query_as(
+        "SELECT role, status, setup_mail_due_at IS NOT NULL, created_by
+         FROM kawave_control.console_operators WHERE email_normalized = 'helper@example.com'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (role.as_str(), status.as_str(), due, created_by.as_str()),
+        ("support", "pending", true, me.as_str())
+    );
+    let reply = post(
+        &router,
+        &format!("/api/console/team/{me}/role"),
+        serde_json::json!({"role": "viewer", "reason": "Step back", "idempotency_key": "team-0002"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let reply = post(
+        &router,
+        &format!("/api/console/team/{me}/disable"),
+        act("Leaving", "team-0003"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+
+    // Support may write notes but not change settings or post notices; a
+    // Viewer changes nothing. The live role counts, not the session's.
+    let (helper_secret, _) = ready_operator(&router, &pool, "support@example.com").await;
+    let helper = operator_id(&pool, "support@example.com").await;
+    let reply = post(
+        &router,
+        &format!("/api/console/team/{helper}/role"),
+        serde_json::json!({"role": "support", "reason": "Shop help", "idempotency_key": "team-0004"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["role"], "support", "{}", reply.body);
+    let helper_cookies = sign_in(&router, &pool, "support@example.com", &helper_secret).await;
+    let note = serde_json::json!({"body": "Called the owner", "idempotency_key": "note-0001"});
+    let reply = post(
+        &router,
+        &format!("/api/console/shops/{other}/notes"),
+        note.clone(),
+        Some(&helper_cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = post(
+        &router,
+        "/api/console/announcements",
+        notice("all", "notice-0003", serde_json::json!({})),
+        Some(&helper_cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
+    let reply = post(
+        &router,
+        &format!("/api/console/team/{helper}/role"),
+        serde_json::json!({"role": "viewer", "reason": "Read only", "idempotency_key": "team-0005"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["role"], "viewer", "{}", reply.body);
+    let reply = post(
+        &router,
+        &format!("/api/console/shops/{other}/notes"),
+        serde_json::json!({"body": "Another note", "idempotency_key": "note-0002"}),
+        Some(&helper_cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
+
+    // Turning an account off ends its sessions; on again it is active.
+    let reply = post(
+        &router,
+        &format!("/api/console/team/{helper}/disable"),
+        act("Left the company", "team-0006"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["status"], "disabled", "{}", reply.body);
+    let reply = get(&router, "/api/console/summary", Some(&helper_cookies)).await;
+    assert!(is_not_found(&reply));
+    let reply = post(
+        &router,
+        &format!("/api/console/team/{helper}/enable"),
+        act("Came back", "team-0007"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["status"], "active", "{}", reply.body);
+    let reply = get(&router, "/api/console/team", Some(&cookies)).await;
+    assert_eq!(reply.body["members"].as_array().unwrap().len(), 3);
+    for action in ["team.invite", "team.role", "team.disable", "team.enable"] {
+        assert!(audit_count(&pool, action).await >= 1, "{action}");
+    }
 }

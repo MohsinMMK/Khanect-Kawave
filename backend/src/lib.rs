@@ -147,6 +147,8 @@ pub struct AppState {
     /// Opt-in (`KHANECT_TRUST_LOOPBACK_PROXY`): when the TCP peer is loopback,
     /// the client IP is the right-most `X-Forwarded-For` entry.
     pub trust_loopback_proxy: bool,
+    /// The last read of the Console sign-up and access settings.
+    pub console_settings: std::sync::Arc<auth::console::settings::SettingsCache>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -167,7 +169,7 @@ impl std::fmt::Debug for AppState {
             .field("session_ttl", &self.session_ttl)
             .field("lifecycle", &self.lifecycle)
             .field("trust_loopback_proxy", &self.trust_loopback_proxy)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -184,6 +186,7 @@ impl AppState {
             session_ttl: Duration::from_secs(12 * 60 * 60),
             lifecycle: auth::lifecycle::LifecycleConfig::disabled(),
             trust_loopback_proxy: false,
+            console_settings: auth::console::settings::SettingsCache::new(),
         }
     }
 
@@ -206,6 +209,7 @@ impl AppState {
             session_ttl: Duration::from_secs(12 * 60 * 60),
             lifecycle: auth::lifecycle::LifecycleConfig::disabled(),
             trust_loopback_proxy: false,
+            console_settings: auth::console::settings::SettingsCache::new(),
         }
     }
 
@@ -242,6 +246,7 @@ impl AppState {
                     .ok()
                     .as_deref(),
             ),
+            console_settings: auth::console::settings::SettingsCache::new(),
         }
     }
 }

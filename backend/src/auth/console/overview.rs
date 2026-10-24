@@ -14,10 +14,10 @@ use sqlx::PgPool;
 
 use crate::AppState;
 use crate::auth::console::audit::{Entry, TableAction};
+use crate::auth::console::canonical_business_id;
 use crate::auth::console::mail::{self, ShopNotice};
 use crate::auth::console::session::ConsoleSession;
 use crate::auth::console::shop_actions::{Begun, begin, lock_shop_tx, owner_emails_tx};
-use crate::auth::console::{canonical_business_id, plans};
 use crate::db::require_pool;
 use crate::error::AppError;
 
@@ -405,6 +405,9 @@ fn kind_patterns(kind: &str) -> Result<Vec<&'static str>, AppError> {
             "sign_out",
             "step_up",
             "email.%",
+            "team.%",
+            "settings.%",
+            "announcement.%",
         ],
         _ => return Err(AppError::validation("Choose a kind from the list.")),
     })
@@ -741,7 +744,6 @@ pub async fn sign_out_shop(
     action: &TableAction,
 ) -> Result<Value, AppError> {
     let business_id = canonical_business_id(raw_business_id)?;
-    plans::super_admin_only(session)?;
     let mut tx = open_or_replay!(begin(
         state,
         session,

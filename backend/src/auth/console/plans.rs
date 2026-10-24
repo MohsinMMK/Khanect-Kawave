@@ -69,14 +69,6 @@ fn plan_id(raw: &str) -> Result<String, AppError> {
     }
 }
 
-pub(super) fn super_admin_only(session: &ConsoleSession) -> Result<(), AppError> {
-    if session.operator.role == "super_admin" {
-        Ok(())
-    } else {
-        Err(AppError::forbidden())
-    }
-}
-
 pub async fn list_plans(state: &AppState) -> Result<Vec<PlanView>, AppError> {
     let control = require_pool(&state.control)?;
     Ok(sqlx::query_as::<_, PlanView>(
@@ -177,7 +169,6 @@ pub async fn create_plan(
     write: &PlanWrite,
     action: &TableAction,
 ) -> Result<Value, AppError> {
-    super_admin_only(session)?;
     let (name, features) = checked(write)?;
     let mut tx = match begin(
         state,
@@ -246,7 +237,6 @@ pub async fn update_plan(
     expected_version: i32,
     action: &TableAction,
 ) -> Result<Value, AppError> {
-    super_admin_only(session)?;
     let (name, features) = checked(write)?;
     let plan_id = plan_id(raw_plan_id)?;
     let mut tx = match begin(
@@ -325,7 +315,6 @@ pub async fn set_shop_plans(
     trial_ends_at: Option<DateTime<Utc>>,
     action: &TableAction,
 ) -> Result<Value, AppError> {
-    super_admin_only(session)?;
     if raw_business_ids.is_empty() || raw_business_ids.len() > SHOPS_PER_CHANGE {
         return Err(AppError::validation("Choose up to 200 shops."));
     }
@@ -423,7 +412,6 @@ pub async fn set_allowance(
     ends_at: Option<DateTime<Utc>>,
     action: &TableAction,
 ) -> Result<Value, AppError> {
-    super_admin_only(session)?;
     let business_id = canonical_business_id(raw_business_id)?;
     let limit = Limit::parse(limit_key).ok_or_else(|| AppError::validation("Choose a limit."))?;
     if extra.is_some_and(|n| !(1..=100_000).contains(&n)) {
