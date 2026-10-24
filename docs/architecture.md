@@ -121,8 +121,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (81 files, latest `0092_shop_country_zone_currency.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0013_console_operators.sql`).
-- **Next free business number: 0093.** Next free control number: 0014.
+- `backend/migrations/` holds business migrations (81 files, latest `0092_shop_country_zone_currency.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0020_console_support.sql`).
+- **Next free business number: 0093.** Next free control number: 0021.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
 - Reserve a number by adding it to the table below in the same change that adds the SQL. Check `backend/migrations/` first.
@@ -157,3 +157,12 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |
 | Control 0012 | Account security: nullable `kawave_control.sessions.user_agent`; `kawave_control.identity_two_factor` (one authenticator factor per identity, covering every shop) |
 | Control 0013 | Console accounts: `console_operators`, `console_operator_two_factor` (sealed secret, recovery hashes, lockout, a pending replacement), `console_operator_photos`, `console_sessions`, `console_setup_links`, and `console_audit` (append-only by trigger, unique idempotency key); `businesses.access_approved_via` gains `console` |
+| Control 0014 | Console shop actions: `businesses.access_status` gains `declined`, with decline time, reason and re-request count (0–1), `access_info_requested_at`, `suspended_at`, `suspended_reason`, `closed_at` (only on a suspended shop), `internal` and `setup_nudged_at`; `console_shop_notes` (never deleted; a trigger lets only `pinned` change) |
+| Control 0015 | Console people actions: `lifecycle_caps` purpose gains `email_change`; no new table |
+| Control 0016 | Plans and limits: `console_plans`, `business_plans` (plan and optional trial end), `business_allowances` (extra for one limit, optional end); seeds `Unlimited` for every existing shop and `Starter` (3 people, 1 owner, 1 location) as the default for new shops |
+| Control 0017 | Console overview: `console_daily_totals` (sign-ups, active shops, active people; internal shops left out), operator `notify_*` choices (new shop, long wait and failed email on, daily summary off), `console_notices` (each alert sent once, rows kept 90 days) and `console_audit` time and target indexes |
+| Control 0018 | Nullable `email_outbox.business_id` and its index: which shop a queued email is about, so each shop has its own share of the staff notice budget and the Console shows each shop's use; routing metadata only |
+| Control 0019 | Console settings: `console_settings` (one row: sign-up switches, approval, allowed countries, blocked email domains, maintenance window, version), `console_announcements` (never deleted; ended instead) and `console_announcement_dismissals`; `businesses.access_approved_via` gains `automatic` |
+| Control 0020 | Console support: `support_requests` (never deleted; marked done) and `shop_exports` (one row per records download: tables, rows, size) |
+
+0018 departs from the [CON-7 contract](specs/platform.md#data-model), which planned no control migration for that phase: it adds one column to the email outbox for the per-shop staff notice share (EMAIL-1) and adds no table.

@@ -52,7 +52,9 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 | `two_factor_invalid` | 401 | Wrong, expired or already-used sign-in or recovery code (400 on the Settings two-factor routes, where the person is already signed in) |
 | `two_factor_locked` | 429 | Five wrong codes in a row; every code is refused for 15 minutes (sign-in, two-factor `disable` and `recovery-codes`) |
 | `two_factor_enabled`, `two_factor_not_enabled`, `two_factor_setup_missing` | 409 | Two-factor setup asked out of order: already on, not on, or enable without a started setup |
-| `access_pending` | 403 | The shop is set up and waits for the product owner's approval; only `me`, `logout`, the business list and switch, onboarding, `PATCH /api/auth/profile`, `POST /api/business/access` and the person's own account security (sessions, sign-out-others, `password-change`, Google link, unlink, confirm, password-set, two-factor) and own Settings (`/api/account/*`, `GET /api/staff/avatars`) answer |
+| `access_pending` | 403 | The shop is set up and waits for the product owner's approval; only `me`, `logout`, the business list and switch, onboarding, `PATCH /api/auth/profile`, `POST /api/business/access` and the person's own account security (sessions, sign-out-others, `password-change`, Google link, unlink, confirm, password-set, two-factor) and own Settings (`/api/account/*`, `GET /api/staff/avatars`) answer, plus support requests, the announcement list and dismiss, and `POST /api/business/access/ask-again`. A declined shop answers the same way |
+| `access_declined_final` | 409 | Ask again after Khanect declined the shop a second time |
+| `shop_suspended` | 403 | Khanect paused or closed the shop: "This shop is paused. Contact Kawave." Signing in or switching to it is refused; pausing ends its sessions, and a request on one read just before is refused too |
 | `access_code_wrong` | 422 | Wrong shop access code |
 | `shop_waiting` | 409 | Add shop refused: another shop the person owns is still being set up or waiting for approval |
 | `access_link_invalid` | 404 | Shop approve link unknown, used or already approved |
@@ -60,6 +62,8 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 | `invoice_link_unavailable`, `quote_link_unavailable` | 404 | Uniform public-link refusal |
 | `conflict` | 409 | Stock, state, allocation or uniqueness conflict |
 | `idempotency_mismatch` | 409 | Same key, different payload |
+| `plan_limit_reached` | 409 | Adding one more would pass the shop's [plan limit](specs/platform.md#plans-and-limits); `details` `{limit, allowed, used}` |
+| `plan_feature_off` | 409 | The shop's plan does not include the feature; `details` `{feature}` (only `document_email` today) |
 | `version_conflict` | 409 | Stale `expected_version` (`details.current_version` when known) |
 | `period_closed` | 409 | Posting into a closed period |
 | `credit_limit_exceeded` | 409 | A sale or a correction's new customer goes over the customer's credit limit (message gives the available credit) |
@@ -70,9 +74,13 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 | `transaction_date_before_activity` | 409 | Date precedes existing financial/stock activity |
 | `invoice_draft_changed`, `invoice_draft_closed`, `pos_held_cart_changed`, `pos_held_cart_closed`, `quote_revision_conflict` | 409 | Working-state CAS/lifecycle |
 | `reminder_not_eligible`, `reminder_too_soon`, `share_link_not_eligible` | 409 | Invoice follow-up refusal |
-| `rate_limited` | 429 | Login or public-route throttle, or the shop access code box locked after five wrong codes |
+| `rate_limited` | 429 | Login or public-route throttle, the shop access code box locked after five wrong codes, more than five support requests an hour, or a records download already running or within its 10-minute wait |
+| `email_domain_blocked` | 422 | Sign-up with an email domain the Console blocks |
+| `country_not_open` | 422 | Finishing setup in a country the Console has not opened |
+| `export_too_large` | 422 | The shop's records are over 256 MiB, too much for one download |
 | `internal` | 500 | Unexpected failure |
 | `database_unavailable` | 503 | Database not ready, or lifecycle mail not configured |
+| `maintenance` | 503 | A change during the Console's maintenance window ([scope](#maintenance)): "Kawave is being updated. You can look at your records, but changes wait until it is done." |
 | `pool_saturated` | 503 | Connection pool busy; retry |
 | `statement_timeout` | 503 | Report took too long; narrow the range |
 | `try_again` | 503 | A database deadlock or serialization conflict rolled the change back; nothing was saved, resend the same request |
@@ -87,7 +95,7 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 - Every non-GET request on staff and pre-auth routes needs an `Origin` (or `Referer` origin) listed in `ALLOWED_ORIGINS`. Public bearer routes (quote/invoice links) are mounted outside this check.
 - Passwords are Argon2id hashes; no default owner password. Legacy staff passwords are 12–200 characters; managed passwords (and every self-service password change) are 15–256 characters without control characters.
 - Login throttle: 8 attempts per 15 minutes per client IP + case-insensitive username in `login_throttle`, on the legacy and the managed path. Each attempt is counted atomically before the password is checked, so a parallel burst cannot exceed the cap. The 8th attempt in the window returns `429 rate_limited` without checking the password and blocks the key until 15 minutes after that attempt; a successful login clears the count. An attempt that cannot be recorded fails closed (`500 internal`). The client IP is the TCP peer; with `KHANECT_TRUST_LOOPBACK_PROXY` on and a loopback peer it is the right-most `X-Forwarded-For` entry (see [development](development.md#environment-variables)). Password checks run on the bounded KDF pool, so a login flood cannot stall other requests. The API's minute sweep deletes throttle rows whose window and block have both expired, in bounded batches.
-- Public route throttle: the public quote/invoice routes (`/api/public/businesses/…`), `POST /api/auth/signup`, `POST /api/auth/setup/approve`, `POST /api/auth/password/reset`, `POST /api/auth/google/start`, `GET /api/auth/google/callback`, `POST /api/access/inspect` and `POST /api/access/approve` allow 120 requests per minute per client IP, then return `429 rate_limited` ("Too many requests. Try again in a minute."). A repeated invoice PDF download counts once per link per 60 seconds.
+- Public route throttle: the public quote/invoice routes (`/api/public/businesses/…`), `POST /api/auth/signup`, `POST /api/auth/setup/approve`, `POST /api/auth/password/reset`, `POST /api/auth/google/start`, `GET /api/auth/google/callback`, `POST /api/access/inspect`, `POST /api/access/approve` and `POST /api/auth/email-change/confirm` allow 120 requests per minute per client IP, then return `429 rate_limited` ("Too many requests. Try again in a minute."). A repeated invoice PDF download counts once per link per 60 seconds.
 - Body limit 256 KiB (brand JSON 730,000 bytes, variant image JSON 1,400,000 bytes, settings logo JSON 360,000 bytes; public quote commands 16 KiB, public invoice requests 4 KiB).
 
 ### Idempotency and versions
@@ -97,6 +105,10 @@ Mutating business posts take `idempotency_key` (trimmed, 1–80 characters), bou
 ### Business context
 
 Staff requests take business authority from the server session and its lease-pinned pool; no endpoint accepts a schema. Login, `GET /api/auth/me` and switch return `business_context` `{business_id, identity_id, credential_version, membership_version, context_key}` (legacy sessions use `business_id: "legacy-public"` with null identity/versions). Clients may send `X-Kawave-Business-Context: {context_key}` on authenticated calls; the header only compares and never selects a business. A malformed, duplicate or mismatched value is `409 business_context_changed` before any handler write. Omitting it remains compatible. After a switch, adopt the new key and discard late responses, caches and drafts from the old one. Rules: [platform spec](specs/platform.md).
+
+### Maintenance
+
+While the Console's maintenance window is on (start ≤ now < end), every staff-session request that is not `GET`, `HEAD` or `OPTIONS` answers `503 maintenance`, except: `POST /api/auth/logout`, `/api/auth/switch`, `/api/auth/password-change`, `/api/auth/password-set`, `/api/auth/google/confirm`, `/api/auth/google/unlink`, `/api/shop-data/export`, and everything under `/api/auth/sessions`, `/api/auth/two-factor`, `/api/announcements` and `/api/support/`. Reads keep working. Google link, `/api/account/*` and onboarding are refused. The check runs on the staff session, so routes without one are not checked: sign-in, sign-up and the other pre-auth routes, public quote and invoice links, and the Console. `GET /api/announcements` reports the window to the shop.
 
 ### Transaction dates
 
@@ -199,7 +211,7 @@ Rules for lifecycle, invitations, capabilities and password policy: [platform sp
 | GET | `/api/auth/sessions` | `{sessions: [{session_id, business_id, created_at, expires_at, last_seen_at, user_agent, current}]}` (own live sessions). `user_agent` is the browser's `User-Agent` saved on the session's first signed-in request (≤512 characters; null until then); Settings › Security names the device from it |
 | POST | `/api/auth/sessions/sign-out-others` | no body → 200 `{signed_out}` (count); revokes every own live session except this one, in every shop for a managed identity. This browser stays signed in |
 | DELETE | `/api/auth/sessions/{id}` | → 204; unknown or foreign session 404; revoking the current one clears cookies |
-| GET | `/api/auth/businesses` | `{businesses: [{business_id, display_name, role, access_pending}]}`; `access_pending` is true for a shop still waiting for approval; legacy sessions see one `legacy-public` entry |
+| GET | `/api/auth/businesses` | `{businesses: [{business_id, display_name, role, access_pending, suspended}]}`; `access_pending` is true for a shop still waiting for approval; `suspended` is true for a shop Khanect paused or closed; legacy sessions see one `legacy-public` entry |
 | POST | `/api/auth/businesses` | `{business_name}` → 201 `{business_id}`: a managed person starts another shop they own; the session stays on the current shop until `switch`. The new shop takes the signup path (setup wizard, then it waits for access). Blank name 400 `validation_failed`; legacy sessions 403; a session on a waiting shop 403 `access_pending`; while another shop the person owns waits, 409 `shop_waiting` |
 | GET | `/api/auth/businesses/{id}/logo` | The current logo of one of the caller's shops (the rows `GET /api/auth/businesses` returns), for the shop menu; also while the caller's shop waits for access. 200 image with an ETag, or 204 when the shop has no logo; both `private, max-age=300`. Any other business, and legacy sessions, 404 |
 | POST | `/api/auth/switch` | `{business_id}` → 200 `MeResponse` with a rotated session and CSRF token; legacy sessions or unauthorized businesses 403 |
@@ -220,7 +232,7 @@ Two-factor sign-in (legacy and managed; managed identities keep one factor for e
 | POST | `/api/auth/two-factor/disable` | `{code}` (app or recovery code) → 204; audited as `user.two_factor_disable`. A wrong code `400 two_factor_invalid`; the fifth in a row `429 two_factor_locked` |
 | POST | `/api/auth/two-factor/recovery-codes` | `{code}` → `{recovery_codes}`; replaces every earlier recovery code; audited as `user.two_factor_recovery_codes`. Wrong codes count toward the same lock |
 
-`MeResponse`: `{id, username, role, capabilities: string[] (effective, see [staff permissions](#staff-permissions)), business_context, identity: {kind: "legacy"|"managed", email, email_verified, display_name, sign_in: {password, google}}, current_business: {business_id, display_name, access_pending, location: {country_code, time_zone, base_currency, money_scale}}, onboarding: {complete, managed}}`. `onboarding.complete` reports saved business configuration only (always false for legacy sessions). `identity.sign_in` says how the person signs in today (legacy sessions: `{password: true, google: false}`). A managed `sign_in.password: false` holds the app on the required create-password step until `password-set` succeeds; the server enforces the same hold, answering every other authenticated route with `403 password_required`. `current_business.access_pending: true` means the shop waits for approval ([shop access](#shop-access)); the app holds it on `/access`.
+`MeResponse`: `{id, username, role, capabilities: string[] (effective, see [staff permissions](#staff-permissions)), business_context, identity: {kind: "legacy"|"managed", email, email_verified, display_name, sign_in: {password, google}}, current_business: {business_id, display_name, access_pending, location: {country_code, time_zone, base_currency, money_scale}}, onboarding: {complete, managed}}`. `onboarding.complete` reports saved business configuration only (always false for legacy sessions). `identity.sign_in` says how the person signs in today (legacy sessions: `{password: true, google: false}`). A managed `sign_in.password: false` holds the app on the required create-password step until `password-set` succeeds; the server enforces the same hold, answering every other authenticated route with `403 password_required`. `current_business.access_pending: true` means the shop waits for approval or was declined ([shop access](#shop-access)); the app holds it on `/access`. `current_business.access_declined` is `{reason, declined_at, can_ask_again}` for a declined shop, else null.
 
 Google link, confirm, unlink and password-set are managed-only (legacy sessions `403`) and need CSRF; link and confirm return `503 google_unavailable` when Google is not configured. Google sign-in, sign-up and invite acceptance start from the [pre-auth routes](#account-lifecycle-pre-auth).
 
@@ -253,7 +265,7 @@ Managed sessions only. Roles are `admin`, `accountant`, `cashier`; membership st
 
 | Method | Route | Request → response |
 | --- | --- | --- |
-| GET | `/api/business/team` | `member_manage`; `{members, invitations}` for the current business; each member also carries `permissions` and `permissions_version` |
+| GET | `/api/business/team` | `member_manage`; `{members, invitations, people_limit}` for the current business; each member also carries `permissions` and `permissions_version`; `people_limit` is the plan's people `LimitUse` (`{limit, allowed, used, extra, extra_ends_at}`, `allowed` null for no limit) |
 | PATCH | `/api/business/members/{id}` | `member_manage` + password step-up; `{role?, status?, expected_membership_version, idempotency_key, current_password}` (at least one of role/status) → safe member record |
 | POST | `/api/business/leave` | Any member + password step-up; `{expected_membership_version, idempotency_key, current_password}` → revokes own membership |
 | POST | `/api/business/invitations` | `member_manage` + step-up; `{email, role, idempotency_key, current_password}` → safe invitation; encrypted 48-hour link queued atomically (requires configured lifecycle mail) |
@@ -274,14 +286,35 @@ A shop started by signup waits for the product owner after setup ([platform spec
 | Method | Route | Request → response |
 | --- | --- | --- |
 | POST | `/api/business/access` | Session + CSRF, allowed while waiting; `{code}` (6 digits, spaces and dashes ignored) → `{access_pending: false}`. Wrong `422 access_code_wrong`; every fifth wrong code locks it `429 rate_limited` (15 minutes, doubling each lock, up to a day); bad format, setup not finished or no code sent yet `400 validation_failed`. An approved shop gets 200 |
+| POST | `/api/business/access/ask-again` | Owner, allowed while waiting; no body → `{access_pending: true}`. A declined shop waits again and the approver gets a new code and link; a shop that is not declined is unchanged. After a second decline `409 access_declined_final` |
 | POST | `/api/access/inspect` | Anonymous, public per-IP throttle; `{token}` from the emailed link → `{shop_name, owner_email}`; changes nothing |
 | POST | `/api/access/approve` | Anonymous, same throttle; `{token}` → `{shop_name, owner_email}`; approves the shop and spends the link |
 
 Both link routes return `404 access_link_invalid` for an unknown, used or already approved link.
 
+### Help, notices and records
+
+Shop-side routes for Khanect support, Console announcements and the owner's records download ([platform spec](specs/platform.md#support-records-and-closing)).
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| POST | `/api/support/requests` | Any member, allowed while waiting; `{topic: "question"\|"problem"\|"account"\|"idea", message (1–2000), page?}` → 201 `{request_id, topic, message, created_at, done_at}`. Managed accounts only (legacy `400` "Sign in with your email to contact Khanect support."); more than five an hour per person `429 rate_limited` |
+| GET | `/api/support/requests` | Allowed while waiting; the person's latest 20 requests in this shop, as a bare array of the POST shape. `done_at` is set once Khanect marks it done |
+| POST | `/api/shop-data/export` | Owner of a managed shop (legacy `403`), not while waiting, allowed during maintenance; no body → 200 `application/zip` `kawave-records-YYYY-MM-DD.zip` with `Cache-Control: private, no-store` and `nosniff`. One CSV per shop table plus `README.txt`; sessions, idempotency keys, sign-in throttles, two-factor secrets, the migration log, secret-like columns and binary columns are left out, and cells that start like a formula are guarded. One download at a time per server and per shop, then a 10-minute wait (`429 rate_limited`); over 256 MiB `422 export_too_large`. Each download is recorded for the Console |
+| GET | `/api/announcements` | Allowed while waiting; `{notices: [{announcement_id, kind: "news"\|"maintenance"\|"problem", title_en, body_en, title_ar, body_ar, starts_at, ends_at, dismissible}], maintenance: {starts_at, ends_at, active}\|null}`: at most five current notices for this shop, newest first, without ones this person dismissed; `maintenance` is a planned or running window |
+| POST | `/api/announcements/{id}/dismiss` | Allowed while waiting → 204, for this person only. A notice that is not dismissible `400` "This notice stays until it ends."; unknown or not shown to this shop `404` |
+
 ### Console
 
-Khanect's own staff area ([approved Console contract](specs/platform.md#approved-console-contract), CON-1). It has its own accounts and sessions, apart from every shop: the `khanect_console_session` cookie (Path `/api/console`, HttpOnly) and the `khanect_console_csrf` cookie, whose value every write sends as `x-csrf-token`. A shop session never reaches these routes and a Console session never reaches shop routes. While `KHANECT_CONSOLE_TOTP_KEY` is unset every route answers `404 not_found`. Without a live Console session `GET /api/console/auth/me` answers `401 unauthenticated` and every other signed-in route `404 not_found`, so they say nothing about who uses the Console; a write without the CSRF token is `403 csrf_rejected`. A session lasts 12 hours and ends after 30 idle minutes. Actions marked "code again" need an authenticator code within the last 10 minutes (`POST /api/console/auth/step-up`), else `403 step_up_required`. Writes are limited to 60 a minute per account. Bodies with unknown fields are `400 validation_failed`.
+Khanect's own staff area ([approved Console contract](specs/platform.md#approved-console-contract)). It has its own accounts and sessions, apart from every shop: the `khanect_console_session` cookie (Path `/api/console`, HttpOnly) and the `khanect_console_csrf` cookie, whose value every write sends as `x-csrf-token`. A shop session never reaches these routes and a Console session never reaches shop routes. While `KHANECT_CONSOLE_TOTP_KEY` is unset every route answers `404 not_found`. Without a live Console session `GET /api/console/auth/me` answers `401 unauthenticated` and every other signed-in route `404 not_found`, so they say nothing about who uses the Console; a write without the CSRF token is `403 csrf_rejected`. A session lasts 12 hours and ends after 30 idle minutes. Writes are limited to 60 a minute per account. Bodies with unknown fields are `400 validation_failed`. Maintenance does not apply to the Console.
+
+**Roles.** `super_admin` may do everything. `support` reads everything and may only add and pin notes, reset a password, resend setup, unlock, sign a person out, resend or revoke an invitation, send the test email and mark support requests done. `viewer` only reads. Every role manages its own account. Anything else is `403 forbidden`.
+
+**Code again.** Rows marked *code again* need an authenticator code within the last 10 minutes (`POST /api/console/auth/step-up`), else `403 step_up_required` ("Enter the code from your authenticator app to continue.").
+
+**Writes.** Unless a row says otherwise, a write's body is `{reason, idempotency_key}`. `reason` is trimmed, 1–500 characters ("Say why."), with no control characters other than line breaks; it is written to `console_audit` with the change. `idempotency_key` is 8–128 characters of letters, digits and `-_.:`. A key the same operator already used for the same action on the same target returns the stored answer and changes nothing; the same key for another action or target is `409 conflict` "This request key was already used for something else." Unknown shop, person, plan, note, invitation or request `404`. Some actions answer `false` when there was nothing to change (for example `{approved: false}` for a shop that was not waiting).
+
+Sign-in and own account:
 
 | Method | Route | Request → response |
 | --- | --- | --- |
@@ -294,8 +327,9 @@ Khanect's own staff area ([approved Console contract](specs/platform.md#approved
 | POST | `/api/console/auth/setup/finish` | `{token, code}` → `{recovery_codes}`; the account is ready to sign in |
 | POST | `/api/console/auth/confirm-email` | `{token}` → `204`; the new address becomes the sign-in email |
 | PATCH | `/api/console/account/profile` | CSRF; any of `{display_name, locale, time_zone, theme}` → `204` |
+| PATCH | `/api/console/account/notifications` | CSRF; `{new_shop, long_wait, failed_email, daily_summary}` (booleans) → the same shape. The emails this operator gets about the Console |
 | GET, PUT, DELETE | `/api/console/account/photo` | GET the photo; PUT `{bytes_base64, mime}` → `204`; DELETE → `204` |
-| POST | `/api/console/account/email` | CSRF; `{new_email, current_password}` → `202`, a link goes to the new address; wrong password `current_password_wrong` |
+| POST | `/api/console/account/email` | CSRF; `{new_email, current_password}` → `204`, a link goes to the new address; wrong password `current_password_wrong` |
 | GET | `/api/console/account/security` | `{password_set_at, authenticator: {enabled_at, recovery_codes_left, locked_until, replacing}, sessions: [{session_id, device_name, client_ip, created_at, last_seen_at, expires_at, current}], history: [{action, occurred_at, device_name, client_ip}], stepped_up_until}` |
 | POST | `/api/console/account/password` | CSRF; `{current_password, new_password}` → `204`; every session ends, this one too |
 | POST | `/api/console/account/authenticator/start` | CSRF, code again → `{secret, otpauth_uri}`; the old app works until confirmed |
@@ -303,14 +337,119 @@ Khanect's own staff area ([approved Console contract](specs/platform.md#approved
 | POST | `/api/console/account/recovery-codes` | CSRF, code again → `{recovery_codes}`; the old ones stop working |
 | POST | `/api/console/account/sessions/sign-out-others` | CSRF → `{ended}` |
 | DELETE | `/api/console/account/sessions/{id}` | CSRF → `204`; ending the current one clears the cookies |
+
+Watch (reads for every role):
+
+| Method | Route | Request → response |
+| --- | --- | --- |
 | GET | `/api/console/summary` | `{waiting}`: shops that finished setup and wait for approval |
+| GET | `/api/console/overview` | `?days=30\|90` (default 30) → `{attention: {waiting, oldest_waiting_at, failed_creation, emails_failed_week, people_locked, invitations_expiring, shops_at_member_limit, stalled, support_open}, shops: {waiting, setup, approved, declined, suspended, failed}, people: {active_day, active_week, active_month, signed_in_now}, signups: {this_week, last_week}, trend: [{day, signups, active_shops}], recent: [ActivityEntry] (≤20), system: {backup, credentials_due}}`. Internal shops are left out of the counts |
+| GET | `/api/console/activity` | `?operator, shop, person, kind (shops\|people\|plans\|console), from, to, cursor, limit (default 50, max 200)` → `{entries: [ActivityEntry], next_cursor}`, newest first. `ActivityEntry` is `{audit_id, occurred_at, actor_kind, actor_id, actor_name, action, target_kind, target_id, target_name, business_id, shop_name, reason, before, after, device_name, client_ip}` |
+| GET | `/api/console/activity/export` | Same filters → `text/csv` `console-activity.csv`, at most 10,000 rows |
+| GET | `/api/console/operators` | `{operators: [{operator_id, display_name, email}]}`, for the activity filter |
+| GET | `/api/console/sign-ins` | `{locked: [{identity_id, email, display_name, code_locked_until, sign_in_blocked_until, shops}], signed_in: [{business_id, shop_name, internal, people, sessions}], console_failed_day}` |
+| GET | `/api/console/email` | `{mail: "off"\|"resend"\|"local", quota: {used, limit}, staff: {used, limit}, shop_share, pending, oldest_pending_at, by_purpose: [{purpose, sent, waiting, failed}] (last 7 days), staff_shops: [{business_id, shop_name, used}], failed: [{id, purpose, recipient, status, attempts, last_error, created_at, business_id, shop_name}] (≤50)}`. `staff` is today's staff notice budget for all shops and `shop_share` each shop's part of it |
+| POST | `/api/console/email/test` | `{idempotency_key}` (no reason) → `{sent_to}`: a test email to the operator. Mail off `409 mail_off` |
+| GET | `/api/console/system` | `{release: {name, commit}, data: {control_applied, control_latest, shop_latest}, database_bytes, jobs: {email_pending, email_oldest_pending_at, totals_last_day}, services: {mail, google_sign_in, registration_open, approver_email, document_renderer}, backup: {state: "not_set"\|"missing"\|"unreadable"\|"failed"\|"late"\|"ok", finished_at, size_bytes}, credentials: [{key, expires_on, days_left, level: "ok"\|"soon"\|"urgent"\|"expired"}]}`. `backup` reads `KHANECT_BACKUP_STATUS_FILE` ([development](development.md#environment-variables)); `late` is over 36 hours old |
+
+Shops:
+
+| Method | Route | Request → response |
+| --- | --- | --- |
 | GET | `/api/console/shops` | `{shops: [ShopRow]}`: waiting shops first (oldest request first), then shops still in setup, then the rest, newest first; at most 500 shops |
-| GET | `/api/console/shops/{business_id}` | `{shop: ShopRow, setup, members}`. `setup` is `{business_profile, base_currency, tax_status, business_address, business_phone, business_email, onboarding_completed_at}` or `null` when the shop is not ready; `members` are `{identity_id, email, display_name, role, status, joined_at, last_seen_at}`. Unknown shop `404` |
-| POST | `/api/console/shops/{business_id}/approve` | CSRF, code again; `{reason, idempotency_key}` → `{approved}` (`false` when the shop was not waiting: still in setup or already approved). The reason is required and may not hold control characters other than line breaks. The same key returns the first answer without approving again. Each approval is written to `console_audit` with the reason. Unknown shop `404` |
+| GET | `/api/console/shops/{business_id}` | `ShopDetail` |
+| POST | `/api/console/shops/{business_id}/approve` | Code again → `{approved}` (`false` when the shop was not waiting) |
+| POST | `/api/console/shops/{business_id}/decline` | Code again → `{declined, can_ask_again}`. The reason is shown to the shop. The owner may [ask again](#shop-access) once |
+| POST | `/api/console/shops/{business_id}/ask-details` | → `{asked}`; emails the reason to the owner as a question; the shop keeps waiting. Mail off `409 mail_off` |
+| POST | `/api/console/shops/{business_id}/resend-approver` | → `{sent}`; a new approval code and link to the approver for a waiting shop. No approver email or mail `409 mail_off` |
+| POST | `/api/console/shops/{business_id}/suspend` | Code again → `{suspended, sessions_ended}`; every session in the shop ends and nobody can sign in to it |
+| POST | `/api/console/shops/{business_id}/reactivate` | Code again → `{reactivated}`; a closed shop `409 conflict` |
+| POST | `/api/console/shops/{business_id}/close` | Code again; `{confirm_name, reason, idempotency_key}` → `{closed, sessions_ended}`. Only a suspended shop; `confirm_name` must equal the shop name ("Type the shop's name exactly to close it."). Nothing is deleted |
+| POST | `/api/console/shops/{business_id}/offer-export` | → `{sent, owners}`; emails the owners that they can download their records. Mail off `409 mail_off`; a closed shop `409 conflict` |
+| POST | `/api/console/shops/{business_id}/sign-out` | Code again → `{sessions_ended}` for everyone in the shop |
+| POST | `/api/console/shops/{business_id}/retry-creation` | `{idempotency_key}` (no reason) → `{retried, status, last_error}`; retries a shop whose creation failed |
+| POST | `/api/console/shops/{business_id}/internal` | `{internal, reason, idempotency_key}` → `{internal}`; internal shops are left out of Console counts |
+| GET | `/api/console/shops/{business_id}/notes` | `{notes: [{note_id, body, pinned, author_name, created_at}]}` |
+| POST | `/api/console/shops/{business_id}/notes` | `{body (1–2000), idempotency_key}` (no reason) → `{note_id}`. Notes are never edited or deleted |
+| POST | `/api/console/shops/{business_id}/notes/{note_id}/pin` | `{pinned, idempotency_key}` → `{pinned}` |
+| PUT | `/api/console/shops/{business_id}/allowances/{limit}` | Code again; `{extra?, ends_at?, reason, idempotency_key}` → `{limit, extra, ends_at}`: extra room on one plan limit for this shop, until `ends_at` or for good; `extra: null` removes it. The owners get a `shop_plan_changed` email when it changes |
 
-`Me` is `{operator_id, email, display_name, role, locale, time_zone, theme, photo_version, session_expires_at, stepped_up_until, mail_available}`.
+People in one shop (a person's place in that shop):
 
-`ShopRow` is `{business_id, shop_name, status, access_status, setup_finished, owner_email, owner_name, members_active, members_total, created_at, requested_at, approved_at, approved_via, last_seen_at}`.
+| Method | Route | Request → response |
+| --- | --- | --- |
+| POST | `/api/console/shops/{business_id}/people/{identity_id}/role` | Code again; `{role, expected_membership_version, reason, idempotency_key}` → `{changed, member}` |
+| POST | `/api/console/shops/{business_id}/people/{identity_id}/permissions` | Code again; `{overrides, expected_permissions_version, reason, idempotency_key}` → `{permissions}` ([staff permissions](#staff-permissions)) |
+| POST | `/api/console/shops/{business_id}/people/{identity_id}/remove` | Code again; `{expected_version, reason, idempotency_key}` → `{removed}` |
+| POST | `/api/console/shops/{business_id}/people/{identity_id}/make-owner` | Code again; `{expected_membership_version, former_owner?: {identity_id, role, expected_membership_version}, reason, idempotency_key}` → `{changed, member, former_owner}` |
+| POST | `/api/console/shops/{business_id}/invitations/{invitation_id}/resend` | `{expected_version, reason, idempotency_key}` → `{invitation}` |
+| POST | `/api/console/shops/{business_id}/invitations/{invitation_id}/revoke` | Same body → `{invitation}` |
+
+Shop limits and the last-owner rule apply as in the shop's own team routes (`409 plan_limit_reached`, `409 last_active_admin`, `409 version_conflict`).
+
+People (the person's account, in every shop):
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| POST | `/api/console/people/{identity_id}/reset-password` | → `{sent}`; a password reset link |
+| POST | `/api/console/people/{identity_id}/resend-setup` | → `{sent}`; nothing waiting `409 nothing_pending` |
+| POST | `/api/console/people/{identity_id}/unlock` | → `{unlocked}`; clears sign-in and code locks |
+| POST | `/api/console/people/{identity_id}/sign-out` | → `{sessions_ended}` |
+| POST | `/api/console/people/{identity_id}/reset-authenticator` | Code again → `{reset, sessions_ended}`; turns two-factor sign-in off |
+| POST | `/api/console/people/{identity_id}/suspend` | Code again → `{suspended, sessions_ended}`; refused for a shop's only owner |
+| POST | `/api/console/people/{identity_id}/reactivate` | Code again → `{reactivated}` |
+| POST | `/api/console/people/{identity_id}/email` | Code again; `{new_email, reason, idempotency_key}` → `{sent}`; a 24-hour link to the new address, confirmed by [`POST /api/auth/email-change/confirm`](#account-lifecycle-pre-auth) |
+
+Unknown person `404` "Person not found." Emails need mail on (`409 mail_off`).
+
+Plans:
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/console/plans` | `{plans: [{plan_id, name, max_members, max_owners, max_accountants, max_cashiers, max_locations, max_products, max_document_emails_per_day, features, is_default, version, shop_count, updated_at}]}`; a null limit means none |
+| POST | `/api/console/plans` | Code again; `{name, max_members, max_owners, max_accountants, max_cashiers, max_locations, max_products, max_document_emails_per_day, features, is_default, reason, idempotency_key}` → the plan. `features` holds only `"document_email"` today |
+| PATCH | `/api/console/plans/{plan_id}` | Code again; the same body plus `expected_version` → the plan. Shops are not emailed |
+| POST | `/api/console/plans/{plan_id}/assign` | Code again; `{business_ids (1–200), trial_ends_at?, reason, idempotency_key}` → `{moved, plan_id}`. With a trial end the shop returns to the default plan after it. Owners of shops whose plan or trial really changed get a `shop_plan_changed` email |
+
+Sign-up and maintenance:
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/console/settings` | `{settings: {signup_open, google_signup_open, approval_required, allowed_countries (null for every country), blocked_email_domains, maintenance_starts_at, maintenance_ends_at, version, updated_at, updated_by_name}, server: {registration_enabled, email_configured, google_configured, …}, signup_open, google_signup_open, in_maintenance}`. The top-level `signup_open` and `google_signup_open` are sign-up as people see it: the server and these settings together |
+| PUT | `/api/console/settings` | Code again; every settings field plus `expected_version, reason, idempotency_key` → `{version}`. With `approval_required: false` a shop is approved when it first finishes setup (`approved_via: "automatic"`). [Maintenance](#maintenance) applies while start ≤ now < end |
+
+Announcements:
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/console/announcements` | `{announcements}`, at most 200, newest first |
+| POST | `/api/console/announcements` | Code again; `{kind: "news"\|"maintenance"\|"problem", audience: "all"\|"shops"\|"country", business_ids (1–500 for shops), country_code (for country), title_en (1–120), body_en (≤1000), title_ar, body_ar, starts_at? (within 90 days), ends_at? (after the start), dismissible, reason, idempotency_key}` → `{announcement_id}`. Shops read it from [`GET /api/announcements`](#help-notices-and-records) |
+| POST | `/api/console/announcements/{announcement_id}/end` | Code again → `{ended_at}`; already ended `409 conflict` |
+
+Console team:
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/console/team` | `{members: [{operator_id, email, display_name, role, status, has_authenticator, created_at, last_sign_in_at}]}` |
+| POST | `/api/console/team` | Code again; `{email, display_name, role, reason, idempotency_key}` → `{operator_id}`; a setup link goes to the email. An email already in use `409 conflict` |
+| POST | `/api/console/team/{operator_id}/role` | Code again; `{role, reason, idempotency_key}` → `{role}` |
+| POST | `/api/console/team/{operator_id}/disable` | Code again → `{status: "disabled"}`; their sessions end |
+| POST | `/api/console/team/{operator_id}/enable` | Code again → `{status}`: `active` again, or `pending` with a new setup link when the account has no password or authenticator |
+
+No one changes their own role or status here, and the last active super admin cannot be demoted or disabled (`409 conflict` "Keep at least one active Super admin.").
+
+Support inbox:
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/console/support` | `?show=open\|done\|all` → `{requests: [{request_id, topic, message, page, created_at, done_at, done_by_name, business_id, shop_name, sender_name, sender_email}]}`, at most 200, open first |
+| POST | `/api/console/support/{request_id}/done` | `{idempotency_key}` (no reason) → `{done}` (`false` when already done) |
+
+`Me` is `{operator_id, email, display_name, role, locale, time_zone, theme, photo_version, session_expires_at, stepped_up_until, mail_available, notifications: {new_shop, long_wait, failed_email, daily_summary}}`.
+
+`ShopRow` is `{business_id, shop_name, status, access_status, setup_finished, owner_email, owner_name, members_active, members_total, created_at, requested_at, approved_at, approved_via, last_seen_at, declined_at, decline_reason, rerequest_count, info_requested_at, suspended_at, suspended_reason, closed_at, internal, last_error, setup_nudged_at, last_export_at}`. `access_status` is `pending`, `approved` or `declined`.
+
+`ShopDetail` is `{shop: ShopRow, setup, members, invitations, limits}`. `setup` is `{business_profile, base_currency, tax_status, business_address, business_phone, business_email, country_code, time_zone, onboarding_completed_at}` or `null` when the shop is not ready. `members` are `{identity_id, email, display_name, role, status, joined_at, last_seen_at, membership_version, account_active, two_factor_on, two_factor_locked, sign_in_locked, setup_pending, sessions_open, permissions}`. `invitations` are the shop's invitations (at most 200). `limits` is `{plan: {plan_id, name, limits, features, trial_plan_id, trial_ends_at, trial_ended} | null, limits: [LimitUse]}`, where `LimitUse` is `{limit, allowed, used, extra, extra_ends_at}` and `allowed` is null for no limit.
 
 ### Staff permissions
 
@@ -988,17 +1127,18 @@ No session and no CSRF, but `Origin` must be allowed. Responses are generic on a
 
 | Method | Route | Request → response |
 | --- | --- | --- |
-| GET | `/api/auth/lifecycle-status` | `{registration_enabled, email_configured, signup_open, google_sign_in, google_signup_open}`. `google_sign_in`: Google is configured; `google_signup_open`: registration is on and Google is configured (email delivery not needed) |
-| POST | `/api/auth/signup` | `{email, password}` → 202 `{accepted: true}` (never claims creation or delivery). `password` follows the new-password rules (15–256 characters); it stays unusable until the email is confirmed. The shop name and the person's name come later, in setup |
+| GET | `/api/auth/lifecycle-status` | `{registration_enabled, email_configured, signup_open, google_sign_in, google_signup_open}`. `google_sign_in`: Google is configured; `google_signup_open`: registration is on and Google is configured (email delivery not needed). Both sign-up flags also need the Console's matching [sign-up switch](#console) on |
+| POST | `/api/auth/signup` | `{email, password}` → 202 `{accepted: true}` (never claims creation or delivery). `password` follows the new-password rules (15–256 characters); it stays unusable until the email is confirmed. The shop name and the person's name come later, in setup. A domain the Console blocks is `422 email_domain_blocked`; sign-up closed in the Console answers as when sign-up mail is off |
 | POST | `/api/auth/signup/resend` | `{email}` → 202 `{accepted: true}` |
 | POST | `/api/auth/setup/approve` | `{token, password}` → 200 `{approved, ready, signed_in}`; `password` must be the one chosen at signup (`400 password_mismatch` otherwise, link kept). Consumes the setup capability, confirms the email, provisions the business (named `Khanect shop` until setup) and its first admin, and when the business is ready sets the session and CSRF cookies (`signed_in: true`). If the session cannot be issued after setup has committed, the response is still 200 with `signed_in: false` and the person signs in normally |
 | POST | `/api/auth/password/forgot` | `{email}` → 202 `{accepted: true}` |
 | POST | `/api/auth/password/reset` | `{token, new_password}` → 200 `{reset: true}`; revokes all sessions and outstanding capabilities; no auto-login |
+| POST | `/api/auth/email-change/confirm` | Public per-IP throttle; `{token}` from the link the Console sent to the new address (valid 24 hours) → 200 `{confirmed}`. The new address becomes the person's email and every session ends; they sign in again with it. Unknown, used or expired link `401`; an address another account uses `409 conflict` |
 | POST | `/api/auth/caps/inspect` | `{token}` → `{purpose, status, expires_at, email_masked, business_name, password_chosen}`; `password_chosen` is true for a setup link whose signup stored a password (enter it, rather than choose one) |
 | POST | `/api/auth/invitations/inspect` | `{token}` → purpose, status, masked email, business name, role, expiry, `password_ready` (kept for older clients), `sign_in_methods: {password, google}` |
 | POST | `/api/auth/invitations/accept` | `{token, current_password?, new_password?, display_name?}` → `{accepted: true, signed_out: true}`; no automatic login. A Google-only recipient gets `409 conflict` (accept with Google instead) |
 | POST | `/api/auth/google/start` | `{purpose: "sign_in"\|"sign_up"\|"invite", business_name?, invite_token?}` → 200 `{authorization_url}` + `khanect_oauth` cookie; the page navigates there. `sign_up` takes an optional `business_name` (shop-name rules; empty means `Khanect shop`, named in setup) and needs open Google signup (`403 signup_closed` otherwise); `invite` needs a valid invitation token (`401` otherwise) and hints the invited email to Google. Not configured `503 google_unavailable` |
-| GET | `/api/auth/google/callback` | Google returns here with `code` and `state`. Always `303` with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, never an error body. Sign in, sign up and invite success set the session cookies and go to `/`. Failures return to `/login`, `/signup` or `/invite` (link and confirm: `/auth/google/done`) with `?google=` one of `cancelled`, `expired`, `no_account`, `signup_closed`, `email_mismatch`, `link_required`, `already_linked`, `unavailable`. Link and confirm success go to `/auth/google/done?result=linked` or `?result=confirmed`; link and confirm results also carry `&window=` from the start response |
+| GET | `/api/auth/google/callback` | Google returns here with `code` and `state`. Always `303` with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, never an error body. Sign in, sign up and invite success set the session cookies and go to `/`. Failures return to `/login`, `/signup` or `/invite` (link and confirm: `/auth/google/done`) with `?google=` one of `cancelled`, `expired`, `no_account`, `signup_closed`, `email_mismatch`, `link_required`, `already_linked`, `email_blocked` (a Google email whose domain the Console blocks), `unavailable`. Link and confirm success go to `/auth/google/done?result=linked` or `?result=confirmed`; link and confirm results also carry `&window=` from the start response |
 
 Tokens travel in POST bodies, never query strings; clients clear URL fragments after reading them. Invitation acceptance binds recipient identity, business, role and versions; existing password-ready recipients prove their current password; acceptance adds membership only. Accepting with Google needs the Google email to equal the invited email and signs the person in ([platform spec](specs/platform.md#sign-in-with-google)).
 

@@ -72,6 +72,7 @@ Moving from the email-matched Console happens once, after the CON-1 [manual rele
 - Each snapshot encrypts the database dump plus release/config archives and the recovery unit/helper definitions (never the key) with a VPS-local root-only key.
 - Cleanup removes only marked, unpublished scratch files with validated names, root ownership, private modes and known contents. Completed backups, unknown content and symlinks are preserved.
 - Failure visibility is local only: systemd `OnFailure`, the journal and `/var/lib/khanect-kawave-backup`. No external alert is delivered.
+- The Console's System page reads the last backup from the file named by `KHANECT_BACKUP_STATUS_FILE` in `/etc/khanect/kawave.env`: JSON `{"finished_at", "ok", "size_bytes"}` (at most 16 KiB, readable by `kawave`), which the backup job should write after each run, successful or not. No backup script in the repository writes it yet, so until the backup job does, the page shows the backup as not set (variable unset) or missing ([development](development.md#environment-variables)).
 - This supports roughly 24 hours between good backups; it is not a guaranteed recovery objective. Same-VPS backups do not protect against losing the server or the key. Offsite copies and provider VPS backups are not set up.
 
 ## Release procedure
