@@ -800,7 +800,7 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.signup.email": "التسجيل بالبريد الإلكتروني",
   "console.signup.open": "مفتوح",
   "console.signup.closed": "مغلق",
-  "console.signup.serverOff": "مُعطّل على الخادم، لذا يبقى مغلقًا.",
+  "console.signup.serverOff": "مُعطّل في إعداد التطبيق، لذا يبقى مغلقًا.",
   "console.signup.google": "التسجيل عبر Google",
   "console.signup.googleNotSet":
     "تسجيل الدخول عبر Google غير مُعدّ، لذا يبقى مغلقًا.",

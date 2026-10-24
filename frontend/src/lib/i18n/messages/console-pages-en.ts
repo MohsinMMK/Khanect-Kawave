@@ -809,7 +809,8 @@ export const consolePagesEn = {
   "console.signup.email": "Email sign-up",
   "console.signup.open": "Open",
   "console.signup.closed": "Closed",
-  "console.signup.serverOff": "Turned off on the server, so it stays closed.",
+  "console.signup.serverOff":
+    "Turned off in the app's setup, so it stays closed.",
   "console.signup.google": "Google sign-up",
   "console.signup.googleNotSet":
     "Google sign-in is not set up, so it stays closed.",

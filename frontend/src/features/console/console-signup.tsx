@@ -98,7 +98,7 @@ export function ConsoleSignup({ operator }: { operator: ConsoleOperator }) {
     formatConsoleDateTime(instant, language, operator.time_zone)
 
   return (
-    <div className="flex min-w-0 flex-col gap-8">
+    <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
         title={t("console.nav.signup")}
         titleIcon={Login03Icon}

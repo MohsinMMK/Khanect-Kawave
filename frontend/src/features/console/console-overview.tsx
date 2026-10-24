@@ -70,7 +70,7 @@ export function ConsoleOverview({ operator }: { operator: ConsoleOperator }) {
   }, [ended, gone])
 
   return (
-    <div className="flex min-w-0 flex-col gap-8">
+    <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
         title={t("console.nav.overview")}
         titleIcon={DashboardSquare01Icon}
@@ -265,7 +265,7 @@ function AttentionList({
           {t("console.overview.attention.none")}
         </p>
       ) : (
-        <ul className="flex min-w-0 flex-col divide-y rounded-lg border">
+        <ul className="flex min-w-0 flex-col divide-y border-y">
           {items.map((item) => {
             const count = Number(attention[item.key])
             const text = t(count === 1 ? item.one : item.many, { count })
@@ -584,13 +584,13 @@ function Recent({
           {t("console.overview.recent.none")}
         </p>
       ) : (
-        <ul className="flex min-w-0 flex-col divide-y rounded-lg border">
+        <ul className="flex min-w-0 flex-col divide-y border-y">
           {overview.recent.map((entry) => {
             const target = activityTarget(entry)
             return (
               <li
                 key={entry.audit_id}
-                className={`${ROW} flex-wrap justify-between gap-y-0.5`}
+                className={`${ROW} flex-wrap justify-between gap-y-1`}
               >
                 <span className="min-w-0">
                   <span className="font-medium">

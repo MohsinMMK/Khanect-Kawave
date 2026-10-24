@@ -93,6 +93,11 @@ const EXCEPTIONS: readonly { file: string; utility: string; reason: string }[] =
       reason: "The Console sidebar brand copies the shop sidebar's brand line.",
     },
     {
+      file: "features/console/console-overview.tsx",
+      utility: "rounded-t-sm",
+      reason: "Chart bars round their data end only, as chart marks do.",
+    },
+    {
       file: "features/sell/identifier-camera-scanner.tsx",
       utility: "bg-black",
       reason: "Letterbox behind the live camera video, not a themed surface.",

@@ -211,7 +211,7 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
   const mailOff = email.data?.mail === "off"
 
   return (
-    <div className="flex min-w-0 flex-col gap-8">
+    <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
         title={t("console.nav.email")}
         titleIcon={Mail01Icon}

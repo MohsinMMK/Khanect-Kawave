@@ -70,7 +70,7 @@ export function ConsoleSystem({ operator }: { operator: ConsoleOperator }) {
     t(on ? "console.system.on" : "console.system.off")
 
   return (
-    <div className="flex min-w-0 flex-col gap-8">
+    <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
         title={t("console.nav.system")}
         titleIcon={ServerStack01Icon}

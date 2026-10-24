@@ -199,7 +199,7 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
   const signOutWords = SHOP_ACTION_WORDS.signOutAll
 
   return (
-    <div className="flex min-w-0 flex-col gap-8">
+    <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
         title={t("console.nav.signIns")}
         titleIcon={UserLock01Icon}
@@ -222,7 +222,7 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
         />
       ) : (
         <>
-          <div className="flex min-w-0 items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
+          <div className="flex min-w-0 items-center justify-between gap-3 border-y py-3 text-sm">
             <p className="flex min-w-0 flex-col">
               <span className="font-medium">
                 {t("console.signIns.consoleFailed")}

@@ -27,7 +27,7 @@ export function ConsoleFacts({
       <SectionTitle id={titleId} size="sm">
         {title}
       </SectionTitle>
-      <dl className="flex min-w-0 flex-col divide-y rounded-lg border">
+      <dl className="flex min-w-0 flex-col divide-y border-y">
         {rows.map((row) => (
           <div
             key={row.label}

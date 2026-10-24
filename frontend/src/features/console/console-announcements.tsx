@@ -563,7 +563,7 @@ function CreateDialog({
       check={check}
       payload={current}
       fields={(locked) => (
-        <fieldset disabled={locked} className="flex min-w-0 flex-col gap-5">
+        <fieldset disabled={locked} className="flex min-w-0 flex-col gap-6">
           <FieldGroup density="compact" layout="responsive-two-column">
             <Field>
               <FieldLabel htmlFor={`${id}-kind`}>
