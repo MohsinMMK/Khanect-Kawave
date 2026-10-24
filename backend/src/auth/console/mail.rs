@@ -1,0 +1,328 @@
+//! Console email: setup links, email-change links, security alerts and the
+//! "you're in" note to an approved shop. Console mail goes out whenever
+//! delivery works, whether or not shop registration is open
+//! (`LifecycleConfig::resolve_console_mail`).
+//!
+//! Links carry the raw token in the URL fragment, so it never reaches a
+//! server log; only its hash is stored.
+
+use sqlx::{PgPool, Postgres, Transaction};
+
+use crate::auth::console::audit::{Actor, Entry};
+use crate::auth::lifecycle::MailCtx;
+use crate::auth::session::{hash_token, random_token};
+use crate::email::{EnqueueMessage, enqueue_email, escape_html};
+use crate::error::AppError;
+
+/// How long a setup or email-change link works.
+pub const LINK_HOURS: i64 = 24;
+/// Most pending operators one worker pass mails.
+const SETUP_BATCH: i64 = 20;
+
+fn plain(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+fn subject(text: String) -> String {
+    if text.chars().count() > 150 {
+        text.chars().take(150).collect()
+    } else {
+        text
+    }
+}
+
+/// Queue one Console email in the caller's transaction. `paragraphs` are
+/// plain text; `link` (label, url) is added as its own line.
+#[allow(clippy::too_many_arguments)]
+async fn queue_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    mail: &MailCtx,
+    recipient: &str,
+    subject_line: String,
+    paragraphs: &[String],
+    link: Option<(&str, &str)>,
+    dedupe_key: String,
+    purpose: &str,
+    expires_hours: i64,
+) -> Result<(), AppError> {
+    let mut text = paragraphs.join("\n\n");
+    let mut html: String = paragraphs
+        .iter()
+        .map(|paragraph| format!("<p>{}</p>", escape_html(paragraph)))
+        .collect();
+    if let Some((label, url)) = link {
+        text.push_str(&format!("\n\n{label}: {url}"));
+        html.push_str(&format!(
+            "<p><a href=\"{url}\">{label}</a></p>",
+            url = escape_html(url),
+            label = escape_html(label),
+        ));
+    }
+    let message = EnqueueMessage {
+        id: crate::ids::new_id(),
+        recipient: recipient.to_string(),
+        subject: subject(subject_line),
+        html_body: html,
+        text_body: text,
+        dedupe_key,
+        purpose: purpose.to_string(),
+        priority: 0,
+        expires_at: chrono::Utc::now() + chrono::Duration::hours(expires_hours),
+        not_before: chrono::Utc::now(),
+    };
+    enqueue_email(tx, &mail.key, &message)
+        .await
+        .map_err(|_| AppError::internal())?;
+    Ok(())
+}
+
+fn app_link(mail: &MailCtx, path: &str, token: &str) -> String {
+    format!("{}{path}#t={token}", mail.app_url.trim_end_matches('/'))
+}
+
+/// Insert a single-use link, ending any open link of the same purpose.
+/// Returns the raw token for the email.
+pub async fn mint_link_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    operator_id: &str,
+    purpose: &str,
+    new_email: Option<&str>,
+) -> Result<String, AppError> {
+    sqlx::query(
+        "UPDATE kawave_control.console_setup_links SET replaced_at = now()
+         WHERE operator_id = $1 AND purpose = $2 AND used_at IS NULL AND replaced_at IS NULL",
+    )
+    .bind(operator_id)
+    .bind(purpose)
+    .execute(&mut **tx)
+    .await?;
+    let token = random_token();
+    sqlx::query(
+        "INSERT INTO kawave_control.console_setup_links
+             (link_id, operator_id, purpose, token_hash, new_email, expires_at)
+         VALUES ($1, $2, $3, $4, $5, now() + make_interval(hours => $6))",
+    )
+    .bind(crate::ids::new_id())
+    .bind(operator_id)
+    .bind(purpose)
+    .bind(hash_token(&token))
+    .bind(new_email)
+    .bind(LINK_HOURS as i32)
+    .execute(&mut **tx)
+    .await?;
+    Ok(token)
+}
+
+/// Worker catch-up: mail a setup link to every pending operator whose mail
+/// is due (set by `khanect-console create` and `reset-two-factor`). Rows
+/// another worker holds are skipped. Returns how many were sent.
+pub async fn send_due_setup_links(control: &PgPool, mail: &MailCtx) -> Result<usize, AppError> {
+    let mut tx = control.begin().await?;
+    let due: Vec<(String, String, String, bool)> = sqlx::query_as(
+        "SELECT operator_id, email_normalized, display_name, password_hash IS NOT NULL
+         FROM kawave_control.console_operators
+         WHERE status = 'pending' AND setup_mail_due_at IS NOT NULL
+           AND setup_mail_due_at <= now()
+         ORDER BY setup_mail_due_at, operator_id
+         LIMIT $1
+         FOR UPDATE SKIP LOCKED",
+    )
+    .bind(SETUP_BATCH)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (operator_id, email, name, has_password) in &due {
+        let token = mint_link_tx(&mut tx, operator_id, "setup", None).await?;
+        let link = app_link(mail, "/console/setup", &token);
+        let opening = if *has_password {
+            "Your Khanect Console authenticator was reset. Open the link, enter your password and add the Console to your authenticator app again."
+        } else {
+            "You have a Khanect Console account. Open the link to choose your password and add the Console to your authenticator app."
+        };
+        queue_tx(
+            &mut tx,
+            mail,
+            email,
+            "Set up your Khanect Console account".to_string(),
+            &[
+                format!("Hello {},", plain(name)),
+                opening.to_string(),
+                format!(
+                    "The link works once, for {LINK_HOURS} hours. If you did not expect it, ignore this email."
+                ),
+            ],
+            Some(("Set up your account", &link)),
+            format!("console-setup-{}", crate::ids::new_id()),
+            "console_setup",
+            LINK_HOURS,
+        )
+        .await?;
+        sqlx::query(
+            "UPDATE kawave_control.console_operators SET setup_mail_due_at = NULL
+             WHERE operator_id = $1",
+        )
+        .bind(operator_id)
+        .execute(&mut *tx)
+        .await?;
+        Entry::new(Actor::System, "operator.setup_link_sent")
+            .target("operator", operator_id)
+            .write_tx(&mut tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(due.len())
+}
+
+/// Mail a link that confirms a new sign-in email from its own inbox.
+pub async fn queue_email_change_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    mail: &MailCtx,
+    operator_id: &str,
+    new_email: &str,
+) -> Result<(), AppError> {
+    let token = mint_link_tx(tx, operator_id, "email_change", Some(new_email)).await?;
+    let link = app_link(mail, "/console/confirm-email", &token);
+    queue_tx(
+        tx,
+        mail,
+        new_email,
+        "Confirm your new Khanect Console email".to_string(),
+        &[
+            "Open the link to use this address to sign in to the Khanect Console.".to_string(),
+            format!(
+                "The link works once, for {LINK_HOURS} hours. If you did not ask for this, ignore this email."
+            ),
+        ],
+        Some(("Confirm this email", &link)),
+        format!("console-email-{}", crate::ids::new_id()),
+        "console_email_change",
+        LINK_HOURS,
+    )
+    .await
+}
+
+/// A security change on an operator's account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Alert {
+    NewDevice,
+    PasswordChanged,
+    AuthenticatorReplaced,
+    RecoveryCodesReplaced,
+    EmailChanged,
+}
+
+impl Alert {
+    fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Alert::NewDevice => (
+                "New sign-in to your Khanect Console account",
+                "Someone signed in to your Khanect Console account from a new device.",
+            ),
+            Alert::PasswordChanged => (
+                "Your Khanect Console password was changed",
+                "The password for your Khanect Console account was changed and every session was signed out.",
+            ),
+            Alert::AuthenticatorReplaced => (
+                "Your Khanect Console authenticator was replaced",
+                "Your Khanect Console account now uses a new authenticator app, and every session was signed out.",
+            ),
+            Alert::RecoveryCodesReplaced => (
+                "New Khanect Console recovery codes",
+                "New recovery codes were made for your Khanect Console account. The old ones no longer work.",
+            ),
+            Alert::EmailChanged => (
+                "Your Khanect Console email was changed",
+                "Your Khanect Console account now signs in with a different email address.",
+            ),
+        }
+    }
+}
+
+/// Send a security alert after the change committed. Best effort: mail
+/// being off or failing never undoes the change, so failures are logged.
+pub async fn send_alert(
+    control: &PgPool,
+    mail: Option<MailCtx>,
+    recipient: &str,
+    alert: Alert,
+    device: Option<&str>,
+) {
+    let Some(mail) = mail else {
+        return;
+    };
+    let (subject_line, opening) = alert.words();
+    let mut paragraphs = vec![opening.to_string()];
+    if let Some(device) = device.map(plain).filter(|d| !d.is_empty()) {
+        paragraphs.push(format!(
+            "Device: {}",
+            device.chars().take(200).collect::<String>()
+        ));
+    }
+    paragraphs.push(
+        "If this was not you, sign in, change your password and replace your authenticator now."
+            .to_string(),
+    );
+    let result = async {
+        let mut tx = control.begin().await?;
+        queue_tx(
+            &mut tx,
+            &mail,
+            recipient,
+            subject_line.to_string(),
+            &paragraphs,
+            None,
+            format!("console-alert-{}", crate::ids::new_id()),
+            "console_alert",
+            24,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok::<(), AppError>(())
+    }
+    .await;
+    if let Err(error) = result {
+        tracing::warn!(code = error.code, "Console security alert not queued");
+    }
+}
+
+/// Tell an approved shop it can start, in the approval's transaction.
+pub async fn queue_shop_approved_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    mail: &MailCtx,
+    business_id: &str,
+    recipient: &str,
+    shop_name: &str,
+) -> Result<(), AppError> {
+    let shop = plain(shop_name);
+    let sign_in = format!("{}/sign-in", mail.app_url.trim_end_matches('/'));
+    queue_tx(
+        tx,
+        mail,
+        recipient,
+        format!("You're in: {shop}"),
+        &[
+            format!("{shop} is approved. You can start using Khanect Kawave now."),
+            "Sign in with the email and password you set up.".to_string(),
+        ],
+        Some(("Sign in", &sign_in)),
+        format!("shop-approved-{business_id}"),
+        "shop_approved",
+        24 * 7,
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subjects_are_cut_and_names_lose_control_characters() {
+        assert_eq!(subject("x".repeat(200)).chars().count(), 150);
+        assert_eq!(plain("  Al\nNoor\u{7} "), "AlNoor");
+    }
+}

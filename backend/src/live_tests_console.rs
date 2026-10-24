@@ -1,31 +1,306 @@
-//! Console proofs (`docs/specs/platform.md`, Console). Ignored tests own
-//! disposable databases; run
+//! Console proofs (`docs/specs/platform.md`, Approved Console contract).
+//! Ignored tests own disposable databases; run
 //! `cargo test live_tests_console -- --ignored --test-threads=1`.
 //!
-//! Covers: non-owners and a switched-off Console see `404 not_found` on every
-//! route and `identity.console = false`; the owner sees `true`; the waiting
-//! count, list order and row/detail shapes; setup details and members; the
-//! approve step-up (CSRF, no proof, wrong password, bogus Google
-//! confirmation) leaving the shop waiting; one approval recorded as
-//! `command` with the hashes cleared; a repeat approve, or one for a shop
-//! still in setup, returning `approved: false`; the in-transaction recheck
-//! of the session, credential, password and owner email after the step-up
-//! was prepared; and the owner using the Console while their own shop
-//! waits. A Google-confirmed approval is in `live_tests_google`. Fictional
-//! fixture identities only.
-use axum::http::{Method, StatusCode};
+//! Covers: a shop session, no session and a switched-off Console see `404
+//! not_found` on every Console route (`me` answers `401`), and a Console
+//! session is `401` on shop routes; the setup link, password and first code;
+//! sign-in with a code, a reused code, a recovery code, the wrong-code lock
+//! and the email and address throttles; the idle lock, the 12-hour limit,
+//! sign-out and a password change ending every session; the Console working
+//! with zero shops; the waiting count, list order and row/detail shapes;
+//! approval needing a recent code, a reason and a request key, recorded
+//! once as `console` with a "you're in" email, replayed by its key; and the
+//! `khanect-console` account commands. Fictional fixture identities only.
+use std::collections::HashMap;
+use std::path::PathBuf;
 
-use crate::auth::console::{self, ConsoleOwner};
-use crate::domain::business_access::StepUp;
-use crate::error::AppError;
-use crate::live_tests_business_access::{PASSWORD, business, fixture};
+use axum::http::{Method, StatusCode, header};
+
+use crate::auth::console::{mail, operators};
+use crate::auth::two_factor::app_code_for_tests;
+use crate::email::EmailConfig;
+use crate::live_tests_business_access::{business, fixture};
 use crate::tenancy::CanonicalRole;
 use crate::test_support::{
-    LIVE_DB, OwnedTestPostgres, SessionCookies, get_authed, json_body, json_request, send,
+    LIVE_DB, OwnedTestPostgres, SessionCookies, json_body, json_request, send,
 };
 use crate::{AppState, app};
 
-const OWNER_EMAIL: &str = "console.owner@example.com";
+const KEY: [u8; 32] = [7; 32];
+const OPERATOR_EMAIL: &str = "ops@example.com";
+const OPERATOR_PASSWORD: &str = "a long console passphrase for tests";
+const NEW_PASSWORD: &str = "another long console passphrase here";
+
+struct SpoolGuard(PathBuf);
+
+impl Drop for SpoolGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Local delivery into a temporary spool, as in `live_tests_lifecycle`.
+/// Shop registration stays closed: Console mail does not depend on it.
+fn with_mail(state: &mut AppState) -> SpoolGuard {
+    use base64::Engine;
+    let spool = std::env::temp_dir().join(format!("kawave-console-spool-{}", uuid::Uuid::new_v4()));
+    let pairs = [
+        ("KHANECT_EMAIL_MODE", "local".to_string()),
+        (
+            "KHANECT_PUBLIC_APP_URL",
+            "http://127.0.0.1:5173".to_string(),
+        ),
+        (
+            "KHANECT_EMAIL_FROM",
+            "Kawave Notify <notify@example.com>".to_string(),
+        ),
+        (
+            "KHANECT_EMAIL_OUTBOX_KEY",
+            base64::engine::general_purpose::STANDARD.encode([9u8; 32]),
+        ),
+        (
+            "KHANECT_EMAIL_SPOOL_DIR",
+            spool.to_string_lossy().to_string(),
+        ),
+    ];
+    let map: HashMap<String, String> = pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    state.lifecycle.email = EmailConfig::from_map(&|key| map.get(key).cloned(), false).unwrap();
+    state.lifecycle.email_error = None;
+    state.lifecycle.registration_enabled = false;
+    assert!(state.lifecycle.resolve_console_mail().is_some());
+    SpoolGuard(spool)
+}
+
+/// A state with the Console on.
+async fn console_state(db: &OwnedTestPostgres) -> (AppState, sqlx::PgPool) {
+    let pool = db.migrated_pool().await;
+    let mut state =
+        AppState::for_tests_with_url(crate::DatabaseState::Configured(pool.clone()), &db.url);
+    state.lifecycle.console_key = Some(KEY);
+    (state, pool)
+}
+
+struct Reply {
+    status: StatusCode,
+    body: serde_json::Value,
+    set_cookies: Vec<String>,
+}
+
+async fn call(
+    router: &axum::Router,
+    method: Method,
+    path: &str,
+    body: serde_json::Value,
+    cookies: Option<&SessionCookies>,
+) -> Reply {
+    let response = send(
+        router.clone(),
+        json_request(method, path, body, cookies, true),
+    )
+    .await;
+    let status = response.status();
+    let set_cookies = response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok().map(str::to_string))
+        .collect();
+    Reply {
+        status,
+        body: json_body(response).await,
+        set_cookies,
+    }
+}
+
+async fn get(router: &axum::Router, path: &str, cookies: Option<&SessionCookies>) -> Reply {
+    call(router, Method::GET, path, serde_json::Value::Null, cookies).await
+}
+
+async fn post(
+    router: &axum::Router,
+    path: &str,
+    body: serde_json::Value,
+    cookies: Option<&SessionCookies>,
+) -> Reply {
+    call(router, Method::POST, path, body, cookies).await
+}
+
+fn is_not_found(reply: &Reply) -> bool {
+    reply.status == StatusCode::NOT_FOUND && reply.body["error"]["code"] == "not_found"
+}
+
+fn error_code(reply: &Reply) -> &str {
+    reply.body["error"]["code"].as_str().unwrap_or("")
+}
+
+/// The Console cookies a sign-in set, sent back as a browser would.
+fn console_cookies(reply: &Reply) -> SessionCookies {
+    let mut session = String::new();
+    let mut csrf = String::new();
+    for raw in &reply.set_cookies {
+        if let Some(part) = raw.split(';').next() {
+            if let Some(value) = part.strip_prefix("khanect_console_session=") {
+                session = value.to_string();
+            }
+            if let Some(value) = part.strip_prefix("khanect_console_csrf=") {
+                csrf = value.to_string();
+            }
+        }
+    }
+    assert!(
+        !session.is_empty() && !csrf.is_empty(),
+        "{:?}",
+        reply.set_cookies
+    );
+    SessionCookies {
+        cookie_header: format!("khanect_console_session={session}; khanect_console_csrf={csrf}"),
+        csrf,
+    }
+}
+
+async fn operator_id(pool: &sqlx::PgPool, email: &str) -> String {
+    sqlx::query_scalar(
+        "SELECT operator_id FROM kawave_control.console_operators WHERE email_normalized = $1",
+    )
+    .bind(email)
+    .fetch_one(pool)
+    .await
+    .expect("operator")
+}
+
+/// A fresh setup link for a pending operator; the raw token, as the email
+/// would carry it.
+async fn setup_link(pool: &sqlx::PgPool, email: &str) -> String {
+    let id = operator_id(pool, email).await;
+    let mut tx = pool.begin().await.unwrap();
+    let token = mail::mint_link_tx(&mut tx, &id, "setup", None)
+        .await
+        .expect("link");
+    tx.commit().await.unwrap();
+    token
+}
+
+/// Let the current app code count again: tests sign in more often than
+/// once per 30-second step.
+async fn forget_step(pool: &sqlx::PgPool, email: &str) {
+    sqlx::query(
+        "UPDATE kawave_control.console_operator_two_factor SET last_step = NULL
+         WHERE operator_id = $1",
+    )
+    .bind(operator_id(pool, email).await)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Make and set up an active operator through the routes; returns the
+/// authenticator secret and the recovery codes.
+async fn ready_operator(
+    router: &axum::Router,
+    pool: &sqlx::PgPool,
+    email: &str,
+) -> (String, Vec<String>) {
+    operators::create(pool, email, "Ops Person")
+        .await
+        .expect("create");
+    let token = setup_link(pool, email).await;
+    let reply = post(
+        router,
+        "/api/console/auth/setup/password",
+        serde_json::json!({"token": token, "password": OPERATOR_PASSWORD}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let secret = reply.body["secret"].as_str().expect("secret").to_string();
+    let reply = post(
+        router,
+        "/api/console/auth/setup/finish",
+        serde_json::json!({"token": token, "code": app_code_for_tests(&secret, 0)}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let codes = reply.body["recovery_codes"]
+        .as_array()
+        .expect("codes")
+        .iter()
+        .map(|code| code.as_str().unwrap().to_string())
+        .collect();
+    (secret, codes)
+}
+
+async fn sign_in(
+    router: &axum::Router,
+    pool: &sqlx::PgPool,
+    email: &str,
+    secret: &str,
+) -> SessionCookies {
+    forget_step(pool, email).await;
+    let reply = post(
+        router,
+        "/api/console/auth/sign-in",
+        serde_json::json!({
+            "email": email,
+            "password": OPERATOR_PASSWORD,
+            "code": app_code_for_tests(secret, 0),
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    console_cookies(&reply)
+}
+
+async fn step_up(
+    router: &axum::Router,
+    pool: &sqlx::PgPool,
+    cookies: &SessionCookies,
+    secret: &str,
+) {
+    forget_step(pool, OPERATOR_EMAIL).await;
+    let reply = post(
+        router,
+        "/api/console/auth/step-up",
+        serde_json::json!({"code": app_code_for_tests(secret, 0)}),
+        Some(cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert!(reply.body["stepped_up_until"].is_string());
+}
+
+async fn revoked_reason(pool: &sqlx::PgPool, email: &str) -> Vec<Option<String>> {
+    sqlx::query_scalar(
+        "SELECT revoked_reason FROM kawave_control.console_sessions
+         WHERE operator_id = $1 ORDER BY created_at",
+    )
+    .bind(operator_id(pool, email).await)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn outbox_count(pool: &sqlx::PgPool, purpose: &str) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM kawave_control.email_outbox WHERE purpose = $1")
+        .bind(purpose)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// A ready shop with one admin; returns (business id, admin cookies).
+async fn shop_with_admin(
+    state: &AppState,
+    name: &str,
+    admin_email: &str,
+) -> (String, SessionCookies) {
+    let id = business(state, name).await;
+    let admin = fixture(state, &id, admin_email, CanonicalRole::Admin).await;
+    (id, admin.cookies)
+}
+
 /// Stand-in hashes: exactly 64 characters, as the table requires, and
 /// distinct per shop (the link hash is unique).
 fn code_hash(business: &str) -> String {
@@ -39,25 +314,6 @@ fn link_hash(business: &str) -> String {
         .rev()
         .collect::<String>()
         .repeat(2)
-}
-
-async fn state_with_owner(db: &OwnedTestPostgres, owner: Option<&str>) -> (AppState, sqlx::PgPool) {
-    let pool = db.migrated_pool().await;
-    let mut state =
-        AppState::for_tests_with_url(crate::DatabaseState::Configured(pool.clone()), &db.url);
-    state.lifecycle.console_owner = owner.map(str::to_string);
-    (state, pool)
-}
-
-/// A ready shop with one admin; returns (business id, admin cookies).
-async fn shop_with_admin(
-    state: &AppState,
-    name: &str,
-    admin_email: &str,
-) -> (String, SessionCookies) {
-    let id = business(state, name).await;
-    let admin = fixture(state, &id, admin_email, CanonicalRole::Admin).await;
-    (id, admin.cookies)
 }
 
 async fn make_waiting(pool: &sqlx::PgPool, business: &str, requested_ago_minutes: i32) {
@@ -86,37 +342,6 @@ async fn make_in_setup(pool: &sqlx::PgPool, business: &str) {
     .expect("make in setup");
 }
 
-async fn get(
-    router: &axum::Router,
-    path: &str,
-    cookies: &SessionCookies,
-) -> (StatusCode, serde_json::Value) {
-    let response = get_authed(router.clone(), path, cookies).await;
-    let status = response.status();
-    (status, json_body(response).await)
-}
-
-async fn post(
-    router: &axum::Router,
-    path: &str,
-    body: serde_json::Value,
-    cookies: &SessionCookies,
-) -> (StatusCode, serde_json::Value) {
-    let response = send(
-        router.clone(),
-        json_request(Method::POST, path, body, Some(cookies), true),
-    )
-    .await;
-    let status = response.status();
-    (status, json_body(response).await)
-}
-
-async fn me_console(router: &axum::Router, cookies: &SessionCookies) -> serde_json::Value {
-    let (status, body) = get(router, "/api/auth/me", cookies).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    body["identity"]["console"].clone()
-}
-
 async fn access_row(
     pool: &sqlx::PgPool,
     business: &str,
@@ -131,95 +356,680 @@ async fn access_row(
     .expect("access row")
 }
 
-fn is_not_found(status: StatusCode, body: &serde_json::Value) -> bool {
-    status == StatusCode::NOT_FOUND && body["error"]["code"] == "not_found"
+/// Every signed-in Console route, one request each.
+fn console_routes(business: &str) -> Vec<(Method, String, serde_json::Value)> {
+    let none = serde_json::Value::Null;
+    vec![
+        (Method::GET, "/api/console/summary".into(), none.clone()),
+        (Method::GET, "/api/console/shops".into(), none.clone()),
+        (
+            Method::GET,
+            format!("/api/console/shops/{business}"),
+            none.clone(),
+        ),
+        (
+            Method::POST,
+            format!("/api/console/shops/{business}/approve"),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            "/api/console/auth/step-up".into(),
+            serde_json::json!({"code": "123456"}),
+        ),
+        (
+            Method::PATCH,
+            "/api/console/account/profile".into(),
+            serde_json::json!({"display_name": "Someone"}),
+        ),
+        (
+            Method::GET,
+            "/api/console/account/photo".into(),
+            none.clone(),
+        ),
+        (
+            Method::DELETE,
+            "/api/console/account/photo".into(),
+            none.clone(),
+        ),
+        (
+            Method::POST,
+            "/api/console/account/email".into(),
+            serde_json::json!({"new_email": "x@example.com", "current_password": "x"}),
+        ),
+        (
+            Method::GET,
+            "/api/console/account/security".into(),
+            none.clone(),
+        ),
+        (
+            Method::POST,
+            "/api/console/account/password".into(),
+            serde_json::json!({"current_password": "x", "new_password": "y"}),
+        ),
+        (
+            Method::POST,
+            "/api/console/account/authenticator/start".into(),
+            none.clone(),
+        ),
+        (
+            Method::POST,
+            "/api/console/account/recovery-codes".into(),
+            none.clone(),
+        ),
+        (
+            Method::POST,
+            "/api/console/account/sessions/sign-out-others".into(),
+            none.clone(),
+        ),
+        (
+            Method::DELETE,
+            format!("/api/console/account/sessions/{}", uuid::Uuid::new_v4()),
+            none,
+        ),
+    ]
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
-async fn non_owners_and_a_switched_off_console_see_not_found_everywhere() {
+async fn console_and_shop_sessions_never_open_each_others_routes() {
     let _guard = LIVE_DB.lock().await;
     let db = OwnedTestPostgres::spawn();
-    let (state, pool) = state_with_owner(&db, Some(OWNER_EMAIL)).await;
-    let (owner_shop, owner_cookies) = shop_with_admin(&state, "Owner Shop", OWNER_EMAIL).await;
-    let (other_shop, other_cookies) =
-        shop_with_admin(&state, "Other Shop", "other@example.com").await;
-    make_waiting(&pool, &other_shop, 5).await;
-    let router = app(state);
+    let (state, pool) = console_state(&db).await;
+    let (shop, admin_cookies) = shop_with_admin(&state, "Isolated Shop", OPERATOR_EMAIL).await;
+    let router = app(state.clone());
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let console = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
 
-    // The owner is recognised.
-    assert_eq!(me_console(&router, &owner_cookies).await, true);
-
-    // Another signed-in person is not, and every route hides itself.
-    assert_eq!(me_console(&router, &other_cookies).await, false);
-    for path in [
-        "/api/console/summary".to_string(),
-        "/api/console/shops".to_string(),
-        format!("/api/console/shops/{owner_shop}"),
-        "/api/console/shops/not-a-uuid".to_string(),
-    ] {
-        let (status, body) = get(&router, &path, &other_cookies).await;
-        assert!(is_not_found(status, &body), "{path}: {status} {body}");
+    // A shop session (same email, even) and no session see only 404.
+    for cookies in [Some(&admin_cookies), None] {
+        for (method, path, body) in console_routes(&shop) {
+            let reply = call(&router, method.clone(), &path, body, cookies).await;
+            assert!(
+                is_not_found(&reply),
+                "{method} {path}: {} {}",
+                reply.status,
+                reply.body
+            );
+        }
+        let reply = get(&router, "/api/console/auth/me", cookies).await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{}", reply.body);
+        assert_eq!(error_code(&reply), "unauthenticated");
     }
-    // The right password and a broken body both stay hidden from a stranger.
-    let approve = format!("/api/console/shops/{other_shop}/approve");
-    let (status, body) = post(
-        &router,
-        &approve,
-        serde_json::json!({"current_password": PASSWORD}),
-        &other_cookies,
-    )
-    .await;
-    assert!(is_not_found(status, &body), "{status} {body}");
-    let response = send(
-        router.clone(),
-        axum::http::Request::builder()
-            .method(Method::POST)
-            .uri(&approve)
-            .header(axum::http::header::CONTENT_TYPE, "application/json")
-            .header(axum::http::header::ORIGIN, crate::test_support::TEST_ORIGIN)
-            .header(axum::http::header::COOKIE, &other_cookies.cookie_header)
-            .header("x-csrf-token", &other_cookies.csrf)
-            .body(axum::body::Body::from("{not json"))
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
-    assert_eq!(access_row(&pool, &other_shop).await.0, "pending");
+    // The shop token under the Console cookie name opens nothing either.
+    let shop_token = admin_cookies
+        .cookie_header
+        .split("; ")
+        .find_map(|part| part.strip_prefix("khanect_session="))
+        .unwrap()
+        .to_string();
+    let swapped = SessionCookies {
+        cookie_header: format!(
+            "khanect_console_session={shop_token}; khanect_console_csrf={}",
+            admin_cookies.csrf
+        ),
+        csrf: admin_cookies.csrf.clone(),
+    };
+    assert!(is_not_found(
+        &get(&router, "/api/console/summary", Some(&swapped)).await
+    ));
 
-    // Signed out: the usual 401, not a hint about the Console.
-    let response = crate::test_support::call(router.clone(), "/api/console/summary").await;
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    // A Console session is signed out on shop routes, under either name.
+    let console_token = console
+        .cookie_header
+        .split("; ")
+        .find_map(|part| part.strip_prefix("khanect_console_session="))
+        .unwrap()
+        .to_string();
+    let as_shop = SessionCookies {
+        cookie_header: format!(
+            "khanect_session={console_token}; khanect_csrf={}",
+            console.csrf
+        ),
+        csrf: console.csrf.clone(),
+    };
+    for cookies in [&console, &as_shop] {
+        for path in ["/api/auth/me", "/api/settings"] {
+            let reply = get(&router, path, Some(cookies)).await;
+            assert_eq!(
+                reply.status,
+                StatusCode::UNAUTHORIZED,
+                "{path}: {}",
+                reply.body
+            );
+        }
+    }
+    // The shop session still works beside it, and the Console still works.
+    assert_eq!(
+        get(&router, "/api/auth/me", Some(&admin_cookies))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        get(&router, "/api/console/summary", Some(&console))
+            .await
+            .status,
+        StatusCode::OK
+    );
 
-    // Console off: even the would-be owner gets 404 and console=false.
-    let off_db = OwnedTestPostgres::spawn();
-    let (off_state, _off_pool) = state_with_owner(&off_db, None).await;
-    let (_off_shop, off_cookies) = shop_with_admin(&off_state, "Off Shop", OWNER_EMAIL).await;
-    let off_router = app(off_state);
-    assert_eq!(me_console(&off_router, &off_cookies).await, false);
-    let (status, body) = get(&off_router, "/api/console/summary", &off_cookies).await;
-    assert!(is_not_found(status, &body), "{status} {body}");
+    // The Console off: every route, the public ones and `me` included, is 404.
+    let mut off = state.clone();
+    off.lifecycle.console_key = None;
+    let off_router = app(off);
+    for (method, path, body) in console_routes(&shop) {
+        let reply = call(&off_router, method, &path, body, Some(&console)).await;
+        assert!(
+            is_not_found(&reply),
+            "{path}: {} {}",
+            reply.status,
+            reply.body
+        );
+    }
+    for (path, body) in [
+        (
+            "/api/console/auth/sign-in",
+            serde_json::json!({"email": OPERATOR_EMAIL, "password": OPERATOR_PASSWORD}),
+        ),
+        (
+            "/api/console/auth/setup/inspect",
+            serde_json::json!({"token": "x"}),
+        ),
+        (
+            "/api/console/auth/confirm-email",
+            serde_json::json!({"token": "x"}),
+        ),
+    ] {
+        let reply = post(&off_router, path, body, None).await;
+        assert!(
+            is_not_found(&reply),
+            "{path}: {} {}",
+            reply.status,
+            reply.body
+        );
+    }
+    assert!(is_not_found(
+        &get(&off_router, "/api/console/auth/me", Some(&console)).await
+    ));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
-async fn owner_reads_summary_list_and_detail_while_their_own_shop_waits() {
+async fn setup_and_sign_in_follow_the_contract_with_zero_shops() {
     let _guard = LIVE_DB.lock().await;
     let db = OwnedTestPostgres::spawn();
-    let (state, pool) = state_with_owner(&db, Some(OWNER_EMAIL)).await;
-    let (own, owner_cookies) = shop_with_admin(&state, "Own Shop", OWNER_EMAIL).await;
+    let (mut state, pool) = console_state(&db).await;
+    let _spool = with_mail(&mut state);
+    let router = app(state.clone());
+
+    // The command makes a pending account; the worker mails its link once.
+    operators::create(&pool, "  OPS@Example.com ", "Ops Person")
+        .await
+        .expect("create");
+    let mail_ctx = state.lifecycle.resolve_console_mail().unwrap();
+    assert_eq!(
+        mail::send_due_setup_links(&pool, &mail_ctx).await.unwrap(),
+        1
+    );
+    assert_eq!(
+        mail::send_due_setup_links(&pool, &mail_ctx).await.unwrap(),
+        0
+    );
+    assert_eq!(outbox_count(&pool, "console_setup").await, 1);
+
+    // A pending account cannot sign in.
+    let reply = post(
+        &router,
+        "/api/console/auth/sign-in",
+        serde_json::json!({"email": OPERATOR_EMAIL, "password": OPERATOR_PASSWORD}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(error_code(&reply), "unauthenticated");
+
+    // Setup: a bad link is refused, a good one names the account.
+    let token = setup_link(&pool, OPERATOR_EMAIL).await;
+    let reply = post(
+        &router,
+        "/api/console/auth/setup/inspect",
+        serde_json::json!({"token": "not-a-real-token"}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+    assert_eq!(error_code(&reply), "console_link_invalid");
+    let reply = post(
+        &router,
+        "/api/console/auth/setup/inspect",
+        serde_json::json!({"token": token}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"email": OPERATOR_EMAIL, "display_name": "Ops Person", "password_set": false})
+    );
+    // A short password is refused; finishing before a password is refused.
+    let reply = post(
+        &router,
+        "/api/console/auth/setup/password",
+        serde_json::json!({"token": token, "password": "too short"}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let reply = post(
+        &router,
+        "/api/console/auth/setup/finish",
+        serde_json::json!({"token": token, "code": "123456"}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    let reply = post(
+        &router,
+        "/api/console/auth/setup/password",
+        serde_json::json!({"token": token, "password": OPERATOR_PASSWORD}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let secret = reply.body["secret"].as_str().unwrap().to_string();
+    let uri = reply.body["otpauth_uri"].as_str().unwrap();
+    assert!(
+        uri.starts_with("otpauth://totp/") && uri.contains(&secret),
+        "{uri}"
+    );
+    // The secret is stored sealed, never as given.
+    let sealed: String =
+        sqlx::query_scalar("SELECT sealed_secret FROM kawave_control.console_operator_two_factor")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(!sealed.contains(&secret));
+    // A wrong first code fails; the right one finishes and spends the link.
+    let wrong = if app_code_for_tests(&secret, 0) == "000000" {
+        "111111"
+    } else {
+        "000000"
+    };
+    let reply = post(
+        &router,
+        "/api/console/auth/setup/finish",
+        serde_json::json!({"token": token, "code": wrong}),
+        None,
+    )
+    .await;
+    assert_eq!(error_code(&reply), "two_factor_invalid");
+    let first_code = app_code_for_tests(&secret, 0);
+    let reply = post(
+        &router,
+        "/api/console/auth/setup/finish",
+        serde_json::json!({"token": token, "code": first_code}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let recovery: Vec<String> = reply.body["recovery_codes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|code| code.as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(recovery.len(), 10);
+    let reply = post(
+        &router,
+        "/api/console/auth/setup/inspect",
+        serde_json::json!({"token": token}),
+        None,
+    )
+    .await;
+    assert_eq!(error_code(&reply), "console_link_invalid");
+
+    // Sign-in: no code makes no session; the code setup just used is spent.
+    let no_code = post(
+        &router,
+        "/api/console/auth/sign-in",
+        serde_json::json!({"email": OPERATOR_EMAIL, "password": OPERATOR_PASSWORD}),
+        None,
+    )
+    .await;
+    assert_eq!(error_code(&no_code), "two_factor_required");
+    assert!(no_code.set_cookies.is_empty());
+    let reused = post(
+        &router,
+        "/api/console/auth/sign-in",
+        serde_json::json!({"email": OPERATOR_EMAIL, "password": OPERATOR_PASSWORD, "code": first_code}),
+        None,
+    )
+    .await;
+    assert_eq!(error_code(&reused), "two_factor_invalid", "{}", reused.body);
+    assert!(revoked_reason(&pool, OPERATOR_EMAIL).await.is_empty());
+
+    // A recovery code signs in once.
+    let recovery_sign_in = |code: String| {
+        let router = router.clone();
+        async move {
+            post(
+                &router,
+                "/api/console/auth/sign-in",
+                serde_json::json!({"email": OPERATOR_EMAIL, "password": OPERATOR_PASSWORD, "code": code}),
+                None,
+            )
+            .await
+        }
+    };
+    let reply = recovery_sign_in(recovery[0].clone()).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let session_cookie = reply
+        .set_cookies
+        .iter()
+        .find(|raw| raw.starts_with("khanect_console_session="))
+        .unwrap();
+    assert!(
+        session_cookie.contains("Path=/api/console"),
+        "{session_cookie}"
+    );
+    assert!(session_cookie.contains("HttpOnly"));
+    assert!(session_cookie.contains("SameSite=Strict"));
+    let cookies = console_cookies(&reply);
+    let reply = recovery_sign_in(recovery[0].clone()).await;
+    assert_eq!(error_code(&reply), "two_factor_invalid");
+
+    // The Console works with zero shops.
+    let reply = get(&router, "/api/console/auth/me", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["operator"]["email"], OPERATOR_EMAIL);
+    assert_eq!(reply.body["operator"]["display_name"], "Ops Person");
+    let reply = get(&router, "/api/console/summary", Some(&cookies)).await;
+    assert_eq!(reply.body, serde_json::json!({"waiting": 0}));
+    let reply = get(&router, "/api/console/shops", Some(&cookies)).await;
+    assert_eq!(reply.body, serde_json::json!({"shops": []}));
+    let reply = get(&router, "/api/console/account/security", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["authenticator"]["recovery_codes_left"], 9);
+    assert_eq!(reply.body["sessions"].as_array().unwrap().len(), 1);
+
+    // A write needs the CSRF token.
+    let no_csrf = SessionCookies {
+        cookie_header: cookies.cookie_header.clone(),
+        csrf: "not-the-csrf-token".to_string(),
+    };
+    let reply = call(
+        &router,
+        Method::PATCH,
+        "/api/console/account/profile",
+        serde_json::json!({"display_name": "Changed"}),
+        Some(&no_csrf),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    assert_eq!(error_code(&reply), "csrf_rejected");
+
+    // 30 idle minutes end the session.
+    sqlx::query(
+        "UPDATE kawave_control.console_sessions
+         SET last_seen_at = now() - interval '31 minutes' WHERE revoked_at IS NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let reply = get(&router, "/api/console/auth/me", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        revoked_reason(&pool, OPERATOR_EMAIL).await,
+        [Some("idle".to_string())]
+    );
+
+    // 12 hours end it whatever the use.
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+    sqlx::query(
+        "UPDATE kawave_control.console_sessions
+         SET expires_at = now() - interval '1 second' WHERE revoked_at IS NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        get(&router, "/api/console/auth/me", Some(&cookies))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Sign-out ends the session and clears both cookies.
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+    let reply = post(
+        &router,
+        "/api/console/auth/sign-out",
+        serde_json::Value::Null,
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    for name in ["khanect_console_session=", "khanect_console_csrf="] {
+        let cleared = reply
+            .set_cookies
+            .iter()
+            .find(|raw| raw.starts_with(name))
+            .unwrap();
+        assert!(cleared.contains("Max-Age=0"), "{cleared}");
+    }
+    assert_eq!(
+        get(&router, "/api/console/auth/me", Some(&cookies))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        revoked_reason(&pool, OPERATOR_EMAIL)
+            .await
+            .last()
+            .unwrap()
+            .as_deref(),
+        Some("signed_out")
+    );
+
+    // A password change ends every session, this one too.
+    let first = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+    let second = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+    let reply = post(
+        &router,
+        "/api/console/account/password",
+        serde_json::json!({"current_password": "not the password", "new_password": NEW_PASSWORD}),
+        Some(&first),
+    )
+    .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    let reply = post(
+        &router,
+        "/api/console/account/password",
+        serde_json::json!({"current_password": OPERATOR_PASSWORD, "new_password": NEW_PASSWORD}),
+        Some(&first),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    for cookies in [&first, &second] {
+        assert_eq!(
+            get(&router, "/api/console/auth/me", Some(cookies))
+                .await
+                .status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    forget_step(&pool, OPERATOR_EMAIL).await;
+    let reply = post(
+        &router,
+        "/api/console/auth/sign-in",
+        serde_json::json!({"email": OPERATOR_EMAIL, "password": NEW_PASSWORD, "code": app_code_for_tests(&secret, 0)}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+
+    // The audit log names what happened, and never a secret.
+    let actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM kawave_control.console_audit ORDER BY occurred_at")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    for action in [
+        "operator.create",
+        "operator.setup_link_sent",
+        "setup.password",
+        "setup.finish",
+        "sign_in",
+        "sign_in.failed",
+        "sign_out",
+        "security.password_change",
+    ] {
+        assert!(
+            actions.iter().any(|a| a == action),
+            "{action} in {actions:?}"
+        );
+    }
+    let dump: String = sqlx::query_scalar(
+        "SELECT COALESCE(string_agg(row_to_json(a)::text, ''), '')
+         FROM kawave_control.console_audit a",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!dump.contains(&secret) && !dump.contains(&token) && !dump.contains(OPERATOR_PASSWORD));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn wrong_passwords_and_codes_are_throttled_and_locked() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (state, pool) = console_state(&db).await;
+    let router = app(state);
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let attempt = |password: &'static str, code: Option<String>| {
+        let router = router.clone();
+        async move {
+            post(
+                &router,
+                "/api/console/auth/sign-in",
+                serde_json::json!({"email": OPERATOR_EMAIL, "password": password, "code": code}),
+                None,
+            )
+            .await
+        }
+    };
+
+    // Eight tries in 15 minutes per email (and address), as for shop
+    // sign-in: seven wrong ones, then the eighth is held even with the right
+    // password and code.
+    for _ in 0..7 {
+        let reply = attempt("not the password at all", None).await;
+        assert_eq!(error_code(&reply), "unauthenticated", "{}", reply.body);
+    }
+    forget_step(&pool, OPERATOR_EMAIL).await;
+    let reply = attempt(OPERATOR_PASSWORD, Some(app_code_for_tests(&secret, 0))).await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(error_code(&reply), "rate_limited");
+    // The address key holds another email from the same address too.
+    let reply = post(
+        &router,
+        "/api/console/auth/sign-in",
+        serde_json::json!({"email": "other@example.com", "password": "whatever it is"}),
+        None,
+    )
+    .await;
+    assert_eq!(error_code(&reply), "rate_limited");
+    // Console keys never touch shop sign-in keys (setup used the shared
+    // public-route guard).
+    let shop_keys: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM kawave_control.login_throttle
+         WHERE throttle_key NOT LIKE 'console:%' AND throttle_key NOT LIKE 'public-route%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(shop_keys, 0);
+    sqlx::query("DELETE FROM kawave_control.login_throttle")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Five wrong codes in a row lock the code step for 15 minutes; then even
+    // the right code waits.
+    let wrong = |n: i64| {
+        let right = app_code_for_tests(&secret, 0);
+        let candidate = format!("{:06}", (right.parse::<i64>().unwrap() + n) % 1_000_000);
+        if [-1, 0, 1]
+            .iter()
+            .any(|ahead| app_code_for_tests(&secret, *ahead) == candidate)
+        {
+            format!(
+                "{:06}",
+                (right.parse::<i64>().unwrap() + n + 500_000) % 1_000_000
+            )
+        } else {
+            candidate
+        }
+    };
+    for n in 1..=4 {
+        let reply = attempt(OPERATOR_PASSWORD, Some(wrong(n))).await;
+        assert_eq!(error_code(&reply), "two_factor_invalid", "{}", reply.body);
+    }
+    let reply = attempt(OPERATOR_PASSWORD, Some(wrong(5))).await;
+    assert_eq!(error_code(&reply), "two_factor_locked", "{}", reply.body);
+    forget_step(&pool, OPERATOR_EMAIL).await;
+    let reply = attempt(OPERATOR_PASSWORD, Some(app_code_for_tests(&secret, 0))).await;
+    assert_eq!(error_code(&reply), "two_factor_locked");
+    // Once the lock passes, the right code signs in and clears the throttle.
+    sqlx::query(
+        "UPDATE kawave_control.console_operator_two_factor SET locked_until = now() - interval '1 second'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let reply = attempt(OPERATOR_PASSWORD, Some(app_code_for_tests(&secret, 0))).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM kawave_control.login_throttle")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    let failed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM kawave_control.console_audit WHERE action = 'sign_in.failed'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(failed >= 12, "{failed}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn operators_read_summary_list_and_detail() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (state, pool) = console_state(&db).await;
     let (waiting, _) = shop_with_admin(&state, "Waiting Shop", "w.admin@example.com").await;
+    let (later, _) = shop_with_admin(&state, "Later Shop", "l.admin@example.com").await;
     let (in_setup, _) = shop_with_admin(&state, "Setup Shop", "s.admin@example.com").await;
     let (open, _) = shop_with_admin(&state, "Open Shop", "o.admin@example.com").await;
     let (suspended, _) = shop_with_admin(&state, "Suspended Shop", "x.admin@example.com").await;
     // A second person in the waiting shop, suspended, joined after the admin.
-    let waiting_cashier = fixture(
+    let cashier = fixture(
         &state,
         &waiting,
         "w.cashier@example.com",
         CanonicalRole::Cashier,
     )
     .await;
+    drop(cashier);
     sqlx::query(
         "UPDATE kawave_control.memberships SET status = 'suspended'
          WHERE business_id = $1 AND canonical_role = 'cashier'",
@@ -228,517 +1038,435 @@ async fn owner_reads_summary_list_and_detail_while_their_own_shop_waits() {
     .execute(&pool)
     .await
     .unwrap();
-    drop(waiting_cashier);
     sqlx::query("UPDATE kawave_control.businesses SET status = 'suspended' WHERE business_id = $1")
         .bind(&suspended)
         .execute(&pool)
         .await
         .unwrap();
-    // The owner's own shop waits too, and asked first.
-    make_waiting(&pool, &own, 120).await;
-    make_waiting(&pool, &waiting, 60).await;
+    make_waiting(&pool, &waiting, 120).await;
+    make_waiting(&pool, &later, 60).await;
     make_in_setup(&pool, &in_setup).await;
     let router = app(state);
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
 
-    // The owner's own shop is held: ordinary routes refuse, the Console works.
-    let (status, body) = get(&router, "/api/settings", &owner_cookies).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(body["error"]["code"], "access_pending");
-    assert_eq!(me_console(&router, &owner_cookies).await, true);
+    let reply = get(&router, "/api/console/summary", Some(&cookies)).await;
+    assert_eq!(reply.body, serde_json::json!({"waiting": 2}));
 
-    let (status, body) = get(&router, "/api/console/summary", &owner_cookies).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body, serde_json::json!({"waiting": 2}));
-
-    let (status, body) = get(&router, "/api/console/shops", &owner_cookies).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let shops = body["shops"].as_array().expect("shops array");
+    let reply = get(&router, "/api/console/shops", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let shops = reply.body["shops"].as_array().expect("shops array");
     assert_eq!(shops.len(), 5);
     let order: Vec<&str> = shops
         .iter()
         .map(|shop| shop["business_id"].as_str().unwrap())
         .collect();
     // Waiting with a request (oldest first), then in setup, then the rest.
-    assert_eq!(order[0], own);
-    assert_eq!(order[1], waiting);
+    assert_eq!(order[0], waiting);
+    assert_eq!(order[1], later);
     assert_eq!(order[2], in_setup);
     assert!(order[3..].contains(&open.as_str()) && order[3..].contains(&suspended.as_str()));
 
-    let row = &shops[1];
+    let row = &shops[0];
     assert_eq!(row["shop_name"], "Waiting Shop");
     assert_eq!(row["status"], "ready");
     assert_eq!(row["access_status"], "pending");
     assert_eq!(row["setup_finished"], true);
     assert_eq!(row["owner_email"], "w.admin@example.com");
-    assert_eq!(row["owner_name"], "");
     assert_eq!(row["members_active"], 1);
     assert_eq!(row["members_total"], 2);
-    assert!(row["created_at"].is_string());
     assert!(row["requested_at"].is_string());
     assert!(row["approved_at"].is_null());
     assert!(row["approved_via"].is_null());
-    assert!(row["last_seen_at"].is_string());
     assert_eq!(shops[2]["setup_finished"], false);
     assert!(shops[2]["requested_at"].is_null());
-    let open_row = shops
-        .iter()
-        .find(|shop| shop["business_id"] == open.as_str())
-        .unwrap();
-    assert_eq!(open_row["access_status"], "approved");
-    assert_eq!(open_row["setup_finished"], true);
     let suspended_row = shops
         .iter()
         .find(|shop| shop["business_id"] == suspended.as_str())
         .unwrap();
     assert_eq!(suspended_row["status"], "suspended");
-    // Secrets never leave the server.
-    let text = body.to_string();
-    for business in [&own, &waiting] {
+    // Secrets never leave the server; the operator is no shop's member.
+    let text = reply.body.to_string();
+    for business in [&waiting, &later] {
         assert!(!text.contains(&code_hash(business)) && !text.contains(&link_hash(business)));
     }
-    assert!(!text.contains("access_code_hash") && !text.contains("access_link_hash"));
+    assert!(!text.contains("access_code_hash") && !text.contains(OPERATOR_EMAIL));
 
-    // Detail: shop row, setup from the shop's own settings, people in join order.
-    let (status, detail) = get(
+    let reply = get(
         &router,
         &format!("/api/console/shops/{waiting}"),
-        &owner_cookies,
+        Some(&cookies),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let detail = reply.body;
     assert_eq!(detail["shop"]["business_id"], waiting.as_str());
-    assert_eq!(detail["shop"]["members_total"], 2);
-    let setup = &detail["setup"];
     assert!(
-        matches!(
-            setup["business_profile"].as_str(),
-            Some("electronics" | "general_retail")
-        ),
-        "{setup}"
-    );
-    assert!(
-        setup["base_currency"]
+        detail["setup"]["base_currency"]
             .as_str()
             .is_some_and(|c| !c.is_empty())
     );
-    assert!(setup["tax_status"].as_str().is_some_and(|c| !c.is_empty()));
-    for key in [
-        "business_address",
-        "business_phone",
-        "business_email",
-        "onboarding_completed_at",
-    ] {
-        assert!(setup.get(key).is_some(), "setup has {key}");
-    }
     let members = detail["members"].as_array().expect("members");
     assert_eq!(members.len(), 2);
     assert_eq!(members[0]["email"], "w.admin@example.com");
     assert_eq!(members[0]["role"], "admin");
-    assert_eq!(members[0]["status"], "active");
-    assert!(members[0]["identity_id"].is_string());
-    assert_eq!(members[0]["display_name"], "");
-    assert!(members[0]["joined_at"].is_string());
-    assert!(members[0]["last_seen_at"].is_string());
-    assert_eq!(members[1]["email"], "w.cashier@example.com");
-    assert_eq!(members[1]["role"], "cashier");
     assert_eq!(members[1]["status"], "suspended");
 
-    // A shop that is not ready has no setup details; the request still works.
-    let (status, detail) = get(
+    let reply = get(
         &router,
         &format!("/api/console/shops/{suspended}"),
-        &owner_cookies,
+        Some(&cookies),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{detail}");
-    assert!(detail["setup"].is_null());
-    assert_eq!(detail["members"].as_array().unwrap().len(), 1);
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert!(reply.body["setup"].is_null());
 
-    // Unknown and malformed ids are plain 404s.
     for path in [
         format!("/api/console/shops/{}", uuid::Uuid::new_v4()),
         "/api/console/shops/not-a-uuid".to_string(),
         format!("/api/console/shops/{}", waiting.to_uppercase()),
     ] {
-        let (status, body) = get(&router, &path, &owner_cookies).await;
-        assert!(is_not_found(status, &body), "{path}: {status} {body}");
+        let reply = get(&router, &path, Some(&cookies)).await;
+        assert!(
+            is_not_found(&reply),
+            "{path}: {} {}",
+            reply.status,
+            reply.body
+        );
     }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
-async fn approving_needs_step_up_and_is_recorded_once_as_command() {
+async fn approving_needs_a_recent_code_a_reason_and_a_request_key() {
     let _guard = LIVE_DB.lock().await;
     let db = OwnedTestPostgres::spawn();
-    let (state, pool) = state_with_owner(&db, Some(OWNER_EMAIL)).await;
-    let (_own, owner_cookies) = shop_with_admin(&state, "Own Shop", OWNER_EMAIL).await;
+    let (mut state, pool) = console_state(&db).await;
+    let _spool = with_mail(&mut state);
     let (waiting, _) = shop_with_admin(&state, "Waiting Shop", "w.admin@example.com").await;
+    let (other, _) = shop_with_admin(&state, "Other Shop", "t.admin@example.com").await;
     let (in_setup, _) = shop_with_admin(&state, "Setup Shop", "s.admin@example.com").await;
     make_waiting(&pool, &waiting, 10).await;
+    make_waiting(&pool, &other, 5).await;
     make_in_setup(&pool, &in_setup).await;
     let router = app(state);
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
     let path = format!("/api/console/shops/{waiting}/approve");
+    let good = serde_json::json!({"reason": "Checked the shop's details", "idempotency_key": "approve-0001"});
 
-    // No proof, an empty one, a wrong password and a made-up Google
-    // confirmation all fail with 401 and leave the shop waiting.
-    for body in [
-        serde_json::json!({}),
-        serde_json::json!({"current_password": ""}),
-        serde_json::json!({"current_password": "not the password at all"}),
-        serde_json::json!({"google_confirmation": "0123456789abcdef0123456789abcdef"}),
-        serde_json::json!({"current_password": PASSWORD, "google_confirmation": "x"}),
-    ] {
-        let (status, response) = post(&router, &path, body.clone(), &owner_cookies).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}: {response}");
-        assert_eq!(response["error"]["code"], "unauthenticated");
-    }
-    // Unknown fields are refused, and a missing CSRF token is refused.
-    let (status, _) = post(
-        &router,
-        &path,
-        serde_json::json!({"current_password": PASSWORD, "approve_all": true}),
-        &owner_cookies,
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    let no_csrf = SessionCookies {
-        cookie_header: owner_cookies.cookie_header.clone(),
-        csrf: "not-the-csrf-token".to_string(),
-    };
-    let (status, response) = post(
-        &router,
-        &path,
-        serde_json::json!({"current_password": PASSWORD}),
-        &no_csrf,
-    )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
-    assert_eq!(response["error"]["code"], "csrf_rejected");
-    let (status, _, code_hash, link_hash) = access_row(&pool, &waiting).await;
-    assert_eq!(status, "pending");
-    assert!(code_hash.is_some() && link_hash.is_some());
-
-    // The right password lets the shop in, once.
-    let (status, response) = post(
-        &router,
-        &path,
-        serde_json::json!({"current_password": PASSWORD}),
-        &owner_cookies,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{response}");
-    assert_eq!(response, serde_json::json!({"approved": true}));
-    let (status, via, code_hash, link_hash) = access_row(&pool, &waiting).await;
-    assert_eq!(status, "approved");
-    assert_eq!(via.as_deref(), Some("command"));
-    assert!(code_hash.is_none() && link_hash.is_none());
-    let approved_at: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
-        "SELECT access_approved_at FROM kawave_control.businesses WHERE business_id = $1",
-    )
-    .bind(&waiting)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert!(approved_at.is_some());
-
-    // The summary and the row follow; a second approve changes nothing.
-    let (_, summary) = get(&router, "/api/console/summary", &owner_cookies).await;
-    assert_eq!(summary, serde_json::json!({"waiting": 0}));
-    let (status, response) = post(
-        &router,
-        &path,
-        serde_json::json!({"current_password": PASSWORD}),
-        &owner_cookies,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{response}");
-    assert_eq!(response, serde_json::json!({"approved": false}));
-    let (_, detail) = get(
-        &router,
-        &format!("/api/console/shops/{waiting}"),
-        &owner_cookies,
-    )
-    .await;
-    assert_eq!(detail["shop"]["access_status"], "approved");
-    assert_eq!(detail["shop"]["approved_via"], "command");
-
-    // A shop still in setup is not waiting yet: nothing changes. An unknown
-    // shop is a 404 (the proof is checked first, so a wrong one is still 401).
-    let (status, response) = post(
-        &router,
-        &format!("/api/console/shops/{in_setup}/approve"),
-        serde_json::json!({"current_password": PASSWORD}),
-        &owner_cookies,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{response}");
-    assert_eq!(response, serde_json::json!({"approved": false}));
-    let (status, via, _, _) = access_row(&pool, &in_setup).await;
-    assert_eq!(status, "pending");
-    assert!(via.is_none());
-    let unknown = format!("/api/console/shops/{}/approve", uuid::Uuid::new_v4());
-    let (status, response) = post(
-        &router,
-        &unknown,
-        serde_json::json!({"current_password": PASSWORD}),
-        &owner_cookies,
-    )
-    .await;
-    assert!(is_not_found(status, &response), "{status} {response}");
-    let (status, response) = post(
-        &router,
-        &unknown,
-        serde_json::json!({"current_password": "not the password at all"}),
-        &owner_cookies,
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "{response}");
-    // A malformed id is 404 before the proof is checked, wrong proof or not.
-    for password in [PASSWORD, "not the password at all"] {
-        let (status, _) = post(
-            &router,
-            "/api/console/shops/not-a-uuid/approve",
-            serde_json::json!({"current_password": password}),
-            &owner_cookies,
-        )
-        .await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "{password}");
-    }
-}
-
-/// A fresh password step-up for the Console owner, prepared before any lock
-/// as the route does.
-async fn proof(state: &AppState, owner: &ConsoleOwner) -> StepUp {
-    console::prepare_step_up(state, owner, PASSWORD, None)
-        .await
-        .expect("step-up")
-}
-
-/// The approval must fail with `code` and leave the shop waiting.
-async fn refused(
-    result: Result<bool, AppError>,
-    code: &str,
-    pool: &sqlx::PgPool,
-    business: &str,
-    what: &str,
-) {
-    match result {
-        Err(error) => assert_eq!(error.code, code, "{what}"),
-        Ok(approved) => panic!("{what}: expected {code}, got approved={approved}"),
-    }
-    let (status, via, code_hash, _) = access_row(pool, business).await;
-    assert_eq!(status, "pending", "{what}");
-    assert!(via.is_none() && code_hash.is_some(), "{what}");
-}
-
-async fn control_exec(pool: &sqlx::PgPool, sql: &'static str, bind: &str) {
-    let done = sqlx::query(sql).bind(bind).execute(pool).await.expect(sql);
-    assert_eq!(done.rows_affected(), 1, "{sql}");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
-async fn approval_rechecks_the_owner_and_credential_inside_the_transaction() {
-    let _guard = LIVE_DB.lock().await;
-    let db = OwnedTestPostgres::spawn();
-    let (state, pool) = state_with_owner(&db, Some(OWNER_EMAIL)).await;
-    let own = business(&state, "Own Shop").await;
-    let owner_fixture = fixture(&state, &own, OWNER_EMAIL, CanonicalRole::Admin).await;
-    let (waiting, _) = shop_with_admin(&state, "Waiting Shop", "w.admin@example.com").await;
-    make_waiting(&pool, &waiting, 10).await;
-    let owner = console::require_owner(&state, &owner_fixture.user)
-        .await
-        .expect("console owner");
-    let session = owner.session_id.as_str();
-    let identity = owner.identity_id.as_str();
-
-    // Every change below lands after the step-up was prepared (and after the
-    // session extractor would have let the request in), so only the recheck
-    // inside the approval transaction can catch it.
-
-    // The session is signed out elsewhere.
-    let step_up = proof(&state, &owner).await;
-    control_exec(
-        &pool,
-        "UPDATE kawave_control.sessions SET revoked_at = clock_timestamp() WHERE session_id = $1",
-        session,
-    )
-    .await;
-    let result = console::approve_shop(&state, &owner, &waiting, &step_up).await;
-    refused(
-        result,
-        "unauthenticated",
-        &pool,
-        &waiting,
-        "revoked session",
-    )
-    .await;
-    control_exec(
-        &pool,
-        "UPDATE kawave_control.sessions SET revoked_at = NULL WHERE session_id = $1",
-        session,
-    )
-    .await;
-
-    // The session runs out.
-    let step_up = proof(&state, &owner).await;
-    control_exec(
-        &pool,
-        "UPDATE kawave_control.sessions SET expires_at = clock_timestamp() - interval '1 minute'
-         WHERE session_id = $1",
-        session,
-    )
-    .await;
-    let result = console::approve_shop(&state, &owner, &waiting, &step_up).await;
-    refused(
-        result,
-        "unauthenticated",
-        &pool,
-        &waiting,
-        "expired session",
-    )
-    .await;
-    control_exec(
-        &pool,
-        "UPDATE kawave_control.sessions SET expires_at = clock_timestamp() + interval '1 hour'
-         WHERE session_id = $1",
-        session,
-    )
-    .await;
-
-    // The credential changes (password change or reset elsewhere): this
-    // session is from the old credential.
-    let step_up = proof(&state, &owner).await;
-    control_exec(
-        &pool,
-        "UPDATE kawave_control.identities SET credential_version = credential_version + 1
-         WHERE identity_id = $1",
-        identity,
-    )
-    .await;
-    let result = console::approve_shop(&state, &owner, &waiting, &step_up).await;
-    refused(
-        result,
-        "unauthenticated",
-        &pool,
-        &waiting,
-        "stale session credential",
-    )
-    .await;
-
-    // The session follows the new credential but the proof was taken
-    // before it: the proof's version no longer matches.
-    control_exec(
-        &pool,
-        "UPDATE kawave_control.sessions
-         SET credential_version = (SELECT credential_version FROM kawave_control.identities
-                                   WHERE identity_id = sessions.identity_id)
-         WHERE session_id = $1",
-        session,
-    )
-    .await;
-    let result = console::approve_shop(&state, &owner, &waiting, &step_up).await;
-    refused(
-        result,
-        "unauthenticated",
-        &pool,
-        &waiting,
-        "stale proof version",
-    )
-    .await;
-
-    // The password hash is replaced at the same version: the proven hash no
-    // longer matches the live one.
-    let step_up = proof(&state, &owner).await;
-    let original_hash: String = sqlx::query_scalar(
-        "SELECT password_hash FROM kawave_control.identities WHERE identity_id = $1",
-    )
-    .bind(identity)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    sqlx::query("UPDATE kawave_control.identities SET password_hash = $2 WHERE identity_id = $1")
-        .bind(identity)
-        .bind(crate::auth::password::hash_password("another password entirely").unwrap())
-        .execute(&pool)
-        .await
-        .unwrap();
-    let result = console::approve_shop(&state, &owner, &waiting, &step_up).await;
-    refused(
-        result,
-        "unauthenticated",
-        &pool,
-        &waiting,
-        "replaced password",
-    )
-    .await;
-    sqlx::query("UPDATE kawave_control.identities SET password_hash = $2 WHERE identity_id = $1")
-        .bind(identity)
-        .bind(&original_hash)
-        .execute(&pool)
-        .await
-        .unwrap();
-
-    // The identity's email changes: it is no longer the Console owner.
-    let step_up = proof(&state, &owner).await;
-    control_exec(
-        &pool,
-        "UPDATE kawave_control.identities SET email_normalized = 'not.the.owner@example.com'
-         WHERE identity_id = $1",
-        identity,
-    )
-    .await;
-    let result = console::approve_shop(&state, &owner, &waiting, &step_up).await;
-    refused(result, "not_found", &pool, &waiting, "owner email changed").await;
+    // The sign-in code counts for 10 minutes; after that a new code is
+    // needed.
     sqlx::query(
-        "UPDATE kawave_control.identities SET email_normalized = $2 WHERE identity_id = $1",
+        "UPDATE kawave_control.console_sessions SET stepped_up_at = now() - interval '11 minutes'",
     )
-    .bind(identity)
-    .bind(OWNER_EMAIL)
     .execute(&pool)
     .await
     .unwrap();
+    let reply = post(&router, &path, good.clone(), Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
+    assert_eq!(error_code(&reply), "step_up_required");
+    step_up(&router, &pool, &cookies, &secret).await;
 
-    // The identity is deactivated.
-    let step_up = proof(&state, &owner).await;
-    control_exec(
-        &pool,
-        "UPDATE kawave_control.identities SET is_active = false WHERE identity_id = $1",
-        identity,
+    // A reason and a sound key are needed; unknown fields and a missing
+    // CSRF token are refused. None of it lets the shop in.
+    for body in [
+        serde_json::json!({"reason": "  ", "idempotency_key": "approve-0002"}),
+        serde_json::json!({"reason": "ok", "idempotency_key": "short"}),
+    ] {
+        let reply = post(&router, &path, body.clone(), Some(&cookies)).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::BAD_REQUEST,
+            "{body}: {}",
+            reply.body
+        );
+    }
+    let reply = post(
+        &router,
+        &path,
+        serde_json::json!({"reason": "ok", "idempotency_key": "approve-0003", "approve_all": true}),
+        Some(&cookies),
     )
     .await;
-    let result = console::approve_shop(&state, &owner, &waiting, &step_up).await;
-    refused(
-        result,
-        "unauthenticated",
-        &pool,
-        &waiting,
-        "deactivated identity",
-    )
-    .await;
-    control_exec(
-        &pool,
-        "UPDATE kawave_control.identities SET is_active = true WHERE identity_id = $1",
-        identity,
-    )
-    .await;
+    assert!(reply.status.is_client_error(), "{}", reply.body);
+    let no_csrf = SessionCookies {
+        cookie_header: cookies.cookie_header.clone(),
+        csrf: "not-the-csrf-token".to_string(),
+    };
+    let reply = post(&router, &path, good.clone(), Some(&no_csrf)).await;
+    assert_eq!(error_code(&reply), "csrf_rejected");
+    assert_eq!(access_row(&pool, &waiting).await.0, "pending");
 
-    // The Console is switched off.
-    let step_up = proof(&state, &owner).await;
-    let mut off = state.clone();
-    off.lifecycle.console_owner = None;
-    let result = console::approve_shop(&off, &owner, &waiting, &step_up).await;
-    refused(result, "not_found", &pool, &waiting, "console off").await;
-
-    // With everything back in place the same kind of proof lets the shop in.
-    let step_up = proof(&state, &owner).await;
-    assert!(
-        console::approve_shop(&state, &owner, &waiting, &step_up)
-            .await
-            .expect("approve")
-    );
-    let (status, via, code_hash, link_hash) = access_row(&pool, &waiting).await;
+    // Approved once, recorded as `console`, with the "you're in" email.
+    let reply = post(&router, &path, good.clone(), Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body, serde_json::json!({"approved": true}));
+    let (status, via, code, link) = access_row(&pool, &waiting).await;
     assert_eq!(status, "approved");
-    assert_eq!(via.as_deref(), Some("command"));
-    assert!(code_hash.is_none() && link_hash.is_none());
+    assert_eq!(via.as_deref(), Some("console"));
+    assert!(code.is_none() && link.is_none());
+    assert_eq!(outbox_count(&pool, "shop_approved").await, 1);
+    let (actor_kind, actor_id, reason, business_id, key): (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT actor_kind, actor_id, reason, business_id, idempotency_key
+         FROM kawave_control.console_audit WHERE action = 'shop.approve'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(actor_kind, "operator");
+    assert_eq!(actor_id, Some(operator_id(&pool, OPERATOR_EMAIL).await));
+    assert_eq!(reason.as_deref(), Some("Checked the shop's details"));
+    assert_eq!(business_id.as_deref(), Some(waiting.as_str()));
+    assert_eq!(key.as_deref(), Some("approve-0001"));
+
+    // The same key replays the first answer and changes nothing; on
+    // another shop it is refused. A new key on the same shop is a no-op.
+    let reply = post(&router, &path, good.clone(), Some(&cookies)).await;
+    assert_eq!(reply.body, serde_json::json!({"approved": true}));
+    let reply = post(
+        &router,
+        &format!("/api/console/shops/{other}/approve"),
+        good.clone(),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    assert_eq!(access_row(&pool, &other).await.0, "pending");
+    let reply = post(
+        &router,
+        &path,
+        serde_json::json!({"reason": "Again", "idempotency_key": "approve-0004"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body, serde_json::json!({"approved": false}));
+    let approvals: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM kawave_control.console_audit WHERE action = 'shop.approve'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(approvals, 2);
+    assert_eq!(outbox_count(&pool, "shop_approved").await, 1);
+
+    // A shop still in setup is not waiting: nothing changes. Unknown and
+    // malformed ids are 404.
+    let reply = post(
+        &router,
+        &format!("/api/console/shops/{in_setup}/approve"),
+        serde_json::json!({"reason": "Early", "idempotency_key": "approve-0005"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body, serde_json::json!({"approved": false}));
+    assert!(access_row(&pool, &in_setup).await.1.is_none());
+    for target in [uuid::Uuid::new_v4().to_string(), "not-a-uuid".to_string()] {
+        let reply = post(
+            &router,
+            &format!("/api/console/shops/{target}/approve"),
+            serde_json::json!({"reason": "Unknown", "idempotency_key": format!("approve-{target}")}),
+            Some(&cookies),
+        )
+        .await;
+        assert!(
+            is_not_found(&reply),
+            "{target}: {} {}",
+            reply.status,
+            reply.body
+        );
+    }
+
+    // After 10 minutes the code must be entered again.
+    sqlx::query(
+        "UPDATE kawave_control.console_sessions SET stepped_up_at = now() - interval '11 minutes'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let reply = post(
+        &router,
+        &format!("/api/console/shops/{other}/approve"),
+        serde_json::json!({"reason": "Later", "idempotency_key": "approve-0006"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "step_up_required");
+
+    // Turning the account off ends its session at once.
+    assert!(operators::disable(&pool, OPERATOR_EMAIL).await.unwrap());
+    assert!(is_not_found(
+        &get(&router, "/api/console/summary", Some(&cookies)).await
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn account_commands_make_reset_and_turn_accounts_off_and_on() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (state, pool) = console_state(&db).await;
+    let router = app(state);
+
+    // Bad input and a second account with the same email are refused.
+    assert!(
+        operators::create(&pool, "not an email", "Ops")
+            .await
+            .is_err()
+    );
+    assert!(
+        operators::create(&pool, OPERATOR_EMAIL, "  ")
+            .await
+            .is_err()
+    );
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let error = operators::create(&pool, "OPS@example.com", "Again")
+        .await
+        .unwrap_err();
+    assert_eq!(error.status, StatusCode::CONFLICT);
+    operators::create(&pool, "second@example.com", "Second")
+        .await
+        .unwrap();
+
+    let rows = operators::list(&pool).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].email, OPERATOR_EMAIL);
+    assert_eq!(rows[0].role, "super_admin");
+    assert_eq!(rows[0].status, "active");
+    assert!(rows[0].has_authenticator && !rows[0].setup_mail_due);
+    assert_eq!(rows[1].status, "pending");
+    assert!(!rows[1].has_authenticator && rows[1].setup_mail_due);
+    assert!(
+        operators::disable(&pool, "nobody@example.com")
+            .await
+            .is_err()
+    );
+
+    // Reset: the authenticator goes, every session ends, setup asks for the
+    // password that stays.
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+    operators::reset_two_factor(&pool, OPERATOR_EMAIL)
+        .await
+        .unwrap();
+    assert!(is_not_found(
+        &get(&router, "/api/console/summary", Some(&cookies)).await
+    ));
+    let row = &operators::list(&pool).await.unwrap()[0];
+    assert_eq!(row.status, "pending");
+    assert!(!row.has_authenticator && row.setup_mail_due);
+    let token = setup_link(&pool, OPERATOR_EMAIL).await;
+    let reply = post(
+        &router,
+        "/api/console/auth/setup/inspect",
+        serde_json::json!({"token": token}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.body["password_set"], true);
+    let reply = post(
+        &router,
+        "/api/console/auth/setup/password",
+        serde_json::json!({"token": token, "current_password": "not the password"}),
+        None,
+    )
+    .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    let reply = post(
+        &router,
+        "/api/console/auth/setup/password",
+        serde_json::json!({"token": token, "current_password": OPERATOR_PASSWORD}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let secret = reply.body["secret"].as_str().unwrap().to_string();
+    let reply = post(
+        &router,
+        "/api/console/auth/setup/finish",
+        serde_json::json!({"token": token, "code": app_code_for_tests(&secret, 0)}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    // Off: no sign-in; off again changes nothing; a reset waits until on.
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+    assert!(operators::disable(&pool, OPERATOR_EMAIL).await.unwrap());
+    assert!(!operators::disable(&pool, OPERATOR_EMAIL).await.unwrap());
+    assert!(is_not_found(
+        &get(&router, "/api/console/summary", Some(&cookies)).await
+    ));
+    forget_step(&pool, OPERATOR_EMAIL).await;
+    let reply = post(
+        &router,
+        "/api/console/auth/sign-in",
+        serde_json::json!({"email": OPERATOR_EMAIL, "password": OPERATOR_PASSWORD, "code": app_code_for_tests(&secret, 0)}),
+        None,
+    )
+    .await;
+    assert_eq!(error_code(&reply), "unauthenticated");
+    assert_eq!(
+        operators::reset_two_factor(&pool, OPERATOR_EMAIL)
+            .await
+            .unwrap_err()
+            .status,
+        StatusCode::CONFLICT
+    );
+
+    // On: a set-up account is active again, one never set up is pending.
+    assert_eq!(
+        operators::enable(&pool, OPERATOR_EMAIL)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("active")
+    );
+    assert_eq!(
+        operators::enable(&pool, OPERATOR_EMAIL).await.unwrap(),
+        None
+    );
+    sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+    assert!(
+        operators::disable(&pool, "second@example.com")
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        operators::enable(&pool, "second@example.com")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("pending")
+    );
+
+    // Every command change is audited as `command`.
+    let commands: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM kawave_control.console_audit WHERE actor_kind = 'command'
+         ORDER BY occurred_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    for action in [
+        "operator.create",
+        "operator.reset_two_factor",
+        "operator.disable",
+        "operator.enable",
+    ] {
+        assert!(
+            commands.iter().any(|a| a == action),
+            "{action} in {commands:?}"
+        );
+    }
 }

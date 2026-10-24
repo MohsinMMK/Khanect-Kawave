@@ -112,6 +112,7 @@ use std::time::Duration;
 
 use axum::Router;
 
+pub use auth::console::operators as console_operators;
 pub use auth::lifecycle;
 pub use auth::rate_limit::sweep_expired_login_throttle;
 pub use auth::shop_access;

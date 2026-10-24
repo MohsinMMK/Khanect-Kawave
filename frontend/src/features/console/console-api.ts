@@ -1,17 +1,13 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
 
-import { needsFirstPassword } from "@/features/auth/first-password"
-import { stepUpBody, type StepUpProof } from "@/lib/google-sign-in"
 import { ApiRequestError, apiRequest } from "@/lib/http"
-import { keys } from "@/lib/query-keys"
-import { businessQueryKey } from "@/lib/session-runtime"
-import type { AuthUser } from "@/lib/types"
 
 /**
- * The product owner's Console. Every call is refused with 404 for anyone
- * else, so nothing here is requested unless the signed-in session says
- * `identity.console`.
+ * The Console: its own operator accounts, sessions and cookies, apart from
+ * every shop. `GET /api/console/auth/me` answers 401 without a Console
+ * session (the sign-in page shows); every other Console call answers 404
+ * then, a shop session included, so a 404 rereads `me`.
  */
 
 export type ConsoleShopStatus =
@@ -20,7 +16,7 @@ export type ConsoleShopStatus =
   | "suspended"
   | "failed"
 export type ConsoleAccessStatus = "pending" | "approved"
-export type ConsoleApprovedVia = "code" | "link" | "command"
+export type ConsoleApprovedVia = "code" | "link" | "command" | "console"
 
 export type ConsoleShop = {
   business_id: string
@@ -73,23 +69,20 @@ export function isWaitingForApproval(shop: ConsoleShop): boolean {
 }
 
 /**
- * The Console endpoints answer 404 to anyone who is not the product owner,
- * so a 404 on a reread means this person no longer has the Console (the
- * owner email was changed, say). Retrying cannot help, and polling stops.
+ * The Console endpoints answer 404 without a live Console session, so a 404
+ * on a reread means the session ended (signed out elsewhere, idle too long).
+ * Retrying cannot help: polling stops and `me` is reread.
  */
 export function consoleGone(error: unknown): boolean {
   return error instanceof ApiRequestError && error.status === 404
 }
 
 export const consoleKeys = {
-  get summary() {
-    return businessQueryKey(["console", "summary"] as const)
-  },
-  get shops() {
-    return businessQueryKey(["console", "shops"] as const)
-  },
-  shop: (businessId: string) =>
-    businessQueryKey(["console", "shops", businessId] as const),
+  me: ["console", "me"] as const,
+  security: ["console", "security"] as const,
+  summary: ["console", "summary"] as const,
+  shops: ["console", "shops"] as const,
+  shop: (businessId: string) => ["console", "shops", businessId] as const,
 }
 
 const fetchConsoleSummary = (signal?: AbortSignal) =>
@@ -105,22 +98,246 @@ export const fetchConsoleShop = (businessId: string, signal?: AbortSignal) =>
     { signal }
   )
 
-/** Approving needs the owner's password or a Google confirmation. */
-export const approveConsoleShop = (businessId: string, proof: StepUpProof) =>
+/** Why the shop is let in, and a key that makes a retry safe. */
+export type ConsoleTableAction = { reason: string; idempotency_key: string }
+
+/** Matches `TableAction::parse` in `auth/console/audit.rs`. */
+export const CONSOLE_REASON_MAX_CHARS = 500
+
+/** Approving needs a code within the last 10 minutes (`step_up_required`). */
+export const approveConsoleShop = (
+  businessId: string,
+  action: ConsoleTableAction
+) =>
   apiRequest<{ approved: boolean }>(
     "POST",
     `/api/console/shops/${encodeURIComponent(businessId)}/approve`,
-    { body: stepUpBody(proof) }
+    { body: action }
   )
 
-/**
- * Only the product owner has a Console; nobody else calls its endpoints. A
- * person who still has to create a first password is refused everywhere
- * until they do, so the Console waits for that too.
- */
-export function hasConsole(user: AuthUser | null | undefined): boolean {
-  return user?.identity?.console === true && !needsFirstPassword(user ?? null)
+/** The refusal that asks for a fresh code before the action is tried again. */
+export function needsStepUp(error: unknown): boolean {
+  return (
+    error instanceof ApiRequestError &&
+    error.status === 403 &&
+    error.code === "step_up_required"
+  )
 }
+
+// ---------------------------------------------------------------------------
+// The operator's own account
+
+export type ConsoleLocale = "en" | "ar"
+export type ConsoleTheme = "system" | "light" | "dark"
+
+export type ConsoleOperator = {
+  operator_id: string
+  email: string
+  display_name: string
+  role: "super_admin" | "support" | "viewer"
+  locale: ConsoleLocale
+  time_zone: string
+  theme: ConsoleTheme
+  /** Changes with the photo; null without one. */
+  photo_version: string | null
+  session_expires_at: string
+  stepped_up_until: string | null
+  /** Console email can send; changing the email needs it. */
+  mail_available: boolean
+}
+
+/** Matches the `console_operators_display_name_valid` check. */
+export const CONSOLE_NAME_MAX_CHARS = 120
+
+/** The signed-in operator; 401 without a Console session. */
+export const fetchConsoleMe = (signal?: AbortSignal) =>
+  apiRequest<{ operator: ConsoleOperator }>("GET", "/api/console/auth/me", {
+    signal,
+  }).then((result) => result.operator)
+
+/** No Console session: the sign-in page shows. */
+export function consoleSignedOut(error: unknown): boolean {
+  return error instanceof ApiRequestError && error.status === 401
+}
+
+/** A right password without a code answers `two_factor_required`. */
+export const signInToConsole = (body: {
+  email: string
+  password: string
+  code?: string
+}) =>
+  apiRequest<void>("POST", "/api/console/auth/sign-in", {
+    body,
+    skipCsrf: true,
+  })
+
+export const signOutOfConsole = () =>
+  apiRequest<void>("POST", "/api/console/auth/sign-out")
+
+/** A fresh code; protected actions are open for 10 minutes after it. */
+export const stepUpConsole = (code: string) =>
+  apiRequest<{ stepped_up_until: string | null }>(
+    "POST",
+    "/api/console/auth/step-up",
+    { body: { code } }
+  )
+
+export type ConsoleSetupView = {
+  email: string
+  display_name: string
+  /** After an authenticator reset: enter the password, not a new one. */
+  password_set: boolean
+}
+
+export type ConsoleNewAuthenticator = { secret: string; otpauth_uri: string }
+
+// Setup and email links work signed out, so they send no CSRF token.
+export const inspectConsoleSetup = (token: string) =>
+  apiRequest<ConsoleSetupView>("POST", "/api/console/auth/setup/inspect", {
+    body: { token },
+    skipCsrf: true,
+  })
+
+export const chooseConsoleSetupPassword = (
+  token: string,
+  password: { password: string } | { current_password: string }
+) =>
+  apiRequest<ConsoleNewAuthenticator>(
+    "POST",
+    "/api/console/auth/setup/password",
+    { body: { token, ...password }, skipCsrf: true }
+  )
+
+export const finishConsoleSetup = (token: string, code: string) =>
+  apiRequest<{ recovery_codes: string[] }>(
+    "POST",
+    "/api/console/auth/setup/finish",
+    { body: { token, code }, skipCsrf: true }
+  )
+
+export const confirmConsoleEmail = (token: string) =>
+  apiRequest<void>("POST", "/api/console/auth/confirm-email", {
+    body: { token },
+    skipCsrf: true,
+  })
+
+/** An expired or used setup or email link. */
+export function consoleLinkInvalid(error: unknown): boolean {
+  return (
+    error instanceof ApiRequestError && error.code === "console_link_invalid"
+  )
+}
+
+/** A wrong current password keeps the session (`422`). */
+export function currentPasswordWrong(error: unknown): boolean {
+  return (
+    error instanceof ApiRequestError && error.code === "current_password_wrong"
+  )
+}
+
+export type ConsoleProfilePatch = Partial<
+  Pick<ConsoleOperator, "display_name" | "locale" | "time_zone" | "theme">
+>
+
+export const updateConsoleProfile = (patch: ConsoleProfilePatch) =>
+  apiRequest<void>("PATCH", "/api/console/account/profile", { body: patch })
+
+/** The photo's address; the version makes browsers fetch a new one. */
+export function consolePhotoUrl(version: string | null): string | undefined {
+  return version
+    ? `/api/console/account/photo?v=${encodeURIComponent(version)}`
+    : undefined
+}
+
+export const setConsolePhoto = (bytesBase64: string, mime: string) =>
+  apiRequest<void>("PUT", "/api/console/account/photo", {
+    body: { bytes_base64: bytesBase64, mime },
+  })
+
+export const removeConsolePhoto = () =>
+  apiRequest<void>("DELETE", "/api/console/account/photo")
+
+/** Sends a link to the new address; the email changes once it is opened. */
+export const changeConsoleEmail = (newEmail: string, currentPassword: string) =>
+  apiRequest<void>("POST", "/api/console/account/email", {
+    body: { new_email: newEmail, current_password: currentPassword },
+  })
+
+export type ConsoleDeviceSession = {
+  session_id: string
+  device_name: string | null
+  client_ip: string | null
+  created_at: string
+  last_seen_at: string
+  expires_at: string
+  current: boolean
+}
+
+export type ConsoleSignInEvent = {
+  action: "sign_in" | "sign_in.failed" | "sign_out"
+  occurred_at: string
+  device_name: string | null
+  client_ip: string | null
+}
+
+export type ConsoleSecurity = {
+  password_set_at: string | null
+  authenticator: {
+    enabled_at: string | null
+    recovery_codes_left: number
+    locked_until: string | null
+    replacing: boolean
+  }
+  sessions: ConsoleDeviceSession[]
+  history: ConsoleSignInEvent[]
+  stepped_up_until: string | null
+}
+
+export const fetchConsoleSecurity = (signal?: AbortSignal) =>
+  apiRequest<ConsoleSecurity>("GET", "/api/console/account/security", {
+    signal,
+  })
+
+/** Ends every session, this one too. */
+export const changeConsolePassword = (
+  currentPassword: string,
+  newPassword: string
+) =>
+  apiRequest<void>("POST", "/api/console/account/password", {
+    body: { current_password: currentPassword, new_password: newPassword },
+  })
+
+/** Needs a recent code. The old app keeps working until the new one's code. */
+export const startConsoleAuthenticator = () =>
+  apiRequest<ConsoleNewAuthenticator>(
+    "POST",
+    "/api/console/account/authenticator/start"
+  )
+
+/** Ends every session, this one too. */
+export const confirmConsoleAuthenticator = (code: string) =>
+  apiRequest<void>("POST", "/api/console/account/authenticator/confirm", {
+    body: { code },
+  })
+
+/** Needs a recent code. The old codes stop working. */
+export const replaceConsoleRecoveryCodes = () =>
+  apiRequest<{ recovery_codes: string[] }>(
+    "POST",
+    "/api/console/account/recovery-codes"
+  )
+
+export const signOutOtherConsoleSessions = () =>
+  apiRequest<{ ended: number }>(
+    "POST",
+    "/api/console/account/sessions/sign-out-others"
+  )
+
+export const signOutConsoleSession = (sessionId: string) =>
+  apiRequest<void>(
+    "DELETE",
+    `/api/console/account/sessions/${encodeURIComponent(sessionId)}`
+  )
 
 /** How often the Console pages reread the list or one shop. */
 export const CONSOLE_PAGE_REFRESH_MS = 30_000
@@ -140,7 +357,7 @@ function summaryQuery(enabled: boolean) {
  * Keeps the waiting count fresh. The Console frame mounts this once, so the
  * count on the sidebar's Approvals is reread every minute and on window
  * focus while the Console is open. The shop app never calls it. A 404 stops
- * the poll and rereads the session, so `identity.console` follows.
+ * the poll and rereads `me`, so an ended session shows sign-in.
  */
 export function useConsoleSummaryPolling(enabled: boolean) {
   const queryClient = useQueryClient()
@@ -154,7 +371,7 @@ export function useConsoleSummaryPolling(enabled: boolean) {
   })
   const gone = enabled && consoleGone(summary.error)
   useEffect(() => {
-    if (gone) void queryClient.invalidateQueries({ queryKey: keys.me })
+    if (gone) void queryClient.invalidateQueries({ queryKey: consoleKeys.me })
   }, [gone, queryClient])
 }
 
@@ -168,7 +385,7 @@ export function useConsoleWaiting(enabled: boolean): number {
     staleTime: CONSOLE_SUMMARY_REFRESH_MS,
     refetchOnWindowFocus: false,
   })
-  // After a 404 the last count is stale: the Console is gone.
+  // After a 404 the last count is stale: the session ended.
   if (!enabled || consoleGone(summary.error)) return 0
   return summary.data?.waiting ?? 0
 }

@@ -17,6 +17,8 @@ describe("isPublicEntry", () => {
       "/access",
       "/approve-shop",
       "/console/sign-in",
+      "/console/setup",
+      "/console/confirm-email",
     ])
       expect(isPublicEntry(path)).toBe(true)
   })
@@ -84,12 +86,14 @@ describe("isStandalonePublicPage", () => {
 })
 
 describe("isConsolePage", () => {
-  it("admits the Console and one shop under it, leaving every other path to the staff shell", () => {
+  it("admits the Console and one page under it, leaving every other path to the staff shell", () => {
     for (const path of [
       "/console",
       "/console/",
       "/console/b-1",
       "/console/b-1/",
+      "/console/profile",
+      "/console/security",
     ])
       expect(isConsolePage(path)).toBe(true)
 
@@ -100,6 +104,8 @@ describe("isConsolePage", () => {
       "/settings/console",
       "/console/sign-in",
       "/console/sign-in/",
+      "/console/setup",
+      "/console/confirm-email",
     ])
       expect(isConsolePage(path)).toBe(false)
   })

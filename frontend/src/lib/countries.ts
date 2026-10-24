@@ -147,3 +147,19 @@ export function countryMatches(country: Country, search: string): boolean {
     country.currency.toLocaleLowerCase() === query
   )
 }
+
+/**
+ * Every zone any country uses, and UTC, for a person's own time zone, west
+ * to east, as "Doha (UTC+3)".
+ */
+export function allZoneChoices(instant: Date = new Date()): ZoneChoice[] {
+  const zones = [...new Set(COUNTRIES.flatMap((country) => country.zones))]
+  const everyZone: Country = {
+    code: "",
+    name: "",
+    currency: "",
+    minor_units: 0,
+    zones: ["UTC", ...zones],
+  }
+  return zoneChoices(everyZone, instant)
+}

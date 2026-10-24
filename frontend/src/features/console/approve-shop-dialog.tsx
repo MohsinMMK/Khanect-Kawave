@@ -1,7 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useId, useRef, useState, type FormEvent } from "react"
 
-import { AccountPasswordInput } from "@/components/account-fields"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import {
@@ -19,25 +18,46 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
-import { ApiRequestError } from "@/lib/http"
-import { keys } from "@/lib/query-keys"
-import { readCurrentSession } from "@/lib/session-api"
-import { useT } from "@/lib/i18n/i18n"
-import type { StepUpProof } from "@/lib/google-sign-in"
-import { GoogleStepUpNote } from "@/features/settings/google-step-up-note"
-import {
-  stepUpFailure,
-  stepUpProof,
-  useConfirmsWithGoogle,
-} from "@/features/settings/step-up"
+import { Textarea } from "@/components/ui/textarea"
+import { CodeField } from "@/features/settings/profile-two-factor"
+import { codeProblem } from "@/features/settings/two-factor-code"
+import { characterCount } from "@/lib/profile-api"
+import { useT, type Translate } from "@/lib/i18n/i18n"
 
-import { consoleGone, consoleKeys, type ConsoleShop } from "./console-api"
+import {
+  CONSOLE_REASON_MAX_CHARS,
+  consoleGone,
+  consoleKeys,
+  needsStepUp,
+  stepUpConsole,
+  type ConsoleShop,
+  type ConsoleTableAction,
+} from "./console-api"
 import { ownerWithEmail } from "./console-format"
 
+/** Any control character but a line break, as `TableAction::parse` refuses. */
+const CONTROL_CHARACTER = /(?!\n)\p{Cc}/u
+
+function hasControlCharacter(value: string): boolean {
+  return CONTROL_CHARACTER.test(value)
+}
+
+function reasonProblem(reason: string, t: Translate): string | null {
+  const trimmed = reason.trim()
+  if (!trimmed) return t("console.approve.reasonRequired")
+  if (characterCount(trimmed) > CONSOLE_REASON_MAX_CHARS)
+    return t("console.approve.reasonTooLong", {
+      max: CONSOLE_REASON_MAX_CHARS,
+    })
+  if (hasControlCharacter(trimmed)) return t("console.approve.reasonNotAllowed")
+  return null
+}
+
 /**
- * Approving a shop lets its owner in, so it asks for the same proof as the
- * other sensitive changes: the current password, or a Google confirmation for
- * a person who has none (`features/settings/step-up.ts`).
+ * Approving a shop lets its owner in. It asks why (kept in the Console's
+ * audit) and, when the last code is more than 10 minutes old, a fresh code
+ * from the authenticator app; the approval is then sent again with the same
+ * key, so it happens once however often it is sent.
  */
 export function ApproveShopDialog({
   shop,
@@ -49,95 +69,93 @@ export function ApproveShopDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Sends the approval; resolves once the server has answered. */
-  approve: (proof: StepUpProof) => Promise<void>
+  approve: (action: ConsoleTableAction) => Promise<void>
+}) {
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        if (!value) onOpenChange(false)
+      }}
+    >
+      <DialogContent>
+        {/* Mounted only while open, so each opening has its own key. */}
+        {open ? (
+          <ApproveSteps
+            shop={shop}
+            approve={approve}
+            onClose={() => onOpenChange(false)}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ApproveSteps({
+  shop,
+  approve,
+  onClose,
+}: {
+  shop: ConsoleShop
+  approve: (action: ConsoleTableAction) => Promise<void>
+  onClose: () => void
 }) {
   const t = useT()
-  const withGoogle = useConfirmsWithGoogle()
   const id = useId().replace(/[^\w-]/g, "")
-  const [password, setPassword] = useState("")
-  const [visible, setVisible] = useState(false)
+  const queryClient = useQueryClient()
+  const [idempotencyKey] = useState(() => crypto.randomUUID())
+  const [reason, setReason] = useState("")
+  const [reasonError, setReasonError] = useState<string | null>(null)
+  const [askCode, setAskCode] = useState(false)
+  const [code, setCode] = useState("")
+  const [codeError, setCodeError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
-  const [passwordProblem, setPasswordProblem] = useState<string | null>(null)
   const [failure, setFailure] = useState<unknown>(null)
   const lock = useRef(false)
-  const passwordRef = useRef<HTMLInputElement>(null)
-  const queryClient = useQueryClient()
-
-  /** True only when a fresh session read says nobody is signed in. */
-  async function sessionEnded(): Promise<boolean> {
-    try {
-      const session = await queryClient.fetchQuery({
-        queryKey: keys.me,
-        queryFn: readCurrentSession,
-        staleTime: 0,
-      })
-      return session === null
-    } catch {
-      // Unknown: keep the refused-proof wording, the likelier cause.
-      return false
-    }
-  }
-
-  function reset() {
-    setPassword("")
-    setVisible(false)
-    setPasswordProblem(null)
-    setFailure(null)
-  }
+  const reasonRef = useRef<HTMLTextAreaElement>(null)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (lock.current) return
     setFailure(null)
-    setPasswordProblem(null)
-    if (!withGoogle && !password) {
-      setPasswordProblem(t("settings.profile.passwordDialog.currentRequired"))
-      passwordRef.current?.focus()
+    const problem = reasonProblem(reason, t)
+    setReasonError(problem)
+    if (problem) {
+      reasonRef.current?.focus()
       return
+    }
+    if (askCode && !code.trim()) {
+      setCodeError(t("settings.twoFactor.codeRequired"))
+      return
+    }
+    // A shop is never deleted, so a 404 here means the session ended.
+    // Close and reread: the frame then shows sign-in.
+    function ended() {
+      onClose()
+      void queryClient.invalidateQueries({ queryKey: consoleKeys.shops })
+      void queryClient.invalidateQueries({ queryKey: consoleKeys.me })
     }
     lock.current = true
     setPending(true)
     try {
-      // Opens the Google window inside this submit when there is no password.
-      const proof = await stepUpProof(withGoogle, password)
-      await approve(proof)
-      reset()
-    } catch (error) {
-      if (consoleGone(error)) {
-        // A shop is never deleted, so a 404 here means the Console itself is
-        // gone. Close and reread: the page then shows it is unavailable.
-        reset()
-        onOpenChange(false)
-        void queryClient.invalidateQueries({ queryKey: consoleKeys.shops })
-        void queryClient.invalidateQueries({ queryKey: keys.me })
-        return
-      }
-      if (
-        error instanceof ApiRequestError &&
-        error.status === 401 &&
-        (await sessionEnded())
-      ) {
-        // The server answers a refused proof and a session that has ended
-        // with the same 401 `unauthenticated`, so the session is read again
-        // to tell them apart. That read signs the tab out the usual way
-        // (the shell then offers Sign in); the dialog only says so meanwhile.
-        setPassword("")
-        setFailure(new Error(t("console.approve.signedOut")))
-        return
-      }
-      const shown = stepUpFailure(error, withGoogle, t)
-      if (error instanceof ApiRequestError && error.status === 401) {
-        setPassword("")
-        if (withGoogle) setFailure(shown)
-        else {
-          setPasswordProblem(
-            shown instanceof Error
-              ? shown.message
-              : t("settings.profile.passwordDialog.wrongCurrent")
-          )
-          passwordRef.current?.focus()
+      if (askCode) {
+        try {
+          await stepUpConsole(code)
+          setCodeError(null)
+        } catch (error) {
+          if (consoleGone(error)) ended()
+          else setCodeError(codeProblem(error, t))
+          return
         }
-      } else setFailure(shown)
+      }
+      await approve({ reason: reason.trim(), idempotency_key: idempotencyKey })
+    } catch (error) {
+      if (needsStepUp(error)) {
+        setAskCode(true)
+        setCode("")
+      } else if (consoleGone(error)) ended()
+      else setFailure(error)
     } finally {
       lock.current = false
       setPending(false)
@@ -145,95 +163,88 @@ export function ApproveShopDialog({
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (pending) return
-        if (!value) reset()
-        onOpenChange(value)
-      }}
+    <form
+      noValidate
+      onSubmit={(event) => void submit(event)}
+      className="flex flex-col gap-4"
     >
-      <DialogContent>
-        <form
-          noValidate
-          onSubmit={(event) => void submit(event)}
-          className="flex flex-col gap-4"
-        >
-          <DialogHeader>
-            <DialogTitle>
-              {t("console.approve.title", { name: shop.shop_name })}
-            </DialogTitle>
-            <DialogDescription>
-              {t("console.approve.description", {
-                owner: ownerWithEmail(shop, "sentence"),
-              })}
-            </DialogDescription>
-          </DialogHeader>
-          <FieldGroup density="form">
-            {withGoogle ? (
-              <GoogleStepUpNote />
-            ) : (
-              <Field data-invalid={Boolean(passwordProblem)}>
-                <FieldLabel htmlFor={`${id}-password`}>
-                  {t("settings.team.change.currentPassword")}
-                </FieldLabel>
-                <AccountPasswordInput
-                  ref={passwordRef}
-                  id={`${id}-password`}
-                  autoComplete="current-password"
-                  required
-                  maxLength={256}
-                  value={password}
-                  disabled={pending}
-                  visible={visible}
-                  onVisibilityChange={setVisible}
-                  aria-invalid={Boolean(passwordProblem) || undefined}
-                  aria-describedby={
-                    passwordProblem ? `${id}-password-error` : undefined
-                  }
-                  onChange={(event) => {
-                    setPassword(event.target.value)
-                    setPasswordProblem(null)
-                  }}
-                />
-                <FieldError id={`${id}-password-error`}>
-                  {passwordProblem}
-                </FieldError>
-              </Field>
-            )}
-          </FieldGroup>
-          {failure ? (
-            <ErrorAlert error={failure} title={t("console.approve.failed")} />
-          ) : null}
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={pending}
-              onClick={() => {
-                reset()
-                onOpenChange(false)
+      <DialogHeader>
+        <DialogTitle>
+          {t("console.approve.title", { name: shop.shop_name })}
+        </DialogTitle>
+        <DialogDescription>
+          {t("console.approve.description", {
+            owner: ownerWithEmail(shop, "sentence"),
+          })}
+        </DialogDescription>
+      </DialogHeader>
+      <FieldGroup density="form">
+        <Field data-invalid={reasonError ? true : undefined}>
+          <FieldLabel htmlFor={`${id}-reason`}>
+            {t("console.approve.reason")}
+          </FieldLabel>
+          <Textarea
+            ref={reasonRef}
+            id={`${id}-reason`}
+            value={reason}
+            rows={3}
+            autoFocus
+            readOnly={pending || askCode}
+            aria-invalid={reasonError ? true : undefined}
+            aria-describedby={reasonError ? `${id}-reason-error` : undefined}
+            onChange={(event) => {
+              setReason(event.target.value)
+              setReasonError(null)
+            }}
+          />
+          <FieldError id={`${id}-reason-error`}>{reasonError}</FieldError>
+        </Field>
+        {askCode ? (
+          <>
+            <p className="text-sm text-muted-foreground">
+              {t("console.stepUp.help")}
+            </p>
+            <CodeField
+              id={`${id}-code`}
+              value={code}
+              onChange={(value) => {
+                setCode(value)
+                setCodeError(null)
               }}
-            >
-              {t("console.cancel")}
-            </Button>
-            <Button
-              type="submit"
+              problem={codeError}
+              allowRecovery
               disabled={pending}
-              aria-busy={pending || undefined}
-            >
-              {pending ? (
-                <>
-                  <Spinner data-icon="inline-start" aria-hidden="true" />
-                  {t("console.approve.approving")}
-                </>
-              ) : (
-                t("console.approveShop")
-              )}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            />
+          </>
+        ) : null}
+      </FieldGroup>
+      {failure ? (
+        <ErrorAlert error={failure} title={t("console.approve.failed")} />
+      ) : null}
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={pending}
+          onClick={onClose}
+        >
+          {t("console.cancel")}
+        </Button>
+        <Button
+          type="submit"
+          disabled={pending}
+          aria-busy={pending || undefined}
+        >
+          {pending ? (
+            <>
+              <Spinner data-icon="inline-start" aria-hidden="true" />
+              {t("console.approve.approving")}
+            </>
+          ) : (
+            t("console.approveShop")
+          )}
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }

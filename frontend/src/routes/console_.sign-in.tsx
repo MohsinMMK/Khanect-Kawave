@@ -1,50 +1,38 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
 
 import { AuthLayout } from "@/components/auth-layout"
-import { LoginForm } from "@/features/auth/login-form"
-import { readCurrentSession } from "@/lib/session-api"
-import { keys } from "@/lib/query-keys"
-import { STALE } from "@/lib/query-policy"
+import { consoleKeys, fetchConsoleMe } from "@/features/console/console-api"
+import { ConsoleSignInForm } from "@/features/console/console-sign-in"
+import { loadMessages, useT } from "@/lib/i18n/i18n"
 
 /**
- * The product owner's own way into the Console, linked only from the landing
- * page footer: email and password with the same Kawave account, then the
- * Console. Shop staff never see a Console link; any other account that signs
- * in here is signed straight out (`LoginForm` `console`) and comes back with
- * `refused`, which shows why.
+ * The Console's own sign-in, linked only from the landing page footer. It
+ * takes Console accounts only (`khanect-console create`); a shop account's
+ * email and password do not work here. A live Console session goes straight
+ * to the Console.
  */
 export const Route = createFileRoute("/console_/sign-in")({
-  validateSearch: (search: Record<string, unknown>): { refused?: true } =>
-    search.refused === true || search.refused === "true"
-      ? { refused: true }
-      : {},
-  staleTime: STALE.session,
   beforeLoad: async ({ context }) => {
-    const user = await (
-      context.authQueryClient ?? context.queryClient
-    ).fetchQuery({
-      queryKey: keys.me,
-      queryFn: readCurrentSession,
-      staleTime: 0,
-    })
-    if (user) {
-      throw redirect({ to: user.identity?.console === true ? "/console" : "/" })
-    }
+    const signedIn = await (context.authQueryClient ?? context.queryClient)
+      .fetchQuery({
+        queryKey: consoleKeys.me,
+        queryFn: ({ signal }) => fetchConsoleMe(signal),
+        staleTime: 0,
+      })
+      .then(() => true)
+      .catch(() => false)
+    if (signedIn) throw redirect({ to: "/console" })
   },
+  loader: () =>
+    Promise.all([loadMessages("console"), loadMessages("settings")]),
   component: ConsoleSignInPage,
 })
 
 function ConsoleSignInPage() {
-  const { refused } = Route.useSearch()
+  const t = useT()
   return (
-    <AuthLayout variant="sign-in" title="Sign in to the Console">
-      {/* The sign-out remounts the form before `refused` lands in the URL, so
-          the key mounts it once more to show why. */}
-      <LoginForm
-        key={refused ? "refused" : "form"}
-        destination="console"
-        consoleRefused={refused === true}
-      />
+    <AuthLayout variant="sign-in" title={t("console.signIn.title")}>
+      <ConsoleSignInForm />
     </AuthLayout>
   )
 }

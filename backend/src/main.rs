@@ -86,10 +86,12 @@ async fn run() {
     } else if state.lifecycle.approver_mail().is_none() {
         tracing::info!("new-shop emails are off; approve waiting shops with khanect-shop-access");
     }
-    if let Some(error) = &state.lifecycle.console_owner_error {
+    if let Some(error) = &state.lifecycle.console_key_error {
         tracing::warn!("the Console is off: {error}");
-    } else if state.lifecycle.console_owner.is_some() {
-        tracing::info!("the Console is on");
+    } else if state.lifecycle.console_key.is_some() {
+        tracing::info!("the Console is on; add operators with khanect-console");
+    } else {
+        tracing::info!("the Console is off; set KHANECT_CONSOLE_TOTP_KEY to turn it on");
     }
     // Validate once, before starting background jobs. Absent delivery flags
     // leave external transport disabled; renderer-only local exports still

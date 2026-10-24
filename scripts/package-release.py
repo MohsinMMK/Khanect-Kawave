@@ -50,7 +50,7 @@ def package_release(repository: Path, destination: Path) -> None:
         raise ValueError("Frontend release assets must not be symlinks")
     migrations = migration_inventory(repository)
     binaries = ["khanect-api", "khanect-bootstrap", "khanect-migrate-business",
-                "khanect-shop-access"]
+                "khanect-shop-access", "khanect-console"]
     compiled = release_binaries(repository)
     for binary in binaries:
         if not (compiled / binary).is_file():

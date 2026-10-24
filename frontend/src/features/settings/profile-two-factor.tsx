@@ -31,23 +31,9 @@ import {
   TWO_FACTOR_CODE_MAX_CHARS,
   type TwoFactorSetup,
 } from "@/lib/account-api"
-import { ApiRequestError } from "@/lib/http"
-import { useT, type Translate } from "@/lib/i18n/i18n"
+import { useT } from "@/lib/i18n/i18n"
 
-/** A wrong code reads the same in both languages; other errors keep theirs. */
-function codeProblem(error: unknown, t: Translate): string {
-  if (error instanceof ApiRequestError) {
-    if (error.code === "two_factor_invalid")
-      return t("settings.twoFactor.codeInvalid")
-    if (error.code === "two_factor_setup_missing")
-      return t("settings.twoFactor.setupMissing")
-    // Five wrong codes in a row pause code checks for 15 minutes (429).
-    if (error.code === "two_factor_locked")
-      return t("settings.twoFactor.locked")
-    return error.message
-  }
-  return t("settings.twoFactor.failed")
-}
+import { codeProblem } from "./two-factor-code"
 
 type CodeDialog = "setup" | "disable" | "regenerate" | null
 
@@ -154,7 +140,7 @@ export function ProfileTwoFactor() {
 }
 
 /** The six-digit (or recovery) code field shared by every step. */
-function CodeField({
+export function CodeField({
   id,
   value,
   onChange,
@@ -199,7 +185,7 @@ function CodeField({
 }
 
 /** Recovery codes with Copy and Download, shown once after they are made. */
-function RecoveryCodeList({ codes }: { codes: readonly string[] }) {
+export function RecoveryCodeList({ codes }: { codes: readonly string[] }) {
   const t = useT()
   const text = codes.join("\n")
   return (
@@ -251,8 +237,42 @@ function RecoveryCodeList({ codes }: { codes: readonly string[] }) {
   )
 }
 
+/** The QR code for an authenticator app, and its key to type instead. */
+export function AuthenticatorKey({
+  otpauthUri,
+  secret,
+}: {
+  otpauthUri: string
+  secret: string
+}) {
+  const t = useT()
+  return (
+    <>
+      {/* QR codes stay black on white in every theme so phones read them. */}
+      <div className="mx-auto flex rounded-lg bg-white p-3">
+        <QRCode
+          value={otpauthUri}
+          size={160}
+          aria-label={t("settings.twoFactor.qrLabel")}
+        />
+      </div>
+      <div className="flex flex-col gap-1">
+        <p className="text-xs text-muted-foreground">
+          {t("settings.twoFactor.manualKey")}
+        </p>
+        <code
+          dir="ltr"
+          className="rounded-lg bg-muted px-3 py-2 font-mono text-sm break-all"
+        >
+          {secret}
+        </code>
+      </div>
+    </>
+  )
+}
+
 /** What a dialog's steps get from `LockableDialog`. */
-type StepControls = {
+export type StepControls = {
   /** Closes the dialog, also while it is locked. */
   onDone: () => void
   /** True while a request is in flight or recovery codes are on screen. */
@@ -265,7 +285,7 @@ type StepControls = {
  * the close button do nothing, so only Done closes it: the server has
  * already changed by then, and closing would throw the codes away.
  */
-function LockableDialog({
+export function LockableDialog({
   open,
   onClose,
   children,
@@ -382,25 +402,10 @@ function SetupSteps({
         />
       ) : (
         <div className="flex flex-col gap-4">
-          {/* QR codes stay black on white in every theme so phones read them. */}
-          <div className="mx-auto flex rounded-lg bg-white p-3">
-            <QRCode
-              value={setup.data.otpauth_uri}
-              size={160}
-              aria-label={t("settings.twoFactor.qrLabel")}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <p className="text-xs text-muted-foreground">
-              {t("settings.twoFactor.manualKey")}
-            </p>
-            <code
-              dir="ltr"
-              className="rounded-lg bg-muted px-3 py-2 font-mono text-sm break-all"
-            >
-              {setup.data.secret}
-            </code>
-          </div>
+          <AuthenticatorKey
+            otpauthUri={setup.data.otpauth_uri}
+            secret={setup.data.secret}
+          />
           <CodeField
             id={codeId}
             value={code}

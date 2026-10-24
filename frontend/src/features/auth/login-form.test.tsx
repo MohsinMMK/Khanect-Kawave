@@ -65,11 +65,7 @@ async function signIn(username: string, password: string) {
   await user.click(screen.getByRole("button", { name: "Sign in" }))
 }
 
-function renderLogin(
-  googleResult?: GoogleResultCode,
-  destination?: "shop" | "console",
-  initialEntry = destination === "console" ? "/console/sign-in" : "/login"
-) {
+function renderLogin(googleResult?: GoogleResultCode) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -87,25 +83,6 @@ function renderLogin(
     path: "/login",
     component: () => <LoginForm googleResult={googleResult} />,
   })
-  // Mirrors `routes/console_.sign-in.tsx`: the refusal arrives in the URL.
-  const consoleSignInRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/console/sign-in",
-    validateSearch: (search: Record<string, unknown>): { refused?: true } =>
-      search.refused === true || search.refused === "true"
-        ? { refused: true }
-        : {},
-    component: function ConsoleSignIn() {
-      const { refused } = consoleSignInRoute.useSearch()
-      return (
-        <LoginForm
-          key={refused ? "refused" : "form"}
-          destination="console"
-          consoleRefused={refused}
-        />
-      )
-    },
-  })
   const homeRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
@@ -114,7 +91,6 @@ function renderLogin(
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       loginRoute,
-      consoleSignInRoute,
       homeRoute,
       createRoute({
         getParentRoute: () => rootRoute,
@@ -131,13 +107,8 @@ function renderLogin(
         path: "/onboarding",
         component: () => <p>Onboarding preview</p>,
       }),
-      createRoute({
-        getParentRoute: () => rootRoute,
-        path: "/console",
-        component: () => <p>Console home</p>,
-      }),
     ]),
-    history: createMemoryHistory({ initialEntries: [initialEntry] }),
+    history: createMemoryHistory({ initialEntries: ["/login"] }),
   })
   return { router, ...render(<RouterProvider router={router} />) }
 }
@@ -311,10 +282,7 @@ describe("LoginForm", () => {
   })
 })
 
-function managedAccount(
-  businessId: string,
-  extra: Record<string, unknown> = {}
-) {
+function managedAccount(businessId: string) {
   return {
     id: "owner",
     username: "owner@example.test",
@@ -324,7 +292,6 @@ function managedAccount(
       email: "owner@example.test",
       email_verified: true,
       display_name: "Owner",
-      ...extra,
     },
     current_business: { business_id: businessId, display_name: businessId },
     onboarding: { managed: true, complete: true },
@@ -388,50 +355,6 @@ describe("LoginForm shop choice", () => {
     await signIn("owner@example.test", "Sample-password-2026!")
     expect(await screen.findByText("Home")).toBeInTheDocument()
     expect(calledPaths(fetch)).not.toContain("/api/auth/switch")
-  })
-})
-
-describe("LoginForm for the Console", () => {
-  it("opens the Console for the product owner and signs anyone else straight out", async () => {
-    stubAccountApi({
-      "/api/auth/login": () => managedAccount("shop-a", { console: true }),
-    })
-    renderLogin(undefined, "console")
-    expect(
-      await screen.findByRole("textbox", { name: "Email" })
-    ).toBeInTheDocument()
-    expect(screen.queryByLabelText("About email or username")).toBeNull()
-    const user = userEvent.setup()
-    await user.type(screen.getByRole("textbox", { name: "Email" }), "o@x.test")
-    await user.type(screen.getByLabelText("Password"), "Sample-password-2026!")
-    await user.click(screen.getByRole("button", { name: "Sign in" }))
-    expect(await screen.findByText("Console home")).toBeInTheDocument()
-    resetRenderedCase()
-
-    const fetch = stubAccountApi({
-      "/api/auth/login": () => managedAccount("shop-a"),
-      "/api/auth/logout": () => ({}),
-    })
-    renderLogin(undefined, "console")
-    await user.type(
-      await screen.findByRole("textbox", { name: "Email" }),
-      "s@x.test"
-    )
-    await user.type(screen.getByLabelText("Password"), "Sample-password-2026!")
-    await user.click(screen.getByRole("button", { name: "Sign in" }))
-    expect(
-      await screen.findByText("This account can’t open the Console.")
-    ).toBeInTheDocument()
-    expect(calledPaths(fetch)).toContain("/api/auth/logout")
-    expect(calledPaths(fetch)).not.toContain("/api/auth/lifecycle-status")
-    resetRenderedCase()
-
-    // Signing in and out remounts the whole workspace, so the reason comes
-    // back from the URL the form left behind.
-    renderLogin(undefined, "console", "/console/sign-in?refused=true")
-    expect(
-      await screen.findByText("This account can’t open the Console.")
-    ).toBeInTheDocument()
   })
 })
 

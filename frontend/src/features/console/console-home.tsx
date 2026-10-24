@@ -22,6 +22,10 @@ import { useSheetLayout } from "@/components/record-sheet-model"
 import { announceHiddenColumn } from "@/components/records-table-notices"
 import { TextCell } from "@/components/register-cells"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
+import {
+  RegisterViewTabs,
+  type RegisterViewDefinition,
+} from "@/components/register-view-tabs"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -33,9 +37,10 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import {
+  useRegisterTabs,
   useStoredColumnOrder,
   useStoredHiddenColumns,
 } from "@/lib/register-preferences"
@@ -85,13 +90,11 @@ import {
 } from "./console-register"
 import { ConsoleShopSheet } from "./console-shop-sheet"
 import {
-  ConsoleUnavailable,
+  ConsoleSessionEnded,
   ShopStatus,
   ShopTile,
 } from "./console-shop-profile"
 import { useNow } from "./use-now"
-
-export { ConsoleUnavailable } from "./console-shop-profile"
 
 type ShopRow = ConsoleShop & { id: string }
 
@@ -103,6 +106,15 @@ const VIEW_ICONS = {
   suspended: UserBlock01Icon,
   failed: Alert02Icon,
 } as const satisfies Record<ConsoleView, unknown>
+
+const VIEW_NOTE_KEYS = {
+  all: "console.view.allNote",
+  waiting: "console.view.waitingNote",
+  approved: "console.view.approvedNote",
+  setup: "console.view.setupNote",
+  suspended: "console.view.suspendedNote",
+  failed: "console.view.failedNote",
+} as const satisfies Record<ConsoleView, MessageKey>
 
 const VIEW_LABEL_KEYS = {
   all: "console.allShops",
@@ -179,6 +191,8 @@ export function ConsoleHome({
 
   const view: ConsoleView = search.view ?? "all"
   const section = consoleSection(view)
+  const openView = (next: ConsoleView) =>
+    onSearchChange({ view: next === "all" ? undefined : next })
   const { hidden, toggle: toggleColumn } = useStoredHiddenColumns(
     CONSOLE_COLUMNS_STORAGE_KEY,
     OPTIONAL_CONSOLE_COLUMN_IDS
@@ -307,19 +321,23 @@ export function ConsoleHome({
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {pageOpen ? shopSheet : null}
-      <div hidden={pageOpen} className="flex min-w-0 flex-col">
+      <Tabs
+        hidden={pageOpen}
+        className="flex min-w-0 flex-col"
+        value={view}
+        onValueChange={(next) => openView(next as ConsoleView)}
+      >
         <WorkspaceToolbar
           title={t(CONSOLE_SECTION_LABEL_KEYS[section])}
           titleIcon={CONSOLE_SECTION_ICONS[section]}
           viewRow
           view={
-            <ConsoleViewChips
+            <ConsoleViewTabs
+              key={section}
               section={section}
               view={view}
               waitingCount={waitingCount}
-              onOpen={(next) =>
-                onSearchChange({ view: next === "all" ? undefined : next })
-              }
+              onOpen={openView}
             />
           }
           search={{
@@ -385,7 +403,7 @@ export function ConsoleHome({
           {shops.isPending ? (
             <LoadingBlock label={t("console.home.loading")} />
           ) : shops.isError && consoleGone(shops.error) ? (
-            <ConsoleUnavailable />
+            <ConsoleSessionEnded />
           ) : shops.isError && !list ? (
             <ErrorAlert
               error={shops.error}
@@ -435,17 +453,18 @@ export function ConsoleHome({
             </>
           )}
         </section>
-      </div>
+      </Tabs>
       {pageOpen ? null : shopSheet}
     </div>
   )
 }
 
 /**
- * The open sidebar page's views as chips, one always chosen. Waiting for
- * approval carries the number of shops waiting.
+ * The open sidebar page's views as the shared register tabs, kept per page
+ * in this browser. Waiting for approval carries the number of shops
+ * waiting.
  */
-function ConsoleViewChips({
+function ConsoleViewTabs({
   section,
   view,
   waitingCount,
@@ -457,62 +476,53 @@ function ConsoleViewChips({
   onOpen: (view: ConsoleView) => void
 }) {
   const { t } = useConsoleWords()
-  const views: readonly ConsoleView[] = CONSOLE_SECTIONS[section]
+  const definitions = useMemo<RegisterViewDefinition<ConsoleView>[]>(
+    () =>
+      CONSOLE_SECTIONS[section].map((option) => ({
+        value: option,
+        label: t(VIEW_LABEL_KEYS[option]),
+        description: t(VIEW_NOTE_KEYS[option]),
+        icon: VIEW_ICONS[option],
+      })),
+    [section, t]
+  )
+  const tabs = useRegisterTabs(
+    `kawave.console.${section}.tabs`,
+    definitions,
+    CONSOLE_SECTIONS[section]
+  )
+  // A view opened from a link shows its tab even when it was removed.
+  const shownTabs = tabs.tabs.includes(view)
+    ? tabs.tabs
+    : definitions
+        .map((item) => item.value)
+        .filter((value) => value === view || tabs.tabs.includes(value))
   return (
-    // Phones scroll the chips sideways if even their icons do not fit.
-    <div
-      data-fit-part
-      className="flex min-w-0 max-md:no-scrollbar max-md:overflow-x-auto"
-    >
-      <ToggleGroup
-        aria-label={t("console.register.views")}
-        spacing={1}
-        className="flex-nowrap"
-        value={[view]}
-        onValueChange={(next: unknown[]) => {
-          const chosen = views.find((option) => option === next[0])
-          if (chosen) onOpen(chosen)
-        }}
-      >
-        {views.map((option) => {
-          const label = t(VIEW_LABEL_KEYS[option])
-          const count = option === "waiting" ? waitingCount : 0
-          return (
-            <ToggleGroupItem
-              key={option}
-              value={option}
-              aria-label={
-                count > 0
-                  ? `${label}, ${t("console.register.waitingBadge", { count })}`
-                  : undefined
-              }
-            >
-              <HugeiconsIcon
-                icon={VIEW_ICONS[option]}
-                data-icon="inline-start"
-                aria-hidden="true"
-              />
-              {/* Like the register's view tabs, a narrow row keeps only the
-                  open view's name; the others show their icon. */}
-              <span
-                className={
-                  option === view
-                    ? undefined
-                    : "in-data-[labels=icons]:sr-only max-sm:sr-only"
-                }
-              >
-                {label}
-              </span>
-              {count > 0 ? (
-                <Badge variant="count" aria-hidden="true">
-                  {count}
-                </Badge>
-              ) : null}
-            </ToggleGroupItem>
-          )
-        })}
-      </ToggleGroup>
-    </div>
+    <RegisterViewTabs
+      label={t("console.register.views")}
+      views={definitions}
+      tabs={shownTabs}
+      active={view}
+      onOpen={onOpen}
+      onAdd={tabs.add}
+      onRemove={tabs.remove}
+      badges={
+        waitingCount > 0
+          ? {
+              waiting: {
+                node: (
+                  <Badge variant="count" aria-hidden="true">
+                    {waitingCount}
+                  </Badge>
+                ),
+                label: t("console.register.waitingBadge", {
+                  count: waitingCount,
+                }),
+              },
+            }
+          : undefined
+      }
+    />
   )
 }
 

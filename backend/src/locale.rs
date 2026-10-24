@@ -36,6 +36,15 @@ pub fn country(code: &str) -> Option<&'static Country> {
     countries().iter().find(|country| country.code == code)
 }
 
+/// Whether `zone` is one a person may pick for their own times: any
+/// country's zone, or UTC.
+pub fn is_known_zone(zone: &str) -> bool {
+    zone == "UTC"
+        || countries()
+            .iter()
+            .any(|country| country.zones.iter().any(|known| known == zone))
+}
+
 /// Three uppercase letters, the shape of an ISO 4217 code.
 pub fn is_currency_code(code: &str) -> bool {
     code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_uppercase())

@@ -3,7 +3,7 @@ import {
   CHANGED_ELSEWHERE_MESSAGE,
   GENERIC_FAILURE_MESSAGE,
 } from "./plain-messages"
-import { isConsolePage } from "./public-routes"
+import { isConsoleAddress } from "./public-routes"
 import { isBusinessRequest, sessionRuntime } from "./session-runtime"
 
 export class ApiRequestError extends Error {
@@ -84,18 +84,37 @@ export function isDefiniteRejection(
 }
 
 const CSRF_COOKIE = "khanect_csrf"
+/** The Console's own CSRF cookie, apart from any shop session's. */
+const CONSOLE_CSRF_COOKIE = "khanect_console_csrf"
+
+/**
+ * The Console API (`/api/console/...`) has its own session and CSRF cookies
+ * and knows nothing of shops, so its calls skip the shop session runtime,
+ * its business headers and its signed-out handling.
+ */
+export function isConsoleRequest(path: string): boolean {
+  return path.startsWith("/api/console/")
+}
 
 export function readCsrfToken(
-  cookieSource = typeof document === "undefined" ? "" : document.cookie
+  cookieSource = typeof document === "undefined" ? "" : document.cookie,
+  cookie = CSRF_COOKIE
 ): string | null {
   const parts = cookieSource.split(";")
   for (const part of parts) {
     const trimmed = part.trim()
-    if (trimmed.startsWith(`${CSRF_COOKIE}=`)) {
-      return decodeURIComponent(trimmed.slice(CSRF_COOKIE.length + 1))
+    if (trimmed.startsWith(`${cookie}=`)) {
+      return decodeURIComponent(trimmed.slice(cookie.length + 1))
     }
   }
   return null
+}
+
+function csrfTokenFor(path: string): string | null {
+  return readCsrfToken(
+    undefined,
+    isConsoleRequest(path) ? CONSOLE_CSRF_COOKIE : CSRF_COOKIE
+  )
 }
 
 type ErrorEnvelope = {
@@ -241,22 +260,18 @@ const SHOP_ACCESS_OPEN_PATHS = new Set([
  * stay. The server refuses a Google-only session everywhere until its first
  * password exists. A new shop stays closed until the product owner lets it
  * in; setup stays open while it waits, and the waiting page sends an
- * unfinished setup back there, so neither page redirects. The product
- * owner's Console stays open while their own shop waits; anyone else on a
- * `/console` address is sent to the waiting page like everywhere else.
+ * unfinished setup back there, so neither page redirects. The Console has
+ * its own accounts, so a shop account's unfinished steps never move a
+ * Console page.
  */
 export function requiredStepPath(
   code: string,
-  pathname: string,
-  consoleOwner = false
+  pathname: string
 ): string | null {
+  if (isConsoleAddress(pathname)) return null
   if (code === "password_required" && pathname !== FIRST_PASSWORD_PATH)
     return FIRST_PASSWORD_PATH
-  if (
-    code === "access_pending" &&
-    !SHOP_ACCESS_OPEN_PATHS.has(pathname) &&
-    !(consoleOwner && isConsolePage(pathname))
-  )
+  if (code === "access_pending" && !SHOP_ACCESS_OPEN_PATHS.has(pathname))
     return SHOP_ACCESS_PATH
   return null
 }
@@ -267,14 +282,12 @@ function notifyInvalidAuthority(
   method: string,
   options: RequestOptions
 ) {
+  // The Console's own pages handle its refusals.
+  if (isConsoleRequest(path)) return error
   const required =
     typeof window === "undefined"
       ? null
-      : requiredStepPath(
-          error.code,
-          window.location.pathname,
-          sessionRuntime.getSnapshot().user?.identity?.console === true
-        )
+      : requiredStepPath(error.code, window.location.pathname)
   if (required) {
     window.location.assign(required)
     return error
@@ -335,9 +348,10 @@ export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const capture = options.anonymous
-    ? null
-    : sessionRuntime.capture(isBusinessRequest(path))
+  const capture =
+    options.anonymous || isConsoleRequest(path)
+      ? null
+      : sessionRuntime.capture(isBusinessRequest(path))
   const assertCurrent = () => {
     capture?.assertCurrent()
     options.assertCurrent?.()
@@ -349,7 +363,7 @@ export async function apiRequest<T>(
   }
   const mutating = method !== "GET" && method !== "HEAD"
   if (mutating && !options.skipCsrf && !options.anonymous) {
-    const token = readCsrfToken()
+    const token = csrfTokenFor(path)
     if (token) {
       headers["X-CSRF-Token"] = token
     }
@@ -409,9 +423,10 @@ export async function apiText(
   path: string,
   options: RequestOptions = {}
 ): Promise<string> {
-  const capture = options.anonymous
-    ? null
-    : sessionRuntime.capture(isBusinessRequest(path))
+  const capture =
+    options.anonymous || isConsoleRequest(path)
+      ? null
+      : sessionRuntime.capture(isBusinessRequest(path))
   const assertCurrent = () => {
     capture?.assertCurrent()
     options.assertCurrent?.()
@@ -425,7 +440,7 @@ export async function apiText(
   )
   const mutating = method !== "GET" && method !== "HEAD"
   if (mutating && !options.skipCsrf && !options.anonymous) {
-    const token = readCsrfToken()
+    const token = csrfTokenFor(path)
     if (token) {
       headers["X-CSRF-Token"] = token
     }
@@ -474,9 +489,10 @@ export async function apiBlob(
   path: string,
   options: RequestOptions = {}
 ): Promise<Blob> {
-  const capture = options.anonymous
-    ? null
-    : sessionRuntime.capture(isBusinessRequest(path))
+  const capture =
+    options.anonymous || isConsoleRequest(path)
+      ? null
+      : sessionRuntime.capture(isBusinessRequest(path))
   const assertCurrent = () => {
     capture?.assertCurrent()
     options.assertCurrent?.()

@@ -7,9 +7,14 @@ export const consolePagesEn = {
   "console.nav.label": "Console pages",
   "console.nav.approvals": "Approvals",
   "console.nav.shops": "Shops",
-  "console.backToApp": "Back to app",
-  "console.lightMode": "Light mode",
-  "console.darkMode": "Dark mode",
+  "console.nav.run": "Run",
+  "console.nav.you": "You",
+  "console.search.open": "Search ({shortcut})",
+  "console.search.title": "Search the Console",
+  "console.search.note": "Find a page, or a shop by name, owner or email.",
+  "console.search.placeholder": "Find a page or shop",
+  "console.search.pages": "Pages",
+  "console.search.none": "Nothing matches.",
   "console.allShops": "All shops",
   "console.approveShop": "Approve shop",
   "console.cancel": "Cancel",
@@ -18,9 +23,8 @@ export const consolePagesEn = {
   "console.home.loading": "Loading shops",
   "console.home.loadFailed": "We couldn’t load the shops",
   "console.home.refreshFailed": "We couldn’t refresh the shops",
-  "console.home.unavailable": "The Console isn’t available",
-  "console.home.unavailableNote":
-    "This account no longer has the Console. Sign in with the product owner’s account to use it.",
+  "console.ended": "Your Console session ended",
+  "console.endedNote": "Sign in again to carry on.",
   "console.home.waiting": "Waiting for approval",
   "console.home.noneWaiting": "No shops are waiting.",
   "console.home.shopCountOne": "{count} shop",
@@ -92,12 +96,16 @@ export const consolePagesEn = {
   "console.approve.title": "Approve {name}?",
   "console.approve.description":
     "{owner} can open their shop as soon as you approve it.",
-  "console.approve.signedOut":
-    "You were signed out. Sign in again to approve this shop.",
   "console.approve.failed": "We couldn’t approve this shop",
   "console.approve.approving": "Approving",
 
   // Shop register
+  "console.view.allNote": "Every shop on Kawave",
+  "console.view.waitingNote": "Shops that finished setup and wait for you",
+  "console.view.approvedNote": "Shops you let in",
+  "console.view.setupNote": "Shops still setting up",
+  "console.view.suspendedNote": "Shops that are switched off",
+  "console.view.failedNote": "Shops whose creation failed",
   "console.register.views": "Shop views",
   "console.register.waitingBadge": "{count} waiting",
   "console.register.searchLabel": "Search shops",
@@ -136,4 +144,90 @@ export const consolePagesEn = {
   "console.shop.sections": "Shop sections",
   "console.shop.details": "Details",
   "console.shop.back": "Back",
+
+  // Sign in, setup links
+  "console.signIn.title": "Sign in to the Console",
+  "console.signIn.email": "Email",
+  "console.signIn.password": "Password",
+  "console.signIn.submit": "Sign in",
+  "console.signIn.checking": "Checking",
+  "console.signIn.verify": "Verify",
+  "console.signIn.back": "Use another account",
+  "console.signIn.codeHelp":
+    "Open your authenticator app for the Console code.",
+  "console.signIn.emailRequired": "Enter your email.",
+  "console.signIn.passwordRequired": "Enter your password.",
+  "console.signIn.notSignedIn": "You’re not signed in",
+  "console.signIn.wrong":
+    "That email and password don’t match a Console account.",
+  "console.signIn.tooMany":
+    "Too many attempts. Wait a few minutes and try again.",
+  "console.signIn.failed": "We couldn’t sign you in. Try again.",
+  "console.setup.title": "Set up your Console account",
+  "console.setup.checking": "Checking your link",
+  "console.setup.invalid": "This link has expired or was already used",
+  "console.setup.invalidNote": "Ask for a new setup link.",
+  "console.setup.failed": "We couldn’t set up your account",
+  "console.setup.forAccount": "{name} · {email}",
+  "console.setup.next": "Continue",
+  "console.setup.finish": "Finish setup",
+  "console.setup.toSignIn": "Go to sign in",
+  "console.confirmEmail.title": "Confirm your email",
+  "console.confirmEmail.checking": "Confirming your email",
+  "console.confirmEmail.invalid": "This link has expired or was already used",
+  "console.confirmEmail.invalidNote":
+    "Change your email again from your Console profile.",
+  "console.confirmEmail.failed": "We couldn’t confirm your email",
+  "console.confirmEmail.done": "Your email is changed",
+  "console.confirmEmail.doneNote": "Sign in with the new address from now on.",
+  "console.confirmEmail.open": "Open the Console",
+
+  // Fresh code
+  "console.stepUp.title": "Enter a code",
+  "console.stepUp.help":
+    "Enter a code from your authenticator app to continue.",
+  "console.stepUp.confirm": "Continue",
+
+  // Profile
+  "console.profile.title": "Profile",
+  "console.profile.name": "Name",
+  "console.profile.changeEmail": "Change",
+  "console.profile.changeEmailTitle": "Change your email",
+  "console.profile.changeEmailNote":
+    "We’ll send a link to the new address. Your email changes when you open it.",
+  "console.profile.newEmail": "New email",
+  "console.profile.sendLink": "Send link",
+  "console.profile.emailSent": "Check {email} for the link",
+  "console.profile.emailNotSent": "We couldn’t send the link",
+  "console.profile.notSaved": "Not saved: {reason}",
+  "console.profile.zoneSearch": "Search time zones",
+  "console.profile.zoneShow": "Show time zones",
+  "console.profile.zoneNone": "No matching time zones",
+
+  // Security
+  "console.security.title": "Security",
+  "console.security.loading": "Loading security",
+  "console.security.loadFailed": "We couldn’t load your security details",
+  "console.security.authenticator": "Authenticator app",
+  "console.security.app": "Authenticator app",
+  "console.security.appAdded": "Added {date} · {count} recovery codes left",
+  "console.security.replaceApp": "Replace app",
+  "console.security.replaceHelp":
+    "Scan this with the new app and enter its code. Every device signs out, this one too.",
+  "console.security.useNewApp": "Use new app",
+  "console.security.appReplaced": "Authenticator app replaced. Sign in again.",
+  "console.security.sessionsHelp": "Devices signed in to the Console.",
+  "console.security.history": "Recent sign-ins",
+  "console.security.historyNone": "No sign-ins yet.",
+  "console.security.event.sign_in": "Signed in",
+  "console.security.event.sign_in.failed": "Sign-in refused",
+  "console.security.event.sign_out": "Signed out",
+
+  // Approve with a reason
+  "console.approve.reason": "Reason",
+  "console.approve.reasonRequired": "Say why you’re approving this shop.",
+  "console.approve.reasonTooLong": "Keep the reason under {max} characters.",
+  "console.approve.reasonNotAllowed":
+    "Remove the special characters from the reason.",
+  "console.approvedVia.console": "Console",
 }

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { cloneElement, useState, type ReactElement } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import {
@@ -9,7 +9,7 @@ import {
   UnfoldMoreIcon,
   UserIcon,
 } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import { errorMessage } from "@/components/form-utils"
 import { useTheme } from "@/components/theme-provider"
@@ -48,6 +48,14 @@ const THEME_CHOICES = [
   icon: unknown
 }>
 
+/** One menu row that opens a page; closes the menu and the phone sidebar. */
+export type AccountMenuLink = {
+  label: string
+  icon: IconSvgElement
+  /** The link element, for example `<Link to="/console/profile" />`. */
+  render: ReactElement<{ onClick?: () => void }>
+}
+
 /**
  * The person's row at the foot of the sidebar panel: picture, name and
  * email. Its menu holds Profile settings, the theme (Light, Dark, System
@@ -71,11 +79,6 @@ export function SidebarAccountMenu({
   onSignOut: () => Promise<void>
 }) {
   const t = useT()
-  const { theme, setTheme } = useTheme()
-  const [open, setOpen] = useState(false)
-  const [signingOut, setSigningOut] = useState(false)
-  const [signOutError, setSignOutError] = useState<string | null>(null)
-  const initials = personInitials(name)
   // Shared with Settings › Profile and Team, so a new picture shows here too.
   const avatars = useQuery({
     queryKey: accountQueryKeys.avatars(),
@@ -84,9 +87,55 @@ export function SidebarAccountMenu({
     retry: false,
   })
   const avatarVersion = avatarVersionOf(avatars.data, userId)
-  const avatarImage = avatarVersion ? (
-    <AvatarImage src={staffAvatarUrl(userId, avatarVersion)} alt="" />
-  ) : null
+  return (
+    <AccountMenu
+      name={name}
+      detail={detail}
+      avatarSrc={avatarVersion ? staffAvatarUrl(userId, avatarVersion) : null}
+      links={[
+        {
+          label: t("shell.profileSettings"),
+          icon: UserIcon,
+          render: (
+            <Link to="/settings/$section" params={{ section: "profile" }} />
+          ),
+        },
+      ]}
+      onNavigate={onNavigate}
+      onSignOut={onSignOut}
+    />
+  )
+}
+
+/**
+ * The account row and its menu without a source for the picture or pages:
+ * the shop shell and the Console each bring their own.
+ */
+export function AccountMenu({
+  name,
+  detail,
+  avatarSrc,
+  links,
+  onNavigate,
+  onSignOut,
+  onTheme,
+}: {
+  name: string
+  detail: string
+  avatarSrc?: string | null
+  links: readonly AccountMenuLink[]
+  onNavigate: () => void
+  onSignOut: () => Promise<void>
+  /** After a theme is chosen here; the Console saves it to the account. */
+  onTheme?: (theme: AppearanceTheme) => void
+}) {
+  const t = useT()
+  const { theme, setTheme } = useTheme()
+  const [open, setOpen] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
+  const [signOutError, setSignOutError] = useState<string | null>(null)
+  const initials = personInitials(name)
+  const avatarImage = avatarSrc ? <AvatarImage src={avatarSrc} alt="" /> : null
 
   function follow() {
     setOpen(false)
@@ -165,27 +214,24 @@ export function SidebarAccountMenu({
               </div>
             </div>
             <Separator variant="menu" />
-            <Button
-              role="link"
-              nativeButton={false}
-              variant="menu-row"
-              size="menu-row"
-              render={
-                <Link
-                  to="/settings/$section"
-                  params={{ section: "profile" }}
-                  onClick={follow}
+            {links.map((link) => (
+              <Button
+                key={link.label}
+                role="link"
+                nativeButton={false}
+                variant="menu-row"
+                size="menu-row"
+                render={cloneElement(link.render, { onClick: follow })}
+              >
+                <HugeiconsIcon
+                  icon={link.icon}
+                  strokeWidth={2}
+                  data-icon="inline-start"
+                  aria-hidden="true"
                 />
-              }
-            >
-              <HugeiconsIcon
-                icon={UserIcon}
-                strokeWidth={2}
-                data-icon="inline-start"
-                aria-hidden="true"
-              />
-              {t("shell.profileSettings")}
-            </Button>
+                {link.label}
+              </Button>
+            ))}
             <p className="px-2.5 pt-2 pb-1 text-xs text-muted-foreground">
               {t("shell.theme")}
             </p>
@@ -202,7 +248,9 @@ export function SidebarAccountMenu({
                     (option) => option.value === values[0]
                   )
                   // Choosing the active theme again keeps it.
-                  if (choice) setTheme(choice.value)
+                  if (!choice) return
+                  setTheme(choice.value)
+                  onTheme?.(choice.value)
                 }}
               >
                 {THEME_CHOICES.map((option) => (

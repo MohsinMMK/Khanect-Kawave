@@ -10,7 +10,11 @@ export type LifecycleStatus = {
 }
 export type CredentialPurpose = "setup" | "invite" | "reset"
 /** Emailed links whose token lives in the URL fragment. */
-export type FragmentPurpose = CredentialPurpose | "shop-access"
+export type FragmentPurpose =
+  | CredentialPurpose
+  | "shop-access"
+  | "console-setup"
+  | "console-email"
 export type CapabilityInspection = {
   purpose: string
   status: string

@@ -87,6 +87,62 @@ pub(crate) fn router_with_document_dependencies(
             "/api/console/shops/{business_id}/approve",
             post(console::approve),
         )
+        .route("/api/console/auth/sign-in", post(console::sign_in))
+        .route("/api/console/auth/sign-out", post(console::sign_out))
+        .route("/api/console/auth/me", get(console::me))
+        .route("/api/console/auth/step-up", post(console::step_up))
+        .route(
+            "/api/console/auth/setup/inspect",
+            post(console::setup_inspect),
+        )
+        .route(
+            "/api/console/auth/setup/password",
+            post(console::setup_password),
+        )
+        .route(
+            "/api/console/auth/setup/finish",
+            post(console::setup_finish),
+        )
+        .route(
+            "/api/console/auth/confirm-email",
+            post(console::confirm_email),
+        )
+        .route(
+            "/api/console/account/profile",
+            patch(console::update_profile),
+        )
+        .route(
+            "/api/console/account/photo",
+            get(console::photo)
+                .put(console::set_photo)
+                .delete(console::remove_photo),
+        )
+        .route("/api/console/account/email", post(console::change_email))
+        .route("/api/console/account/security", get(console::security))
+        .route(
+            "/api/console/account/password",
+            post(console::change_password),
+        )
+        .route(
+            "/api/console/account/authenticator/start",
+            post(console::authenticator_start),
+        )
+        .route(
+            "/api/console/account/authenticator/confirm",
+            post(console::authenticator_confirm),
+        )
+        .route(
+            "/api/console/account/recovery-codes",
+            post(console::recovery_codes),
+        )
+        .route(
+            "/api/console/account/sessions/sign-out-others",
+            post(console::revoke_other_sessions),
+        )
+        .route(
+            "/api/console/account/sessions/{id}",
+            axum::routing::delete(console::revoke_session),
+        )
         .route("/api/business/access", post(shop_access::enter_code))
         .route("/api/access/inspect", post(shop_access::inspect_link))
         .route("/api/access/approve", post(shop_access::approve_link))

@@ -121,6 +121,29 @@ pub async fn throttle_public_route(
     check_public_route_rate(crate::db::require_pool(&state.control)?, ip).await
 }
 
+/// Console writes one operator may make per window (`docs/specs/platform.md`,
+/// Approved Console contract). Generous for a person, a wall for a script.
+pub const CONSOLE_WRITE_MAX: i32 = 60;
+pub const CONSOLE_WRITE_WINDOW_SECS: i64 = 60;
+
+/// Count one Console write for this operator; `rate_limited` past the limit.
+/// `pool` is the control pool.
+pub async fn reserve_console_write(pool: &PgPool, operator_id: &str) -> Result<(), AppError> {
+    if reserve_attempt(
+        pool,
+        &format!("console-write\n{operator_id}"),
+        CONSOLE_WRITE_MAX,
+        CONSOLE_WRITE_WINDOW_SECS,
+        CONSOLE_WRITE_WINDOW_SECS,
+    )
+    .await?
+    {
+        Ok(())
+    } else {
+        Err(AppError::rate_limited())
+    }
+}
+
 /// Rows deleted per sweep statement, so one statement never scans or locks for long.
 pub const THROTTLE_SWEEP_BATCH: i64 = 500;
 /// Most batches one sweep runs; anything left waits for the next tick.

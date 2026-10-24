@@ -55,12 +55,43 @@ function passwordErrors(
  * Change password in place on Settings › Security: current, then new and
  * confirm side by side. A confirmed change signs out every session (this one
  * too), so the page goes to sign-in with a notice. A Google-only account
- * creates its first password on `/create-password` instead.
+ * creates its first password on `/create-password` instead. The Console
+ * brings its own `change`, which also leads to its sign-in.
  */
-export function ProfilePasswordForm() {
+export function ProfilePasswordForm({
+  change,
+}: {
+  /** Sends the change instead of the shop account's password route. */
+  change?: (current: string, next: string) => Promise<void>
+} = {}) {
+  return change ? <PasswordFields change={change} /> : <ShopPasswordForm />
+}
+
+/** The shop account's change, which then leads to the shop sign-in. */
+function ShopPasswordForm() {
   const t = useT()
   const auth = useAuth()
   const navigate = useNavigate()
+
+  async function change(current: string, next: string) {
+    const result = await changePassword(current, next)
+    if (result?.signed_out !== true)
+      throw new Error(t("settings.profile.passwordDialog.unconfirmed"))
+    toast.success(t("settings.profile.passwordChanged"))
+    notifySessionChanged()
+    await auth.refreshSession().catch(() => null)
+    await navigate({ to: "/login" })
+  }
+
+  return <PasswordFields change={change} />
+}
+
+function PasswordFields({
+  change,
+}: {
+  change: (current: string, next: string) => Promise<void>
+}) {
+  const t = useT()
   const id = useId().replace(/[^\w-]/g, "")
   const [current, setCurrent] = useState("")
   const [next, setNext] = useState("")
@@ -102,17 +133,15 @@ export function ProfilePasswordForm() {
     lock.current = true
     setPending(true)
     try {
-      const result = await changePassword(current, next)
-      if (result?.signed_out !== true)
-        throw new Error(t("settings.profile.passwordDialog.unconfirmed"))
-      toast.success(t("settings.profile.passwordChanged"))
-      notifySessionChanged()
-      await auth.refreshSession().catch(() => null)
-      await navigate({ to: "/login" })
+      await change(current, next)
     } catch (error) {
-      // The server answers a wrong current password with 401 and keeps the
-      // session; every other failure shows as it came.
-      if (error instanceof ApiRequestError && error.status === 401) {
+      // The shop server answers a wrong current password with 401, the
+      // Console with `current_password_wrong`; both keep the session. Every
+      // other failure shows as it came.
+      if (
+        error instanceof ApiRequestError &&
+        (error.status === 401 || error.code === "current_password_wrong")
+      ) {
         setWrongCurrent(true)
         setCurrent("")
         currentRef.current?.focus()

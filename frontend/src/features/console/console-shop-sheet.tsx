@@ -5,7 +5,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 
 import { FormSheet } from "@/components/form-sheet"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
@@ -45,8 +45,9 @@ import {
 } from "./console-api"
 import { useConsoleWords, type ConsoleWords } from "./console-format"
 import { CONSOLE_ACTIONS_STORAGE_KEY } from "./console-register"
+import { useConsoleEnded } from "./console-session"
 import {
-  ConsoleUnavailable,
+  ConsoleSessionEnded,
   ShopApproval,
   ShopDetails,
   ShopSections,
@@ -128,6 +129,11 @@ export function ConsoleShopSheet({
   const shown: ConsoleShop | undefined =
     data?.shop ?? (row && row.business_id === viewId ? row : undefined)
   const gone = consoleGone(detail.error)
+  const ended = useConsoleEnded()
+  // A wrong id is a 404 too; rereading the operator tells the two apart.
+  useEffect(() => {
+    if (gone) ended()
+  }, [ended, gone])
   const error = detail.isError ? detail.error : null
   const retry = () => void detail.refetch()
   // The detail failed to load: only the row's facts are known.
@@ -137,7 +143,7 @@ export function ConsoleShopSheet({
   // Console itself is gone; on the first load it may also be a wrong id.
   const state = gone ? (
     data ? (
-      <ConsoleUnavailable />
+      <ConsoleSessionEnded />
     ) : (
       <Empty variant="compact" kind="no-results">
         <EmptyHeader>

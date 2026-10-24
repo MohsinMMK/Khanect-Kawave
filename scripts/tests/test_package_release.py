@@ -26,7 +26,7 @@ class PackageReleaseTests(unittest.TestCase):
         binaries = self.root / "backend" / "target" / "release"
         binaries.mkdir(parents=True)
         for binary in ["khanect-api", "khanect-bootstrap", "khanect-migrate-business",
-                       "khanect-shop-access"]:
+                       "khanect-shop-access", "khanect-console"]:
             (binaries / binary).write_bytes(b"compiled test fixture")
         for folder, name in (("migrations", "0082_pos_held_carts.sql"),
                              ("control_migrations", "0006_business_access.sql")):
@@ -56,7 +56,8 @@ class PackageReleaseTests(unittest.TestCase):
             self.assertEqual(names, {"manifest.json", "frontend/index.html",
                                      "bin/khanect-api", "bin/khanect-bootstrap",
                                      "bin/khanect-migrate-business",
-                                     "bin/khanect-shop-access"})
+                                     "bin/khanect-shop-access",
+                                     "bin/khanect-console"})
             manifest_file = archive.extractfile("manifest.json")
             assert manifest_file is not None
             manifest = json.load(manifest_file)

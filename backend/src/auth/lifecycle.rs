@@ -82,11 +82,12 @@ pub struct LifecycleConfig {
     /// `None` when unset or invalid. The operator command always works.
     pub access_approver: Option<String>,
     pub access_approver_error: Option<String>,
-    /// The one person who may use the Console
-    /// (`KHANECT_CONSOLE_OWNER_EMAIL`, `docs/specs/platform.md`, Console);
-    /// `None` when unset or invalid, which turns the Console off.
-    pub console_owner: Option<String>,
-    pub console_owner_error: Option<String>,
+    /// The key that seals Console authenticator secrets
+    /// (`KHANECT_CONSOLE_TOTP_KEY`, `docs/specs/platform.md`, Approved
+    /// Console contract); `None` when unset or invalid, which turns the
+    /// Console off.
+    pub console_key: Option<[u8; 32]>,
+    pub console_key_error: Option<String>,
 }
 
 impl std::fmt::Debug for LifecycleConfig {
@@ -102,11 +103,8 @@ impl std::fmt::Debug for LifecycleConfig {
                 &self.access_approver.as_ref().map(|_| "[set]"),
             )
             .field("access_approver_error", &self.access_approver_error)
-            .field(
-                "console_owner",
-                &self.console_owner.as_ref().map(|_| "[set]"),
-            )
-            .field("console_owner_error", &self.console_owner_error)
+            .field("console_key", &self.console_key.as_ref().map(|_| "[set]"))
+            .field("console_key_error", &self.console_key_error)
             .finish()
     }
 }
@@ -121,8 +119,8 @@ impl LifecycleConfig {
             google_error: None,
             access_approver: None,
             access_approver_error: None,
-            console_owner: None,
-            console_owner_error: None,
+            console_key: None,
+            console_key_error: None,
         }
     }
 
@@ -147,12 +145,12 @@ impl LifecycleConfig {
                 Ok(approver) => (approver, None),
                 Err(error) => (None, Some(error)),
             };
-        let (console_owner, console_owner_error) = match crate::auth::console::owner_from_value(
-            std::env::var(crate::auth::console::OWNER_ENV)
+        let (console_key, console_key_error) = match crate::auth::console::factor::key_from_value(
+            std::env::var(crate::auth::console::factor::KEY_ENV)
                 .ok()
                 .as_deref(),
         ) {
-            Ok(owner) => (owner, None),
+            Ok(key) => (key, None),
             Err(error) => (None, Some(error)),
         };
         match EmailConfig::from_env() {
@@ -164,8 +162,8 @@ impl LifecycleConfig {
                 google_error,
                 access_approver: access_approver.clone(),
                 access_approver_error: access_approver_error.clone(),
-                console_owner: console_owner.clone(),
-                console_owner_error: console_owner_error.clone(),
+                console_key,
+                console_key_error: console_key_error.clone(),
             },
             Err(error) => Self {
                 registration_enabled,
@@ -175,10 +173,25 @@ impl LifecycleConfig {
                 google_error,
                 access_approver: access_approver.clone(),
                 access_approver_error: access_approver_error.clone(),
-                console_owner: console_owner.clone(),
-                console_owner_error: console_owner_error.clone(),
+                console_key,
+                console_key_error: console_key_error.clone(),
             },
         }
+    }
+
+    /// Mail for Console accounts. Unlike shop sign-up it does not depend on
+    /// registration being open: an operator's setup link and alerts go out
+    /// whenever delivery works. `None` when it does not.
+    pub fn resolve_console_mail(&self) -> Option<MailCtx> {
+        if self.email_error.is_some() || !self.email.can_send() {
+            return None;
+        }
+        let key = self.email.require_key().ok()?;
+        Some(MailCtx {
+            key,
+            from: self.email.from.clone(),
+            app_url: self.email.public_app_url.clone(),
+        })
     }
 
     pub fn resolve_mail(&self) -> LifecycleMail {
@@ -2015,6 +2028,12 @@ pub async fn recover_once(
     {
         tracing::warn!(code = error.code, "new-shop email catch-up failed");
     }
+    if state.lifecycle.console_key.is_some()
+        && let Some(mail) = state.lifecycle.resolve_console_mail()
+        && let Err(error) = crate::auth::console::mail::send_due_setup_links(&control, &mail).await
+    {
+        tracing::warn!(code = error.code, "Console setup email catch-up failed");
+    }
     let outcomes = drain_lifecycle_once(state).await.unwrap_or_default();
     Ok((report, outcomes))
 }
@@ -2023,7 +2042,8 @@ pub async fn recover_once(
 /// Disabled mail drains nothing (never pretends); misconfiguration errors.
 pub async fn drain_lifecycle_once(state: &crate::AppState) -> Result<Vec<SendOutcome>, AppError> {
     let config = &state.lifecycle;
-    if !config.registration_enabled {
+    // Console mail goes out while shop sign-up is closed too.
+    if !config.registration_enabled && config.console_key.is_none() {
         return Ok(Vec::new());
     }
     if config.email_error.is_some() || !config.email.can_send() {

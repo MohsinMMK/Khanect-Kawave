@@ -10,6 +10,8 @@ const PUBLIC_ENTRY_PATHS: ReadonlySet<string> = new Set([
   "/access",
   "/approve-shop",
   "/console/sign-in",
+  "/console/setup",
+  "/console/confirm-email",
   "/choose-shop",
 ])
 
@@ -52,16 +54,22 @@ export function isPublicEntry(pathname: string): boolean {
 }
 
 /**
- * `/console` and a shop under it, the product owner's Console. Its sign-in
- * page is a public entry instead.
+ * `/console` and one page under it: a shop, Profile or Security. Its
+ * sign-in, setup and email-confirmation pages are public entries instead.
  */
-const CONSOLE_PATH = /^\/console(\/(?!sign-in\/?$)[^/]+)?\/?$/
+const CONSOLE_PATH =
+  /^\/console(\/(?!(?:sign-in|setup|confirm-email)\/?$)[^/]+)?\/?$/
 
 /**
- * The Console is an account-style page that brings its own header and
- * `<main>`, like the other standalone pages, but only for the product owner:
- * anyone else keeps the staff shell around the normal not-found page.
+ * The Console is a separate app with its own accounts. It brings its own
+ * guard, frame and `<main>`, so the shell adds only the skip link and never
+ * waits for, or wraps it in, a shop session.
  */
 export function isConsolePage(pathname: string): boolean {
   return CONSOLE_PATH.test(pathname)
+}
+
+/** Any Console address, its public entry pages included. */
+export function isConsoleAddress(pathname: string): boolean {
+  return pathname === "/console" || pathname.startsWith("/console/")
 }

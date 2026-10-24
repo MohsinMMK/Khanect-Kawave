@@ -30,8 +30,6 @@ export type AuthUser = {
     display_name: string | null
     /** How this person signs in. Older servers omit it (password only). */
     sign_in?: { password: boolean; google: boolean }
-    /** True only for the product owner, who may open the Console. */
-    console?: boolean
   }
   onboarding?: { complete: boolean; managed: boolean }
 }

@@ -70,9 +70,6 @@ pub struct IdentityMeta {
     pub display_name: Option<String>,
     /// How this person signs in: password, Google, or both.
     pub sign_in: crate::auth::google_account::SignInMethods,
-    /// This person is the product owner and may open the Console
-    /// (`docs/specs/platform.md`, Console).
-    pub console: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -219,7 +216,6 @@ async fn legacy_login_response(
                 password: true,
                 google: false,
             },
-            console: false,
         },
         current_business: CurrentBusinessMeta {
             business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
@@ -307,8 +303,6 @@ async fn managed_login_response(
             display_name,
             sign_in: crate::auth::google_account::sign_in_methods(&control, &target.identity_id)
                 .await?,
-            console: crate::auth::console::is_owner_identity(&state, &control, &target.identity_id)
-                .await?,
         },
         current_business,
         onboarding: OnboardingMeta {
@@ -377,7 +371,6 @@ async fn me_response(state: &AppState, user: AuthUser) -> Result<MeResponse, App
                         password: true,
                         google: false,
                     },
-                    console: false,
                 },
                 current_business: CurrentBusinessMeta {
                     business_id: crate::tenancy::LEGACY_BUSINESS_ID.to_string(),
@@ -429,8 +422,6 @@ async fn me_response(state: &AppState, user: AuthUser) -> Result<MeResponse, App
                         Some(display_name)
                     },
                     sign_in: crate::auth::google_account::sign_in_methods(control, &identity_id)
-                        .await?,
-                    console: crate::auth::console::is_owner_identity(state, control, &identity_id)
                         .await?,
                 },
                 current_business,
@@ -883,12 +874,6 @@ pub async fn switch_business_route(
             email_verified: true,
             display_name: None,
             sign_in: crate::auth::google_account::sign_in_methods(
-                &control,
-                &switched.meta.identity_id,
-            )
-            .await?,
-            console: crate::auth::console::is_owner_identity(
-                &state,
                 &control,
                 &switched.meta.identity_id,
             )

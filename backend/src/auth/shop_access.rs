@@ -32,6 +32,8 @@ pub enum ApprovedVia {
     Code,
     Link,
     Command,
+    /// A Console operator approved it (control migration 0013).
+    Console,
 }
 
 impl ApprovedVia {
@@ -40,6 +42,7 @@ impl ApprovedVia {
             Self::Code => "code",
             Self::Link => "link",
             Self::Command => "command",
+            Self::Console => "console",
         }
     }
 }

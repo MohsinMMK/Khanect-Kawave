@@ -26,6 +26,10 @@ path = "src/bin/khanect-migrate-business.rs"
 name = "khanect-shop-access"
 path = "src/bin/khanect-shop-access.rs"
 
+[[bin]]
+name = "khanect-console"
+path = "src/bin/khanect-console.rs"
+
 [dependencies]
 aes-gcm = "0.11"
 argon2 = "0.6"

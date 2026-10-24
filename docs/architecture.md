@@ -18,7 +18,7 @@ Staff browser
 ```
 
 - Frontend and backend are sibling applications, not a JavaScript monorepo. Lockfiles pin exact dependencies.
-- Backend: Rust 2024 edition, Tokio, Axum, SQLx, PostgreSQL 18.x. One crate with four binaries: `khanect-api` (`src/main.rs`), `khanect-bootstrap` (`src/bin/bootstrap.rs`), `khanect-migrate-business` (`src/bin/khanect-migrate-business.rs`), `khanect-shop-access` (`src/bin/khanect-shop-access.rs`).
+- Backend: Rust 2024 edition, Tokio, Axum, SQLx, PostgreSQL 18.x. One crate with five binaries: `khanect-api` (`src/main.rs`), `khanect-bootstrap` (`src/bin/bootstrap.rs`), `khanect-migrate-business` (`src/bin/khanect-migrate-business.rs`), `khanect-shop-access` (`src/bin/khanect-shop-access.rs`), `khanect-console` (`src/bin/khanect-console.rs`).
 - Frontend: Vite+, React 19, TypeScript 7, pnpm. Keep Vite+ catalog pins aligned with its bundled Vitest.
 - Multi-business: the control plane (`backend/control_migrations/`, schema `kawave_control`) holds identities, external sign-in links, memberships, sessions, email outbox and capabilities. Each business has a pinned schema with its own business migration ledger; the legacy `public` schema stays compatible. Client-sent business IDs never grant authority. See [platform spec](specs/platform.md).
 
@@ -34,7 +34,7 @@ Paths are relative to `backend/src/`.
 | `tenancy.rs` | Control plane, business provisioning, pinned schemas, session directory (a signed-in request reads the directory once, then its business schema once) |
 | `seed.rs` | Built-in chart of accounts and default settings |
 | `local_business_upgrade.rs`, `bin/khanect-migrate-business.rs` | Operator upgrade of existing business schemas ([runbook](operations.md#managed-business-upgrade-runbook)) |
-| `auth/` | Sessions, CSRF/origin, password hashing, rate limiting, capabilities, business context, account lifecycle, managed identities, Sign in with Google (`google.rs` OIDC flow and ID token checks, `google_account.rs` link, unlink and first password), new-shop approval (`shop_access.rs` code, approve link, approver email; `bin/khanect-shop-access.rs` operator command), the product owner's Console (`console.rs` owner check, shop list and detail, approval) |
+| `auth/` | Sessions, CSRF/origin, password hashing, rate limiting, capabilities, business context, account lifecycle, managed identities, Sign in with Google (`google.rs` OIDC flow and ID token checks, `google_account.rs` link, unlink and first password), new-shop approval (`shop_access.rs` code, approve link, approver email; `bin/khanect-shop-access.rs` operator command), the Console (`console/`: `operators.rs` accounts and the command's actions, `session.rs` Console sessions, cookies and step-up, `factor.rs` sealed authenticator, `account.rs` profile, photo, email and security, `audit.rs` the append-only `console_audit`, `mail.rs` setup and alert mail, `mod.rs` shop list, detail and approval) |
 | `outbound.rs` | Shared bounded HTTP client for third-party calls (mail delivery, Google) |
 | `http/` | Axum handlers; routes are mounted in `http/mod.rs` (plus `quote_approval.rs`, `invoice_followup.rs`, `google_auth.rs`, `shop_access.rs`, `console.rs`) |
 | `email/` | Encrypted outbox, Resend or spool transport, quote notifications, sanitizing |
@@ -121,8 +121,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (81 files, latest `0092_shop_country_zone_currency.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0012_account_security.sql`).
-- **Next free business number: 0093.** Next free control number: 0013.
+- `backend/migrations/` holds business migrations (81 files, latest `0092_shop_country_zone_currency.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0013_console_operators.sql`).
+- **Next free business number: 0093.** Next free control number: 0014.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
 - Reserve a number by adding it to the table below in the same change that adds the SQL. Check `backend/migrations/` first.
@@ -156,3 +156,4 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |
 | Control 0012 | Account security: nullable `kawave_control.sessions.user_agent`; `kawave_control.identity_two_factor` (one authenticator factor per identity, covering every shop) |
+| Control 0013 | Console accounts: `console_operators`, `console_operator_two_factor` (sealed secret, recovery hashes, lockout, a pending replacement), `console_operator_photos`, `console_sessions`, `console_setup_links`, and `console_audit` (append-only by trigger, unique idempotency key); `businesses.access_approved_via` gains `console` |

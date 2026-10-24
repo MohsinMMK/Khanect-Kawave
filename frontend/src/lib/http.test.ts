@@ -48,6 +48,24 @@ describe("http client", () => {
     expect(loginHeaders["X-CSRF-Token"]).toBeUndefined()
   })
 
+  it("sends Console calls with the Console CSRF cookie and no shop headers", async () => {
+    document.cookie = "khanect_csrf=shop-token; path=/"
+    document.cookie = "khanect_console_csrf=console-token; path=/"
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal("fetch", fetchMock)
+
+    await apiRequest("POST", "/api/console/auth/sign-out")
+
+    const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    const headers = call[1].headers as Record<string, string>
+    expect(headers["X-CSRF-Token"]).toBe("console-token")
+    expect(headers["X-Kawave-Business-Context"]).toBeUndefined()
+    expect(headers["X-Kawave-Expected-Business"]).toBeUndefined()
+    expect(call[1].credentials).toBe("include")
+    document.cookie =
+      "khanect_console_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/"
+  })
+
   it("sends an unfinished account step to its page without a loop", () => {
     expect(requiredStepPath("password_required", "/sales")).toBe(
       "/create-password"
@@ -59,16 +77,10 @@ describe("http client", () => {
     expect(requiredStepPath("access_pending", "/access")).toBe(null)
     // The first-password page sends a waiting shop on to /access itself.
     expect(requiredStepPath("access_pending", "/create-password")).toBe(null)
-    // The product owner's Console works while their own shop waits.
-    expect(requiredStepPath("access_pending", "/console", true)).toBe(null)
-    expect(requiredStepPath("access_pending", "/console/b-1", true)).toBe(null)
-    // Everyone else on a Console address goes to the waiting page.
-    expect(requiredStepPath("access_pending", "/console")).toBe("/access")
-    expect(requiredStepPath("access_pending", "/console/b-1", false)).toBe(
-      "/access"
-    )
-    // Being the product owner does not open other pages while a shop waits.
-    expect(requiredStepPath("access_pending", "/sales", true)).toBe("/access")
+    // Console pages have their own accounts; a shop's steps never move them.
+    expect(requiredStepPath("access_pending", "/console")).toBe(null)
+    expect(requiredStepPath("password_required", "/console/b-1")).toBe(null)
+    expect(requiredStepPath("access_pending", "/console/profile")).toBe(null)
     expect(requiredStepPath("forbidden", "/")).toBe(null)
   })
 

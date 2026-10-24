@@ -220,7 +220,7 @@ Two-factor sign-in (legacy and managed; managed identities keep one factor for e
 | POST | `/api/auth/two-factor/disable` | `{code}` (app or recovery code) → 204; audited as `user.two_factor_disable`. A wrong code `400 two_factor_invalid`; the fifth in a row `429 two_factor_locked` |
 | POST | `/api/auth/two-factor/recovery-codes` | `{code}` → `{recovery_codes}`; replaces every earlier recovery code; audited as `user.two_factor_recovery_codes`. Wrong codes count toward the same lock |
 
-`MeResponse`: `{id, username, role, capabilities: string[] (effective, see [staff permissions](#staff-permissions)), business_context, identity: {kind: "legacy"|"managed", email, email_verified, display_name, sign_in: {password, google}, console}, current_business: {business_id, display_name, access_pending, location: {country_code, time_zone, base_currency, money_scale}}, onboarding: {complete, managed}}`. `onboarding.complete` reports saved business configuration only (always false for legacy sessions). `identity.console` is true only for the product owner whose identity is `KHANECT_CONSOLE_OWNER_EMAIL` while the [Console](#console) is on (legacy sessions: false). `identity.sign_in` says how the person signs in today (legacy sessions: `{password: true, google: false}`). A managed `sign_in.password: false` holds the app on the required create-password step until `password-set` succeeds; the server enforces the same hold, answering every other authenticated route with `403 password_required`. `current_business.access_pending: true` means the shop waits for approval ([shop access](#shop-access)); the app holds it on `/access`.
+`MeResponse`: `{id, username, role, capabilities: string[] (effective, see [staff permissions](#staff-permissions)), business_context, identity: {kind: "legacy"|"managed", email, email_verified, display_name, sign_in: {password, google}}, current_business: {business_id, display_name, access_pending, location: {country_code, time_zone, base_currency, money_scale}}, onboarding: {complete, managed}}`. `onboarding.complete` reports saved business configuration only (always false for legacy sessions). `identity.sign_in` says how the person signs in today (legacy sessions: `{password: true, google: false}`). A managed `sign_in.password: false` holds the app on the required create-password step until `password-set` succeeds; the server enforces the same hold, answering every other authenticated route with `403 password_required`. `current_business.access_pending: true` means the shop waits for approval ([shop access](#shop-access)); the app holds it on `/access`.
 
 Google link, confirm, unlink and password-set are managed-only (legacy sessions `403`) and need CSRF; link and confirm return `503 google_unavailable` when Google is not configured. Google sign-in, sign-up and invite acceptance start from the [pre-auth routes](#account-lifecycle-pre-auth).
 
@@ -281,16 +281,34 @@ Both link routes return `404 access_link_invalid` for an unknown, used or alread
 
 ### Console
 
-The product owner's page ([platform spec](specs/platform.md#console)). Every route needs a managed session whose identity is `KHANECT_CONSOLE_OWNER_EMAIL` (allowed while the owner's shop waits); any other signed-in person gets `404 not_found` (a session on the required create-password step gets `403 password_required` first, as on every authenticated route). Signed out is the usual `401 unauthenticated`, and the approve POST without the CSRF token the usual `403 csrf_rejected`. `GET /api/auth/me` reports `identity.console: true` for the owner only.
-
-These are the released routes. The [approved Console contract](specs/platform.md#approved-console-contract) (owner decision 24 Oct 2026) replaces them in phases CON-1 to CON-9 with Console-only accounts and sessions; this section changes as each phase ships.
+Khanect's own staff area ([approved Console contract](specs/platform.md#approved-console-contract), CON-1). It has its own accounts and sessions, apart from every shop: the `khanect_console_session` cookie (Path `/api/console`, HttpOnly) and the `khanect_console_csrf` cookie, whose value every write sends as `x-csrf-token`. A shop session never reaches these routes and a Console session never reaches shop routes. While `KHANECT_CONSOLE_TOTP_KEY` is unset every route answers `404 not_found`. Without a live Console session `GET /api/console/auth/me` answers `401 unauthenticated` and every other signed-in route `404 not_found`, so they say nothing about who uses the Console; a write without the CSRF token is `403 csrf_rejected`. A session lasts 12 hours and ends after 30 idle minutes. Actions marked "code again" need an authenticator code within the last 10 minutes (`POST /api/console/auth/step-up`), else `403 step_up_required`. Writes are limited to 60 a minute per account. Bodies with unknown fields are `400 validation_failed`.
 
 | Method | Route | Request → response |
 | --- | --- | --- |
+| POST | `/api/console/auth/sign-in` | `{email, password, code?}` → `204` and the cookies. Wrong email or password `401 unauthenticated`; right password without `code` `two_factor_required`; a wrong code is refused like the shop sign-in's code |
+| POST | `/api/console/auth/sign-out` | CSRF → `204`, ends this session and clears the cookies |
+| GET | `/api/console/auth/me` | `{operator: Me}` |
+| POST | `/api/console/auth/step-up` | CSRF; `{code}` → `{stepped_up_until}` |
+| POST | `/api/console/auth/setup/inspect` | `{token}` → `{email, display_name, password_set}`; an unknown, used or expired link `404 console_link_invalid` |
+| POST | `/api/console/auth/setup/password` | `{token, password}` for a new account, or `{token, current_password}` after an authenticator reset → `{secret, otpauth_uri}` |
+| POST | `/api/console/auth/setup/finish` | `{token, code}` → `{recovery_codes}`; the account is ready to sign in |
+| POST | `/api/console/auth/confirm-email` | `{token}` → `204`; the new address becomes the sign-in email |
+| PATCH | `/api/console/account/profile` | CSRF; any of `{display_name, locale, time_zone, theme}` → `204` |
+| GET, PUT, DELETE | `/api/console/account/photo` | GET the photo; PUT `{bytes_base64, mime}` → `204`; DELETE → `204` |
+| POST | `/api/console/account/email` | CSRF; `{new_email, current_password}` → `202`, a link goes to the new address; wrong password `current_password_wrong` |
+| GET | `/api/console/account/security` | `{password_set_at, authenticator: {enabled_at, recovery_codes_left, locked_until, replacing}, sessions: [{session_id, device_name, client_ip, created_at, last_seen_at, expires_at, current}], history: [{action, occurred_at, device_name, client_ip}], stepped_up_until}` |
+| POST | `/api/console/account/password` | CSRF; `{current_password, new_password}` → `204`; every session ends, this one too |
+| POST | `/api/console/account/authenticator/start` | CSRF, code again → `{secret, otpauth_uri}`; the old app works until confirmed |
+| POST | `/api/console/account/authenticator/confirm` | CSRF; `{code}` from the new app → `204`; every session ends |
+| POST | `/api/console/account/recovery-codes` | CSRF, code again → `{recovery_codes}`; the old ones stop working |
+| POST | `/api/console/account/sessions/sign-out-others` | CSRF → `{ended}` |
+| DELETE | `/api/console/account/sessions/{id}` | CSRF → `204`; ending the current one clears the cookies |
 | GET | `/api/console/summary` | `{waiting}`: shops that finished setup and wait for approval |
 | GET | `/api/console/shops` | `{shops: [ShopRow]}`: waiting shops first (oldest request first), then shops still in setup, then the rest, newest first; at most 500 shops |
 | GET | `/api/console/shops/{business_id}` | `{shop: ShopRow, setup, members}`. `setup` is `{business_profile, base_currency, tax_status, business_address, business_phone, business_email, onboarding_completed_at}` or `null` when the shop is not ready; `members` are `{identity_id, email, display_name, role, status, joined_at, last_seen_at}`. Unknown shop `404` |
-| POST | `/api/console/shops/{business_id}/approve` | CSRF; `{current_password}` or `{google_confirmation}` → `{approved}` (`false` when the shop was not waiting: still in setup or already approved; the shop is unchanged but the step-up, including a Google confirmation, is spent). The proof is checked first: missing or wrong proof, or a session revoked meanwhile, `401 unauthenticated`, even for an unknown shop id. Unknown shop `404` without spending a Google confirmation; malformed id `404` before the proof is checked; a body that is not JSON or has unknown fields `400 validation_failed` |
+| POST | `/api/console/shops/{business_id}/approve` | CSRF, code again; `{reason, idempotency_key}` → `{approved}` (`false` when the shop was not waiting: still in setup or already approved). The reason is required and may not hold control characters other than line breaks. The same key returns the first answer without approving again. Each approval is written to `console_audit` with the reason. Unknown shop `404` |
+
+`Me` is `{operator_id, email, display_name, role, locale, time_zone, theme, photo_version, session_expires_at, stepped_up_until, mail_available}`.
 
 `ShopRow` is `{business_id, shop_name, status, access_status, setup_finished, owner_email, owner_name, members_active, members_total, created_at, requested_at, approved_at, approved_via, last_seen_at}`.
 

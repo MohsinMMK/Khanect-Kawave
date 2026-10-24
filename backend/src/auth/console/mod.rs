@@ -1,101 +1,40 @@
-//! The Console: the product owner's own page for every shop
-//! (`docs/specs/platform.md`, Console). Phase 1 is read-only except
-//! approving a waiting shop.
+//! The Console: Khanect's own staff area for every shop
+//! (`docs/specs/platform.md`, Approved Console contract). It has its own
+//! accounts (`console_operators`), sessions and audit trail in
+//! `kawave_control`, and no shop: a Console session never reaches shop
+//! routes and a shop session never reaches Console routes.
 //!
-//! One person may use it: the active managed identity whose email equals
-//! `KHANECT_CONSOLE_OWNER_EMAIL`. The email is always read from the control
-//! plane by the session's identity id, never from client input. Any other
-//! signed-in person (and everyone while the Console is off) gets
-//! `404 not_found`, so the routes say nothing about who the owner is or what
-//! the Console holds. The routes themselves are not hidden: the session
-//! extractor runs first, so a signed-out request gets the usual `401` and a
-//! write without the CSRF token the usual `403`.
+//! While `KHANECT_CONSOLE_TOTP_KEY` is unset the Console is off and every
+//! Console route is `404 not_found`. Without a live Console session every
+//! signed-in route is `404` too, so the routes say nothing about who uses it.
 //!
 //! Reads come from `kawave_control` only. A shop's setup details come from
 //! that shop's own `shop_settings` through a schema-pinned lease from
 //! `resolve_registered_business`; this module never reads another schema by
 //! qualified name and never sets a search path.
 
+pub mod account;
+pub mod audit;
+pub mod factor;
+pub mod mail;
+pub mod operators;
+pub mod session;
+
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::AppState;
-use crate::auth::credentials::acquire_credential_lock_tx;
-use crate::auth::extract::AuthUser;
+use crate::auth::console::audit::{Entry, TableAction, replay_tx};
+use crate::auth::console::session::{ConsoleSession, recheck_tx};
+use crate::auth::rate_limit::reserve_console_write;
 use crate::auth::shop_access::{self, ApprovedVia};
 use crate::db::require_pool;
-use crate::domain::business_access::{StepUp, check_step_up_tx, step_up};
 use crate::error::AppError;
 
-/// Who may use the Console. Unset: the Console is off.
-pub const OWNER_ENV: &str = "KHANECT_CONSOLE_OWNER_EMAIL";
 /// The most shops one list returns.
 pub const SHOP_LIST_LIMIT: i64 = 500;
-
-/// Read and check the Console owner address. `Ok(None)` when unset.
-pub fn owner_from_value(raw: Option<&str>) -> Result<Option<String>, String> {
-    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(None);
-    };
-    // The same normaliser as stored identity emails, so the comparison with
-    // `email_normalized` holds for any address.
-    let email = crate::auth::credentials::normalize_email(raw);
-    crate::email::validate_email_address(&email)
-        .map_err(|_| format!("{OWNER_ENV} is not a valid email address"))?;
-    Ok(Some(email))
-}
-
-fn hidden() -> AppError {
-    AppError::not_found("Not found.")
-}
-
-/// Whether this identity is the Console owner: the Console is on, the
-/// identity is active and its stored email is the configured one.
-pub async fn is_owner_identity(
-    state: &AppState,
-    control: &PgPool,
-    identity_id: &str,
-) -> Result<bool, AppError> {
-    let Some(owner) = state.lifecycle.console_owner.as_deref() else {
-        return Ok(false);
-    };
-    let matches: Option<bool> = sqlx::query_scalar(
-        "SELECT email_normalized = $2 FROM kawave_control.identities
-         WHERE identity_id = $1 AND is_active",
-    )
-    .bind(identity_id)
-    .bind(owner)
-    .fetch_optional(control)
-    .await?;
-    Ok(matches.unwrap_or(false))
-}
-
-/// The signed-in Console owner. Every Console handler takes this first.
-#[derive(Debug, Clone)]
-pub struct ConsoleOwner {
-    pub identity_id: String,
-    pub session_id: String,
-}
-
-/// `404 not_found` unless the session is the Console owner's managed session.
-pub async fn require_owner(state: &AppState, user: &AuthUser) -> Result<ConsoleOwner, AppError> {
-    // Legacy sessions carry no identity and never qualify.
-    let Some(identity_id) = user.identity_id.as_deref() else {
-        return Err(hidden());
-    };
-    if state.lifecycle.console_owner.is_none() {
-        return Err(hidden());
-    }
-    let control = require_pool(&state.control)?;
-    if !is_owner_identity(state, control, identity_id).await? {
-        return Err(hidden());
-    }
-    Ok(ConsoleOwner {
-        identity_id: identity_id.to_string(),
-        session_id: user.session_id.clone(),
-    })
-}
 
 /// Shops that finished setup and wait for approval.
 pub async fn waiting_count(state: &AppState) -> Result<i64, AppError> {
@@ -280,127 +219,86 @@ pub async fn shop_detail(state: &AppState, raw_business_id: &str) -> Result<Shop
     })
 }
 
-/// Prepare the owner's step-up proof from the current password or a Google
-/// confirmation. Password work happens here, before any lock is taken.
-pub async fn prepare_step_up(
-    state: &AppState,
-    owner: &ConsoleOwner,
-    password: &str,
-    google_confirmation: Option<&str>,
-) -> Result<StepUp, AppError> {
-    let control = require_pool(&state.control)?;
-    step_up(control, &owner.identity_id, password, google_confirmation).await
-}
-
-/// Let a waiting shop in from the Console. The caller has already prepared
-/// the step-up proof (password work happens before any lock). In one control
-/// transaction: the identity's credential lock, the session and the owner
-/// email rechecked, the proof checked against the live credential, then the
-/// shop row locked and approved. `false` when the shop was not waiting: only
-/// a shop that finished setup and asked for access is let in here, never one
-/// still in setup or one already approved.
+/// Let a waiting shop in (a table action: code again, a reason and an
+/// idempotency key). In one control transaction: the session rechecked
+/// under the operator lock, an earlier result for the same key replayed,
+/// then the shop row locked and approved, the audit row written and the
+/// "you're in" email queued when Console mail works. `approved: false` when
+/// the shop was not waiting: only a shop that finished setup and asked for
+/// access is let in here, never one still in setup or one already approved.
 pub async fn approve_shop(
     state: &AppState,
-    owner: &ConsoleOwner,
+    session: &ConsoleSession,
     raw_business_id: &str,
-    proof: &StepUp,
-) -> Result<bool, AppError> {
+    action: &TableAction,
+) -> Result<Value, AppError> {
     let business_id = canonical_business_id(raw_business_id)?;
-    let control = require_pool(&state.control)?;
-    let configured = state
-        .lifecycle
-        .console_owner
-        .as_deref()
-        .ok_or_else(hidden)?;
-    let mut tx = control.begin().await?;
-    acquire_credential_lock_tx(&mut tx, &owner.identity_id).await?;
-    let live: Option<(String, i32, String)> = sqlx::query_as(concat!(
-        "SELECT i.email_normalized, i.credential_version, i.password_hash
-         FROM kawave_control.sessions s
-         JOIN kawave_control.identities i ON i.identity_id = s.identity_id
-         WHERE s.session_id = $1 AND s.identity_id = $2
-           AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
-           AND s.credential_version = i.credential_version
-           AND i.is_active AND ",
-        crate::credential_ready_sql!("i.")
-    ))
-    .bind(&owner.session_id)
-    .bind(&owner.identity_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some((email, credential_version, password_hash)) = live else {
-        return Err(AppError::unauthenticated());
-    };
-    if email != configured {
-        return Err(hidden());
+    if !session.stepped_up() {
+        return Err(session::step_up_required());
     }
-    check_step_up_tx(
+    let control = require_pool(&state.control)?;
+    reserve_console_write(control, &session.operator.operator_id).await?;
+    let mut tx = control.begin().await?;
+    recheck_tx(&mut tx, session, true).await?;
+    if let Some(earlier) = replay_tx(
         &mut tx,
-        proof,
-        &owner.identity_id,
-        &owner.session_id,
-        credential_version,
-        &password_hash,
+        &session.operator.operator_id,
+        &action.idempotency_key,
+        "shop.approve",
+        &business_id,
     )
-    .await?;
-    let waiting: Option<bool> = sqlx::query_scalar(
-        "SELECT access_status = 'pending' AND access_requested_at IS NOT NULL
+    .await?
+    {
+        return Ok(earlier);
+    }
+    let waiting: Option<(bool, String)> = sqlx::query_as(
+        "SELECT access_status = 'pending' AND access_requested_at IS NOT NULL, display_name
          FROM kawave_control.businesses WHERE business_id = $1 FOR UPDATE",
     )
     .bind(&business_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some(waiting) = waiting else {
+    let Some((waiting, shop_name)) = waiting else {
         return Err(AppError::not_found("Shop not found."));
     };
     let approved = if waiting {
-        shop_access::approve_tx(&mut tx, &business_id, ApprovedVia::Command).await?
+        shop_access::approve_tx(&mut tx, &business_id, ApprovedVia::Console).await?
     } else {
         false
     };
-    // Committed either way, so a Google confirmation is spent like any other
-    // checked step-up.
-    tx.commit().await?;
-    if approved {
-        // The row says `command`; this line says who. Ids only, no email.
-        tracing::info!(
-            business_id,
-            approver_identity_id = owner.identity_id.as_str(),
-            source = "console",
-            "shop access approved from the Console"
-        );
+    let response = json!({ "approved": approved });
+    Entry::by(session, "shop.approve")
+        .target("business", &business_id)
+        .business(&business_id)
+        .reason(&action.reason)
+        .before(json!({ "waiting": waiting }))
+        .after(json!({ "access_status": if approved { "approved" } else { "unchanged" } }))
+        .response(response.clone())
+        .idempotency_key(&action.idempotency_key)
+        .write_tx(&mut tx)
+        .await?;
+    if approved && let Some(mail) = state.lifecycle.resolve_console_mail() {
+        let admin: Option<String> = sqlx::query_scalar(
+            "SELECT i.email_normalized
+             FROM kawave_control.memberships m
+             JOIN kawave_control.identities i ON i.identity_id = m.identity_id
+             WHERE m.business_id = $1 AND m.canonical_role = 'admin'
+             ORDER BY m.created_at, m.identity_id LIMIT 1",
+        )
+        .bind(&business_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(admin) = admin {
+            mail::queue_shop_approved_tx(&mut tx, &mail, &business_id, &admin, &shop_name).await?;
+        }
     }
-    Ok(approved)
+    tx.commit().await?;
+    Ok(response)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn owner_address_is_checked() {
-        assert_eq!(owner_from_value(None), Ok(None));
-        assert_eq!(owner_from_value(Some("")), Ok(None));
-        assert_eq!(owner_from_value(Some("   ")), Ok(None));
-        assert_eq!(
-            owner_from_value(Some("  Owner@Example.COM ")),
-            Ok(Some("owner@example.com".to_string()))
-        );
-        // Non-ASCII letters fold exactly as stored identity emails do.
-        let unicode = "  ÖWNER@Bücher.Example ";
-        assert_eq!(
-            owner_from_value(Some(unicode)),
-            Ok(Some(crate::auth::credentials::normalize_email(unicode)))
-        );
-        assert_eq!(
-            owner_from_value(Some(unicode)),
-            Ok(Some("öwner@bücher.example".to_string()))
-        );
-        let error = owner_from_value(Some("not an email")).expect_err("invalid address");
-        assert!(error.contains(OWNER_ENV));
-        assert!(!error.contains("not an email"), "never echo the value");
-        assert!(owner_from_value(Some("a@b.com\r\nBcc: x@y.com")).is_err());
-    }
 
     #[test]
     fn business_ids_must_be_canonical_uuids() {

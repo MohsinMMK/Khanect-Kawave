@@ -1,17 +1,28 @@
-//! Console routes (`docs/specs/platform.md`, Console). Thin handlers: the
-//! owner check and all queries live in `auth::console`. Every route takes
-//! `AllowAccessPending` so the owner's own waiting shop never locks the
-//! Console; the extractor also enforces CSRF on the approve POST like every
-//! other authenticated write. Non-owners get `404 not_found` everywhere.
+//! Console routes (`docs/specs/platform.md`, Approved Console contract).
+//! Thin handlers: sessions, checks and queries live in `auth::console`.
+//!
+//! Every signed-in route takes `ConsoleSession`, which answers `404
+//! not_found` without a live Console session (a shop session included) and
+//! `403` for a write without the Console CSRF token. The public sign-in and
+//! setup routes answer `404` while the Console is off.
 use axum::{
     Json,
-    body::Bytes,
     extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
 };
+use axum_extra::extract::CookieJar;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
+use crate::auth::console::account::{
+    self, Me, NewAuthenticator, ProfilePatch, SecurityView, SetupView,
+};
+use crate::auth::console::audit::TableAction;
+use crate::auth::console::session::{
+    self, ConsoleSession, MaybeConsoleSession, RequestFacts, with_cookies, without_cookies,
+};
 use crate::auth::console::{self, ShopDetail, ShopRow};
-use crate::auth::extract::AllowAccessPending;
 use crate::{AppState, error::AppError};
 
 #[derive(Serialize)]
@@ -24,26 +35,11 @@ pub struct ShopsResponse {
     pub shops: Vec<ShopRow>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ApproveRequest {
-    #[serde(default)]
-    pub current_password: Option<String>,
-    #[serde(default)]
-    pub google_confirmation: Option<String>,
-}
-
-#[derive(Serialize)]
-pub struct ApproveResponse {
-    pub approved: bool,
-}
-
 /// How many shops wait for approval.
 pub async fn summary(
     State(state): State<AppState>,
-    AllowAccessPending(user): AllowAccessPending,
+    _session: ConsoleSession,
 ) -> Result<Json<SummaryResponse>, AppError> {
-    console::require_owner(&state, &user).await?;
     Ok(Json(SummaryResponse {
         waiting: console::waiting_count(&state).await?,
     }))
@@ -52,9 +48,8 @@ pub async fn summary(
 /// Every shop, waiting ones first.
 pub async fn shops(
     State(state): State<AppState>,
-    AllowAccessPending(user): AllowAccessPending,
+    _session: ConsoleSession,
 ) -> Result<Json<ShopsResponse>, AppError> {
-    console::require_owner(&state, &user).await?;
     Ok(Json(ShopsResponse {
         shops: console::list_shops(&state).await?,
     }))
@@ -63,35 +58,336 @@ pub async fn shops(
 /// One shop: setup details and people.
 pub async fn shop(
     State(state): State<AppState>,
-    AllowAccessPending(user): AllowAccessPending,
+    _session: ConsoleSession,
     Path(business_id): Path<String>,
 ) -> Result<Json<ShopDetail>, AppError> {
-    console::require_owner(&state, &user).await?;
     Ok(Json(console::shop_detail(&state, &business_id).await?))
 }
 
-/// Let a waiting shop in. Needs the owner's password or a Google confirmation.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TableActionRequest {
+    pub reason: String,
+    pub idempotency_key: String,
+}
+
+/// Let a waiting shop in. Needs a code within the last 10 minutes.
 pub async fn approve(
     State(state): State<AppState>,
-    AllowAccessPending(user): AllowAccessPending,
+    session: ConsoleSession,
     Path(business_id): Path<String>,
-    body: Bytes,
-) -> Result<Json<ApproveResponse>, AppError> {
-    let owner = console::require_owner(&state, &user).await?;
-    // A malformed id is 404 before any password work.
-    console::canonical_business_id(&business_id)?;
-    // Parsed after the owner check, so a signed-in stranger gets the same
-    // 404 for a broken body as for a good one.
-    let body: ApproveRequest = serde_json::from_slice(&body)
-        .map_err(|_| AppError::validation("Enter your password to approve this shop."))?;
-    // Password work happens here, before any lock.
-    let proof = console::prepare_step_up(
+    Json(body): Json<TableActionRequest>,
+) -> Result<Json<Value>, AppError> {
+    let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+    Ok(Json(
+        console::approve_shop(&state, &session, &business_id, &action).await?,
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Sign-in and the operator's own account
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignInRequest {
+    pub email: String,
+    pub password: String,
+    #[serde(default)]
+    pub code: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct MeResponse {
+    pub operator: Me,
+}
+
+pub async fn sign_in(
+    State(state): State<AppState>,
+    facts: RequestFacts,
+    jar: CookieJar,
+    Json(body): Json<SignInRequest>,
+) -> Result<Response, AppError> {
+    if body.email.trim().is_empty() || body.password.is_empty() {
+        return Err(AppError::validation("Enter your email and password."));
+    }
+    let issued = account::sign_in(
         &state,
-        &owner,
-        body.current_password.as_deref().unwrap_or(""),
-        body.google_confirmation.as_deref(),
+        &facts,
+        &body.email,
+        &body.password,
+        body.code.as_deref(),
     )
     .await?;
-    let approved = console::approve_shop(&state, &owner, &business_id, &proof).await?;
-    Ok(Json(ApproveResponse { approved }))
+    let jar = with_cookies(jar, &issued, state.cookie_secure);
+    Ok((jar, StatusCode::NO_CONTENT).into_response())
+}
+
+pub async fn sign_out(
+    State(state): State<AppState>,
+    MaybeConsoleSession(session): MaybeConsoleSession,
+    jar: CookieJar,
+) -> Result<Response, AppError> {
+    account::sign_out(&state, session.as_ref()).await?;
+    Ok((
+        without_cookies(jar, state.cookie_secure),
+        StatusCode::NO_CONTENT,
+    )
+        .into_response())
+}
+
+/// The signed-in operator, or `401 unauthenticated` (the sign-in page shows).
+pub async fn me(
+    State(state): State<AppState>,
+    MaybeConsoleSession(session): MaybeConsoleSession,
+) -> Result<Json<MeResponse>, AppError> {
+    session::console_key(&state)?;
+    let session = session.ok_or_else(AppError::unauthenticated)?;
+    Ok(Json(MeResponse {
+        operator: account::me(&state, &session).await?,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CodeRequest {
+    pub code: String,
+}
+
+#[derive(Serialize)]
+pub struct StepUpResponse {
+    pub stepped_up_until: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+pub async fn step_up(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Json(body): Json<CodeRequest>,
+) -> Result<Json<StepUpResponse>, AppError> {
+    Ok(Json(StepUpResponse {
+        stepped_up_until: account::step_up(&state, &session, &body.code).await?,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenRequest {
+    pub token: String,
+}
+
+pub async fn setup_inspect(
+    State(state): State<AppState>,
+    facts: RequestFacts,
+    Json(body): Json<TokenRequest>,
+) -> Result<Json<SetupView>, AppError> {
+    Ok(Json(
+        account::inspect_setup(&state, &facts, &body.token).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetupPasswordRequest {
+    pub token: String,
+    #[serde(default)]
+    pub password: Option<String>,
+    #[serde(default)]
+    pub current_password: Option<String>,
+}
+
+pub async fn setup_password(
+    State(state): State<AppState>,
+    facts: RequestFacts,
+    Json(body): Json<SetupPasswordRequest>,
+) -> Result<Json<NewAuthenticator>, AppError> {
+    Ok(Json(
+        account::setup_password(
+            &state,
+            &facts,
+            &body.token,
+            body.password.as_deref(),
+            body.current_password.as_deref(),
+        )
+        .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetupFinishRequest {
+    pub token: String,
+    pub code: String,
+}
+
+#[derive(Serialize)]
+pub struct RecoveryCodesResponse {
+    pub recovery_codes: Vec<String>,
+}
+
+pub async fn setup_finish(
+    State(state): State<AppState>,
+    facts: RequestFacts,
+    Json(body): Json<SetupFinishRequest>,
+) -> Result<Json<RecoveryCodesResponse>, AppError> {
+    Ok(Json(RecoveryCodesResponse {
+        recovery_codes: account::setup_finish(&state, &facts, &body.token, &body.code).await?,
+    }))
+}
+
+pub async fn confirm_email(
+    State(state): State<AppState>,
+    facts: RequestFacts,
+    Json(body): Json<TokenRequest>,
+) -> Result<StatusCode, AppError> {
+    account::confirm_email_change(&state, &facts, &body.token).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn update_profile(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Json(body): Json<ProfilePatch>,
+) -> Result<StatusCode, AppError> {
+    account::update_profile(&state, &session, body).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn photo(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    super::catalog_media::binary_response(account::photo(&state, &session).await?, &headers)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhotoRequest {
+    pub bytes_base64: String,
+    pub mime: String,
+}
+
+pub async fn set_photo(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Json(body): Json<PhotoRequest>,
+) -> Result<StatusCode, AppError> {
+    account::set_photo(&state, &session, &body.bytes_base64, &body.mime).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn remove_photo(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+) -> Result<StatusCode, AppError> {
+    account::remove_photo(&state, &session).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmailChangeRequest {
+    pub new_email: String,
+    pub current_password: String,
+}
+
+pub async fn change_email(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Json(body): Json<EmailChangeRequest>,
+) -> Result<StatusCode, AppError> {
+    account::start_email_change(&state, &session, &body.new_email, &body.current_password).await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+pub async fn security(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+) -> Result<Json<SecurityView>, AppError> {
+    Ok(Json(account::security(&state, &session).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PasswordChangeRequest {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+/// Every session ends, this one too, so the cookies are cleared.
+pub async fn change_password(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    jar: CookieJar,
+    Json(body): Json<PasswordChangeRequest>,
+) -> Result<Response, AppError> {
+    account::change_password(&state, &session, &body.current_password, &body.new_password).await?;
+    Ok((
+        without_cookies(jar, state.cookie_secure),
+        StatusCode::NO_CONTENT,
+    )
+        .into_response())
+}
+
+pub async fn authenticator_start(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+) -> Result<Json<NewAuthenticator>, AppError> {
+    Ok(Json(
+        account::start_authenticator_replace(&state, &session).await?,
+    ))
+}
+
+/// Every session ends, this one too, so the cookies are cleared.
+pub async fn authenticator_confirm(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    jar: CookieJar,
+    Json(body): Json<CodeRequest>,
+) -> Result<Response, AppError> {
+    account::confirm_authenticator_replace(&state, &session, &body.code).await?;
+    Ok((
+        without_cookies(jar, state.cookie_secure),
+        StatusCode::NO_CONTENT,
+    )
+        .into_response())
+}
+
+pub async fn recovery_codes(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+) -> Result<Json<RecoveryCodesResponse>, AppError> {
+    Ok(Json(RecoveryCodesResponse {
+        recovery_codes: account::replace_recovery_codes(&state, &session).await?,
+    }))
+}
+
+pub async fn revoke_session(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    jar: CookieJar,
+    Path(session_id): Path<String>,
+) -> Result<Response, AppError> {
+    let was_current = account::revoke_session(&state, &session, &session_id).await?;
+    if was_current {
+        return Ok((
+            without_cookies(jar, state.cookie_secure),
+            StatusCode::NO_CONTENT,
+        )
+            .into_response());
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Serialize)]
+pub struct SessionsEndedResponse {
+    pub ended: u64,
+}
+
+pub async fn revoke_other_sessions(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+) -> Result<Json<SessionsEndedResponse>, AppError> {
+    Ok(Json(SessionsEndedResponse {
+        ended: account::revoke_other_sessions(&state, &session).await?,
+    }))
 }

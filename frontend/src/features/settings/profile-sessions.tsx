@@ -5,7 +5,7 @@ import {
   Tablet01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 
@@ -31,6 +31,7 @@ import {
   signOutSession,
   type MyBusiness,
   type SignedInSession,
+  type SignedInSessionList,
 } from "@/lib/profile-api"
 
 const DEVICE_ICONS: Record<DeviceKind, typeof ComputerIcon> = {
@@ -43,6 +44,23 @@ const DEVICE_ICONS: Record<DeviceKind, typeof ComputerIcon> = {
 /** A missing sign-in is already signed out. */
 function alreadyGone(error: unknown): boolean {
   return error instanceof ApiRequestError && error.status === 404
+}
+
+/** Where a sessions list reads its sign-ins and signs them out. */
+export type SessionSource<Data> = {
+  queryKey: QueryKey
+  load: (signal: AbortSignal) => Promise<Data>
+  sessions: (data: Data) => readonly SignedInSession[]
+  signOutOne: (sessionId: string) => Promise<unknown>
+  signOutOthers: () => Promise<unknown>
+}
+
+const SHOP_SESSIONS: SessionSource<SignedInSessionList> = {
+  queryKey: profileQueryKeys.sessions(),
+  load: fetchSignedInSessions,
+  sessions: (data) => data.sessions,
+  signOutOne: signOutSession,
+  signOutOthers: signOutOtherSessions,
 }
 
 /**
@@ -58,17 +76,37 @@ export function ProfileSessions({
   businesses?: readonly MyBusiness[]
 }) {
   const t = useT()
+  return (
+    <SessionsGroup
+      source={SHOP_SESSIONS}
+      description={t("settings.profile.sessionsHelp")}
+      businesses={businesses}
+    />
+  )
+}
+
+/** The active sessions group over any account's sign-ins (the Console's too). */
+export function SessionsGroup<Data>({
+  source,
+  description,
+  businesses,
+}: {
+  source: SessionSource<Data>
+  description: string
+  businesses?: readonly MyBusiness[]
+}) {
+  const t = useT()
   const language = useLanguage()
   const queryClient = useQueryClient()
   const [busy, setBusy] = useState<string | null>(null)
   const [failure, setFailure] = useState<unknown>(null)
-  const queryKey = profileQueryKeys.sessions()
+  const queryKey = source.queryKey
   const sessions = useQuery({
     queryKey,
-    queryFn: ({ signal }) => fetchSignedInSessions(signal),
+    queryFn: ({ signal }) => source.load(signal),
     retry: false,
   })
-  const rows = sessions.data?.sessions ?? []
+  const rows = sessions.data ? source.sessions(sessions.data) : []
 
   function deviceTitle(session: SignedInSession): string {
     const label = describeDevice(session.user_agent)
@@ -97,14 +135,14 @@ export function ProfileSessions({
     let firstError: unknown = null
     if (scope === "others") {
       try {
-        await signOutOtherSessions()
+        await source.signOutOthers()
       } catch (error) {
         firstError = error
       }
     } else {
       for (const session of targets) {
         try {
-          await signOutSession(session.session_id)
+          await source.signOutOne(session.session_id)
         } catch (error) {
           if (!alreadyGone(error) && !firstError) firstError = error
         }
@@ -124,7 +162,7 @@ export function ProfileSessions({
   return (
     <SettingsGroup
       title={t("settings.profile.sessions")}
-      description={t("settings.profile.sessionsHelp")}
+      description={description}
       action={
         others.length ? (
           <Button

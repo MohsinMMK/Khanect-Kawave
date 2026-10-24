@@ -6,7 +6,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 
 import { IconTile } from "@/components/icon-tile"
@@ -30,7 +30,6 @@ import {
 } from "@/components/ui/empty"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { SectionTitle } from "@/components/workspace-heading"
-import type { StepUpProof } from "@/lib/google-sign-in"
 
 import { ApproveShopDialog } from "./approve-shop-dialog"
 import {
@@ -39,6 +38,7 @@ import {
   type ConsoleMember,
   type ConsoleShop,
   type ConsoleShopSetup,
+  type ConsoleTableAction,
 } from "./console-api"
 import {
   approvedViaLabel,
@@ -55,25 +55,29 @@ import {
   type ConsoleWords,
 } from "./console-format"
 import { STANDING_KEY, STANDING_TONE, shopStanding } from "./console-register"
+import { useConsoleEnded } from "./console-session"
 import { useNow } from "./use-now"
 
-/** Shown once the server says this person no longer has the Console. */
-export function ConsoleUnavailable() {
+/** Shown once the server says the Console session has ended. */
+export function ConsoleSessionEnded() {
   const { t } = useConsoleWords()
+  const ended = useConsoleEnded()
+  // Rereading the operator lets the frame send the page to sign-in.
+  useEffect(() => ended(), [ended])
   return (
     <Empty variant="compact" kind="read-only">
       <EmptyHeader>
-        <EmptyTitle>{t("console.home.unavailable")}</EmptyTitle>
-        <EmptyDescription>{t("console.home.unavailableNote")}</EmptyDescription>
+        <EmptyTitle>{t("console.ended")}</EmptyTitle>
+        <EmptyDescription>{t("console.endedNote")}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button
           role="link"
           nativeButton={false}
           variant="outline"
-          render={<Link to="/" />}
+          render={<Link to="/console/sign-in" />}
         >
-          {t("console.backToApp")}
+          {t("console.signIn.submit")}
         </Button>
       </EmptyContent>
     </Empty>
@@ -114,8 +118,8 @@ export function ShopTile({ size }: { size: "row" | "header" | "hero" }) {
 }
 
 /**
- * The approval dialog for one shop. Approving asks for the owner's proof,
- * then refreshes the list and the shell's waiting count, as before.
+ * The approval dialog for one shop. Approving asks why (and a fresh code when
+ * needed), then refreshes the list and the sidebar's waiting count.
  */
 export function ShopApproval({
   shop,
@@ -129,8 +133,8 @@ export function ShopApproval({
   const { t } = useConsoleWords()
   const queryClient = useQueryClient()
 
-  async function approve(proof: StepUpProof) {
-    const result = await approveConsoleShop(shop.business_id, proof)
+  async function approve(action: ConsoleTableAction) {
+    const result = await approveConsoleShop(shop.business_id, action)
     if (result.approved)
       toast.success(t("console.detail.approved", { name: shop.shop_name }))
     else toast.info(t("console.detail.alreadyApproved"))

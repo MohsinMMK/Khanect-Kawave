@@ -24,26 +24,28 @@ function locale(language: AppearanceLanguage): string {
   return language === "ar" ? "ar-QA-u-nu-latn" : "en-GB"
 }
 
-/** A date in Qatar time, such as "4 Oct 2026". */
+/** A date in Qatar time (or `timeZone`), such as "4 Oct 2026". */
 export function formatConsoleDate(
   instant: string,
-  language: AppearanceLanguage
+  language: AppearanceLanguage,
+  timeZone: string = QATAR_ZONE
 ): string {
   return new Date(instant).toLocaleDateString(locale(language), {
-    timeZone: QATAR_ZONE,
+    timeZone,
     day: "numeric",
     month: "short",
     year: "numeric",
   })
 }
 
-/** A moment in Qatar time, such as "4 Oct 2026, 14:05". */
+/** A moment in Qatar time (or `timeZone`), such as "4 Oct 2026, 14:05". */
 export function formatConsoleDateTime(
   instant: string,
-  language: AppearanceLanguage
+  language: AppearanceLanguage,
+  timeZone: string = QATAR_ZONE
 ): string {
   return new Date(instant).toLocaleString(locale(language), {
-    timeZone: QATAR_ZONE,
+    timeZone,
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -160,6 +162,7 @@ const APPROVED_VIA_KEYS = {
   code: "console.approvedVia.code",
   link: "console.approvedVia.link",
   command: "console.approvedVia.command",
+  console: "console.approvedVia.console",
 } as const satisfies Record<NonNullable<ConsoleShop["approved_via"]>, string>
 
 export function approvedViaLabel(

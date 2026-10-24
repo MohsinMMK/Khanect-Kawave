@@ -5,7 +5,6 @@ import {
   createRoute,
   createRouter,
   Link,
-  notFound,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
@@ -93,12 +92,11 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     Promise.resolve({ capabilities: capabilitiesMock.value }),
 }))
 
-const consoleIdentity: NonNullable<AuthUser["identity"]> = {
+const managedIdentity: NonNullable<AuthUser["identity"]> = {
   kind: "managed",
   email: "owner@example.test",
   email_verified: true,
   display_name: "Owner",
-  console: true,
 }
 
 const cashier: AuthUser = {
@@ -158,7 +156,7 @@ function renderShell({
   path?: string
   user?: boolean
   username?: string
-  /** Signs in as the product owner, who has the Console. */
+  /** Signs in with a managed identity named Owner. */
   productOwner?: boolean
   moneySidebar?: boolean
   loginBeforeLoad?: () => Promise<void>
@@ -169,7 +167,7 @@ function renderShell({
         ...cashier,
         role,
         username: username ?? (role === "cashier" ? "till" : role),
-        ...(productOwner ? { identity: consoleIdentity } : {}),
+        ...(productOwner ? { identity: managedIdentity } : {}),
       }
     : null
   const queryClient = new QueryClient({
@@ -190,15 +188,6 @@ function renderShell({
     notFoundComponent: () => <p>Page not found body</p>,
   })
   const page = (label: string) => () => <p>{label}</p>
-  // Like `routes/console.tsx`: only the product owner finds the Console.
-  const consoleRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/console",
-    beforeLoad: () => {
-      if (authMock.user?.identity?.console !== true) throw notFound()
-    },
-    component: page("Console body"),
-  })
   const indexRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
@@ -450,7 +439,6 @@ function renderShell({
       loginRoute,
       settingsRoute,
       settingsSectionRoute,
-      consoleRoute,
     ]),
     history,
   })
@@ -994,7 +982,7 @@ describe("AppShell desktop collapse", () => {
     vi.stubGlobal("fetch", fetchMock)
     const user = userEvent.setup()
     renderShell({ role: "owner", username: "testowner", productOwner: true })
-    // The owner opens the Console from its own sign-in page, so the shop's
+    // The Console is a separate app with its own accounts, so the shop's
     // account menu has no Console row and the shell reads no Console count.
     // A managed person is named by their saved name, not their sign-in.
     await user.click(

@@ -4,7 +4,6 @@ import {
   isPublicEntry,
   isStandalonePublicPage,
 } from "@/lib/public-routes"
-import { hasConsole as sessionHasConsole } from "@/features/console/console-api"
 import { SidebarAccountMenu } from "@/components/sidebar-account-menu"
 import { SidebarShopMenu } from "@/components/sidebar-shop-menu"
 import { subscribeGettingStarted } from "@/components/getting-started-bus"
@@ -68,7 +67,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { Button } from "@/components/ui/button"
-import { Spinner } from "@/components/ui/spinner"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1797,30 +1795,15 @@ export function AppShell({ children }: { children: ReactNode }) {
     <TooltipProvider>
       {(pathname === "/" && !user && !sessionLoading) ||
       isStandalonePublicPage(pathname) ||
-      (isConsolePage(pathname) && sessionHasConsole(user)) ? (
+      isConsolePage(pathname) ? (
         // Signed-out `/` is the public landing page. It brings its own header
         // and `<main id="main">`; waiting for the session check keeps it from
         // flashing over Home while a signed-in session is confirmed. The
-        // privacy and terms pages do the same for everyone, and the Console
-        // does for the product owner.
+        // privacy and terms pages do the same for everyone, and so does the
+        // Console, a separate app with its own accounts and guard.
         <div className="min-h-svh bg-background text-foreground">
           <SkipLink />
           {children}
-        </div>
-      ) : isConsolePage(pathname) && !user && sessionLoading ? (
-        // A hard load of the Console waits for the session on a plain page,
-        // so neither the signed-out header nor the shop shell flashes before
-        // the owner's standalone Console frame. `/console` itself has no
-        // pending component, so this is the only loading state shown.
-        <div className="min-h-svh bg-background text-foreground">
-          <SkipLink />
-          <main
-            id="main"
-            tabIndex={-1}
-            className="flex min-h-svh items-center justify-center outline-none"
-          >
-            <Spinner className="size-6" aria-label={t("console.opening")} />
-          </main>
         </div>
       ) : isPublicEntry(pathname) ||
         (pathname === "/onboarding" && Boolean(user)) ? (

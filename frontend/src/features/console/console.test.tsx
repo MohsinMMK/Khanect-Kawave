@@ -25,10 +25,11 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { Route as ConsoleRoute } from "@/routes/console"
 import { translate } from "@/lib/i18n/i18n"
 import { useBatchedSearchPatch } from "@/lib/route-search"
-import type { AuthUser } from "@/lib/types"
+import { ApiRequestError } from "@/lib/http"
 
 import {
   isWaitingForApproval,
+  type ConsoleOperator,
   type ConsoleShop,
   type ConsoleShopDetail,
 } from "./console-api"
@@ -44,21 +45,6 @@ import { ConsoleShopDetailPage } from "./console-shop-detail"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-}))
-
-const confirmWithGoogle = vi.hoisted(() =>
-  vi.fn(async (): Promise<string> => "google-proof")
-)
-vi.mock("@/lib/google-sign-in", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/google-sign-in")>()),
-  confirmWithGoogle,
-}))
-
-/** Who the dialog asks for proof; Google-only people confirm with Google. */
-const signedIn = vi.hoisted(() => ({ user: null as unknown }))
-vi.mock("@/lib/auth", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/auth")>()),
-  useOptionalAuthUser: () => signedIn.user,
 }))
 
 const NOW = new Date("2026-10-17T12:00:00Z").getTime()
@@ -211,7 +197,6 @@ afterEach(() => {
   window.localStorage.clear()
   document.documentElement.dir = "ltr"
   document.documentElement.lang = "en"
-  signedIn.user = null
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   vi.useRealTimers()
@@ -268,16 +253,16 @@ describe("ConsoleHome", () => {
     expect(within(table).getByText("Not opened yet")).toBeInTheDocument()
     expect(within(table).getAllByText("10 Oct 2026")).toHaveLength(3)
     expect(screen.getByText("Total: 3 shops")).toBeInTheDocument()
-    // Shops switches between its own views with chips.
-    const views = screen.getByRole("group", { name: "Shop views" })
+    // Shops switches between its own views with the shared register tabs.
+    const views = screen.getByRole("tablist", { name: "Shop views" })
     expect(
       within(views)
-        .getAllByRole("button")
-        .map((chip) => chip.textContent)
+        .getAllByRole("tab")
+        .map((tab) => tab.getAttribute("aria-label"))
     ).toEqual(["All shops", "Approved", "Suspended", "Failed"])
     expect(
-      within(views).getByRole("button", { name: "All shops" })
-    ).toHaveAttribute("aria-pressed", "true")
+      within(views).getByRole("tab", { name: "All shops" })
+    ).toHaveAttribute("aria-selected", "true")
 
     // Search finds shops by owner or email.
     await user.type(screen.getByLabelText("Search shops"), "omar")
@@ -287,7 +272,7 @@ describe("ConsoleHome", () => {
     expect(router.state.location.search).toMatchObject({ q: "omar" })
   })
 
-  it("keeps approvals on their own sidebar page with chips for its views", async () => {
+  it("keeps approvals on their own sidebar page with tabs for its views", async () => {
     const user = userEvent.setup()
     mockApi({
       "GET /api/console/shops": () => json({ shops: SHOPS }),
@@ -315,12 +300,12 @@ describe("ConsoleHome", () => {
     ).toBeInTheDocument()
     expect(router.state.location.search).toMatchObject({ view: "waiting" })
     expect(approvals).toHaveAttribute("aria-current", "page")
-    const views = screen.getByRole("group", { name: "Shop views" })
+    const views = screen.getByRole("tablist", { name: "Shop views" })
     expect(
-      within(views).getByRole("button", {
+      within(views).getByRole("tab", {
         name: "Waiting for approval, 1 waiting",
       })
-    ).toHaveAttribute("aria-pressed", "true")
+    ).toHaveAttribute("aria-selected", "true")
     expect(
       within(
         await screen.findByRole("table", { name: "Waiting for approval" })
@@ -328,7 +313,7 @@ describe("ConsoleHome", () => {
     ).toBeInTheDocument()
 
     await user.click(
-      within(views).getByRole("button", { name: "Still setting up" })
+      within(views).getByRole("tab", { name: "Still setting up" })
     )
     await waitFor(() =>
       expect(router.state.location.search).toMatchObject({ view: "setup" })
@@ -338,10 +323,102 @@ describe("ConsoleHome", () => {
         await screen.findByRole("table", { name: "Still setting up" })
       ).getByText("Half Done")
     ).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Back to app" })).toHaveAttribute(
-      "href",
-      "/"
+    // The Console has no way into a shop's app.
+    expect(screen.queryByRole("link", { name: "Back to app" })).toBeNull()
+  })
+
+  it("searches pages and shops with ⌘K and keeps the account at the foot", async () => {
+    const user = userEvent.setup()
+    const operator: ConsoleOperator = {
+      operator_id: "op-1",
+      email: "owner@example.test",
+      display_name: "Product Owner",
+      role: "super_admin",
+      locale: "en",
+      time_zone: "Asia/Qatar",
+      theme: "system",
+      photo_version: null,
+      session_expires_at: "2026-10-24T20:00:00Z",
+      stepped_up_until: null,
+      mail_available: true,
+    }
+    const calls = mockApi({
+      "GET /api/console/auth/me": () => json({ operator }),
+      "GET /api/console/shops": () => json({ shops: SHOPS }),
+      "GET /api/console/summary": () => json({ waiting: 1 }),
+      "PATCH /api/console/account/profile": () =>
+        new Response(null, { status: 204 }),
+      "POST /api/console/auth/sign-out": () =>
+        new Response(null, { status: 204 }),
+    })
+    // The search list measures itself and scrolls its choice into view.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
     )
+    if (typeof Element.prototype.scrollIntoView !== "function") {
+      Element.prototype.scrollIntoView = () => undefined
+    }
+    const router = renderConsole("/console", new QueryClient(), {
+      frame: true,
+    })
+    await screen.findByRole("table", { name: "All shops" })
+
+    // ⌘K finds a shop by its owner's email and opens it in the register.
+    await user.keyboard("{Meta>}k{/Meta}")
+    const search = await screen.findByRole("dialog", {
+      name: "Search the Console",
+    })
+    await user.type(within(search).getByRole("combobox"), "omar@")
+    expect(within(search).queryByText("Corner Mobiles")).toBeNull()
+    await user.click(within(search).getByText("Old Town Phones"))
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ shop: "b-2" })
+    )
+    expect(
+      screen.queryByRole("dialog", { name: "Search the Console" })
+    ).toBeNull()
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(router.state.location.search).not.toHaveProperty("shop")
+    )
+
+    // The account menu saves a theme to the account and signs out.
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Account menu for Product Owner",
+      })
+    )
+    const menu = await screen.findByRole("dialog")
+    expect(within(menu).getByRole("link", { name: "Profile" })).toHaveAttribute(
+      "href",
+      "/console/profile"
+    )
+    await user.click(
+      within(
+        within(menu).getByRole("group", { name: "Color theme" })
+      ).getByRole("button", { name: "Dark" })
+    )
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({
+        theme: "dark",
+      })
+    )
+    // The menu stays open after a theme choice.
+    await user.click(within(menu).getByRole("button", { name: "Sign out" }))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/console/sign-in")
+    )
+    expect(
+      calls.some(
+        (call) =>
+          call.method === "POST" && call.url === "/api/console/auth/sign-out"
+      )
+    ).toBe(true)
   })
 
   it("opens a shop in a sheet over the list with its actions", async () => {
@@ -468,8 +545,8 @@ describe("ConsoleHome", () => {
     )
   })
 
-  it("says the Console is not available, with no retry, on a 404 at load or refresh", async () => {
-    // The endpoints answer 404 to anyone who is not the product owner.
+  it("says the session ended, with no retry, on a 404 at load or refresh", async () => {
+    // The endpoints answer 404 once the Console session has ended.
     for (const goneAtFirst of [true, false]) {
       const client = new QueryClient()
       let gone = goneAtFirst
@@ -486,18 +563,21 @@ describe("ConsoleHome", () => {
         await client.refetchQueries()
       }
       expect(
-        await screen.findByText("The Console isn’t available")
+        await screen.findByText("Your Console session ended")
       ).toBeInTheDocument()
-      expect(screen.getByRole("link", { name: "Back to app" })).toHaveAttribute(
+      expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
         "href",
-        "/"
+        "/console/sign-in"
       )
       expect(screen.queryByText("Old Town Phones")).toBeNull()
       expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
       expect(
         screen.queryByText(/We couldn’t (load|refresh) the shops/)
       ).toBeNull()
-      expect(calls).toHaveLength(goneAtFirst ? 1 : 2)
+      const shopReads = calls.filter(
+        (call) => call.url === "/api/console/shops"
+      )
+      expect(shopReads).toHaveLength(goneAtFirst ? 1 : 2)
       cleanup()
       vi.unstubAllGlobals()
     }
@@ -540,28 +620,27 @@ function detail(overrides: Partial<ConsoleShopDetail> = {}): ConsoleShopDetail {
   }
 }
 
-const SIGNED_OUT = "You were signed out. Sign in again to approve this shop."
-
-function productOwner(password = true): AuthUser {
-  return {
-    id: "u-owner",
-    username: "productowner",
-    role: "owner",
-    identity: {
-      kind: "managed",
-      email: "owner@example.test",
-      email_verified: true,
-      display_name: "Product Owner",
-      sign_in: { password, google: !password },
-      console: true,
+const stepUpRequired = () =>
+  json(
+    {
+      error: {
+        code: "step_up_required",
+        message: "Enter a code from your authenticator app.",
+      },
     },
-    current_business: { business_id: "b-home", display_name: "Home Shop" },
-    onboarding: { managed: true, complete: true },
-  } as AuthUser
-}
+    403
+  )
 
-function googleOnly(): AuthUser {
-  return productOwner(false)
+/** Opens the approve dialog, gives a reason and sends it. */
+async function approveWithReason(
+  user: ReturnType<typeof userEvent.setup>,
+  reason = "Owner called to confirm"
+) {
+  await user.click(await screen.findByRole("button", { name: "Approve shop" }))
+  const dialog = await screen.findByRole("dialog")
+  await user.type(within(dialog).getByLabelText("Reason"), reason)
+  await user.click(within(dialog).getByRole("button", { name: "Approve shop" }))
+  return dialog
 }
 
 describe("ConsoleShopDetailPage", () => {
@@ -622,13 +701,13 @@ describe("ConsoleShopDetailPage", () => {
       within(dialog).getByRole("button", { name: "Approve shop" })
     )
     expect(
-      await within(dialog).findByText("Enter your current password.")
+      await within(dialog).findByText("Say why you’re approving this shop.")
     ).toBeInTheDocument()
     expect(calls.some((call) => call.method === "POST")).toBe(false)
 
     await user.type(
-      within(dialog).getByLabelText("Your current password"),
-      "correct horse battery"
+      within(dialog).getByLabelText("Reason"),
+      "  Owner called to confirm  "
     )
     await user.click(
       within(dialog).getByRole("button", { name: "Approve shop" })
@@ -640,7 +719,8 @@ describe("ConsoleShopDetailPage", () => {
       )
     )
     expect(calls.find((call) => call.method === "POST")?.body).toEqual({
-      current_password: "correct horse battery",
+      reason: "Owner called to confirm",
+      idempotency_key: expect.any(String),
     })
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Approve shop" })).toBeNull()
@@ -682,129 +762,41 @@ describe("ConsoleShopDetailPage", () => {
       "POST /api/console/shops/b-1/approve": () => json({ approved: false }),
     })
     renderConsole("/console/b-1")
-    await user.click(
-      await screen.findByRole("button", { name: "Approve shop" })
-    )
-    const dialog = await screen.findByRole("dialog")
-    await user.type(
-      within(dialog).getByLabelText("Your current password"),
-      "pw"
-    )
-    await user.click(
-      within(dialog).getByRole("button", { name: "Approve shop" })
-    )
+    await approveWithReason(user)
     await waitFor(() =>
       expect(toast.info).toHaveBeenCalledWith("This shop was already approved.")
     )
     expect(toast.success).not.toHaveBeenCalled()
   })
 
-  it("keeps the dialog open and names a wrong password", async () => {
+  it("asks for a fresh code, then sends the same approval once more", async () => {
     const user = userEvent.setup()
+    let fresh = false
     const calls = mockApi({
-      "GET /api/auth/me": () => json(productOwner()),
       "GET /api/console/shops/b-1": () => json(detail()),
+      "POST /api/console/auth/step-up": () => {
+        fresh = true
+        return json({ stepped_up_until: "2026-10-17T12:10:00Z" })
+      },
       "POST /api/console/shops/b-1/approve": () =>
-        json(
-          { error: { code: "unauthenticated", message: "Sign in again." } },
-          401
-        ),
+        fresh ? json({ approved: true }) : stepUpRequired(),
     })
     renderConsole("/console/b-1")
-    await user.click(
-      await screen.findByRole("button", { name: "Approve shop" })
+    const dialog = await approveWithReason(user)
+
+    const code = await within(dialog).findByLabelText(
+      "6-digit code or recovery code"
     )
-    const dialog = await screen.findByRole("dialog")
-    await user.type(
-      within(dialog).getByLabelText("Your current password"),
-      "nope"
-    )
+    // The reason stays as given while the code is asked for.
+    expect(within(dialog).getByLabelText("Reason")).toHaveAttribute("readonly")
     await user.click(
       within(dialog).getByRole("button", { name: "Approve shop" })
     )
     expect(
-      await within(dialog).findByText(
-        "Your current password is not right. Check it and try again."
-      )
+      await within(dialog).findByText("Enter the code from your app.")
     ).toBeInTheDocument()
-    expect(toast.success).not.toHaveBeenCalled()
-    expect(screen.getByRole("dialog")).toBeInTheDocument()
-    expect(calls.some((call) => call.url === "/api/auth/me")).toBe(true)
-    expect(within(dialog).queryByText(SIGNED_OUT)).toBeNull()
-  })
 
-  it("says the person was signed out when the session has ended", async () => {
-    const user = userEvent.setup()
-    mockApi({
-      "GET /api/auth/me": () =>
-        json(
-          { error: { code: "unauthenticated", message: "Sign in again." } },
-          401
-        ),
-      "GET /api/console/shops/b-1": () => json(detail()),
-      "POST /api/console/shops/b-1/approve": () =>
-        json(
-          { error: { code: "unauthenticated", message: "Sign in again." } },
-          401
-        ),
-    })
-    renderConsole("/console/b-1")
-    await user.click(
-      await screen.findByRole("button", { name: "Approve shop" })
-    )
-    const dialog = await screen.findByRole("dialog")
-    await user.type(
-      within(dialog).getByLabelText("Your current password"),
-      "correct horse battery"
-    )
-    await user.click(
-      within(dialog).getByRole("button", { name: "Approve shop" })
-    )
-    expect(await within(dialog).findByText(SIGNED_OUT)).toBeInTheDocument()
-    expect(
-      within(dialog).queryByText(
-        "Your current password is not right. Check it and try again."
-      )
-    ).toBeNull()
-    expect(within(dialog).getByLabelText("Your current password")).toHaveValue(
-      ""
-    )
-  })
-
-  it("confirms with Google for a person with no password, and says when Google refuses", async () => {
-    const user = userEvent.setup()
-    signedIn.user = googleOnly()
-    let refuse = true
-    const calls = mockApi({
-      "GET /api/auth/me": () => json(googleOnly()),
-      "GET /api/console/shops/b-1": () => json(detail()),
-      "POST /api/console/shops/b-1/approve": () =>
-        refuse
-          ? json(
-              { error: { code: "unauthenticated", message: "Sign in again." } },
-              401
-            )
-          : json({ approved: true }),
-    })
-    renderConsole("/console/b-1")
-    await user.click(
-      await screen.findByRole("button", { name: "Approve shop" })
-    )
-    const dialog = await screen.findByRole("dialog")
-    expect(within(dialog).getByText("Confirm with Google")).toBeInTheDocument()
-    expect(within(dialog).queryByLabelText("Your current password")).toBeNull()
-    await user.click(
-      within(dialog).getByRole("button", { name: "Approve shop" })
-    )
-    expect(
-      await within(dialog).findByText(
-        "The Google check didn’t go through. Try again."
-      )
-    ).toBeInTheDocument()
-    expect(within(dialog).queryByText(SIGNED_OUT)).toBeNull()
-    expect(toast.success).not.toHaveBeenCalled()
-
-    refuse = false
+    await user.type(code, "123456")
     await user.click(
       within(dialog).getByRole("button", { name: "Approve shop" })
     )
@@ -813,10 +805,50 @@ describe("ConsoleShopDetailPage", () => {
         "Corner Mobiles is approved. They can open their shop now."
       )
     )
-    expect(confirmWithGoogle).toHaveBeenCalledTimes(2)
-    expect(calls.findLast((call) => call.method === "POST")?.body).toEqual({
-      google_confirmation: "google-proof",
+    expect(
+      calls.find((call) => call.url === "/api/console/auth/step-up")?.body
+    ).toEqual({ code: "123456" })
+    const approvals = calls.filter(
+      (call) => call.url === "/api/console/shops/b-1/approve"
+    )
+    expect(approvals).toHaveLength(2)
+    const [first, second] = approvals.map(
+      (call) => (call.body as { idempotency_key: string }).idempotency_key
+    )
+    expect(second).toBe(first)
+  })
+
+  it("keeps the dialog open and names a code that did not work", async () => {
+    const user = userEvent.setup()
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () => json(detail()),
+      "POST /api/console/auth/step-up": () =>
+        json(
+          { error: { code: "two_factor_invalid", message: "Wrong code." } },
+          422
+        ),
+      "POST /api/console/shops/b-1/approve": stepUpRequired,
     })
+    renderConsole("/console/b-1")
+    const dialog = await approveWithReason(user)
+    await user.type(
+      await within(dialog).findByLabelText("6-digit code or recovery code"),
+      "000000"
+    )
+    await user.click(
+      within(dialog).getByRole("button", { name: "Approve shop" })
+    )
+    expect(
+      await within(dialog).findByText(
+        "That code did not work. Check the time on your phone and try the newest code."
+      )
+    ).toBeInTheDocument()
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+    // The approval is not sent again until a code works.
+    expect(
+      calls.filter((call) => call.url === "/api/console/shops/b-1/approve")
+    ).toHaveLength(1)
   })
 
   it("keeps the shop on a failed refresh, and says when a shop does not exist", async () => {
@@ -853,7 +885,7 @@ describe("ConsoleShopDetailPage", () => {
     ).toBeInTheDocument()
   })
 
-  it("closes, drops the shop and stops rereading when approving says the Console is gone", async () => {
+  it("closes, drops the shop and stops rereading when approving says the session ended", async () => {
     const user = userEvent.setup()
     let gone = false
     const calls = mockApi({
@@ -870,19 +902,9 @@ describe("ConsoleShopDetailPage", () => {
       },
     })
     renderConsole("/console/b-1")
-    await user.click(
-      await screen.findByRole("button", { name: "Approve shop" })
-    )
-    const dialog = await screen.findByRole("dialog")
-    await user.type(
-      within(dialog).getByLabelText("Your current password"),
-      "pw"
-    )
-    await user.click(
-      within(dialog).getByRole("button", { name: "Approve shop" })
-    )
+    await approveWithReason(user)
     expect(
-      await screen.findByText("The Console isn’t available")
+      await screen.findByText("Your Console session ended")
     ).toBeInTheDocument()
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(
@@ -900,51 +922,39 @@ describe("ConsoleShopDetailPage", () => {
 })
 
 describe("the /console route", () => {
-  function person(console?: boolean, accessPending = true): AuthUser {
-    return {
-      id: "u1",
-      username: "owner",
-      role: "owner",
-      identity: {
-        kind: "managed",
-        email: "owner@example.test",
-        email_verified: true,
-        display_name: "Owner",
-        sign_in: { password: true, google: false },
-        ...(console === undefined ? {} : { console }),
-      },
-      current_business: {
-        business_id: "b1",
-        display_name: "Corner Shop",
-        access_pending: accessPending,
-      },
-      onboarding: { managed: true, complete: true },
-    } as AuthUser
-  }
-
-  async function load(session: AuthUser | null) {
+  async function load(answer: () => Promise<unknown>) {
     const beforeLoad = ConsoleRoute.options.beforeLoad as (
       args: never
     ) => Promise<unknown>
     return beforeLoad({
-      context: { queryClient: { fetchQuery: async () => session } },
+      context: { queryClient: { fetchQuery: answer } },
     } as never)
   }
 
-  it("opens only for the product owner and sends everyone else on", async () => {
-    const toPage = (to: string) => (error: unknown) =>
-      isRedirect(error) && error.options.to === to
-    // The product owner opens it even while their own shop waits.
-    await expect(load(person(true))).resolves.toBeUndefined()
-    const refused: [AuthUser | null, (error: unknown) => boolean][] = [
-      [person(false, false), isNotFound],
-      [person(undefined, false), isNotFound],
-      [person(false), toPage("/access")],
-      [person(), toPage("/access")],
-      // Signed out: the Console's own sign-in, not the shop one.
-      [null, toPage("/console/sign-in")],
-    ]
-    for (const [session, expected] of refused)
-      await expect(load(session)).rejects.toSatisfy(expected)
+  it("opens with a Console session and sends everyone else on", async () => {
+    // A shop session does not count: without a Console one, `me` is 401.
+    await expect(
+      load(async () => ({ operator_id: "op-1" }))
+    ).resolves.toBeUndefined()
+    await expect(
+      load(async () => {
+        throw new ApiRequestError("Sign in.", 401, "unauthenticated")
+      })
+    ).rejects.toSatisfy(
+      (error: unknown) =>
+        isRedirect(error) && error.options.to === "/console/sign-in"
+    )
+    // A server without the Console answers 404: the normal not-found page.
+    await expect(
+      load(async () => {
+        throw new ApiRequestError("Not found.", 404, "not_found")
+      })
+    ).rejects.toSatisfy(isNotFound)
+    const failure = new ApiRequestError("Something went wrong.", 500)
+    await expect(
+      load(async () => {
+        throw failure
+      })
+    ).rejects.toBe(failure)
   })
 })

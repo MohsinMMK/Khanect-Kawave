@@ -26,11 +26,11 @@ use crate::error::AppError;
 const STEP_SECONDS: i64 = 30;
 const CODE_DIGITS: u32 = 6;
 const DRIFT_STEPS: i64 = 1;
-const SECRET_BYTES: usize = 20;
+pub(crate) const SECRET_BYTES: usize = 20;
 const RECOVERY_CODE_COUNT: usize = 10;
 const RECOVERY_CODE_CHARS: usize = 10;
-const MAX_FAILED_ATTEMPTS: i32 = 5;
-const LOCK_MINUTES: i32 = 15;
+pub(crate) const MAX_FAILED_ATTEMPTS: i32 = 5;
+pub(crate) const LOCK_MINUTES: i32 = 15;
 const ISSUER: &str = "Khanect Kawave";
 const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -119,7 +119,7 @@ fn already_enabled() -> AppError {
     )
 }
 
-fn not_enabled() -> AppError {
+pub(crate) fn not_enabled() -> AppError {
     AppError::new(
         StatusCode::CONFLICT,
         "two_factor_not_enabled",
@@ -127,7 +127,7 @@ fn not_enabled() -> AppError {
     )
 }
 
-fn setup_missing() -> AppError {
+pub(crate) fn setup_missing() -> AppError {
     AppError::new(
         StatusCode::CONFLICT,
         "two_factor_setup_missing",
@@ -135,14 +135,14 @@ fn setup_missing() -> AppError {
     )
 }
 
-fn random_bytes<const N: usize>() -> [u8; N] {
+pub(crate) fn random_bytes<const N: usize>() -> [u8; N] {
     let mut bytes = [0u8; N];
     SysRng.try_fill_bytes(&mut bytes).expect("os rng");
     bytes
 }
 
 /// RFC 4648 base32 without padding.
-fn base32_encode(bytes: &[u8]) -> String {
+pub(crate) fn base32_encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(5) * 8);
     let mut buffer: u32 = 0;
     let mut bits = 0u32;
@@ -190,7 +190,7 @@ fn hotp(key: &[u8], counter: u64) -> u32 {
 }
 
 /// The step a 6-digit code matches within the drift window, if any.
-fn matching_step(secret: &str, code: &str, now_unix: i64) -> Option<i64> {
+pub(crate) fn matching_step(secret: &str, code: &str, now_unix: i64) -> Option<i64> {
     let key = base32_decode(secret)?;
     let wanted: u32 = code.parse().ok()?;
     let current = now_unix.div_euclid(STEP_SECONDS);
@@ -213,12 +213,12 @@ pub(crate) fn app_code_for_tests(secret: &str, steps_ahead: i64) -> String {
 }
 
 /// A typed code: six digits are an app code, anything else a recovery code.
-enum TypedCode {
+pub(crate) enum TypedCode {
     App(String),
     Recovery(String),
 }
 
-fn parse_code(raw: &str) -> Option<TypedCode> {
+pub(crate) fn parse_code(raw: &str) -> Option<TypedCode> {
     let compact: String = raw
         .chars()
         .filter(|ch| !ch.is_whitespace() && *ch != '-')
@@ -234,12 +234,12 @@ fn parse_code(raw: &str) -> Option<TypedCode> {
     None
 }
 
-fn recovery_hash(compact: &str) -> String {
+pub(crate) fn recovery_hash(compact: &str) -> String {
     hex::encode(Sha256::digest(compact.as_bytes()))
 }
 
 /// Ten fresh recovery codes, shown as `XXXXX-XXXXX`.
-fn new_recovery_codes() -> (Vec<String>, Vec<String>) {
+pub(crate) fn new_recovery_codes() -> (Vec<String>, Vec<String>) {
     let mut shown = Vec::with_capacity(RECOVERY_CODE_COUNT);
     let mut hashes = Vec::with_capacity(RECOVERY_CODE_COUNT);
     for _ in 0..RECOVERY_CODE_COUNT {
@@ -266,15 +266,21 @@ fn percent_encode(text: &str) -> String {
 }
 
 fn otpauth_uri(secret: &str, account: &str) -> String {
+    otpauth_uri_for(ISSUER, secret, account)
+}
+
+/// The `otpauth://` link for an issuer; the Console names its own so its
+/// entry stands apart from a shop account in the same app.
+pub(crate) fn otpauth_uri_for(issuer: &str, secret: &str, account: &str) -> String {
     format!(
         "otpauth://totp/{}:{}?secret={secret}&issuer={}&algorithm=SHA1&digits={CODE_DIGITS}&period={STEP_SECONDS}",
-        percent_encode(ISSUER),
+        percent_encode(issuer),
         percent_encode(account),
-        percent_encode(ISSUER),
+        percent_encode(issuer),
     )
 }
 
-fn now_unix() -> i64 {
+pub(crate) fn now_unix() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
