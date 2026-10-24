@@ -89,6 +89,9 @@ pub(crate) fn router_with_document_dependencies(
         )
         .route("/api/console/operators", get(console::operators))
         .route("/api/console/sign-ins", get(console::sign_ins))
+        .route("/api/console/email", get(console::email))
+        .route("/api/console/email/test", post(console::email_test))
+        .route("/api/console/system", get(console::system_view))
         .route("/api/console/shops", get(console::shops))
         .route("/api/console/shops/{business_id}", get(console::shop))
         .route(

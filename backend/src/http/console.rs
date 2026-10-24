@@ -32,6 +32,7 @@ use crate::auth::console::session::{
     self, ConsoleSession, MaybeConsoleSession, RequestFacts, with_cookies, without_cookies,
 };
 use crate::auth::console::shop_actions::{self, ShopNote};
+use crate::auth::console::system::{self, EmailView, SystemView};
 use crate::auth::console::{self, ShopDetail, ShopRow};
 use crate::{AppState, error::AppError};
 
@@ -904,4 +905,30 @@ pub async fn sign_ins(
     _session: ConsoleSession,
 ) -> Result<Json<SignInWatch>, AppError> {
     Ok(Json(overview::sign_ins(&state).await?))
+}
+
+/// The Email page: delivery, quota and the emails that could not be sent.
+pub async fn email(
+    State(state): State<AppState>,
+    _session: ConsoleSession,
+) -> Result<Json<EmailView>, AppError> {
+    Ok(Json(system::email(&state).await?))
+}
+
+/// Send a test email to the signed-in operator.
+pub async fn email_test(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Json(body): Json<KeyRequest>,
+) -> Result<Json<Value>, AppError> {
+    let key = parse_idempotency_key(&body.idempotency_key)?;
+    Ok(Json(system::send_test(&state, &session, &key).await?))
+}
+
+/// The System page: release, data versions, jobs, services and backups.
+pub async fn system_view(
+    State(state): State<AppState>,
+    _session: ConsoleSession,
+) -> Result<Json<SystemView>, AppError> {
+    Ok(Json(system::system(&state).await?))
 }

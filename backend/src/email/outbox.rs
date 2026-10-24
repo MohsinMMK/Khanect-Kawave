@@ -22,8 +22,8 @@ use super::sanitize::{validate_email_address, validate_subject};
 /// Static SQL text pins the schema-qualified target. Behavior is proven
 /// by live disposable-DB tests, not by these strings.
 pub const ENQUEUE_SQL: &str = "INSERT INTO kawave_control.email_outbox \
- (id, recipient, dedupe_key, purpose, priority, expires_at, envelope, not_before) \
- VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+ (id, recipient, dedupe_key, purpose, priority, expires_at, envelope, not_before, business_id) \
+ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
  ON CONFLICT (dedupe_key) DO NOTHING";
 
 pub fn enqueue_sql() -> &'static str {
@@ -120,6 +120,9 @@ pub struct EnqueueMessage {
     pub priority: i16,
     pub expires_at: chrono::DateTime<chrono::Utc>,
     pub not_before: chrono::DateTime<chrono::Utc>,
+    /// The shop the message is about, when there is one; the Console counts
+    /// each shop's share of the staff notice budget from it.
+    pub business_id: Option<String>,
 }
 
 impl std::fmt::Debug for EnqueueMessage {
@@ -211,6 +214,7 @@ pub async fn enqueue_email(
         .bind(message.expires_at)
         .bind(&envelope)
         .bind(message.not_before)
+        .bind(&message.business_id)
         .execute(&mut **tx)
         .await
         .map_err(|error| EnqueueError::Db(error.to_string()))?;
@@ -583,6 +587,7 @@ mod tests {
             priority: 0,
             expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
             not_before: chrono::Utc::now(),
+            business_id: None,
         }
     }
 

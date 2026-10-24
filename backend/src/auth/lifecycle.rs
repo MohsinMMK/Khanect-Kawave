@@ -431,6 +431,7 @@ async fn mint_cap_with_mail_tx(
         priority: 0,
         expires_at: chrono::Utc::now() + chrono::Duration::seconds(ttl_secs),
         not_before: chrono::Utc::now(),
+        business_id: None,
     };
     enqueue_email(tx, &ctx.key, &message)
         .await

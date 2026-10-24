@@ -411,6 +411,7 @@ pub async fn enqueue_password_notice_tx(
         priority: 0,
         expires_at: chrono::Utc::now() + chrono::Duration::hours(24),
         not_before: chrono::Utc::now(),
+        business_id: None,
     };
     enqueue_email(tx, &notice.key, &message)
         .await

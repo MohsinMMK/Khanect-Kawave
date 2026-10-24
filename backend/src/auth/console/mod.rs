@@ -23,6 +23,7 @@ pub mod people;
 pub mod plans;
 pub mod session;
 pub mod shop_actions;
+pub mod system;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;

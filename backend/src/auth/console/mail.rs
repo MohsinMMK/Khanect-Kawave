@@ -74,6 +74,7 @@ async fn queue_tx(
         priority: 0,
         expires_at: chrono::Utc::now() + chrono::Duration::hours(expires_hours),
         not_before: chrono::Utc::now(),
+        business_id: None,
     };
     enqueue_email(tx, &mail.key, &message)
         .await
@@ -201,6 +202,29 @@ pub async fn queue_email_change_tx(
         format!("console-email-{}", crate::ids::new_id()),
         "console_email_change",
         LINK_HOURS,
+    )
+    .await
+}
+
+/// A test email from the Console Email page to the operator's own address.
+pub async fn queue_test_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    mail: &MailCtx,
+    recipient: &str,
+) -> Result<(), AppError> {
+    queue_tx(
+        tx,
+        mail,
+        recipient,
+        "Khanect Console test email".to_string(),
+        &[
+            "This is a test email from the Khanect Console. Email is working.".to_string(),
+            "You asked for it from the Email page. Nothing else changed.".to_string(),
+        ],
+        None,
+        format!("console-test-{}", crate::ids::new_id()),
+        "console_test",
+        1,
     )
     .await
 }

@@ -112,6 +112,8 @@ pub struct Overview {
     pub signups: SignupCounts,
     pub trend: Vec<TrendDay>,
     pub recent: Vec<ActivityEntry>,
+    /// Backups and expiring credentials from the System page.
+    pub system: crate::auth::console::system::SystemAttention,
 }
 
 /// The plan in force for `b`, as `plan_limits::plan_in_force` reads it: the
@@ -299,6 +301,7 @@ pub async fn overview(state: &AppState, days: i32) -> Result<Overview, AppError>
         signups,
         trend,
         recent,
+        system: crate::auth::console::system::attention(Utc::now()).await,
     })
 }
 
@@ -401,6 +404,7 @@ fn kind_patterns(kind: &str) -> Result<Vec<&'static str>, AppError> {
             "sign_in%",
             "sign_out",
             "step_up",
+            "email.%",
         ],
         _ => return Err(AppError::validation("Choose a kind from the list.")),
     })

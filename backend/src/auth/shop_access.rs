@@ -419,6 +419,7 @@ async fn enqueue_approver_email_tx(
         priority: 0,
         expires_at: chrono::Utc::now() + chrono::Duration::days(7),
         not_before: chrono::Utc::now(),
+        business_id: None,
     };
     enqueue_email(tx, &mail.key, &message)
         .await

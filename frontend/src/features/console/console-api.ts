@@ -209,6 +209,8 @@ export const consoleKeys = {
     ["console", "activity", filter] as const,
   operators: ["console", "operators"] as const,
   signIns: ["console", "sign-ins"] as const,
+  email: ["console", "email"] as const,
+  system: ["console", "system"] as const,
 }
 
 const fetchConsoleSummary = (signal?: AbortSignal) =>
@@ -632,6 +634,7 @@ export type ConsoleOverview = {
   signups: { this_week: number; last_week: number }
   trend: ConsoleTrendDay[]
   recent: ConsoleActivityEntry[]
+  system: { backup: ConsoleBackupState; credentials_due: number }
 }
 
 export const fetchConsoleOverview = (
@@ -740,6 +743,99 @@ export const signOutConsoleShop = (
     shopPath(businessId, "sign-out"),
     { body: action }
   )
+
+// ---------------------------------------------------------------------------
+// Email and System
+
+export type ConsoleMailMode = "resend" | "local" | "off"
+export type ConsoleBudget = { used: number; limit: number }
+
+/** One kind of email over the last 7 days. */
+export type ConsoleEmailPurpose = {
+  purpose: string
+  sent: number
+  waiting: number
+  failed: number
+}
+
+/** An email that could not be sent; the shop is where to send a new link. */
+export type ConsoleFailedEmail = {
+  id: string
+  purpose: string
+  recipient: string
+  status: "dead" | "expired"
+  attempts: number
+  last_error: string | null
+  created_at: string
+  business_id: string | null
+  shop_name: string | null
+}
+
+export type ConsoleEmailView = {
+  mail: ConsoleMailMode
+  /** Every email sent in the last 24 hours, of the shared daily quota. */
+  quota: ConsoleBudget
+  /** Staff notices in the last 24 hours, of their own budget. */
+  staff: ConsoleBudget
+  shop_share: number
+  pending: number
+  oldest_pending_at: string | null
+  by_purpose: ConsoleEmailPurpose[]
+  staff_shops: { business_id: string; shop_name: string; used: number }[]
+  failed: ConsoleFailedEmail[]
+}
+
+export const fetchConsoleEmail = (signal?: AbortSignal) =>
+  apiRequest<ConsoleEmailView>("GET", "/api/console/email", { signal })
+
+/** Sends a test email to the signed-in operator. */
+export const sendConsoleTestEmail = (idempotencyKey: string) =>
+  apiRequest<{ sent_to: string }>("POST", "/api/console/email/test", {
+    body: { idempotency_key: idempotencyKey },
+  })
+
+export type ConsoleBackupState =
+  | "not_set"
+  | "missing"
+  | "unreadable"
+  | "failed"
+  | "late"
+  | "ok"
+
+export type ConsoleCredentialLevel = "ok" | "soon" | "urgent" | "expired"
+
+export type ConsoleSystemView = {
+  /** Null outside a packaged release. */
+  release: { name: string | null; commit: string | null }
+  data: { control_applied: number; control_latest: number; shop_latest: number }
+  database_bytes: number
+  jobs: {
+    email_pending: number
+    email_oldest_pending_at: string | null
+    totals_last_day: string | null
+  }
+  services: {
+    mail: ConsoleMailMode
+    google_sign_in: boolean
+    registration_open: boolean
+    approver_email: boolean
+    document_renderer: boolean
+  }
+  backup: {
+    state: ConsoleBackupState
+    finished_at: string | null
+    size_bytes: number | null
+  }
+  credentials: {
+    key: string
+    expires_on: string
+    days_left: number
+    level: ConsoleCredentialLevel
+  }[]
+}
+
+export const fetchConsoleSystem = (signal?: AbortSignal) =>
+  apiRequest<ConsoleSystemView>("GET", "/api/console/system", { signal })
 
 // ---------------------------------------------------------------------------
 // The operator's own account

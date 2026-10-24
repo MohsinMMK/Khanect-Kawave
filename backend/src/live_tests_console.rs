@@ -24,7 +24,9 @@
 //! shop's own team rules; the Overview's counts against direct counts, the
 //! Activity log's filters, pages and CSV, the sign-in watch, signing a
 //! whole shop out, the operator's email choices, Console notices sent once
-//! and daily totals collected once. Fictional fixture identities only.
+//! and daily totals collected once; the Email page's counts and failed
+//! emails with their shop, the test email, and the System page. Fictional
+//! fixture identities only.
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -3316,4 +3318,164 @@ fn urlencoding_cursor(cursor: &str) -> String {
         .replace('+', "%2B")
         .replace(':', "%3A")
         .replace('|', "%7C")
+}
+
+async fn failed_email(pool: &sqlx::PgPool, id: &str, recipient: &str, business: Option<&str>) {
+    sqlx::query(
+        "INSERT INTO kawave_control.email_outbox
+             (id, recipient, dedupe_key, purpose, expires_at, status, attempts, last_error,
+              business_id)
+         VALUES ($1, $2, $1, 'console_setup', now(), 'dead', 5, 'rejected', $3)",
+    )
+    .bind(id)
+    .bind(recipient)
+    .bind(business)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn email_and_system_pages_report_delivery_and_the_running_build() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, pool) = console_state(&db).await;
+    let (shop, _) = shop_with_admin(&state, "Mail Shop", "m.admin@example.com").await;
+    let quiet = app(state.clone());
+    let _spool = with_mail(&mut state);
+    let router = app(state);
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+
+    // Mail off: the page says so and a test email is refused.
+    let reply = get(&quiet, "/api/console/email", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["mail"], "off");
+    let reply = post(
+        &quiet,
+        "/api/console/email/test",
+        serde_json::json!({ "idempotency_key": "mail-test-0001" }),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "mail_off", "{}", reply.body);
+
+    // Failed emails name the shop they were about, or the person's shop.
+    failed_email(&pool, "fail-shop", "x@example.com", Some(&shop)).await;
+    failed_email(&pool, "fail-person", "m.admin@example.com", None).await;
+    failed_email(&pool, "fail-nobody", "nobody@example.com", None).await;
+    for n in 0..3 {
+        sqlx::query(
+            "INSERT INTO kawave_control.email_outbox
+                 (id, recipient, dedupe_key, purpose, expires_at, status, business_id)
+             VALUES ($1, 'm.admin@example.com', $1, 'staff_overdue', now() + interval '1 day',
+                     'pending', $2)",
+        )
+        .bind(format!("staff-{n}"))
+        .bind(&shop)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let reply = get(&router, "/api/console/email", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let body = &reply.body;
+    assert_eq!(body["mail"], "local");
+    assert_eq!(body["quota"]["limit"], 100);
+    assert_eq!(body["staff"], serde_json::json!({ "used": 3, "limit": 40 }));
+    assert_eq!(body["shop_share"], 10);
+    assert_eq!(
+        body["pending"],
+        scalar(
+            &pool,
+            "SELECT count(*) FROM kawave_control.email_outbox
+             WHERE status IN ('pending', 'leased')"
+        )
+        .await
+    );
+    assert_eq!(
+        body["staff_shops"],
+        serde_json::json!([{ "business_id": shop, "shop_name": "Mail Shop", "used": 3 }])
+    );
+    let failed = body["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 3, "{body}");
+    let shop_of = |id: &str| {
+        failed
+            .iter()
+            .find(|row| row["id"] == id)
+            .map(|row| row["business_id"].clone())
+            .unwrap()
+    };
+    assert_eq!(shop_of("fail-shop"), shop.as_str());
+    assert_eq!(shop_of("fail-person"), shop.as_str());
+    assert!(shop_of("fail-nobody").is_null());
+    let setup = body["by_purpose"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["purpose"] == "console_setup")
+        .unwrap();
+    assert_eq!(setup["failed"], 3);
+    assert!(!body.to_string().contains("envelope"));
+
+    // A test email goes to the operator, once per key, and is recorded.
+    let test = serde_json::json!({ "idempotency_key": "mail-test-0002" });
+    let reply = post(
+        &router,
+        "/api/console/email/test",
+        test.clone(),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["sent_to"], OPERATOR_EMAIL);
+    let again = post(&router, "/api/console/email/test", test, Some(&cookies)).await;
+    assert_eq!(again.body, reply.body, "replayed by its key");
+    assert_eq!(outbox_count(&pool, "console_test").await, 1);
+    assert_eq!(audit_count(&pool, "email.test").await, 1);
+    let reply = get(
+        &router,
+        "/api/console/activity?kind=console",
+        Some(&cookies),
+    )
+    .await;
+    assert!(
+        reply.body["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["action"] == "email.test")
+    );
+
+    // System: this build's data versions, services and credentials.
+    let reply = get(&router, "/api/console/system", Some(&cookies)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let body = &reply.body;
+    assert!(
+        body["release"]["commit"].is_null(),
+        "a test build has no release"
+    );
+    assert_eq!(
+        body["data"]["control_applied"],
+        body["data"]["control_latest"]
+    );
+    assert!(body["data"]["shop_latest"].as_i64().unwrap() > 0);
+    assert!(body["database_bytes"].as_i64().unwrap() > 0);
+    assert_eq!(
+        body["jobs"]["email_pending"],
+        scalar(
+            &pool,
+            "SELECT count(*) FROM kawave_control.email_outbox
+             WHERE status IN ('pending', 'leased')"
+        )
+        .await
+    );
+    assert_eq!(body["services"]["mail"], "local");
+    assert_eq!(body["services"]["registration_open"], false);
+    assert!(body["backup"]["state"].is_string());
+    assert_eq!(body["credentials"][0]["key"], "deploy_token");
+    let reply = get(&router, "/api/console/overview?days=30", Some(&cookies)).await;
+    assert_eq!(reply.body["system"]["backup"], body["backup"]["state"]);
+    assert!(reply.body["system"]["credentials_due"].is_number());
 }

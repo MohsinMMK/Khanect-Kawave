@@ -11,7 +11,9 @@ import {
   DashboardSquare01Icon,
   Layers01Icon,
   LockPasswordIcon,
+  Mail01Icon,
   SearchIcon,
+  ServerStack01Icon,
   UserIcon,
   UserLock01Icon,
 } from "@hugeicons/core-free-icons"
@@ -131,6 +133,8 @@ type ConsolePlace =
   | "plans"
   | "activity"
   | "signIns"
+  | "email"
+  | "system"
   | "profile"
   | "security"
   | null
@@ -143,6 +147,8 @@ const PLACE_PATHS: Record<
   "/console/plans": "plans",
   "/console/activity": "activity",
   "/console/sign-ins": "signIns",
+  "/console/email": "email",
+  "/console/system": "system",
   "/console/profile": "profile",
   "/console/security": "security",
 }
@@ -229,6 +235,18 @@ function ConsoleSidebar({
       label: t("console.nav.signIns"),
       icon: UserLock01Icon,
       open: () => void navigate({ to: "/console/sign-ins" }),
+    },
+    {
+      key: "email",
+      label: t("console.nav.email"),
+      icon: Mail01Icon,
+      open: () => void navigate({ to: "/console/email" }),
+    },
+    {
+      key: "system",
+      label: t("console.nav.system"),
+      icon: ServerStack01Icon,
+      open: () => void navigate({ to: "/console/system" }),
     },
     {
       key: "profile",
@@ -410,6 +428,20 @@ function ConsoleSidebar({
                     icon: UserLock01Icon,
                     link: <Link to="/console/sign-ins" />,
                     active: place === "signIns",
+                  })}
+                  {navRow({
+                    key: "email",
+                    label: t("console.nav.email"),
+                    icon: Mail01Icon,
+                    link: <Link to="/console/email" />,
+                    active: place === "email",
+                  })}
+                  {navRow({
+                    key: "system",
+                    label: t("console.nav.system"),
+                    icon: ServerStack01Icon,
+                    link: <Link to="/console/system" />,
+                    active: place === "system",
                   })}
                 </SidebarMenu>
               </SidebarGroupContent>

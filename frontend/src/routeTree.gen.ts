@@ -46,11 +46,13 @@ import { Route as AppWarrantiesRouteImport } from './routes/_app/warranties'
 import { Route as ConsoleIndexRouteImport } from './routes/console.index'
 import { Route as ConsoleBusinessIdRouteImport } from './routes/console.$businessId'
 import { Route as ConsoleActivityRouteImport } from './routes/console.activity'
+import { Route as ConsoleEmailRouteImport } from './routes/console.email'
 import { Route as ConsoleOverviewRouteImport } from './routes/console.overview'
 import { Route as ConsolePlansRouteImport } from './routes/console.plans'
 import { Route as ConsoleProfileRouteImport } from './routes/console.profile'
 import { Route as ConsoleSecurityRouteImport } from './routes/console.security'
 import { Route as ConsoleSignInsRouteImport } from './routes/console.sign-ins'
+import { Route as ConsoleSystemRouteImport } from './routes/console.system'
 import { Route as ConsoleConfirmEmailRouteImport } from './routes/console_.confirm-email'
 import { Route as ConsoleSetupRouteImport } from './routes/console_.setup'
 import { Route as ConsoleSignInRouteImport } from './routes/console_.sign-in'
@@ -259,6 +261,11 @@ const ConsoleActivityRoute = ConsoleActivityRouteImport.update({
   path: '/activity',
   getParentRoute: () => ConsoleRoute,
 } as any)
+const ConsoleEmailRoute = ConsoleEmailRouteImport.update({
+  id: '/email',
+  path: '/email',
+  getParentRoute: () => ConsoleRoute,
+} as any)
 const ConsoleOverviewRoute = ConsoleOverviewRouteImport.update({
   id: '/overview',
   path: '/overview',
@@ -282,6 +289,11 @@ const ConsoleSecurityRoute = ConsoleSecurityRouteImport.update({
 const ConsoleSignInsRoute = ConsoleSignInsRouteImport.update({
   id: '/sign-ins',
   path: '/sign-ins',
+  getParentRoute: () => ConsoleRoute,
+} as any)
+const ConsoleSystemRoute = ConsoleSystemRouteImport.update({
+  id: '/system',
+  path: '/system',
   getParentRoute: () => ConsoleRoute,
 } as any)
 const ConsoleConfirmEmailRoute = ConsoleConfirmEmailRouteImport.update({
@@ -437,11 +449,13 @@ export interface FileRoutesByFullPath {
   '/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
   '/console/activity': typeof ConsoleActivityRoute
+  '/console/email': typeof ConsoleEmailRoute
   '/console/overview': typeof ConsoleOverviewRoute
   '/console/plans': typeof ConsolePlansRoute
   '/console/profile': typeof ConsoleProfileRoute
   '/console/security': typeof ConsoleSecurityRoute
   '/console/sign-ins': typeof ConsoleSignInsRoute
+  '/console/system': typeof ConsoleSystemRoute
   '/console/confirm-email': typeof ConsoleConfirmEmailRoute
   '/console/setup': typeof ConsoleSetupRoute
   '/console/sign-in': typeof ConsoleSignInRoute
@@ -502,11 +516,13 @@ export interface FileRoutesByTo {
   '/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
   '/console/activity': typeof ConsoleActivityRoute
+  '/console/email': typeof ConsoleEmailRoute
   '/console/overview': typeof ConsoleOverviewRoute
   '/console/plans': typeof ConsolePlansRoute
   '/console/profile': typeof ConsoleProfileRoute
   '/console/security': typeof ConsoleSecurityRoute
   '/console/sign-ins': typeof ConsoleSignInsRoute
+  '/console/system': typeof ConsoleSystemRoute
   '/console/confirm-email': typeof ConsoleConfirmEmailRoute
   '/console/setup': typeof ConsoleSetupRoute
   '/console/sign-in': typeof ConsoleSignInRoute
@@ -570,11 +586,13 @@ export interface FileRoutesById {
   '/_app/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
   '/console/activity': typeof ConsoleActivityRoute
+  '/console/email': typeof ConsoleEmailRoute
   '/console/overview': typeof ConsoleOverviewRoute
   '/console/plans': typeof ConsolePlansRoute
   '/console/profile': typeof ConsoleProfileRoute
   '/console/security': typeof ConsoleSecurityRoute
   '/console/sign-ins': typeof ConsoleSignInsRoute
+  '/console/system': typeof ConsoleSystemRoute
   '/console_/confirm-email': typeof ConsoleConfirmEmailRoute
   '/console_/setup': typeof ConsoleSetupRoute
   '/console_/sign-in': typeof ConsoleSignInRoute
@@ -638,11 +656,13 @@ export interface FileRouteTypes {
     | '/warranties'
     | '/console/$businessId'
     | '/console/activity'
+    | '/console/email'
     | '/console/overview'
     | '/console/plans'
     | '/console/profile'
     | '/console/security'
     | '/console/sign-ins'
+    | '/console/system'
     | '/console/confirm-email'
     | '/console/setup'
     | '/console/sign-in'
@@ -703,11 +723,13 @@ export interface FileRouteTypes {
     | '/warranties'
     | '/console/$businessId'
     | '/console/activity'
+    | '/console/email'
     | '/console/overview'
     | '/console/plans'
     | '/console/profile'
     | '/console/security'
     | '/console/sign-ins'
+    | '/console/system'
     | '/console/confirm-email'
     | '/console/setup'
     | '/console/sign-in'
@@ -770,11 +792,13 @@ export interface FileRouteTypes {
     | '/_app/warranties'
     | '/console/$businessId'
     | '/console/activity'
+    | '/console/email'
     | '/console/overview'
     | '/console/plans'
     | '/console/profile'
     | '/console/security'
     | '/console/sign-ins'
+    | '/console/system'
     | '/console_/confirm-email'
     | '/console_/setup'
     | '/console_/sign-in'
@@ -1088,6 +1112,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleActivityRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/console/email': {
+      id: '/console/email'
+      path: '/email'
+      fullPath: '/console/email'
+      preLoaderRoute: typeof ConsoleEmailRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/console/overview': {
       id: '/console/overview'
       path: '/overview'
@@ -1121,6 +1152,13 @@ declare module '@tanstack/react-router' {
       path: '/sign-ins'
       fullPath: '/console/sign-ins'
       preLoaderRoute: typeof ConsoleSignInsRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
+    '/console/system': {
+      id: '/console/system'
+      path: '/system'
+      fullPath: '/console/system'
+      preLoaderRoute: typeof ConsoleSystemRouteImport
       parentRoute: typeof ConsoleRoute
     }
     '/console_/confirm-email': {
@@ -1366,22 +1404,26 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 interface ConsoleRouteChildren {
   ConsoleBusinessIdRoute: typeof ConsoleBusinessIdRoute
   ConsoleActivityRoute: typeof ConsoleActivityRoute
+  ConsoleEmailRoute: typeof ConsoleEmailRoute
   ConsoleOverviewRoute: typeof ConsoleOverviewRoute
   ConsolePlansRoute: typeof ConsolePlansRoute
   ConsoleProfileRoute: typeof ConsoleProfileRoute
   ConsoleSecurityRoute: typeof ConsoleSecurityRoute
   ConsoleSignInsRoute: typeof ConsoleSignInsRoute
+  ConsoleSystemRoute: typeof ConsoleSystemRoute
   ConsoleIndexRoute: typeof ConsoleIndexRoute
 }
 
 const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleBusinessIdRoute: ConsoleBusinessIdRoute,
   ConsoleActivityRoute: ConsoleActivityRoute,
+  ConsoleEmailRoute: ConsoleEmailRoute,
   ConsoleOverviewRoute: ConsoleOverviewRoute,
   ConsolePlansRoute: ConsolePlansRoute,
   ConsoleProfileRoute: ConsoleProfileRoute,
   ConsoleSecurityRoute: ConsoleSecurityRoute,
   ConsoleSignInsRoute: ConsoleSignInsRoute,
+  ConsoleSystemRoute: ConsoleSystemRoute,
   ConsoleIndexRoute: ConsoleIndexRoute,
 }
 

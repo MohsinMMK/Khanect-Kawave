@@ -10,6 +10,7 @@ import { readableValue } from "./console-format"
 
 /** Each recorded Console action's plain name. */
 const ACTION_KEYS: Record<string, MessageKey> = {
+  "email.test": "console.activity.action.email.test",
   "plan.assign": "console.activity.action.plan.assign",
   "plan.create": "console.activity.action.plan.create",
   "plan.update": "console.activity.action.plan.update",

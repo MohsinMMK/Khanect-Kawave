@@ -7,6 +7,9 @@
 //! window never reaches more than an hour before the process started, so a
 //! first run or restart does not mail old news, and staff mail has its own
 //! daily budget so it cannot use up the sign-in and invitation mail quota.
+//! Each shop may use only its share of that budget, the shops that sent the
+//! least go first, and overdue invoices go before other notices, so one busy
+//! shop cannot crowd out the others.
 //! It only reads posted records; nothing financial changes here.
 //!
 //! Legacy username accounts have no email address and get none of these.
@@ -36,7 +39,9 @@ const PRIORITY: i16 = -1;
 /// Staff messages queued per rolling 24 hours for the whole installation,
 /// well under the shared lifecycle quota (`lifecycle_quota`, 100 a day) so
 /// password resets and invitations always have room.
-const DAILY_BUDGET: i64 = 40;
+pub const DAILY_BUDGET: i64 = 40;
+/// Staff messages one shop may queue per rolling 24 hours.
+pub const SHOP_SHARE: i64 = 10;
 /// How far before the process start a sweep may look back.
 const START_GRACE_HOURS: i64 = 1;
 
@@ -109,10 +114,16 @@ async fn sweep_once(
     floor: DateTime<Utc>,
 ) -> Result<(), AppError> {
     let control = crate::db::require_pool(&state.control)?;
-    // A paused shop's notices are skipped while it is paused.
+    // A paused shop's notices are skipped while it is paused. The shops
+    // that sent the least staff mail today go first.
     let businesses: Vec<(String, String)> = sqlx::query_as(
-        "SELECT business_id, display_name FROM kawave_control.businesses
-         WHERE status = 'ready' AND suspended_at IS NULL ORDER BY business_id",
+        "SELECT b.business_id, b.display_name FROM kawave_control.businesses b
+         LEFT JOIN (SELECT business_id, COUNT(*) AS used FROM kawave_control.email_outbox
+                    WHERE purpose LIKE 'staff\\_%' AND created_at > now() - interval '24 hours'
+                      AND business_id IS NOT NULL
+                    GROUP BY business_id) u ON u.business_id = b.business_id
+         WHERE b.status = 'ready' AND b.suspended_at IS NULL
+         ORDER BY COALESCE(u.used, 0), b.business_id",
     )
     .fetch_all(control)
     .await?;
@@ -414,6 +425,7 @@ fn message(
         priority: PRIORITY,
         expires_at: now + Duration::hours(MESSAGE_HOURS),
         not_before: now,
+        business_id: Some(business_id.to_string()),
     }
 }
 
@@ -430,12 +442,13 @@ async fn sweep_business(
     }
     let now = Utc::now();
     let (currency, shop_now) = shop_clock(pool, now).await?;
+    // Overdue invoices first: they are the notices a shop most needs.
     let mut notices = Vec::new();
-    if people.iter().any(|p| p.wants(Kind::PaymentReceived)) {
-        notices.extend(payments(pool, &currency, floor).await?);
-    }
     if people.iter().any(|p| p.wants(Kind::InvoiceOverdue)) {
         notices.extend(overdue_invoices(pool, &currency, floor).await?);
+    }
+    if people.iter().any(|p| p.wants(Kind::PaymentReceived)) {
+        notices.extend(payments(pool, &currency, floor).await?);
     }
     if people.iter().any(|p| p.wants(Kind::QuoteDecided)) {
         notices.extend(quote_decisions(pool, floor).await?);
@@ -447,11 +460,14 @@ async fn sweep_business(
         return Ok(());
     }
     let mut tx = pool.begin().await?;
-    let mut budget = DAILY_BUDGET - staff_messages_today(&mut tx).await?;
+    let mut budget = room(
+        staff_messages_today(&mut tx).await?,
+        shop_staff_messages_today(&mut tx, business_id).await?,
+    );
     'notices: for notice in &notices {
         for person in people.iter().filter(|p| p.wants(notice.kind)) {
             if budget <= 0 {
-                tracing::warn!("staff notification daily budget reached");
+                tracing::warn!("staff notification daily budget or shop share reached");
                 break 'notices;
             }
             let message = message(business_id, shop_name, notice, person, &mail.app_url, now);
@@ -492,6 +508,30 @@ async fn staff_messages_today(
     .fetch_one(&mut **tx)
     .await?;
     Ok(count)
+}
+
+/// Staff messages one shop queued in the last 24 hours.
+async fn shop_staff_messages_today(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    business_id: &str,
+) -> Result<i64, AppError> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM kawave_control.email_outbox
+         WHERE business_id = $1 AND purpose LIKE 'staff\\_%'
+           AND created_at > now() - interval '24 hours'",
+    )
+    .bind(business_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(count)
+}
+
+/// Messages a shop may still queue: the smaller of what is left of the
+/// installation's budget and of the shop's own share.
+fn room(all_shops_used: i64, shop_used: i64) -> i64 {
+    (DAILY_BUDGET - all_shops_used)
+        .min(SHOP_SHARE - shop_used)
+        .max(0)
 }
 
 #[cfg(test)]
@@ -543,6 +583,15 @@ mod tests {
         assert!(!built.html_body.contains("<Sara>"));
         assert!(built.html_body.contains("&lt;Sara&gt;"));
         assert_eq!(built.purpose, "staff_payment_received");
+    }
+
+    #[test]
+    fn each_shop_keeps_to_its_share_of_the_budget() {
+        assert_eq!(room(0, 0), SHOP_SHARE);
+        assert_eq!(room(12, SHOP_SHARE), 0);
+        assert_eq!(room(DAILY_BUDGET - 3, 0), 3);
+        assert_eq!(room(DAILY_BUDGET + 5, 0), 0);
+        assert_eq!(room(4, 4), SHOP_SHARE - 4);
     }
 
     #[test]
@@ -620,8 +669,25 @@ mod tests {
             .await
             .unwrap();
         }
+        sqlx::query(
+            "INSERT INTO kawave_control.email_outbox
+                (id, recipient, dedupe_key, purpose, expires_at, business_id)
+             VALUES ('shop-a-1', 'owner@example.test', 'shop-a-1', 'staff_quote_decided',
+                     now() + interval '1 day', 'shop-a')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let mut tx = pool.begin().await.unwrap();
-        assert_eq!(staff_messages_today(&mut tx).await.unwrap(), 1);
+        assert_eq!(staff_messages_today(&mut tx).await.unwrap(), 2);
+        assert_eq!(
+            shop_staff_messages_today(&mut tx, "shop-a").await.unwrap(),
+            1
+        );
+        assert_eq!(
+            shop_staff_messages_today(&mut tx, "shop-b").await.unwrap(),
+            0
+        );
         tx.rollback().await.unwrap();
         pool.close().await;
     }

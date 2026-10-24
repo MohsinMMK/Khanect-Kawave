@@ -565,6 +565,7 @@ async fn enqueue_invite(
         priority: 0,
         expires_at: record.expires_at,
         not_before: chrono::Utc::now(),
+        business_id: None,
     };
     crate::email::enqueue_email(tx, &mail.key, &message)
         .await

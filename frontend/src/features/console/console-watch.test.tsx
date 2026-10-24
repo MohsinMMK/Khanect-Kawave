@@ -16,16 +16,20 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { ThemeProvider } from "@/components/theme-provider"
 
 import { ConsoleActivity } from "./console-activity"
+import { ConsoleEmail } from "./console-email"
 import { validateActivitySearch } from "./console-activity-format"
 import type {
   ConsoleActivityEntry,
   ConsoleActivityFilter,
+  ConsoleEmailView,
   ConsoleOperator,
+  ConsoleSystemView,
   ConsoleOverview as Overview,
 } from "./console-api"
 import { ConsoleOverview } from "./console-overview"
 import { ConsoleProfile } from "./console-profile"
 import { ConsoleSignIns } from "./console-sign-ins"
+import { ConsoleSystem } from "./console-system"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
@@ -92,6 +96,9 @@ function renderAt(path: string, page: ReactNode) {
     "/console/plans",
     "/console/activity",
     "/console/sign-in",
+    "/console/email",
+    "/console/system",
+    "/console/biz-1",
   ]
     .filter((at) => at !== pathname)
     .map((at) =>
@@ -182,6 +189,7 @@ function overview(days: number): Overview {
       active_shops: index === 1 ? null : 6,
     })),
     recent: [entry({})],
+    system: { backup: "late", credentials_due: 0 },
   }
 }
 
@@ -201,11 +209,13 @@ describe("Console Overview", () => {
     expect(
       screen.getByRole("link", { name: /1 person locked out/ })
     ).toHaveAttribute("href", "/console/sign-ins")
-    // No Email page yet, so failed emails are plain text.
-    expect(screen.getByText("1 email failed this week")).toBeInTheDocument()
     expect(
-      screen.queryByRole("link", { name: /email failed/ })
-    ).not.toBeInTheDocument()
+      screen.getByRole("link", { name: /1 email failed this week/ })
+    ).toHaveAttribute("href", "/console/email")
+    expect(
+      screen.getByRole("link", { name: /last backup needs a look/ })
+    ).toHaveAttribute("href", "/console/system")
+    expect(screen.queryByText(/keys? ends? soon/)).not.toBeInTheDocument()
     expect(screen.queryByText(/couldn’t be created/)).not.toBeInTheDocument()
 
     expect(screen.getByText("Approved").nextSibling).toHaveTextContent("12")
@@ -424,5 +434,138 @@ describe("Console Profile emails", () => {
     expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({
       daily_summary: true,
     })
+  })
+})
+
+function emailView(
+  overrides: Partial<ConsoleEmailView> = {}
+): ConsoleEmailView {
+  return {
+    mail: "resend",
+    quota: { used: 12, limit: 100 },
+    staff: { used: 3, limit: 40 },
+    shop_share: 10,
+    pending: 1,
+    oldest_pending_at: "2026-10-24T07:00:00Z",
+    by_purpose: [
+      { purpose: "staff_invitation", sent: 4, waiting: 1, failed: 1 },
+    ],
+    staff_shops: [{ business_id: "biz-1", shop_name: "Corner Café", used: 3 }],
+    failed: [
+      {
+        id: "mail-1",
+        purpose: "staff_invitation",
+        recipient: "sara@example.test",
+        status: "dead",
+        attempts: 5,
+        last_error: "mailbox_full",
+        created_at: "2026-10-23T09:00:00Z",
+        business_id: "biz-1",
+        shop_name: "Corner Café",
+      },
+    ],
+    ...overrides,
+  }
+}
+
+describe("Console Email", () => {
+  it("shows the day's budgets, the emails not sent and sends a test", async () => {
+    const user = userEvent.setup()
+    const calls = mockApi({
+      "GET /api/console/email": () => json(emailView()),
+      "POST /api/console/email/test": () =>
+        json({ sent_to: "owner@example.test" }),
+    })
+    renderAt("/console/email", <ConsoleEmail operator={OPERATOR} />)
+
+    expect(await screen.findByText("12 of 100")).toBeInTheDocument()
+    expect(screen.getByText("Up to 10 for each shop")).toBeInTheDocument()
+    const notSent = screen.getByRole("table", {
+      name: "Emails that couldn’t be sent this week",
+    })
+    expect(within(notSent).getByText("sara@example.test")).toBeInTheDocument()
+    expect(
+      within(notSent).getByRole("link", { name: "Open Corner Café" })
+    ).toHaveAttribute("href", "/console/biz-1")
+
+    await user.click(screen.getByRole("button", { name: "Send test email" }))
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Test email sent to owner@example.test."
+      )
+    )
+    const sent = calls.find((call) => call.method === "POST")
+    expect(sent?.body).toEqual({ idempotency_key: expect.any(String) })
+  })
+
+  it("can't send a test while mail is off and says why", async () => {
+    mockApi({
+      "GET /api/console/email": () =>
+        json(emailView({ mail: "off", failed: [], staff_shops: [] })),
+    })
+    renderAt("/console/email", <ConsoleEmail operator={OPERATOR} />)
+
+    expect(await screen.findByText(/No email is sent/)).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Send test email" })
+    ).toBeDisabled()
+    expect(
+      screen.getByText("Every email this week was sent.")
+    ).toBeInTheDocument()
+  })
+})
+
+function systemView(): ConsoleSystemView {
+  return {
+    release: {
+      name: "khanect-20261024",
+      commit: "0123456789abcdef0123456789abcdef01234567",
+    },
+    data: { control_applied: 18, control_latest: 18, shop_latest: 74 },
+    database_bytes: 12_400_000,
+    jobs: {
+      email_pending: 0,
+      email_oldest_pending_at: null,
+      totals_last_day: "2026-10-23",
+    },
+    services: {
+      mail: "resend",
+      google_sign_in: true,
+      registration_open: false,
+      approver_email: true,
+      document_renderer: true,
+    },
+    backup: {
+      state: "late",
+      finished_at: "2026-10-22T01:00:00Z",
+      size_bytes: 52_000_000,
+    },
+    credentials: [
+      {
+        key: "deploy_token",
+        expires_on: "2026-11-30",
+        days_left: 37,
+        level: "soon",
+      },
+    ],
+  }
+}
+
+describe("Console System", () => {
+  it("shows the release, data versions, backup and keys", async () => {
+    mockApi({ "GET /api/console/system": () => json(systemView()) })
+    renderAt("/console/system", <ConsoleSystem operator={OPERATOR} />)
+
+    expect(await screen.findByText("khanect-20261024")).toBeInTheDocument()
+    expect(screen.getByText("0123456")).toBeInTheDocument()
+    expect(screen.getByText("18 of 18")).toBeInTheDocument()
+    expect(screen.getByText("12.4 MB")).toBeInTheDocument()
+    expect(screen.getByText("Late")).toBeInTheDocument()
+    expect(screen.getByText("52 MB")).toBeInTheDocument()
+    expect(screen.getByText("Release key")).toBeInTheDocument()
+    expect(screen.getByText("37 days left")).toBeInTheDocument()
+    expect(
+      screen.getByText("New shops can register").nextSibling
+    ).toHaveTextContent("Off")
   })
 })

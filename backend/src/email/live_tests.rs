@@ -41,6 +41,7 @@ fn message(id: &str, dedupe: &str, token: &str) -> EnqueueMessage {
         priority: 0,
         expires_at: now + chrono::Duration::hours(1),
         not_before: now,
+        business_id: None,
     }
 }
 
@@ -646,6 +647,7 @@ async fn expired_row_purges_without_send() {
         purpose: "setup".to_string(),
         priority: 0,
         expires_at: now - chrono::Duration::minutes(1),
+        business_id: None,
         not_before: now - chrono::Duration::hours(1),
     };
     assert!(enqueue_email(&mut tx, &KEY, &expired).await.unwrap());

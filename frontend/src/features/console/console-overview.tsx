@@ -41,6 +41,7 @@ import {
   useConsoleWords,
   type ConsoleWords,
 } from "./console-format"
+import { ConsoleFacts } from "./console-facts"
 import { consoleViewSearch } from "./console-register"
 import { useConsoleEnded } from "./console-session"
 import { useNow } from "./use-now"
@@ -92,7 +93,11 @@ export function ConsoleOverview({ operator }: { operator: ConsoleOperator }) {
       ) : (
         <>
           <AttentionList
-            attention={overview.data.attention}
+            attention={{
+              ...overview.data.attention,
+              backup: overview.data.system.backup === "ok" ? 0 : 1,
+              credentials_due: overview.data.system.credentials_due,
+            }}
             words={words}
             timeZone={operator.time_zone}
           />
@@ -110,8 +115,14 @@ export function ConsoleOverview({ operator }: { operator: ConsoleOperator }) {
   )
 }
 
+/** The attention counts plus the system checks, each as a count. */
+type AttentionCounts = ConsoleAttention & {
+  backup: number
+  credentials_due: number
+}
+
 type AttentionItem = {
-  key: keyof ConsoleAttention
+  key: keyof AttentionCounts
   one: MessageKey
   many: MessageKey
   /** Opens the list behind the count; the item is plain text without one. */
@@ -175,6 +186,11 @@ const ATTENTION: readonly AttentionItem[] = [
     key: "emails_failed_week",
     one: "console.overview.attention.emailsOne",
     many: "console.overview.attention.emailsMany",
+    link: (className, children) => (
+      <Link to="/console/email" className={className}>
+        {children}
+      </Link>
+    ),
   },
   {
     key: "invitations_expiring",
@@ -191,6 +207,26 @@ const ATTENTION: readonly AttentionItem[] = [
       </Link>
     ),
   },
+  {
+    key: "backup",
+    one: "console.overview.attention.backup",
+    many: "console.overview.attention.backup",
+    link: (className, children) => (
+      <Link to="/console/system" className={className}>
+        {children}
+      </Link>
+    ),
+  },
+  {
+    key: "credentials_due",
+    one: "console.overview.attention.credentialsOne",
+    many: "console.overview.attention.credentialsMany",
+    link: (className, children) => (
+      <Link to="/console/system" className={className}>
+        {children}
+      </Link>
+    ),
+  },
 ]
 
 const ROW =
@@ -202,7 +238,7 @@ function AttentionList({
   words: { t, language },
   timeZone,
 }: {
-  attention: ConsoleAttention
+  attention: AttentionCounts
   words: ConsoleWords
   timeZone: string
 }) {
@@ -276,61 +312,70 @@ function Counts({
   const { shops, people, signups } = overview
   return (
     <div className="grid min-w-0 grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-      <CountGroup
+      <ConsoleFacts
         title={t("console.overview.shops")}
         rows={[
-          [t("console.overview.shops.waiting"), shops.waiting],
-          [t("console.overview.shops.setup"), shops.setup],
-          [t("console.overview.shops.approved"), shops.approved],
-          [t("console.overview.shops.declined"), shops.declined],
-          [t("console.overview.shops.suspended"), shops.suspended],
-          [t("console.overview.shops.failed"), shops.failed],
+          {
+            label: t("console.overview.shops.waiting"),
+            value: shops.waiting.toLocaleString(),
+          },
+          {
+            label: t("console.overview.shops.setup"),
+            value: shops.setup.toLocaleString(),
+          },
+          {
+            label: t("console.overview.shops.approved"),
+            value: shops.approved.toLocaleString(),
+          },
+          {
+            label: t("console.overview.shops.declined"),
+            value: shops.declined.toLocaleString(),
+          },
+          {
+            label: t("console.overview.shops.suspended"),
+            value: shops.suspended.toLocaleString(),
+          },
+          {
+            label: t("console.overview.shops.failed"),
+            value: shops.failed.toLocaleString(),
+          },
         ]}
       />
-      <CountGroup
+      <ConsoleFacts
         title={t("console.overview.people")}
         rows={[
-          [t("console.overview.people.now"), people.signed_in_now],
-          [t("console.overview.people.day"), people.active_day],
-          [t("console.overview.people.week"), people.active_week],
-          [t("console.overview.people.month"), people.active_month],
+          {
+            label: t("console.overview.people.now"),
+            value: people.signed_in_now.toLocaleString(),
+          },
+          {
+            label: t("console.overview.people.day"),
+            value: people.active_day.toLocaleString(),
+          },
+          {
+            label: t("console.overview.people.week"),
+            value: people.active_week.toLocaleString(),
+          },
+          {
+            label: t("console.overview.people.month"),
+            value: people.active_month.toLocaleString(),
+          },
         ]}
       />
-      <CountGroup
+      <ConsoleFacts
         title={t("console.overview.signups")}
         rows={[
-          [t("console.overview.signups.thisWeek"), signups.this_week],
-          [t("console.overview.signups.lastWeek"), signups.last_week],
+          {
+            label: t("console.overview.signups.thisWeek"),
+            value: signups.this_week.toLocaleString(),
+          },
+          {
+            label: t("console.overview.signups.lastWeek"),
+            value: signups.last_week.toLocaleString(),
+          },
         ]}
       />
     </div>
-  )
-}
-
-function CountGroup({
-  title,
-  rows,
-}: {
-  title: string
-  rows: readonly (readonly [string, number])[]
-}) {
-  const titleId = useId()
-  return (
-    <section aria-labelledby={titleId} className="flex min-w-0 flex-col gap-3">
-      <SectionTitle id={titleId} size="sm">
-        {title}
-      </SectionTitle>
-      <dl className="flex min-w-0 flex-col divide-y rounded-lg border">
-        {rows.map(([label, value]) => (
-          <div key={label} className={`${ROW} justify-between`}>
-            <dt className="min-w-0 truncate text-muted-foreground">{label}</dt>
-            <dd className="font-medium tabular-nums">
-              {value.toLocaleString()}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </section>
   )
 }
 
