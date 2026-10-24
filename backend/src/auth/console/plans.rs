@@ -11,6 +11,7 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::{Value, json};
+use sqlx::{Postgres, Transaction};
 
 use crate::AppState;
 use crate::auth::console::audit::{Entry, TableAction};
@@ -306,6 +307,23 @@ pub async fn update_plan(
     Ok(response)
 }
 
+/// The calendar day of `at` in `zone`, as an email names it ("30 November
+/// 2026"). The Console sends an end as the close of the operator's chosen day,
+/// so the operator's zone gives back the day they picked.
+async fn day_in_zone_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    at: DateTime<Utc>,
+    zone: &str,
+) -> Result<String, AppError> {
+    Ok(
+        sqlx::query_scalar("SELECT to_char($1::timestamptz AT TIME ZONE $2, 'FMDD FMMonth YYYY')")
+            .bind(at)
+            .bind(zone)
+            .fetch_one(&mut **tx)
+            .await?,
+    )
+}
+
 /// Move shops to a plan, with a trial end or none. When the trial ends the
 /// shop is on the default plan.
 pub async fn set_shop_plans(
@@ -377,9 +395,11 @@ pub async fn set_shop_plans(
         .bind(trial_ends_at)
         .execute(&mut *tx)
         .await?;
-        let changed = before
-            .as_ref()
-            .is_none_or(|(id, ends)| *id != plan_id || *ends != trial_ends_at);
+        // A shop with no row is already on the default plan.
+        let changed = match &before {
+            Some((id, ends)) => *id != plan_id || *ends != trial_ends_at,
+            None => !plan.is_default || trial_ends_at.is_some(),
+        };
         Entry::by(session, "shop.plan")
             .target("business", business_id)
             .business(business_id)
@@ -395,7 +415,8 @@ pub async fn set_shop_plans(
         if changed {
             let mut message = format!("Khanect moved {shop_name} to the {} plan.", plan.name);
             if let Some(ends) = trial_ends_at {
-                message.push_str(&format!(" The trial ends on {}.", ends.format("%-d %B %Y")));
+                let day = day_in_zone_tx(&mut tx, ends, &session.operator.time_zone).await?;
+                message.push_str(&format!(" The trial ends on {day}."));
             }
             tell_owners_tx(
                 state,
@@ -510,13 +531,18 @@ pub async fn set_allowance(
         .idempotency_key(&action.idempotency_key)
         .write_tx(&mut tx)
         .await?;
-    if before.map(|(extra, _)| extra) != extra || before.and_then(|(_, ends)| ends) != ends_at {
+    // Owners hear of a real change; clearing room that was never given is not one.
+    let changed = match extra {
+        Some(value) => before != Some((value, ends_at)),
+        None => before.is_some(),
+    };
+    if changed {
         let message = match (extra, ends_at) {
             (Some(extra), Some(ends)) => format!(
                 "Khanect gave {} room for {extra} more {} until {}.",
                 shop.shop_name,
                 limit.noun(),
-                ends.format("%-d %B %Y")
+                day_in_zone_tx(&mut tx, ends, &session.operator.time_zone).await?
             ),
             (Some(extra), None) => format!(
                 "Khanect gave {} room for {extra} more {}.",

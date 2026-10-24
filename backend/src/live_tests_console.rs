@@ -2937,6 +2937,17 @@ async fn plans_set_limits_that_shops_meet_when_adding() {
     assert_eq!(audit_count(&pool, "shop.plan").await, 1);
     // The owner heard of the extra room and of the new plan.
     assert_eq!(outbox_count(&pool, "shop_plan_changed").await, 2);
+    // Ending room that was never given tells no one.
+    let reply = call(
+        &router,
+        Method::PUT,
+        &format!("/api/console/shops/{shop}/allowances/products"),
+        serde_json::json!({"extra": null, "ends_at": null, "reason": "Tidy", "idempotency_key": "allow-0002"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(outbox_count(&pool, "shop_plan_changed").await, 2);
     let reply = post(
         &router,
         "/api/inventory/locations",
@@ -3937,6 +3948,17 @@ async fn signup_settings_announcements_roles_and_the_team_follow_the_contract() 
     .await;
     assert_eq!(again.status, StatusCode::OK, "{}", again.body);
     assert_eq!(again.body, reply.body, "replayed by its key");
+    let log = get(&router, "/api/console/activity?limit=1", Some(&cookies)).await;
+    assert_eq!(
+        log.body["entries"][0]["action"], "team.invite",
+        "{}",
+        log.body
+    );
+    assert_eq!(
+        log.body["entries"][0]["target_name"], "Helper",
+        "{}",
+        log.body
+    );
     let reply = post(
         &router,
         &format!("/api/console/team/{me}/role"),

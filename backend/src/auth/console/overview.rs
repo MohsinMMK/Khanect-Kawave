@@ -535,6 +535,12 @@ async fn activity_rows(
                     WHEN 'invitation' THEN (SELECT v.email_normalized
                                              FROM kawave_control.invitations v
                                              WHERE v.invitation_id = a.target_id)
+                    WHEN 'console_operators' THEN (SELECT t.display_name
+                                                    FROM kawave_control.console_operators t
+                                                    WHERE t.operator_id = a.after->>'operator_id')
+                    WHEN 'console_announcements' THEN (SELECT n.title_en
+                                                        FROM kawave_control.console_announcements n
+                                                        WHERE n.announcement_id = a.after->>'announcement_id')
                 END AS target_name,
                 a.business_id, shop.display_name AS shop_name, a.reason, a.before, a.after,
                 a.device_name, host(a.client_ip) AS client_ip

@@ -403,7 +403,7 @@ async fn authenticate(parts: &Parts, state: &AppState) -> Result<AuthUser, AppEr
 
 /// During a Console maintenance window, staff changes are refused. Reading,
 /// signing out, switching shop, securing the account (password, two-step,
-/// sessions), dismissing notices, writing to support and downloading the
+/// sessions, Google sign-in), dismissing notices, writing to support and downloading the
 /// shop's records still work. Creating a shop, accepting an invitation and
 /// profile changes wait until it ends.
 async fn refuse_during_maintenance(parts: &Parts, state: &AppState) -> Result<(), AppError> {
@@ -423,6 +423,9 @@ fn open_during_maintenance(path: &str) -> bool {
         "/api/auth/logout"
             | "/api/auth/switch"
             | "/api/auth/password-change"
+            | "/api/auth/password-set"
+            | "/api/auth/google/confirm"
+            | "/api/auth/google/unlink"
             | "/api/shop-data/export"
     ) || path.starts_with("/api/auth/sessions")
         || path.starts_with("/api/auth/two-factor")
